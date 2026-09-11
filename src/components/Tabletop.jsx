@@ -6431,7 +6431,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     // Mana: solved with the same engine casting uses; unsolvable costs fall
     // back to the manual payment modal rather than silently failing.
-    const cost = manaCostOf(ability);
+    // EDHREC — with the board and the side, Channel's legendary discount applies.
+    const cost = manaCostOf(ability, state, 'player');
     // 0.8.4 S16 — an {X} BOUND to the target's mana value ("… target nontoken
     // artifact you control with mana value X", The Mycosynth Gardens). The
     // printed sentence allows exactly one X per target, so the target is

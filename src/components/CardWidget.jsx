@@ -458,7 +458,7 @@ export default function CardWidget({
                     setShowMenu(false);
                     onCycle(card);
                   }}
-                  title={`${handAbilities[0].keyword === 'landcycling' ? 'Landcycle' : 'Cycle'} — ${describeCost(handAbilities[0]) || 'no cost'}`}
+                  title={`${handAbilities[0].keyword === 'landcycling' ? 'Landcycle' : handAbilities[0].keyword === 'channel' ? 'Channel' : handAbilities[0].kind === 'mana' ? 'Exile for mana' : handAbilities[0].keyword === 'cycling' ? 'Cycle' : 'Activate from hand'} — ${describeCost(handAbilities[0]) || 'no cost'}`}
                   id={`btn-cycle-${instanceId}`}
                   style={{
                     background: 'none',

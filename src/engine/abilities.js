@@ -525,6 +525,14 @@ const parseCostSegment = (segment, card) => {
     return [{ kind: 'exile', zone: 'graveyard', filter: bound ? bound[1].toLowerCase() : m[1].trim(), ...(bound ? { manaValueX: true } : {}) }];
   }
 
+  // EDHREC — the HAND costs. "Discard this card" (Channel's cost on the five
+  // legendary lands) is the self-discard cycling already pays; "Exile this
+  // card from your hand" (Simian and Elvish Spirit Guide) is a self-exile
+  // paid from the hand — the applier finds the card there. Either decides
+  // the ability's zone (activationZone 'hand') in the activated builder.
+  if (/^discard this card$/i.test(seg)) return [{ kind: 'discard', self: true, amount: 1 }];
+  if (/^exile this card from your hand$/i.test(seg)) return [{ kind: 'exileSelf', zone: 'hand' }];
+
   // 0.7.19 — "Exile this land" as a COST (Underdark Rift). parseCostAtoms is
   // all-or-nothing, so this one unreadable segment kept the WHOLE line out of
   // the activated branch: the colon never split, the roll and its consequence
@@ -3071,8 +3079,49 @@ const EFFECT_TEMPLATES = [
   {
     re: /^this ability triggers only once each turn\.?$/i,
     build: () => ({ kind: 'oncePerTurn' })
+  },
+  // EDHREC — Channel's cost rider on the five legendary lands (Boseiju,
+  // Otawara, Eiganjo, Sokenzan, Takenuma): a fact about the ability's COST,
+  // hoisted onto `activationReduction` by the activated builder and read by
+  // manaCostOf with the board. Closed to the one printed count.
+  {
+    re: /^this ability costs \{(\d+)\} less to activate for each legendary creature you control\.?$/i,
+    build: (m) => ({ kind: 'activationReduction', amount: Number(m[1]), per: 'legendaryCreature' })
+  },
+  // EDHREC — Talon Gates of Madara's "{4}: Put this card from your hand onto
+  // the battlefield": the source itself moves, from the hand it is activated in.
+  {
+    re: /^put this card from your hand onto the battlefield\.?$/i,
+    build: () => ({ kind: 'selfToBattlefield', from: 'hand' })
   }
 ];
+
+/**
+ * EDHREC — "Create N … tokens. They gain haste until end of turn." (Sokenzan,
+ * Crucible of Defiance). The second sentence is about the tokens the first
+ * one makes, so it folds onto the token atom as a granted-but-temporary
+ * keyword the token factory stamps at creation (`grantedKeywords` sets the
+ * flag, `temporaryKeywords` lists it for the end-of-turn teardown).
+ */
+const foldTokenHaste = (effects) => {
+  const out = [];
+  for (let i = 0; i < effects.length; i++) {
+    const e = effects[i];
+    const next = effects[i + 1];
+    if (e.kind === 'token' && next?.kind === 'unparsed' && /^they gain haste until end of turn\.?$/i.test(String(next.raw || '').trim())) {
+      out.push({ ...e, grantedKeywords: [...(e.grantedKeywords || []), 'haste'], temporaryKeywords: [...(e.temporaryKeywords || []), 'haste'] });
+      i += 1;
+      continue;
+    }
+    out.push(e);
+  }
+  return out;
+};
+
+/** EDHREC — a cost paid from the hand, or an effect that moves the source out of it, makes a HAND ability. */
+const handActivationShape = (costs, effects) =>
+  (costs || []).some(c => (c.kind === 'discard' && c.self) || (c.kind === 'exileSelf' && c.zone === 'hand')) ||
+  (effects || []).some(e => e.kind === 'selfToBattlefield' && e.from === 'hand');
 
 /**
  * "destroy all X" → a DESTROY_ALL filter, or null when the wording asks for
@@ -3274,8 +3323,13 @@ const parseSearchFilter = (phrase) => {
     .trim();
   if (!t) return { any: true };
 
+  // EDHREC — "a land card with a basic land type" (Boseiju): any land whose
+  // type line carries one of the five basic types, basic or not.
+  const basicLandType = /\bwith a basic land type\b/.test(t);
+  t = t.replace(/\bwith a basic land type\b/, '').replace(/\s+/g, ' ').trim();
   const basicOnly = /\bbasic\b/.test(t);
   t = t.replace(/\bbasic\b/g, '').trim();
+  if (basicLandType && t === 'land') return { types: ['land'], basicLandType: true };
   if (!t) return { types: ['land'], basicOnly: true };
 
   // Split on the printed "or" / comma list.
@@ -3340,6 +3394,9 @@ function parseSearchSpec(filterPhrase, sentence) {
     if (!maximum) return null;
     filter.mvMax = maximum[1] === 'x' ? 'X' : Number(maximum[1]);
   }
+  // EDHREC — "a land card with a basic land type" (Boseiju): the restriction
+  // sits past the filter phrase, in the sentence, like the mana-value cap.
+  if (/\bland cards? with a basic land type\b/.test(s)) filter.basicLandType = true;
 
   // 0.6.0 E4 — "up to N" cards to ONE destination is expressible (Buried
   // Alive: the modal's slot already takes a count, and taking fewer is the
@@ -3532,6 +3589,8 @@ export const matchesSearchFilter = (card, filter) => {
   const typeLine = String(card?.typeLine || '').toLowerCase();
   const name = String(card?.name || '').toLowerCase();
   if (filter.basicOnly && !typeLine.includes('basic')) return false;
+  // EDHREC — a land with a basic land type (Boseiju's fetch for its victim).
+  if (filter.basicLandType && !LAND_SUBTYPES.some(t => new RegExp(`\\b${t}\\b`).test(typeLine))) return false;
   if (filter.types && filter.types.length > 0) {
     if (!filter.types.some(t => typeLine.includes(t))) return false;
   }
@@ -4459,7 +4518,11 @@ const parseSentence = (sentence, depth = 0) => {
     if (head.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
     return [...head, { kind: 'untapLands', amount: 'all', raw: sentence }];
   }
-  const itsController = sentence.match(/^(?:its|that (?:creature|permanent|card)'?s?) controller\s+(.+)$/i);
+  // EDHREC — "That player may search their library …" (Boseiju, Who Endures)
+  // is the same seat as "its controller" for the search that follows a removal
+  // (the Assassin's Trophy shape the search rung already serves); the alias
+  // is admitted for the search sentence only.
+  const itsController = sentence.match(/^(?:(?:its|that (?:creature|permanent|card)'?s?) controller|that player(?= may search their library))\s+(.+)$/i);
   if (itsController) {
     const deconjugated = deconjugate(itsController[1].trim());
     let inner = parseSentence(deconjugated, depth + 1);
@@ -5729,6 +5792,8 @@ const classifyClause = (clause, card, index) => {
     // all-or-nothing rule, which is the same guard the lookahead provides:
     // a mode list's left-of-colon never parses entirely as cost atoms.
     let left = clause.slice(0, colon);
+    // EDHREC — the ability word that names the hand activation (Channel).
+    const channelWord = /^Channel\s+—\s+/i.test(left.trim());
     let costs = parseCostAtoms(left, card);
     if (!costs) {
       const stripped = left.replace(/^(?:•\s*)?[A-Z][\w'’-]*(?: [A-Za-z'’-]+)*\s+—\s+/, '');
@@ -5753,6 +5818,11 @@ const classifyClause = (clause, card, index) => {
       // terms, and validateCosts enforces it on every surface.
       const conditionAtom = effects.find(e => e.kind === 'activationCondition');
       if (conditionAtom) effects = effects.filter(e => e.kind !== 'activationCondition');
+      // EDHREC — Channel's cost rider is a fact about the COST (hoisted, dropped
+      // from the list); the tokens' haste sentence folds onto the token atom.
+      const reductionAtom = effects.find(e => e.kind === 'activationReduction');
+      if (reductionAtom) effects = effects.filter(e => e.kind !== 'activationReduction');
+      effects = foldTokenHaste(effects);
       if (costs.some(c=>c.kind==='mana' && c.cost.x>0)) effects=bindCostXTokens(effects,'activationX');
       // 0.7.19 — a pumpX's X is the count the COST consumed; on an ability
       // whose cost list records no 'X' count there is nothing to read, so the
@@ -5770,6 +5840,11 @@ const classifyClause = (clause, card, index) => {
         costs,
         effects,
         ...(isGraveyardReturnAbility({ effects }) ? { activationZone: 'graveyard' } : {}),
+        // EDHREC — a hand cost (Channel's discard, the Spirit Guides' exile) or
+        // a self-move out of the hand (Talon Gates) makes a HAND ability; the
+        // Channel word rides as the keyword the hand button names.
+        ...(handActivationShape(costs, effects) ? { activationZone: 'hand', ...(channelWord ? { keyword: 'channel' } : {}) } : {}),
+        ...(reductionAtom ? { activationReduction: { amount: reductionAtom.amount, per: reductionAtom.per } } : {}),
         // The clause right of the colon — what the ability actually does,
         // without repeating the cost. Logs and the enactor read this.
         effectText,
@@ -6998,7 +7073,9 @@ const TARGETING_KINDS = {
   // Flat damage to a permanent can be aimed before casting/activation.
   // DAMAGE_CREATURE handles creature damage and planeswalker loyalty loss.
   // Other phrases need their own player choices, qualifiers, or timing gates.
-  damage: e => Number.isFinite(e.amount) && /^target (?:attacking creature|creature|planeswalker|creature or planeswalker)$/i.test(e.target || '')
+  // EDHREC — "target attacking or blocking creature" (Eiganjo, Seat of the
+  // Empire's Channel) joins the closed list; legalForFilter reads both flags.
+  damage: e => Number.isFinite(e.amount) && /^target (?:attacking creature|blocking creature|attacking or blocking creature|creature|planeswalker|creature or planeswalker)$/i.test(e.target || '')
     ? specFor(e) : null,
 };
 
@@ -7016,6 +7093,9 @@ const legalForFilter = (filter) => {
   // you control"). A token is read off the object, not the type line —
   // "Token Artifact — Treasure" contains "artifact" and passed. Narrowing only.
   const nontoken = /\bnontoken\b/.test(want);
+  // EDHREC — "nonbasic land" (Boseiju's Channel): a land whose type line is
+  // not Basic. Read here so a basic land is never a legal target for it.
+  const nonbasic = /\bnonbasic\b/.test(want);
   // 0.8.5 S19 — "with power N or less" / "or greater" (Oko's −5: "target
   // creature an opponent controls with power 3 or less"). Read through the
   // statics map when the caller has one, so an anthem's +1/+1 counts — the
@@ -7046,8 +7126,13 @@ const legalForFilter = (filter) => {
   const anyOf = /\bor\b/.test(scan);
   return (c, staticsMap = null) => {
     const tl = effectiveTypeLine(c, staticsMap).toLowerCase();
-    if (/\battacking\b/.test(want) && !c?.attacking) return false;
+    // EDHREC — "attacking or blocking" is either combat role; a bare
+    // "blocking" is the blocker's flag, as "attacking" has always been.
+    if (/\battacking or blocking\b/.test(want)) { if (!c?.attacking && !c?.blocking) return false; }
+    else if (/\battacking\b/.test(want) && !c?.attacking) return false;
+    else if (/\bblocking\b/.test(want) && !c?.blocking) return false;
     if (nonland && tl.includes('land')) return false;
+    if (nonbasic && tl.includes('land') && /\bbasic\b/.test(tl)) return false;
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
     if (powerCap) {
       const withMap = !!staticsMap && typeof staticsMap.get === 'function';
@@ -8501,7 +8586,9 @@ export const activatableAbilities = (card, statics) =>
  */
 export const handActivatableAbilities = (card) =>
   compileAbilities(card)
-    .filter(a => a.kind === 'activated' && a.activationZone === 'hand')
+    // EDHREC — a MANA ability paid from the hand (the Spirit Guides) is a hand
+    // button too; the table's finalize takes its mana branch.
+    .filter(a => (a.kind === 'activated' || a.kind === 'mana') && a.activationZone === 'hand')
     .filter(a => (a.effects || []).length > 0 &&
       !(a.effects || []).some(e => e.kind === 'unparsed'));
 
@@ -8681,9 +8768,28 @@ export const manaAbilityRiderMutations = (ability, sourceCard, controller, state
     {sourceCard,controller,state}) : [];
 
 /** The total mana component of a cost list, or null when it has none. */
-export const manaCostOf = (ability) => {
+/**
+ * EDHREC — how many of the printed count the controller has, for Channel's
+ * "costs {1} less to activate for each legendary creature you control".
+ * Closed to that one count; a legendary creature is one by its type line.
+ */
+export const activationReductionCount = (reduction, state, side) => {
+  if (reduction?.per !== 'legendaryCreature' || !state || !side) return 0;
+  return (state[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut &&
+    /\blegendary\b/i.test(String(c.typeLine || '')) && /\bcreature\b/i.test(String(c.typeLine || ''))).length;
+};
+
+/**
+ * The ability's mana cost. With a board and a side, an `activationReduction`
+ * (Channel) takes its generic off — never below zero, never a coloured pip.
+ */
+export const manaCostOf = (ability, state = null, side = null) => {
   const atom = (ability?.costs || []).find(c => c.kind === 'mana');
-  return atom ? atom.cost : null;
+  if (!atom) return null;
+  const reduction = ability?.activationReduction;
+  if (!reduction || !state || !side) return atom.cost;
+  const off = Math.min(atom.cost.generic || 0, (reduction.amount || 0) * activationReductionCount(reduction, state, side));
+  return off > 0 ? { ...atom.cost, generic: atom.cost.generic - off } : atom.cost;
 };
 
 /** Human-readable cost, for buttons and logs: "{2}{G}, {T}, Sacrifice a creature". */
@@ -9361,6 +9467,13 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({type:'ATTACH_EQUIPMENT',sourceCard, targetId, targetEnteredAt:ctx.equipTargetEnteredAt});
         break;
 
+      // EDHREC — Talon Gates of Madara: the source moves from the hand it was
+      // activated in onto the battlefield. Without a source nobody can say
+      // which card moves, so this emits nothing rather than guessing.
+      case 'selfToBattlefield':
+        if (sourceCard?.instanceId) out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'battlefield', controller });
+        break;
+
       case 'crew':
         if (ctx.sourceCard?.instanceId) {
           out.push({
@@ -9780,6 +9893,10 @@ export const toMutations = (ability, ctx = {}) => {
           typeLine: e.typeLine || `Token Creature — ${e.subtype}`,
           power, toughness, color: e.color,
           ...(e.colors ? { colors: e.colors } : {}),
+          // EDHREC — "They gain haste until end of turn" (Sokenzan): the token
+          // factory stamps the flag and lists it for the end-of-turn teardown.
+          ...(e.grantedKeywords ? { grantedKeywords: e.grantedKeywords } : {}),
+          ...(e.temporaryKeywords ? { temporaryKeywords: e.temporaryKeywords } : {}),
           amount,
           // Keywords ride in the rules text: hasKeyword reads it by regex, so
           // a Drake "with flying" actually flies in combat.

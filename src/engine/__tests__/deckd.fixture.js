@@ -198,3 +198,20 @@ export const triggerItem = (source, ability, controller, eventType = 'etb', over
   controller, isTrigger: true, targetCardId: null, countered: false,
   triggerContext: { eventType, subjectName: source.name, subjectController: controller, payload: null, subject: null }, ...over
 });
+
+// ---- EDHREC batch: Channel and the from-hand activations — real Scryfall text ----
+export const BOSEIJU_TEXT = '{T}: Add {G}.\nChannel — {1}{G}, Discard this card: Destroy target artifact, enchantment, or nonbasic land an opponent controls. That player may search their library for a land card with a basic land type, put it onto the battlefield, then shuffle. This ability costs {1} less to activate for each legendary creature you control.';
+export const OTAWARA_TEXT = "{T}: Add {U}.\nChannel — {3}{U}, Discard this card: Return target artifact, creature, enchantment, or planeswalker to its owner's hand. This ability costs {1} less to activate for each legendary creature you control.";
+export const EIGANJO_TEXT = '{T}: Add {W}.\nChannel — {2}{W}, Discard this card: It deals 4 damage to target attacking or blocking creature. This ability costs {1} less to activate for each legendary creature you control.';
+export const SOKENZAN_TEXT = '{T}: Add {R}.\nChannel — {3}{R}, Discard this card: Create two 1/1 colorless Spirit creature tokens. They gain haste until end of turn. This ability costs {1} less to activate for each legendary creature you control.';
+export const TAKENUMA_TEXT = '{T}: Add {B}.\nChannel — {3}{B}, Discard this card: Mill three cards, then return a creature or planeswalker card from your graveyard to your hand. This ability costs {1} less to activate for each legendary creature you control.';
+export const SIMIAN_GUIDE_TEXT = 'Exile this card from your hand: Add {R}.';
+export const TALON_GATES_TEXT = 'When this land enters, up to one target creature phases out.\n{T}: Add {C}.\n{1}, {T}: Add one mana of any color.\n{4}: Put this card from your hand onto the battlefield.';
+export const boseiju = (owner, over = {}) => perm(owner, 'boseiju', 'Boseiju, Who Endures', 'Legendary Land', { rulesText: BOSEIJU_TEXT, manaCost: '', cmc: 0, ...over });
+export const otawara = (owner, over = {}) => perm(owner, 'otawara', 'Otawara, Soaring City', 'Legendary Land', { rulesText: OTAWARA_TEXT, manaCost: '', cmc: 0, ...over });
+export const eiganjo = (owner, over = {}) => perm(owner, 'eiganjo', 'Eiganjo, Seat of the Empire', 'Legendary Land', { rulesText: EIGANJO_TEXT, manaCost: '', cmc: 0, ...over });
+export const sokenzan = (owner, over = {}) => perm(owner, 'sokenzan', 'Sokenzan, Crucible of Defiance', 'Legendary Land', { rulesText: SOKENZAN_TEXT, manaCost: '', cmc: 0, ...over });
+export const takenuma = (owner, over = {}) => perm(owner, 'takenuma', 'Takenuma, Abandoned Mire', 'Legendary Land', { rulesText: TAKENUMA_TEXT, manaCost: '', cmc: 0, ...over });
+export const simianGuide = (owner, over = {}) => perm(owner, 'simian', 'Simian Spirit Guide', 'Creature — Ape Spirit', { rulesText: SIMIAN_GUIDE_TEXT, manaCost: '{2}{R}', cmc: 3, power: '2', toughness: '2', ...over });
+export const talonGates = (owner, over = {}) => perm(owner, 'talon', 'Talon Gates of Madara', 'Land — Gate', { rulesText: TALON_GATES_TEXT, manaCost: '', cmc: 0, ...over });
+export const landCard = (owner, id, name, typeLine) => perm(owner, id, name, typeLine, { manaCost: '', cmc: 0 });

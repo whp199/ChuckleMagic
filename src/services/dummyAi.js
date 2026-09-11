@@ -20,7 +20,7 @@ import { parseManaCost, solveManaPayment, getManaProduction, getCommanderCost, c
 import {counterManaShape,bindCounterManaCosts} from '../engine/counterMana';
 import { compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
 import { fixedTargetCandidates } from '../engine/fixedTargets';
-import { fixedSpellTargetSpec } from '../engine/abilities';
+import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } from '../engine/abilities';
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
@@ -272,6 +272,38 @@ const abilityValue = (ability,state,source) => {
 };
 
 /**
+ * EDHREC — the best Channel land in hand the practice opponent can pay for
+ * and aim right now, or null. Aimed printings need an opposing target the
+ * seat model would pick; unaimed ones (Sokenzan, Takenuma) go only in the
+ * first main phase. Nothing is channeled while the land could still be
+ * played this turn and no other land is in hand.
+ */
+const pickChannel = (gameState) => {
+  const hand = gameState.aiHand || [];
+  const landPlayable = (gameState.landsPlayedThisTurn || 0) < 1 && normalizeStep(gameState.currentPhase) === 'main1';
+  const otherLands = hand.filter(c => /\bland\b/i.test(c.typeLine || '')).length;
+  const options = [];
+  hand.forEach(card => {
+    handActivatableAbilities(card).forEach(ability => {
+      if (ability.kind !== 'activated' || ability.keyword !== 'channel') return;
+      if (landPlayable && otherLands <= 1) return;
+      if (!validateCosts(ability, card, gameState, 'ai', { manaSolvable: true }).ok) return;
+      const spec = triggerTargetSpec(ability);
+      if (spec) {
+        const aim = aiSingleTargetFor(gameState, 'ai', ability, card);
+        if (!aim || !aim.targetCardId) return;
+        options.push({ card, ability, aim, value: 3 });
+        return;
+      }
+      if (normalizeStep(gameState.currentPhase) !== 'main1') return;
+      options.push({ card, ability, aim: {}, value: 2 });
+    });
+  });
+  if (options.length === 0) return null;
+  return options.sort((a, b) => b.value - a.value)[0];
+};
+
+/**
  * Best activated ability the practice opponent can legally pay for right now.
  * Returns { card, ability } or null.
  */
@@ -310,7 +342,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
         const given = wouldTap.reduce((n, c) => n + getStats(c).power, 0);
         if (getStats(card).power <= given) return;
       }
-      const cost = manaCostOf(ability);
+      const cost = manaCostOf(ability, gameState, 'ai');
       let xValue=0;
       if(ability.effects?.some(e=>e.kind==='token'&&e.xFrom?.kind==='activationX')){
         xValue=largestAffordableX(x=>solveManaPayment(cost,gameState.aiManaPool,
@@ -374,7 +406,7 @@ const counterManaPreparation = (state,candidates) => {
   const battlefield=state.aiBattlefield||[],staticsMap=computeStatics(state);
   const intents=[...candidates.filter(({card})=>/\bcreature\b/i.test(card.typeLine||'')),
     ...battlefield.flatMap(card=>activatableAbilities(card,staticsMap).filter(ability=>abilityValue(ability,state,card)>0&&validateCosts(ability,card,state,'ai').ok)
-      .map(ability=>({card,ability,cost:manaCostOf(ability)})))];
+      .map(ability=>({card,ability,cost:manaCostOf(ability, state, 'ai')})))];
   for(const source of battlefield)for(const ability of compileAbilities(source,staticsMap)){
     const shape=counterManaShape(ability),have=shape?normalizeCounters(source)[shape.counterType]||0:0;
     if(!shape||!have||source.activationLocked||!validateCosts(bindCounterManaCosts(ability,0),source,state,'ai').ok)continue;
@@ -787,6 +819,20 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       if (ability) {
         actions.push({ type: 'ACTIVATE_ABILITY', cardId: ability.card.instanceId, abilityId: ability.ability.id, ...(ability.aim || {}) });
         thoughts.push(`Activating ${ability.card.name}: ${ability.ability.effectText || ability.ability.raw}`);
+      } else {
+        // EDHREC — Channel from HAND (Boseiju, Otawara, Eiganjo, Sokenzan,
+        // Takenuma): the practice opponent channels a legendary land when it
+        // can pay and, for the aimed printings, when the seat model finds an
+        // opposing target worth it (`aiSingleTargetFor` prefers the most
+        // valuable opposing permanent and refuses the AI's own). A land it
+        // could simply play is kept: channel only when a land is already down
+        // this turn or the hand holds another land. Through CYCLE_CARD, the
+        // hand activation the validator and executor already serve.
+        const channel = pickChannel(gameState);
+        if (channel) {
+          actions.push({ type: 'CYCLE_CARD', cardId: channel.card.instanceId, abilityId: channel.ability.id, ...(channel.aim || {}) });
+          thoughts.push(`Channeling ${channel.card.name}: ${channel.ability.effectText || channel.ability.raw}`);
+        }
       }
     }
   }

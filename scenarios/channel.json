@@ -1,0 +1,18 @@
+{
+  "name": "channel",
+  "note": "Channel through the REAL hand button at four seats: Otawara's bounce aimed by the human with the legendary discount proving the reduced cost, Sokenzan's hasty Spirits with nothing to aim, and Simian Spirit Guide's mana from the hand.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": { "battlefield": ["Feldon of the Third Path", "Piper of the Swarm"], "hand": ["Otawara, Soaring City"], "mana": { "U": 1, "C": 2 }, "library": ["Island", "Island", "Island", "Island", "Island"] },
+  "ai": { "battlefield": ["Audacious Reshapers"], "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

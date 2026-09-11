@@ -690,9 +690,41 @@ export const validateAiAction = (state, action) => {
       if (abilities.length === 0) {
         return { ok: false, reason: `CYCLE_CARD: "${card.name}" has no cycling ability this engine can read.`, action };
       }
-      const check = validateCosts(abilities[0], card, state, 'ai', { manaSolvable: true });
+      const ability = abilities.find(a => a.id === action.abilityId) || abilities[0];
+      // EDHREC — a MANA ability paid from the hand (the Spirit Guides) never
+      // uses the stack; the cycle executor is a stack path, so it is refused
+      // here with the reason rather than charged and lost.
+      if (ability.kind === 'mana') {
+        return { ok: false, reason: `CYCLE_CARD: "${card.name}" is a mana ability from hand — not an AI action yet.`, action };
+      }
+      const check = validateCosts(ability, card, state, 'ai', { manaSolvable: true });
       if (!check.ok) return { ok: false, reason: `CYCLE_CARD: ${check.reason}`, action };
-      return { ok: true, action: { ...action, abilityId: abilities[0].id } };
+      // EDHREC — a Channel ability that TARGETS (Boseiju, Otawara, Eiganjo)
+      // is bound by the same rule as an activation: the id must satisfy the
+      // ability's spec, be on the right side and be targetable; a spec with
+      // no target is refused outright (CR 601.2c).
+      const cycleSpec = triggerTargetSpec(ability);
+      if (cycleSpec?.min === 0 && !action.targetCardId) return { ok: true, action: { ...action, abilityId: ability.id } };
+      if (['graveyard', 'players', 'damageTargets', 'stack'].includes(cycleSpec?.zone)) {
+        return zoneTargetLegal(state, { ...cycleSpec, sourceCard: card }, 'ai', action.targetCardId)
+          ? { ok: true, action: { ...action, abilityId: ability.id } }
+          : { ok: false, action, reason: 'CYCLE_CARD: choose a legal target in the required zone.' };
+      }
+      if (cycleSpec) {
+        const tid = action.targetCardId || null;
+        const hit = tid ? findOnBattlefield(state, tid) : null;
+        const statics = computeStatics(state);
+        if (!hit || !cycleSpec.legal(hit.card, statics)) {
+          return { ok: false, reason: `CYCLE_CARD: "${card.name}"'s ability targets ${cycleSpec.hint}, and ${tid ? `"${hit?.card?.name || tid}" is not one` : 'no target was named'}.`, action };
+        }
+        if ((cycleSpec.ownSideOnly && hit.side !== 'ai') || (cycleSpec.opponentOnly && hit.side === 'ai')) {
+          return { ok: false, reason: `CYCLE_CARD: "${card.name}"'s ability targets ${cycleSpec.hint}, and "${hit.card.name}" is on the wrong side.`, action };
+        }
+        if (!canTarget(card, 'ai', hit.card, hit.side, statics)) {
+          return { ok: false, reason: `CYCLE_CARD: "${hit.card.name}" can't be targeted by "${card.name}".`, action };
+        }
+      }
+      return { ok: true, action: { ...action, abilityId: ability.id } };
     }
 
     default:

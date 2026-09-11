@@ -395,7 +395,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
         });
         if (legalIds.size === 0) continue;
       }
-      const cost = manaCostOf(ability);
+      const cost = manaCostOf(ability, state, side);
       if (cost && !canPay(state, side, cost, manaSourcesFor(untapped, ability, card),null,ability,card)) continue;
       found.abilities.push({ card, ability });
       if (firstOnly) return found;

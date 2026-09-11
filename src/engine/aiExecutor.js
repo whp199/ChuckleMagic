@@ -789,7 +789,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // claim is ignored), exactly as CAST_SPELL does.
       const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability)||playerBoardPumpSpec(ability);
       if(zoneSpec&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
-      const abilityCost = manaCostOf(ability);
+      const abilityCost = manaCostOf(ability, updated, 'ai');
       let abilityPayment;
       const abilityChoices = autoCostChoices(updated, ability, source, 'ai', action.costChoices || {});
       if (!validExileCostChoices(updated, ability, source, 'ai', abilityChoices)) {
@@ -934,7 +934,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
 
       // Mana, solved for real against untapped sources, exactly as
       // ACTIVATE_ABILITY does. The model's claim is ignored.
-      const cycleCost = manaCostOf(ability);
+      // EDHREC — Channel's legendary discount, read off the live board.
+      const cycleCost = manaCostOf(ability, updated, 'ai');
       if (cycleCost && !sandboxMode) {
         const cyclePayment = solveManaPayment(cycleCost, updated.aiManaPool,
           manaSourcesFor(updated.aiBattlefield, ability, source), 0, {
@@ -982,12 +983,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
         },
         controller: 'ai',
         costPaid: cyclePaid.paid,
-        targetCardId: null,
+        // EDHREC — a Channel ability targets (Boseiju, Otawara); the validator
+        // has checked the id against the ability's spec.
+        targetCardId: action.targetCardId || null,
         countered: false,
         isAbility: true
       }];
       updated = afterStackPush(updated, 'ai');
-      logs.push(`AI cycles "${source.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
+      logs.push(`AI ${ability.keyword === 'channel' ? 'channels' : 'cycles'} "${source.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
 
       if (cyclePaid.mutations.length > 0) {
         // 0.6.4 J3b2 — NO `resolvingCard`; a cost is being PAID, nothing is
