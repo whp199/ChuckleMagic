@@ -4801,7 +4801,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     recordHistory();
     setGameState(prev => {
       if (!pay) {
-        return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER declines (${req.costLabel}).`] };
+        const declined = { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER declines (${req.costLabel}).`] };
+        // Deck D — the decline arm (the upkeep ransom sacrifices its source).
+        return req.declineMutations?.length ? applyMutations(declined, req.declineMutations, 'player', { tokensData }) : declined;
       }
       if (req.manaCost) {
         const cost = parseManaCost(req.manaCost);
@@ -7030,11 +7032,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               const cost = parseManaCost(request.manaCost);
               const payment = solveManaPayment(cost, base.playerManaPool, base.playerBattlefield || [], 0, playerSolveCtx(base));
               if (!payment.ok) {
-                return {
+                const declined = {
                   ...base,
                   logHistory: [...base.logHistory,
                     `[Pay-gate] "${request.sourceCardName}": PLAYER cannot ${request.costLabel} — declined.`]
                 };
+                // Deck D — a gate with a DECLINE arm (the upkeep ransom's
+                // sacrifice): unaffordable is declined, and declined lands.
+                return request.declineMutations?.length
+                  ? applyMutations(declined, request.declineMutations, 'player', { tokensData, resolvingCard: itemToResolve.card })
+                  : declined;
               }
             }
             setPayGatePrompt({
@@ -7043,7 +7050,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               manaCost: request.manaCost, discard: request.discard,
               costLabel: request.costLabel,
               thenEffects: request.thenEffects || [],
-              subject: request.subject || null
+              subject: request.subject || null,
+              declineMutations: request.declineMutations || null,
+              declineLabel: request.declineLabel || null
             });
             return base;
           });
@@ -11663,7 +11672,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           sourceCardName={payGatePrompt.sourceCardName}
           modes={[
             `Pay: ${payGatePrompt.costLabel}`,
-            'Decline'
+            payGatePrompt.declineLabel || 'Decline'
           ]}
           min={1}
           max={1}

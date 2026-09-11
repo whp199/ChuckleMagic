@@ -2112,7 +2112,10 @@ const EFFECT_TEMPLATES = [
   // only a tracker can answer. Read at RESOLUTION, which is when the number is
   // final — the same reason Scourge of Valkas counts its Dragons then (J3b).
   {
-    re: /^each opponent loses life equal to the life they lost this turn\.?$/i,
+    // Deck D — Archfiend of Despair prints the same clause with "that
+    // player" for "they" ("each opponent loses life equal to the life that
+    // player lost this turn"); one atom, two wordings, the same tracker.
+    re: /^each opponent loses life equal to the life (?:they|that player) lost this turn\.?$/i,
     build: () => ({ kind: 'drainEqualLifeLost' })
   },
 
@@ -4225,12 +4228,23 @@ const parseSentence = (sentence, depth = 0) => {
   if (diceCounters) return [{ kind: 'resultDoubleSubjectCounters', alwaysOn: Number(diceCounters[1]), raw: sentence }];
   if (/^sacrifice (?:it|this (?:creature|permanent|token))$/i.test(sentence)) return [{ kind: 'sacrificeSelf', raw: sentence }];
   if (/^Ferocious — /i.test(sentence)) return parseSentence(sentence.replace(/^Ferocious — /i, ''), depth + 1);
-  const massDamage = sentence.match(/^.+? deals (X|\d+) damage to each creature( without flying)?( and each planeswalker)?(?:, where X is (.+))?$/i);
+  // Deck D — the noun phrase grew a closed adjective slot and a scope tail:
+  // "each NONLEGENDARY creature" (Piru, the Volatile's death trigger), "each
+  // OTHER creature", "each creature YOU CONTROL". `massDamageFilterOf` owns
+  // that vocabulary; a phrase it refuses (a colour word — colours are not on
+  // the type line) re-reads as unparsed rather than sweeping the wrong set.
+  const massDamage = sentence.match(/^.+? deals (X|\d+) damage to (each (?:other )?(?:non-?[a-z]+ )*creature(?: you control| you don'?t control| your opponents control)?)( without flying)?( and each planeswalker)?(?:, where X is (.+))?$/i);
   if (massDamage) {
     const amount = /^x$/i.test(massDamage[1]) ? 'X' : Number(massDamage[1]);
-    const xFrom = amount === 'X' ? (massDamage[4] ? parseXDescriptor(massDamage[4]) : { kind: 'spellX' }) : null;
-    if ((amount === 'X' && !xFrom) || (amount !== 'X' && massDamage[4])) return [{ kind: 'unparsed', raw: sentence }];
-    return [{ kind: 'massDamage', amount, ...(xFrom ? { xFrom } : {}), nonFlying: !!massDamage[2], planeswalkers: !!massDamage[3], raw: sentence }];
+    const xFrom = amount === 'X' ? (massDamage[5] ? parseXDescriptor(massDamage[5]) : { kind: 'spellX' }) : null;
+    if ((amount === 'X' && !xFrom) || (amount !== 'X' && massDamage[5])) return [{ kind: 'unparsed', raw: sentence }];
+    const sweep = massDamageFilterOf(massDamage[2]);
+    if (!sweep) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'massDamage', amount, ...(xFrom ? { xFrom } : {}), nonFlying: !!massDamage[3], planeswalkers: !!massDamage[4],
+      ...(sweep.exclusions.length ? { exclusions: sweep.exclusions } : {}),
+      ...(sweep.scope !== 'all' ? { scope: sweep.scope } : {}),
+      ...(sweep.excludeSelf ? { excludeSelf: true } : {}),
+      raw: sentence }];
   }
 
   // 0.7.15 ZJ — a leading "Then" LINKS this sentence to the one before it and
@@ -4368,6 +4382,22 @@ const parseSentence = (sentence, depth = 0) => {
     const inner = parseSentence(deconjugate(itsController[1].trim()), depth + 1);
     if (inner.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
     return inner.map(a => ({ ...a, who: 'targetController' }));
+  }
+
+  // Deck D — the upkeep RANSOM: "sacrifice Piru unless you pay {R}{W}{B}"
+  // (Piru, the Volatile; the Elder Dragon cycle prints the same shape). A
+  // decision with a cost whose polarity is the pay-gate's mirror image —
+  // paying keeps the permanent and nothing else happens; declining, or
+  // being unable to pay, sacrifices it. Rung-only: the resolution rung asks
+  // the player (the sacrifice is the decline arm of the ordinary pay-gate
+  // prompt) or pays for an AI seat whenever it can, and the sacrifice goes
+  // through MOVE_CARD so `dies` fires and the death trigger stacks. The
+  // subject must name the SOURCE — its name, its short name, or a self
+  // reference — which compileAbilities checks with the card in hand: a
+  // clause ransoming some other permanent is not this shape.
+  const sacrificeUnlessPay = sentence.match(/^sacrifice\s+(it|this (?:creature|permanent|artifact|enchantment|land)|[\w ,'’-]+?)\s+unless\s+you\s+pay\s+((?:\{[^}]+\})+)\.?$/i);
+  if (sacrificeUnlessPay) {
+    return [{ kind: 'sacrificeUnlessPay', nameRef: sacrificeUnlessPay[1].trim(), manaCost: sacrificeUnlessPay[2], raw: sentence }];
   }
 
   // 0.6.0 E8 — the controller pay-gate pair. "You may pay {2}." / "Then you
@@ -6028,7 +6058,7 @@ const compilePrintedAbilities = (card) => {
 };
 
 export const compileAbilities = (card, statics) => [
-  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : compilePrintedAbilities(card)),
+  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : compilePrintedAbilities(card).map(a => withOwnRansomOnly(a, card))),
   ...activeBorrowedAbilities(card, statics)
 ];
 
@@ -6520,7 +6550,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // `soleEachImpulse`, `soleOpponentImpulse`, `soleThief`, `soleChaosDig`,
   // `soleOpponentLookSteal`, `soleLinkedImpulse`, `soleStealMilled`) that no
   // generic emitter can reach.
-  'lookTopChosenCreature', 'targetingPlayerDamage', 'revealSharedCreatureType', 'kindredSummons', 'damageUnlessSacrifice', 'purification', 'windowFreeIfGraveyard', 'handCastMana', 'impulseEachFree', 'opponentNonlandFreeCast', 'sacrificeGainToughness',
+  'lookTopChosenCreature', 'targetingPlayerDamage', 'revealSharedCreatureType', 'kindredSummons', 'damageUnlessSacrifice', 'sacrificeUnlessPay', 'purification', 'windowFreeIfGraveyard', 'handCastMana', 'impulseEachFree', 'opponentNonlandFreeCast', 'sacrificeGainToughness',
   'exileTopOpponents', 'playExiledUnbounded', 'anyColorRider',
   'exileHandOfDamaged', 'digToInstantSorcery', 'castDugFree', 'bottomUncastDug',
   'stealMilled', 'putChosenUnderYourControl', 'grantExiledCast',
@@ -6960,6 +6990,90 @@ export const solePayGateShape = (ability) => {
   if ((rest[0].then || []).some(undeliverable)) return null;
   return { pre, gate: effects[gi], then: rest[0].then || [] };
 };
+
+/**
+ * Deck D — the upkeep ransom shape: exactly ONE sacrificeUnlessPay atom
+ * ("sacrifice Piru unless you pay {R}{W}{B}"). The subject check against
+ * the source is compileAbilities' (it has the card); a foreign subject never
+ * reaches this shape because it was re-read as unparsed there.
+ */
+export const soleSacrificeUnlessPay = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'sacrificeUnlessPay') return null;
+  return { nameRef: effects[0].nameRef, manaCost: effects[0].manaCost };
+};
+
+/** Does a ransom clause's subject name this card — "it", "this creature", its name or its short name ("Piru")? */
+export const ransomNamesSource = (nameRef, sourceCard) => {
+  const ref = String(nameRef || '').trim().toLowerCase();
+  if (!ref) return false;
+  if (/^(?:it|this (?:creature|permanent|artifact|enchantment|land))$/.test(ref)) return true;
+  const full = String(sourceCard?.name || '').trim().toLowerCase();
+  if (!full) return false;
+  return ref === full || ref === full.split(',')[0].trim();
+};
+
+/**
+ * Deck D — the compile-time half of the ransom check: a sacrificeUnlessPay
+ * atom whose subject is not THIS card re-reads as unparsed, so neither the
+ * rung nor the coverage report can claim a clause that ransoms something
+ * else. Every other ability is returned as it was (same object).
+ */
+const withOwnRansomOnly = (ability, card) => {
+  const effects = ability?.effects;
+  if (!Array.isArray(effects) || !effects.some(e => e.kind === 'sacrificeUnlessPay' && !ransomNamesSource(e.nameRef, card))) return ability;
+  return { ...ability, confidence: 'unparsed',
+    effects: effects.map(e => (e.kind === 'sacrificeUnlessPay' && !ransomNamesSource(e.nameRef, card)) ? { kind: 'unparsed', raw: e.raw } : e) };
+};
+
+/**
+ * Deck D — the MASS-damage noun phrase the `massDamage` template reads:
+ * "each nonlegendary creature" (Piru, the Volatile's death trigger), "each
+ * other creature", "each creature you control", and the bare "each creature"
+ * it always read. The vocabulary is deliberately small: the head noun is
+ * `creature`, the only adjectives are `non-<word>` EXCLUSIONS read against
+ * the type line (nonlegendary, non-Dragon, nonartifact, nontoken), the only
+ * tails are the controller scopes, and "other" excludes the source. A colour
+ * negation reads the card's colours, not its type line, so it refuses; so
+ * does every other qualifier — a sweep that hits the wrong set is worse than
+ * one the enactor reads. ("without flying" and "and each planeswalker" are
+ * the template's own riders, outside this phrase.)
+ * Returns `{ excludeSelf, exclusions, scope }` or null.
+ */
+const COLOUR_WORDS = new Set(['white', 'blue', 'black', 'red', 'green', 'colorless', 'colourless', 'multicolored', 'monocolored']);
+export const massDamageFilterOf = (phrase) => {
+  const m = String(phrase || '').trim().match(/^each\s+(other\s+)?((?:non-?[a-z]+\s+)*)creatures?(\s+you control|\s+you don'?t control|\s+your opponents control)?$/i);
+  if (!m) return null;
+  const exclusions = [];
+  for (const adj of m[2].trim().split(/\s+/).filter(Boolean)) {
+    const word = adj.replace(/^non-?/i, '').toLowerCase();
+    if (!word || COLOUR_WORDS.has(word)) return null;
+    exclusions.push(word);
+  }
+  const tail = (m[3] || '').trim().toLowerCase();
+  const scope = !tail ? 'all' : /^you control$/.test(tail) ? 'own' : 'opponents';
+  return { excludeSelf: !!m[1], exclusions, scope };
+};
+
+/** Is this battlefield permanent inside a mass-damage filter, read with the board's statics? */
+export const massDamageMatches = (filter, card, statics) => {
+  const typeLine = effectiveTypeLine(card, statics).toLowerCase();
+  if (!/\bcreature\b/.test(typeLine)) return false;
+  for (const word of filter.exclusions) {
+    if (word === 'legendary') { if (/\blegendary\b/.test(typeLine)) return false; continue; }
+    if (word === 'token') { if (card.isToken) return false; continue; }
+    if (['artifact', 'enchantment', 'land', 'planeswalker', 'creature', 'battle'].includes(word)) {
+      if (new RegExp(`\\b${word}\\b`).test(typeLine)) return false;
+      continue;
+    }
+    if (creatureTypeNames(card, statics).some(t => t.toLowerCase() === word)) return false;
+  }
+  return true;
+};
+
+/** Does this ability deal mass damage? A triggered one uses the stack, where a response can still save a creature. */
+export const massDamageEffect = (ability) =>
+  (ability?.effects || []).some(e => e.kind === 'massDamage');
 
 /**
  * 0.7.19 — Myr Battlesphere's attack shape: exactly [tapXOfYours (amount X),
@@ -7954,7 +8068,12 @@ export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind
   (['opponentSequence','dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
     (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
     (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
-    (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
+    (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT))) ||
+  // Deck D — the upkeep ransom is a decision the rung owns, and mass damage
+  // (Piru's death trigger) is a triggered ability like any other: it uses
+  // the stack, where a response can save a creature, rather than landing
+  // inline at the moment of death.
+  !!soleSacrificeUnlessPay(ability) || massDamageEffect(ability);
 
 export const decisionServedTrigger = (ability) => {
   if(ability?.sacrificeReturn)return true;
@@ -7997,6 +8116,8 @@ export const decisionServedTrigger = (ability) => {
   if (soleGraveyardReturn(ability)) return true;
   if (soleSearchSpec([ability])) return true;
   if (solePayGateShape(ability)) return true;
+  // Deck D — the upkeep ransom rung asks the player or pays for the AI.
+  if (soleSacrificeUnlessPay(ability)) return true;
   // 0.7.3 S7 — the may-gate rung asks the player or answers for the AI.
   // Taught in the SAME commit as the funnel refusal, or 22 rows flip to
   // "dead" and the baseline falsely drops (the Q2/Q4 trap).
@@ -9255,8 +9376,17 @@ export const toMutations = (ability, ctx = {}) => {
         if (!Number.isFinite(amount)) break;
         if (amount <= 0) { logX0(); break; }
         const statics = computeStatics(state);
-        const affected = allOf(state, 'Battlefield').filter(c => !c.phasedOut && (
-          (/creature/i.test(effectiveTypeLine(c, statics)) && (!e.nonFlying || !hasKeywordWithStatics(c, 'flying', statics))) ||
+        // Deck D — the scope tail picks the fields (every LIVE seat's by
+        // default: a departed seat's objects left with it, CR 800.4a), "other"
+        // excludes the source, and the `non-<word>` exclusions are read with
+        // the board's statics by `massDamageMatches` (a changeling is every
+        // type; an animated artifact is a creature).
+        const me = asSeat(controller, 'ai');
+        const fields = e.scope === 'own' ? [me] : e.scope === 'opponents' ? opponentsOf(state, me) : liveSeats(state);
+        const sweep = { exclusions: e.exclusions || [] };
+        const affected = fields.flatMap(s => state[zoneKey(s, 'Battlefield')] || []).filter(c => c && !c.phasedOut &&
+          !(e.excludeSelf && c.instanceId === sourceCard?.instanceId) && (
+          (massDamageMatches(sweep, c, statics) && (!e.nonFlying || !hasKeywordWithStatics(c, 'flying', statics))) ||
           (e.planeswalkers && /planeswalker/i.test(effectiveTypeLine(c, statics)))));
         if (!affected.length) out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name}: no permanents to damage.` });
         for (const c of affected) out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount,

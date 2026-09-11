@@ -528,6 +528,8 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
     // (Combustible Gearhulk).
     if ((ability.effects || []).some(e =>
       e.kind === 'payGate' || e.kind === 'ifYouDo' || e.kind === 'keepSacrifice' ||
+      // Deck D — the upkeep ransom (Piru): the rung asks, or pays and keeps.
+      e.kind === 'sacrificeUnlessPay' ||
       e.kind === 'damageSubjectPower' || e.kind === 'targetPlayerDrawLose' ||
       e.kind === 'lookTargetHand' || e.kind === 'pickFromHand' || e.kind === 'discardChosen' ||
       e.kind === 'punisherDraw' || e.kind === 'ifTheyDont' || e.kind === 'millSetDamage' ||

@@ -1,0 +1,66 @@
+{
+ "cards": [
+  {
+   "name": "Archfiend of Despair",
+   "typeLine": "Creature \u2014 Demon",
+   "rulesText": "Flying\nYour opponents can't gain life.\nAt the beginning of each end step, each opponent loses life equal to the life that player lost this turn. (Damage causes loss of life.)",
+   "manaCost": "{6}{B}{B}",
+   "cmc": 8,
+   "power": "6",
+   "toughness": "6",
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "9c36760b-57c5-488b-afc9-ef141942c6ab"
+  },
+  {
+   "name": "Piru, the Volatile",
+   "typeLine": "Legendary Creature \u2014 Elder Dragon",
+   "rulesText": "Flying, lifelink\nAt the beginning of your upkeep, sacrifice Piru unless you pay {R}{W}{B}.\nWhen Piru dies, it deals 7 damage to each nonlegendary creature.",
+   "manaCost": "{2}{R}{R}{W}{W}{B}{B}",
+   "cmc": 8,
+   "power": "7",
+   "toughness": "7",
+   "keywords": [
+    "Flying",
+    "Lifelink"
+   ],
+   "colors": [
+    "B",
+    "R",
+    "W"
+   ],
+   "colorIdentity": [
+    "B",
+    "R",
+    "W"
+   ],
+   "oracleId": "dcd13eab-7ed7-4e95-bdae-d140c1ff84df"
+  },
+  {
+   "name": "Erebos, God of the Dead",
+   "typeLine": "Legendary Enchantment Creature \u2014 God",
+   "rulesText": "Indestructible\nAs long as your devotion to black is less than five, Erebos isn't a creature.\nYour opponents can't gain life.\n{1}{B}, Pay 2 life: Draw a card.",
+   "manaCost": "{3}{B}",
+   "cmc": 4,
+   "keywords": [
+    "Indestructible"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "power": "5",
+   "toughness": "7",
+   "oracleId": "a4a4f7d1-4c5c-4a48-8b04-6d6a6a9d2c3e"
+  }
+ ]
+}

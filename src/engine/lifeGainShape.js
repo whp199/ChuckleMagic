@@ -1,0 +1,23 @@
+// Deck D — the life-gain PROHIBITION statics: "Your opponents can't gain
+// life." (Archfiend of Despair; Erebos, God of the Dead), "Players can't gain
+// life." (Everlasting Torment, Forsaken Wastes, Leyline of Punishment) and
+// "You can't gain life."
+//
+// A prohibition, not a replacement (CR 119.7 is the closest rule: an effect
+// that says a player can't gain life means each life gain for that player
+// simply does not happen). It reaches EVERY gain — a "you gain N life" atom,
+// lifelink from combat and from non-combat damage alike (CR 702.15b) — and
+// touches nothing else: life LOSS, damage, and life PAYMENTS all land as
+// printed. Life LOST this turn still counts, which is why Archfiend's two
+// abilities compose: the drain reads the tracker, the tracker never sees a
+// gain that did not happen.
+//
+// A pure sentence reader with no imports, so statics.js (the coverage claim)
+// and lifeGain.js (the board reader) can both ask it without a cycle.
+export const lifeGainProhibitionOf = (sentence) => {
+  const s = String(sentence || '').trim().replace(/\.$/, '');
+  if (/^your opponents can'?t gain life$/i.test(s)) return { audience: 'opponents' };
+  if (/^(?:players|all players|each player) can'?t gain life$/i.test(s)) return { audience: 'all' };
+  if (/^you can'?t gain life$/i.test(s)) return { audience: 'you' };
+  return null;
+};

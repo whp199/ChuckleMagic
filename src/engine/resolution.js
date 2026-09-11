@@ -101,7 +101,7 @@ import {
   toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, searchSelectionLegal,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec,
-  soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape,
+  soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay,
   soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
@@ -2457,6 +2457,60 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         drawLoseFor(controller), controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
+  }
+
+  // Deck D — the upkeep RANSOM ("sacrifice Piru unless you pay {R}{W}{B}",
+  // Piru, the Volatile). The pay-gate's mirror image: paying keeps the
+  // permanent and nothing else happens; declining, or being unable to pay,
+  // sacrifices it through MOVE_CARD so `dies` fires and the death trigger
+  // stacks. The player gets the ordinary pay-gate request with the
+  // sacrifice as its DECLINE arm (`declineMutations`, applied by the table
+  // when the answer is no or the cost is unaffordable); an AI seat pays
+  // whenever it can — a 7/7 flying lifelink is why the card is printed. The
+  // sacrifice is aimed at the SAME object under THIS controller: a source
+  // that left, or that changed hands, before resolution is nothing to
+  // sacrifice, and the ability resolves doing nothing and says so.
+  if (card.isTrigger && card.ability && soleSacrificeUnlessPay(card.ability)) {
+    const shape = soleSacrificeUnlessPay(card.ability);
+    const sourceCard = card.originalCard || card;
+    const popped = popStack(state);
+    const fieldKey = zoneKey(controller, 'Battlefield');
+    const live = (popped[fieldKey] || []).find(c => c.instanceId === sourceCard.instanceId &&
+      (sourceCard.enteredAt == null || (c.enteredAt ?? null) === (sourceCard.enteredAt ?? null)));
+    const costLabel = `pay ${shape.manaCost}`;
+    if (!live) {
+      return { handled: true, state: { ...popped, logHistory: [...popped.logHistory,
+        `[Upkeep] "${sourceCard.name}": no longer on the battlefield under ${labelFor(controller)}'s control — nothing to sacrifice, nothing to pay.`] } };
+    }
+    const sacrifice = [{ type: 'MOVE_CARD', cardId: live.instanceId, to: 'graveyard', controller, sacrifice: true }];
+    if (seatIsHuman(state, controller)) {
+      return {
+        handled: true,
+        requests: [{
+          type: 'payGate', sourceCardName: sourceCard.name, sourceCard,
+          manaCost: shape.manaCost, discard: null, costLabel,
+          preMutations: [], thenEffects: [], subject: null,
+          declineMutations: sacrifice, declineLabel: `Sacrifice ${sourceCard.name}`
+        }]
+      };
+    }
+    const poolKey = zoneKey(controller, 'ManaPool');
+    const gateCost = parseManaCost(shape.manaCost);
+    const payment = solveManaPayment(gateCost, state[poolKey], state[fieldKey] || [], 0,
+      { battlefield: state[fieldKey] || [], staticsMap: computeStatics(state), allowTokenSelfSac: true });
+    if (payment.ok) {
+      const paid = applyTapPlanSacrifices({
+        ...popped,
+        [fieldKey]: applyManaTapPlan(popped[fieldKey], payment.tapPlan),
+        [poolKey]: payManaPool(popped[poolKey], payment),
+        logHistory: [...popped.logHistory, `[Upkeep] "${sourceCard.name}": ${labelFor(controller)} pays ${shape.manaCost} — it stays.`]
+      }, payment.tapPlan, controller, ctx);
+      return { handled: true, state: applyMutations(paid, [], controller, { ...ctx, resolvingCard: card }) };
+    }
+    const next = applyMutations(
+      { ...popped, logHistory: [...popped.logHistory, `[Upkeep] "${sourceCard.name}": ${labelFor(controller)} cannot ${costLabel} — sacrificed.`] },
+      sacrifice, controller, { ...ctx, resolvingCard: card });
+    return { handled: true, state: next };
   }
 
   // 0.6.0 E8 — the controller pay-gate ("you may pay {2} / discard two.

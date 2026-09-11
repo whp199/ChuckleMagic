@@ -49,6 +49,7 @@ import { computeStatics } from '../engine/statics';
 import { hasKeywordWithStatics } from './rules';
 import { collectReplacements } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
+import { lifeGainBlockers } from '../engine/lifeGain';
 import { ownerOf } from '../engine/ownership';
 import { damagePlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { isCombatStep } from '../engine/phases';
@@ -214,6 +215,16 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
   const updatedLife = {};
   ledgerOrder.forEach(seat => {
     const before = prev[lifeKey(seat)];
+    // Deck D — "can't gain life" (Archfiend of Despair): the lifelink half
+    // of this seat's ledger lands as nothing, before the arithmetic and the
+    // turn trackers read it; the damage half is untouched.
+    if (gains[seat] > 0) {
+      const blockers = lifeGainBlockers(prev, seat);
+      if (blockers.length > 0) {
+        logs.push(`Combat: ${ledgerLabel(seat)} can't gain life ("${blockers[0].name}") — ${gains[seat]} life from lifelink does not happen.`);
+        gains[seat] = 0;
+      }
+    }
     let after = Math.max(0, before + gains[seat] - damageTaken[seat]);
     // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
     // the damage half was already prevented by the replacement layer

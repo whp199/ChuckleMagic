@@ -1,0 +1,21 @@
+{
+  "name": "piru-ransom",
+  "note": "The human's Piru, the Volatile faces its upkeep ransom: pay {R}{W}{B} and keep it, or sacrifice it and sweep every nonlegendary creature for 7 with last-known lifelink.",
+  "turn": 5,
+  "phase": "end",
+  "activePlayer": "ai3",
+  "priority": "ai3",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": {
+    "battlefield": ["Piru, the Volatile", "Mountain", "Plains", "Swamp", "Gonti, Lord of Luxury", "Dream Pillager"],
+    "library": ["Mountain", "Plains", "Swamp", "Mountain", "Plains", "Swamp"]
+  },
+  "ai": { "battlefield": ["Fiend of the Shadows"], "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

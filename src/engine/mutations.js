@@ -31,6 +31,7 @@ import {observeGraveyardArrivals} from './graveyardArrivals';
 import { escapeCostOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities } from './statics';
+import { lifeGainBlockers } from './lifeGain';
 import { creatureCardHasType } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
@@ -1592,6 +1593,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     damageHits.push(hit);
     if (!(hit.amount > 0) || !hit.source?.lifelink || isLifeLocked(updated, hit.sourceSide) ||
         isEliminated(updated, hit.sourceSide)) return;
+    // Deck D — "can't gain life" reaches lifelink too (CR 702.15b): the
+    // damage is dealt, the gain does not happen, and the log says which
+    // permanent forbade it.
+    {
+      const blockers = lifeGainBlockers(updated, hit.sourceSide);
+      if (blockers.length > 0) {
+        logs.push(`${labelFor(hit.sourceSide)} can't gain life ("${blockers[0].name}") — "${hit.source.name}"'s lifelink gains nothing.`);
+        return;
+      }
+    }
     const key = zoneKey(hit.sourceSide, 'Life');
     updated[key] = (updated[key] || 0) + hit.amount;
     updated.lifeGainedThisTurn = { ...(updated.lifeGainedThisTurn || {}),
@@ -1956,6 +1967,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (isLifeLocked(updated, side)) {
             logs.push(`${labelFor(side)}'s life total can't change — ${amount > 0 ? '+' : ''}${amount} life does not happen.`);
             break;
+          }
+          // Deck D — "Your opponents can't gain life." (Archfiend of Despair):
+          // a GAIN for a forbidden seat does not happen and says so; a loss
+          // is untouched, so the tracker below still counts it.
+          if (amount > 0) {
+            const blockers = lifeGainBlockers(updated, side);
+            if (blockers.length > 0) {
+              logs.push(`${labelFor(side)} can't gain life ("${blockers[0].name}") — +${amount} life does not happen.`);
+              break;
+            }
           }
           updated[lifeKey] = (updated[lifeKey] || 0) + amount;
           // 0.6.7 M3 — how much life each side has LOST this turn.

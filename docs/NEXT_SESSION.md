@@ -4,7 +4,21 @@
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.
 
-**Latest checkpoint: sacrificed-permanent returns.** The return mechanic now
+**Latest checkpoint: Archfiend of Despair and Piru, the Volatile.** The two
+fallbacks the previous pod recorded are printed behavior now, through shared
+mechanisms: a "can't gain life" prohibition read by every life writer, the
+end-step drain in Archfiend's wording, an upkeep ransom rung (the pay-gate's
+mirror image, with the sacrifice as the human's decline option), and a closed
+type-exclusion vocabulary on mass damage that stacks its triggers and keeps the
+dead source's lifelink. See [the milestone](milestones/deck-d-ransom-drain.md):
+50 new tests, five browser cases and 8,919 passing tests plus one expected
+failure. Supplied deck D has 91/100 executable card buckets and 154/177 effect
+rows, with 18 cards retaining unserved rows. A fresh 125-second pod passes without
+stalls or refusals; its log's one remaining fallback is Out of the Tombs' upkeep
+trigger. Review that next, then deck D's remaining reanimation and
+creature-entry effects, then C and A, and EDHREC gaps.
+
+**Preceding checkpoint: sacrificed-permanent returns.** The return mechanic now
 tracks opponents' sacrificed nontoken permanents in their first public zone,
 including exile replacements, and preserves saved pre-entry decisions. See
 [the milestone](milestones/sacrifice-return.md): 41 new tests, seven browser
@@ -738,7 +752,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

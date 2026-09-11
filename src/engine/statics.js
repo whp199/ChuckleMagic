@@ -19,6 +19,7 @@ import {effectTimestamp} from './effectTimestamps';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
+import { lifeGainProhibitionOf } from './lifeGainShape';
 import {combatAssignmentShape} from './combatAssignmentShape';
 import {namedActivationProhibitionServed} from './namedActivations';
 import {cardHasName} from './cardNames';
@@ -2262,6 +2263,9 @@ export const ownsStaticGrant = (card) => {
   if (!card) return false;
   if(hasHauntedOneGrant(card.rulesText))return true;
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;
+  // Deck D — "Your opponents can't gain life." (Archfiend of Despair) and
+  // its siblings, read by every life-gain writer through lifeGain.js.
+  if (staticClauses(card).some(s => !!lifeGainProhibitionOf(s))) return true;
   if(String(card.rulesText||'').split('\n').some(counterTransformOf))return true;
   if(String(card.rulesText||'').split('\n').some(combatAssignmentShape))return true;
   if (String(card.rulesText || '').split('\n').some(activationHasteServed)) return true;
