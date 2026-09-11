@@ -1,4 +1,7 @@
 # Gates on every push; a RELEASE build on every v* tag.
+# This project has no GitGud runners. These jobs are templates for a future
+# runner setup; current validation and release builds run locally, with release
+# artifacts uploaded to GitGud. Queued pipelines are not a delivery gate.
 #
 # The three gates are what this project has always gated on: lint clean of
 # errors, suite green, Vite build succeeds. A red pipeline means the tree is

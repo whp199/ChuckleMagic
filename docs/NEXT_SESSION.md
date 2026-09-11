@@ -1,5 +1,9 @@
 # Next session — Commander support remains in progress
 
+**Validation and releases run locally.** This project has no GitGud runners.
+Run the local checks, build release artifacts locally, and upload them to
+GitGud when publishing a release. Do not wait for queued GitGud pipelines.
+
 **Latest checkpoint: sacrificed-permanent returns.** The return mechanic now
 tracks opponents' sacrificed nontoken permanents in their first public zone,
 including exile replacements, and preserves saved pre-entry decisions. See
