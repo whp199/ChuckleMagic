@@ -781,13 +781,15 @@ const keepSacrificeShapeOf = (request) => {
   const src = (printed && typeof printed === 'object') ? printed : request;
   return {
     filter: src?.filter || request?.filter || 'creature',
+    // EDHREC — "a nontoken creature of their choice" (Accursed Marauder).
+    ...((src?.nontoken || request?.nontoken) ? { nontoken: true } : {}),
     ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 })
   };
 };
 
 /** What a seat may give up, and how many of them go. */
 const keepSacrificeFor = (state, seat, shape) => {
-  const pool = sacrificePool(state[zoneKey(seat, 'Battlefield')] || [], shape.filter);
+  const pool = sacrificePool(state[zoneKey(seat, 'Battlefield')] || [], shape.filter, { nontoken: !!shape.nontoken });
   return { pool, going: sacrificeCountFor(shape, pool.length) };
 };
 
@@ -856,6 +858,7 @@ const keepSacrificeDecide = (shape, sourceCardName) => (state, seat) => {
     keep: Number.isFinite(shape.sacrifice) ? null : shape.keep,
     sacrifice: Number.isFinite(shape.sacrifice) ? shape.sacrifice : null,
     filter: shape.filter,
+    ...(shape.nontoken ? { nontoken: true } : {}),
     sourceCardName
   });
 };
@@ -955,6 +958,62 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
 // request, which the table pops for, never carries one). So the resumer's
 // settle pops nothing, and `resolvingCard` is null — the batch is MOVE_CARDs
 // of other seats' permanents, which read neither.
+/**
+ * EDHREC — the ONE walk every keep-sacrifice printing takes once its audience
+ * is known: a trigger (the arm below), a spell (Blasphemous Edict) or a
+ * loyalty ability (Liliana, Dreadhorde General's −4). Nobody to ask resolves
+ * with the purpose-built line; one audience hands the rung's request back
+ * untouched (the two-seat game); a pod walk that parks mid-way is parked by
+ * the rung itself with the counts clamped to the parked seat's pool and the
+ * PRINTED shape riding `payload` for the seats still to answer.
+ */
+const walkKeepSacrifice = ({ state, card, controller, ctx, shape, sourceCardName, audiences, popStack, label, emptyLabel = label }) => {
+  if (audiences.length === 0) {
+    const popped = popStack(state);
+    return {
+      handled: true,
+      state: applyMutations(
+        { ...popped, logHistory: [...popped.logHistory, `[${emptyLabel}] "${sourceCardName}": ${NO_SACRIFICER_LINE}`] },
+        [], controller, { ...ctx, resolvingCard: card })
+    };
+  }
+  const walked = askEachSeat(state, audiences, {
+    decide: keepSacrificeDecide(shape, sourceCardName),
+    settle: keepSacrificeSettle({ shape, sourceCardName, controller, ctx: { ...ctx, resolvingCard: card }, pop: popStack }),
+    resumeKey: KEEP_SACRIFICE_KEY,
+    controller,
+    mode: 'simultaneous'
+  });
+  if (!walked.request) return { handled: true, state: walked.state };
+  // EDHREC — a SPELL that parks (Blasphemous Edict) has a card to file when
+  // the walk settles, and the settle runs from the request's resumer with no
+  // item on the stack: the card rides the request's payload so the resumer
+  // (and the table's own completion, at two seats) can hand it to the
+  // applier as `resolvingCard`. A trigger or ability carries none.
+  const spell = (!card.isAbility && !card.isTrigger) ? card : null;
+  const payload = { shape, ...(spell ? { resolvingCard: spell } : {}) };
+  if (!hasContinuation(walked.request)) {
+    // A trigger's two-seat request stays byte for byte what it always was.
+    return { handled: true, requests: [spell ? { ...walked.request, payload: { ...(walked.request.payload || {}), ...payload } } : walked.request] };
+  }
+  const asked = walked.request;
+  const { pool } = keepSacrificeFor(walked.state, asked.audience, shape);
+  const keep = Number.isFinite(asked.sacrifice) ? null : Math.min(asked.keep ?? 0, pool.length);
+  const sacrifice = Number.isFinite(asked.sacrifice) ? Math.min(asked.sacrifice, pool.length) : null;
+  const popped = popStack(walked.state);
+  return {
+    handled: true,
+    state: {
+      ...popped,
+      pendingKeepSacrifice: { ...asked, keep, sacrifice, payload: spell ? { ...(asked.payload || {}), ...payload } : { shape } },
+      logHistory: [...popped.logHistory,
+        Number.isFinite(sacrifice)
+          ? `[${label}] "${card.name}" resolves — choose ${sacrifice} ${shape.filter}(s) to SACRIFICE.`
+          : `[${label}] "${card.name}" resolves — choose ${keep} ${shape.filter}(s) to KEEP; the rest are sacrificed.`]
+    }
+  };
+};
+
 registerResumer(KEEP_SACRIFICE_KEY, (request, ctx) => {
   const shape = keepSacrificeShapeOf(request);
   const sourceCardName = request?.sourceCardName || 'request';
@@ -964,7 +1023,8 @@ registerResumer(KEEP_SACRIFICE_KEY, (request, ctx) => {
       shape,
       sourceCardName,
       controller: asSeat(request?.controller, 'player'),
-      ctx: { ...(ctx || {}), resolvingCard: null },
+      // EDHREC — the parked SPELL (Blasphemous Edict) is filed by this settle.
+      ctx: { ...(ctx || {}), resolvingCard: request?.payload?.resolvingCard || null },
       pop: (state) => state
     })
   };
@@ -2890,72 +2950,43 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // the arm below instead; it is left alone because events.js stamps
       // `event.controller`, so no shipped path produces such an id, and
       // because the guard is the one that must hold for the RESUMER too.
-      const audiences = printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s));
-
-      // Nobody to ask — every opponent has left the game. The trigger still
-      // resolves and still says so, exactly as an empty board does.
-      if (audiences.length === 0) {
-        const popped = popStack(state);
-        return {
-          handled: true,
-          state: applyMutations(
-            { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${NO_SACRIFICER_LINE}`] },
-            [], controller, { ...ctx, resolvingCard: card })
-        };
-      }
-
-      // 0.6.7 M2b, rewritten for the walk (§9.4, §0.4 M26). The comment this
-      // replaces said "only one side is ever ASKED, so no second modal is
-      // chained". With three opponents that is no longer true — but the
-      // hazard it named is still closed, and by a stronger rule: the walk
-      // COLLECTS every seat's answer and applies NOTHING until it completes,
-      // so no mutation runs while a question is open and no nested request
-      // can be born mid-walk. The invariant is now "at most one OPEN human
-      // request, and a walk parks exactly one": the seats before the human
-      // have answered but not acted, the seats after it have not been asked,
-      // and a request a dies trigger opens (a `pendingCardPick`) can only
-      // appear AFTER the settle, when the walk's own slot is already clear.
-      const walked = askEachSeat(state, audiences, {
-        decide: keepSacrificeDecide(shape, sourceCardName),
-        settle: keepSacrificeSettle({
-          shape, sourceCardName, controller,
-          ctx: { ...ctx, resolvingCard: card },
-          pop: popStack
-        }),
-        resumeKey: KEEP_SACRIFICE_KEY,
-        controller,
-        mode: 'simultaneous'
+      // The walk itself is shared with the spell and loyalty arms below; the
+      // departure filter here is the same one `askEachSeat` applies (fix
+      // round 1, P3 — see the note on NO_SACRIFICER_LINE).
+      return walkKeepSacrifice({
+        state, card, controller, ctx, shape, sourceCardName, popStack, label: 'Ability/Trigger', emptyLabel: 'Trigger',
+        audiences: printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s))
       });
-      if (!walked.request) return { handled: true, state: walked.state };
-      // A walk of ONE audience hands back the rung's request untouched: the
-      // table pops the item, parks it in `pendingKeepSacrifice` and settles it
-      // through today's completion handler. This is the whole two-seat game.
-      if (!hasContinuation(walked.request)) return { handled: true, requests: [walked.request] };
-      // A POD walk parked mid-way. The continuation has to survive into the
-      // slot, so the rung parks it itself — popping the item and writing the
-      // line the table's intake would have written, with the counts clamped
-      // to what the seat actually controls the same way.
-      const asked = walked.request;
-      const { pool } = keepSacrificeFor(walked.state, asked.audience, shape);
-      const keep = Number.isFinite(asked.sacrifice) ? null : Math.min(asked.keep ?? 0, pool.length);
-      const sacrifice = Number.isFinite(asked.sacrifice) ? Math.min(asked.sacrifice, pool.length) : null;
-      const popped = popStack(walked.state);
-      return {
-        handled: true,
-        state: {
-          ...popped,
-          // The PRINTED shape rides `payload` because the two counts above are
-          // clamped to THIS seat's pool for the modal; the seats still to
-          // answer must be sized by the card, not by the human's board. Only
-          // one seat is ever human (seats.js), so a walk parks at most once
-          // and the payload never has to survive a second park.
-          pendingKeepSacrifice: { ...asked, keep, sacrifice, payload: { shape } },
-          logHistory: [...popped.logHistory,
-            Number.isFinite(sacrifice)
-              ? `[Ability/Trigger] "${card.name}" resolves — choose ${sacrifice} ${shape.filter}(s) to SACRIFICE.`
-              : `[Ability/Trigger] "${card.name}" resolves — choose ${keep} ${shape.filter}(s) to KEEP; the rest are sacrificed.`]
-        }
-      };
+    }
+  }
+
+  // EDHREC — the same shape as a SPELL (Blasphemous Edict: "Each player
+  // sacrifices thirteen creatures of their choice") or an activated/loyalty
+  // ability (Liliana, Dreadhorde General's −4: "Each player sacrifices two
+  // creatures of their choice"). The printed subject decides the audience
+  // exactly as above; the "that player" and "target opponent" printings stay
+  // with the trigger arm, which has a step owner to read.
+  {
+    let ksAbility = null;
+    if (!card.isAbility && !card.isTrigger) {
+      const spells = compiledSpellEffects(card);
+      if (spells.length === 1 && soleKeepSacrifice(spells[0])) ksAbility = spells[0];
+    } else if (card.isAbility && card.ability && soleKeepSacrifice(card.ability)) {
+      ksAbility = card.ability;
+    }
+    const ks = ksAbility ? soleKeepSacrifice(ksAbility) : null;
+    if (ks) {
+      const printed = String(ks.raw || ksAbility.effectText || '').trim().toLowerCase();
+      const printedAudience = /^each player\b/.test(printed) ? apnapOrder(state)
+        : /^each opponent\b/.test(printed) ? opponentsOf(state, controller) : null;
+      if (printedAudience) {
+        return walkKeepSacrifice({
+          state, card, controller, ctx, shape: { ...ks, filter: ks.filter || 'creature' },
+          sourceCardName: (card.originalCard || card).name, popStack,
+          label: card.isAbility ? 'Ability/Trigger' : 'Spell',
+          audiences: printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s))
+        });
+      }
     }
   }
 

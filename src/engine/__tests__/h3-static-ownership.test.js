@@ -311,12 +311,17 @@ describe('0.6.3 H3 — gates that hide behind an ability word, and a subject tha
       .toBe('+1/+0 [vigilance]');
   });
 
-  it('a NEGATED subject refuses rather than inverting the grant', () => {
-    // "[\w']+" cannot cross the hyphen, so "Non-" is dropped and "Human"
-    // becomes the subtype: the anthem lands on exactly the creatures it
-    // excludes. Refusing is the only honest answer this vocabulary has.
+  it('a NEGATED subject inverts the word it negates: the nonlegendary Servo flies, a legendary one does not', () => {
+    // Until the EDHREC statics-vocabulary checkpoint a `non` prefix was refused
+    // outright (the hyphen split "Non-Human" into the subtype it excluded).
+    // `subjectWordMatches` now negates whatever the word reads.
     expect(grants('Cybermen Squadron', 'Artifact Creature — Cyberman',
-      'Nonlegendary artifact creatures you control have flying.', 'Servo')).toBe('nothing');
+      'Nonlegendary artifact creatures you control have flying.', 'Servo')).toBe('+0/+0 [flying]');
+    const squadron = card('Cybermen Squadron', 'Artifact Creature — Cyberman',
+      'Nonlegendary artifact creatures you control have flying.', { power: 3, toughness: 3 });
+    const legend = card('Legendary Servo', 'Legendary Artifact Creature — Servo', '', { instanceId: 'h3_legend_servo', power: 1, toughness: 1 });
+    const map = computeStatics({ playerBattlefield: [squadron, legend], aiBattlefield: [] });
+    expect(map.get('h3_legend_servo')).toBeUndefined();
   });
 
   it('a subtype is a WORD, not a substring — Rats do not include Pirates', () => {
@@ -355,14 +360,23 @@ describe('0.6.3 H3 — the four amendments the adversarial pass measured', () =>
       { power: 2, toughness: 2 }))).toBe('nothing');
   });
 
-  it('a subject a TYPE LINE can never carry is refused, not left to fail silently', () => {
-    // ownsStaticGrant asks the pattern, so these read as owned coverage while
-    // granting nothing to anybody. All three ship in preset decks.
+  it('a COLOUR subject reads the card\'s colours: Murkfiend Liege grants its green and blue creatures and nobody else', () => {
+    // Until the EDHREC statics-vocabulary checkpoint a colour was "a subject a
+    // type line can never carry" and was refused outright (ownsStaticGrant
+    // asks the pattern, so the refusal kept the claim honest). It is now read
+    // off the card's colours (engine/colors.js), and the claim is real.
     const murkfiend = card('Murkfiend Liege', 'Creature — Horror',
       'Other green creatures you control get +1/+1.\nOther blue creatures you control get +1/+1.',
       { power: 4, toughness: 4 });
+    // The colourless bystanders still get nothing…
     expect(grantsTo(murkfiend)).toBe('nothing');
-    expect(ownsStaticGrant(murkfiend)).toBe(false);
+    expect(ownsStaticGrant(murkfiend)).toBe(true);
+    // …a green creature gets +1/+1, a red one nothing.
+    const green = card('Green Bear', 'Creature — Bear', '', { instanceId: 'h3_green', colors: ['G'], power: 2, toughness: 2 });
+    const red = card('Red Bear', 'Creature — Bear', '', { instanceId: 'h3_red', colors: ['R'], power: 2, toughness: 2 });
+    const colourMap = computeStatics({ playerBattlefield: [murkfiend, green, red], aiBattlefield: [] });
+    expect(colourMap.get('h3_green').powerDelta).toBe(1);
+    expect(colourMap.get('h3_red')).toBeUndefined();
 
     // 0.7.0 P6 — `commander` came OUT of the inexpressible set, because it is
     // the one subject this FORMAT guarantees has exactly one referent per

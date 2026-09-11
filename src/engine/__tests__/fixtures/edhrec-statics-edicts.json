@@ -1,0 +1,76 @@
+{
+ "cards": [
+  {
+   "name": "Accursed Marauder",
+   "typeLine": "Creature \u2014 Zombie Warrior",
+   "rulesText": "When this creature enters, each player sacrifices a nontoken creature of their choice.",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "1",
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "d8ad23a1-0b43-48ea-9fbe-d89b29194509"
+  },
+  {
+   "name": "Blasphemous Edict",
+   "typeLine": "Sorcery",
+   "rulesText": "You may pay {B} rather than pay this spell's mana cost if there are thirteen or more creatures on the battlefield.\nEach player sacrifices thirteen creatures of their choice.",
+   "manaCost": "{3}{B}{B}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "6cf50e21-0f60-4e9a-b910-ebe1bad2a29e"
+  },
+  {
+   "name": "Dusk // Dawn",
+   "typeLine": "Sorcery",
+   "rulesText": "Destroy all creatures with power 3 or greater.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Aftermath"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "7bc3f92f-68a2-4934-afc4-89f6d0e8cf98"
+  },
+  {
+   "name": "Elesh Norn, Grand Cenobite",
+   "typeLine": "Legendary Creature \u2014 Phyrexian Praetor",
+   "rulesText": "Vigilance\nOther creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.",
+   "manaCost": "{5}{W}{W}",
+   "cmc": 7,
+   "power": "4",
+   "toughness": "7",
+   "keywords": [
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "958d71ff-c9f7-46f0-96ca-79e7f4d65a16"
+  }
+ ]
+}

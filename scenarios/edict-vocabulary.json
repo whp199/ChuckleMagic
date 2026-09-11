@@ -1,0 +1,18 @@
+{
+  "name": "edict-vocabulary",
+  "note": "Blasphemous Edict cast by the human at four seats: the keep-sacrifice walk reached from a spell, the human's own choice through the sacrifice modal, every AI seat sacrificing by policy; then Dusk destroying by live power with nothing to ask.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": { "battlefield": ["Piper of the Swarm", "Dauthi Horror"], "hand": ["Blasphemous Edict"], "mana": { "B": 2, "C": 3 }, "library": ["Swamp", "Swamp", "Swamp", "Swamp", "Swamp"] },
+  "ai": { "battlefield": ["Dark-Dweller Oracle"], "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai2": { "battlefield": ["Izzet Chemister", "Audacious Reshapers"], "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

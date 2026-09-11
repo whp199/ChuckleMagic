@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [EDHREC gaps through life and draw events](milestones/edhrec-life-events.md),
-following [EDHREC gaps through shared statics](milestones/edhrec-shared-statics.md).
+Checkpoint: 2026-09-11, after [EDHREC gaps through statics vocabulary, power wipes and edicts](milestones/edhrec-statics-edicts.md),
+following [EDHREC gaps through life and draw events](milestones/edhrec-life-events.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -99,12 +99,16 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **789/1000 executable card buckets and 1400/1775
-served effect rows**, with 313 cards having at least one
+The cached top 1,000 now has **793/1000 executable card buckets and 1415/1775
+served effect rows**, with 306 cards having at least one
 unserved row. No card or ability regressed at this checkpoint. Sanguine Bond,
 Exquisite Blood, Bloodthirsty Conqueror, Vito, Enduring Tenacity and Sheoldred,
 the Apocalypse are served through the
-[life and draw events checkpoint](milestones/edhrec-life-events.md).
+[life and draw events checkpoint](milestones/edhrec-life-events.md); Elesh
+Norn, Forsaken Monument, Flowering of the White Tree, Ohran Frostfang, the
+Banners, Caged Sun, Dusk, Elspeth's −3, Blasphemous Edict, Accursed Marauder,
+Liliana's −4 and Massacre Wurm through the
+[statics vocabulary, power wipes and edicts checkpoint](milestones/edhrec-statics-edicts.md).
 
 High-ranked findings include Deflecting Swat; Boseiju, Who Endures; Chrome
 Mox; Rhythm of the Wild; Animate Dead; Sensei's Divining Top; Mirkwood Bats;

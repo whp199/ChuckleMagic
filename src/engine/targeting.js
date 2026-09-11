@@ -8,6 +8,7 @@
 // a 1v1 commander game.
 
 import { hasKeyword, hasKeywordWithStatics, toNumber } from '../services/rules';
+import { cardColors } from './colors';
 import { staticsFor } from './statics';
 import { spellManaValue } from './delayedMana';
 import {CREATURE_TYPES,creatureTypeNames} from './creatureTypeEffects';
@@ -65,42 +66,9 @@ export const hasShroud = (card, staticsMap = null) =>
 export const hasHexproof = (card, staticsMap = null) =>
   hasKeywordWithStatics(card, 'hexproof', staticsMap);
 
-const COLOR_WORDS = ['white', 'blue', 'black', 'red', 'green'];
-const COLOR_LETTERS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
-
-/** The set of colors a card is (lowercase words). */
-export const cardColors = (card) => {
-  const colors = new Set();
-  if (Array.isArray(card?.tempColors)) {
-    card.tempColors.forEach(l=>{const word=COLOR_LETTERS[l];if(word)colors.add(word);});
-    return colors;
-  }
-  // 0.8.5 S19 — a colour-SETTING effect (CR 613 layer 5: "becomes a green Elk
-  // creature", Oko's +1) writes `setColors`, an array of colour letters, and
-  // that is the whole answer: the mana cost still on the card is no longer
-  // what its colour is. Written by engine/vanilla.js and by nothing else.
-  if (Array.isArray(card?.setColors)) {
-    card.setColors.forEach(l => { const w = COLOR_LETTERS[String(l).toUpperCase()]; if (w) colors.add(w); });
-    return colors;
-  }
-  // Printed colors and token color definitions are copiable characteristics.
-  // A token's empty mana cost does not make a black Horror colorless.
-  if (Array.isArray(card?.colors)) {
-    card.colors.forEach(l => { const w = COLOR_LETTERS[String(l).toUpperCase()]; if (w) colors.add(w); });
-    return colors;
-  }
-  const declared = String(card?.color || '').toLowerCase();
-  COLOR_WORDS.forEach(w => { if (new RegExp(`\\b${w}\\b`).test(declared)) colors.add(w); });
-  const cost = card?.manaCost || '';
-  const pips = cost.match(/\{[^}]+\}/g) || [];
-  pips.forEach(p => {
-    const inner = p.slice(1, -1).toUpperCase();
-    if (COLOR_LETTERS[inner]) colors.add(COLOR_LETTERS[inner]);
-  });
-  const tl = (card?.typeLine || '').toLowerCase();
-  COLOR_WORDS.forEach(w => { if (tl.includes(w)) colors.add(w); });
-  return colors;
-};
+// EDHREC — `cardColors` moved to engine/colors.js (a leaf statics.js can
+// import); re-exported here so every caller is unchanged.
+export { cardColors };
 
 /**
  * "Protection from <color>" clauses on this card → array of color words.

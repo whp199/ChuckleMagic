@@ -4857,7 +4857,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.6.7 M2 — what the selection MEANS depends on which printing asked.
       // Archfiend's picks what stays; "sacrifices a creature of their choice"
       // picks what goes, and reading one as the other sacrifices the board.
-      const pool = sacrificePool(prev.playerBattlefield, req.filter || 'creature');
+      const pool = sacrificePool(prev.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken });
       const doomed = Number.isFinite(req.sacrifice)
         ? pool.filter(c => picked.has(c.instanceId))
         : pool.filter(c => !picked.has(c.instanceId));
@@ -4865,7 +4865,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return applyMutations(
         { ...prev, pendingKeepSacrifice: null,
           logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER sacrifices ${doomed.length} ${req.filter || 'creature'}(s).`] },
-        muts, 'player', { tokensData });
+        muts, 'player', { tokensData, resolvingCard: req.payload?.resolvingCard || null });
     });
   };
 
@@ -6978,12 +6978,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // 0.6.7 M2 — the shared pool answer, and the filter travels: it is
             // not always `creature`.
             const ksFilter = request.filter || 'creature';
-            const pool = sacrificePool(popped.playerBattlefield, ksFilter);
+            const pool = sacrificePool(popped.playerBattlefield, ksFilter, { nontoken: !!request.nontoken });
             return {
               ...popped,
               pendingKeepSacrifice: {
                 sourceCardName: request.sourceCardName,
                 filter: ksFilter,
+                // EDHREC — the nontoken pool (Accursed Marauder) and the parked
+                // SPELL to file (Blasphemous Edict) travel with the request.
+                ...(request.nontoken ? { nontoken: true } : {}),
+                ...(request.payload?.resolvingCard ? { payload: { resolvingCard: request.payload.resolvingCard } } : {}),
                 keep: Number.isFinite(request.keep) ? Math.min(request.keep, pool.length) : null,
                 sacrifice: Number.isFinite(request.sacrifice) ? Math.min(request.sacrifice, pool.length) : null
               },
@@ -9382,7 +9386,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     if (s.pendingKeepSacrifice) {
       const req = s.pendingKeepSacrifice;
-      const pool = sacrificePool(s.playerBattlefield, req.filter || 'creature');
+      const pool = sacrificePool(s.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken });
       // FIRST fix pass, 0.9.2 — through the ENGINE's `keepSacrificePolicy`,
       // the third and last hand-rolled copy of this answer. It was neither
       // wrong-sized nor wrong-meaning (unlike the Cancel copy the triage pass
@@ -11646,7 +11650,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           slice did. */}
       {gameState?.pendingKeepSacrifice && (() => {
         const ksReq = gameState.pendingKeepSacrifice;
-        const ksCandidates = sacrificePool(gameState.playerBattlefield, ksReq.filter || 'creature');
+        const ksCandidates = sacrificePool(gameState.playerBattlefield, ksReq.filter || 'creature', { nontoken: !!ksReq.nontoken });
         const ksSacrificing = Number.isFinite(ksReq.sacrifice);
         const ksCount = Math.min(ksSacrificing ? ksReq.sacrifice : ksReq.keep, ksCandidates.length);
         return (

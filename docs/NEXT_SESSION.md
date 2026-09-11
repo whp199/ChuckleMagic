@@ -4,7 +4,23 @@
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.
 
-**Latest checkpoint: EDHREC gaps through life and draw events.** A `lifeGained`
+**Latest checkpoint: EDHREC gaps through statics vocabulary, power wipes and
+edicts.** The anthem subject matcher reads colours, combat and tap states,
+token-ness and `non` negations off the card, the lord regex takes "of the
+chosen type|color" and the opponents' form, a lord's ward rides as a
+parameter; the wipe carries a live-power floor; the edict reads every number
+word and "nontoken", and its walk is reached from a spell and a loyalty
+ability as well as a trigger; the mass pump has an opponents' form. See
+[the milestone](milestones/edhrec-statics-edicts.md): 15 new tests, two
+browser cases, 9,029 passing tests plus one expected failure. The cached top 1,000 is 793/1000 card buckets and
+1415/1775 effect rows, with 306 cards retaining unserved rows; Simic Ramp
+gained Murkfiend Liege. A fresh 132-second pod passes without stalls or
+refusals. This checkpoint is not a release; 0.13.0 stays the baseline. Next:
+continue down the top 1,000 by shared mechanism (Channel and the from-hand
+activations — Boseiju, Otawara, the Spirit Guides; the change-the-target rung —
+Deflecting Swat, Bolt Bend; "can't be countered" statics).
+
+**Preceding checkpoint: EDHREC gaps through life and draw events.** A `lifeGained`
 event from the three life writers, "that much" bound to the firing event's
 amount, and "they" read as the event's actor serve Sanguine Bond, Vito,
 Enduring Tenacity, Exquisite Blood, Bloodthirsty Conqueror and Sheoldred, the
@@ -814,7 +830,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

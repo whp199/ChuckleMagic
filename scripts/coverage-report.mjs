@@ -391,6 +391,10 @@ const classify = (card, engine) => {
     if (impulse.length === 1 && engine.abilities.soleMillThenPick?.(impulse[0])) {
       return { bucket: 'spellExecutes', executable: true };
     }
+    // EDHREC — the edict spell (Blasphemous Edict): rung-only, same terms.
+    if (impulse.length === 1 && engine.abilities.soleKeepSacrifice?.(impulse[0])) {
+      return { bucket: 'spellExecutes', executable: true };
+    }
     if (engine.abilities.soleApexShape?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
@@ -982,6 +986,8 @@ export const classifyPerAbility = (card, engine) => {
     if (a.kind === 'spell' && A.soleRevealPiles?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
     // Deck D — the mandatory mill-then-choose spell (Incarnation Technique).
     if (a.kind === 'spell' && A.soleMillThenPick?.(A.compiledSpellEffects(card)?.[0])) return { text, served: true, by: 'decision' };
+    // EDHREC — the edict spell (Blasphemous Edict).
+    if (a.kind === 'spell' && A.soleKeepSacrifice?.(A.compiledSpellEffects(card)?.[0])) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.groupedGraveyardReturnShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'announced targets'};
     if (a.kind === 'spell' && A.handResolutionCastShape?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };

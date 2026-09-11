@@ -2152,11 +2152,15 @@ const EFFECT_TEMPLATES = [
   {
     // 0.8.0 S9 — "that player" is the opponent whose step it is (Sheoldred,
     // Whispering One's "each opponent's upkeep"); two players, one opponent.
-    re: /^(?:each player|each opponent|that player|target opponent) sacrifices (a|an|one|two|three|\d+) (creature|permanent|artifact|enchantment|land)s? of their choice\.?$/i,
+    // EDHREC — the count takes every printed number word (Blasphemous Edict's
+    // "thirteen"), and "nontoken" (Accursed Marauder) narrows the pool the
+    // rung offers — a token cannot be the one that goes.
+    re: /^(?:each player|each opponent|that player|target opponent) sacrifices (a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|\d+) (nontoken )?(creature|permanent|artifact|enchantment|land)s? of their choice\.?$/i,
     build: (m) => ({
       kind: 'keepSacrifice',
       sacrifice: /^(a|an)$/i.test(m[1]) ? 1 : (toCount(m[1]) ?? 1),
-      filter: m[2].toLowerCase()
+      filter: m[3].toLowerCase(),
+      ...(m[2] ? { nontoken: true } : {})
     })
   },
   {
@@ -2747,6 +2751,13 @@ const EFFECT_TEMPLATES = [
     }
   },
   {
+    // EDHREC — the OPPONENTS' form (Massacre Wurm's entry: "creatures your
+    // opponents control get -2/-2 until end of turn"): every other live
+    // seat's field, the same temporary grant.
+    re: /^creatures your opponents control get ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
+    build: (m) => ({ kind: 'massPump', audience: 'opponents', filter: null, power: parseInt(m[1], 10), toughness: parseInt(m[2], 10) })
+  },
+  {
     re: /^(?!target\b)(?:(.+?)\s+)?creatures? you control gets? ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
     build: (m) => {
       if (/\btarget\b/i.test(m[1] || '')) return { kind: 'unparsed' };  // E1, as above
@@ -3083,9 +3094,22 @@ function parseWipeFilter(raw) {
     text = text.slice(0, controlMatch.index).trim();
   }
 
+  // EDHREC — a POWER threshold (Dusk's "creatures with power 3 or greater",
+  // Elspeth, Sun's Champion's −3). Carried as the applier's `powerGt`, which
+  // reads LIVE power (counters and anthems folded in — the Fell the Mighty
+  // rule), so "3 or greater" is "greater than 2". Stripped before the type
+  // is read; nothing else in the phrase is claimed.
+  let powerGt;
+  const powerFloor = text.match(/\s+with power (\d+) or greater$/);
+  if (powerFloor) {
+    powerGt = Number(powerFloor[1]) - 1;
+    text = text.slice(0, powerFloor.index).trim();
+  }
+  const withPower = (atom) => (atom && powerGt !== undefined ? { ...atom, powerGt } : atom);
+
   const TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'permanent', 'battle'];
   const nonToken=text.match(/^nontoken (creatures|artifacts|enchantments|planeswalkers|lands|permanents|battles)$/);
-  if(nonToken)return {kind:'wipe',filter:nonToken[1].replace(/s$/,''),side,nontoken:true};
+  if(nonToken)return withPower({kind:'wipe',filter:nonToken[1].replace(/s$/,''),side,nontoken:true});
 
   // 0.7.13 — a COMPOUND type filter: "Destroy all artifacts and enchantments"
   // (Cleansing Nova mode 2).
@@ -3116,7 +3140,7 @@ function parseWipeFilter(raw) {
       if (!TYPES.includes(one)) return null;
       types.push(one);
     }
-    return { kind: 'wipe', filter: types, side, ...(side === 'opponent' ? { scope: 'each' } : {}) };
+    return withPower({ kind: 'wipe', filter: types, side, ...(side === 'opponent' ? { scope: 'each' } : {}) });
   }
 
   // 0.6.0 E4 — type EXCLUSIONS. "nonartifact creatures" (Their Name Is
@@ -3146,8 +3170,8 @@ function parseWipeFilter(raw) {
   // resolves — the filter itself only speaks 'player'/'ai'/'both'. Step 3D —
   // 'opponent' is EVERY live opponent ("your opponents control", "each
   // opponent controls"): the emitter resolves it to the seat list.
-  return { kind: 'wipe', filter: singular, side, ...(side === 'opponent' ? { scope: 'each' } : {}), ...(notTypes.length > 0 ? { notTypes } : {}),
-    ...(notSubtypes.length > 0 ? { notSubtypes } : {}) };
+  return withPower({ kind: 'wipe', filter: singular, side, ...(side === 'opponent' ? { scope: 'each' } : {}), ...(notTypes.length > 0 ? { notTypes } : {}),
+    ...(notSubtypes.length > 0 ? { notSubtypes } : {}) });
 }
 
 /**
@@ -6788,6 +6812,10 @@ export const compiledSpellEffects = (card) => {
   // for its own rung on the same terms: the pick is made from the graveyard
   // after the mill, which only resolution can open.
   if (abilities.length === 1 && soleMillThenPick(abilities[0])) return abilities;
+  // EDHREC — the edict SPELL (Blasphemous Edict): the keep-sacrifice shape
+  // escapes for its own rung, which walks every printed seat through the
+  // same request the trigger printing has always used.
+  if (abilities.length === 1 && soleKeepSacrifice(abilities[0])) return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='lookChooseGraveyard')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='sacrificeRollReanimate')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='opponentSequence')return abilities;
@@ -7268,8 +7296,10 @@ export const soleKeepSacrifice = (ability) => {
  * Elemental's "permanent" arrived. A pool computed four ways is four chances to
  * disagree about what the player was even choosing from.
  */
-export const sacrificePool = (cards, filter = 'creature') =>
+export const sacrificePool = (cards, filter = 'creature', { nontoken = false } = {}) =>
   (cards || []).filter(c => !c.phasedOut &&
+    // EDHREC — "a nontoken creature of their choice" (Accursed Marauder).
+    !(nontoken && c.isToken) &&
     (filter === 'permanent' || String(c?.typeLine || '').toLowerCase().includes(filter)));
 
 /**
@@ -7888,6 +7918,8 @@ export const decisionServedActivated = (ability) => {
   if(isUnearthAbility(ability))return true;
   // Deck D — Tomb Fortress: mill four, then choose a creature card to return.
   if (['activated', 'loyalty'].includes(ability?.kind) && soleMillThenPick(ability)) return true;
+  // EDHREC — the edict as a loyalty ability (Liliana, Dreadhorde General's −4).
+  if (['activated', 'loyalty'].includes(ability?.kind) && soleKeepSacrifice(ability)) return true;
   if(['activated','loyalty'].includes(ability?.kind)&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;
   if(targetRedirectionShape(ability))return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&ability.effects[0].kind==='opponentSequence')return true;
@@ -9297,7 +9329,11 @@ export const toMutations = (ability, ctx = {}) => {
         const fieldKey = zoneKey(e.targetPlayer ? targetId : asSeat(controller, 'ai'), 'Battlefield');
         const wantCreature = e.kind === 'massPump' || e.scope !== 'permanent';
         const statics = computeStatics(state);
-        const ids = (state[fieldKey] || []).filter(c => {
+        // EDHREC — the opponents' form reaches every other live seat's field.
+        const pool = e.audience === 'opponents'
+          ? othersOf().flatMap(s => state[zoneKey(s, 'Battlefield')] || [])
+          : (state[fieldKey] || []);
+        const ids = pool.filter(c => {
           if (c.phasedOut) return false;
           const tl = effectiveTypeLine(c,statics).toLowerCase();
           if (wantCreature && !tl.includes('creature')) return false;
@@ -10238,6 +10274,8 @@ export const toMutations = (ability, ctx = {}) => {
             ...(e.notTypes ? { notTypes: e.notTypes } : {}),
             ...(e.notSubtypes ? { notSubtypes: e.notSubtypes } : {}),
             ...(e.nontoken ? {nontoken:true} : {}),
+            // EDHREC — the printed power floor (Dusk, Elspeth's −3), live power.
+            ...(e.powerGt !== undefined ? { powerGt: e.powerGt } : {}),
             ...thresholdFields
           },
           exile: !!e.exile

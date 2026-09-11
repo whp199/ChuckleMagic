@@ -160,3 +160,41 @@ export const conqueror = (owner, over = {}) => perm(owner, 'conqueror', 'Bloodth
 export const tenacity = (owner, over = {}) => perm(owner, 'tenacity', 'Enduring Tenacity', 'Enchantment Creature — Snake Glimmer', { rulesText: TENACITY_TEXT, manaCost: '{2}{B}{B}', cmc: 4, power: '4', toughness: '3', ...over });
 export const sheoldred = (owner, over = {}) => perm(owner, 'sheoldred', 'Sheoldred, the Apocalypse', 'Legendary Creature — Phyrexian Praetor', { rulesText: SHEOLDRED_TEXT, keywords: ['Deathtouch'], manaCost: '{2}{B}{B}', cmc: 4, power: '4', toughness: '5', ...over });
 export const pridemate = (owner, over = {}) => perm(owner, 'pridemate', "Ajani's Pridemate", 'Creature — Cat Soldier', { rulesText: PRIDEMATE_TEXT, manaCost: '{1}{W}', cmc: 2, power: '2', toughness: '2', ...over });
+
+// ---- EDHREC batch: statics subject vocabulary, power-threshold wipes, edicts — real Scryfall text ----
+export const ELESH_NORN_TEXT = 'Vigilance\nOther creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.';
+export const FORSAKEN_MONUMENT_TEXT = 'Colorless creatures you control get +2/+2.\nWhenever you tap a permanent for {C}, add an additional {C}.\nWhenever you cast a colorless spell, you gain 2 life.';
+export const FLOWERING_TEXT = 'Legendary creatures you control get +2/+1 and have ward {1}.\nNonlegendary creatures you control get +1/+1.';
+export const FROSTFANG_TEXT = 'Attacking creatures you control have deathtouch.\nWhenever a creature you control deals combat damage to a player, draw a card.';
+export const VANQUISHERS_BANNER_TEXT = 'As this artifact enters, choose a creature type.\nCreatures you control of the chosen type get +1/+1.\nWhenever you cast a creature spell of the chosen type, draw a card.';
+export const CAGED_SUN_TEXT = "As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+1.\nWhenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color.";
+export const HERALDIC_BANNER_TEXT = 'As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+0.\n{T}: Add one mana of the chosen color.';
+export const DUSK_TEXT = 'Destroy all creatures with power 3 or greater.';
+export const ELSPETH_TEXT = '+1: Create three 1/1 white Soldier creature tokens.\n−3: Destroy all creatures with power 4 or greater.\n−7: You get an emblem with "Creatures you control get +2/+2 and have flying."';
+export const BLASPHEMOUS_EDICT_TEXT = "You may pay {B} rather than pay this spell's mana cost if there are thirteen or more creatures on the battlefield.\nEach player sacrifices thirteen creatures of their choice.";
+export const ACCURSED_MARAUDER_TEXT = 'When this creature enters, each player sacrifices a nontoken creature of their choice.';
+export const LILIANA_DREADHORDE_TEXT = 'Whenever a creature you control dies, draw a card.\n+1: Create a 2/2 black Zombie creature token.\n−4: Each player sacrifices two creatures of their choice.\n−9: Each opponent chooses a permanent they control of each permanent type and sacrifices the rest.';
+export const MASSACRE_WURM_TEXT = 'When this creature enters, creatures your opponents control get -2/-2 until end of turn.\nWhenever a creature an opponent controls dies, that player loses 2 life.';
+export const eleshNorn = (owner, over = {}) => perm(owner, 'norn', 'Elesh Norn, Grand Cenobite', 'Legendary Creature — Phyrexian Praetor', { rulesText: ELESH_NORN_TEXT, keywords: ['Vigilance'], manaCost: '{5}{W}{W}', cmc: 7, power: '4', toughness: '7', ...over });
+export const forsakenMonument = (owner, over = {}) => perm(owner, 'monument', 'Forsaken Monument', 'Legendary Artifact', { rulesText: FORSAKEN_MONUMENT_TEXT, manaCost: '{5}', cmc: 5, ...over });
+export const flowering = (owner, over = {}) => perm(owner, 'flowering', 'Flowering of the White Tree', 'Legendary Enchantment', { rulesText: FLOWERING_TEXT, manaCost: '{W}{W}', cmc: 2, ...over });
+export const frostfang = (owner, over = {}) => perm(owner, 'frostfang', 'Ohran Frostfang', 'Snow Creature — Snake', { rulesText: FROSTFANG_TEXT, manaCost: '{3}{G}{G}', cmc: 5, power: '2', toughness: '6', ...over });
+export const vanquishersBanner = (owner, over = {}) => perm(owner, 'vbanner', "Vanquisher's Banner", 'Artifact', { rulesText: VANQUISHERS_BANNER_TEXT, manaCost: '{5}', cmc: 5, ...over });
+export const cagedSun = (owner, over = {}) => perm(owner, 'cagedsun', 'Caged Sun', 'Artifact', { rulesText: CAGED_SUN_TEXT, manaCost: '{6}', cmc: 6, ...over });
+export const heraldicBanner = (owner, over = {}) => perm(owner, 'hbanner', 'Heraldic Banner', 'Artifact', { rulesText: HERALDIC_BANNER_TEXT, manaCost: '{3}', cmc: 3, ...over });
+export const dusk = (owner, over = {}) => perm(owner, 'dusk', 'Dusk // Dawn', 'Sorcery', { rulesText: DUSK_TEXT, manaCost: '{2}{W}{W}', cmc: 4, ...over });
+export const elspeth = (owner, over = {}) => perm(owner, 'elspeth', "Elspeth, Sun's Champion", 'Legendary Planeswalker — Elspeth', { rulesText: ELSPETH_TEXT, manaCost: '{4}{W}{W}', cmc: 6, loyalty: 4, ...over });
+export const blasphemousEdict = (owner, over = {}) => perm(owner, 'edict', 'Blasphemous Edict', 'Sorcery', { rulesText: BLASPHEMOUS_EDICT_TEXT, manaCost: '{3}{B}{B}', cmc: 5, ...over });
+export const accursedMarauder = (owner, over = {}) => perm(owner, 'marauder', 'Accursed Marauder', 'Creature — Zombie Warrior', { rulesText: ACCURSED_MARAUDER_TEXT, manaCost: '{1}{B}', cmc: 2, power: '2', toughness: '1', ...over });
+export const lilianaDreadhorde = (owner, over = {}) => perm(owner, 'lilianadg', 'Liliana, Dreadhorde General', 'Legendary Planeswalker — Liliana', { rulesText: LILIANA_DREADHORDE_TEXT, manaCost: '{4}{B}{B}', cmc: 6, loyalty: 6, ...over });
+export const massacreWurm = (owner, over = {}) => perm(owner, 'wurm', 'Massacre Wurm', 'Creature — Phyrexian Wurm', { rulesText: MASSACRE_WURM_TEXT, manaCost: '{3}{B}{B}{B}', cmc: 6, power: '6', toughness: '5', ...over });
+/** A creature with an explicit colour, power and toughness; `over` may add a type line, flags or a token mark. */
+export const critter = (owner, id, name, colors, power, toughness, over = {}) =>
+  perm(owner, id, name, 'Creature — Beast', { colors, manaCost: colors.length ? `{1}${colors.map(c => `{${c}}`).join('')}` : '{2}', cmc: 2, power: String(power), toughness: String(toughness), ...over });
+export const triggerItem = (source, ability, controller, eventType = 'etb', over = {}) => ({
+  instanceId: `stack_${source.instanceId}_trigger`,
+  card: { name: `${source.name} Trigger`, typeLine: 'Triggered Ability', manaCost: '', cmc: 0, rulesText: ability.effectText || ability.raw,
+    instanceId: `${source.instanceId}_trigger`, isTrigger: true, originalCard: source, ability },
+  controller, isTrigger: true, targetCardId: null, countered: false,
+  triggerContext: { eventType, subjectName: source.name, subjectController: controller, payload: null, subject: null }, ...over
+});

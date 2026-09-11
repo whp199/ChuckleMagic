@@ -38,7 +38,8 @@ const CODE = SRC.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n
 describe('the auto-answer reads the engine’s keep-sacrifice policy', () => {
   it('answers through `keepSacrificePolicy`, handed the request itself', () => {
     expect(CODE).toMatch(
-      /const pool = sacrificePool\(s\.playerBattlefield, req\.filter \|\| 'creature'\);\s*handleCompleteKeepSacrifice\(keepSacrificePolicy\(pool, req\)\);/
+      // EDHREC — the pool takes the request's nontoken flag (Accursed Marauder).
+      /const pool = sacrificePool\(s\.playerBattlefield, req\.filter \|\| 'creature', \{ nontoken: !!req\.nontoken \}\);\s*handleCompleteKeepSacrifice\(keepSacrificePolicy\(pool, req\)\);/
     );
   });
 

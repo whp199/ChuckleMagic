@@ -11,6 +11,7 @@ import {commanderEntries} from './commandZone';
 import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts } from '../services/rules';
 import {requiredFlashCost} from './castingTiming';
 import { effectiveTypeLine } from './replacements';
+import { cardColors } from './colors';
 import { creatureTypeNames } from './creatureTypeEffects';
 import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
@@ -61,7 +62,15 @@ export const grantsArtifactTypeWithCounters = card => String(card?.rulesText || 
 // for zero mana, in a shipped precon. Same root mistake as the 0.6.3 H1 attach
 // clause one row over — a regex answering a question about a game object
 // without asking which ability owns the sentence.
-const LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you control get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
+// EDHREC — group 4 is the optional "of the chosen type|color" (Vanquisher's
+// Banner, Caged Sun, Heraldic Banner): read against the choice the source
+// made as it entered, the Herald's Horn rule — no choice stamped, nothing
+// granted. The P/T and tail groups moved to 5, 6 and 7.
+const LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you control(?:\s+of the chosen (type|color))? get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
+// EDHREC — the OPPONENTS' anthem (Elesh Norn, Grand Cenobite: "Creatures your
+// opponents control get -2/-2"): the same groups, applied to every other live
+// seat's creatures instead of the source's own field.
+const OPP_LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+your opponents control(?:\s+of the chosen (type|color))? get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
 
 // "Equipped creature gets +X/+Y" / "Enchanted creature gets +X/+Y"
 //
@@ -179,6 +188,50 @@ const singularCandidates = (word) => {
 // Roaming Throne stamped "Elf" gets the Elf lord's +1/+1 — its own third
 // clause ("the chosen type in addition to its other types") was implemented
 // and tested in 0.5.0 but wired to nothing.
+// EDHREC — subject words a TYPE LINE cannot carry but the board can answer:
+// a colour (Forsaken Monument's "Colorless creatures", Murkfiend Liege's
+// "Green creatures"), a combat or tap state (Ohran Frostfang's "Attacking
+// creatures"), token-ness. `non<word>` negates whatever <word> reads
+// (Flowering of the White Tree's "Nonlegendary creatures", "non-Human").
+const SUBJECT_QUALIFIERS = new Set([
+  'white', 'blue', 'black', 'red', 'green', 'colorless', 'multicolored', 'monocolored',
+  'attacking', 'blocking', 'tapped', 'untapped', 'token'
+]);
+const qualifierMatches = (card, w) => {
+  const colors = cardColors(card);
+  switch (w) {
+    case 'colorless': return colors.size === 0;
+    case 'multicolored': return colors.size >= 2;
+    case 'monocolored': return colors.size === 1;
+    case 'attacking': return !!card?.attacking;
+    case 'blocking': return !!card?.blocking;
+    case 'tapped': return !!card?.tapped;
+    case 'untapped': return !card?.tapped;
+    case 'token': return !!card?.isToken;
+    default: return colors.has(w);
+  }
+};
+const subjectWordMatches = (card, w, tl) => {
+  const neg = /^non-?(.+)$/.exec(w);
+  if (neg) return !subjectWordMatches(card, neg[1], tl);
+  if (SUBJECT_QUALIFIERS.has(w)) return qualifierMatches(card, w);
+  return singularCandidates(w).some(cand => new RegExp(`\\b${escapeRe(cand)}\\b`).test(tl));
+};
+// EDHREC — "of the chosen type|color": null when the sentence names no
+// choice, FALSE when it does and the source carries none (grant nothing),
+// else the predicate a target must pass.
+const chosenSubjectOf = (kind, source) => {
+  if (!kind) return null;
+  if (/^type$/i.test(kind)) {
+    const chosen = String(source?.chosenType || '').toLowerCase();
+    if (!chosen) return false;
+    return (target) => creatureTypeNames(target).some(t => String(t).toLowerCase() === chosen);
+  }
+  const chosen = String(source?.chosenColor || '').toLowerCase();
+  if (!chosen) return false;
+  return (target) => cardColors(target).has(chosen);
+};
+
 const matchesSubtype = (card, words) => {
   if (words.length === 0) return true; // no subtype qualifier — anthem
   // 0.7.0 P6 — `commander` is not a type line word, it is a GAME state the
@@ -199,8 +252,7 @@ const matchesSubtype = (card, words) => {
   // you control have deathtouch"), Piper of the Swarm ("Rats you control have
   // menace") and Dire Fleet Daredevil in the same 100 cards — so that deck's
   // Pirates quietly had deathtouch and menace.
-  return words.every(w =>
-    singularCandidates(w).some(cand => new RegExp(`\\b${escapeRe(cand)}\\b`).test(tl)));
+  return words.every(w => subjectWordMatches(card, w, tl));
 };
 
 const isCreature = (card) => effectiveTypeLine(card).toLowerCase().includes('creature');
@@ -278,7 +330,7 @@ const TRIGGER_OPENER = /^(whenever|when|at the beginning|at end of)\b/i;
 //                         right half the time and SILENT about it, where a
 //                         refusal is named by the coverage report.
 const NOT_A_STATIC =
-  /until end of turn|until your next turn|\bas long as\b|\bfor as long as\b|\bif you control\b|\bonly if\b|\bduring your turn\b|\bnon-?\w+/i;
+  /until end of turn|until your next turn|\bas long as\b|\bfor as long as\b|\bif you control\b|\bonly if\b|\bduring your turn\b/i;
 
 // "+1/+1 for each +1/+1 counter on this creature" — the ONE variable magnitude
 // this vocabulary can compute, because the source is right there in the scan.
@@ -302,40 +354,19 @@ const FOR_EACH_ANY = /\bfor each\b/i;
 // stamps `isCommander`, and `matchesSubtype` is taught to read that flag rather
 // than the type line. Guardian Augmenter's two clauses compiled `static/exact`
 // and were refused only because the vocabulary had no such noun.
-const INEXPRESSIBLE_SUBJECT = new Set([
-  'white', 'blue', 'black', 'red', 'green', 'colorless', 'multicolored', 'monocolored',
-  'each', 'tapped', 'untapped', 'attacking', 'blocking'
-]);
+// EDHREC — the colours, the combat and tap states and the token-ness came OUT:
+// `subjectWordMatches` reads them off the card (cardColors, `attacking`,
+// `tapped`, `isToken`), and `non<word>` negates whatever the word reads, so
+// the `\bnon-?\w+` refusal left NOT_A_STATIC in the same commit. `each`
+// stays: "each creature" names no side.
+const INEXPRESSIBLE_SUBJECT = new Set(['each']);
 const expressibleSubject = (words) =>
-  words.every(w => !INEXPRESSIBLE_SUBJECT.has(w) && !/^non/.test(w));
+  words.every(w => !INEXPRESSIBLE_SUBJECT.has(w));
 
-/**
- * Is a keyword we DO read broader on the board than the card grants it?
- *
- * 0.6.2 G8's rule ("a sentence that swallowed a second clause refuses whole"),
- * applied to the anthem and the P/T attach clause — H1 gave it only to the
- * keyword-only attach path. The discriminator is deliberately NOT "the tail
- * contains an inexpressible token", which refuses far too much:
- *   Bear Umbra        "…gets +2/+2 and has \"Whenever this creature attacks,
- *                      untap all lands you control.\"" — the tail yields NO
- *                      keyword, so the correct +2/+2 must survive.
- *   Akroma's Memorial "…have flying, first strike, vigilance, trample, haste,
- *                      and protection from black and from red." — protection is
- *                      not in the vocabulary, so nothing corrupt was read and
- *                      the five real keywords must survive.
- * Dropping a keyword this vocabulary does not know UNDER-claims, which is safe.
- * Broadening one it does know is the over-claim nobody notices:
- *   Dragonfire Blade  "hexproof from monocolored"  -> plain hexproof
- *   Bronze Guardian   "ward {2}"                   -> a ward nothing charges
- *   Hellraiser Goblin "haste and attack each combat if able" -> drawback dropped
- */
-const overclaimsKeyword = (tail, kws) => {
-  if (!kws || kws.length === 0) return false;
-  const t = String(tail || '');
-  if (/["“”]/.test(t)) return true;
-  if (conditionalTail(t)) return true;
-  return overclaimedKeywords(t, kws).length > 0;
-};
+// EDHREC — the whole-clause keyword veto (`overclaimsKeyword`) that the LORD
+// path used is gone: both anthem paths now take the 0.7.19 split rule
+// (`conditionalTail` refuses the sentence; `expressibleKeywords` drops the one
+// over-claimed keyword; `keywordParamsFrom` carries ward and protection).
 
 /**
  * 0.7.0 P5 — the two halves of the question above, separated, because on the
@@ -1184,30 +1215,44 @@ const computeStaticsUncached = (state) => {
           return;
         }
 
-        const m = sentence.match(LORD_RE);
+        const own = sentence.match(LORD_RE);
+        const m = own || sentence.match(OPP_LORD_RE);
         if (m) {
           const otherOnly = !!m[1];
           const headNoun = m[3] || '';
           // "creatures" as the head noun means the subtype (if any) sits in
           // group 2; any other head noun IS the subtype ("Other Elves ...").
           const sub = ((m[2] || '') + (/^creatures?$/i.test(headNoun) ? '' : ` ${headNoun}`)).trim();
-          const kws = parseKeywords(m[6]);
-          if (overclaimsKeyword(m[6], kws)) return;
+          // EDHREC — the tail takes the GRANT path's split rule (0.7.19): a
+          // conditional tail refuses the whole sentence; a parameterised
+          // keyword ("ward {1}", Flowering of the White Tree) is carried as
+          // a parameter and the readable rest survives. `overclaimsKeyword`
+          // used to refuse the whole sentence over the brace.
+          if (conditionalTail(m[7])) return;
+          const kws = expressibleKeywords(m[7], parseKeywords(m[7]));
+          const params = keywordParamsFrom(m[7]);
           const words = subtypeWords(sub);
           if (!expressibleSubject(words)) return;
+          const chosen = chosenSubjectOf(m[4], source);
+          if (chosen === false) return;
           // The only variable magnitude this vocabulary computes: the source's
           // OWN +1/+1 counters (Joraga Warcaller).
           const scale = FOR_EACH_OWN_COUNTER.test(sentence)
             ? toNumber(normalizeCounters(source)['+1/+1']) : 1;
-          const p = toNumber(m[4]) * scale;
-          const t = toNumber(m[5]) * scale;
-          field.forEach(target => {
+          const p = toNumber(m[5]) * scale;
+          const t = toNumber(m[6]) * scale;
+          // EDHREC — the opponents' anthem reaches every OTHER seat's field.
+          const targets = own ? field
+            : seatsOf(state).filter(s => s !== side).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []);
+          targets.forEach(target => {
             if (!isCreature(target)) return;
             if (otherOnly && target.instanceId === source.instanceId) return;
             if (!matchesSubtype(target, words)) return;
+            if (chosen && !chosen(target)) return;
             const rec = ensure(target.instanceId);
             rec.powerDelta += p;
             rec.toughnessDelta += t;
+            grantParams(rec, params, source);
             grantKeywords(rec,kws,source);
           });
         }
@@ -2448,11 +2493,14 @@ export const ownsStaticGrant = (card) => {
     // the SENTENCE is expressible, not whether it happens to be nonzero on
     // some board — the same distinction `probeHost` exists to preserve.
     if (selfCountBoostServed(sentence)) return true;
-    const m = sentence.match(LORD_RE);
+    const m = sentence.match(LORD_RE) || sentence.match(OPP_LORD_RE);
     if (m) {
       const headNoun = m[3] || '';
       const sub = ((m[2] || '') + (/^creatures?$/i.test(headNoun) ? '' : ` ${headNoun}`)).trim();
-      if (expressibleSubject(subtypeWords(sub)) && !overclaimsKeyword(m[6], parseKeywords(m[6]))) return true;
+      // EDHREC — MIRRORS the scan's LORD block: a conditional tail refuses; a
+      // readable subject is served whatever keyword the tail drops, because
+      // the P/T half always lands. Edit both, in the same commit.
+      if (!conditionalTail(m[7]) && expressibleSubject(subtypeWords(sub))) return true;
     }
     const g = sentence.match(GRANT_RE);
     if (!g) return false;
