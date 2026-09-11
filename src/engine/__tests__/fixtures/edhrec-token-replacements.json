@@ -1,0 +1,97 @@
+{
+ "cards": [
+  {
+   "name": "Academy Manufactor",
+   "typeLine": "Artifact Creature — Assembly-Worker",
+   "rulesText": "If you would create a Clue, Food, or Treasure token, instead create one of each.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": "1",
+   "toughness": "3",
+   "keywords": [
+    "Treasure",
+    "Food"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "f36d1d8b-8303-44a9-ab56-531931641ea2"
+  },
+  {
+   "name": "Ojer Taq, Deepest Foundation // Temple of Civilization",
+   "typeLine": "Legendary Creature — God // Land",
+   "rulesText": "Vigilance\nIf one or more creature tokens would be created under your control, three times that many of those tokens are created instead.\nWhen Ojer Taq dies, return it to the battlefield tapped and transformed under its owner's control.",
+   "manaCost": "{4}{W}{W}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "6",
+   "keywords": [
+    "Vigilance",
+    "Transform"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "486bb9a5-73f1-4cec-b097-fb07ac80b72e",
+   "cardFaces": [
+    {
+     "name": "Ojer Taq, Deepest Foundation",
+     "typeLine": "Legendary Creature — God",
+     "rulesText": "Vigilance\nIf one or more creature tokens would be created under your control, three times that many of those tokens are created instead.\nWhen Ojer Taq dies, return it to the battlefield tapped and transformed under its owner's control.",
+     "manaCost": "{4}{W}{W}",
+     "power": "6",
+     "toughness": "6"
+    },
+    {
+     "name": "Temple of Civilization",
+     "typeLine": "Land",
+     "rulesText": "(Transforms from Ojer Taq, Deepest Foundation.)\n{T}: Add {W}.\n{2}{W}, {T}: Transform this land. Activate only if you attacked with three or more creatures this turn and only as a sorcery.",
+     "manaCost": "",
+     "power": null,
+     "toughness": null
+    }
+   ],
+   "layout": "transform"
+  },
+  {
+   "name": "Peregrin Took",
+   "typeLine": "Legendary Creature — Halfling Citizen",
+   "rulesText": "If one or more tokens would be created under your control, those tokens plus an additional Food token are created instead. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\nSacrifice three Foods: Draw a card.",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "3",
+   "keywords": [
+    "Food"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "188da0ad-8524-4fb2-915e-1876dc9df89f"
+  },
+  {
+   "name": "Xorn",
+   "typeLine": "Creature — Elemental",
+   "rulesText": "If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "2",
+   "keywords": [
+    "Treasure"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "oracleId": "11d8fab8-93af-4291-80bd-cf9436e99f4b"
+  }
+ ]
+}

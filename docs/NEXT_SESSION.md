@@ -4,7 +4,22 @@
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.
 
-**Latest checkpoint: EDHREC gaps through the chosen type and colour.** One
+**Latest checkpoint: EDHREC gaps through the token-creation replacements.**
+Ojer Taq's "three times that many" creature tokens and Xorn's "plus an
+additional Treasure" ride replaceMutation's amount arm with a recipe filter;
+Peregrin Took's "plus an additional Food token" and Academy Manufactor's
+"instead create one of each" change the LIST of recipes one event mints, which
+`replaceTokenRecipes` (replacements.js) expresses for the whole batch at once —
+asked by `normalizeCreation` in tokenEntry.js, the one place tokens are minted.
+See [the milestone](milestones/edhrec-token-replacements.md): 8 new tests, four
+browser cases, 9,124 passing tests plus one expected failure. The cached top
+1,000 is 815/1000 card buckets and 1451/1773 effect rows, with 271 cards
+retaining unserved rows. A fresh 116-second pod passes without stalls or
+refusals. This checkpoint is not a release; 0.13.0 stays the baseline. Next:
+continue down the top 1,000 by shared mechanism (the "activate only if"
+conditions; Sensei's Divining Top; the opponent-draw triggers).
+
+**Preceding checkpoint: EDHREC gaps through the chosen type and colour.** One
 phrase on seven cards over five seams: the cast-time "Choose a creature type."
 ahead of a mass effect (Kindred Dominance, Raise the Palisade, Distant Melody)
 rides the type decision Crippling Fear uses (`creatureTypeEffectOptions`,
@@ -944,7 +959,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-chosen-type.mjs`, `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-token-replacements.mjs`, `scripts/drive-chosen-type.mjs`, `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

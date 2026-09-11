@@ -58,6 +58,32 @@ import { zoneKey, asSeat, seatsOf, findPermanent, seatOfPermanent } from './seat
 const TOKEN_MULTIPLY =
   /if an effect would create one or more tokens under your control, it creates (twice|three times) that many|if one or more tokens would be created under your control, (twice|three times) that many of those tokens are created instead/i;
 
+// EDHREC — the token-creation replacements beyond the doublers, each on the
+// whole printed sentence:
+//   Ojer Taq      "If one or more creature tokens would be created under your
+//                  control, three times that many of those tokens are created
+//                  instead."                     — a multiplier on CREATURE tokens
+//   Xorn          "If you would create one or more Treasure tokens, instead
+//                  create those tokens plus an additional Treasure token."
+//                                                — one more of the SAME kind
+//   Peregrin Took "If one or more tokens would be created under your control,
+//                  those tokens plus an additional Food token are created
+//                  instead."                     — one OTHER token beside them
+//   Academy Manufactor "If you would create a Clue, Food, or Treasure token,
+//                  instead create one of each."  — one recipe becomes three
+// The first two ride the amount arm of replaceMutation with a recipe FILTER;
+// the last two change the LIST of recipes, which only replaceTokenRecipes
+// (asked by tokenEntry.js's normalizeCreation, the one place tokens are
+// minted) can express.
+const TOKEN_MULTIPLY_CREATURE =
+  /if one or more creature tokens would be created under your control, (twice|three times) that many of those tokens are created instead/i;
+const TOKEN_ADD_NAMED =
+  /if you would create one or more (treasure|clue|food) tokens?, instead create those tokens plus an additional (treasure|clue|food) token/i;
+const TOKEN_EXTRA_NAMED =
+  /if one or more tokens would be created under your control, those tokens plus an additional (treasure|clue|food) token are created instead/i;
+const TOKEN_ONE_OF_EACH =
+  /if you would create a clue, food, or treasure token, instead create one of each/i;
+
 // Doubling Season, second clause.
 const COUNTER_MULTIPLY =
   /if an effect would put one or more counters on a permanent you control, it puts (twice|three times) that many/i;
@@ -149,6 +175,25 @@ export const collectReplacements = (state) => {
           // Group 1 is the active-voice factor, group 2 the passive-voice one.
           event: 'token', mode: 'multiply', factor: FACTORS[(tokenM[1] || tokenM[2]).toLowerCase()] || 2
         });
+      }
+      // EDHREC — see the four shapes above the doubler regexes.
+      const creatureM = text.match(TOKEN_MULTIPLY_CREATURE);
+      if (creatureM) {
+        out.push({ id: `${source.instanceId}:creatureTokens`, source: source.name, side,
+          event: 'token', mode: 'multiply', factor: FACTORS[creatureM[1].toLowerCase()] || 2, filter: 'creature' });
+      }
+      const addNamed = text.match(TOKEN_ADD_NAMED);
+      if (addNamed && addNamed[1].toLowerCase() === addNamed[2].toLowerCase()) {
+        out.push({ id: `${source.instanceId}:tokenAdd`, source: source.name, side,
+          event: 'token', mode: 'add', amount: 1, filter: addNamed[1].toLowerCase() });
+      }
+      const extraNamed = text.match(TOKEN_EXTRA_NAMED);
+      if (extraNamed) {
+        out.push({ id: `${source.instanceId}:tokenExtra`, source: source.name, side,
+          event: 'token', mode: 'extra', extraName: extraNamed[1][0].toUpperCase() + extraNamed[1].slice(1).toLowerCase() });
+      }
+      if (TOKEN_ONE_OF_EACH.test(text)) {
+        out.push({ id: `${source.instanceId}:oneOfEach`, source: source.name, side, event: 'token', mode: 'oneOfEach' });
       }
 
       const counterM = text.match(COUNTER_MULTIPLY);
@@ -481,7 +526,9 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
 
   const affected = mut.controller || controller;
   if (!affected) return { mutation: mut, notes: [] };
-  const applicable = all.filter(r => r.side === affected && r.event === 'token');
+  // EDHREC — an entry may name the tokens it touches (Ojer Taq's creature
+  // tokens, Xorn's Treasures); the list-changing modes are not this arm's.
+  const applicable = all.filter(r => r.side === affected && r.event === 'token' && ['add', 'multiply'].includes(r.mode) && tokenRecipeMatches(r.filter, mut));
   if (applicable.length === 0) return { mutation: mut, notes: [] };
 
   const ordered = [
@@ -499,6 +546,64 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
     mutation: { ...mut, amount },
     notes: [`[Replacement] ${by}: ${before} token${before === 1 ? '' : 's'} becomes ${amount}.`]
   };
+};
+
+/** EDHREC — does a token recipe match a replacement's filter word? None means every token. */
+export const tokenRecipeMatches = (filter, recipe) => {
+  if (!filter) return true;
+  if (filter === 'creature') return /\bcreature\b/i.test(String(recipe?.typeLine || ''));
+  return new RegExp(`\\b${filter}\\b`, 'i').test(`${recipe?.typeLine || ''} ${recipe?.name || ''}`);
+};
+
+const tokenCount = recipe => Math.max(0, Math.ceil(Number(recipe?.amount ?? 1) || 0));
+const ARTIFACT_TOKEN = name => ({ name: `${name} Token`, typeLine: `Token Artifact — ${name}`, rulesText: undefined, power: null, toughness: null, color: null });
+
+/**
+ * EDHREC — the token-creation replacements that change the LIST of recipes
+ * one event mints, asked by tokenEntry.js's normalizeCreation for the whole
+ * batch at once (the amount-only arm of replaceMutation cannot add a Food
+ * beside a Goat, or turn one Clue into three tokens):
+ *   1. "instead create one of each" (Academy Manufactor) — each Clue, Food or
+ *      Treasure recipe of that side becomes a Clue, a Food and a Treasure of
+ *      the same count, once per such source (two Manufactors: three of each,
+ *      the printed ruling);
+ *   2. the amount arm — multipliers and "plus an additional Treasure",
+ *      filtered to the tokens they name;
+ *   3. "those tokens plus an additional Food token" (Peregrin Took) — ONE
+ *      extra token per source per event for a side that is creating any,
+ *      itself run through the amount arm (a Doubling Season doubles it) but
+ *      never through this step again (it is part of the replaced event).
+ * Returns `{ recipes, notes }`; unchanged recipes come back as they were.
+ */
+export const replaceTokenRecipes = (state, recipes, replacements = null) => {
+  const all = replacements || collectReplacements(state);
+  const notes = [];
+  let out = [...recipes];
+  all.filter(r => r.event === 'token' && r.mode === 'oneOfEach').forEach(r => {
+    out = out.flatMap(recipe => {
+      const n = tokenCount(recipe);
+      if (recipe.controller !== r.side || n <= 0 || recipe.notCreated || !['clue', 'food', 'treasure'].some(t => tokenRecipeMatches(t, recipe))) return [recipe];
+      notes.push(`[Replacement] "${r.source}": ${n} "${recipe.name || 'Token'}" token${n === 1 ? '' : 's'} become${n === 1 ? 's' : ''} that many Clue, Food and Treasure tokens instead.`);
+      return ['Clue', 'Food', 'Treasure'].map(name => ({ ...recipe, ...ARTIFACT_TOKEN(name) }));
+    });
+  });
+  out = out.map(recipe => {
+    const replaced = replaceMutation(state, recipe, recipe.controller, all);
+    notes.push(...replaced.notes);
+    return replaced.mutation;
+  });
+  const extras = all.filter(r => r.event === 'token' && r.mode === 'extra');
+  if (extras.length) {
+    const creating = new Set(out.filter(recipe => tokenCount(recipe) > 0 && !recipe.notCreated && !recipe.fromReplacement).map(recipe => recipe.controller));
+    extras.forEach(r => {
+      if (!creating.has(r.side)) return;
+      const extra = { type: 'CREATE_TOKEN', controller: r.side, amount: 1, esixResolved: true, fromReplacement: true, ...ARTIFACT_TOKEN(r.extraName) };
+      const replaced = replaceMutation(state, extra, r.side, all);
+      notes.push(`[Replacement] "${r.source}": an additional ${r.extraName} token is created beside them.`, ...replaced.notes);
+      out.push(replaced.mutation);
+    });
+  }
+  return { recipes: out, notes };
 };
 
 // ---------------------------------------------------------------------------
@@ -661,6 +766,7 @@ export const hasReplacementEffect = (card) => {
   // Deck D — the draw replacements and the life-gain doublers, read by the
   // draw loop and the life writers rather than by this module's layer.
   if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;
+  if (TOKEN_MULTIPLY_CREATURE.test(text) || TOKEN_ADD_NAMED.test(text) || TOKEN_EXTRA_NAMED.test(text) || TOKEN_ONE_OF_EACH.test(text)) return true;
   return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||

@@ -5,7 +5,7 @@ import {PREDEFINED_TOKENS} from './abilities';
 import {auraEntryHostRefs,auraAttachmentFromFields} from './auraEntry';
 import {isAura} from './auras';
 import {asSeat,allOf,seatsOf,isEliminated,seatIsHuman,zoneKey,labelFor} from './seats';
-import {collectReplacements,replaceMutation,tokenCopyReplacerOf} from './replacements';
+import {collectReplacements,replaceTokenRecipes,tokenCopyReplacerOf} from './replacements';
 import {tokenCopySpec} from './tokens';
 import {turnOrdinal,endStepKeyOf} from './phases';
 import {prepareBattlefieldBatch,enterBattlefield,finishEntryEvents,continueEntryInstructions} from './mutations';
@@ -74,11 +74,11 @@ const normalizeCreation=(state,data,ctx)=>{
    `[Replacement] "${esix.name}": ${labelFor(controller)} creates ${total} token ${total===1?'copy':'copies'} of "${chosen.name}" instead of ${original.map(recipe=>`${countOf(recipe)} "${recipe.name||'Token'}"`).join(' and ')}.`]};}
   recipes=replaceDefinitions(payload,chosen);
  }
- const replacements=collectReplacements(next),notes=[];
- recipes=recipes.map(recipe=>{
-  const replaced=replaceMutation(next,{...recipe,esixResolved:true},recipe.controller,replacements);
-  notes.push(...replaced.notes);return replaced.mutation;
- });
+ // EDHREC — the whole batch through the token replacements at once: the
+ // amount arm per recipe, and the list-changing shapes (one of each; an
+ // additional Food beside them) that a per-recipe map could not express.
+ const replaced=replaceTokenRecipes(next,recipes.map(recipe=>({...recipe,esixResolved:true})),collectReplacements(next));
+ recipes=replaced.recipes;const notes=replaced.notes;
  const occupied=new Set(allOf(next,'Battlefield').map(card=>card.instanceId));
  const groups=recipes.map((recipe,index)=>({recipe,tokens:Array.from({length:countOf(recipe)},(_,i)=>{
   let key=`token_entry_${index}_${i}`;while(occupied.has(key))key+='_draft';occupied.add(key);

@@ -1,0 +1,77 @@
+{
+  "name": "token-replacements",
+  "note": "The token-creation replacements through the real controls at four seats: Woe Strider's Goat arrives beside a Food under Peregrin Took and as three Goats under Ojer Taq; Giant Growth on Goldspan Dragon mints two Treasures under Xorn, and a Clue, a Food and a Treasure under Academy Manufactor.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "battlefield": [
+      "Peregrin Took",
+      "Swamp",
+      "Swamp",
+      "Swamp"
+    ],
+    "hand": [
+      "Woe Strider"
+    ],
+    "library": [
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp"
+    ]
+  },
+  "ai": {
+    "battlefield": [
+      "Dark-Dweller Oracle"
+    ],
+    "library": [
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai3": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}
