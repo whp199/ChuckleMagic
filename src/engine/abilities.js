@@ -3713,6 +3713,21 @@ export const overloadCost = (card) =>
 export const evokeCostOf = (card) =>
   compileAbilities(card).find(a => a.kind === 'altCast' && a.evokeCost)?.evokeCost || null;
 
+/**
+ * Deck D — the impending offer `{ count, cost }`, or null. A PURE TEXT reader,
+ * deliberately not `compileAbilities`: the statics scan asks this of every
+ * permanent, and a compile from inside the scan re-enters the scan through
+ * the attach-clause probe board (measured: a stack overflow on the first
+ * human-seat Overlord). Same line the compiler files as the `altCast`.
+ */
+export const impendingOf = (card) => {
+  for (const line of String(card?.rulesText || '').split('\n')) {
+    const m = stripReminder(line.trim()).match(IMPENDING_RE);
+    if (m) return { count: Number(m[1]), cost: parseManaCost(m[2].replace(/\s+/g, '')) };
+  }
+  return null;
+};
+
 export const bestowCostOf = card =>
   compileAbilities(card).find(a => a.kind === 'altCast' && a.bestowCost)?.bestowCost || null;
 
@@ -4862,6 +4877,11 @@ const ALT_COST_RE = /\brather than pay (?:this spell'?s|its) mana cost\b|\bcast 
 const OVERLOAD_RE = /^overload\s+((?:\{[^}]+\}\s*)+)$/i;
 // 0.7.19 — "Evoke {2}{U}" / "Evoke—{2}{U}". Both printed separators.
 const EVOKE_RE = /^evoke\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
+// Deck D — "Impending 5—{1}{B}" (the Overlords). An alternative cost like
+// evoke; what it adds is a rider the ENTRY path and the statics scan own: the
+// permanent enters with N time counters and is not a creature while it has
+// any (CR 702.177), and the end step's tier-1 countdown removes one.
+const IMPENDING_RE = /^impending\s+(\d+)\s*[—–-]\s*((?:\{[^}]+\}\s*)+)$/i;
 // 0.7.19 — "Spectacle {R}" (Light Up the Stage). Overload's terms exactly, and
 // V2's doctrine verbatim: paying the printed cost is always legal, so an
 // alternative cost this engine never OFFERS narrows and cannot widen. The cost
@@ -5147,6 +5167,14 @@ const classifyClause = (clause, card, index) => {
   // same way. What it adds over overload is a rider the ENTRY path owns: the
   // permanent is sacrificed when it enters, which mutations.js does after the
   // ETB has fired, so an evoked Mulldrifter still draws its two cards.
+  const impending = clause.match(IMPENDING_RE);
+  if (impending) {
+    return {
+      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
+      confidence: 'exact', freeCastCondition: null,
+      impending: { count: Number(impending[1]), cost: parseManaCost(impending[2].replace(/\s+/g, '')) }
+    };
+  }
   const evoke = clause.match(EVOKE_RE);
   if (evoke) {
     return {

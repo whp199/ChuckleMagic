@@ -74,11 +74,14 @@ describe('I2 — the end-step scan does not fire off that same reminder', () => 
     expect(res.state.stack).toHaveLength(0);
   });
 
-  it('fires once the permanent actually carries the counter being counted down', () => {
-    // The door impending will come through when it is implemented: the trigger
-    // is real, it is just conditional on the counters existing.
+  it('counts the permanent down as a tier-1 step once it carries the counter — no stacked trigger (impending, deck D)', () => {
+    // Impending came through the door: the countdown is the end step's preScan,
+    // like vanishing's upkeep one, so the reminder must not ALSO stack a trigger
+    // for an enactor to remove a second counter.
     const res = emitEvent(withField([overlord({ counters: { time: 5 } })]), { type: 'endStep', controller: 'player' }, {});
-    expect(res.stacked).toContain('Overlord of the Balemurk');
+    expect(res.stacked).not.toContain('Overlord of the Balemurk');
+    expect(res.state.playerBattlefield[0].counters.time).toBe(4);
+    expect(res.state.logHistory.join('\n')).toMatch(/\[Impending\] Removed a time counter from "Overlord of the Balemurk" \(4 left\)\./);
   });
 
   it('never touched Palantír of Orthanc, the other reported end-step card', () => {

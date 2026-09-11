@@ -59,7 +59,7 @@ import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
 import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
-import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive } from './abilities';
+import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine } from './replacements';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
 import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveManaPayment, parseManaCost } from '../services/rules';
@@ -800,6 +800,33 @@ const vanishingSpec = (card) => {
  */
 export const vanishingCounterType = (card) => (card ? vanishingSpec(card)?.counterType : null) || null;
 
+// Deck D — impending's end-step countdown, a tier-1 step like vanishing's
+// upkeep one (CR 702.177c: "At the beginning of your end step, remove a time
+// counter from it"): one counter off every impending permanent of the step's
+// owner that still has any. The last removal is when it becomes a creature
+// again, which the statics scan reads off the counters; nothing here changes
+// the card beyond the counter.
+const removeImpendingCounters = (state, controller) => {
+  const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
+  let updated = state;
+  (updated[fieldKey] || []).forEach(card => {
+    if (!card || card.phasedOut || !impendingOf(card)) return;
+    const counters = normalizeCounters(card);
+    const have = counters.time || 0;
+    if (have <= 0) return;
+    const next = { ...counters };
+    if (have === 1) delete next.time; else next.time = have - 1;
+    updated = {
+      ...updated,
+      [fieldKey]: (updated[fieldKey] || []).map(c => c.instanceId === card.instanceId ? { ...c, counters: next } : c),
+      logHistory: [...updated.logHistory, have === 1
+        ? `[Impending] Removed the last time counter from "${card.name}" — it is a creature now.`
+        : `[Impending] Removed a time counter from "${card.name}" (${have - 1} left).`]
+    };
+  });
+  return updated;
+};
+
 // Tier-1 step that runs before the upkeep ladder: pull one counter off every
 // vanishing/fading permanent of the active player; the last removal detaches
 // the card from the battlefield right away (sacrifice; `dies` event fires).
@@ -894,6 +921,9 @@ const hasEndStepTrigger = (card) => {
   const text = card.rulesText || '';
   if (!END_STEP_RE.test(text)) return false;
   if (END_STEP_RE.test(stripReminder(text))) return true;
+  // Deck D — impending's countdown is the end step's preScan (tier-1, like
+  // vanishing's); its reminder must not also stack a trigger for an enactor.
+  if (impendingOf(card)) return false;
   const counted = text.match(/remove a(?:n)? ([\w+/\-']+) counter/i);
   if (!counted) return false;
   return (normalizeCounters(card)[counted[1]] || 0) > 0;
@@ -1207,6 +1237,9 @@ export const EVENT_CATALOG = {
   },
   endStep: {
     mode: 'scan',
+    // Deck D — impending's countdown runs BEFORE the end-step ladder, the way
+    // vanishing's runs before the upkeep's (tier-1 — never reaches the enactor).
+    preScan: removeImpendingCounters,
     patterns: [END_STEP_RE],
     matches: hasEndStepTrigger,
     idSuffix: '_trigger',

@@ -17,7 +17,7 @@ import {hasControlLock} from './linkedControl';
 import {abilityLossKey,hasHauntedOneGrant} from './grantedTriggers';
 import {effectTimestamp} from './effectTimestamps';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
-import { cloneShapeOf } from './abilities';
+import { cloneShapeOf, impendingOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
 import { lifeGainProhibitionOf } from './lifeGainShape';
 import {combatAssignmentShape} from './combatAssignmentShape';
@@ -996,6 +996,14 @@ const computeStaticsUncached = (state) => {
   // Every seat's battlefield in seat order (the four-seat series, step 1B).
   const allPermanents = allOf(state, 'Battlefield');
 
+  // Deck D — impending (CR 702.177b): a permanent with time counters that was
+  // cast for its impending cost is not a creature. The counters are the marker
+  // (a normally cast Overlord has none), so a Proliferate keeps it waiting.
+  allPermanents.forEach(card => {
+    if (!card || !impendingOf(card) || (normalizeCounters(card).time || 0) <= 0) return;
+    const rec = ensure(card.instanceId);
+    if (!rec.removedTypes.includes('Creature')) rec.removedTypes.push('Creature');
+  });
   // 0.7.12 Z7 — the counter-gated self type change, before anything else reads
   // a type line. Side-agnostic: it is a fact about the permanent, not about who
   // controls it, so it runs over every permanent once rather than per side.

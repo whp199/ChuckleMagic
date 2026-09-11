@@ -73,7 +73,7 @@ import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, equipActivationError } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, impendingOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
 import { castDiscardCandidates, castDiscardSelection, castExileCandidates, castExileSelection } from '../engine/abilities';
 import { parseZoneKey } from '../engine/seats';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
@@ -5464,6 +5464,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // the entry site in resolution.js.
     const wasEvoked = !!card.evoked;
     delete castCard.evoked;
+    // Deck D — impending, on the same terms.
+    const wasImpended = !!card.impended;
+    delete castCard.impended;
     // 0.7.19 — WHERE this cast came from, as a fact about ONE cast, riding the
     // STACK ITEM beside `exileOnResolve` and `evoked` rather than the card.
     // Apex of Power's "if this spell was cast from your hand" is the only
@@ -5504,6 +5507,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // is consumed by disposal and dies with the item.
       ...((exileOnResolve || card.castPermission?.exileOnResolve) ? { exileOnResolve: true } : {}),
       ...(wasEvoked ? { evoked: true } : {}),
+      ...(wasImpended ? { impended: true } : {}),
       castFrom,
       ...(isCommander ? { isCommander: true } : {})
     };
@@ -5769,6 +5773,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
         if (evPayment.ok) {
           setEvokeChoice({ card, isKicked, explicitTargetId, addlChoice, cost: evCost });
+          return;
+        }
+      }
+    }
+
+    // Deck D — impending (Overlord of the Balemurk): the evoke shape, in the
+    // same direction — cheaper, and the permanent is not a creature until its
+    // time counters are gone. Offered only when the impending cost solves.
+    {
+      const imp = impendingOf(card);
+      if (!freeOption && imp && card.impended === undefined && !isOverloaded) {
+        const live = gameStateRef.current || gameState;
+        const impPayment = solveManaPayment(effectiveCost(card, imp.cost, live, 'player'),
+          live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
+        if (impPayment.ok) {
+          setEvokeChoice({ keyword: 'impending', card, isKicked, explicitTargetId, addlChoice, cost: imp.cost, count: imp.count });
           return;
         }
       }
@@ -6088,6 +6108,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     let cost = resolutionCastCost(state, card, 'player') ? parseManaCost(resolutionCastCost(state, card, 'player')) : freeOption ? parseManaCost('') : isOverloaded ? overloadCost(card)
       : card.bestowed ? bestowCostOf(card)
         : card.evoked ? (evokeCostOf(card) || parseManaCost(card.manaCost))
+        : card.impended ? (impendingOf(card)?.cost || parseManaCost(card.manaCost))
         : graveOption ? graveOption.cost
           : parseManaCost(card.manaCost);
     if (graveOption) {
@@ -9600,6 +9621,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           const chosen = indices[0] === 0;
           return executeCastSpell(c.keyword === 'bestow'
             ? (chosen ? bestowCard({ ...c.card, bestowChosen: true }) : { ...c.card, bestowChosen: false })
+            : c.keyword === 'impending' ? { ...c.card, impended: chosen }
             : { ...c.card, evoked: chosen }, c.isKicked, c.explicitTargetId, c.addlChoice);
         }
         if (payGatePrompt) return handleCompletePayGate({ selectedIndices: indices });
@@ -11973,8 +11995,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </div>
             <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '18px', lineHeight: 1.5 }}>
               Cast it normally for {formatManaCost(parseManaCost(evokeChoice.card.manaCost))},
-              or <strong style={{ color: '#38bdf8' }}>{evokeChoice.keyword === 'bestow' ? 'bestow' : 'evoke'}</strong> it for {formatManaCost(evokeChoice.cost)}.
-              {evokeChoice.keyword === 'bestow' ? ' It enchants a creature, then becomes a creature itself when it is no longer attached.' : ' Its enters ability still happens, then it is sacrificed.'}
+              or <strong style={{ color: '#38bdf8' }}>{evokeChoice.keyword === 'bestow' ? 'bestow' : evokeChoice.keyword === 'impending' ? 'cast it for impending' : 'evoke'}</strong> {evokeChoice.keyword === 'impending' ? 'at' : 'it for'} {formatManaCost(evokeChoice.cost)}.
+              {evokeChoice.keyword === 'bestow' ? ' It enchants a creature, then becomes a creature itself when it is no longer attached.'
+                : evokeChoice.keyword === 'impending' ? ` It enters with ${evokeChoice.count} time counters and is not a creature until the last one is removed at your end steps; its other abilities work meanwhile.`
+                : ' Its enters ability still happens, then it is sacrificed.'}
             </div>
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
               <button
@@ -11983,10 +12007,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 onClick={() => {
                   const c = evokeChoice;
                   setEvokeChoice(null);
-                  executeCastSpell(c.keyword === 'bestow' ? bestowCard({ ...c.card, bestowChosen: true }) : { ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  executeCastSpell(c.keyword === 'bestow' ? bestowCard({ ...c.card, bestowChosen: true }) : c.keyword === 'impending' ? { ...c.card, impended: true } : { ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
-                {evokeChoice.keyword === 'bestow' ? 'Bestow' : 'Evoke'} {formatManaCost(evokeChoice.cost)}
+                {evokeChoice.keyword === 'bestow' ? 'Bestow' : evokeChoice.keyword === 'impending' ? 'Impending' : 'Evoke'} {formatManaCost(evokeChoice.cost)}
               </button>
               <button
                 className="btn-secondary"
@@ -11994,7 +12018,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 onClick={() => {
                   const c = evokeChoice;
                   setEvokeChoice(null);
-                  executeCastSpell({ ...c.card, ...(c.keyword === 'bestow' ? { bestowChosen: false } : { evoked: false }) }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  executeCastSpell({ ...c.card, ...(c.keyword === 'bestow' ? { bestowChosen: false } : c.keyword === 'impending' ? { impended: false } : { evoked: false }) }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
                 Cast normally

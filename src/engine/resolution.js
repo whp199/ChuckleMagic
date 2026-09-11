@@ -5802,9 +5802,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // riding the card would follow it to the graveyard and make the Mulldrifter
     // someone later reanimated sacrifice itself on arrival. Consumed by this
     // resolution and dies with the item.
-    const toEnter = item.evoked
-      ? { ...attachAuraOnResolve(card, auraItem, popped), evoked: true }
-      : attachAuraOnResolve(card, auraItem, popped);
+    const toEnter = { ...attachAuraOnResolve(card, auraItem, popped),
+      ...(item.evoked ? { evoked: true } : {}),
+      // Deck D — impending rides the item the same way, for the same reason.
+      ...(item.impended ? { impended: true } : {}) };
     // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
     const entered = applyMutations(enterBattlefield(popped, toEnter, controller, { ...ctx, castEntry: true }), [], controller, ctx);
     return {

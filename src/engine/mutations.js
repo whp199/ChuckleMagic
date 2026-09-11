@@ -29,7 +29,7 @@ import { scheduleUpkeepDraw } from './delayedDraw';
 import { exileForRebound } from './rebound';
 import {hasSuspend,suspendTrigger} from './suspend';
 import {observeGraveyardArrivals} from './graveyardArrivals';
-import { escapeCostOf } from './abilities';
+import { escapeCostOf, impendingOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities } from './statics';
 import { lifeGainBlockers, replaceLifeGain } from './lifeGain';
@@ -509,6 +509,9 @@ const freshOnEntry = (card) => {
     // reanimated FOR would never exist. Consumed by enterBattlefield, which
     // reads it off the card before this scrub runs.
     'evoked',
+    // Deck D — `impended` is the same kind of cast-time fact: the time counters
+    // it seeds are the permanent's; the flag must not follow it anywhere.
+    'impended',
     // 0.7.19 — `milledTurn` records a LIBRARY→GRAVEYARD move. A permanent that
     // reaches the battlefield is a new object (CR 400.7) and was not put
     // anywhere from a library, so the stamp must not ride along: without this a
@@ -1226,13 +1229,18 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // not, and the stamp is written fresh on every entry so nothing earlier
   // can leak through. "When The One Ring enters, if you cast it" reads it.
   const escapeCounters = ctx.castEntry && card.escaped ? escapeCostOf(card)?.counters || 0 : 0;
+  // Deck D — impending: cast for its impending cost (a cast-time fact read off
+  // the entering card here, like `evoked`, and scrubbed with it), the
+  // permanent enters with its time counters; the statics scan reads them as
+  // "not a creature" and the end step's countdown removes one at a time.
+  const impendingCounters = card.impended ? impendingOf(card)?.count || 0 : 0;
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry,
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry&&card.suspendHaste?.controller===seat?{suspendHaste:card.suspendHaste}:{}),
     ...('exileCostLink' in scrubbed ? {exileCostLink:ctx.castEntry ? scrubbed.exileCostLink : null} : {}),
     ...(/\{X\}/i.test(scrubbed.manaCost||'') ? {entryX:ctx.castEntry ? Math.max(0,Number(card.xValue)||0) : 0} : {}),
-    ...(escapeCounters ? { counters: { '+1/+1': escapeCounters } } : {}) };
+    ...(escapeCounters || impendingCounters ? { counters: { ...(escapeCounters ? { '+1/+1': escapeCounters } : {}), ...(impendingCounters ? { time: impendingCounters } : {}) } } : {}) };
   // 0.9.2 — THE ONE CHAIN (see `stampEntering` above). Everything from the
   // counter seeds through the CR 614.1c replacement pass, the as-enters choice
   // and the entry ordinal is stated there, once, and the token minter calls
@@ -1271,6 +1279,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // behind them, exactly as this block appended them.
   if (stamped.logs.length > 0) {
     updated.logHistory = [...(updated.logHistory || []), ...stamped.logs];
+  }
+  if (impendingCounters) {
+    updated.logHistory = [...(updated.logHistory || []), `[Impending] "${card.name}" enters with ${impendingCounters} time counters and is not a creature until the last is removed.`];
   }
 
   // 0.7.12 Z7 — a NON-LAND permanent that says it enters tapped.

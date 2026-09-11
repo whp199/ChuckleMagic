@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [deck D recursion, draws and Urborg](milestones/deck-d-recursion-draws.md),
-following [Archfiend of Despair and Piru, the Volatile](milestones/deck-d-ransom-drain.md).
+Checkpoint: 2026-09-11, after [Impending](milestones/impending.md),
+following [deck D recursion, draws and Urborg](milestones/deck-d-recursion-draws.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -28,14 +28,14 @@ comparisons at each milestone.
 ## Supplied-deck baseline
 
 The complete deduplicated regression corpus now has **284/310 executable card
-buckets and 500/576 served effect rows**, following the
-[deck D recursion checkpoint](milestones/deck-d-recursion-draws.md).
+buckets and 500/574 served effect rows**, following the
+[Impending checkpoint](milestones/impending.md).
 The per-deck measurements below overlap; do not sum them into a corpus total.
 Keep deck sources and raw reports outside tracked files.
 
 | Deck | Executable card buckets | Served effect rows | Cards with one or more unserved rows |
 |---|---:|---:|---:|
-| D | 95/100 | 163/177 | 11 |
+| D | 95/100 | 163/175 | 9 |
 | C | 69/74 | 114/121 | 7 |
 | A | 81/90 | 139/162 | 19 |
 | B (regression coverage) | 81/88 | 138/170 | 22 |
@@ -48,8 +48,7 @@ some apparently served legacy clauses still approximate the rules.
 
 Ancient Brass Dragon; Animate Dead;
 Brass's Tunnel-Grinder / Tecutlan, the Searing Rift; Breach the Multiverse;
-Necromancy; Overlord of the Balemurk; Overlord of the Mistmoors;
-Perpetual Timepiece; Serra's Emissary; Terror of the Peaks;
+Necromancy; Perpetual Timepiece; Serra's Emissary; Terror of the Peaks;
 Valgavoth, Terror Eater.
 
 Printed Annihilator resolves its defending-player sacrifice choice and the
@@ -61,9 +60,9 @@ Technique, Tomb Fortress, Liliana's −7, Urborg, Phial of Galadriel and Flayer 
 the Hatebound are printed behavior; the shared readers they brought (the
 "can't gain life" prohibition and doubling, the ransom rung, the mass-damage
 vocabulary, the mill-then-choose rung, the draw replacements, the land type
-grant, the zone-qualified entry) are reusable for the EDHREC phase. Of the
-remaining rows, Impending (both Overlords) and Perpetual Timepiece's shuffle are
-the next shared mechanisms; Brass's Tunnel-Grinder needs transform, which the
+grant, the zone-qualified entry) are reusable for the EDHREC phase. Impending is
+printed behavior on both Overlords. Of the remaining rows, Perpetual Timepiece's
+shuffle is the next small one; Brass's Tunnel-Grinder needs transform, which the
 engine does not have. The latest full pod log records
 no fallback.
 
