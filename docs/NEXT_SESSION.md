@@ -4,7 +4,25 @@
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.
 
-**Latest checkpoint: EDHREC gaps through the "activate only if" conditions and
+**Latest checkpoint: EDHREC gaps through the opponent-draw triggers.** Razorkin
+Needlehead's "them" is the drawer (the damage emitter aims "them" / "that
+player" on a trigger at the event's actor); Faerie Mastermind's "second card
+each turn" is the draw event's ordinal, stamped by the game's draw and read
+off the payload in the matcher; Orcish Bowmasters' "When this creature enters
+and whenever an opponent draws … except the first one they draw in each of
+their draw steps" is one trigger on two events with the draw-step exception,
+and its "amass Orcs 1" is the AMASS applier riding the announced any-target
+damage. Two bus corrections underneath: the draw observer asks the matcher for
+a qualified clause, and the inline compiled-trigger match sees the whole event
+payload. See [the milestone](milestones/edhrec-opponent-draw.md): 10 new tests,
+four browser cases, 9,146 passing tests plus one expected failure. The cached
+top 1,000 is 818/1000 card buckets and 1460/1773 effect rows, with 264 cards
+retaining unserved rows. A fresh 109-second pod passes without stalls or
+refusals. This checkpoint is not a release; 0.13.0 stays the baseline. Next:
+continue down the top 1,000 by shared mechanism (the "whenever you cast"
+conditions; the equipped-creature combat triggers).
+
+**Preceding checkpoint: EDHREC gaps through the "activate only if" conditions and
 Sensei's Top.** Four more "Activate only if …" restrictions join
 `activationCondition` (a board type — Spire of Industry; a power threshold —
 Bonders' Enclave; and two per-seat turn trackers the engine now keeps,
@@ -977,7 +995,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-activate-only-if.mjs`, `scripts/drive-token-replacements.mjs`, `scripts/drive-chosen-type.mjs`, `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-opponent-draw.mjs`, `scripts/drive-activate-only-if.mjs`, `scripts/drive-token-replacements.mjs`, `scripts/drive-chosen-type.mjs`, `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

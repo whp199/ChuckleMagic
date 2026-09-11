@@ -2004,6 +2004,36 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC — Amass (CR 701.47): put N +1/+1 counters on an Army the
+        // controller controls, minting a 0/0 black Zombie Army token first
+        // when there is none; the Army becomes the amassed type too. The
+        // counters go through the CR 614.1c layer (a Doubling Season doubles
+        // them) exactly as an ADD_COUNTER would.
+        case 'AMASS': {
+          const seat = asSeat(mut.controller || controller, 'ai');
+          const fKey = zoneKey(seat, 'Battlefield');
+          const n = Math.max(0, Math.floor(Number(mut.amount) || 0));
+          const word = String(mut.subtype || '').replace(/s$/i, '');
+          const isArmy = c => !c.phasedOut && /\bArmy\b/i.test(String(c.typeLine || ''));
+          let army = (updated[fKey] || []).find(isArmy);
+          if (!army) {
+            updated = beginTokenCreation({ ...updated, logHistory: logs.splice(0, logs.length) },
+              [{ type: 'CREATE_TOKEN', controller: seat, amount: 1, name: 'Zombie Army Token', typeLine: 'Token Creature — Zombie Army', power: '0', toughness: '0', color: 'black' }], seat, ctx);
+            logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+            army = [...(updated[fKey] || [])].reverse().find(c => c.isToken && isArmy(c));
+          }
+          if (!army) { logs.push(`[Amass] ${labelFor(seat)} has no Army to amass.`); break; }
+          const grown = n > 0 ? replaceCounterAmount(updated, seat, army, '+1/+1', n, collectReplacements(updated)) : { amount: 0, notes: [] };
+          (grown.notes || []).forEach(note => logs.push(note));
+          const counters = { ...normalizeCounters(army) };
+          counters['+1/+1'] = (counters['+1/+1'] || 0) + grown.amount;
+          const typeLine = word && !new RegExp(`\\b${word}\\b`, 'i').test(String(army.typeLine || ''))
+            ? String(army.typeLine || '').replace(/\bArmy\b/, `${word} Army`) : army.typeLine;
+          updated[fKey] = (updated[fKey] || []).map(c => c.instanceId === army.instanceId ? { ...c, counters, typeLine } : c);
+          logs.push(`[Amass] ${labelFor(seat)} amasses ${mut.subtype || 'an Army'} ${n}: "${army.name}" gets ${grown.amount} +1/+1 counter(s)${typeLine !== army.typeLine ? ` and is ${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word} Army` : ''}.`);
+          break;
+        }
+
         // EDHREC — Mistrise Village: "The next spell you cast this turn can't be
         // countered." A per-seat one-shot on state; the cast funnel stamps the
         // next spell that seat casts and clears it, the turn change clears it.

@@ -953,6 +953,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //   GRANT_HIDEAWAY_CAST  added by 0.7.7 H2, and the ONE thing the prompt
       //                      already tells the model it may never do — grant
       //                      permission to play an exiled card
+      //   AMASS                          Orcish Bowmasters' amass is the compiled
+      //                                  trigger's, never a claim of the model.
       //   GRANT_NEXT_SPELL_UNCOUNTERABLE  Mistrise Village's one-shot is the compiled
       //                      atom's own emission (EDHREC): a per-seat flag the cast
       //                      funnel consumes, not a thing an enactor may invent.

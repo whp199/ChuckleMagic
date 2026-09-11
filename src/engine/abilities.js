@@ -3047,6 +3047,14 @@ const EFFECT_TEMPLATES = [
     re: /^shuffle (this card|[\w' ,-]+?) into its owner['’]s library\.?$/i,
     build: (m) => ({ kind: 'shuffleSelfIntoLibrary', nameRef: m[1].trim() })
   },
+  // EDHREC — "Amass Orcs 1" (Orcish Bowmasters; CR 701.47): put N +1/+1
+  // counters on an Army you control, creating a 0/0 black Zombie Army token
+  // first if you control none; the Army becomes the amassed type too. One
+  // applier (AMASS) decides on the live board which of the two it is.
+  {
+    re: /^(?:then )?amass ([A-Z][a-z]+) (\d+)\.?$/i,
+    build: (m) => ({ kind: 'amass', subtype: m[1], amount: Number(m[2]) })
+  },
 
   // Pump
   // 0.7.19 — the SELF pump: "This creature gets +X/+0 until end of turn,
@@ -5635,6 +5643,10 @@ const classifyClause = (clause, card, index) => {
       ...(/^whenever this creature or another creature enters from your graveyard$/i.test(split?.trigger || '') ? { entersFromGraveyard: 'selfOrAnother' } : {}),
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
       ...(/^whenever one or more artifact creatures you control enter$/i.test(split?.trigger || '') ? { artifactCreatureEntry: true } : {}),
+      // EDHREC — the opponent-draw qualifiers (see abilityTriggers.js).
+      ...(/\bdraws their second card each turn$/i.test(split?.trigger || '') ? { drawOrdinal: 2 } : {}),
+      ...(/^when this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps$/i.test(split?.trigger || '')
+        ? { entersOrOpponentDraw: { exceptFirstOfDrawStep: true } } : {}),
       ...(/^whenever you attack a player$/i.test(split?.trigger || '') ? { playerAttack: 'own' } : {}),
       ...(/^whenever an opponent attacks another one of your opponents$/i.test(split?.trigger || '') ? { playerAttack: 'opponent' } : {}),
       ...(/^whenever a goaded creature attacks$/i.test(split?.trigger || '') ? { goadedAttack: true } : {}),
@@ -8397,19 +8409,24 @@ export const soleTargetPlayerDrawLose = (ability) => {
 
 export const soleAnyTargetDamage = (ability) => {
   const effects = ability?.effects || [];
-  if (effects.length !== 1) return null;
+  // EDHREC — Orcish Bowmasters: the damage, THEN amass. The trailing amass
+  // rides every option the rung offers (it is not a decision), so the shape
+  // still has one question — where the damage goes.
+  const riders = effects.slice(1);
+  if (effects.length < 1 || riders.some(e => e.kind !== 'amass')) return null;
   const atom = effects[0];
   if (atom.kind !== 'damage') return null;
   if (!/^any target$/i.test(String(atom.target || '').trim())) return null;
+  const withRiders = (shape) => riders.length ? { ...shape, riders } : shape;
   const amount = Number(atom.amount);
-  if (Number.isFinite(amount) && amount > 0) return { amount };
+  if (Number.isFinite(amount) && amount > 0) return withRiders({ amount });
   // 0.6.4 J3b — an X the closed count vocabulary CAN evaluate is served too;
   // the rung computes it from the board at resolution.
-  if (atom.xCount) return { xCount: atom.xCount };
+  if (atom.xCount) return withRiders({ xCount: atom.xCount });
   // …and an amount carried forward from the COST (Bosh). The rung reads it off
   // the stack item and refuses if the payment did not record one, so this
   // never becomes a number nobody measured.
-  if (atom.amountFromCost) return { fromCost: atom.amountFromCost };
+  if (atom.amountFromCost) return withRiders({ fromCost: atom.amountFromCost });
   return null;
 };
 
@@ -8442,7 +8459,11 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind==='investigateDamage') || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind==='investigateDamage') || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+  // EDHREC — any-target damage with amass riders (Orcish Bowmasters): the
+  // riders alone would apply inline and skip the damage question; the rung
+  // asks it and takes the riders along.
+  !!soleAnyTargetDamage(ability)?.riders?.length || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['opponentSequence','dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -9737,6 +9758,10 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'SHUFFLE_LIBRARY', controller: ownerSide });
         break;
       }
+      case 'amass':
+        if (!(Number(e.amount) > 0)) break;
+        out.push({ type: 'AMASS', controller, subtype: e.subtype, amount: Number(e.amount), sourceName: sourceCard?.name });
+        break;
       // EDHREC — Sensei's Divining Top: the draw first, then the source to the
       // TOP of its owner's library (MOVE_CARD's library default is the top;
       // the owner is read by the applier, CR 400.3).
@@ -9907,6 +9932,13 @@ export const toMutations = (ability, ctx = {}) => {
           // and it is served WHOLE — one hit per creature on every live
           // field, then every live face — or not at all (rule 9). Bare "each
           // creature" stays refused below: mass damage is not this step's.
+          // EDHREC — "them" / "that player" on a TRIGGER is the event's actor
+          // (Razorkin Needlehead's drawer), the seat Sheoldred's "they lose"
+          // already reads. A spell has no actor here and keeps its own arms.
+          if (/^(them|that player)$/i.test(phrase) && ctx.subjectController) {
+            if (!state || !isEliminated(state, ctx.subjectController)) faceHit(ctx.subjectController);
+            break;
+          }
           if (/^each creature and each player$/i.test(phrase)) {
             if (!state) break;
             const faces = seatsFor(e, { who: 'each', scope: 'all' }, 'damage');

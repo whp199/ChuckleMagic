@@ -1886,12 +1886,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const target=findPermanent(state,item.targetCardId);
     if(!zoneTargetLegal(state,spec,controller,item.targetCardId)||target&&Object.hasOwn(item,'targetEnteredAt')&&
       (target.card.enteredAt??null)!==item.targetEnteredAt)return declineWith(`"${card.name}" has no legal damage target and does not resolve.`);
-    const amount=anyTargetDamageAmount(soleAnyTargetDamage(zoneAbility),state,controller,item);
+    const shape=soleAnyTargetDamage(zoneAbility);
+    const amount=anyTargetDamageAmount(shape,state,controller,item);
     if(amount===null)return {handled:false};
     const hit=findPermanent(state,item.targetCardId);
-    const damage=hit?{type:'DAMAGE_CREATURE',cardId:item.targetCardId,amount,sourceCard:source,sourceSide}:
+    const damage=hit?{type:'DAMAGE_CREATURE',cardId:item.targetCardId,amount,sourceCard:source,sourceSide,sourceName:source?.name}:
       {type:'CHANGE_LIFE',target:item.targetCardId,amount:-amount,isDamage:true,sourceCard:source,sourceSide};
-    return {handled:true,state:applyMutations(popStack(state),amount>0?[damage]:[],controller,ctx)};
+    // EDHREC — the amass riders (Orcish Bowmasters) follow the announced damage.
+    const riders=shape?.riders?.length?toMutations({effects:shape.riders},{controller,sourceCard:source,state}):[];
+    return {handled:true,state:applyMutations(popStack(state),amount>0?[damage,...riders]:[],controller,{...ctx,resolvingCard:card})};
   }
   const entryDamage = entryDamageTargetSpec(zoneAbility,item.triggerContext?.sourceLastKnown||card.originalCard);
   if (card.isTrigger && entryDamage) {
@@ -3024,7 +3027,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ...(item.triggerContext.payload || {})
     });
     const e7bPick = e7bAbilities
-      .map(a => ({ a, atom: (a.effects || []).length === 1 ? a.effects[0] : null }))
+      // EDHREC — a first atom followed only by amass riders (Orcish
+      // Bowmasters) is still the one-question shape; soleAnyTargetDamage
+      // says so and carries the riders.
+      .map(a => ({ a, atom: (a.effects || []).length === 1 ? a.effects[0] : (soleAnyTargetDamage(a) ? a.effects[0] : null) }))
       .find(x => x.atom &&
         (x.atom.kind === 'damageSubjectPower' || x.atom.kind === 'targetPlayerDrawLose' ||
           // 0.6.4 J3 — flat "any target" damage: Outpost Siege, Sanguinary Priest.
@@ -3085,9 +3091,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             [], controller, { ...ctx, resolvingCard: card });
           return { handled: true, state: next };
         }
+        // EDHREC — the amass riders follow whichever target is chosen.
+        const riderMuts = flatAny.riders?.length
+          ? toMutations({ effects: flatAny.riders }, { controller, sourceCard: original, state }) : [];
         const options = anyTargetDamageOptions(state, {
           source: original, controller, amount: anyAmount
-        });
+        }).map(o => riderMuts.length ? { ...o, muts: [...o.muts, ...riderMuts] } : o);
         if (seatIsHuman(state, controller)) {
           return {
             handled: true,

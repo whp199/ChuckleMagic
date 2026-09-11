@@ -406,9 +406,13 @@ export const drawCards = (state, side, n = 1) => {
       }
     }
     const card = next[libKey][0], drawIndex = (next.drawsThisTurn?.[seat] || 0) + 1;
+    // EDHREC — Orcish Bowmasters' exception ("except the first one they draw
+    // in each of their draw steps") reads this off the event: the turn's
+    // first draw, in the drawer's own draw step.
+    const firstOfDrawStep = drawIndex === 1 && next.currentPhase === 'draw' && next.activePlayer === seat;
     next = {...next, [libKey]:next[libKey].slice(1), [handKey]:[...next[handKey], card],
       drawsThisTurn:{...(next.drawsThisTurn || {}), [seat]:drawIndex},
-      pendingDrawEvents:[...(next.pendingDrawEvents || []), {type:'draw', controller:seat, subject:card, payload:{drawIndex}}],
+      pendingDrawEvents:[...(next.pendingDrawEvents || []), {type:'draw', controller:seat, subject:card, payload:{drawIndex, firstOfDrawStep}}],
       logHistory:next.logHistory};
     drawnCount++;
     if (drawIndex === 1 && !state.mulliganPhase) {

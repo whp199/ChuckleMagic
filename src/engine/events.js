@@ -542,15 +542,23 @@ const observesDiscard = (listener, listenerController, event) => {
  *
  * Modelled on observesDiscard directly above, for the reason stated there.
  */
-const observesDraw = (listener, listenerController, event) => {
+const observesDraw = (listener, listenerController, event, state) => {
   const text = listener.rulesText || '';
+  // EDHREC — a listener whose draw clause carries a qualifier the matcher
+  // reads off the payload (Faerie Mastermind's second card, Orcish
+  // Bowmasters' draw-step exception) is asked the matcher's question here:
+  // an observer that says yes when no ability matches stacks a phantom
+  // trigger for the enactor, which is the over-fire this bus exists to stop.
+  if (compileAbilities(listener).some(a => a.drawOrdinal || a.entersOrOpponentDraw)) return matchTriggeredAbilities(listener, 'draw', {
+    controller: listenerController, subjectController: event.controller, subject: event.subject, state, ...event.payload
+  }).length > 0;
   // EDHREC — EVERY draw clause on the card, not the first: Sheoldred, the
   // Apocalypse prints "Whenever you draw a card" and then "Whenever an
   // opponent draws a card", and reading only the first made her opponents'
   // draws invisible to the bus. The card observes the event when ANY of its
   // clauses admits the drawer; the matcher then picks the clause that fires.
   const drawerIsListener = event.controller === listenerController;
-  for (const m of text.matchAll(/\bwhenever\s+(you|an opponent|each opponent|a player|another player)\s+draws?\s+a\s+card/gi)) {
+  for (const m of text.matchAll(/\bwhenever\s+(you|an opponent|each opponent|a player|another player)\s+draws?\s+(?:a\s+card|their second card each turn)/gi)) {
     const who = m[1].toLowerCase();
     if (who === 'you' && !drawerIsListener) continue;
     if ((who === 'an opponent' || who === 'each opponent' || who === 'another player') && drawerIsListener) continue;
@@ -1121,7 +1129,7 @@ export const EVENT_CATALOG = {
   },
   draw: {
     mode: 'observed',
-    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? a card/i],
+    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? (?:a card|their second card each turn)/i],
     observes: observesDraw,
     idSuffix: '_draw',
     stackName: (card) => `${card.name} Draw Trigger`,
@@ -1664,6 +1672,11 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
     subject: event.subject,
     // 0.3.3 U4: the board a conditional is evaluated against.
     state,
+    // EDHREC — the whole payload, as every other match site spreads it: a
+    // draw's ordinal and draw-step flag are what Faerie Mastermind's and
+    // Orcish Bowmasters' matcher arms read, and a compiled match that could
+    // not see them stacked a phantom trigger for the enactor instead.
+    ...(event.payload || {}),
     // 0.7.1 Q7b — the event's payload, for a clause sized by what just
     // happened. "That player mills that many cards" reads the damage from
     // here; it is nowhere in the card's text.

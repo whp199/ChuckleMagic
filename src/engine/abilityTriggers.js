@@ -76,7 +76,9 @@ const EVENT_PATTERNS = [
   // corpus wordings: neither contains "discard" or "draws a card", so the
   // discard/draw rules below cannot claim this ahead of it either way.
   [/when(?:ever)? you cycle this card/i, 'cycle'],
-  [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) a card/i, 'draw'],
+  // EDHREC — "draws their second card each turn" (Faerie Mastermind) is the
+  // same event with an ordinal the matcher reads off the payload.
+  [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) (?:a card|their second card each turn)/i, 'draw'],
   [/\bwhen(?:ever)? (?:you|an opponent|each opponent|a player|another player) loses? life\b/i, 'lifeLost'],
   // EDHREC — the gain's mirror (Sanguine Bond, Vito, Enduring Tenacity,
   // Ajani's Pridemate). Beside lifeLost for the same reason: the sentence
@@ -164,6 +166,11 @@ export const triggerEventsOf = (condition) => {
   // two events; first-match order classified it attack-only, so the etb
   // half never matched at resolution.
   if (/\benters or attacks\b/i.test(text)) return ['etb', 'attack'];
+  // EDHREC — Orcish Bowmasters: "When this creature enters and whenever an
+  // opponent draws a card except the first one they draw in each of their
+  // draw steps" — one trigger on two events, each half with its own scope
+  // (the matcher's `entersOrOpponentDraw` arm reads them).
+  if (/^when this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps$/i.test(text)) return ['etb', 'draw'];
   // 0.7.15 ZH — Cityscape Leveler prints "When you cast this spell AND
   // whenever this creature attacks": one trigger on two events, and the
   // first-match order below classified it cast-only. So the ATTACK half never
@@ -279,6 +286,21 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
 
   const { controller, subjectController, subject } = ctx;
+  // EDHREC — the two draw qualifiers, read off the event's payload (spread
+  // into ctx at emission and carried on the stacked trigger's context):
+  // Faerie Mastermind's ordinal, and Orcish Bowmasters' compound whose enter
+  // half is the listener itself and whose draw half is an opponent's draw
+  // that is not the first of their draw step.
+  // (spread at emission; nested under `payload` when a stacked item re-matches).
+  const drawIndex = ctx.drawIndex ?? ctx.payload?.drawIndex;
+  const firstOfDrawStep = ctx.firstOfDrawStep ?? ctx.payload?.firstOfDrawStep;
+  if (ability.drawOrdinal && (eventType !== 'draw' || drawIndex !== ability.drawOrdinal)) return false;
+  if (ability.entersOrOpponentDraw) {
+    if (eventType === 'etb') return !!subject && subject.instanceId === card.instanceId;
+    if (eventType === 'draw') return !!subjectController && subjectController !== controller &&
+      !(ability.entersOrOpponentDraw.exceptFirstOfDrawStep && firstOfDrawStep === true);
+    return false;
+  }
   if(eventType==='classLevel')return subject?.instanceId===card.instanceId&&
     Number(ability.trigger.match(/becomes level (\d+)/i)?.[1])===ctx.level;
   if (eventType === 'milled') return (ctx.milledCards || []).some(c => /\bcreature\b/i.test(c.typeLine || ''));

@@ -1,0 +1,76 @@
+{
+  "name": "opponent-draw",
+  "note": "The opponent-draw triggers through the real controls at four seats: the human draws with two Sensei's Divining Tops in its main phase; the practice opponent's Razorkin Needlehead pings the human once per draw, its Faerie Mastermind draws it a card on the human's second draw only, and its Orcish Bowmasters announces a target on each draw, shoots, and amasses an Orc Army that grows to two counters; then the human's own Bowmasters enters, the human picks the opponent's creature in the target picker, and amasses.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "battlefield": [
+      "Sensei's Divining Top",
+      "Sensei's Divining Top",
+      "Swamp",
+      "Swamp",
+      "Swamp"
+    ],
+    "hand": [],
+    "library": [
+      "Forest",
+      "Mountain",
+      "Island",
+      "Plains",
+      "Swamp"
+    ]
+  },
+  "ai": {
+    "battlefield": [
+      "Razorkin Needlehead"
+    ],
+    "library": [
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai3": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}

@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [EDHREC gaps through the "activate only if" conditions and Sensei's Top](milestones/edhrec-activate-only-if.md),
-following [EDHREC gaps through the token-creation replacements](milestones/edhrec-token-replacements.md).
+Checkpoint: 2026-09-11, after [EDHREC gaps through the opponent-draw triggers](milestones/edhrec-opponent-draw.md),
+following [EDHREC gaps through the "activate only if" conditions and Sensei's Top](milestones/edhrec-activate-only-if.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -99,8 +99,8 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **816/1000 executable card buckets and 1457/1773
-served effect rows**, with 266 cards having at least one
+The cached top 1,000 now has **818/1000 executable card buckets and 1460/1773
+served effect rows**, with 264 cards having at least one
 unserved row. No card or ability regressed at this checkpoint. Sanguine Bond,
 Exquisite Blood, Bloodthirsty Conqueror, Vito, Enduring Tenacity and Sheoldred,
 the Apocalypse are served through the
@@ -126,7 +126,9 @@ Eldraine, Cloud Key and Metallic Mimic through the
 Peregrin Took and Academy Manufactor through the
 [token replacements checkpoint](milestones/edhrec-token-replacements.md); Idol of
 Oblivion, Spire of Industry, Minas Tirith, Bonders' Enclave and Sensei's Divining
-Top through the [activate-only-if checkpoint](milestones/edhrec-activate-only-if.md).
+Top through the [activate-only-if checkpoint](milestones/edhrec-activate-only-if.md); Orcish
+Bowmasters, Razorkin Needlehead and Faerie Mastermind through the
+[opponent-draw checkpoint](milestones/edhrec-opponent-draw.md).
 
 High-ranked findings include Chrome
 Mox; Animate Dead; Sensei's Divining Top; Mirkwood Bats;
