@@ -492,7 +492,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     candidates.sort((a, b) => totalManaCost(a.cost) - totalManaCost(b.cost));
 
     for (const { card, cost } of candidates) {
-      if(printedCastTimingProblem(card,castState))continue;
+      if(printedCastTimingProblem(card,castState,'ai'))continue;
       if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
       const escalating = escalateTapCost(card);
       const replicateIds=replicateTapCandidates(card,castState,'ai').sort((a,b)=>

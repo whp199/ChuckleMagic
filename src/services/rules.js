@@ -1255,7 +1255,7 @@ export const addCosts = (a, b) => {
  * We don't model full priority — instants/flash are allowed any time.
  */
 export const canCastNow = (card, state, side) => {
-  const printedTiming=printedCastTimingProblem(card,state);if(printedTiming)return {ok:false,reason:printedTiming};
+  const printedTiming=printedCastTimingProblem(card,state,side);if(printedTiming)return {ok:false,reason:printedTiming};
   if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};
   if (state.mulliganPhase) return { ok: false, reason: 'Finish opening-hand decisions before casting spells.' };
   if (state.pendingResolutionCast) {

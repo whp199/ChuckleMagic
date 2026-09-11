@@ -61,6 +61,9 @@ const TOKEN_MULTIPLY =
 // Doubling Season, second clause.
 const COUNTER_MULTIPLY =
   /if an effect would put one or more counters on a permanent you control, it puts (twice|three times) that many/i;
+// EDHREC — Branching Evolution's +1/+1-only wording of the same doubler.
+const PLUS_COUNTER_MULTIPLY =
+  /if one or more \+1\/\+1 counters would be put on a creature you control, (twice|three times) that many \+1\/\+1 counters are put on (?:it|that creature) instead/i;
 
 // Hardened Scales, and the shape it shares with Conclave Mentor / Kalonian Hydra's
 // cousins: "that many plus N".
@@ -157,6 +160,14 @@ export const collectReplacements = (state) => {
         });
       }
 
+      const plusMultiply = text.match(PLUS_COUNTER_MULTIPLY);
+      if (plusMultiply) {
+        out.push({
+          id: `${source.instanceId}:plusCounter`, source: source.name, side,
+          event: 'counter', mode: 'multiply', factor: FACTORS[plusMultiply[1].toLowerCase()] || 2,
+          counterType: '+1/+1', filter: 'creature'
+        });
+      }
       const plusM = text.match(COUNTER_PLUS);
       if (plusM) {
         const amount = toN(plusM[3]);
@@ -645,7 +656,7 @@ export const hasReplacementEffect = (card) => {
   // Deck D — the draw replacements and the life-gain doublers, read by the
   // draw loop and the life writers rather than by this module's layer.
   if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;
-  return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
+  return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) ||

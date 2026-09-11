@@ -5538,7 +5538,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         { ...addlChoice, chosenModes, targetCardId: stackItem.targetCardId }, { payment, checkTarget: true });
       if (!additionalPayment.ok) return { ...prev, logHistory: [...prev.logHistory,
         `[Rules] ${card.name}: ${additionalPayment.reason}`] };
-      if(!sandboxMode&&printedCastTimingProblem(card,prev))return prev;
+      if(!sandboxMode&&printedCastTimingProblem(card,prev,'player')){const why=printedCastTimingProblem(card,prev,'player');return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${card.name}: ${why}`] };}
       const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || [], addlChoice?.additionalCostChoices);
       const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || [], addlChoice?.additionalCostChoices);
       const exileCostLink=exileChoice.linked && exileChoice.ids.length ? stackItem.instanceId : null;

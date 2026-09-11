@@ -1,12 +1,18 @@
 import { hasKeyword } from '../services/rules';
-import { computeStatics, hasLostAllAbilities } from './statics';
+import { computeStatics, hasLostAllAbilities, castForbiddenBySource } from './statics';
+import { labelFor } from './seats';
 import { zoneKey } from './seats';
 import {FRENZY_TIMING} from './frenzyShape';
 import {normalizeStep} from './phases';
 import {printedFlashCost} from './flashCost';
 import {resolutionCastAllowed} from './resolutionCastPermission';
 
-export const printedCastTimingProblem=(card,state)=>{
+export const printedCastTimingProblem=(card,state,side=null)=>{
+ // EDHREC — "Your opponents can't cast spells during your turn." (Kutzil,
+ // Malamet Exemplar; Grand Abolisher's spell half): asked of every cast site
+ // that names its caster, for the active player's opponents.
+ if(side){const forbid=castForbiddenBySource(state,side);
+  if(forbid)return `${labelFor(forbid.controller)}'s ${forbid.name}: you can't cast spells during ${labelFor(forbid.controller)}'s turn.`;}
  if(!String(card?.rulesText||'').split('\n').some(line=>FRENZY_TIMING.test(line.trim())))return null;
  return ['upkeep','draw','main1','beginCombat','declareAttackers'].includes(normalizeStep(state.currentPhase))?null:
   'Cast this spell before combat or during combat before the declare blockers step begins.';

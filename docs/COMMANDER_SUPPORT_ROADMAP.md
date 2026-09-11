@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [Impending](milestones/impending.md),
-following [deck D recursion, draws and Urborg](milestones/deck-d-recursion-draws.md).
+Checkpoint: 2026-09-11, after [EDHREC gaps through shared statics](milestones/edhrec-shared-statics.md),
+following [Impending](milestones/impending.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -99,14 +99,16 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **778/1000 executable card buckets and 1378/1775
-served effect rows**, with 329 cards having at least one unserved row. No card
-or ability regressed at this checkpoint.
+The cached top 1,000 now has **786/1000 executable card buckets and 1394/1775
+served effect rows**, with 316 cards having at least one
+unserved row. No card or ability regressed at this checkpoint.
 
-High-ranked findings include Urborg, Tomb of Yawgmoth; Deflecting Swat;
-Boseiju, Who Endures; Chrome Mox; Rhythm of the Wild; Animate Dead;
-Sensei's Divining Top; Mirkwood Bats; Grand Abolisher; Orcish Bowmasters;
-Sylvan Library; and Academy Manufactor. Some reported failures,
+High-ranked findings include Deflecting Swat; Boseiju, Who Endures; Chrome
+Mox; Rhythm of the Wild; Animate Dead; Sensei's Divining Top; Mirkwood Bats;
+Grand Abolisher's activated-ability half; Orcish Bowmasters; Sylvan Library;
+and Academy Manufactor. Urborg, Laboratory Maniac, Alhammarret's Archive,
+Seedborn Muse, Aetherize, Dryad of the Ilysian Grove, Authority of the Consuls,
+Nature's Claim, Kutzil and Branching Evolution are served. Some reported failures,
 such as Everflowing Chalice, need classifier reconciliation against existing
 behavioral evidence before new implementation.
 

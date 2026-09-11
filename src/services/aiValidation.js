@@ -165,7 +165,7 @@ const resolveAttackTarget = (state, attacker, target) => {
  * what it can prove illegal.
  */
 const castTimingProblem = (state, card) => {
-  const printedTiming=printedCastTimingProblem(card,state);if(printedTiming)return printedTiming;
+  const printedTiming=printedCastTimingProblem(card,state,'ai');if(printedTiming)return printedTiming;
   if (state?.pendingResolutionChoice) return 'finish the current resolution choice first.';
   if (state?.mulliganPhase) return 'finish opening-hand decisions before casting spells.';
   if (state?.pendingResolutionCast) return resolutionCastAllowed(state, card, 'ai')

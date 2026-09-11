@@ -31,7 +31,7 @@ import {hasSuspend,suspendTrigger} from './suspend';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import { escapeCostOf, impendingOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
-import { computeStatics, effectiveStats, hasLostAllAbilities } from './statics';
+import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource } from './statics';
 import { lifeGainBlockers, replaceLifeGain } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
@@ -1234,7 +1234,12 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // permanent enters with its time counters; the statics scan reads them as
   // "not a creature" and the end step's countdown removes one at a time.
   const impendingCounters = card.impended ? impendingOf(card)?.count || 0 : 0;
-  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry,
+  // EDHREC — "Creatures your opponents control enter tapped." (Authority of
+  // the Consuls, Blind Obedience, Kismet, Urabrask): an opponent's static
+  // decides the arriving permanent's tapped state (CR 614.1c). Lands keep
+  // their own entry path and are not read here.
+  const tappedBy = opponentEntersTappedSource(ctx.entryReplacementState || state, seat, scrubbed);
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry&&card.suspendHaste?.controller===seat?{suspendHaste:card.suspendHaste}:{}),
@@ -1256,7 +1261,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     // 0.7.19 — handed to the seeder for this entry only, then dropped inside.
     ...(timesKicked !== undefined ? { timesKicked } : {}),
     counters: entryCounters,
-    tapped: overrides.tapped !== undefined ? overrides.tapped : false,
+    // EDHREC — an opponent's enters-tapped static wins over the fresh default.
+    tapped: overrides.tapped !== undefined ? overrides.tapped : !!tappedBy,
     summoningSickness: overrides.summoningSickness !== undefined ? overrides.summoningSickness : true
   }, controller, { asEntersAnswer: overrides.asEntersAnswer, ordinal: state.entryOrdinal });
   let cardToInsert = stamped.card;
@@ -1282,6 +1288,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   }
   if (impendingCounters) {
     updated.logHistory = [...(updated.logHistory || []), `[Impending] "${card.name}" enters with ${impendingCounters} time counters and is not a creature until the last is removed.`];
+  }
+  if (tappedBy) {
+    updated.logHistory = [...(updated.logHistory || []), `[Static] "${card.name}" enters tapped ("${tappedBy}").`];
   }
 
   // 0.7.12 Z7 — a NON-LAND permanent that says it enters tapped.
@@ -4186,6 +4195,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             if (filter.nonland && /\bland\b/.test(tl)) return false;
             if (filter.types && filter.types.length > 0 &&
                 !filter.types.some(t => tl.includes(String(t).toLowerCase()))) return false;
+            if (filter.attacking && !c.attacking) return false;
             return true;
           };
           let moved = 0;

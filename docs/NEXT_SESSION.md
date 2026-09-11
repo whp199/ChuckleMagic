@@ -4,7 +4,19 @@
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.
 
-**Latest checkpoint: Impending.** Both Overlords cast for their impending cost
+**Latest checkpoint: EDHREC gaps through shared statics.** Seven readers serve
+the first shared gaps of the cached top 1,000: own-lands every-type grants, the
++1/+1 counter doubler's wording, Seedborn Muse's whole-board untap, mass bounce,
+"its controller gains N life", opponents' permanents entering tapped, and
+"your opponents can't cast spells during your turn". See
+[the milestone](milestones/edhrec-shared-statics.md): 10 new tests, 8,995 passing
+tests plus one expected failure. The cached top 1,000 is 786/1000 card buckets and
+1394/1775 effect rows, with 316 cards retaining unserved rows. A fresh 87-second pod passes
+without stalls, refusals or any fallback. Next: cut a release,
+then continue down the top 1,000 by shared mechanism (counter-unless taxes,
+the Pact family's pay-or-lose, channel abilities, Sensei's Divining Top).
+
+**Preceding checkpoint: Impending.** Both Overlords cast for their impending cost
 through the evoke-style cast modal, enter with their time counters, are not
 creatures while they have any, and count down at their controller's end step.
 See [the milestone](milestones/impending.md): 8 new tests, three browser cases,

@@ -16,7 +16,7 @@ import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
 import {abilityLossKey,hasHauntedOneGrant} from './grantedTriggers';
 import {effectTimestamp} from './effectTimestamps';
-import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
+import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
 import { lifeGainProhibitionOf } from './lifeGainShape';
@@ -519,6 +519,79 @@ const BACK_MARKER = /^\[Back\]/i;
 export const landTypeGrantOf = (sentence) => {
   const m = String(sentence || '').trim().replace(/\.$/, '').match(/^each land is an? (plains|island|swamp|mountain|forest) in addition to its other land types$/i);
   return m ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : null;
+};
+/**
+ * EDHREC — "Lands you control are every basic land type in addition to their
+ * other types." (Dryad of the Ilysian Grove, Prismatic Omen): the five types,
+ * on the controller's own lands only. Returns the type list or null.
+ */
+export const ownLandsEveryTypeOf = (sentence) =>
+  /^lands you control are every basic land type in addition to their other types$/i.test(String(sentence || '').trim().replace(/\.$/, ''))
+    ? ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'] : null;
+
+/**
+ * EDHREC — "Creatures your opponents control enter tapped." (Authority of the
+ * Consuls, Urabrask the Hidden), "Artifacts and creatures your opponents
+ * control enter tapped." (Blind Obedience), "Artifacts, creatures, and lands
+ * your opponents control enter tapped." (Kismet). Returns the type words, or
+ * null. Lands are read but not applied: their entry has its own path.
+ */
+export const entersTappedTypesOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/\.$/, '').match(/^((?:artifacts|creatures|enchantments|lands)(?:,? (?:and )?(?:artifacts|creatures|enchantments|lands))*) your opponents control enter tapped$/i);
+  return m ? m[1].toLowerCase().replace(/\band\b/g, ',').split(/[\s,]+/).filter(Boolean).map(t => t.replace(/s$/, '')) : null;
+};
+
+// The printed lines of a card, reminder text dropped — for readers whose
+// sentence `staticClauses` would refuse ("during your turn" reads as a
+// condition, "enter tapped" as a trigger opener).
+const printedLines = (card) => String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').map(s => s.trim()).filter(Boolean);
+
+/** Does an OPPONENT of `seat` make `card` enter tapped? Returns the source name or null. */
+export const opponentEntersTappedSource = (state, seat, card) => {
+  const typeLine = String(card?.typeLine || '').toLowerCase();
+  if (/\bland\b/.test(typeLine)) return null;
+  let statics = null;
+  for (const side of seatsOf(state)) {
+    if (side === seat) continue;
+    for (const source of state[zoneKey(side, 'Battlefield')] || []) {
+      if (!source || source.phasedOut) continue;
+      const types = printedLines(source).map(entersTappedTypesOf).find(Boolean);
+      if (!types || !types.some(t => t !== 'land' && new RegExp(`\\b${t}\\b`).test(typeLine))) continue;
+      if (statics === null) statics = computeStatics(state);
+      if (hasLostAllAbilities(statics, source)) continue;
+      return source.name;
+    }
+  }
+  return null;
+};
+
+/**
+ * EDHREC — "Your opponents can't cast spells during your turn." (Kutzil,
+ * Malamet Exemplar) is served whole; Grand Abolisher's "During your turn, your
+ * opponents can't cast spells or activate abilities of artifacts, creatures,
+ * or enchantments." is read for its SPELL half only and not claimed. Returns
+ * 'spells' | 'spellsAndAbilities' | null.
+ */
+export const cantCastDuringMyTurnOf = (sentence) => {
+  const s = String(sentence || '').trim().replace(/\.$/, '');
+  if (/^your opponents can'?t cast spells during your turn$/i.test(s)) return 'spells';
+  if (/^during your turn, your opponents can'?t cast spells or activate abilities of artifacts, creatures, or enchantments$/i.test(s)) return 'spellsAndAbilities';
+  return null;
+};
+
+/** The permanent forbidding `seat` to cast spells right now (an opponent's, on that opponent's turn), or null. */
+export const castForbiddenBySource = (state, seat) => {
+  const active = state?.activePlayer;
+  if (!active || active === seat) return null;
+  let statics = null;
+  for (const source of state[zoneKey(active, 'Battlefield')] || []) {
+    if (!source || source.phasedOut) continue;
+    if (!printedLines(source).some(s => !!cantCastDuringMyTurnOf(s))) continue;
+    if (statics === null) statics = computeStatics(state);
+    if (hasLostAllAbilities(statics, source)) continue;
+    return { name: source.name, controller: active };
+  }
+  return null;
 };
 
 export const staticClauses = (card) => {
@@ -1442,6 +1515,20 @@ const computeStaticsUncached = (state) => {
         if (!rec.addedTypes.includes(t) && !new RegExp(`\\b${t}\\b`, 'i').test(String(land.typeLine || ''))) rec.addedTypes.push(t);
       });
     });
+    // EDHREC — and the own-lands form: every basic type on the CONTROLLER's lands.
+    for (const side of (state && typeof state === 'object' ? seatsOf(state) : [])) {
+      const field = state[zoneKey(side, 'Battlefield')] || [];
+      const everyType = field.some(source => source && !source.phasedOut && !out.get(source.instanceId)?.losesAbilities &&
+        staticClauses(source).some(s => !!ownLandsEveryTypeOf(s)));
+      if (!everyType) continue;
+      field.forEach(land => {
+        if (!land || land.phasedOut || !/\bland\b/i.test(String(land.typeLine || ''))) return;
+        const rec = ensure(land.instanceId);
+        ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'].forEach(t => {
+          if (!rec.addedTypes.includes(t) && !new RegExp(`\\b${t}\\b`, 'i').test(String(land.typeLine || ''))) rec.addedTypes.push(t);
+        });
+      });
+    }
   }
   return out;
 };
@@ -2305,6 +2392,11 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(s => !!lifeGainProhibitionOf(s))) return true;
   // Deck D — Urborg's board-wide land type grant, stamped on every land above.
   if (staticClauses(card).some(s => !!landTypeGrantOf(s))) return true;
+  // EDHREC — the own-lands every-type grant (Dryad of the Ilysian Grove).
+  if (staticClauses(card).some(s => !!ownLandsEveryTypeOf(s))) return true;
+  // EDHREC — the enters-tapped and casting-restriction statics, read by the
+  // entry path and the cast-timing check.
+  if (printedLines(card).some(s => !!entersTappedTypesOf(s) || cantCastDuringMyTurnOf(s) === 'spells')) return true;
   if(String(card.rulesText||'').split('\n').some(counterTransformOf))return true;
   if(String(card.rulesText||'').split('\n').some(combatAssignmentShape))return true;
   if (String(card.rulesText || '').split('\n').some(activationHasteServed)) return true;
@@ -2330,7 +2422,7 @@ export const ownsStaticGrant = (card) => {
   // sentence is not claimed here: its cast half is another arm's question.
   if (staticClauses(card).some(s => (topLandPlayServed(s) && !/cast spells/i.test(s)) || topRevealedServed(s))) return true;
   // 0.8.0 S7 — the untap-step statics, read by gameEngine's untap step.
-  if (staticClauses(card).some(s => staysTappedServed(s) || untapsOnOthersServed(s))) return true;
+  if (staticClauses(card).some(s => staysTappedServed(s) || untapsOnOthersServed(s) || untapsAllOnOthersServed(s))) return true;
   // 0.8.0 S11 — "attacks each combat if able", read by the attack declaration.
   if (staticClauses(card).some(mustAttackServed)) return true;
   // 0.8.2 S13 — the mana-bonus Aura sentence, stamped on the host above.

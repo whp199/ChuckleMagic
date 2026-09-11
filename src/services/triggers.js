@@ -364,6 +364,11 @@ export const topCardRevealed = (battlefield) =>
  */
 const STAYS_TAPPED_RE = /\bthis (?:artifact|creature|permanent|land|enchantment) doesn't untap during your untap step\b/i;
 const UNTAPS_ON_OTHERS_RE = /\buntap this (?:artifact|creature|permanent|land) during each other player's untap step\b/i;
+// EDHREC — Seedborn Muse / Murkfiend Liege's whole-board form: "Untap all
+// permanents you control during each other player's untap step."
+const UNTAPS_ALL_ON_OTHERS_RE = /^untap all permanents you control during each other player's untap step\.?$/i;
+export const untapsAllOnOthersServed = (sentence) => UNTAPS_ALL_ON_OTHERS_RE.test(String(sentence || '').trim());
+export const untapsAllDuringOthersUntap = (card) => String(card?.rulesText || '').split('\n').some(line => UNTAPS_ALL_ON_OTHERS_RE.test(line.trim()));
 export const staysTappedServed = (sentence) => STAYS_TAPPED_RE.test(String(sentence || ''));
 export const untapsOnOthersServed = (sentence) => UNTAPS_ON_OTHERS_RE.test(String(sentence || ''));
 export const staysTappedInUntap = (card) => STAYS_TAPPED_RE.test(String(card?.rulesText || ''));

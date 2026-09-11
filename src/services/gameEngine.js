@@ -21,7 +21,7 @@ import { stripUntilEndOfTurn } from '../engine/temporary';
 import { clearPlayerProtection } from '../engine/playerProtection';
 import { phaseInFor } from '../engine/phasing';
 import { computeStatics, hasLostAllAbilities } from '../engine/statics';
-import { staysTappedInUntap, untapsDuringOthersUntap } from './triggers';
+import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
 // seat vocabulary (engine/seats.js, a leaf), the turn wraps to the next LIVE
 // seat, and priority opens for `activeForPriority` (engine/priorityCore.js).
@@ -783,9 +783,13 @@ export const progressPhase = (state) => {
     // untap step (2A — "each other player" is every live opponent).
     seats.filter(seat => seat !== nextActivePlayer && !isEliminated(state, seat)).forEach(seat => {
       const otherKey = zoneKey(seat, 'Battlefield');
+      // EDHREC — Seedborn Muse: one such permanent untaps EVERYTHING its
+      // controller controls at each other player's untap step.
+      const seedborn = (updatedState[otherKey] || []).some(card => untapsAllDuringOthersUntap(card) && !card.phasedOut && !hasLostAllAbilities(untapStatics, card));
       updatedState[otherKey] = mapKeepingIdentity(updatedState[otherKey], card =>
-        card.tapped && untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)
+        card.tapped && (seedborn || (untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)))
           ? { ...card, tapped: false } : card);
+      if (seedborn) newLogs.push(`[Untap] ${labelFor(seat)}'s permanents untap during ${labelFor(nextActivePlayer)}'s untap step (Seedborn Muse).`);
     });
 
     const untapTriggers=collectUntapTriggers(beforeUntap,updatedState,c=>!hasLostAllAbilities(computeStatics(updatedState),c));

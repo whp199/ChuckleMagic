@@ -4264,6 +4264,18 @@ const parseSentence = (sentence, depth = 0) => {
   // OTHER creature", "each creature YOU CONTROL". `massDamageFilterOf` owns
   // that vocabulary; a phrase it refuses (a colour word — colours are not on
   // the type line) re-reads as unparsed rather than sweeping the wrong set.
+  // EDHREC — mass bounce: "Return all attacking creatures to their owner's
+  // hand" (Aetherize), "Return all creatures to their owners' hands"
+  // (Evacuation). The same closed noun phrase the mass-damage sweep reads,
+  // plus the attacking qualifier; owners' hands, one MOVE_CARD each.
+  const massBounce = sentence.match(/^return all (attacking )?((?:non-?[a-z]+ )*)(creatures|nonland permanents)( you control| you don'?t control| your opponents control)? to their owners?'s? hands?$/i);
+  if (massBounce) {
+    const sweep = massBounce[3].toLowerCase() === 'creatures' ? massDamageFilterOf(`each ${massBounce[2]}creature${massBounce[4] || ''}`) : null;
+    if (massBounce[3].toLowerCase() === 'creatures' && !sweep) return [{ kind: 'unparsed', raw: sentence }];
+    if (sweep?.exclusions?.length) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'massBounce', filter: `${massBounce[3].toLowerCase() === 'creatures' ? 'creature' : 'nonland permanent'}${massBounce[4] || ''}`.toLowerCase(),
+      ...(massBounce[1] ? { attacking: true } : {}), raw: sentence }];
+  }
   const massDamage = sentence.match(/^.+? deals (X|\d+) damage to (each (?:other )?(?:non-?[a-z]+ )*creature(?: you control| you don'?t control| your opponents control)?)( without flying)?( and each planeswalker)?(?:, where X is (.+))?$/i);
   if (massDamage) {
     const amount = /^x$/i.test(massDamage[1]) ? 'X' : Number(massDamage[1]);
@@ -4410,7 +4422,12 @@ const parseSentence = (sentence, depth = 0) => {
   }
   const itsController = sentence.match(/^(?:its|that (?:creature|permanent|card)'?s?) controller\s+(.+)$/i);
   if (itsController) {
-    const inner = parseSentence(deconjugate(itsController[1].trim()), depth + 1);
+    const deconjugated = deconjugate(itsController[1].trim());
+    let inner = parseSentence(deconjugated, depth + 1);
+    // EDHREC — "Its controller gains 4 life" (Nature's Claim): the life
+    // template reads a SUBJECT ("you gain 4 life"), so a bare verb phrase is
+    // retried with one; the audience is re-tagged below either way.
+    if (inner.some(a => a.kind === 'unparsed')) inner = parseSentence(`you ${deconjugated}`, depth + 1);
     if (inner.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
     return inner.map(a => ({ ...a, who: 'targetController' }));
   }
@@ -9761,7 +9778,9 @@ export const toMutations = (ability, ctx = {}) => {
           filter: {
             side,
             nonland: /\bnonland\b/.test(f),
-            types: type ? [type] : undefined
+            types: type ? [type] : undefined,
+            // EDHREC — Aetherize: only the creatures that are attacking.
+            ...(e.attacking ? { attacking: true } : {})
           }
         });
         break;
