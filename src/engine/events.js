@@ -544,13 +544,19 @@ const observesDiscard = (listener, listenerController, event) => {
  */
 const observesDraw = (listener, listenerController, event) => {
   const text = listener.rulesText || '';
-  const m = text.match(/\bwhenever\s+(you|an opponent|each opponent|a player|another player)\s+draws?\s+a\s+card/i);
-  if (!m) return false;
-  const who = m[1].toLowerCase();
+  // EDHREC — EVERY draw clause on the card, not the first: Sheoldred, the
+  // Apocalypse prints "Whenever you draw a card" and then "Whenever an
+  // opponent draws a card", and reading only the first made her opponents'
+  // draws invisible to the bus. The card observes the event when ANY of its
+  // clauses admits the drawer; the matcher then picks the clause that fires.
   const drawerIsListener = event.controller === listenerController;
-  if (who === 'you' && !drawerIsListener) return false;
-  if ((who === 'an opponent' || who === 'each opponent' || who === 'another player') && drawerIsListener) return false;
-  return true;
+  for (const m of text.matchAll(/\bwhenever\s+(you|an opponent|each opponent|a player|another player)\s+draws?\s+a\s+card/gi)) {
+    const who = m[1].toLowerCase();
+    if (who === 'you' && !drawerIsListener) continue;
+    if ((who === 'an opponent' || who === 'each opponent' || who === 'another player') && drawerIsListener) continue;
+    return true;
+  }
+  return false;
 };
 
 // Quick spell-type qualifier check ("creature spell", "noncreature spell",
@@ -990,6 +996,23 @@ export const EVENT_CATALOG = {
     idSuffix: '_life_lost', stackName: card => `${card.name} Life Loss Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} loses ${event.payload.lifeLost} life — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
+  // EDHREC — "whenever you gain life" (Sanguine Bond, Vito, Enduring Tenacity,
+  // Ajani's Pridemate) and "whenever an opponent gains life": lifeLost's
+  // mirror. Emitted by the same three life writers — the CHANGE_LIFE
+  // applier, the lifelink hit writer and the combat ledger — AFTER the
+  // prohibition and the doubling have had their say, so the payload's
+  // `lifeGained` is the amount that actually landed (a forbidden gain
+  // emits nothing). Uses the stack for the reason lifeLost does: Sanguine
+  // Bond + Exquisite Blood is a loop the table has to be able to watch.
+  lifeGained: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event) => matchTriggeredAbilities(card, 'lifeGained', {
+      controller: side, subjectController: event.controller, ...event.payload
+    }).length > 0,
+    idSuffix: '_life_gained', stackName: card => `${card.name} Life Gain Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} gains ${event.payload.lifeGained} life — ${names.join(', ')} trigger(s) go on the Stack.`
   },
   damageReceived: {
     mode: 'observed', checkSubject: true, forceStack: true,

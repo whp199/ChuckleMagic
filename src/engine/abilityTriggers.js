@@ -78,6 +78,10 @@ const EVENT_PATTERNS = [
   [/when(?:ever)? you cycle this card/i, 'cycle'],
   [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) a card/i, 'draw'],
   [/\bwhen(?:ever)? (?:you|an opponent|each opponent|a player|another player) loses? life\b/i, 'lifeLost'],
+  // EDHREC — the gain's mirror (Sanguine Bond, Vito, Enduring Tenacity,
+  // Ajani's Pridemate). Beside lifeLost for the same reason: the sentence
+  // carries no other trigger word, so nothing below would claim it.
+  [/\bwhen(?:ever)? (?:you|an opponent|each opponent|a player|another player) gains? life\b/i, 'lifeGained'],
   [/\bdiscards?\b[^.]*\bcard\b/i, 'discard'],
   // 0.6.2 G3 — "Whenever you roll one or more dice" (Vrondiss, Barbarian
   // Class). Ahead of the generic rules below because the sentence contains no
@@ -591,7 +595,15 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // its text. Absent here, the emitter refuses rather than guessing a count.
       damage: ctx.damage,
       lifeLost: ctx.lifeLost,
+      // EDHREC — the life just GAINED, for "that much" (Sanguine Bond).
+      lifeGained: ctx.lifeGained,
       affectedPlayer: ctx.affectedPlayer,
+      // EDHREC — the seat a life or draw event happened TO is the seat a
+      // "that player" / "they" atom addresses (scope 'damaged' in the
+      // audience resolver): Sheoldred's "they lose 2 life" is the drawer,
+      // Exquisite Blood's "that much" the seat that lost it. Only stamped
+      // when the event carried one; a damage event's own `damaged` wins.
+      damaged: ctx.damaged ?? ctx.affectedPlayer ?? null,
       subject: ctx.subject || null,
       subjectController: ctx.subjectController || null,
       attachmentMemory: ctx.attachmentMemory,

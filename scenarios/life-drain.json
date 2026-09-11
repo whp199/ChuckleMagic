@@ -1,0 +1,18 @@
+{
+  "name": "life-drain",
+  "note": "Sanguine Bond's target-opponent choice at four seats through the seat chips after a real life-gain spell; Sheoldred, the Apocalypse charging an AI seat's draw-step draw and Exquisite Blood turning that loss into the human's gain.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": { "battlefield": ["Sanguine Bond"], "hand": ["Chaplain's Blessing"], "mana": { "W": 1 }, "library": ["Plains", "Plains", "Plains", "Plains", "Plains"] },
+  "ai": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

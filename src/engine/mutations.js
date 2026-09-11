@@ -1638,6 +1638,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       [hit.sourceSide]: (updated.lifeGainedThisTurn?.[hit.sourceSide] || 0) + doubled.amount };
     logs.push(...doubled.lines);
     logs.push(`${labelFor(hit.sourceSide)} gains ${doubled.amount} life from "${hit.source.name}"'s lifelink.`);
+    // EDHREC — the second life writer emits the gain's event too (CR
+    // 702.15b: lifelink is a gain like any other), with what landed.
+    if (doubled.amount > 0) {
+      updated = emitEvent({ ...updated, logHistory: logs.splice(0, logs.length) }, {
+        type: 'lifeGained', controller: hit.sourceSide, payload: { lifeGained: doubled.amount, affectedPlayer: hit.sourceSide }
+      }, ctx).state;
+      logs.push(...updated.logHistory);
+      updated = { ...updated, logHistory: [] };
+    }
   };
 
   // 0.5.0 B1 — replacement effects (CR 614) sit in FRONT of the switch, so
@@ -2055,6 +2064,17 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           if (amount > 0) updated.lifeGainedThisTurn = { ...(updated.lifeGainedThisTurn || {}),
             [side]: (updated.lifeGainedThisTurn?.[side] || 0) + applied };
+          // EDHREC — the gain's event, lifeLost's mirror above: what LANDED,
+          // after the prohibition (which broke out before this line) and the
+          // doubling. "Whenever you gain life" (Sanguine Bond) reads the
+          // amount off the payload as "that much".
+          if (applied > 0) {
+            updated = emitEvent({ ...updated, logHistory: logs.splice(0, logs.length) }, {
+              type: 'lifeGained', controller: side, payload: { lifeGained: applied, affectedPlayer: side }
+            }, ctx).state;
+            logs.push(...updated.logHistory);
+            updated = { ...updated, logHistory: [] };
+          }
           logs.push(`${labelFor(side)} life total changes by ${applied > 0 ? '+' : ''}${applied} (New: ${updated[lifeKey]} HP).`);
           break;
         }

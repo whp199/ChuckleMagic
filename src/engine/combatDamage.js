@@ -81,6 +81,12 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
   for (const [side, amount] of losses) next = emitEvent(next, {
     type: 'lifeLost', controller: side, payload: { lifeLost: amount, affectedPlayer: side }
   }, ctx).state;
+  // EDHREC — the third life writer: this step's lifelink, one gain event per
+  // seat that actually gained (the ledger has already applied the
+  // prohibition, the doubling and the lock), beside the loss events above.
+  for (const [side, amount] of Object.entries(batch.lifeGainBySeat || {})) if (amount > 0) next = emitEvent(next, {
+    type: 'lifeGained', controller: side, payload: { lifeGained: amount, affectedPlayer: side }
+  }, ctx).state;
   // 0.7.6 V2 — state-based actions run AFTER the casualty events below,
   // not here. Every other death site in the engine emits first and sweeps
   // second (sba.js, and all three MOVE_CARD/damage/wipe appliers); combat

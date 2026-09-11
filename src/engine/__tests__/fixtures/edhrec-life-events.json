@@ -1,0 +1,74 @@
+{
+ "cards": [
+  {
+   "name": "Chaplain's Blessing",
+   "typeLine": "Sorcery",
+   "rulesText": "You gain 5 life.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "195837b4-e5e4-479d-8dab-6ac77f9fcd83"
+  },
+  {
+   "name": "Exquisite Blood",
+   "typeLine": "Enchantment",
+   "rulesText": "Whenever an opponent loses life, you gain that much life.",
+   "manaCost": "{4}{B}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "8f933fae-6c0c-42d7-a817-14760d8285cd"
+  },
+  {
+   "name": "Sanguine Bond",
+   "typeLine": "Enchantment",
+   "rulesText": "Whenever you gain life, target opponent loses that much life.",
+   "manaCost": "{3}{B}{B}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "73089a39-a2f6-4aa2-a058-e6551475153d"
+  },
+  {
+   "name": "Sheoldred, the Apocalypse",
+   "typeLine": "Legendary Creature — Phyrexian Praetor",
+   "rulesText": "Deathtouch\nWhenever you draw a card, you gain 2 life.\nWhenever an opponent draws a card, they lose 2 life.",
+   "manaCost": "{2}{B}{B}",
+   "cmc": 4,
+   "power": "4",
+   "toughness": "5",
+   "keywords": [
+    "Deathtouch"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "34f34409-326d-4994-a0ea-1a69aa278f03"
+  }
+ ]
+}

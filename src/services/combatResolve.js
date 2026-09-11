@@ -213,6 +213,9 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
   // 'Player' at two seats, as it always has.
   const ledgerOrder = [...seats.filter(s => s !== 'player'), ...seats.filter(s => s === 'player')];
   const updatedLife = {};
+  // EDHREC — the lifelink gain that actually LANDED per seat (nothing for a
+  // forbidden or locked seat), for the gain's event beside the loss's.
+  const lifeGainBySeat = {};
   ledgerOrder.forEach(seat => {
     const before = prev[lifeKey(seat)];
     // Deck D — "can't gain life" (Archfiend of Despair): the lifelink half
@@ -240,6 +243,7 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
       after = before;
     }
     updatedLife[seat] = after;
+    lifeGainBySeat[seat] = isLifeLocked(prev, seat) ? 0 : gains[seat];
   });
   // 0.7.17 — ONE ledger line per seat: damage taken AND life gained, with
   // the single life total they add up to. Two separate lines each printed
@@ -409,7 +413,8 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
     unblockedAttackers,
     batches,
     commanderDamage,
-    lifelinkBySource
+    lifelinkBySource,
+    lifeGainBySeat
   };
   const initialFirstStrikeIds = split ? participants
     .filter(c => hasKeywordWithStatics(c, 'first strike', combatStatics) || hasKeywordWithStatics(c, 'double strike', combatStatics))

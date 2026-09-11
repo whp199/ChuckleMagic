@@ -1846,6 +1846,21 @@ const EFFECT_TEMPLATES = [
 
   // Life
   {
+    // EDHREC — "that much" is the EVENT's amount, nowhere in the card's text:
+    // the life just gained (Sanguine Bond, Vito, Enduring Tenacity) or the
+    // life just lost (Exquisite Blood, Bloodthirsty Conqueror). Carried as
+    // 'thatMuch' with the sign beside it, resolved by the emitter off the
+    // trigger payload, refused WHOLE by the pre-scan when no event supplied
+    // one — the 'X' precedent one template down. Ahead of the printed-count
+    // templates so "that much" can never read as a count.
+    re: /^(target opponent|each opponent|target player|that player) loses that much life\.?$/i,
+    build: (m) => ({ kind: 'life', amount: 'thatMuch', sign: -1, who: 'opponent', scope: subjectScopeOf(m[1]) })
+  },
+  {
+    re: /^you gain that much life\.?$/i,
+    build: () => ({ kind: 'life', amount: 'thatMuch', sign: 1, who: 'you' })
+  },
+  {
     re: new RegExp(`^you gain ${COUNT_RE} life`, 'i'),
     build: (m) => ({ kind: 'life', amount: toCount(m[1]) ?? 1, who: 'you' })
   },
@@ -4691,7 +4706,9 @@ export const parseEffectAtoms = (right) => {
       if (tokens.every(Boolean)) return [{ kind: 'tokenGroup', tokens, raw: wholeText }];
     }
   }
-  if (/^that player loses \d+ life\.?$/i.test(wholeText)) {
+  // EDHREC — "they" is the same seat as "that player": the event's actor
+  // (Sheoldred's drawer; Massacre Wurm's dying creature's controller).
+  if (/^(?:that player|they) loses? \d+ life\.?$/i.test(wholeText)) {
     return [{ kind: 'subjectControllerLifeLoss', amount: Number(wholeText.match(/\d+/)[0]), raw: wholeText }];
   }
   if (/^target player sacrifices a creature(?: of their choice)?\. you gain life equal to that creature's toughness\.?$/i.test(wholeText)) {
@@ -8167,7 +8184,10 @@ export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind
   // inline at the moment of death.
   !!soleSacrificeUnlessPay(ability) || massDamageEffect(ability) ||
   // Deck D — the mandatory mill-then-choose lands its mill and then asks.
-  !!soleMillThenPick(ability);
+  !!soleMillThenPick(ability) ||
+  // EDHREC — an event-sized life change ("that much") resolves at the rung
+  // with the event's payload in hand; inline it would have nothing to read.
+  !!ability?.effects?.some(e => e.kind === 'life' && e.amount === 'thatMuch');
 
 export const decisionServedTrigger = (ability) => {
   if(ability?.sacrificeReturn)return true;
@@ -8836,6 +8856,10 @@ export const toMutations = (ability, ctx = {}) => {
     ...xctx,
     subjectSide: sideFor(e || {}) ?? (e?.who === 'opponent' ? (othersOf()[0] || null) : null)
   });
+  // EDHREC — the amount the firing EVENT carried: the life gained, the life
+  // lost, or the damage dealt, in that order of specificity. NaN when the
+  // context carries none, which every reader treats as "not knowable".
+  const eventAmount = () => Number(ctx.lifeGained ?? ctx.lifeLost ?? ctx.damage);
 
   // 0.6.0 E11a review — a RUNG-ONLY decision atom emits nothing here, so a
   // MIXED list containing one must refuse WHOLE: emitting the readable
@@ -8891,6 +8915,11 @@ export const toMutations = (ability, ctx = {}) => {
       unresolvableX(e.then));
     if (unresolvableX(ability?.effects)) return [];
   }
+  // EDHREC — an EVENT-sized amount ("that much life") with no event to read
+  // it from refuses the WHOLE list, the X rule one step up: a probe or a
+  // rung that was not handed the gain or the loss must not emit the other
+  // half of the sentence.
+  if ((ability?.effects || []).some(e => e.amount === 'thatMuch') && !(eventAmount() > 0)) return [];
 
   // 0.6.0 E9b — the reveal-top-and-route trio is ONE deterministic action
   // (Coiling Oracle): reveal, land → battlefield, else → hand. Recognised
@@ -9140,6 +9169,13 @@ export const toMutations = (ability, ctx = {}) => {
             // costs a game.
             const n = resolveXAmount({ kind: 'spellX' }, { ...xctxFor(e), subjectSide: side });
             if (n === null) return null;
+            amount = (e.sign ?? 1) * n + 0;
+          } else if (amount === 'thatMuch') {
+            // EDHREC — the event's amount (the gain or the loss that fired
+            // this trigger). The pre-scan has refused the list when there is
+            // none; re-checked because a NaN life total costs a game.
+            const n = eventAmount();
+            if (!(n > 0)) return null;
             amount = (e.sign ?? 1) * n + 0;
           } else if (e.xFrom) {
             // 0.7.19 — sized by a board count or by the source's power. The

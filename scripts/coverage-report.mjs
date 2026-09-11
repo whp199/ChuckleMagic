@@ -270,7 +270,7 @@ const classify = (card, engine) => {
         sourceCard: probeSourceFor(card),
         targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE, probeSourceFor(card)),
         // 0.7.1 Q7b — see the sibling probe in classifyPerAbility.
-        damage: 3, subject: card, subjectController: 'ai',
+        damage: 3, lifeLost: 3, lifeGained: 3, affectedPlayer: 'ai', subject: card, subjectController: 'ai',
         // 0.7.19 — a payment record, ONLY for an ability whose cost list
         // carries a controller-sized 'X' (the shared hasVariableCountCost
         // answer): the game always records one before such an effect resolves.
@@ -798,7 +798,7 @@ export const classifyPerAbility = (card, engine) => {
         // and an amount nobody can compute correctly refuses. Probing at zero
         // scores every such card dead and the rung that serves them measures as
         // having done nothing.
-        damage: 3, subject: card, subjectController: 'ai',
+        damage: 3, lifeLost: 3, lifeGained: 3, affectedPlayer: 'ai', subject: card, subjectController: 'ai',
         // 0.7.19 — see the card-level probe: only where the game records one.
         costPaid: probeCostPaidFor(ability, engine),
         ...(ability.costs?.some(c=>c.kind==='mana'&&c.cost.x>0)?{xValue:3}:{})

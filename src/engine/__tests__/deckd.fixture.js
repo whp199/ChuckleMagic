@@ -144,3 +144,19 @@ export const BALEMURK_TEXT = "Impending 5—{1}{B} (If you cast this spell for i
 export const MISTMOORS_TEXT = "Impending 4—{2}{W}{W} (If you cast this spell for its impending cost, it enters with four time counters and isn't a creature until the last is removed. At the beginning of your end step, remove a time counter from it.)\nWhenever this permanent enters or attacks, create two 2/1 white Insect creature tokens with flying.";
 export const balemurk = (owner, over = {}) => perm(owner, 'balemurk', 'Overlord of the Balemurk', 'Enchantment Creature — Avatar Horror', { rulesText: BALEMURK_TEXT, keywords: ['Impending'], manaCost: '{3}{B}{B}', cmc: 5, power: '5', toughness: '5', ...over });
 export const mistmoors = (owner, over = {}) => perm(owner, 'mistmoors', 'Overlord of the Mistmoors', 'Enchantment Creature — Avatar Horror', { rulesText: MISTMOORS_TEXT, keywords: ['Impending'], manaCost: '{5}{W}{W}', cmc: 7, power: '6', toughness: '6', ...over });
+
+// ---- EDHREC batch: life and draw events ("that much", "they") — real Scryfall text ----
+export const SANGUINE_TEXT = 'Whenever you gain life, target opponent loses that much life.';
+export const VITO_TEXT = 'Whenever you gain life, target opponent loses that much life.\n{3}{B}{B}: Creatures you control gain lifelink until end of turn.';
+export const EXQUISITE_TEXT = 'Whenever an opponent loses life, you gain that much life.';
+export const CONQUEROR_TEXT = 'Flying, deathtouch\nWhenever an opponent loses life, you gain that much life. (Damage causes loss of life.)';
+export const TENACITY_TEXT = "Whenever you gain life, target opponent loses that much life.\nWhen Enduring Tenacity dies, if it was a creature, return it to the battlefield under its owner's control. It's an enchantment. (It's not a creature.)";
+export const SHEOLDRED_TEXT = 'Deathtouch\nWhenever you draw a card, you gain 2 life.\nWhenever an opponent draws a card, they lose 2 life.';
+export const PRIDEMATE_TEXT = 'Whenever you gain life, put a +1/+1 counter on this creature.';
+export const sanguineBond = (owner, over = {}) => perm(owner, 'sanguine', 'Sanguine Bond', 'Enchantment', { rulesText: SANGUINE_TEXT, manaCost: '{3}{B}{B}', cmc: 5, ...over });
+export const vito = (owner, over = {}) => perm(owner, 'vito', 'Vito, Thorn of the Dusk Rose', 'Legendary Creature — Vampire Cleric', { rulesText: VITO_TEXT, manaCost: '{2}{B}', cmc: 3, power: '1', toughness: '3', ...over });
+export const exquisiteBlood = (owner, over = {}) => perm(owner, 'exquisite', 'Exquisite Blood', 'Enchantment', { rulesText: EXQUISITE_TEXT, manaCost: '{4}{B}', cmc: 5, ...over });
+export const conqueror = (owner, over = {}) => perm(owner, 'conqueror', 'Bloodthirsty Conqueror', 'Creature — Vampire Knight', { rulesText: CONQUEROR_TEXT, keywords: ['Flying', 'Deathtouch'], manaCost: '{3}{B}{B}', cmc: 5, power: '5', toughness: '5', ...over });
+export const tenacity = (owner, over = {}) => perm(owner, 'tenacity', 'Enduring Tenacity', 'Enchantment Creature — Snake Glimmer', { rulesText: TENACITY_TEXT, manaCost: '{2}{B}{B}', cmc: 4, power: '4', toughness: '3', ...over });
+export const sheoldred = (owner, over = {}) => perm(owner, 'sheoldred', 'Sheoldred, the Apocalypse', 'Legendary Creature — Phyrexian Praetor', { rulesText: SHEOLDRED_TEXT, keywords: ['Deathtouch'], manaCost: '{2}{B}{B}', cmc: 4, power: '4', toughness: '5', ...over });
+export const pridemate = (owner, over = {}) => perm(owner, 'pridemate', "Ajani's Pridemate", 'Creature — Cat Soldier', { rulesText: PRIDEMATE_TEXT, manaCost: '{1}{W}', cmc: 2, power: '2', toughness: '2', ...over });
