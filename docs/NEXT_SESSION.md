@@ -10,7 +10,28 @@ thirteen EDHREC checkpoints below, from the life and draw events through the
 "whenever you cast" conditions; the numbers at the tag are there. Everything
 after this line is the working record the tag was cut from.
 
-**Latest checkpoint: EDHREC gaps through the damage and life-loss amplifiers.**
+**Latest checkpoint: EDHREC gaps through the sacrifice tutors and the untap-all effects.**
+Expedition Map's and Inventors' Fair's battlefield-activated sole search has
+resolved through the search rung all along; the report's activated arm asked
+only the hand zone, and now asks the rung for any zone (Inventors' Fair's
+"three or more artifacts" is the count form of the activation restriction);
+Nature's Rhythm's "Harmonize {X}{G}{G}{G}{G}" is read as the keyword line it
+is (refused as a cast option, offered nowhere) so the spell's own search
+stands alone; Unwinding Clock's "Untap all artifacts you control during each
+other player's untap step" is the class form of Seedborn Muse's static; and
+Dramatic Reversal's "Untap all nonland permanents you control" is the class
+form of the Swords' untap. See
+[the milestone](milestones/edhrec-tutors-untap.md): 7 new tests, five
+browser cases, 9,215 passing tests plus one expected failure. The cached top
+1,000 is 834/1000 card buckets and 1486/1773 effect rows, with 242 cards
+retaining unserved rows; the merged corpus gained two served rows (502/574).
+A fresh 97-second pod passes without stalls, refusals or fallbacks. This
+checkpoint is not a release; 0.14.0 stays the baseline. Next: continue down
+the top 1,000 by shared mechanism (the search rung's disposal of the
+resolving spell — Green Sun's Zenith, Eldritch Evolution; improvise; the
+tap-for-mana triggers; the additional combat phase).
+
+**Preceding checkpoint: EDHREC gaps through the damage and life-loss amplifiers.**
 Torbran, Thane of Red Fell's "a red source you control … deals that much
 damage plus 2 instead" is the damage layer's first additive record and its
 first keyed on the source's colour (an event naming no source does not
@@ -1082,7 +1103,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-damage-amplifiers.mjs`, `scripts/drive-protection-color.mjs`, `scripts/drive-cast-permissions.mjs`, `scripts/drive-cast-conditions.mjs`, `scripts/drive-opponent-draw.mjs`, `scripts/drive-activate-only-if.mjs`, `scripts/drive-token-replacements.mjs`, `scripts/drive-chosen-type.mjs`, `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-tutors-untap.mjs`, `scripts/drive-damage-amplifiers.mjs`, `scripts/drive-protection-color.mjs`, `scripts/drive-cast-permissions.mjs`, `scripts/drive-cast-conditions.mjs`, `scripts/drive-opponent-draw.mjs`, `scripts/drive-activate-only-if.mjs`, `scripts/drive-token-replacements.mjs`, `scripts/drive-chosen-type.mjs`, `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

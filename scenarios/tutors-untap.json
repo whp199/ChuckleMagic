@@ -1,0 +1,26 @@
+{
+  "name": "tutors-untap",
+  "note": "The sacrifice tutors, Harmonize as a keyword line and the untap-all effects through the real controls: the human's Expedition Map fetches a Forest to hand; Inventors' Fair refuses beside two artifacts and fetches Lightning Greaves beside three; Nature's Rhythm cast at X=2 offers only the Bears and puts it onto the battlefield; at two seats Unwinding Clock untaps the human's Sol Ring and not its Bears during the opponent's untap step; Dramatic Reversal untaps the Sol Ring and the Bears and not the tapped Forest.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": {
+    "battlefield": ["Forest", "Forest", "Forest", "Forest", "Island", "Island"],
+    "hand": [],
+    "library": ["Forest", "Mountain", "Swamp", "Plains", "Island"]
+  },
+  "ai": {
+    "battlefield": [],
+    "hand": [],
+    "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain"]
+  },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

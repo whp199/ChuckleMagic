@@ -154,7 +154,11 @@ const PROBE_STATE = {
     // against a board that cannot supply it, and scoring that as "parses but
     // does nothing" is the over-strict lie in the other direction. Second
     // Harvest copies every token you control.
-    { instanceId: 'probe_t1', name: 'Elf Warrior', typeLine: 'Token Creature — Elf Warrior', tapped: false, power: '1', toughness: '1', isToken: true }
+    { instanceId: 'probe_t1', name: 'Elf Warrior', typeLine: 'Token Creature — Elf Warrior', tapped: false, power: '1', toughness: '1', isToken: true },
+    // EDHREC — a TAPPED nonland permanent, for the same reason the lands
+    // above are tapped: "Untap all nonland permanents you control" (Dramatic
+    // Reversal) emits nothing against a board with none to untap.
+    { instanceId: 'probe_a1', name: 'Mana Rock', typeLine: 'Artifact', tapped: true }
   ],
   aiBattlefield: [
     { instanceId: 'probe_al1', name: 'Swamp', typeLine: 'Basic Land — Swamp', tapped: true },
@@ -1091,6 +1095,14 @@ export const classifyPerAbility = (card, engine) => {
     // asked of the engine rather than re-derived here — the no-drift contract
     // this file's header is about.
     if (a.kind === 'activated' && a.activationZone === 'hand' && A.soleSearchSpec?.([a])) {
+      return { text, served: true, by: 'search' };
+    }
+    // EDHREC — and the BATTLEFIELD-activated sole search (Expedition Map's
+    // "{2}, {T}, Sacrifice this artifact: Search your library for a land card
+    // …", Inventors' Fair): the same rung, the same predicate, asked for the
+    // ability in any zone. The card-level measure asked activatableAbilities
+    // all along; this row was scored dead while the search modal opened.
+    if (a.kind === 'activated' && A.soleSearchSpec?.([a])) {
       return { text, served: true, by: 'search' };
     }
     // 0.7.19 — Flashback. The ENGINE has served this since 0.7.9 X6

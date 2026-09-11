@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [EDHREC gaps through the damage and life-loss amplifiers](milestones/edhrec-damage-amplifiers.md),
-following [EDHREC gaps through protection from a chosen colour](milestones/edhrec-protection-color.md).
+Checkpoint: 2026-09-11, after [EDHREC gaps through the sacrifice tutors and the untap-all effects](milestones/edhrec-tutors-untap.md),
+following [EDHREC gaps through the damage and life-loss amplifiers](milestones/edhrec-damage-amplifiers.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -28,10 +28,10 @@ comparisons at each milestone.
 ## Supplied-deck baseline
 
 The complete deduplicated regression corpus now has **285/310 executable card
-buckets and 500/574 served effect rows**, following the
-["whenever you cast" conditions checkpoint](milestones/edhrec-cast-conditions.md)
-(Security Bypass's card bucket moved on the enchanted-host watch; its rows
-are still refused).
+buckets and 502/574 served effect rows**, following the
+[sacrifice tutors checkpoint](milestones/edhrec-tutors-untap.md)
+(Inventors' Fair's and Scrapyard Recombiner's battlefield searches, served
+in play all along, now count; Security Bypass's rows are still refused).
 The per-deck measurements below overlap; do not sum them into a corpus total.
 Keep deck sources and raw reports outside tracked files.
 
@@ -101,8 +101,8 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **831/1000 executable card buckets and 1481/1773
-served effect rows**, with 246 cards having at least one
+The cached top 1,000 now has **834/1000 executable card buckets and 1486/1773
+served effect rows**, with 242 cards having at least one
 unserved row. No card or ability regressed at this checkpoint. Sanguine Bond,
 Exquisite Blood, Bloodthirsty Conqueror, Vito, Enduring Tenacity and Sheoldred,
 the Apocalypse are served through the
@@ -139,7 +139,10 @@ Ranger-Captain of Eos, Grand Abolisher and Drannith Magistrate through the
 of Runes, Sejiri Shelter, Commander's Plate and the Swords' protections through
 the [protection colour checkpoint](milestones/edhrec-protection-color.md);
 Torbran, Solphim and Bloodletter of Aclazotz through the
-[damage amplifiers checkpoint](milestones/edhrec-damage-amplifiers.md).
+[damage amplifiers checkpoint](milestones/edhrec-damage-amplifiers.md);
+Expedition Map, Inventors' Fair, Nature's Rhythm's search, Unwinding Clock and
+Dramatic Reversal through the
+[sacrifice tutors checkpoint](milestones/edhrec-tutors-untap.md).
 
 High-ranked findings include Chrome
 Mox; Animate Dead; Sensei's Divining Top; Mirkwood Bats;

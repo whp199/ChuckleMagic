@@ -21,6 +21,7 @@ import { stripUntilEndOfTurn } from '../engine/temporary';
 import { clearPlayerProtection } from '../engine/playerProtection';
 import { phaseInFor } from '../engine/phasing';
 import { computeStatics, hasLostAllAbilities } from '../engine/statics';
+import { effectiveTypeLine } from '../engine/replacements';
 import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
 // seat vocabulary (engine/seats.js, a leaf), the turn wraps to the next LIVE
@@ -801,12 +802,18 @@ export const progressPhase = (state) => {
     seats.filter(seat => seat !== nextActivePlayer && !isEliminated(state, seat)).forEach(seat => {
       const otherKey = zoneKey(seat, 'Battlefield');
       // EDHREC — Seedborn Muse: one such permanent untaps EVERYTHING its
-      // controller controls at each other player's untap step.
-      const seedborn = (updatedState[otherKey] || []).some(card => untapsAllDuringOthersUntap(card) && !card.phasedOut && !hasLostAllAbilities(untapStatics, card));
+      // controller controls at each other player's untap step; Unwinding
+      // Clock's class form untaps its controller's artifacts. Each source's
+      // class word is read, and a card untaps when any source's class admits
+      // it (by its effective type line).
+      const untapAllSources = (updatedState[otherKey] || []).filter(card => untapsAllDuringOthersUntap(card) && !card.phasedOut && !hasLostAllAbilities(untapStatics, card));
+      const classes = untapAllSources.map(untapsAllDuringOthersUntap);
+      const admits = (card) => classes.some(cls => cls === 'permanents' ||
+        new RegExp(`\\b${cls.slice(0, -1)}\\b`, 'i').test(effectiveTypeLine(card, untapStatics)));
       updatedState[otherKey] = mapKeepingIdentity(updatedState[otherKey], card =>
-        card.tapped && (seedborn || (untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)))
+        card.tapped && ((classes.length > 0 && admits(card)) || (untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)))
           ? { ...card, tapped: false } : card);
-      if (seedborn) newLogs.push(`[Untap] ${labelFor(seat)}'s permanents untap during ${labelFor(nextActivePlayer)}'s untap step (Seedborn Muse).`);
+      untapAllSources.forEach(source => newLogs.push(`[Untap] ${labelFor(seat)}'s ${untapsAllDuringOthersUntap(source)} untap during ${labelFor(nextActivePlayer)}'s untap step (${source.name}).`));
     });
 
     const untapTriggers=collectUntapTriggers(beforeUntap,updatedState,c=>!hasLostAllAbilities(computeStatics(updatedState),c));

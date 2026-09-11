@@ -1,0 +1,79 @@
+{
+ "cards": [
+  {
+   "name": "Expedition Map",
+   "typeLine": "Artifact",
+   "rulesText": "{2}, {T}, Sacrifice this artifact: Search your library for a land card, reveal it, put it into your hand, then shuffle.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "8fcf50cd-e6d0-4516-850f-d42ee75dcc3a"
+  },
+  {
+   "name": "Inventors' Fair",
+   "typeLine": "Legendary Land",
+   "rulesText": "At the beginning of your upkeep, if you control three or more artifacts, you gain 1 life.\n{T}: Add {C}.\n{4}, {T}, Sacrifice Inventors' Fair: Search your library for an artifact card, reveal it, put it into your hand, then shuffle. Activate only if you control three or more artifacts.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "91d4a5fe-fd6d-4b14-a63f-61b4d0ecd9c4"
+  },
+  {
+   "name": "Nature's Rhythm",
+   "typeLine": "Sorcery",
+   "rulesText": "Search your library for a creature card with mana value X or less, put it onto the battlefield, then shuffle.\nHarmonize {X}{G}{G}{G}{G} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by an amount of generic mana equal to its power. Then exile this spell.)",
+   "manaCost": "{X}{G}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Harmonize"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "0259f063-3e3f-4e07-9066-f748d4819829"
+  },
+  {
+   "name": "Unwinding Clock",
+   "typeLine": "Artifact",
+   "rulesText": "Untap all artifacts you control during each other player's untap step.",
+   "manaCost": "{4}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "153fac93-5d2b-4348-a468-a5eef6a12da3"
+  },
+  {
+   "name": "Dramatic Reversal",
+   "typeLine": "Instant",
+   "rulesText": "Untap all nonland permanents you control.",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "da46904c-8fb8-44c2-b2ab-775a1cc12ec3"
+  }
+ ]
+}

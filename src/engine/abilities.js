@@ -2303,6 +2303,11 @@ const EFFECT_TEMPLATES = [
     re: /^activate only if you control an? (artifact|creature|enchantment|land|planeswalker)\.?$/i,
     build: m => ({ kind: 'activationCondition', condition: { kind: 'controlsType', type: m[1].toLowerCase() } })
   },
+  // EDHREC — the COUNT form (Inventors' Fair's "three or more artifacts").
+  {
+    re: new RegExp(`^activate only if you control ${COUNT_RE} or more (artifacts|creatures|enchantments|lands|planeswalkers)\\.?$`, 'i'),
+    build: m => { const n = toCount(m[1]); return Number.isFinite(n) ? { kind: 'activationCondition', condition: { kind: 'controlsCount', type: m[2].toLowerCase().slice(0, -1), min: n } } : { kind: 'unparsed' }; }
+  },
   {
     re: new RegExp(`^activate only if you control a creature with power ${COUNT_RE} or greater\\.?$`, 'i'),
     build: m => { const n = toCount(m[1]); return Number.isFinite(n) ? { kind: 'activationCondition', condition: { kind: 'creaturePowerAtLeast', min: n } } : { kind: 'unparsed' }; }
@@ -2713,6 +2718,13 @@ const EFFECT_TEMPLATES = [
   // 0.8.2 S13 — "untap all lands you control" (Bear Umbra's quoted trigger,
   // Sword of Feast and Famine's "you untap all lands you control").
   { re: /^(?:you )?untap all lands you control\.?$/i, build: () => ({ kind: 'untapLands', amount: 'all' }) },
+  // EDHREC — "Untap all nonland permanents you control" (Dramatic Reversal),
+  // "Untap all creatures you control", "Untap all artifacts you control": the
+  // controller's tapped permanents of that class, one TAP_UNTAP_CARD each.
+  {
+    re: /^(?:you )?untap all (creatures|artifacts|nonland permanents|permanents) you control\.?$/i,
+    build: (m) => ({ kind: 'untapAll', filter: m[1].toLowerCase() })
+  },
   // 0.8.0 S7 — "Untap this artifact" (Basalt Monolith's {3}, Grim Monolith's
   // {4}, Mana Vault's upkeep "If you do, untap this artifact").
   { re: /^untap (?:this (?:artifact|creature|permanent|land)|~)$/i, build: () => ({ kind: 'untapSelf' }) },
@@ -5252,7 +5264,7 @@ const ADDITIONAL_COST_RE =
   /^as an additional cost to (?:cast|activate) (?:this spell|this ability|.+?),\s*(.+)$/i;
 
 // Keyword costs that are activated abilities written without a colon.
-const KEYWORD_COST_RE = /^(equip|cycling|flashback|reconfigure|fortify|unearth|embalm|eternalize)\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
+const KEYWORD_COST_RE = /^(equip|cycling|flashback|reconfigure|fortify|unearth|embalm|eternalize|harmonize)\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 
 // 0.7.9 — which zone each of those is activated (or cast) FROM. They are all
 // written the same way, without a colon, which is why they share a regex — but
@@ -5266,7 +5278,9 @@ const KEYWORD_ZONE = {
   flashback: 'graveyard',
   unearth: 'graveyard',
   embalm: 'graveyard',
-  eternalize: 'graveyard'
+  eternalize: 'graveyard',
+  // EDHREC — Harmonize (Nature's Rhythm): a graveyard cast for its own cost.
+  harmonize: 'graveyard'
 };
 // 0.7.19 — typecycling. A CLOSED list of the printed land types plus "basic
 // land": an open `(\w+)cycling` would claim wordings whose filter phrase
@@ -5775,6 +5789,23 @@ const classifyClause = (clause, card, index) => {
   if (keyword) {
     const kw = keyword[1].toLowerCase();
     const kwCost = parseManaCost(keyword[2].replace(/\s+/g, ''));
+    // EDHREC — HARMONIZE (Nature's Rhythm): "You may cast this card from your
+    // graveyard for its harmonize cost. You may tap a creature you control to
+    // reduce that cost by an amount of generic mana equal to its power. Then
+    // exile this spell." REFUSED as a cast option — the graveyard cast with a
+    // creature-tap reduction and an X has no rung — but read as the keyword
+    // line it is, so the spell's own search (the sentence beside it) stands
+    // alone: a casting modifier is not part of resolution (isCastingModifier).
+    // Nothing offers it: the clause stays unparsed and the graveyard surface
+    // drops it, the cycling-X precedent.
+    if (kw === 'harmonize') {
+      return {
+        ...base, kind: 'activated', keyword: kw, activationZone: 'graveyard',
+        costs: [{ kind: 'mana', cost: kwCost }],
+        effects: [{ kind: 'unparsed', raw: clause }],
+        timing: 'sorcery', targetSpec: null, confidence: 'unparsed'
+      };
+    }
     // 0.7.19 — CYCLING is a real activated ability, written without a colon:
     // "{cost}, Discard this card: Draw a card." Until now it compiled to an
     // inert {kind:'cycling'} atom that no emitter had a case for, so the
@@ -6648,7 +6679,7 @@ const isSpellClause = (a) => a.kind === 'spell';
 // wrong. Without it, a typecycling line on a future SPELL would refuse the whole
 // card the way "Basic landcycling {1}" refused everything around it before the
 // compile arm existed.
-const CASTING_MODIFIER_KEYWORDS = new Set(['flashback', 'retrace', 'jump-start', 'cycling', 'landcycling']);
+const CASTING_MODIFIER_KEYWORDS = new Set(['flashback', 'retrace', 'jump-start', 'cycling', 'landcycling', 'harmonize']);
 export const isGraveyardReturnAbility = ability => {
   const hasReturn = effects => (effects || []).some(e => e.kind === 'returnSelfFromGraveyard' ||
     (e.kind === 'ifYouDo' && hasReturn(e.then)));
@@ -10679,6 +10710,26 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
+      // EDHREC — the class form (Dramatic Reversal's nonland permanents,
+      // "creatures", "artifacts", "permanents"): every tapped one the
+      // controller controls, by effective type.
+      case 'untapAll': {
+        if (!state) break;
+        const staticsMap = computeStatics(state);
+        const field = state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
+        const admits = (c) => {
+          const tl = effectiveTypeLine(c, staticsMap);
+          if (e.filter === 'permanents') return true;
+          if (e.filter === 'nonland permanents') return !/\bland\b/i.test(tl);
+          return new RegExp(`\\b${e.filter.slice(0, -1)}\\b`, 'i').test(tl);
+        };
+        const chosen = field.filter(c => c.tapped && !c.phasedOut && admits(c));
+        chosen.forEach(c => out.push({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false }));
+        if (chosen.length > 0) {
+          out.push({ type: 'LOG_MESSAGE', message: `${labelFor(controller)} untaps ${chosen.map(c => `"${c.name}"`).join(', ')}.` });
+        }
+        break;
+      }
       case 'untapLands': {
         if (!state) break;
         const field = state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];

@@ -355,6 +355,14 @@ export const activationConditionHolds = (condition, state, side) => {
       new RegExp(`\\b${condition.type}\\b`, 'i').test(effectiveTypeLine(c, statics)));
     return has ? { ok: true, reason: null } : { ok: false, reason: `Activate only if you control ${/^[aeiou]/.test(condition.type) ? 'an' : 'a'} ${condition.type}.` };
   }
+  // EDHREC — Inventors' Fair's "three or more artifacts", by effective type.
+  if (condition.kind === 'controlsCount') {
+    const statics = computeStatics(state);
+    const n = (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut &&
+      new RegExp(`\\b${condition.type}\\b`, 'i').test(effectiveTypeLine(c, statics))).length;
+    return n >= condition.min ? { ok: true, reason: null }
+      : { ok: false, reason: `Activate only if you control ${condition.min} or more ${condition.type}s (you control ${n}).` };
+  }
   if (condition.kind === 'creaturePowerAtLeast') {
     const statics = computeStatics(state);
     const has = (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut &&
