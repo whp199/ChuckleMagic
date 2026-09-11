@@ -4853,6 +4853,22 @@ export const parseEffectAtoms = (right) => {
   if (/^choose a creature type\. creatures you control of the chosen type get \+1\/\+0 and gain indestructible until end of turn\.?$/i.test(wholeText)) {
     return [{ kind: 'chooseTypePump', scope: 'ownType', power: 1, toughness: 0, flags: ['indestructible'], raw: wholeText }];
   }
+  // EDHREC — the same cast-time creature-type choice ahead of a MASS effect:
+  // "Destroy all creatures that aren't of the chosen type" (Kindred
+  // Dominance), "Return all creatures that aren't of the chosen type to their
+  // owners' hands" (Raise the Palisade), "Draw a card for each permanent you
+  // control of that type" (Distant Melody). Rung-only, like chooseTypePump:
+  // the options are built on the live board at resolution and the human picks
+  // from them; the AI takes the best-scored one (creatureTypeEffects.js).
+  if (/^choose a creature type\. destroy all creatures that aren['’]t of the chosen type\.?$/i.test(wholeText)) {
+    return [{ kind: 'chooseTypeEffect', effect: 'destroyOthers', raw: wholeText }];
+  }
+  if (/^choose a creature type\. return all creatures that aren['’]t of the chosen type to their owners['’] hands\.?$/i.test(wholeText)) {
+    return [{ kind: 'chooseTypeEffect', effect: 'bounceOthers', raw: wholeText }];
+  }
+  if (/^choose a creature type\. draw a card for each permanent you control of that type\.?$/i.test(wholeText)) {
+    return [{ kind: 'chooseTypeEffect', effect: 'drawPerOwn', raw: wholeText }];
+  }
   if (/^exile target creature\. until the end of your next turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell\.?$/i.test(wholeText)) {
     return [{ kind: 'exileTarget', target: 'target creature', castWindow: { duration: 'endOfNextTurn', anyColor: true }, raw: wholeText }];
   }
@@ -6772,7 +6788,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'rollArchiveReturn',
   'millThenReanimate',
   'tectonicChoice', 'impulseOpponentChoice', 'revealPiles', 'groupedGraveyardReturn',
-  'chooseTypePump',
+  'chooseTypePump', 'chooseTypeEffect',
   'castFromHandFree',
   'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence', 'revealEntrySelfDamage', 'damagedPlayerWipe','activationLimit','linkedControlLock','rummageUpTo','sacrificeReanimate','artifactReturnEmblem',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
@@ -6974,6 +6990,7 @@ export const compiledSpellEffects = (card) => {
   if (soleApexShape(abilities)) return abilities;
   if (handResolutionCastShape(abilities)) return abilities;
   if (soleCreatureTypePump(abilities)) return abilities;
+  if (soleChooseTypeEffect(abilities)) return abilities;
   if (soleMillReanimate(abilities)) return abilities;
   // Deck D — the mandatory mill-then-choose (Incarnation Technique) escapes
   // for its own rung on the same terms: the pick is made from the graveyard
@@ -7923,6 +7940,12 @@ export const handResolutionCastShape = abilities => {
 export const soleCreatureTypePump = abilities => {
   const effects = (abilities || []).flatMap(a => a.effects || []);
   return effects.length === 1 && effects[0].kind === 'chooseTypePump' ? effects[0] : null;
+};
+
+/** EDHREC — the sole cast-time creature-type choice ahead of a mass effect (see chooseTypeEffect). */
+export const soleChooseTypeEffect = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  return effects.length === 1 && effects[0].kind === 'chooseTypeEffect' ? effects[0] : null;
 };
 
 export const soleKindredSummons = abilities => {

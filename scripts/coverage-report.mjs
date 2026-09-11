@@ -295,6 +295,9 @@ const classify = (card, engine) => {
   if (engine.abilities.soleCreatureTypePump?.(compiledSpellEffects(card))) {
     return { bucket: 'choiceExecutes', executable: true };
   }
+  if (engine.abilities.soleChooseTypeEffect?.(compiledSpellEffects(card))) {
+    return { bucket: 'choiceExecutes', executable: true };
+  }
   if (engine.abilities.soleKindredSummons?.(compiledSpellEffects(card))) {
     return { bucket: 'choiceExecutes', executable: true };
   }
@@ -587,7 +590,7 @@ const classify = (card, engine) => {
   // this ABOVE abilityCostOnly: a real mana source carrying one extra
   // enactor-bound ability (Academy Ruins, Rogue's Passage) filed as
   // non-executable while its mana worked every game.
-  if (engine.rules.getManaProduction(card)) return { bucket: 'mana', executable: true };
+  if (engine.rules.getManaProduction(/of the chosen colou?r/i.test(card.rulesText || '') ? { ...card, chosenColor: card.chosenColor || 'green' } : card)) return { bucket: 'mana', executable: true };
   // Cost is known but the effect is not — 0.3.0 rule 5 keeps these activatable,
   // and the cost really is charged, but the EFFECT still needs the enactor.
   if (activated.length > 0) return { bucket: 'abilityCostOnly', executable: false, blockers: unparsedRaws(abilities) };
@@ -914,8 +917,13 @@ export const classifyPerAbility = (card, engine) => {
     // line scored `Cycling {3}` as a working mana ability. Neutralising the
     // type line asks the only question a row is entitled to: does THIS TEXT
     // produce mana?
+    // EDHREC — "Add one mana of the chosen color" (Heraldic Banner, Throne of
+    // Eldraine) produces nothing until the colour is chosen as the permanent
+    // enters, so the probe wears one — the probeHost rule manaScaleServed
+    // already follows — and the row is judged on whether the TEXT can be read.
     if (a.kind === 'mana' ||
-        engine.rules.getManaProduction({ ...clauseCard(a), typeLine: 'Artifact' })) {
+        engine.rules.getManaProduction({ ...clauseCard(a), typeLine: 'Artifact',
+          ...(/of the chosen colou?r/i.test(text) ? { chosenColor: card.chosenColor || 'green' } : {}) })) {
       return { text, served: true, by: 'mana' };
     }
     // 0.7.0 P1 — an as-enters choice (CR 614.12) is run by asEnters.js, and a
@@ -1005,6 +1013,9 @@ export const classifyPerAbility = (card, engine) => {
       return { text, served: true, by: 'decision' };
     }
     if (a.kind === 'spell' && A.soleCreatureTypePump?.(A.compiledSpellEffects(card))) {
+      return { text, served: true, by: 'decision' };
+    }
+    if (a.kind === 'spell' && A.soleChooseTypeEffect?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };
     }
     if (a.kind === 'spell' && A.soleKindredSummons?.(A.compiledSpellEffects(card))) {

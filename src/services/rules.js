@@ -11,6 +11,7 @@ import { canCastAtInstantSpeed,printedCastTimingProblem } from '../engine/castin
 // answer to "what types does this permanent actually have" (0.7.0 P6's added
 // types, 0.7.12 Z7's removed ones).
 import { effectiveTypeLine } from '../engine/replacements';
+import { cardColors } from '../engine/colors';
 import { activationRestrictionError, namedActivationLockError } from '../engine/namedActivations';
 
 /**
@@ -318,13 +319,17 @@ export const parseManaRestriction = (text) => {
   // as it entered (CR 614.12), so the predicate reads the source rather than
   // baking a value in here.
   if (/of the chosen type/.test(phrase)) restriction.chosenType = true;
+  // EDHREC — Throne of Eldraine: "Spend this mana only to cast monocolored
+  // spells of that color" — the colour chosen as it entered, read off the
+  // source at payment time like the chosen type above.
+  if (/^monocolou?red spells? of that colou?r$/.test(phrase)) restriction.monocoloredOfChosenColor = true;
   if (/\blegendary\b/.test(phrase)) restriction.legendary = true;
   const TYPES = ['creature', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land', 'battle'];
   const types = TYPES.filter(t => new RegExp(`\\b${t}\\b`).test(phrase));
   if (types.length > 0) restriction.types = types;
   // A restriction we cannot express must NOT become "no restriction" — that is
   // exactly the bug being fixed. Mark it so the solver refuses the mana.
-  if (!restriction.chosenType && !restriction.legendary && !restriction.types) {
+  if (!restriction.chosenType && !restriction.legendary && !restriction.types && !restriction.monocoloredOfChosenColor) {
     restriction.unreadable = true;
   }
   return restriction;
@@ -355,6 +360,11 @@ export const manaRestrictionAllows = (restriction, spell, source, ctx={}) => {
   if (restriction.chosenType) {
     const chosen = String(source?.chosenType || '').toLowerCase();
     if (!chosen || !typeLine.includes(chosen)) return false;
+  }
+  if (restriction.monocoloredOfChosenColor) {
+    const chosen = String(source?.chosenColor || '').toLowerCase();
+    const colors = cardColors(spell);
+    if (!chosen || colors.size !== 1 || !colors.has(chosen)) return false;
   }
   return true;
 };
@@ -601,6 +611,18 @@ export const getManaProduction = (card, ctx = {}) => {
     // on every option this line produces.
     const restriction = parseManaRestriction(effect);
 
+    // EDHREC — "Add one mana of the chosen color" (Heraldic Banner), "Add
+    // four mana of the chosen color" (Throne of Eldraine): the colour chosen
+    // as the permanent entered (CR 614.12). With no choice stamped it adds
+    // NOTHING — an unstamped Banner tapping for any colour is the over-claim
+    // direction, and the one nobody notices.
+    if (/\bof the chosen colou?r\b/.test(clauseLower)) {
+      const letter = ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' })[String(card.chosenColor || '').toLowerCase()];
+      if (!letter) continue;
+      const amount = ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[(clauseLower.match(/^(one|two|three|four|five) mana of/) || [])[1]] || 1;
+      pushOption({ ...emptyBundle(), [letter]: amount }, cost, restriction);
+      continue;
+    }
     // "any color", optionally restricted to the commander's color identity
     if (clauseLower.includes('any color') || clauseLower.includes('any one color')) {
       const colors = clauseLower.includes("commander's color identity") && Array.isArray(ctx.commanderIdentity)

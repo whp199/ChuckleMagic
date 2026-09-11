@@ -1,0 +1,85 @@
+{
+  "name": "chosen-type",
+  "note": "The chosen type and colour through the real controls at four seats: the human casts Kindred Dominance and picks Bear in the type modal, sweeping every other seat's non-Bears while its own and the third seat's Bears live; Heraldic Banner, red as it entered, taps for {R} toward a red creature; Cloud Key asks its printed five card types as it enters; and Grizzly Bears enters with an extra +1/+1 counter beside a Metallic Mimic that chose Bear.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "battlefield": [
+      "Grizzly Bears",
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp"
+    ],
+    "hand": [
+      "Kindred Dominance"
+    ],
+    "library": [
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp"
+    ]
+  },
+  "ai": {
+    "battlefield": [
+      "Dark-Dweller Oracle",
+      "Loyal Apprentice"
+    ],
+    "library": [
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai3": {
+    "battlefield": [
+      "Grizzly Bears"
+    ],
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}

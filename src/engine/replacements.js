@@ -651,8 +651,13 @@ export const effectiveTypeLine = (card, staticsMap = null) => {
 export const hasGameLossReplacement = card =>
   /if you would lose the game, instead exile [^.\n]+ and your life total becomes 1\./i.test(card?.rulesText || '');
 
+// EDHREC — Metallic Mimic's entry replacement on OTHER creatures, applied by
+// mutations.js's seedEnterCountersFromBoard as each creature enters.
+export const ENTRY_COUNTER_GRANT_RE = /^each other creature you control of the chosen type enters with an additional \+1\/\+1 counter on it\.?$/i;
+
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
+  if (text.split('\n').some(line => ENTRY_COUNTER_GRANT_RE.test(line.trim()))) return true;
   // Deck D — the draw replacements and the life-gain doublers, read by the
   // draw loop and the life writers rather than by this module's layer.
   if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;

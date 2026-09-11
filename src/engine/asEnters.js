@@ -68,7 +68,16 @@ const MODE = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose ([A-Z
 // coverage point for a field nothing reads. The reader list is the cast
 // trigger's wording; a second reader joins it in the commit that serves it.
 const CARD_TYPE = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a card type\b/i;
-const CARD_TYPE_READERS = [/\bwhenever you cast a spell of the chosen type\b/i];
+// EDHREC — the cost reducer statics.js reads "of the chosen type" from (Cloud
+// Key: "Spells you cast of the chosen type cost {1} less to cast") is a
+// second reader on the same terms.
+const CARD_TYPE_READERS = [/\bwhenever you cast a spell of the chosen type\b/i, /\bspells you cast of the chosen type cost \{\d+\} (?:less|more) to cast\b/i];
+// EDHREC — Cloud Key: "As this artifact enters, choose artifact, creature,
+// enchantment, instant, or sorcery." The same card-type choice printed as a
+// LIST, so the options are the printed list rather than every card type,
+// offered only where a reader this engine serves is printed beside it.
+const CARD_TYPE_WORD = '(?:artifact|creature|enchantment|instant|sorcery|planeswalker|land)';
+const CARD_TYPE_LIST = new RegExp(`\\bas (?:this|[\\w',\\s]+?) enters(?: the battlefield)?, choose (${CARD_TYPE_WORD}(?:, ${CARD_TYPE_WORD})+,? or ${CARD_TYPE_WORD})\\b`, 'i');
 const PLAYER = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a player\b/i;
 const PLAYER_READERS = [/\bcards in the chosen player's graveyard\b/i,/\bwhenever the chosen player casts a spell\b/i];
 const CARD_NAME = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a nonland card name\b/i;
@@ -86,6 +95,9 @@ export const asEntersChoice = (card, fullCard = card) => {
   if (CREATURE_TYPE.test(text)) return { kind: 'creatureType' };
   if (COLOR.test(text)) return { kind: 'color' };
   if (CARD_TYPE.test(text) && CARD_TYPE_READERS.some(re => re.test(text))) return { kind: 'cardType' };
+  const list = CARD_TYPE_LIST.exec(text);
+  if (list && CARD_TYPE_READERS.some(re => re.test(String(fullCard?.rulesText || text)))) return { kind: 'cardType',
+    options: list[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(t => t.trim()).filter(Boolean).map(t => t[0].toUpperCase() + t.slice(1).toLowerCase()) };
   const mode = MODE.exec(text);
   // Checked LAST: "choose a color" would also satisfy a loose two-word read,
   // and the two above own their wordings.
@@ -171,14 +183,16 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
   if (kind === 'cardType') {
     const zones = zonesOf(side, ['Battlefield', 'Hand', 'Library', 'Graveyard']);
     const counts = new Map();
+    // EDHREC — a printed list (Cloud Key) narrows the candidates to the list.
+    const allowed = Array.isArray(choice.options) && choice.options.length ? choice.options : CARD_TYPES.filter(t => t !== 'Land');
     zones.forEach(z => (state?.[z] || []).forEach(c => {
       const line = String(c?.typeLine || '').toLowerCase();
-      CARD_TYPES.filter(t => t !== 'Land').forEach(t => {
+      allowed.forEach(t => {
         if (new RegExp(`\\b${t.toLowerCase()}\\b`).test(line)) counts.set(t, (counts.get(t) || 0) + 1);
       });
     }));
     const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-    return best ? best[0] : 'Creature';
+    return best ? best[0] : (allowed.includes('Creature') ? 'Creature' : allowed[0]);
   }
 
   const zones = zonesOf(side, ['Battlefield', 'Hand', 'Library']);

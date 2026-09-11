@@ -92,8 +92,8 @@ import { reboundsOnResolution, reboundCard } from './rebound';
 import {suspendedCard,suspended} from './suspend';
 import {resolveSuspendRemoval} from './suspendResolution';
 import {observeGraveyardArrivals} from './graveyardArrivals';
-import { soleCreatureTypePump } from './abilities';
-import { creatureTypePumpOptions, creatureTypeNames } from './creatureTypeEffects';
+import { soleCreatureTypePump, soleChooseTypeEffect } from './abilities';
+import { creatureTypePumpOptions, creatureTypeEffectOptions, creatureTypeNames } from './creatureTypeEffects';
 import { grantsArtifactTypeWithCounters } from './statics';
 import { applyAiAction } from './aiExecutor';
 import { generateDummyActions } from '../services/dummyAi';
@@ -2198,8 +2198,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
   }
   const typePump = soleCreatureTypePump(compiledSpellEffects(card));
-  if (typePump) {
-    const options = creatureTypePumpOptions(state, controller, typePump);
+  // EDHREC — the same question ahead of a mass effect (Kindred Dominance,
+  // Raise the Palisade, Distant Melody): the same request, the same AI policy.
+  const typeEffect = typePump ? null : soleChooseTypeEffect(compiledSpellEffects(card));
+  if (typePump || typeEffect) {
+    const options = typePump ? creatureTypePumpOptions(state, controller, typePump) : creatureTypeEffectOptions(state, controller, typeEffect);
     if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player',
       sourceCardName: card.name, choiceKind: 'creatureType', labels: options.map(o => o.type),
       min: 1, max: 1, optionMutations: options.map(o => o.mutations) }] };

@@ -39,3 +39,35 @@ export const creatureTypePumpOptions = (state, controller, shape) => {
       tempPower: shape.power, tempToughness: shape.toughness, flags: shape.flags }] : [] };
   }).sort((a, b) => b.score - a.score || a.type.localeCompare(b.type));
 };
+
+/**
+ * EDHREC — the options of a cast-time type choice ahead of a MASS effect
+ * (`chooseTypeEffect`): every creature type, scored on the live board, with
+ * the mutations choosing it would apply. `destroyOthers` / `bounceOthers`
+ * name the creatures NOT of the type by id (the appliers' `cardIds`), scored
+ * as what the opponents lose minus what the chooser loses; `drawPerOwn`
+ * draws one per permanent the chooser controls of the type. A changeling is
+ * every type (`isType`), so it is never among "the others".
+ */
+export const creatureTypeEffectOptions = (state, controller, shape) => {
+  const statics = computeStatics(state);
+  const permanents = allOf(state, 'Battlefield').filter(c => !c.phasedOut);
+  const creatures = permanents.filter(c => /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
+  const own = c => seatOfPermanent(state, c.instanceId) === controller;
+  const value = c => Math.max(0, effectiveStats(state, c).power) + Math.max(0, effectiveStats(state, c).toughness) + (c.isToken ? 0 : (c.cmc || 0)) + (c.isCommander ? 6 : 0);
+  return CREATURE_TYPES.map(type => {
+    if (shape.effect === 'drawPerOwn') {
+      const mine = permanents.filter(c => own(c) && isType(c, type, statics));
+      return { type, score: mine.length, mutations: mine.length ? [{ type: 'DRAW_CARDS', controller, amount: mine.length }] : [] };
+    }
+    const affected = creatures.filter(c => !isType(c, type, statics));
+    // The chooser's own losses weigh double: a type nobody has sweeps the
+    // whole table, and at four seats that tied with the type that spares the
+    // chooser's creatures — the tie went to the alphabet, and the caster
+    // destroyed its own board.
+    const score = affected.reduce((n, c) => n + (own(c) ? -2 : 1) * value(c), 0);
+    return { type, score, mutations: affected.length
+      ? [{ type: shape.effect === 'destroyOthers' ? 'DESTROY_ALL' : 'BOUNCE_ALL', filter: { side: 'both', cardIds: affected.map(c => c.instanceId) } }]
+      : [] };
+  }).sort((a, b) => b.score - a.score || a.type.localeCompare(b.type));
+};

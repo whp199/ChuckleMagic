@@ -1,0 +1,124 @@
+{
+ "cards": [
+  {
+   "name": "Cloud Key",
+   "typeLine": "Artifact",
+   "rulesText": "As this artifact enters, choose artifact, creature, enchantment, instant, or sorcery.\nSpells you cast of the chosen type cost {1} less to cast.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "2a838818-d590-4374-9a63-d9e6381a0f0d"
+  },
+  {
+   "name": "Distant Melody",
+   "typeLine": "Sorcery",
+   "rulesText": "Choose a creature type. Draw a card for each permanent you control of that type.",
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "ac6c5852-71c7-4f19-8c87-ccb345052862"
+  },
+  {
+   "name": "Heraldic Banner",
+   "typeLine": "Artifact",
+   "rulesText": "As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+0.\n{T}: Add one mana of the chosen color.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "3525e263-e29a-49bf-a29f-fb3ce43bbd33"
+  },
+  {
+   "name": "Kindred Dominance",
+   "typeLine": "Sorcery",
+   "rulesText": "Choose a creature type. Destroy all creatures that aren't of the chosen type.",
+   "manaCost": "{5}{B}{B}",
+   "cmc": 7,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "ccaa44f2-96be-44e2-884f-c31baa3908d5"
+  },
+  {
+   "name": "Metallic Mimic",
+   "typeLine": "Artifact Creature — Shapeshifter",
+   "rulesText": "As this creature enters, choose a creature type.\nThis creature is the chosen type in addition to its other types.\nEach other creature you control of the chosen type enters with an additional +1/+1 counter on it.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "1",
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "1f91297a-ec2b-4ea8-9198-aa1daac20ff8"
+  },
+  {
+   "name": "Raise the Palisade",
+   "typeLine": "Sorcery",
+   "rulesText": "Choose a creature type. Return all creatures that aren't of the chosen type to their owners' hands.",
+   "manaCost": "{4}{U}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "f55a3781-fe33-4301-9bb5-6a54b9c13c4f"
+  },
+  {
+   "name": "Throne of Eldraine",
+   "typeLine": "Legendary Artifact",
+   "rulesText": "As Throne of Eldraine enters, choose a color.\n{T}: Add four mana of the chosen color. Spend this mana only to cast monocolored spells of that color.\n{3}, {T}: Draw two cards. Spend only mana of the chosen color to activate this ability.",
+   "manaCost": "{5}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "5b9a2b81-a645-43be-8001-03817ac210ca"
+  },
+  {
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+  }
+ ]
+}

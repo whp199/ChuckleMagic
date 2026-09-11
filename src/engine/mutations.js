@@ -81,7 +81,7 @@ import { distinctCardTypes } from './cardTypes';
 // component's player half share ONE definition of what a pick does.
 import { poolFor, rankForAi, pickActionMutations, defaultPickLabel, CHOICE_ACTIONS } from './cardPick';
 import { withFirstLoreCounter, withNextLoreCounter, isSaga, loreOf } from './sagas';
-import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTypeLine } from './replacements';
+import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTypeLine, ENTRY_COUNTER_GRANT_RE } from './replacements';
 // 0.8.4 S18 — a player's protection from everything / a locked life total,
 // and phasing's holding zones.
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
@@ -407,6 +407,31 @@ export const seedEnterCountersX = (card, state, side) => {
 };
 
 /**
+ * EDHREC — Metallic Mimic: "Each other creature you control of the chosen
+ * type enters with an additional +1/+1 counter on it." A CR 614.1c entry
+ * replacement printed on ANOTHER permanent, read off the controller's
+ * battlefield as the creature enters: one counter per such source whose
+ * chosen type the entering creature has (a changeling has every type). A
+ * source with no chosen type, or one that lost its abilities, grants nothing
+ * — the over-claim direction. Sits in the seeding chain so the CR 614.1c
+ * pass below still sees what it seeded.
+ */
+export const seedEnterCountersFromBoard = (card, state, side) => {
+  if (!card || !/\bcreature\b/i.test(String(card.typeLine || ''))) return card;
+  const field = (state || {})[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [];
+  const statics = field.length ? computeStatics(state) : null;
+  const names = creatureTypeNames(card).map(t => String(t).toLowerCase());
+  const extra = field.filter(source => source.instanceId !== card.instanceId && !source.phasedOut &&
+    !hasLostAllAbilities(statics, source) &&
+    String(source.rulesText || '').split('\n').some(line => ENTRY_COUNTER_GRANT_RE.test(line.trim())) &&
+    source.chosenType && names.includes(String(source.chosenType).toLowerCase())).length;
+  if (extra <= 0) return card;
+  const counters = { ...normalizeCounters(card) };
+  counters['+1/+1'] = (counters['+1/+1'] || 0) + extra;
+  return { ...card, counters };
+};
+
+/**
  * THE single battlefield-entry path (hand plays, AI plays, MOVE_CARD,
  * search results, resolution fallbacks). Inserts the card and fires
  * landfall + ETB triggers. Land special-behaviors (tapped/shock/karoo/...)
@@ -727,7 +752,7 @@ export const stampEntering = (state, card, controller, {
   const entryChoice=asEntersChoice(card);
   const first=entryChoice?.kind==='chapter'?Number(asEntersAnswer||defaultAsEntersAnswer(state,controller,entryChoice)):1;
   let cardToInsert = withFirstLoreCounter(withStartingLoyalty(
-    seedEnterCountersX(seedEnterCounters(card), state, controller)),first);
+    seedEnterCountersFromBoard(seedEnterCountersX(seedEnterCounters(card), state, controller), state, controller)),first);
   if(isSaga(cardToInsert))cardToInsert={...cardToInsert,sagaEnteredTurn:sagaTurn(state)};
   // The seeder has spent it; the permanent that stays on the battlefield must
   // not carry it, or the next entry would seed a second helping.
@@ -897,9 +922,10 @@ export const stampEntering = (state, card, controller, {
           // 0.6.5 K2 — a named mode's options come off the card itself.
           : ['mode','chapter'].includes(entersChoice.kind)
             ? entersChoice.options
-            // 0.8.4 S16 — a card type (Reflections of Littjara).
+            // 0.8.4 S16 — a card type (Reflections of Littjara); EDHREC — or
+            // the printed LIST of types (Cloud Key), when the card names them.
             : entersChoice.kind === 'cardType'
-              ? CARD_TYPES
+              ? (entersChoice.options || CARD_TYPES)
               : COLORS
       };
     } else {
@@ -950,7 +976,7 @@ const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => 
     ...(choice.kind==='cardName'?{options:[...new Set([...cardNameOptions(state,controller,choice),
       ...cardNameChoicesForCard(choiceCard,choice)])]}:choice.kind==='player'?{playerOptions:liveSeats(state)}:
       {options:choice.kind==='creatureType'?creatureTypeOptions(state,controller,{complete:true}):
-        choice.kind==='cardType'?CARD_TYPES:choice.kind==='color'?COLORS:choice.options||[]}),...payload};
+        choice.kind==='cardType'?(choice.options||CARD_TYPES):choice.kind==='color'?COLORS:choice.options||[]}),...payload};
 };
 export const auraAttachmentAnswer = (answers,key) => answers?.find(answer=>answer.entryKey===key)?.attachment;
 const addAuraAttachmentAnswer = (answers,key,attachment) => [
@@ -4233,6 +4259,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const sides = seatsNamedBy(updated, filter.side, controller);
           const matches = (c) => {
             if(c.phasedOut)return false;
+            // EDHREC — a bounce named by id (a chosen-type sweep's "all
+            // creatures that aren't of the chosen type", Raise the Palisade).
+            if (filter.cardIds && !filter.cardIds.includes(c.instanceId)) return false;
             const tl = (c.typeLine || '').toLowerCase();
             if (filter.nonland && /\bland\b/.test(tl)) return false;
             if (filter.types && filter.types.length > 0 &&
