@@ -156,12 +156,12 @@ describe("Kutzil: your opponents can't cast spells during your turn", () => {
     expect(printedCastTimingProblem(spell('player'), s)).toBeNull();   // a caller that names no caster asks nothing new
   });
 
-  it('a phased-out Kutzil forbids nothing; the claim covers Kutzil, not Grand Abolisher\'s two-part sentence', () => {
+  it('a phased-out Kutzil forbids nothing; the claim covers Kutzil and, since the cast-permissions checkpoint, Grand Abolisher\'s two-part sentence', () => {
     const s = fourSeatState({ ai2Battlefield: [kutzil('ai2', { phasedOut: true })], activePlayer: 'ai2' });
     expect(printedCastTimingProblem(spell('player'), s, 'player')).toBeNull();
     expect(cantCastDuringMyTurnOf(KUTZIL.split('\n')[0])).toBe('spells');
     expect(cantCastDuringMyTurnOf(ABOLISHER)).toBe('spellsAndAbilities');
     expect(staticClauseServed(kutzil('ai2'), KUTZIL.split('\n')[0])).toBe(true);
-    expect(staticClauseServed(perm('ai2', 'abol', 'Grand Abolisher', 'Creature — Human Cleric', { rulesText: ABOLISHER, power: '2', toughness: '2' }), ABOLISHER)).toBe(false);
+    expect(staticClauseServed(perm('ai2', 'abol', 'Grand Abolisher', 'Creature — Human Cleric', { rulesText: ABOLISHER, power: '2', toughness: '2' }), ABOLISHER)).toBe(true);
   });
 });

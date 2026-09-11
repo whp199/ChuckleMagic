@@ -595,6 +595,16 @@ const classify = (card, engine) => {
   if (engine.statics.landTypeGrantOf && engine.statics.staticClauses?.(card).some(s => !!engine.statics.landTypeGrantOf(s))) {
     return { bucket: 'statics', executable: true };
   }
+  // EDHREC — the casting restrictions statics.js owns WHOLE (Grand Abolisher,
+  // Drannith Magistrate): the compiler files the sentence as unparsed spell
+  // text, the cast-timing check and validateCosts serve it, and
+  // staticClauseServed claims it — the same no-drift answer the per-ability
+  // measure asks. A card is this bucket only when EVERY non-keyword line is
+  // such a claim; one unclaimed line keeps it where it was.
+  if (engine.statics.staticClauseServed && abilities.some(a => !isKeywordLine(a.raw)) &&
+      abilities.every(a => isKeywordLine(a.raw) || engine.statics.staticClauseServed(card, String(a.raw || a.effectText || '')))) {
+    return { bucket: 'statics', executable: true };
+  }
   // Mana sources: rules.js getManaProduction owns basics, duals, Signets and
   // Sol Ring. They have no compiled ability and need none. 0.6.0 E1 moved
   // this ABOVE abilityCostOnly: a real mana source carrying one extra

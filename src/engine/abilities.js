@@ -3194,6 +3194,20 @@ const EFFECT_TEMPLATES = [
   {
     re: /^the next spell you cast this turn can'?t be countered\.?$/i,
     build: () => ({ kind: 'nextSpellUncounterable' })
+  },
+  // EDHREC — Borne Upon a Wind / Emergence Zone: the turn's flash permission,
+  // a per-seat flag castingTiming reads and the turn change clears. The
+  // may-handler strips "You may" and recurses, so the inner form is matched,
+  // and the may-handler leaves it mandatory (a permission, not a decision).
+  {
+    re: /^(?:you may )?cast spells this turn as though they had flash\.?$/i,
+    build: () => ({ kind: 'flashThisTurn' })
+  },
+  // EDHREC — Silence / Ranger-Captain of Eos: a cast lock on every other seat
+  // for the rest of the turn, read by castForbiddenBySource at every cast site.
+  {
+    re: /^your opponents can'?t cast (spells|noncreature spells|creature spells) this turn\.?$/i,
+    build: (m) => ({ kind: 'opponentsCantCastThisTurn', scope: m[1].toLowerCase().replace(/ spells$/, '') })
   }
 ];
 
@@ -4709,7 +4723,9 @@ const parseSentence = (sentence, depth = 0) => {
     // decision: an allowance unused costs nothing, and asking "do you want to
     // be allowed?" is a question with one answer. It stays mandatory so the
     // decision rungs never hold a Explore for a yes.
-    return inner.map(a => (a.kind === 'extraLandDrop' ? a : { ...a, optional: true }));
+    // EDHREC — and "you MAY cast spells this turn as though they had flash"
+    // (Borne Upon a Wind), a permission on the same terms.
+    return inner.map(a => (a.kind === 'extraLandDrop' || a.kind === 'flashThisTurn' ? a : { ...a, optional: true }));
   }
 
   for (const { re, build, whole } of EFFECT_TEMPLATES) {
@@ -9727,6 +9743,16 @@ export const toMutations = (ability, ctx = {}) => {
       // EDHREC — Mistrise Village: a per-seat one-shot the cast funnel consumes.
       case 'nextSpellUncounterable':
         out.push({ type: 'GRANT_NEXT_SPELL_UNCOUNTERABLE', controller, sourceName: sourceCard?.name || null });
+        break;
+
+      // EDHREC — the turn's flash permission (Borne Upon a Wind) and the
+      // turn's cast lock on the controller's opponents (Silence); both are
+      // per-turn state the cast-timing check reads.
+      case 'flashThisTurn':
+        out.push({ type: 'GRANT_FLASH_THIS_TURN', controller, sourceName: sourceCard?.name || null });
+        break;
+      case 'opponentsCantCastThisTurn':
+        out.push({ type: 'FORBID_OPPONENT_CASTS_THIS_TURN', controller, scope: e.scope, sourceName: sourceCard?.name || null });
         break;
 
       case 'crew':

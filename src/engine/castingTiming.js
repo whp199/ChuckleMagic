@@ -7,34 +7,59 @@ import {normalizeStep} from './phases';
 import {printedFlashCost} from './flashCost';
 import {resolutionCastAllowed} from './resolutionCastPermission';
 
-export const printedCastTimingProblem=(card,state,side=null)=>{
+// EDHREC — the three refusals castForbiddenBySource can name, as the rules
+// line every cast site logs.
+const castForbiddenReason=({name,controller,why,scope})=>{
+ const who=labelFor(controller);
+ if(why==='zone')return `${who}'s ${name}: you can't cast spells from anywhere other than your hand.`;
+ if(why==='lock')return `${who}'s ${name}: you can't cast ${scope==='noncreature'?'noncreature ':scope==='creature'?'creature ':''}spells this turn.`;
+ return `${who}'s ${name}: you can't cast spells during ${who}'s turn.`;
+};
+
+export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
  // EDHREC — "Your opponents can't cast spells during your turn." (Kutzil,
- // Malamet Exemplar; Grand Abolisher's spell half): asked of every cast site
- // that names its caster, for the active player's opponents.
- if(side){const forbid=castForbiddenBySource(state,side);
-  if(forbid)return `${labelFor(forbid.controller)}'s ${forbid.name}: you can't cast spells during ${labelFor(forbid.controller)}'s turn.`;}
+ // Malamet Exemplar; Grand Abolisher's spell half), Drannith Magistrate's
+ // hand-only rule and the turn's cast locks (Silence): asked of every cast
+ // site that names its caster. A site that knows where the cast comes from
+ // passes `castFrom`; the rest are answered from the card's zone.
+ if(side){const forbid=castForbiddenBySource(state,side,card,castFrom);
+  if(forbid)return castForbiddenReason(forbid);}
  if(!String(card?.rulesText||'').split('\n').some(line=>FRENZY_TIMING.test(line.trim())))return null;
  return ['upkeep','draw','main1','beginCombat','declareAttackers'].includes(normalizeStep(state.currentPhase))?null:
   'Cast this spell before combat or during combat before the declare blockers step begins.';
 };
 
 // Standing permissions only. A triggered/activated permission has a duration
-// and must be granted by its resolving ability instead of by this reader.
+// and must be granted by its resolving ability instead of by this reader
+// (the turn's grant is `state.flashThisTurn`, below). Returns the scope:
+// 'spells', one type word ('creature', 'noncreature', 'artifact',
+// 'enchantment'), or a list of type/subtype words joined by ' and ' any one
+// of which the spell's type line must carry (Sigarda's Aid: 'aura and
+// equipment').
 export const flashPermissionClause = card => {
   const text = String(card?.rulesText || '').trim();
-  const match = /^You may cast (spells|creature spells|noncreature spells|artifact spells|enchantment spells) (?:as though they had flash|any time you could cast an instant)\.$/i.exec(text);
-  return match ? match[1].toLowerCase().replace(/ spells$/, '') : null;
+  const match = /^You may cast (spells|(?:[\w-]+(?:,? (?:and|or) )?)+ spells) (?:as though they had flash|any time you could cast an instant)\.$/i.exec(text);
+  if (!match) return null;
+  const words = match[1].toLowerCase().replace(/ spells$/, '').split(/,? (?:and|or) |, /).filter(w => w && w !== 'spells');
+  return words.length ? words.join(' and ') : 'spells';
 };
+
+// Does a permission scope admit a spell of this type line? A `non<word>`
+// scope excludes that word; a list admits any of its words.
+const scopeAdmits = (scope, type) => scope === 'spells' || scope.split(' and ').some(word =>
+  /^non/.test(word) ? !new RegExp(`\\b${word.slice(3)}\\b`, 'i').test(type) : new RegExp(`\\b${word}\\b`, 'i').test(type));
 
 export const hasInstantTimingPermission = (card, state, side) => {
   const type = String(card?.typeLine || '');
   if (/\bland\b/i.test(type)) return false;
   if (/\binstant\b/i.test(type) || hasKeyword(card, 'flash')) return true;
+  // EDHREC — Borne Upon a Wind / Emergence Zone: "You may cast spells this
+  // turn as though they had flash." The applier's per-seat flag for the turn.
+  if (state?.flashThisTurn?.[side]) return true;
   const sources = (state?.[zoneKey(side, 'Battlefield')] || []).filter(source =>
     !source.phasedOut && String(source.rulesText || '').split('\n').some(line => {
       const scope = flashPermissionClause({ rulesText: line });
-      return scope === 'spells' || (scope === 'noncreature' ? !/\bcreature\b/i.test(type)
-        : scope && new RegExp(`\\b${scope}\\b`, 'i').test(type));
+      return !!scope && scopeAdmits(scope, type);
     }));
   if (!sources.length) return false;
   const statics = computeStatics(state);

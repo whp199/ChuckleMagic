@@ -647,6 +647,10 @@ export const progressPhase = (state) => {
     updatedState.extraLandDrops = {};
     // EDHREC — Mistrise Village's "next spell you cast this turn" is the turn's.
     updatedState.nextSpellUncounterable = {};
+    // EDHREC — and so are Borne Upon a Wind's flash permission and Silence's
+    // cast lock: both say "this turn".
+    updatedState.flashThisTurn = {};
+    updatedState.castLockThisTurn = [];
     // 0.4.2 Y5 — "their FIRST noncreature spell EACH TURN" (Esper Sentinel).
     // Counted per seat and cleared with the turn, exactly like the land drop.
     updatedState.spellsCastThisTurn = Object.fromEntries(seats.map(s => [s, { all: 0, noncreature: 0 }]));

@@ -1,0 +1,26 @@
+{
+  "name": "cast-permissions",
+  "note": "The casting permissions and locks through the real controls: the human's Borne Upon a Wind and Emergence Zone let a creature spell go in the beginning of combat; Sigarda's Aid lets an Aura go there while a creature is refused; the practice opponent's Drannith Magistrate refuses the human's commander from the command zone and lets a hand cast through; at two seats the human's Silence in the opponent's main phase stops its second creature spell; the opponent's Grand Abolisher refuses the human's Prodigal Sorcerer and Silence on its turn and both work on the human's; the human's Ranger-Captain of Eos locks noncreature spells for the turn.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": {
+    "battlefield": ["Plains", "Plains", "Island", "Island", "Forest", "Forest", "Mountain", "Mountain"],
+    "hand": [],
+    "library": ["Forest", "Mountain", "Swamp", "Plains", "Island"]
+  },
+  "ai": {
+    "battlefield": [],
+    "hand": [],
+    "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain"]
+  },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

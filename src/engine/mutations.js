@@ -2044,6 +2044,29 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC — Borne Upon a Wind / Emergence Zone: "You may cast spells
+        // this turn as though they had flash." A per-seat flag for the turn,
+        // read by hasInstantTimingPermission; the turn change clears it.
+        case 'GRANT_FLASH_THIS_TURN': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          updated.flashThisTurn = { ...(updated.flashThisTurn || {}), [seat]: mut.sourceName || true };
+          logs.push(`${labelFor(seat)} may cast spells this turn as though they had flash${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
+
+        // EDHREC — Silence / Ranger-Captain of Eos: "Your opponents can't cast
+        // [noncreature] spells this turn." A lock record for the turn — the
+        // seat that resolved it, the scope, the source — read by
+        // castForbiddenBySource for every other seat; the turn change clears
+        // the list.
+        case 'FORBID_OPPONENT_CASTS_THIS_TURN': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          const scope = ['noncreature', 'creature'].includes(mut.scope) ? mut.scope : 'spells';
+          updated.castLockThisTurn = [...(updated.castLockThisTurn || []), { seat, scope, source: mut.sourceName || null }];
+          logs.push(`${labelFor(seat)}'s opponents can't cast ${scope === 'spells' ? '' : `${scope} `}spells this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
+
         case 'ADD_END_STEP': {
           // 0.7.19 — Y'shtola Rhul: "there is an additional end step after
           // this step." A pending count on state; progressPhase consumes it

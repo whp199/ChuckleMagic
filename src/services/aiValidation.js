@@ -958,6 +958,11 @@ export const validateEnactorMutations = (state, mutations) => {
       //   GRANT_NEXT_SPELL_UNCOUNTERABLE  Mistrise Village's one-shot is the compiled
       //                      atom's own emission (EDHREC): a per-seat flag the cast
       //                      funnel consumes, not a thing an enactor may invent.
+      //   GRANT_FLASH_THIS_TURN  Borne Upon a Wind's permission for the turn, on
+      //                      the same terms (EDHREC): the cast-timing check reads
+      //                      the flag the compiled atom set.
+      //   FORBID_OPPONENT_CASTS_THIS_TURN  Silence's lock on the other seats for
+      //                      the turn, on the same terms (EDHREC).
       //   ADD_END_STEP       turn structure is the engine's alone (0.7.19,
       //                      Y'shtola's named registry entry emits it); a
       //                      model minting extra steps would let one bad

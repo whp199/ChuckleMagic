@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [EDHREC gaps through the "whenever you cast" conditions](milestones/edhrec-cast-conditions.md),
-following [EDHREC gaps through the opponent-draw triggers](milestones/edhrec-opponent-draw.md).
+Checkpoint: 2026-09-11, after [EDHREC gaps through the casting permissions and locks](milestones/edhrec-cast-permissions.md),
+following [EDHREC gaps through the "whenever you cast" conditions](milestones/edhrec-cast-conditions.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -101,8 +101,8 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **822/1000 executable card buckets and 1466/1773
-served effect rows**, with 259 cards having at least one
+The cached top 1,000 now has **827/1000 executable card buckets and 1473/1773
+served effect rows**, with 253 cards having at least one
 unserved row. No card or ability regressed at this checkpoint. Sanguine Bond,
 Exquisite Blood, Bloodthirsty Conqueror, Vito, Enduring Tenacity and Sheoldred,
 the Apocalypse are served through the
@@ -132,11 +132,14 @@ Top through the [activate-only-if checkpoint](milestones/edhrec-activate-only-if
 Bowmasters, Razorkin Needlehead and Faerie Mastermind through the
 [opponent-draw checkpoint](milestones/edhrec-opponent-draw.md); Aetherflux
 Reservoir, Sram, Boromir, Valley Floodcaller, Ledger Shredder and Mask of Memory
-through the ["whenever you cast" conditions checkpoint](milestones/edhrec-cast-conditions.md).
+through the ["whenever you cast" conditions checkpoint](milestones/edhrec-cast-conditions.md);
+Borne Upon a Wind, Emergence Zone, Sigarda's Aid's permission, Silence,
+Ranger-Captain of Eos, Grand Abolisher and Drannith Magistrate through the
+[casting permissions checkpoint](milestones/edhrec-cast-permissions.md).
 
 High-ranked findings include Chrome
 Mox; Animate Dead; Sensei's Divining Top; Mirkwood Bats;
-Grand Abolisher's activated-ability half; Orcish Bowmasters; Sylvan Library;
+Orcish Bowmasters; Sylvan Library;
 and Academy Manufactor. Urborg, Laboratory Maniac, Alhammarret's Archive,
 Seedborn Muse, Aetherize, Dryad of the Ilysian Grove, Authority of the Consuls,
 Nature's Claim, Kutzil and Branching Evolution are served. Some reported failures,

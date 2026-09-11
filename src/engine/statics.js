@@ -601,8 +601,9 @@ export const opponentEntersTappedSource = (state, seat, card) => {
  * EDHREC — "Your opponents can't cast spells during your turn." (Kutzil,
  * Malamet Exemplar) is served whole; Grand Abolisher's "During your turn, your
  * opponents can't cast spells or activate abilities of artifacts, creatures,
- * or enchantments." is read for its SPELL half only and not claimed. Returns
- * 'spells' | 'spellsAndAbilities' | null.
+ * or enchantments." is served by castForbiddenBySource (the spell half) and
+ * activationForbiddenBySource (the ability half, asked by validateCosts).
+ * Returns 'spells' | 'spellsAndAbilities' | null.
  */
 export const cantCastDuringMyTurnOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
@@ -611,17 +612,105 @@ export const cantCastDuringMyTurnOf = (sentence) => {
   return null;
 };
 
-/** The permanent forbidding `seat` to cast spells right now (an opponent's, on that opponent's turn), or null. */
-export const castForbiddenBySource = (state, seat) => {
-  const active = state?.activePlayer;
-  if (!active || active === seat) return null;
+/**
+ * EDHREC — Drannith Magistrate: "Your opponents can't cast spells from
+ * anywhere other than their hands." Read by castForbiddenBySource for every
+ * cast that names where it came from; a commander cast from the command zone
+ * is the case the card is played for.
+ */
+export const cantCastOutsideHandOf = (sentence) => {
+  const s = String(sentence || '').trim().replace(/\.$/, '');
+  return /^your opponents can'?t cast spells from anywhere other than their hands$/i.test(s);
+};
+
+/**
+ * Where `seat` would be casting `card` from, by the card's zone: 'hand' |
+ * 'command' | 'graveyard' | 'exile', or null when the card is found nowhere.
+ * Every cast path that knows its zone passes it instead; this is for the
+ * callers that only hold the card (canCastNow, the practice AI's candidate
+ * walk, the AI validator's timing check).
+ */
+export const castZoneOf = (state, seat, card) => {
+  const id = card?.instanceId;
+  if (!id || !state) return null;
+  const inZone = (key) => (state[key] || []).some(c => c?.instanceId === id);
+  if (inZone(zoneKey(seat, 'Hand'))) return 'hand';
+  if (commanderEntries(state[zoneKey(seat, 'CommandZone')]).some(e => e.inZone && e.commander?.instanceId === id)) return 'command';
+  for (const s of seatsOf(state)) if (inZone(zoneKey(s, 'Graveyard'))) return 'graveyard';
+  for (const s of seatsOf(state)) if (inZone(zoneKey(s, 'Exile'))) return 'exile';
+  return null;
+};
+
+/**
+ * The source forbidding `seat` to cast `card` right now, or null:
+ *   · an opponent's "can't cast spells during your turn" static, on that
+ *     opponent's turn (Kutzil; Grand Abolisher's spell half);
+ *   · an opponent's Drannith Magistrate, for a cast from anywhere but the
+ *     hand — `castFrom` as the cast paths stamp it ('hand' | 'command' |
+ *     'graveyard' | 'exile'), or the card's own zone when the caller has
+ *     none; a card found nowhere reads as a hand cast (unknown narrows —
+ *     nothing is refused on a guess);
+ *   · a "your opponents can't cast [noncreature] spells this turn" lock
+ *     (Silence, Ranger-Captain of Eos) another seat resolved this turn,
+ *     kept on `state.castLockThisTurn` until the turn changes.
+ * Returns { name, controller, why: 'turn' | 'zone' | 'lock' [, scope] }.
+ * A caller that names no card is asked only the first question, as before.
+ */
+export const castForbiddenBySource = (state, seat, card = null, castFrom = null) => {
+  if (!state || !seat) return null;
   let statics = null;
-  for (const source of state[zoneKey(active, 'Battlefield')] || []) {
-    if (!source || source.phasedOut) continue;
-    if (!printedLines(source).some(s => !!cantCastDuringMyTurnOf(s))) continue;
+  const live = (source) => {
+    if (!source || source.phasedOut) return false;
     if (statics === null) statics = computeStatics(state);
-    if (hasLostAllAbilities(statics, source)) continue;
-    return { name: source.name, controller: active };
+    return !hasLostAllAbilities(statics, source);
+  };
+  const active = state.activePlayer;
+  if (active && active !== seat) {
+    for (const source of state[zoneKey(active, 'Battlefield')] || []) {
+      if (!printedLines(source).some(s => !!cantCastDuringMyTurnOf(s)) || !live(source)) continue;
+      return { name: source.name, controller: active, why: 'turn' };
+    }
+  }
+  if (!card) return null;
+  const from = castFrom || castZoneOf(state, seat, card);
+  if (from && from !== 'hand') {
+    for (const other of seatsOf(state)) {
+      if (other === seat) continue;
+      for (const source of state[zoneKey(other, 'Battlefield')] || []) {
+        if (!printedLines(source).some(cantCastOutsideHandOf) || !live(source)) continue;
+        return { name: source.name, controller: other, why: 'zone' };
+      }
+    }
+  }
+  const creature = /\bcreature\b/i.test(String(card.typeLine || ''));
+  for (const lock of state.castLockThisTurn || []) {
+    if (!lock || lock.seat === seat) continue;
+    if (lock.scope === 'noncreature' && creature) continue;
+    if (lock.scope === 'creature' && !creature) continue;
+    return { name: lock.source, controller: lock.seat, why: 'lock', scope: lock.scope };
+  }
+  return null;
+};
+
+/**
+ * Grand Abolisher's ability half: the active player's source forbidding
+ * `seat` (an opponent) to activate an ability of `source` — an artifact,
+ * creature or enchantment by its effective types, wherever it is (a creature
+ * card's cycling from the hand counts) — or null. Asked by validateCosts,
+ * the one activation check; mana abilities are paid inside the mana solvers
+ * and are not asked, recorded as a limitation.
+ */
+export const activationForbiddenBySource = (state, seat, source) => {
+  const active = state?.activePlayer;
+  if (!active || active === seat || !source) return null;
+  let statics = null;
+  for (const card of state[zoneKey(active, 'Battlefield')] || []) {
+    if (!card || card.phasedOut) continue;
+    if (!printedLines(card).some(s => cantCastDuringMyTurnOf(s) === 'spellsAndAbilities')) continue;
+    if (statics === null) statics = computeStatics(state);
+    if (hasLostAllAbilities(statics, card)) continue;
+    if (!/\b(?:artifact|creature|enchantment)\b/i.test(effectiveTypeLine(source, statics))) continue;
+    return { name: card.name, controller: active };
   }
   return null;
 };
@@ -2517,7 +2606,7 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(s => !!ownLandsEveryTypeOf(s))) return true;
   // EDHREC — the enters-tapped and casting-restriction statics, read by the
   // entry path and the cast-timing check.
-  if (printedLines(card).some(s => !!entersTappedTypesOf(s) || cantCastDuringMyTurnOf(s) === 'spells')) return true;
+  if (printedLines(card).some(s => !!entersTappedTypesOf(s) || !!cantCastDuringMyTurnOf(s) || cantCastOutsideHandOf(s))) return true;
   if(String(card.rulesText||'').split('\n').some(counterTransformOf))return true;
   if(String(card.rulesText||'').split('\n').some(combatAssignmentShape))return true;
   if (String(card.rulesText || '').split('\n').some(activationHasteServed)) return true;

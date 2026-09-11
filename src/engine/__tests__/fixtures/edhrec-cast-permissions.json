@@ -1,0 +1,172 @@
+{
+ "cards": [
+  {
+   "name": "Borne Upon a Wind",
+   "typeLine": "Instant",
+   "rulesText": "You may cast spells this turn as though they had flash.\nDraw a card.",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "ce19962d-94f9-4b2b-b668-963c0acce308"
+  },
+  {
+   "name": "Emergence Zone",
+   "typeLine": "Land",
+   "rulesText": "{T}: Add {C}.\n{1}, {T}, Sacrifice this land: You may cast spells this turn as though they had flash.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "7536eb66-959d-4dca-9b75-895572ef733c"
+  },
+  {
+   "name": "Sigarda's Aid",
+   "typeLine": "Enchantment",
+   "rulesText": "You may cast Aura and Equipment spells as though they had flash.\nWhenever an Equipment you control enters, you may attach it to target creature you control.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "4f5f2792-0cc4-4caa-b798-2ee9597f2524"
+  },
+  {
+   "name": "Silence",
+   "typeLine": "Instant",
+   "rulesText": "Your opponents can't cast spells this turn.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "8aed54cb-d1bb-45ad-adbe-38e55d84ff31"
+  },
+  {
+   "name": "Ranger-Captain of Eos",
+   "typeLine": "Creature — Human Soldier Ranger",
+   "rulesText": "When this creature enters, you may search your library for a creature card with mana value 1 or less, reveal it, put it into your hand, then shuffle.\nSacrifice this creature: Your opponents can't cast noncreature spells this turn.",
+   "manaCost": "{1}{W}{W}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "3",
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "cada3481-cc2b-4412-b9b5-0436af53aad2"
+  },
+  {
+   "name": "Grand Abolisher",
+   "typeLine": "Creature — Human Cleric",
+   "rulesText": "During your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments.",
+   "manaCost": "{W}{W}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "c749f23c-40c0-4159-b84c-a70cbb062c14"
+  },
+  {
+   "name": "Drannith Magistrate",
+   "typeLine": "Creature — Human Wizard",
+   "rulesText": "Your opponents can't cast spells from anywhere other than their hands.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "3",
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "aadd10d0-6dd0-4bdc-8d93-ff08e29a5863"
+  },
+  {
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+  },
+  {
+   "name": "Prodigal Sorcerer",
+   "typeLine": "Creature — Human Wizard Sorcerer",
+   "rulesText": "{T}: This creature deals 1 damage to any target.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": "1",
+   "toughness": "1",
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "5e961d15-5972-4e4b-9385-1cd7cd7c6bbe"
+  },
+  {
+   "name": "Rancor",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen this Aura is put into a graveyard from the battlefield, return it to its owner's hand.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "9d2d6479-531c-4ce1-b52b-00e36fa63b64"
+  }
+ ]
+}

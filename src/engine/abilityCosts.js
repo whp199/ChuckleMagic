@@ -13,7 +13,7 @@ import { hasCityBlessing } from './ascend';
 // it with the same plumbing casting uses.
 
 import { normalizeCounters, activationSummoningSick } from '../services/rules';
-import { computeStatics, effectiveStats } from './statics';
+import { computeStatics, effectiveStats, activationForbiddenBySource } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
@@ -380,6 +380,12 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
   if (restriction) return {ok:false,reason:restriction};
   if (ability.activationTurn==='own' && state.activePlayer!==side)
     return {ok:false,reason:'Activate only during your turn.'};
+  // EDHREC — Grand Abolisher's ability half: on its controller's turn an
+  // opponent activates no ability of an artifact, creature or enchantment.
+  {
+    const forbid = activationForbiddenBySource(state, side, source);
+    if (forbid) return { ok: false, reason: `${labelFor(forbid.controller)}'s ${forbid.name}: you can't activate abilities of artifacts, creatures, or enchantments during ${labelFor(forbid.controller)}'s turn.` };
+  }
   if(ability.activationLimit && source?.activationLimits?.[ability.id.split('#').at(-1)]===turnOrdinal(state))
     return {ok:false,reason:`"${source.name}": activate this ability only once each turn.`};
   if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};

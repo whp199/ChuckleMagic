@@ -90,6 +90,10 @@ export const SIDE_KEYED_MAPS = new Set([
   'commanderDamage', 'lifeLostThisTurn', 'lifeGainedThisTurn', 'drawsThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn',
   // EDHREC — tokens created / attackers declared this turn (Idol of Oblivion, Minas Tirith).
   'tokensCreatedThisTurn', 'attackedWithThisTurn',
+  // EDHREC — the seat's next-spell shield (Mistrise Village) and the turn's
+  // flash permission (Borne Upon a Wind). Silence's lock is a LIST of
+  // `{seat, …}` records, swapped through SIDE_VALUE_KEYS.
+  'nextSpellUncounterable', 'flashThisTurn',
   'extraLandDrops', 'seats', 'startingLife', 'cityBlessing',
   // 0.8.4 S18 — a player's protection from everything / locked life total.
   'playerProtection',

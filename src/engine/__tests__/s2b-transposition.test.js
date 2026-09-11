@@ -113,6 +113,10 @@ const fourSeatState = () => ({
   // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
   tokensCreatedThisTurn: { player: 0, ai: 1, ai2: 0, ai3: 0 },
   attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },
+  // EDHREC — the next-spell shield, the turn's flash permission, the turn's cast locks.
+  nextSpellUncounterable: { ai2: 'Mistrise Village' },
+  flashThisTurn: { player: 'Borne Upon a Wind' },
+  castLockThisTurn: [{ seat: 'ai3', scope: 'spells', source: 'Silence' }],
   extraLandDrops: { ai2: 1 },
   startingLife: { player: 40, ai: 40, ai2: 40, ai3: 40 },
   playerProtection: { ai2: { everything: true, lifeLocked: false, source: 'ai2_tp' } },

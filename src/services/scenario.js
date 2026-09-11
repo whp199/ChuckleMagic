@@ -363,6 +363,11 @@ export const loadScenario = async (spec) => {
     // an "activate only if" ability (Idol of Oblivion, Minas Tirith).
     tokensCreatedThisTurn: { ...(spec.tokensCreatedThisTurn || {}) },
     attackedWithThisTurn: { ...(spec.attackedWithThisTurn || {}) },
+    // EDHREC — the turn's flash permission and cast locks, only when a
+    // scenario states them (Borne Upon a Wind, Silence); absent otherwise,
+    // as on a played board before either resolves.
+    ...(spec.flashThisTurn ? { flashThisTurn: { ...spec.flashThisTurn } } : {}),
+    ...(spec.castLockThisTurn?.length ? { castLockThisTurn: spec.castLockThisTurn.map(r => ({ ...r })) } : {}),
     gameOver: null,
     ...(spec.monarch ? { monarch: spec.monarch } : {}),
     ...(spec.cityBlessing ? {cityBlessing:{...spec.cityBlessing}} : {}),
