@@ -16,7 +16,7 @@ import { modalSelectionLegal, stampModalTargets } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
 import { allocateMana, automaticManaAllocation, requestCounterMana } from '../engine/manaAllocation';
 import {counterManaShape} from '../engine/counterMana';
-import { payManaPool, applyManaTapPlan } from '../engine/manaPool';
+import { payManaPool, applyManaTapPlan, manaSpentFor } from '../engine/manaPool';
 import { rememberAbilityGraveyardTarget, graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
 import DamageDivisionModal from './DamageDivisionModal';
 import {defaultDamageDivision} from '../engine/damageDivision';
@@ -5500,6 +5500,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       ...(targetGroups ? {targetGroups, targetCardIds:targetGroups.map(g=>g.targetId), targetCardId:targetGroups[0]?.targetId??null} : {}),
       ...(fixedSpellTargetSpec(card, gameStateRef.current, 'player') ? {castDuringOwnMain: gameStateRef.current.activePlayer==='player' && ['main1','main2'].includes(gameStateRef.current.currentPhase)} : {}),
       countered: false,
+      // EDHREC — whether this cast moved any mana (Boromir's "if no mana was
+      // spent to cast it"); null in sandbox mode, where nothing is paid and
+      // the listeners read unknown.
+      manaSpent: manaSpentFor(payment, freeCast),
       // 0.7.9 X6 — flashback exiles the card on resolution (CR 702.34a). The
       // marker rides the STACK ITEM and never the card object, which is the
       // whole lesson of `delete castCard.castPermission` a few lines up: a

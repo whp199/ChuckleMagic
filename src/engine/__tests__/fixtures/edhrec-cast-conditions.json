@@ -1,0 +1,150 @@
+{
+ "cards": [
+  {
+   "name": "Aetherflux Reservoir",
+   "typeLine": "Artifact",
+   "rulesText": "Whenever you cast a spell, you gain 1 life for each spell you've cast this turn.\nPay 50 life: This artifact deals 50 damage to any target.",
+   "manaCost": "{4}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "5f15125e-ae89-471e-b055-226a783bc7c1"
+  },
+  {
+   "name": "Boromir, Warden of the Tower",
+   "typeLine": "Legendary Creature — Human Soldier",
+   "rulesText": "Vigilance\nWhenever an opponent casts a spell, if no mana was spent to cast it, counter that spell.\nSacrifice Boromir: Creatures you control gain indestructible until end of turn. The Ring tempts you.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "3",
+   "keywords": [
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "d72b57e5-1c6e-4f02-968f-7e2dd24f0d3c"
+  },
+  {
+   "name": "Ledger Shredder",
+   "typeLine": "Creature — Bird Advisor",
+   "rulesText": "Flying\nWhenever a player casts their second spell each turn, this creature connives. (Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on this creature.)",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "3",
+   "keywords": [
+    "Flying",
+    "Connive"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "e9117015-1050-44dd-a46b-e7ffe2085fae"
+  },
+  {
+   "name": "Lightning Greaves",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "ca204b66-8d0c-431a-8d34-282f7c2d17da"
+  },
+  {
+   "name": "Mask of Memory",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Whenever equipped creature deals combat damage to a player, you may draw two cards. If you do, discard a card.\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "d6b2c998-a226-426c-a40d-6e6007041bfe"
+  },
+  {
+   "name": "Ornithopter",
+   "typeLine": "Artifact Creature — Thopter",
+   "rulesText": "Flying",
+   "manaCost": "{0}",
+   "cmc": 0,
+   "power": "0",
+   "toughness": "2",
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba"
+  },
+  {
+   "name": "Sol Ring",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}{C}.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487"
+  },
+  {
+   "name": "Sram, Senior Edificer",
+   "typeLine": "Legendary Creature — Dwarf Advisor",
+   "rulesText": "Whenever you cast an Aura, Equipment, or Vehicle spell, draw a card.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "7e00b0cd-d212-4604-ba07-da21f4fe00b0"
+  },
+  {
+   "name": "Valley Floodcaller",
+   "typeLine": "Creature — Otter Wizard",
+   "rulesText": "Flash\nYou may cast noncreature spells as though they had flash.\nWhenever you cast a noncreature spell, Birds, Frogs, Otters, and Rats you control get +1/+1 until end of turn. Untap them.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "2",
+   "keywords": [
+    "Flash"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "4879c8f0-8832-4290-bc71-9838940f75cd"
+  }
+ ]
+}

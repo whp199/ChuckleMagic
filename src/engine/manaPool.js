@@ -26,6 +26,23 @@ export const payManaPool = (pool,payment) => {
   return next;
 };
 
+/**
+ * EDHREC — did a payment move any mana? True when a source was tapped for
+ * mana or the pool paid; false for a free cast (an alternative cost waives
+ * the mana, and life paid for a Phyrexian pip is not mana); null when there
+ * was no payment to read (sandbox mode), which the listeners treat as
+ * unknown. A convoke tap is not mana either (CR 702.51a) — those entries
+ * carry `convoke` (engine/convoke.js) and are left out.
+ */
+export const manaSpentFor = (payment, free = false) => {
+  if (free) return false;
+  if (!payment) return null;
+  const tapped = (payment.tapPlan || []).some(t => !t.convoke);
+  const pool = COLORS.some(color => (payment.poolSpend?.[color] || 0) > 0) ||
+    Object.values(payment.lotSpend || {}).some(lot => COLORS.some(color => (lot?.[color] || 0) > 0));
+  return tapped || pool;
+};
+
 export const emptyManaAtBoundary = (pool,nextTurn) => {
   const next=Object.fromEntries(COLORS.map(c=>[c,0]));
   const lots=(pool?.lots||[]).filter(lot=>Number.isFinite(lot.retainThroughTurn)&&lot.retainThroughTurn>=nextTurn);

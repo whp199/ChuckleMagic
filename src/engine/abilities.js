@@ -219,6 +219,10 @@ export const parseXDescriptor = (definition) => {
   if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1], ...(selfCounters[3] ? { on: selfCounters[3].trim() } : {}) };
   if (/^its power$/i.test(t)) return { kind: 'selfPower' };
   if (/^that (?:artifact|creature|permanent)['’]s mana value$/i.test(t)) return { kind: 'targetMv' };
+  // EDHREC — Aetherflux Reservoir: "for each spell you've cast this turn".
+  // The per-turn tally pushSpellToStack keeps, read for the listener's own
+  // seat; at a cast trigger it already counts the spell whose cast fired it.
+  if (/^spells? you['’]ve cast this turn$/i.test(t)) return { kind: 'spellsCastThisTurn' };
   return null;
 };
 
@@ -366,6 +370,10 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       const mv = found.cmc ?? found.manaValue ?? found.convertedManaCost;
       return typeof mv === 'number' && Number.isFinite(mv) ? mv : null;
     }
+    case 'spellsCastThisTurn':
+      // Null without the tally (a board that never seeded it) rather than a
+      // guessed zero: the ability refuses whole, which is the narrow answer.
+      return state?.spellsCastThisTurn ? (state.spellsCastThisTurn[controller]?.all || 0) : null;
     case 'costPaid.sacrificed':
       return costPaid ? (costPaid.sacrificed || []).length : null;
     case 'costPaid.tapped':
@@ -2691,6 +2699,17 @@ const EFFECT_TEMPLATES = [
   // oracle text, so they parse as their own atoms and fold into the preceding
   // gainControl in toMutations.
   { re: /^untap it$/i, build: () => ({ kind: 'untapIt' }) },
+  // EDHREC — "Untap them." (Valley Floodcaller): the permanents the pump
+  // just before it addressed, read off that atom's own GRANT_TEMP at emission
+  // (the untapIt precedent one line up).
+  { re: /^untap them\.?$/i, build: () => ({ kind: 'untapThem' }) },
+  // EDHREC — "counter that spell" (Boromir, Warden of the Tower): the spell
+  // whose cast fired the trigger, by the stack id the cast event carried.
+  { re: /^counter that spell\.?$/i, build: () => ({ kind: 'counterSubjectSpell' }) },
+  // EDHREC — connive (Ledger Shredder): draw, then discard, then a +1/+1
+  // counter if the shed card was nonland. A decision the connive rung owns
+  // (engine/connive.js); it never applies inline.
+  { re: /^(?:this creature|it) connives\.?$/i, build: () => ({ kind: 'connive' }) },
   // 0.8.2 S13 — "untap all lands you control" (Bear Umbra's quoted trigger,
   // Sword of Feast and Famine's "you untap all lands you control").
   { re: /^(?:you )?untap all lands you control\.?$/i, build: () => ({ kind: 'untapLands', amount: 'all' }) },
@@ -2809,6 +2828,16 @@ const EFFECT_TEMPLATES = [
     // seat's field, the same temporary grant.
     re: /^creatures your opponents control get ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
     build: (m) => ({ kind: 'massPump', audience: 'opponents', filter: null, power: parseInt(m[1], 10), toughness: parseInt(m[2], 10) })
+  },
+  {
+    // EDHREC — a SUBTYPE LIST in place of the creature noun (Valley
+    // Floodcaller: "Birds, Frogs, Otters, and Rats you control get +1/+1 until
+    // end of turn"). Each plural names a creature type; a permanent carrying
+    // any one of them is pumped. Capitalised words only — the lowercase card
+    // types keep the "creatures you control" template below.
+    re: /^((?:[A-Z][\w-]+, )+(?:and|or) [A-Z][\w-]+) you control get ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/,
+    build: (m) => ({ kind: 'massPump', filter: null, subtypes: m[1].split(/\s*,\s*(?:and|or)?\s*|\s+(?:and|or)\s+/).filter(Boolean),
+      power: parseInt(m[2], 10), toughness: parseInt(m[3], 10) })
   },
   {
     re: /^(?!target\b)(?:(.+?)\s+)?creatures? you control gets? ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
@@ -5292,6 +5321,23 @@ const CHAPTER_CLAUSE_RE = CHAPTER_LINE;
  * The card's own name is masked to an equal-length string with its commas
  * neutralised, so indices map straight back onto the original clause.
  */
+/**
+ * EDHREC — the SUBTYPES a cast trigger names ("an Aura, Equipment, or Vehicle
+ * spell", "a Dragon spell"): capitalised words only, so the lowercase card
+ * types stay with subjectTypeOf. Null when the trigger names none.
+ */
+/** "Otters" → "Otter", "Elves" → "Elf": the type word a plural names. */
+const singularTypeWord = (plural) => String(plural || '')
+  .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  .replace(/ves$/, 'f').replace(/ies$/, 'y').replace(/s$/, '');
+
+const castSubtypesOf = (trigger) => {
+  const m = String(trigger || '').match(/^[Ww]henever (?:you cast|an opponent casts|a player casts) an? ((?:[A-Z][\w-]+, )*[A-Z][\w-]+,? (?:or|and) [A-Z][\w-]+|[A-Z][\w-]+) spell$/);
+  if (!m) return null;
+  const list = m[1].split(/\s*,\s*(?:and|or)?\s*|\s+(?:and|or)\s+/).filter(Boolean);
+  return list.length ? list : null;
+};
+
 const splitTriggerClause = (clause, card) => {
   const cardName = name(card);
   let masked = clause;
@@ -5299,6 +5345,10 @@ const splitTriggerClause = (clause, card) => {
     masked = clause.split(cardName).join(cardName.replace(/,/g, ' '));
     // Also mask the short form ("Aesi" from "Aesi, Tyrant of Gyre Strait")
   }
+  // EDHREC — Sram: "Whenever you cast an Aura, Equipment, or Vehicle spell,
+  // draw a card." The list's commas are not the clause boundary. Masked with
+  // a same-length placeholder so the slice below still reads the original.
+  masked = masked.replace(/\b(?:an?) (?:[A-Z][\w-]+, )+(?:or|and) [A-Z][\w-]+ spell\b/g, (m) => m.replace(/,/g, '\u0001'));
   const idx = masked.indexOf(',');
   if (idx === -1) return null;
   return {
@@ -5610,7 +5660,11 @@ const classifyClause = (clause, card, index) => {
     const landComparison = effectText.match(/^if that player controls more lands than you,\s*(.+)$/i);
     const monarchCondition = effectText.match(/^if you'?re the monarch,\s*(.+)$/i);
     const creatureDeath=effectText.match(/^if a creature died this turn,\s*(.+)$/i);
-    let triggeredEffects = parseEffectAtoms(landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : effectText);
+    // EDHREC — Boromir: "if no mana was spent to cast it" is an intervening
+    // if read off the cast event (abilityTriggers.js interveningConditionHolds).
+    const noManaSpent = effectText.match(/^if no mana was spent to cast it,\s*(.+)$/i);
+    let triggeredEffects = parseEffectAtoms(landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : effectText);
+    const castSubtypes = castSubtypesOf(split?.trigger);
     const selfEntry = split?.trigger?.match(/^when (.+?) enters(?: the battlefield)?$/i);
     if (selfEntry && namesCard(selfEntry[1],card) && /\{X\}/i.test(card?.manaCost||'')) {
       triggeredEffects = bindCostXTokens(triggeredEffects,'entryX');
@@ -5654,6 +5708,12 @@ const classifyClause = (clause, card, index) => {
         ? { combatDeathRoles: true } : {}),
       ...(landComparison ? { interveningIf: { kind: 'subjectHasMoreLands' } } : {}),
       ...(monarchCondition ? { interveningIf: { kind: 'isMonarch' } } : {}),
+      ...(noManaSpent ? { interveningIf: { kind: 'noManaSpent' } } : {}),
+      // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
+      // list (not card types, so subjectTypeOf cannot see them) and Ledger
+      // Shredder's ordinal.
+      ...(castSubtypes ? { castSubtypes } : {}),
+      ...(/^whenever a player casts their second spell each turn$/i.test(split?.trigger || '') ? { castOrdinal: 2 } : {}),
       ...(creatureDeath ? {interveningIf:{kind:'creatureDiedThisTurn'}} : {}),
       ...(conditionalWin ? {interveningIf:{kind:'boardCondition',condition:triggeredEffects[0].condition}} : {}),
       ...(imprintCharacteristics(card) && triggeredEffects.length===1 && triggeredEffects[0].kind==='exileTarget' &&
@@ -8452,14 +8512,23 @@ export const soleCopyThatSpell = (ability) => {
 export const optionalLootShape = ability => {
   const effects = ability?.effects || [];
   const [draw, gate] = effects;
-  if (effects.length !== 2 || draw.kind !== 'draw' || !draw.optional || draw.amount !== 1 ||
+  // EDHREC — "you may draw two cards. If you do, discard a card." (Mask of
+  // Memory) is the same shape with a larger draw; the rung reads `draw`.
+  if (effects.length !== 2 || draw.kind !== 'draw' || !draw.optional || !(Number.isInteger(draw.amount) && draw.amount >= 1) ||
       gate.kind !== 'ifYouDo' || gate.then?.length !== 1 || gate.then[0].kind !== 'discard' || gate.then[0].amount !== 1) return null;
-  return { audience:'own', draw:1, loot:true };
+  return { audience:'own', draw:draw.amount, loot:true };
 };
+
+/** EDHREC — the connive trigger (Ledger Shredder), served by engine/connive.js. */
+export const soleConnive = ability => ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'connive'
+  ? ability.effects[0] : null;
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
 export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind==='investigateDamage') || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+  // EDHREC — Boromir's counter resolves from the stack, above the spell it
+  // points at; connive is a discard decision the connive rung asks.
+  ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
   // EDHREC — any-target damage with amass riders (Orcish Bowmasters): the
   // riders alone would apply inline and skip the damage question; the rung
   // asks it and takes the riders along.
@@ -9621,6 +9690,9 @@ export const toMutations = (ability, ctx = {}) => {
           if (c.phasedOut) return false;
           const tl = effectiveTypeLine(c,statics).toLowerCase();
           if (wantCreature && !tl.includes('creature')) return false;
+          // EDHREC — a subtype list (Valley Floodcaller): any one of them,
+          // each plural read as its singular type word.
+          if (e.subtypes) return e.subtypes.some(t => new RegExp(`\\b${singularTypeWord(t)}\\b`, 'i').test(tl));
           if (!e.filter) return true;
           if (e.filter === 'attacking') return !!c.attacking;
           // "Non-Human creatures you control" and friends.
@@ -10428,6 +10500,23 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
+      case 'untapThem': {
+        // "Untap them." — whatever the pump just before it addressed, read
+        // off that atom's own GRANT_TEMP (the untapIt precedent below). A pump
+        // that found nothing to pump emitted nothing, and so does this.
+        const pumped = [...out].reverse().find(m => m.type === 'GRANT_TEMP' && Array.isArray(m.cardIds));
+        (pumped?.cardIds || []).forEach(id => out.push({ type: 'TAP_UNTAP_CARD', cardId: id, tapped: false }));
+        break;
+      }
+      case 'counterSubjectSpell': {
+        // EDHREC — Boromir: the spell whose cast fired this trigger, by the
+        // stack id the cast event carried (compiledTriggerMutations passes it
+        // through). Without one there is nothing to point at, and the stack
+        // top would be the wrong spell — this trigger itself sits above it.
+        if (!ctx.stackInstanceId) break;
+        out.push({ type: 'COUNTER_STACK_ITEM', stackItemId: ctx.stackInstanceId, filter: { any: true }, filterText: 'spell' });
+        break;
+      }
       case 'untapIt':
       case 'grantHasteIt': {
         const take = [...out].reverse().find(m => m.type === 'GAIN_CONTROL');

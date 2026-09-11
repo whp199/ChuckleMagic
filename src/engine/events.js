@@ -574,14 +574,34 @@ const observesDraw = (listener, listenerController, event, state) => {
 const castQualifierOk = (qualifier, event) => {
   const qual = String(qualifier || '').toLowerCase();
   const tl = (event.subject?.typeLine || '').toLowerCase();
+  // EDHREC — a CAPITALISED word in the qualifier is a subtype (Sram's "Aura,
+  // Equipment, or Vehicle", "a Dragon spell"): the spell's type line must
+  // carry one of them. Oracle joins such lists with "or", so any one will
+  // do; a listener that named a subtype and sees none of them observes
+  // nothing — before this it observed every spell.
+  const subtypes = [...String(qualifier || '').matchAll(/\b([A-Z][\w-]+)\b/g)].map(m => m[1]);
+  if (subtypes.length && !subtypes.some(t => new RegExp(`\\b${t}\\b`, 'i').test(tl))) return false;
   const types=[...qual.matchAll(/\b(non)?(artifact|creature|enchantment|instant|sorcery|planeswalker|battle|kindred)\b/g)];
   const matches=types.map(([,negative,type])=>negative?!new RegExp(`\\b${type}\\b`).test(tl):new RegExp(`\\b${type}\\b`).test(tl));
   return !matches.length||(/\bor\b/.test(qual)?matches.some(Boolean):matches.every(Boolean));
 };
 
-const observesCast = (listener, listenerController, event) => {
+const observesCast = (listener, listenerController, event, state = null) => {
   if(listener.chosenPlayer===event.controller&&compileAbilities(listener).some(a=>a.chosenPlayerCast))return true;
-  const text = String(listener.rulesText || '').replace(/\bextort\s*\([^)]*\)/gi,'Extort');
+  // EDHREC — a listener whose cast trigger carries a qualifier only the
+  // matcher can read (Boromir's "if no mana was spent", Ledger Shredder's
+  // "their second spell each turn") is asked through it, payload and all: an
+  // observer that said yes on the text alone stacked a phantom trigger for
+  // the enactor on every unqualified cast (the opponent-draw lesson).
+  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.castOrdinal)) {
+    return matchTriggeredAbilities(listener, 'cast', { controller: listenerController, subjectController: event.controller,
+      subject: event.subject, state, ...(event.payload || {}) }).length > 0;
+  }
+  const text = String(listener.rulesText || '').replace(/\bextort\s*\([^)]*\)/gi,'Extort')
+    // A subtype list's commas ("an Aura, Equipment, or Vehicle spell") would
+    // stop the qualifier match below short of "spell"; the list is read as
+    // one qualifier and castQualifierOk takes any of its members.
+    .replace(/\b(an?) ((?:[A-Z][\w-]+, )+(?:or|and) [A-Z][\w-]+) spell\b/g, (m) => m.replace(/,/g, ''));
   // 0.7.19 — "Whenever ENCHANTED PLAYER casts a noncreature spell" (Maddening
   // Hex). The person match below reads only "you / an opponent / a player /
   // any player", so a Curse enchanting a player matched nothing and never woke
@@ -597,7 +617,7 @@ const observesCast = (listener, listenerController, event) => {
     if (!listener.attachedToPlayer || listener.attachedToPlayer !== event.controller) return false;
     return castQualifierOk(enchantedPlayer[1], event);
   }
-  const m = text.match(/\bwhenever\s+(you|an opponent|a player|any player)\s+casts?\s+(?:a|an|their first|your first)?\s*([^.,\n]{0,40}?)\s*spell/i);
+  const m = text.match(/\bwhenever\s+(you|an opponent|a player|any player)\s+casts?\s+(?:a|an|their first|your first|their second)?\s*([^.,\n]{0,40}?)\s*spell/i);
   if (!m) return false;
   const who = m[1].toLowerCase();
   const casterIsListener = event.controller === listenerController;
@@ -652,8 +672,14 @@ const combatDamageWatches = (listener, subject, sameSide) => {
     const selfShaped = /^whenever (?:this |[^,]*\bthis )/.test(c) ||
       selfNames.some(n => new RegExp(`^whenever ${n}\\b`, 'i').test(clause));
     if (selfShaped) return isSelf;
-    // Equipped/enchanted belongs to whatever the Aura or Equipment is on, and
-    // this bus has no way to ask that here.
+    // EDHREC — equipped/enchanted is the permanent the Equipment or Aura is
+    // on: `attachedTo` names it (equipment.js, auras.js), and an unattached
+    // listener has no host and watches nothing (the 'host' scope rule). Mask
+    // of Memory's draw was unreachable before this — the bus refused the
+    // clause outright.
+    if (/^whenever (?:equipped|enchanted) (?:creature|permanent) /.test(c)) {
+      return !!listener?.attachedTo && !!subject && subject.instanceId === listener.attachedTo;
+    }
     if (/^whenever equipped |^whenever enchanted /.test(c)) return false;
 
     // "another" excludes the listener; anything else includes it.
@@ -2349,7 +2375,17 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     type: 'cast',
     controller: stackItem.controller,
     subject: stackItem.card,
-    payload: { stackInstanceId: stackItem.instanceId }
+    // EDHREC — the cast's own facts for the qualified listeners: whether any
+    // mana was spent (Boromir; absent when the cast path never said, which
+    // the matcher reads as unknown) and the caster's ordinal this turn,
+    // already counting this spell (Ledger Shredder) — stamped here so a
+    // stacked trigger re-matching at resolution sees the number the cast
+    // had, not whatever the count grew to in response.
+    payload: {
+      stackInstanceId: stackItem.instanceId,
+      ...(typeof stackItem.manaSpent === 'boolean' ? { manaSpent: stackItem.manaSpent } : {}),
+      castOrdinal: counted.spellsCastThisTurn[side].all
+    }
   }, ctx);
 };
 

@@ -15,7 +15,7 @@ const callbacks = (item, shape, ctx) => ({
     }
     return ask({ type:'chooseOne', who:seat, audience:seat, controller:item.controller,
       sourceCardName:item.card.originalCard?.name || item.card.name, min:1, max:1,
-      labels:shape.loot ? ['Draw a card, then discard a card', 'Do not draw'] :
+      labels:shape.loot ? [`Draw ${count === 1 ? 'a card' : `${count} cards`}, then discard a card`, 'Do not draw'] :
         [`Discard your hand (${size}) and draw ${count} card${count === 1 ? '' : 's'}`, 'Keep your hand'],
       resumeKey:KEY, remainingSeats:[], answers:[], payload:{ item, shape } });
   },
@@ -27,8 +27,10 @@ const callbacks = (item, shape, ctx) => ({
       logHistory:[...(state.logHistory || []), ...answers.map(a =>
         `[Choice] ${labelFor(a.seat)} ${a.answer === 0 ? (shape.loot ? 'draws then discards' : 'discards and redraws') : 'keeps their hand'} for "${item.card.originalCard?.name || item.card.name}".`)] };
     if (shape.loot) {
+      // EDHREC — the draw is the shape's (Mask of Memory draws two); the
+      // discard is always one card.
       const next = applyMutations(popped, selected.length ? [
-        { type:'DRAW_CARDS', controller:item.controller, amount:1 },
+        { type:'DRAW_CARDS', controller:item.controller, amount:shape.draw },
         { type:'DISCARD', controller:item.controller, amount:1 }
       ] : [], item.controller, { ...ctx, resolvingCard:null, deferStateBasedActions:true });
       if (next.pendingDiscardRequest) return { ...next, pendingDiscardRequest:{ ...next.pendingDiscardRequest,

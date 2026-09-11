@@ -78,7 +78,13 @@ const probeStateFor = (ability, baseState, source = null) => {
   const eachFilters = (ability?.effects || [])
     .map(e => (e.kind === 'counter' && typeof e.target === 'string')
       ? (e.target.match(/^each\s+(.+?)(?:\s+you control)?$/i)?.[1] ?? null)
-      : null)
+      // EDHREC — a mass pump over a SUBTYPE LIST ("Birds, Frogs, Otters, and
+      // Rats you control", Valley Floodcaller) emits nothing on a board with
+      // none of them, exactly as an each-sweep does; one permanent of the
+      // first listed type is synthesized for the same reason.
+      : (e.kind === 'massPump' && Array.isArray(e.subtypes) && e.subtypes.length)
+        ? `Creature — ${e.subtypes[0].replace(/s$/, '')}`
+        : null)
     .filter(Boolean);
   if (eachFilters.length === 0) return baseState;
   return {
@@ -176,7 +182,11 @@ const PROBE_STATE = {
   // can compute must not become a mutation — so probing at zero would score
   // every such card dead and the rung that serves them would measure as having
   // done nothing.
-  lifeLostThisTurn: { player: 3, ai: 3 }
+  lifeLostThisTurn: { player: 3, ai: 3 },
+  // EDHREC — the per-turn cast tally pushSpellToStack keeps, for the same
+  // reason: "for each spell you've cast this turn" (Aetherflux Reservoir)
+  // refuses without the tally rather than guessing zero.
+  spellsCastThisTurn: { player: { all: 2, noncreature: 1 }, ai: { all: 1, noncreature: 1 } }
 };
 
 // ---------------------------------------------------------------------------

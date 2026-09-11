@@ -6,7 +6,7 @@ import {suspendFromHand} from './suspendAction';
 import {commanderIdentity,commanderEntry,updateCommander} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
-import { payManaPool, applyManaTapPlan } from './manaPool';
+import { payManaPool, applyManaTapPlan, manaSpentFor } from './manaPool';
 import { rememberAbilityGraveyardTarget, zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
 import {sequencedTargetSpecs} from './abilities';
 import {sequencedTargetLegal} from './sequencedTargets';
@@ -365,6 +365,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Alt cost] AI casts "${card.name}" without paying its mana cost.`);
         }
 
+        // EDHREC — the same stamp the player's path writes (Boromir's "if
+        // no mana was spent"): unknown until a payment is solved below.
+        let manaSpent = castsFree ? false : null;
         // Real affordability: solve payment from pool + untapped sources,
         // tapping them for real (the model's payMana claim is ignored).
         if (!sandboxMode) {
@@ -469,6 +472,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           }
           card={...card};delete card.convokedBy;
           if(payment.convoke?.length)card={...card,convokedBy:payment.convoke};
+          manaSpent = manaSpentFor(payment, castsFree);
           updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,payment.tapPlan);
           const newPool = payManaPool(updated.aiManaPool, payment);
           updated.aiManaPool = newPool;
@@ -574,6 +578,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           ...(fixedSpellTargetSpec(card, updated, 'ai') ? {targetCardIds:[...action.targetCardIds],targetCardId:action.targetCardIds[0],
             castDuringOwnMain: updated.activePlayer === 'ai' && ['main1','main2'].includes(updated.currentPhase)} : {}),
           countered: false,
+          manaSpent,
           // 0.7.19 — the same cast-zone fact the player's path stamps, from the
           // `fromZone` this branch already tracked. Apex of Power's "if this
           // spell was cast from your hand" reads it off the stack item, so both

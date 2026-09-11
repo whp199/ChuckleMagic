@@ -1,0 +1,26 @@
+{
+  "name": "cast-conditions",
+  "note": "The 'whenever you cast' conditions through the real controls at four seats: the human's Aetherflux Reservoir gains 1 then 2 life for its first and second spells; its Sram draws on an Equipment spell and not on a creature spell; its Valley Floodcaller pumps and untaps its tapped Ledger Shredder (a Bird) on a noncreature spell; the practice opponent's Boromir counters the human's Ornithopter (no mana spent) and lets a paid Sol Ring through; the opponent's Ledger Shredder connives on the human's second spell and grows; the human's own Shredder opens the discard picker; and, at two seats, the human's Mask of Memory host connects and the loot dialog draws two and discards one.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": {
+    "battlefield": ["Plains", "Plains", "Island", "Island"],
+    "hand": [],
+    "library": ["Forest", "Mountain", "Swamp", "Plains", "Island"]
+  },
+  "ai": {
+    "battlefield": [],
+    "hand": [],
+    "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain"]
+  },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

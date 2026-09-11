@@ -57,6 +57,7 @@ import { payManaPool, applyManaTapPlan } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { resolveHandRenewal } from './handRenewal';
+import { resolveConnive } from './connive';
 import { counterTargetSpec } from './counterTargets';
 // Stack resolution engine (pure part). The component layer calls
 // resolveScriptedItem for the top stack item:
@@ -82,7 +83,7 @@ import {resolveSacrificeReturn} from './sacrificeReturnResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
-import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape } from './abilities';
+import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive } from './abilities';
 import { fixedTargetLegal } from './fixedTargets';
 import { modalRecordLegal } from './modalTargets';
 import { fixedSpellTargetSpec } from './abilities';
@@ -1756,6 +1757,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   };
   if (!item.countered && card?.isTrigger && card.ability?.interveningIf && !interveningConditionHolds(card.ability, {
     sourceCard:card.originalCard,
+    // EDHREC — the event's own facts (Boromir's manaSpent) ride the
+    // trigger's payload; a re-check that could not see them declined every
+    // such trigger as "no longer true".
+    ...(item.triggerContext?.payload || {}),
     state, controller, subjectController: item.triggerContext?.subjectController
   })) return declineWith(`[Trigger] "${card.originalCard?.name || card.name}": its condition is no longer true — nothing happens.`);
 
@@ -1933,6 +1938,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   const loot = card.isTrigger && optionalLootShape(zoneAbility);
   if (loot) return resolveHandRenewal(state, item, loot, ctx);
+  // EDHREC — connive (Ledger Shredder): draw, the discard pick, the counter.
+  if (card.isTrigger && soleConnive(zoneAbility)) return resolveConnive(state, item, ctx);
   if (card.isTrigger && zoneAbility?.effects?.length === 1 && zoneAbility.effects[0].kind === 'handRenewal') {
     return resolveHandRenewal(state, item, zoneAbility.effects[0], ctx);
   }

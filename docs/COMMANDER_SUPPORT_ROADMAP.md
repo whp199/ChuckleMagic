@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [EDHREC gaps through the opponent-draw triggers](milestones/edhrec-opponent-draw.md),
-following [EDHREC gaps through the "activate only if" conditions and Sensei's Top](milestones/edhrec-activate-only-if.md).
+Checkpoint: 2026-09-11, after [EDHREC gaps through the "whenever you cast" conditions](milestones/edhrec-cast-conditions.md),
+following [EDHREC gaps through the opponent-draw triggers](milestones/edhrec-opponent-draw.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -27,9 +27,11 @@ comparisons at each milestone.
 
 ## Supplied-deck baseline
 
-The complete deduplicated regression corpus now has **284/310 executable card
+The complete deduplicated regression corpus now has **285/310 executable card
 buckets and 500/574 served effect rows**, following the
-[Impending checkpoint](milestones/impending.md).
+["whenever you cast" conditions checkpoint](milestones/edhrec-cast-conditions.md)
+(Security Bypass's card bucket moved on the enchanted-host watch; its rows
+are still refused).
 The per-deck measurements below overlap; do not sum them into a corpus total.
 Keep deck sources and raw reports outside tracked files.
 
@@ -99,8 +101,8 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **818/1000 executable card buckets and 1460/1773
-served effect rows**, with 264 cards having at least one
+The cached top 1,000 now has **822/1000 executable card buckets and 1466/1773
+served effect rows**, with 259 cards having at least one
 unserved row. No card or ability regressed at this checkpoint. Sanguine Bond,
 Exquisite Blood, Bloodthirsty Conqueror, Vito, Enduring Tenacity and Sheoldred,
 the Apocalypse are served through the
@@ -128,7 +130,9 @@ Peregrin Took and Academy Manufactor through the
 Oblivion, Spire of Industry, Minas Tirith, Bonders' Enclave and Sensei's Divining
 Top through the [activate-only-if checkpoint](milestones/edhrec-activate-only-if.md); Orcish
 Bowmasters, Razorkin Needlehead and Faerie Mastermind through the
-[opponent-draw checkpoint](milestones/edhrec-opponent-draw.md).
+[opponent-draw checkpoint](milestones/edhrec-opponent-draw.md); Aetherflux
+Reservoir, Sram, Boromir, Valley Floodcaller, Ledger Shredder and Mask of Memory
+through the ["whenever you cast" conditions checkpoint](milestones/edhrec-cast-conditions.md).
 
 High-ranked findings include Chrome
 Mox; Animate Dead; Sensei's Divining Top; Mirkwood Bats;

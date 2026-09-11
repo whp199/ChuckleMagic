@@ -118,6 +118,10 @@ const EVENT_PATTERNS = [
   // see "die".
   [/\bwhenever one or more[^,]*\bdie\b/i, 'dies'],
   [/\bdies\b|is put into a graveyard from the battlefield/i, 'dies'],
+  // EDHREC — a subtype LIST between the verb and "spell" (Sram: "casts an
+  // Aura, Equipment, or Vehicle spell") carries commas the generic rule
+  // below stops at.
+  [/\bcasts? an? [\w-]+(?:, [\w-]+)*, (?:or|and) [\w-]+ spell\b/i, 'cast'],
   [/\bcasts?\b[^,]*\bspell\b/i, 'cast'],
   // 0.6.5 K4 — a Saga chapter. The compiler writes this exact phrase as the
   // chapter's trigger; it is not printed on any card, so no oracle text can
@@ -271,6 +275,11 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   if (ability.interveningIf.kind==='creatureDiedThisTurn')return !!ctx.state?.creatureDiedThisTurn;
   if (ability.interveningIf.kind === 'boardCondition') return evaluateCondition(ctx.state,ability.interveningIf.condition,ctx.controller,ctx.subject);
   if (ability.interveningIf.kind === 'isMonarch') return !!ctx.controller && ctx.state?.monarch === ctx.controller;
+  // EDHREC — Boromir: "if no mana was spent to cast it". The cast event's
+  // payload says whether the payment moved any mana (both cast paths stamp
+  // it, manaPool.js manaSpentFor); a cast that never said — a bare push, or
+  // sandbox mode — reads as unknown, and unknown refuses.
+  if (ability.interveningIf.kind === 'noManaSpent') return (ctx.manaSpent ?? ctx.payload?.manaSpent) === false;
   if (ability.interveningIf.kind === 'subjectHasMoreLands') {
     if (!ctx.state || !ctx.controller || !ctx.subjectController) return false;
     const lands = side => (ctx.state[zoneKey(side, 'Battlefield')] || [])
@@ -295,6 +304,17 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   const drawIndex = ctx.drawIndex ?? ctx.payload?.drawIndex;
   const firstOfDrawStep = ctx.firstOfDrawStep ?? ctx.payload?.firstOfDrawStep;
   if (ability.drawOrdinal && (eventType !== 'draw' || drawIndex !== ability.drawOrdinal)) return false;
+  // EDHREC — the cast qualifiers: Ledger Shredder's ordinal (the tally the
+  // cast event stamps, which already counts the spell being cast; the live
+  // tally when a bare event carried none) and Sram's subtype list, which
+  // subjectTypeOf cannot see because Aura, Equipment and Vehicle are not
+  // card types.
+  if (ability.castOrdinal) {
+    const ordinal = ctx.castOrdinal ?? ctx.payload?.castOrdinal ?? ctx.state?.spellsCastThisTurn?.[subjectController]?.all;
+    if (eventType !== 'cast' || ordinal !== ability.castOrdinal) return false;
+  }
+  if (ability.castSubtypes && (eventType !== 'cast' || !subject ||
+      !ability.castSubtypes.some(t => new RegExp(`\\b${t}\\b`, 'i').test(typeOf(subject))))) return false;
   if (ability.entersOrOpponentDraw) {
     if (eventType === 'etb') return !!subject && subject.instanceId === card.instanceId;
     if (eventType === 'draw') return !!subjectController && subjectController !== controller &&
@@ -626,6 +646,9 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // Exquisite Blood's "that much" the seat that lost it. Only stamped
       // when the event carried one; a damage event's own `damaged` wins.
       damaged: ctx.damaged ?? ctx.affectedPlayer ?? null,
+      // EDHREC — the cast event's stack id, for "counter that spell"
+      // (Boromir); null when the event was not a cast.
+      stackInstanceId: ctx.stackInstanceId ?? null,
       subject: ctx.subject || null,
       subjectController: ctx.subjectController || null,
       attachmentMemory: ctx.attachmentMemory,
