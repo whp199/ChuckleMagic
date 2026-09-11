@@ -1,0 +1,106 @@
+{
+ "cards": [
+  {
+   "name": "Force of Negation",
+   "typeLine": "Instant",
+   "rulesText": "If it's not your turn, you may exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target noncreature spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.",
+   "manaCost": "{1}{U}{U}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "ac2173f9-f223-440a-9231-fd98762bdc6f"
+  },
+  {
+   "name": "Giant Growth",
+   "typeLine": "Instant",
+   "rulesText": "Target creature gets +3/+3 until end of turn.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "5748ebf1-24e3-499d-ab7c-c2cebd462a24"
+  },
+  {
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+  },
+  {
+   "name": "Mana Leak",
+   "typeLine": "Instant",
+   "rulesText": "Counter target spell unless its controller pays {3}.",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "c61fe162-2202-4e56-9ba0-393547f9875f"
+  },
+  {
+   "name": "Mental Misstep",
+   "typeLine": "Instant",
+   "rulesText": "({U/P} can be paid with either {U} or 2 life.)\nCounter target spell with mana value 1.",
+   "manaCost": "{U/P}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "1a0770e6-b093-4439-baff-6889a50ba12e"
+  },
+  {
+   "name": "Spell Pierce",
+   "typeLine": "Instant",
+   "rulesText": "Counter target noncreature spell unless its controller pays {2}.",
+   "manaCost": "{U}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "oracleId": "d64b0848-0193-4025-ba62-63ecd8fb9f50"
+  }
+ ]
+}

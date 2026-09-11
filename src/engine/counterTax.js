@@ -1,0 +1,74 @@
+// EDHREC — the counter-unless-pay TAX (Spell Pierce, Flusterstorm's counter,
+// Mana Leak, Miscalculation, Daze): "Counter target <spell> unless its
+// controller pays {N}". The decision belongs to the TARGET's controller, not
+// to the counter's: a human is asked through the pay-gate the table already
+// runs (pay from their own pool and lands, or let the spell be countered); an
+// AI seat pays when its untapped sources can, and lets the counter land when
+// they cannot. A target that has left the stack, or that the filter does not
+// admit, or that can't be countered, resolves the counter as nothing.
+import { matchesCounterFilter } from './counterTargets';
+import { spellCantBeCountered } from './uncounterable';
+import { applyMutations } from './mutations';
+import { zoneKey, seatIsHuman, labelFor } from './seats';
+import { parseManaCost, solveManaPayment } from '../services/rules';
+import { payManaPool, applyManaTapPlan } from './manaPool';
+import { applyTapPlanSacrifices } from './mutations';
+import { computeStatics } from './statics';
+
+/** The sole counter-unless-pay atom of a compiled spell, or null. */
+export const soleCounterUnlessPay = (abilities) => {
+  const all = (abilities || []).flatMap(a => a.effects || []);
+  return all.length === 1 && all[0].kind === 'counterUnlessPay' ? all[0] : null;
+};
+
+const finish = ({ state, card, controller, ctx, popStack, line, mutations = [] }) => {
+  const popped = popStack(state);
+  return { handled: true, state: applyMutations(
+    { ...popped, logHistory: [...popped.logHistory, line] }, mutations, controller, { ...ctx, resolvingCard: card }) };
+};
+
+export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, popStack, tax }) => {
+  const target = (state.stack || []).find(s => s.instanceId === item.targetCardId);
+  if (!target || target.countered) {
+    return finish({ state, card, controller, ctx, popStack, line: `[Fizzle] "${card.name}" — its target is no longer on the stack.` });
+  }
+  if (!matchesCounterFilter(target, tax.filter, state)) {
+    return finish({ state, card, controller, ctx, popStack, line: `"${target.card?.name}" is not a legal target for "${card.name}" (${tax.filterText}); nothing is countered.` });
+  }
+  const shield = spellCantBeCountered(state, target);
+  if (shield) {
+    return finish({ state, card, controller, ctx, popStack, line: `"${target.card?.name}" can't be countered${shield.source ? ` ("${shield.source}")` : ''} — "${card.name}" asks nothing.` });
+  }
+  const payer = target.controller;
+  const counter = [{ type: 'COUNTER_STACK_ITEM', stackItemId: target.instanceId, sourceName: card.name }];
+  const costLabel = `pay ${tax.manaCost}`;
+  if (seatIsHuman(state, payer)) {
+    // The table's pay-gate asks the human payer: pay from their own pool and
+    // lands, or decline — and on decline (or when they cannot pay) applies
+    // the counter. The counterspell is filed as the gate is taken up.
+    return { handled: true, requests: [{
+      type: 'payGate', sourceCardName: card.name, sourceCard: card, manaCost: tax.manaCost, discard: null, costLabel,
+      preMutations: [], thenEffects: [], subject: null,
+      declineMutations: counter, declineLabel: `Let "${target.card?.name}" be countered`,
+      prompt: `"${card.name}" counters "${target.card?.name}" unless you ${costLabel}.`
+    }] };
+  }
+  const poolKey = zoneKey(payer, 'ManaPool');
+  const fieldKey = zoneKey(payer, 'Battlefield');
+  const cost = parseManaCost(tax.manaCost);
+  const payment = solveManaPayment(cost, state[poolKey], state[fieldKey] || [], 0,
+    { battlefield: state[fieldKey] || [], staticsMap: computeStatics(state), allowTokenSelfSac: true });
+  if (payment.ok) {
+    const popped = popStack(state);
+    const paid = applyTapPlanSacrifices({
+      ...popped,
+      [fieldKey]: applyManaTapPlan(popped[fieldKey], payment.tapPlan),
+      [poolKey]: payManaPool(popped[poolKey], payment),
+      logHistory: [...popped.logHistory, `[Tax] "${card.name}": ${labelFor(payer)} pays ${tax.manaCost} — "${target.card?.name}" is not countered.`]
+    }, payment.tapPlan, payer, ctx);
+    return { handled: true, state: applyMutations(paid, [], controller, { ...ctx, resolvingCard: card }) };
+  }
+  return finish({ state, card, controller, ctx, popStack, mutations: counter,
+    line: `[Tax] "${card.name}": ${labelFor(payer)} cannot ${costLabel} — "${target.card?.name}" is countered.` });
+};
+

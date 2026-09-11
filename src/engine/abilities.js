@@ -2563,6 +2563,25 @@ const EFFECT_TEMPLATES = [
   // non-commander spell's target to the top of the stack, which is exactly
   // what a counterspell wants. The restriction is checked at APPLY time,
   // where the stack is actually visible.
+  // EDHREC — the counter-unless-pay TAX: "Counter target <spell> unless its
+  // controller pays {N}" (Spell Pierce, Flusterstorm, Mana Leak). Rung-only
+  // (engine/counterTax.js): the TARGET's controller decides, so no mutation
+  // can be emitted here. Ahead of the plain counter template, which refuses
+  // the "unless" wording.
+  {
+    re: /^counter target (.+?) unless its controller pays ((?:\{[^}]+\})+)\.?$/i,
+    build: (m) => {
+      const what = m[1].trim().toLowerCase();
+      const filter = parseCounterFilter(what);
+      return filter ? { kind: 'counterUnlessPay', filter, filterText: what, manaCost: m[2] } : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC — Force of Negation's rider, folded onto the counter atom that
+  // precedes it at the end of parseEffectAtoms.
+  {
+    re: /^if that spell is countered this way, exile it instead of putting it into its owner'?s graveyard\.?$/i,
+    build: () => ({ kind: 'counterExileRider' })
+  },
   {
     re: /^counter target (.+?)\.?$/i,
     build: (m) => {
@@ -4907,6 +4926,18 @@ export const parseEffectAtoms = (right) => {
   // here: a rider that reached the emitter as a separate atom would make Rite
   // of Replication produce SIX tokens, and a rider with no partner would leak
   // past every acceptor keyed on 'unparsed'. One answer, no list to drift.
+  // EDHREC — Force of Negation: "If that spell is countered this way, exile it
+  // instead …" is a rider on the counter before it, folded so the ability
+  // keeps ONE effect and the stack spec still sees it.
+  const riderIdx = atoms.findIndex(a => a.kind === 'counterExileRider');
+  if (riderIdx !== -1) {
+    const counterIdx = atoms.findIndex((a, i) => i < riderIdx && (a.kind === 'counterSpell' || a.kind === 'counterUnlessPay'));
+    if (counterIdx === -1) return atoms.map(a => a.kind === 'counterExileRider' ? { kind: 'unparsed', raw: a.raw } : a);
+    const folded = atoms.slice();
+    folded[counterIdx] = { ...folded[counterIdx], exileInstead: true };
+    folded.splice(riderIdx, 1);
+    return folded;
+  }
   const kickIdx = atoms.findIndex(a => a.kind === 'kickedInstead');
   if (kickIdx !== -1) {
     const copyIdx = atoms.findIndex(a => a.kind === 'tokenCopyOfTarget');
@@ -5092,6 +5123,9 @@ const parseCounterFilter = (what) => {
   const t = String(what || '').toLowerCase().trim();
   if (t in COUNTER_FILTERS) return COUNTER_FILTERS[t];
 
+  // EDHREC — "spell with mana value N" (Mental Misstep): an exact mana value.
+  const mv = t.match(/^spell with mana value (\d+)$/);
+  if (mv) return { any: true, mvExact: Number(mv[1]) };
   const m = t.match(/^(.+?)\s+spell$/);
   if (!m) return null;
   const parts = m[1].split(/,|\bor\b/).map(s => s.trim()).filter(Boolean);
@@ -6715,7 +6749,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'lookTargetHand', 'pickFromHand', 'discardChosen',
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
-  'changeTarget',
+  'changeTarget', 'counterUnlessPay',
   'choosePerOpponent', 'destroyChosenRandom', 'destroyPerPlayer', 'ownCasualtyCounters',
   'searchTwoSplit', 'revealChosen', 'opponentChoosesOne', 'splitChosenHandGrave',
   'villainousChoice', 'putFromHand', 'gyExileGate', 'whenYouDo', 'gyToTop', 'gyToHandLesser',
@@ -6923,6 +6957,8 @@ export const compiledSpellEffects = (card) => {
   // EDHREC — the change-the-target spell escapes for its own rung; a life
   // rider (Imp's Mischief) rides along, anything else refuses whole.
   if (soleChangeTarget(abilities)) return abilities;
+  // EDHREC — the counter-unless-pay tax escapes for its own rung.
+  if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'counterUnlessPay') return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='lookChooseGraveyard')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='sacrificeRollReanimate')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='opponentSequence')return abilities;
@@ -9682,7 +9718,9 @@ export const toMutations = (ability, ctx = {}) => {
           filterText: e.filterText || 'spell',
           ...(e.manaAtNextMain ? { manaAtNextMain: true, sourceName: sourceCard?.name || 'Counterspell' } : {}),
           ...(e.drawAtNextUpkeep ? { drawAtNextUpkeep: e.drawAtNextUpkeep, sourceName: sourceCard?.name || 'Counterspell' } : {}),
-          ...(e.lifeLossCreatures ? { lifeLossCreatures: true } : {})
+          ...(e.lifeLossCreatures ? { lifeLossCreatures: true } : {}),
+          // EDHREC — Force of Negation: exile the countered spell instead.
+          ...(e.exileInstead ? { exileInstead: true } : {})
         });
         break;
       case 'delayedUpkeepDraw':

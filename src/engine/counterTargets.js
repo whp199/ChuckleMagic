@@ -13,6 +13,8 @@ export const matchesCounterFilter = (item, filter = { any:true }, state = null) 
   if (filter.abilityOnly) return ability;
   if (ability) return !!filter.allowAbilities;
   if (filter.controllerGraveyardCap && !withinControllerGraveyard(state, card, item.controller)) return false;
+  // EDHREC — "spell with mana value N" (Mental Misstep): an exact mana value.
+  if (filter.mvExact !== undefined && spellManaValue(card) !== filter.mvExact) return false;
   if (filter.any) return true;
   const typeLine = String(card.typeLine || '').toLowerCase();
   if (filter.include) return filter.include.some(t => typeLine.includes(t));
@@ -22,7 +24,8 @@ export const matchesCounterFilter = (item, filter = { any:true }, state = null) 
 
 export const counterTargetSpec = (ability, excludeStackId = null) => {
   const effects = ability?.effects || [];
-  if (effects.length !== 1 || effects[0].kind !== 'counterSpell' || effects[0].optional) return null;
+  // EDHREC — the counter-unless-pay tax aims the same way; its rung decides.
+  if (effects.length !== 1 || !['counterSpell', 'counterUnlessPay'].includes(effects[0].kind) || effects[0].optional) return null;
   return { zone:'stack', hint:effects[0].filterText || 'spell', excludeStackId, counterFilter:effects[0].filter,
     legal:(item, _statics, state) => matchesCounterFilter(item, effects[0].filter, state) };
 };

@@ -8,6 +8,7 @@ import {resolveBorrowedAbilities} from './borrowedAbilityResolution';
 import {targetRedirectionShape} from './targetRedirectionSpec';
 import {resolveTargetRedirection} from './targetRedirection';
 import { resolveChangeTarget } from './changeTarget';
+import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
 import { soleChangeTarget } from './changeTargetSpec';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
@@ -2998,6 +2999,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (!card.isAbility && !card.isTrigger) {
     const shape = soleChangeTarget(compiledSpellEffects(card));
     if (shape) return resolveChangeTarget({ state, item, card, controller, ctx, popStack, shape });
+    // EDHREC — the counter-unless-pay tax (Spell Pierce, Flusterstorm, Mana
+    // Leak): the target's controller decides, through its own rung.
+    const tax = soleCounterUnlessPay(compiledSpellEffects(card));
+    if (tax) return resolveCounterUnlessPay({ state, item, card, controller, ctx, popStack, tax });
   }
 
   // 0.6.0 E7b — trigger effects aimed at ANY target or a target PLAYER

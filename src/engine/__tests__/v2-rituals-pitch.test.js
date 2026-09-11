@@ -158,10 +158,13 @@ describe('what free casting refuses', () => {
     expect(canCastFree(fow, baseState({ playerBattlefield: [commander] }), 'player')).toBe(false);
   });
 
-  it('Force of Negation stays refused — its counter carries an unreadable rider', () => {
-    expect(compiledSpellEffects(instant('Force of Negation',
-      "If it's not your turn, you may exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target noncreature spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.")))
-      .toEqual([]);
+  it("Force of Negation's counter reads with its exile rider folded on (the EDHREC counter-tax checkpoint)", () => {
+    // Until then the rider refused the card whole; it is now a flag on the
+    // counter atom the applier reads to exile the countered spell.
+    const effects = compiledSpellEffects(instant('Force of Negation',
+      "If it's not your turn, you may exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target noncreature spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard."));
+    expect(effects).toHaveLength(1);
+    expect(effects[0].effects).toMatchObject([{ kind: 'counterSpell', exileInstead: true }]);
   });
 
   it('an ADDITIONAL cost is still charged — only alternatives may be skipped', () => {

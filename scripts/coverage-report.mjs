@@ -399,6 +399,10 @@ const classify = (card, engine) => {
     if (engine.abilities.soleChangeTarget?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
+    // EDHREC — the counter-unless-pay tax (Spell Pierce, Mana Leak): rung-only.
+    if (impulse.length === 1 && impulse[0].effects?.length === 1 && impulse[0].effects[0].kind === 'counterUnlessPay') {
+      return { bucket: 'spellExecutes', executable: true };
+    }
     if (engine.abilities.soleApexShape?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
@@ -994,6 +998,8 @@ export const classifyPerAbility = (card, engine) => {
     if (a.kind === 'spell' && A.soleKeepSacrifice?.(A.compiledSpellEffects(card)?.[0])) return { text, served: true, by: 'decision' };
     // EDHREC — the change-the-target spell.
     if (a.kind === 'spell' && A.soleChangeTarget?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
+    // EDHREC — the counter-unless-pay tax.
+    if (a.kind === 'spell' && A.compiledSpellEffects(card)?.[0]?.effects?.[0]?.kind === 'counterUnlessPay') return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.groupedGraveyardReturnShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'announced targets'};
     if (a.kind === 'spell' && A.handResolutionCastShape?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };

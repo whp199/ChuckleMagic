@@ -241,3 +241,16 @@ export const chimil = (owner, over = {}) => perm(owner, 'chimil', 'Chimil, the I
 export const spinner = (owner, over = {}) => perm(owner, 'spinner', 'Destiny Spinner', 'Enchantment Creature — Human', { rulesText: SPINNER_TEXT, manaCost: '{1}{G}', cmc: 2, power: '2', toughness: '3', ...over });
 export const mistrise = (owner, over = {}) => perm(owner, 'mistrise', 'Mistrise Village', 'Land', { rulesText: MISTRISE_TEXT, manaCost: '', cmc: 0, ...over });
 export const counterspell = (owner, over = {}) => perm(owner, 'counterspell', 'Counterspell', 'Instant', { rulesText: 'Counter target spell.', manaCost: '{U}{U}', cmc: 2, ...over });
+
+// ---- EDHREC batch: counter-unless-pay taxes — real Scryfall text ----
+export const SPELL_PIERCE_TEXT = 'Counter target noncreature spell unless its controller pays {2}.';
+export const FLUSTERSTORM_TEXT = 'Counter target instant or sorcery spell unless its controller pays {1}.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)';
+export const MENTAL_MISSTEP_TEXT = '({U/P} can be paid with either {U} or 2 life.)\nCounter target spell with mana value 1.';
+export const FORCE_OF_NEGATION_TEXT = "If it's not your turn, you may exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target noncreature spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.";
+export const MANA_LEAK_TEXT = 'Counter target spell unless its controller pays {3}.';
+export const spellPierce = (owner, over = {}) => perm(owner, 'pierce', 'Spell Pierce', 'Instant', { rulesText: SPELL_PIERCE_TEXT, manaCost: '{U}', cmc: 1, ...over });
+export const flusterstorm = (owner, over = {}) => perm(owner, 'fluster', 'Flusterstorm', 'Instant', { rulesText: FLUSTERSTORM_TEXT, manaCost: '{U}', cmc: 1, ...over });
+export const mentalMisstep = (owner, over = {}) => perm(owner, 'misstep', 'Mental Misstep', 'Instant', { rulesText: MENTAL_MISSTEP_TEXT, manaCost: '{U/P}', cmc: 1, ...over });
+export const forceOfNegation = (owner, over = {}) => perm(owner, 'fon', 'Force of Negation', 'Instant', { rulesText: FORCE_OF_NEGATION_TEXT, manaCost: '{1}{U}{U}', cmc: 3, ...over });
+export const manaLeak = (owner, over = {}) => perm(owner, 'leak', 'Mana Leak', 'Instant', { rulesText: MANA_LEAK_TEXT, manaCost: '{1}{U}', cmc: 2, ...over });
+export const islandLand = (owner, id) => perm(owner, id, 'Island', 'Basic Land — Island', { rulesText: '({T}: Add {U}.)', manaCost: '', cmc: 0 });

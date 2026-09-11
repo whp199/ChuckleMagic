@@ -81,9 +81,19 @@ describe('the general counterspell template', () => {
 describe('what it refuses', () => {
   const refuses = (name, text) => expect(compiledSpellEffects(spell(name, text))).toEqual([]);
 
-  it('refuses "unless its controller pays" — that needs the intervention UI', () => {
-    refuses('Mana Leak', 'Counter target spell unless its controller pays {3}.');
-    refuses('Rhystic-ish', 'Counter target spell unless its controller pays {1}.');
+  it('"unless its controller pays" is the counter-unless-pay TAX now: a rung-only atom, never an inline counter', () => {
+    // Until the EDHREC counter-tax checkpoint this wording refused (the
+    // intervention UI was the only asker). engine/counterTax.js asks the
+    // target's controller now — a pay-gate for a human, a mana solve for an
+    // AI seat — so the compiled shape is the tax atom and toMutations emits
+    // nothing for it.
+    for (const [name, text, cost] of [['Mana Leak', 'Counter target spell unless its controller pays {3}.', '{3}'], ['Rhystic-ish', 'Counter target spell unless its controller pays {1}.', '{1}']]) {
+      const card = { instanceId: `u3_${name}`, owner: 'player', name, typeLine: 'Instant', manaCost: '{1}{U}', cmc: 2, rulesText: text };
+      const effects = compiledSpellEffects(card);
+      expect(effects).toHaveLength(1);
+      expect(effects[0].effects).toMatchObject([{ kind: 'counterUnlessPay', filter: { any: true }, manaCost: cost }]);
+      expect(toMutations(effects[0], { controller: 'player', sourceCard: card, targetId: 'x', state: null })).toEqual([]);
+    }
   });
 
   it('refuses a restriction it does not know', () => {

@@ -3716,12 +3716,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (isCard) {
             const owner = ownerOf(card, target.controller);
             if (!isEliminated(updated, owner)) {
-              const destination = zoneKey(owner, target.exileOnResolve ? 'Exile' : 'Graveyard');
+              // EDHREC — Force of Negation's rider exiles the countered spell.
+              const toExile = target.exileOnResolve || mut.exileInstead === true;
+              const destination = zoneKey(owner, toExile ? 'Exile' : 'Graveyard');
               updated[destination] = [...(updated[destination] || []), endBestow(card)];
             }
           }
           logs.push(`"${card?.name}" is countered and leaves the stack${isCard ?
-            (target.exileOnResolve ? ' for exile' : ' for its owner’s graveyard') : ''}.`);
+            ((target.exileOnResolve || mut.exileInstead === true) ? ' for exile' : ' for its owner’s graveyard') : ''}.`);
           applyLifeRider();
           break;
         }
