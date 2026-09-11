@@ -93,6 +93,28 @@ const knownRequest = (state, key, request) => {
     transaction.payload.groups.some(group => group.recipe.controller === transaction.controller &&
       group.tokens.some(card => card.instanceId === transaction.answerKey));
 
+  const sacrificeEntry = (mutation, controller, origin) => {
+    const link=mutation?.sacrificeReturn;
+    const source=link&&(state[link.zoneKey]||[]).find(c=>c.instanceId===link.cardId);
+    return human(controller)&&mutation?.type==='MOVE_CARD'&&mutation.to==='battlefield'&&mutation.controller===controller&&
+      atTable(link?.owner)&&['Graveyard','Exile'].some(zone=>link.zoneKey===link.owner+zone)&&
+      text(link.objectId)&&text(link.cardId)&&text(link.cardName)&&mutation.cardId===link.cardId&&
+      source?.sacrificeReturn?.id===link.objectId&&source.sacrificeReturn.zoneKey===link.zoneKey&&
+      origin?.cardId===link.cardId&&origin.zoneKey===link.zoneKey&&origin.sacrificeReturnId===link.objectId&&
+      (origin.graveyardObjectId===undefined||origin.graveyardObjectId===source.graveyardObjectId)&&
+      (origin.graveyardArrivalId===undefined||origin.graveyardArrivalId===source.graveyardArrivalId);
+  };
+  if(key==='pendingCardPick'&&request.rider?.batchReturn?.sacrificeReturn){
+    const rider=request.rider,mutation=rider.batchReturn;
+    return request.action==='enterAsCopy'&&rider.entryDeferred===true&&card(rider.card)&&record(rider.shape)&&
+      mutation.entrySources?.length===1&&sacrificeEntry(mutation,rider.controller,mutation.entrySources[0])&&
+      rider.card.instanceId===mutation.cardId&&refs(mutation.entryEligibleHosts)&&
+      request.count===1&&request.min===0&&text(request.pickId)&&distinct(request.candidateIds)&&
+      request.candidateIds.every(id=>mutation.entryEligibleHosts.some(ref=>ref.kind==='permanent'&&ref.cardId===id))&&
+      !request.then&&!request.rest&&!request.resumeKey&&
+      (rider.entryContinuations===undefined||Array.isArray(rider.entryContinuations)&&rider.entryContinuations.every(mutationStep));
+  }
+
   if (key === 'pendingCardPick' && request.rider?.entryTransaction?.resumeKey === 'tokenEntry') {
     const transaction = request.rider.entryTransaction, data = transaction.payload;
     if (!tokenTransaction(transaction) || request.count !== 1 || request.min !== 0 || !text(request.pickId) ||
@@ -113,6 +135,16 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingAsEntersChoice') {
+    if(request.deferredMutation?.mutation?.sacrificeReturn){
+      const deferred=request.deferredMutation,mutation=deferred.mutation;
+      const choice=request.kind==='auraAttachment'?card(request.choiceCard)&&refs(request.options)&&request.options.length>0&&refs(deferred.eligibleHosts):
+        request.kind==='player'?distinct(request.playerOptions)&&request.playerOptions.length>0&&request.playerOptions.every(atTable):
+          ['cardName','creatureType','cardType','color','mode','chapter'].includes(request.kind)&&distinct(request.options)&&request.options.length>0;
+      return choice&&sacrificeEntry(mutation,request.controller,deferred.origin)&&deferred.controller===request.controller&&
+        text(request.cardId)&&text(request.cardName)&&request.chosen===null&&deferred.answerKey===mutation.cardId&&
+        (deferred.context===undefined||record(deferred.context))&&!request.deferredEntry&&!request.deferredBatch&&!request.deferredTransaction&&
+        !request.rest?.length&&(request.continuations===undefined||Array.isArray(request.continuations)&&request.continuations.every(mutationStep));
+    }
     if(request.deferredMutation?.mutation?.unearthed){
       const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
       const source=origin&&(state[origin.zoneKey]||[]).find(c=>c.instanceId===origin.cardId&&c.graveyardObjectId===origin.graveyardObjectId);

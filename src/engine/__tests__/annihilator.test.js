@@ -10,9 +10,9 @@ import {stackCopy} from '../stackCopies';
 import {viewFor,fromView} from '../mirror';
 import {loadScenario,toScenario} from '../../services/scenario';
 import {canRestorePendingRequests} from '../../services/captureEligibility';
-const eldrazi=side=>creature('eldrazi',{owner:side,name:'It That Betrays',enteredAt:1,power:'11',toughness:'11',cmc:12,
- rulesText:'Annihilator 2 (Whenever this creature attacks, defending player sacrifices two permanents.)\nWhenever an opponent sacrifices a nontoken permanent, put that card onto the battlefield under your control.'});
-vi.mock('../../services/scryfall',()=>({fetchCardDetails:async name=>name==='It That Betrays'?eldrazi('ai'):
+const eldrazi=side=>creature('eldrazi',{owner:side,name:"Ulamog's Crusher",enteredAt:1,power:'8',toughness:'8',cmc:8,
+ rulesText:'Annihilator 2 (Whenever this creature attacks, defending player sacrifices two permanents.)\nThis creature attacks each combat if able.'});
+vi.mock('../../services/scryfall',()=>({fetchCardDetails:async name=>name==="Ulamog's Crusher"?eldrazi('ai'):
  name==='bear'?creature('bear',{name,cmc:2}):card(name)}));
 const setup=(defender='player',human=true)=>{
  const s=podState();s.seats[defender].kind=human?'human':'ai';s.activePlayer=seats.find(c=>c!==defender);s.priorityPlayer=s.activePlayer;s.currentPhase='declareAttackers';

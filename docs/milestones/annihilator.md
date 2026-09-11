@@ -25,7 +25,8 @@ Annihilator to other creatures.
 
 This follows [CR 702.86 and 509.5](https://media.wizards.com/2026/downloads/MagicCompRules%2020260819.txt).
 It That Betrays' separate ability to return opponents' sacrificed nontoken
-permanents remains unserved and is a next priority.
+permanents was still unserved at this checkpoint. It is implemented in the
+[following milestone](sacrifice-return.md).
 
 Validation:
 

@@ -75,6 +75,7 @@ import {isUnearthAbility} from './unearthShape';
 import {resolveUnearth} from './unearthResolution';
 import {annihilatorCount} from './annihilator';
 import {resolveAnnihilator} from './annihilatorResolution';
+import {resolveSacrificeReturn} from './sacrificeReturnResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
@@ -1710,6 +1711,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
   if(card.isAbility&&isUnearthAbility(card.ability))return resolveUnearth(state,item,ctx);
   if(card.isTrigger&&annihilatorCount(card.ability)!==null)return resolveAnnihilator(state,item,ctx);
+  if(card.isTrigger&&card.sacrificedReturn)return resolveSacrificeReturn(state,item,ctx);
   if(card.isTrigger&&searchThenLifeShape(card.ability))return resolveSearchThenLife(state,item,ctx);
   if (item.ward) return resolveWard(state,item,ctx);
   if(isRealCard&&frenzyShape(card))return resolveFrenzy(state,item,ctx);

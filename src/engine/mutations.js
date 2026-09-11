@@ -1,4 +1,5 @@
 import {sagaTurn,finalChapter} from './sagaShape';
+import {clearMovedSacrificeLinks} from './sacrificeReturnShape';
 import './drawResolution';
 import {consumeDrawEvents} from './events';
 import {updateCommander} from './commandZone';
@@ -513,7 +514,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed'
+    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -952,6 +953,7 @@ export const entryOriginOf = (state,card,zone=null) => {
   return zoneKey?{zoneKey,cardId:card.instanceId,
     ...(card.graveyardObjectId?{graveyardObjectId:card.graveyardObjectId}:{}),
     ...(card.graveyardArrivalId?{graveyardArrivalId:card.graveyardArrivalId}:{}),
+    ...(card.sacrificeReturn?{sacrificeReturnId:card.sacrificeReturn.id}:{}),
     ...(card.enteredAt!==undefined?{enteredAt:card.enteredAt}:{})}:null;
 };
 export const entryOriginStillPresent = (state,origin) => {
@@ -959,6 +961,7 @@ export const entryOriginStillPresent = (state,origin) => {
   const card=(state[origin.zoneKey]||[]).find(candidate=>candidate.instanceId===origin.cardId);
   return !!card&&(!origin.graveyardObjectId||card.graveyardObjectId===origin.graveyardObjectId)&&
     (!origin.graveyardArrivalId||card.graveyardArrivalId===origin.graveyardArrivalId)&&
+    (!origin.sacrificeReturnId||card.sacrificeReturn?.id===origin.sacrificeReturnId)&&
     (origin.enteredAt===undefined||card.enteredAt===origin.enteredAt);
 };
 
@@ -4274,6 +4277,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         default:
           console.warn(`Mutations: unknown mutation type: ${mut.type}`);
       }
+      updated=clearMovedSacrificeLinks(updated);
       if(beforeLore.length){
         for(const saga of beforeLore){
           const hit=findPermanent(updated,saga.instanceId),now=hit?.card;

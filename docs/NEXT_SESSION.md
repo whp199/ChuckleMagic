@@ -1,6 +1,19 @@
 # Next session — Commander support remains in progress
 
-**Latest checkpoint: Annihilator and combat trigger timing.** Annihilator now
+**Latest checkpoint: sacrificed-permanent returns.** The return mechanic now
+tracks opponents' sacrificed nontoken permanents in their first public zone,
+including exile replacements, and preserves saved pre-entry decisions. See
+[the milestone](milestones/sacrifice-return.md): 41 new tests, seven browser
+cases, six Annihilator regression cases and 8,869 passing tests plus one expected failure. Supplied deck D has
+89/100 executable card buckets and 150/177 effect rows, with 20 cards retaining
+unserved rows. A fresh 136-second pod passes without stalls or validator
+refusals. Its full log records three remaining fallbacks: Archfiend's end-step
+trigger and Piru's upkeep and death triggers. Review those next, then remaining
+reanimation and creature-entry effects, C and A, and EDHREC gaps.
+The latest verified commits are local;
+publishing to the GitGud branch awaits explicit user approval in this session.
+
+**Preceding checkpoint: Annihilator and combat trigger timing.** Annihilator now
 has a counterable attack trigger and a saved mandatory sacrifice choice for
 the actual defending player. Guiltfeeder no longer creates an extra attack
 trigger before blockers. See [the milestone](milestones/annihilator.md): 23 new

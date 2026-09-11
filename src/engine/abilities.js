@@ -1,5 +1,6 @@
 import {isUnearthAbility} from './unearthShape';
 import {annihilatorCount} from './annihilator';
+import {sacrificeReturnAbility} from './sacrificeReturnShape';
 import {CHAPTER_LINE,romanNumber} from './sagaShape';
 import {STRIVE_LINE, LAUNCH_LINE} from './strive';
 import {FLASH_COST_LINE} from './flashCost';
@@ -5006,6 +5007,7 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  const sacrificeReturn=sacrificeReturnAbility({rulesText:clause});if(sacrificeReturn)return {...base,...sacrificeReturn};
   const annihilator=/^annihilator (\d+)\.?$/i.exec(clause);
   if(annihilator)return {...base,kind:'triggered',keyword:'annihilator',trigger:'Whenever this creature attacks',costs:[],
     effects:[{kind:'defenderSacrifice',amount:Number(annihilator[1])}],confidence:'exact'};
@@ -7955,6 +7957,7 @@ export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if(ability?.sacrificeReturn)return true;
   if(annihilatorCount(ability)!==null)return true;
   if(revealedHandShape(ability))return true;
   if(ability?.kind==='triggered'&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;

@@ -43,8 +43,9 @@ try{
  await cdp.evaluate("document.querySelector('[role=dialog] [role=button][aria-label=Island]').click();");
  assert.equal(await cdp.evaluate("return document.getElementById('btn-cost-confirm').disabled;"),true);
  await cards(['Sol Ring']);await cdp.until("return !window.__chuckle.state.pendingResolutionChoice;",5000,'sacrifice committed');await finish();s=await raw();
- assert.deepEqual(s.playerBattlefield.map(c=>c.name),['Anger']);assert.deepEqual(s.playerGraveyard.map(c=>c.name),['Island','Sol Ring']);
- console.log('PASS: The human defender must choose exactly two permanents; the pending choice survives capture and ordinary Resume before both are sacrificed.');
+ assert.deepEqual(s.playerBattlefield.map(c=>c.name),['Anger']);assert.equal(s.playerGraveyard.length,0);
+ assert.deepEqual(s.ai2Battlefield.map(c=>c.name).sort(),[name,'Island','Sol Ring'].sort());
+ console.log('PASS: The human defender chooses exactly two permanents after capture and ordinary Resume; separate return triggers collect both for It That Betrays.');
 
  await load({battlefield:['Island'],hand:['Stifle']},opposing);await cdp.evaluate("window.__chuckle.do.cast('Stifle');");
  await cdp.until("return window.__chuckle.state.stack.at(-1)?.card.name==='Stifle';",5000,'Stifle committed');await finish();s=await raw();
@@ -54,7 +55,7 @@ try{
  for(const count of [0,1]){
   await load({battlefield:count?['Anger']:[]},opposing);if(count){await sacrifice();assert.equal((await raw()).pendingResolutionChoice.min,1);await cards(['Anger']);
    await cdp.until("return !window.__chuckle.state.pendingResolutionChoice;",5000,'one sacrifice committed');}
-  await finish();s=await raw();assert.equal(s.playerBattlefield.length,0);assert.equal(s.playerGraveyard.length,count);
+  await finish();s=await raw();assert.equal(s.playerBattlefield.length,0);assert.equal(s.playerGraveyard.length,0);assert.equal(s.ai2Battlefield.length,1+count);
   console.log('PASS: With '+count+' available permanents, Annihilator sacrifices as many as possible without an impossible choice.');
  }
 
@@ -62,8 +63,11 @@ try{
  await cdp.evaluate(`window.__chuckle.do.mark(${JSON.stringify(name)},'ai3');`);await cdp.evaluate('window.__chuckle.do.confirmAttackers();');
  await cdp.until("return window.__chuckle.state.stack.some(i=>i.card.ability?.keyword==='annihilator');",5000,'real attack trigger');
  s=await raw();assert.equal(s.ai3Graveyard.length,0);assert.equal(s.stack.length,1);assert.equal(!!s.pendingZoneTarget,false);
- await restore();await finish();s=await raw();assert.equal(s.ai3Battlefield.length,1);assert.equal(s.ai3Graveyard.length,2);
- console.log('PASS: A real human attack creates one Annihilator trigger before blockers, and only the third opponent sacrifices.');
+ await restore();await progress("s.pendingResolutionChoice?.resumeKey==='triggerOrder'",'order sacrifice returns');await restore();await resume('triggerOrder');
+ assert.deepEqual((await raw()).pendingResolutionChoice.cards.map(c=>c.name).sort(),['It That Betrays — Return Island','It That Betrays — Return Sol Ring']);await shot('return-order');
+ await cards(['It That Betrays — Return Island']);await cdp.until("return !window.__chuckle.state.pendingResolutionChoice;",5000,'trigger order committed');
+ await finish();s=await raw();assert.equal(s.ai3Battlefield.length,1);assert.equal(s.ai3Graveyard.length,0);assert.equal(s.playerBattlefield.length,3);
+ console.log('PASS: A real attack makes only the third opponent sacrifice, then the human orders both return triggers after capture and ordinary Resume.');
 
  await load({battlefield:['Guiltfeeder']},{phase:'declareAttackers',ai3:{...empty,battlefield:['Anger'],graveyard:['Island','Mountain']}});
  await cdp.evaluate("window.__chuckle.do.mark('Guiltfeeder','ai3');");await cdp.evaluate('window.__chuckle.do.confirmAttackers();');

@@ -11,6 +11,7 @@ import {orderLifeLossTriggers,orderCopyEntryTriggers,orderNewControllerTriggers}
 import {opposingEntryCopyListeners,opposingEntryCopyTriggers} from './opposingEntryCopies';
 import {undyingTriggersFor} from './undying';
 import {rememberTappedSource} from './tappedTriggers';
+import {observeSacrificeReturns} from './sacrificeReturns';
 // Unified trigger event bus (0.2.1 P1). Every game event runs the same
 // three-tier ladder that the five original bespoke pipelines converged on:
 //
@@ -340,6 +341,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   const stacked = [];
   const previousStack=updated.stack||[];
   if(sacrificed&&!leftGame)updated=observeSacrifice(updated,card,controller,ctx,generateInstanceId);
+  if(sacrificed&&!leftGame)updated=observeSacrificeReturns(updated,card,controller,ctx,generateInstanceId);
   if (toGraveyard && !leftGame) {
     const owner=ownerOf(card,controller),key=zoneKey(owner,'Graveyard');
     const before={...updated};
@@ -1387,6 +1389,7 @@ const matchesPatterns = (entry, card) =>
  * second copy of them in the report is exactly how the two would drift.
  */
 export const triggerReachable = (card, ability) => {
+  if(ability.sacrificeReturn)return true;
   if(ability.graveyardPile)return true;
   if(ability.firstDrawReveal)return true;
   if(ability.sharedExileTop&&sharedExileAbility(card))return true;
@@ -2195,7 +2198,7 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   if(isCast)stackItem={...stackItem,castBy:stackItem.controller};
   if(isCast&&compiledSpellTargetSpec(stackItem.card)?.battlefieldIdentity)stackItem={...stackItem,
     spellTargetEnteredAt:findPermanent(state,stackItem.targetCardId)?.card.enteredAt??null};
-  if(isCast&&stackItem.card.graveyardArrivalId){const card={...stackItem.card};delete card.graveyardArrivalId;stackItem={...stackItem,card};}
+  if(isCast&&(stackItem.card.graveyardArrivalId||stackItem.card.sacrificeReturn)){const card={...stackItem.card};delete card.graveyardArrivalId;delete card.sacrificeReturn;stackItem={...stackItem,card};}
   if(isCast&&state.pendingResolutionCast?.suspendHaste&&state.pendingResolutionCast.cardIds.includes(stackItem.card.instanceId)&&
     /\bcreature\b/i.test(stackItem.card.typeLine||''))stackItem={...stackItem,card:{...stackItem.card,suspendHaste:{controller:stackItem.controller}}};
   if(isCast&&stackItem.castFrom==='exile'){

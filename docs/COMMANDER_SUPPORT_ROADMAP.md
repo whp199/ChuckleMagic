@@ -28,14 +28,14 @@ comparisons at each milestone.
 ## Supplied-deck baseline
 
 The complete deduplicated regression corpus now has **278/310 executable card
-buckets and 486/576 served effect rows**, following the
-[Annihilator checkpoint](milestones/annihilator.md).
+buckets and 487/576 served effect rows**, following the
+[sacrifice-return checkpoint](milestones/sacrifice-return.md).
 The per-deck measurements below overlap; do not sum them into a corpus total.
 Keep deck sources and raw reports outside tracked files.
 
 | Deck | Executable card buckets | Served effect rows | Cards with one or more unserved rows |
 |---|---:|---:|---:|
-| D | 89/100 | 149/177 | 21 |
+| D | 89/100 | 150/177 | 20 |
 | C | 69/74 | 114/121 | 7 |
 | A | 81/90 | 139/162 | 19 |
 | B (regression coverage) | 81/88 | 138/170 | 22 |
@@ -48,16 +48,19 @@ some apparently served legacy clauses still approximate the rules.
 
 Ancient Brass Dragon; Animate Dead; Archfiend of Despair;
 Brass's Tunnel-Grinder / Tecutlan, the Searing Rift; Breach the Multiverse;
-Flayer of the Hatebound; Incarnation Technique; It That Betrays;
+Flayer of the Hatebound; Incarnation Technique;
 Liliana, Death's Majesty; Necromancy; Out of the Tombs; Overlord of the Balemurk;
 Overlord of the Mistmoors; Perpetual Timepiece; Phial of Galadriel;
 Piru, the Volatile; Serra's Emissary; Terror of the Peaks;
 Tomb Fortress; Urborg, Tomb of Yawgmoth;
 Valgavoth, Terror Eater.
 
-Printed Annihilator now resolves its defending-player sacrifice choice, but
-the separate sacrificed-permanent return mechanic remains a gap. The new
-checkpoint also removes Guiltfeeder's extra declaration-time attack trigger.
+Printed Annihilator resolves its defending-player sacrifice choice and the
+separate sacrificed-permanent return mechanic now tracks the first public
+destination, including replacement exile and saved pre-entry decisions.
+Guiltfeeder's extra declaration-time attack trigger has also been removed.
+The latest full pod log still observes Archfiend's end-step trigger and Piru's
+upkeep and death triggers falling back. Prioritize those behavioral gaps next.
 
 The [reflexive graveyard checkpoint](milestones/reflexive-graveyard.md) corrects
 the two-stage exile/return mechanic and its saved choices. Continue reviewing
