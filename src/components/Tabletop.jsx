@@ -7067,6 +7067,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             const popped = { ...prev, stack: prev.stack.filter(st => st.instanceId !== itemToResolve.instanceId) };
             const base = applyMutations(popped, request.preMutations || [], 'player',
               { tokensData, resolvingCard: itemToResolve.card });
+            // Deck D — a MANDATORY pick (Incarnation Technique, Tomb Fortress):
+            // no yes/no; the picker opens on the pool the pre-atoms just made,
+            // and an empty pool is a line rather than an empty modal.
+            if (request.mandatory && request.pickerAtom) {
+              const want = request.pickerAtom.filter && request.pickerAtom.filter !== 'card' ? request.pickerAtom.filter : null;
+              const pool = (base.playerGraveyard || []).filter(c => !want || matchesFilter(c, want));
+              if (pool.length === 0) {
+                return { ...base, logHistory: [...base.logHistory,
+                  `"${request.sourceCardName}": nothing in PLAYER's graveyard matches ${want || 'the clause'} — nothing to return.`] };
+              }
+              setReanimatePick({
+                sourceCardName: request.sourceCardName,
+                destination: request.pickerAtom.kind === 'reanimate' ? 'battlefield' : 'hand',
+                filter: want, lifePerMv: false, gainPerMv: false, attachSource: false,
+                sourceCardId: request.sourceCard?.instanceId || null, controller: 'player'
+              });
+              return base;
+            }
             setMayGatePrompt({
               sourceCardName: request.sourceCardName,
               sourceCard: request.sourceCard || null,

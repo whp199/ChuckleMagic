@@ -386,6 +386,11 @@ const classify = (card, engine) => {
     // card compiles cleanly and emits NOTHING inline (both atoms are rung-only),
     // so without this line it scores `spellParsedNoEmit` — measured, and it is
     // exactly the Q2/Q4 trap where a working milestone reads as zero.
+    // Deck D — the mandatory mill-then-choose spell (Incarnation Technique):
+    // rung-only, so `emits` sees nothing; the shared shape is the answer.
+    if (impulse.length === 1 && engine.abilities.soleMillThenPick?.(impulse[0])) {
+      return { bucket: 'spellExecutes', executable: true };
+    }
     if (engine.abilities.soleApexShape?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
@@ -557,6 +562,12 @@ const classify = (card, engine) => {
   // compiler's `static` kind, so Herald's Horn read as a card doing nothing
   // while its discount worked. The EIGHTH rung this script has been taught.
   if (engine.statics.hasCostModifier?.(card)) {
+    return { bucket: 'statics', executable: true };
+  }
+  // Deck D — Urborg's board-wide land type grant: statics.js owns it (every
+  // land on every field), the compiler files the sentence as unparsed spell
+  // text, so the `static` gate above never sees it.
+  if (engine.statics.landTypeGrantOf && engine.statics.staticClauses?.(card).some(s => !!engine.statics.landTypeGrantOf(s))) {
     return { bucket: 'statics', executable: true };
   }
   // Mana sources: rules.js getManaProduction owns basics, duals, Signets and
@@ -969,6 +980,8 @@ export const classifyPerAbility = (card, engine) => {
     }
     if (A.decisionServedActivated?.(a)) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleRevealPiles?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
+    // Deck D — the mandatory mill-then-choose spell (Incarnation Technique).
+    if (a.kind === 'spell' && A.soleMillThenPick?.(A.compiledSpellEffects(card)?.[0])) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.groupedGraveyardReturnShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'announced targets'};
     if (a.kind === 'spell' && A.handResolutionCastShape?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };

@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [Archfiend of Despair and Piru, the Volatile](milestones/deck-d-ransom-drain.md),
-following the [sacrifice-return checkpoint](milestones/sacrifice-return.md).
+Checkpoint: 2026-09-11, after [deck D recursion, draws and Urborg](milestones/deck-d-recursion-draws.md),
+following [Archfiend of Despair and Piru, the Volatile](milestones/deck-d-ransom-drain.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -27,15 +27,15 @@ comparisons at each milestone.
 
 ## Supplied-deck baseline
 
-The complete deduplicated regression corpus now has **280/310 executable card
-buckets and 491/576 served effect rows**, following the
-[Archfiend and Piru checkpoint](milestones/deck-d-ransom-drain.md).
+The complete deduplicated regression corpus now has **284/310 executable card
+buckets and 500/576 served effect rows**, following the
+[deck D recursion checkpoint](milestones/deck-d-recursion-draws.md).
 The per-deck measurements below overlap; do not sum them into a corpus total.
 Keep deck sources and raw reports outside tracked files.
 
 | Deck | Executable card buckets | Served effect rows | Cards with one or more unserved rows |
 |---|---:|---:|---:|
-| D | 91/100 | 154/177 | 18 |
+| D | 95/100 | 163/177 | 11 |
 | C | 69/74 | 114/121 | 7 |
 | A | 81/90 | 139/162 | 19 |
 | B (regression coverage) | 81/88 | 138/170 | 22 |
@@ -48,22 +48,24 @@ some apparently served legacy clauses still approximate the rules.
 
 Ancient Brass Dragon; Animate Dead;
 Brass's Tunnel-Grinder / Tecutlan, the Searing Rift; Breach the Multiverse;
-Flayer of the Hatebound; Incarnation Technique;
-Liliana, Death's Majesty; Necromancy; Out of the Tombs; Overlord of the Balemurk;
-Overlord of the Mistmoors; Perpetual Timepiece; Phial of Galadriel;
-Serra's Emissary; Terror of the Peaks;
-Tomb Fortress; Urborg, Tomb of Yawgmoth;
+Necromancy; Overlord of the Balemurk; Overlord of the Mistmoors;
+Perpetual Timepiece; Serra's Emissary; Terror of the Peaks;
 Valgavoth, Terror Eater.
 
 Printed Annihilator resolves its defending-player sacrifice choice and the
 separate sacrificed-permanent return mechanic now tracks the first public
 destination, including replacement exile and saved pre-entry decisions.
 Guiltfeeder's extra declaration-time attack trigger has also been removed.
-Archfiend of Despair's prohibition and end-step drain and Piru, the Volatile's
-upkeep ransom and death sweep are printed behavior; the shared "can't gain
-life" reader, the ransom rung and the mass-damage vocabulary are reusable for
-the EDHREC phase. The latest full pod log's one
-remaining fallback is Out of the Tombs' upkeep trigger; review it next.
+Archfiend of Despair, Piru, the Volatile, Out of the Tombs, Incarnation
+Technique, Tomb Fortress, Liliana's −7, Urborg, Phial of Galadriel and Flayer of
+the Hatebound are printed behavior; the shared readers they brought (the
+"can't gain life" prohibition and doubling, the ransom rung, the mass-damage
+vocabulary, the mill-then-choose rung, the draw replacements, the land type
+grant, the zone-qualified entry) are reusable for the EDHREC phase. Of the
+remaining rows, Impending (both Overlords) and Perpetual Timepiece's shuffle are
+the next shared mechanisms; Brass's Tunnel-Grinder needs transform, which the
+engine does not have. The latest full pod log records
+no fallback.
 
 The [reflexive graveyard checkpoint](milestones/reflexive-graveyard.md) corrects
 the two-stage exile/return mechanic and its saved choices. Continue reviewing

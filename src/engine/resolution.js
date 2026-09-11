@@ -101,7 +101,7 @@ import {
   toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, searchSelectionLegal,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec,
-  soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay,
+  soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
   soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
@@ -2459,6 +2459,61 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
   }
 
+  // Deck D — the MANDATORY mill-then-choose ("Mill five cards, then return a
+  // creature card from your graveyard to the battlefield": Incarnation
+  // Technique and its demonstrate copy, Tomb Fortress's activation). The
+  // may-gate rung below serves the OPTIONAL sibling (Overlord of the
+  // Balemurk); this is its mandatory twin: the pre-atoms (the mill) land
+  // first, then the pick is made from the graveyard AS IT STANDS — the milled
+  // cards are legal choices (CR 608.2c, instructions in order). A human gets
+  // the graveyard picker straight away (the may-gate request with
+  // `mandatory`, which the table opens without a yes/no); an AI seat takes
+  // the highest mana value. Nothing to choose is the mill and a line.
+  {
+    let gateAbility = null;
+    if (!card.isAbility && !card.isTrigger) {
+      const spells = compiledSpellEffects(card);
+      if (spells.length === 1 && soleMillThenPick(spells[0])) gateAbility = spells[0];
+    } else if (card.ability && soleMillThenPick(card.ability)) {
+      gateAbility = card.ability;
+    }
+    const shape = gateAbility ? soleMillThenPick(gateAbility) : null;
+    if (shape) {
+      const sourceCard = card.originalCard || card;
+      const mctx = { controller, sourceCard, targetId: null, state };
+      const preMutations = toMutations({ effects: shape.pre }, mctx);
+      const effectText = gateAbility.effectText || gateAbility.raw || '';
+      if (seatIsHuman(state, controller)) {
+        return {
+          handled: true,
+          requests: [{ type: 'mayGate', mandatory: true, sourceCardName: sourceCard.name, sourceCard, effectText,
+            preMutations, mayEffects: [shape.picker], pickerAtom: shape.picker, subject: null }]
+        };
+      }
+      const popped = popStack(state);
+      const milled = applyMutations(popped, preMutations, controller, { ...ctx, resolvingCard: card });
+      const graveKey = zoneKey(controller, 'Graveyard');
+      const filter = shape.picker.filter && shape.picker.filter !== 'card' ? shape.picker.filter : null;
+      const pool = (milled[graveKey] || []).filter(c => !filter || matchesFilter(c, filter, sourceCard));
+      if (pool.length === 0) {
+        return { handled: true, state: { ...milled, logHistory: [...milled.logHistory,
+          `"${sourceCard.name}": nothing in ${labelFor(controller)}'s graveyard matches ${filter || 'the clause'} — nothing to return.`] } };
+      }
+      const best = [...pool].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      const toBattlefield = shape.picker.kind === 'reanimate';
+      return {
+        handled: true,
+        state: applyMutations(
+          { ...milled, logHistory: [...milled.logHistory,
+            `"${sourceCard.name}": ${labelFor(controller)} returns "${best.name}" from its graveyard to ${toBattlefield ? 'the battlefield' : 'its hand'}.`] },
+          // The spell already reached its graveyard with the pre-atoms above; a
+          // second `resolvingCard` here would file it there twice.
+          [{ type: 'MOVE_CARD', cardId: best.instanceId, to: toBattlefield ? 'battlefield' : 'hand', controller }],
+          controller, ctx)
+      };
+    }
+  }
+
   // Deck D — the upkeep RANSOM ("sacrifice Piru unless you pay {R}{W}{B}",
   // Piru, the Volatile). The pay-gate's mirror image: paying keeps the
   // permanent and nothing else happens; declining, or being unable to pay,
@@ -2913,8 +2968,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const original = card.originalCard;
     const subj = item.triggerContext.subject || null;
     const pseudo = subj ? { ...subj, instanceId: subj.instanceId || '__e7b_subject__' } : original;
+    // Deck D — the event's payload rides the re-match too: Flayer's "enters
+    // from your graveyard" reads the origin the etb event stamped.
     const e7bAbilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
-      controller, subjectController: item.triggerContext.subjectController || controller, subject: pseudo, state
+      controller, subjectController: item.triggerContext.subjectController || controller, subject: pseudo, state,
+      ...(item.triggerContext.payload || {})
     });
     const e7bPick = e7bAbilities
       .map(a => ({ a, atom: (a.effects || []).length === 1 ? a.effects[0] : null }))

@@ -49,7 +49,7 @@ import { computeStatics } from '../engine/statics';
 import { hasKeywordWithStatics } from './rules';
 import { collectReplacements } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
-import { lifeGainBlockers } from '../engine/lifeGain';
+import { lifeGainBlockers, replaceLifeGain } from '../engine/lifeGain';
 import { ownerOf } from '../engine/ownership';
 import { damagePlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { isCombatStep } from '../engine/phases';
@@ -223,6 +223,11 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
       if (blockers.length > 0) {
         logs.push(`Combat: ${ledgerLabel(seat)} can't gain life ("${blockers[0].name}") — ${gains[seat]} life from lifelink does not happen.`);
         gains[seat] = 0;
+      } else {
+        // Deck D — Phial's doubling, read against the life total before this
+        // combat's simultaneous damage and gain.
+        const doubled = replaceLifeGain(prev, seat, gains[seat]);
+        if (doubled.amount !== gains[seat]) { logs.push(...doubled.lines.map(l => `Combat: ${l}`)); gains[seat] = doubled.amount; }
       }
     }
     let after = Math.max(0, before + gains[seat] - damageTaken[seat]);

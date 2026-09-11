@@ -11,7 +11,8 @@
 // with it (CR 800.4a), so nothing here reads eliminated flags.
 import { seatsOf, zoneKey } from './seats';
 import { computeStatics, staticClauses, hasLostAllAbilities } from './statics';
-import { lifeGainProhibitionOf } from './lifeGainShape';
+import { lifeGainProhibitionOf, lifeGainDoublerOf } from './lifeGainShape';
+import { labelFor } from './seats';
 
 const appliesTo = (prohibition, controller, side) =>
   prohibition.audience === 'all' ||
@@ -39,3 +40,31 @@ export const lifeGainBlockers = (state, side) => {
 };
 
 export const cantGainLife = (state, side) => lifeGainBlockers(state, side).length > 0;
+
+/**
+ * Deck D — a life gain for `side`, after its own doublers (Phial of Galadriel
+ * at 5 or less life; Alhammarret's Archive always). The condition reads the
+ * life total as the event would happen. Returns `{ amount, lines }`; the
+ * callers — the CHANGE_LIFE applier, the lifelink hit writer and the combat
+ * ledger — add the amount and log the lines. The prohibition is asked first
+ * by every caller: nothing to double when the gain does not happen.
+ */
+export const replaceLifeGain = (state, side, amount) => {
+  if (!(amount > 0) || !state || typeof state !== 'object' || !side) return { amount, lines: [] };
+  const life = state[zoneKey(side, 'Life')] ?? 0;
+  let result = amount;
+  const lines = [];
+  let statics = null;
+  for (const card of state[zoneKey(side, 'Battlefield')] || []) {
+    if (!card || card.phasedOut) continue;
+    const doubler = staticClauses(card).map(lifeGainDoublerOf).find(Boolean);
+    if (!doubler) continue;
+    if (statics === null) statics = computeStatics(state);
+    if (hasLostAllAbilities(statics, card)) continue;
+    if (doubler.maxLife != null && life > doubler.maxLife) continue;
+    const before = result;
+    result *= 2;
+    lines.push(`[Replacement] "${card.name}": ${labelFor(side)} gains ${result} life instead of ${before}.`);
+  }
+  return { amount: result, lines };
+};

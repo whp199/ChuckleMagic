@@ -1,4 +1,5 @@
 import {offerFirstDraw} from '../engine/drawReveals';
+import { activeDrawReplacements, emptyLibraryDrawRequest } from '../engine/drawReplacements';
 import {backgroundPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
 import {collectUntapTriggers} from '../engine/untap';
@@ -361,13 +362,44 @@ export const drawCards = (state, side, n = 1) => {
 
   let next = {...state, [libKey]:[...(state[libKey] || [])], [handKey]:[...(state[handKey] || [])],
     logHistory:[...(state.logHistory || [])]};
-  const count = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
-  let logged = false, drawnCount = 0;
+  let count = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  let logged = false, drawnCount = 0, extras = 0;
   for (let i = 0; i < count; i++) {
+    // Deck D — the draw replacements (engine/drawReplacements.js), read per
+    // draw event. An empty library under Out of the Tombs or Laboratory Maniac
+    // PARKS the replacement instead of decking out; an empty hand under Phial
+    // of Galadriel makes this event two cards (once — the hand is no longer
+    // empty for the next one).
+    const replacements = activeDrawReplacements(next, seat);
     if (!next[libKey].length) {
+      const rep = replacements.find(r => r.kind === 'emptyLibraryWin') || replacements.find(r => r.kind === 'emptyLibraryReturn');
+      if (rep) {
+        const candidates = rep.kind === 'emptyLibraryReturn'
+          ? (next[zoneKey(seat, 'Graveyard')] || []).filter(c => /\bcreature\b/i.test(String(c?.typeLine || ''))) : [];
+        next = {...next, pendingResolutionChoice:emptyLibraryDrawRequest({controller:seat, replacement:rep, candidates, remainingDraws:count - i - 1}),
+          logHistory:[...next.logHistory, `[Replacement] "${rep.source.name}": ${labelFor(seat)} would draw a card from an empty library.`]};
+        break;
+      }
       next = {...next, [deckedKey]:true, logHistory:[...next.logHistory,
         `System: ${labelFor(seat)} attempts to draw from an empty library — that's a game loss!`]};
       break;
+    }
+    // A doubler applies to an ORIGINAL draw event and never to the card it
+    // added (CR 614.5); `extras` counts the added cards still owed, so the
+    // events they stand for are not read as originals.
+    if (extras > 0) {
+      extras -= 1;
+    } else {
+      const drawIndexNext = (next.drawsThisTurn?.[seat] || 0) + 1;
+      const firstOfDrawStep = drawIndexNext === 1 && next.currentPhase === 'draw' && next.activePlayer === seat;
+      const doubler = (!next[handKey].length && replacements.find(r => r.kind === 'emptyHandDrawTwo')) ||
+        (!firstOfDrawStep && replacements.find(r => r.kind === 'exceptFirstDrawTwo')) || null;
+      if (doubler) {
+        count += 1; extras += 1;
+        next = {...next, logHistory:[...next.logHistory, doubler.kind === 'emptyHandDrawTwo'
+          ? `[Replacement] "${doubler.source.name}": ${labelFor(seat)} has no cards in hand — draws two cards instead of one.`
+          : `[Replacement] "${doubler.source.name}": ${labelFor(seat)} draws two cards instead of one.`]};
+      }
     }
     const card = next[libKey][0], drawIndex = (next.drawsThisTurn?.[seat] || 0) + 1;
     next = {...next, [libKey]:next[libKey].slice(1), [handKey]:[...next[handKey], card],

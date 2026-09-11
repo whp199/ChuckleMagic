@@ -14,6 +14,23 @@
 //
 // A pure sentence reader with no imports, so statics.js (the coverage claim)
 // and lifeGain.js (the board reader) can both ask it without a cycle.
+/**
+ * Deck D — the life-gain DOUBLERS: "If you would gain life while you have 5 or
+ * less life, you gain twice that much life instead." (Phial of Galadriel) and
+ * the unconditional "If you would gain life, you gain twice that much life
+ * instead." (Alhammarret's Archive, Rhox Faithmender, Boon Reflection). A CR
+ * 614 replacement on the gaining player's own event; each source applies
+ * once (614.5), so two of them are four times. Returns `{ maxLife }` (null
+ * when unconditional) or null.
+ */
+export const lifeGainDoublerOf = (sentence) => {
+  const s = String(sentence || '').trim().replace(/\.$/, '');
+  const gated = s.match(/^if you would gain life while you have (\d+) or less life, you gain twice that much life instead$/i);
+  if (gated) return { maxLife: Number(gated[1]) };
+  if (/^if you would gain life, you gain twice that much life instead$/i.test(s)) return { maxLife: null };
+  return null;
+};
+
 export const lifeGainProhibitionOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
   if (/^your opponents can'?t gain life$/i.test(s)) return { audience: 'opponents' };

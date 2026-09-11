@@ -463,7 +463,9 @@ export const getManaProduction = (card, ctx = {}) => {
       usableWhileSick: true
     };
   }
-  const typeLine = (card.typeLine || '').toLowerCase();
+  // Deck D — types a static ADDS to this land (Urborg's Swamp) count for the
+  // basic-type taps below; a caller without a map sees the printed line.
+  const typeLine = `${card.typeLine || ''} ${(transformed?.addedTypes || []).join(' ')}`.toLowerCase();
   // 0.7.21 ZL — Chromatic Lantern: "Lands you control have '{T}: Add one mana
   // of any color.'" Stamped on each land by the statics scan; read here so the
   // solver on both sides sees the option, and the land's printed taps stay.

@@ -142,9 +142,9 @@ const selfConditionsAllow = (state,card,event) => {
 // and side-mismatched "you control" clauses.
 const observesEtb = (listener, listenerController, event, state) => {
   if (!event.subject || listener.instanceId === event.subject.instanceId) return false;
-  if (compileAbilities(listener).some(a => a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry)) return matchTriggeredAbilities(listener, 'etb', {
-    controller: listenerController, subjectController: event.controller, subject: event.subject, state
-  }).some(a => a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry);
+  if (compileAbilities(listener).some(a => a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard)) return matchTriggeredAbilities(listener, 'etb', {
+    controller: listenerController, subjectController: event.controller, subject: event.subject, state, ...event.payload
+  }).some(a => a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard);
   if (compileAbilities(listener).some(a => a.interveningIf)) return matchTriggeredAbilities(listener, 'etb', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state
   }).length > 0;
@@ -989,8 +989,8 @@ export const EVENT_CATALOG = {
     mode: 'observed',
     checkSubject: true,
     selfMatches: (card, event, state) => (hasSelfEtbTrigger(card) && !isLandEntryOwned(card)) ||
-      matchTriggeredAbilities(card, 'etb', { controller: event?.controller, subjectController: event?.controller, subject: card, state })
-        .some(a => a.keyword==='exploit' || a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry),
+      matchTriggeredAbilities(card, 'etb', { controller: event?.controller, subjectController: event?.controller, subject: card, state, ...event?.payload })
+        .some(a => a.keyword==='exploit' || a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
     observes: observesEtb,
     idSuffix: '_trigger',
     stackName: (card) => `${card.name} ETB Trigger`,

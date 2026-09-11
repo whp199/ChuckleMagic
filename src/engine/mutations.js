@@ -1,6 +1,7 @@
 import {sagaTurn,finalChapter} from './sagaShape';
 import {clearMovedSacrificeLinks} from './sacrificeReturnShape';
-import './drawResolution';
+import {answerAiDrawPark} from './drawResolution';
+import {isDrawParkKey} from './resumers';
 import {consumeDrawEvents} from './events';
 import {updateCommander} from './commandZone';
 import {resolveEquipAttachment} from './equipment';
@@ -31,8 +32,8 @@ import {observeGraveyardArrivals} from './graveyardArrivals';
 import { escapeCostOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities } from './statics';
-import { lifeGainBlockers } from './lifeGain';
-import { creatureCardHasType } from './creatureTypeEffects';
+import { lifeGainBlockers, replaceLifeGain } from './lifeGain';
+import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
@@ -154,8 +155,14 @@ const atTable = (state, seat) => seatsOf(state).includes(seat);
  * ETB triggers for a card that just entered the battlefield.
  * Thin binding over the unified event bus (engine/events.js).
  */
+// Deck D — the etb event names WHERE the permanent came from (`from`: the
+// zone and its seat), stamped by the MOVE_CARD applier and the cast entry for
+// THIS card only (`cardId` — a token minted by the arriving creature's own
+// entry trigger inherits the context but did not come from anywhere).
+// Flayer of the Hatebound's "enters from your graveyard" reads it.
 export const fireEtb = (state, card, controller, ctx = {}) =>
-  emitEvent(state, { type: 'etb', controller, subject: card }, ctx).state;
+  emitEvent(state, { type: 'etb', controller, subject: card,
+    payload: { from: ctx?.enteredFrom?.cardId === card?.instanceId ? { zone: ctx.enteredFrom.zone, seat: ctx.enteredFrom.seat ?? null } : null } }, ctx).state;
 
 /**
  * 0.7.6 V1 — one or more cards were put into EXILE from `side`'s library or
@@ -926,7 +933,7 @@ export const selfEntersTapped = (card) => {
     .test(String(card?.rulesText || ''));
 };
 
-const entryContext = ctx => Object.fromEntries(['castEntry','auraSpellEntry','entryCastCard','autoClone','exileOnResolve','rebound','deferStateBasedActions','forceStackTriggers','deferTriggerAnnouncement','tokenEtbDepth'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
+const entryContext = ctx => Object.fromEntries(['castEntry','auraSpellEntry','entryCastCard','autoClone','exileOnResolve','rebound','deferStateBasedActions','forceStackTriggers','deferTriggerAnnouncement','tokenEtbDepth','enteredFrom'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
 const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||req?.deferredMutation||req?.deferredTransaction);
 const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName||answer?.value;};
 const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>a.cardId!==key),
@@ -1603,11 +1610,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         return;
       }
     }
+    // Deck D — Phial's doubling reaches lifelink too (CR 614.5, once per source).
+    const doubled = replaceLifeGain(updated, hit.sourceSide, hit.amount);
     const key = zoneKey(hit.sourceSide, 'Life');
-    updated[key] = (updated[key] || 0) + hit.amount;
+    updated[key] = (updated[key] || 0) + doubled.amount;
     updated.lifeGainedThisTurn = { ...(updated.lifeGainedThisTurn || {}),
-      [hit.sourceSide]: (updated.lifeGainedThisTurn?.[hit.sourceSide] || 0) + hit.amount };
-    logs.push(`${labelFor(hit.sourceSide)} gains ${hit.amount} life from "${hit.source.name}"'s lifelink.`);
+      [hit.sourceSide]: (updated.lifeGainedThisTurn?.[hit.sourceSide] || 0) + doubled.amount };
+    logs.push(...doubled.lines);
+    logs.push(`${labelFor(hit.sourceSide)} gains ${doubled.amount} life from "${hit.source.name}"'s lifelink.`);
   };
 
   // 0.5.0 B1 — replacement effects (CR 614) sit in FRONT of the switch, so
@@ -1628,8 +1638,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     const reveal = drawn.pendingResolutionChoice?.resumeKey === 'firstDrawReveal' || drawn.stack?.some(i=>i.card.drawReveal && !beforeStack.some(old=>old.instanceId===i.instanceId));
     updated = consumeDrawEvents(drawn, reveal ? {...ctx, forceStackTriggers:true, deferTriggerAnnouncement:true} : ctx);
     const req = updated.pendingResolutionChoice;
-    if (req?.resumeKey === 'firstDrawReveal') updated = {...updated, pendingResolutionChoice:{...req,
+    if (isDrawParkKey(req?.resumeKey)) updated = {...updated, pendingResolutionChoice:{...req,
       payload:{...req.payload, previousStack:beforeStack}}};
+    // Deck D — an AI seat's empty-library replacement is answered here and
+    // now (the resumer settles it and draws what was still owed); a human's
+    // stays parked and halts this batch below, exactly like the reveal.
+    updated = answerAiDrawPark(updated, ctx);
     logs.push(...updated.logHistory); updated = {...updated, logHistory:[]};
   };
 
@@ -1638,7 +1652,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       if (halted) return;
       const previous=mutations[mutIndex-1];
       if(!(previous?.type==='MOVE_CARD'&&previous.to==='exile'&&rawMut.type==='MOVE_CARD'&&rawMut.to==='exile'))flushExileEvents();
-      if (updated.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
+      if (isDrawParkKey(updated.pendingResolutionChoice?.resumeKey)) {
         drawRest = mutations.slice(mutIndex); halted = true; return;
       }
       if(['CREATE_TOKEN','CREATE_TOKEN_BATCH'].includes(rawMut.type)&&hasDeferredEntry(updated)){
@@ -1833,7 +1847,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`Commander "${foundCard.name}" returns to ${labelFor(destController)}'s Command Zone.`);
           } else if (to === 'battlefield') {
             const currentLogs = logs.splice(0, logs.length); // hand logs to enterBattlefield chain
-            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, foundCard, destController, ctx, entryOverrides);
+            const enteredFrom = fromZone ? { zone: fromZone.zone, seat: fromZone.seat, cardId: foundCard.instanceId } : { zone: 'Stack', seat: null, cardId: foundCard.instanceId };
+            updated = enterBattlefield({ ...updated, logHistory: currentLogs }, foundCard, destController, { ...ctx, enteredFrom }, entryOverrides);
             logs.push(...updated.logHistory);
             updated.logHistory = [];
             logs.push(deferredEntryChoice(updated.pendingAsEntersChoice)?`"${foundCard.name}" awaits its entry choice.`:
@@ -1971,14 +1986,19 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // Deck D — "Your opponents can't gain life." (Archfiend of Despair):
           // a GAIN for a forbidden seat does not happen and says so; a loss
           // is untouched, so the tracker below still counts it.
+          let applied = amount;
           if (amount > 0) {
             const blockers = lifeGainBlockers(updated, side);
             if (blockers.length > 0) {
               logs.push(`${labelFor(side)} can't gain life ("${blockers[0].name}") — +${amount} life does not happen.`);
               break;
             }
+            // Deck D — Phial of Galadriel: twice as much at 5 or less life.
+            const doubled = replaceLifeGain(updated, side, amount);
+            applied = doubled.amount;
+            logs.push(...doubled.lines);
           }
-          updated[lifeKey] = (updated[lifeKey] || 0) + amount;
+          updated[lifeKey] = (updated[lifeKey] || 0) + applied;
           // 0.6.7 M3 — how much life each side has LOST this turn.
           //
           // 0.7.17 — this comment used to say "tracked here because this is the
@@ -2014,8 +2034,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             updated = { ...updated, logHistory: [] };
           }
           if (amount > 0) updated.lifeGainedThisTurn = { ...(updated.lifeGainedThisTurn || {}),
-            [side]: (updated.lifeGainedThisTurn?.[side] || 0) + amount };
-          logs.push(`${labelFor(side)} life total changes by ${amount > 0 ? '+' : ''}${amount} (New: ${updated[lifeKey]} HP).`);
+            [side]: (updated.lifeGainedThisTurn?.[side] || 0) + applied };
+          logs.push(`${labelFor(side)} life total changes by ${applied > 0 ? '+' : ''}${applied} (New: ${updated[lifeKey]} HP).`);
           break;
         }
 
@@ -2979,7 +2999,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // public the moment they hit the graveyard, so the log names them.
         case 'MILL': {
           const side = asSeat(mut.controller || controller, 'ai');
-          const n = Math.max(0, mut.amount ?? 1);
+          let n = Math.max(0, mut.amount ?? 1);
+          // Deck D — Out of the Tombs: sized by the source's counters as they
+          // stand NOW, after the sibling ADD_COUNTER (and Doubling Season)
+          // landed; a source that already left reads its last known count.
+          if (mut.amountFromCounters) {
+            const { cardId, counterType, lastKnown = 0 } = mut.amountFromCounters;
+            const live = allOf(updated, 'Battlefield').find(c => c.instanceId === cardId);
+            n = Math.max(0, live ? (normalizeCounters(live)[counterType] || 0) : lastKnown);
+          }
           const libKey = zoneKey(side, 'Library');
           const lib = updated[libKey] || [];
           const milled = lib.slice(0, n);
@@ -4216,6 +4244,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               const tl = effectiveTypeLine(c, wipeStatics).toLowerCase();
               if (filter.notTypes.some(t => tl.includes(String(t).toLowerCase()))) return false;
             }
+            // Deck D — a creature SUBTYPE exclusion ("non-Zombie creatures"),
+            // read with the board's statics so a changeling is every type.
+            if (filter.notSubtypes && filter.notSubtypes.length > 0) {
+              const names = creatureTypeNames(c, wipeStatics).map(t => String(t).toLowerCase());
+              if (filter.notSubtypes.some(t => names.includes(String(t).toLowerCase()))) return false;
+            }
             if (filter.mvMax !== undefined && spellManaValue({ ...c, xValue: 0 }) > filter.mvMax) return false;
             if (filter.mvMin !== undefined && spellManaValue({ ...c, xValue: 0 }) < filter.mvMin) return false;
             if (filter.toughnessMax !== undefined) {
@@ -4331,7 +4365,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
   flushExileEvents();
 
-  if (updated.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
+  if (isDrawParkKey(updated.pendingResolutionChoice?.resumeKey)) {
     const req = updated.pendingResolutionChoice;
     const context = {...entryContext(ctx), resolvingCard:movedCardIds.has(resolvingCard?.instanceId) ? null : resolvingCard};
     return emitDamageEvents({...updated, logHistory:logs, pendingResolutionChoice:{...req, payload:{...req.payload,
@@ -4413,7 +4447,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     } else if (isPermanentCard(resolvingCard)) {
       const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
       // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
-      updated = enterBattlefield(withLogs, resolvingCard, controller, { ...ctx, castEntry: true });
+      updated = enterBattlefield(withLogs, resolvingCard, controller, { ...ctx, castEntry: true, enteredFrom: { zone: 'Stack', seat: null, cardId: resolvingCard.instanceId } });
       logs.push(...updated.logHistory);
       updated = { ...updated, logHistory: [] };
       logs.push(deferredEntryChoice(updated.pendingAsEntersChoice)?`"${resolvingCard.name}" awaits its entry choice.`:

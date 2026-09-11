@@ -85,3 +85,56 @@ export const eliminated = (state, seat, reason = 'life') => ({
 });
 export const lifeOf = (s) => Object.fromEntries(Object.keys(s).filter(k => /^(player|ai\d*)Life$/.test(k)).map(k => [k.replace(/Life$/, ''), s[k]]));
 export const top = (s) => s.stack[s.stack.length - 1];
+
+// ---- batch 1: mill-then-return, counters-sized mill, the subtype wipe, Urborg ----
+export const OUT_OF_THE_TOMBS_TEXT =
+  "At the beginning of your upkeep, put two eon counters on this enchantment, then mill cards equal to the number of eon counters on it.\nIf you would draw a card while your library has no cards in it, instead return a creature card from your graveyard to the battlefield. If you can't, you lose the game.";
+export const INCARNATION_TEXT =
+  'Demonstrate (When you cast this spell, you may copy it. If you do, choose an opponent to also copy it.)\nMill five cards, then return a creature card from your graveyard to the battlefield.';
+export const TOMB_FORTRESS_TEXT =
+  'This land enters tapped.\n{T}: Add {B}.\n{2}{B}{B}{B}, {T}, Exile this land: Mill four cards, then return a creature card from your graveyard to the battlefield. Activate only as a sorcery.';
+export const LILIANA_TEXT =
+  "+1: Create a 2/2 black Zombie creature token. Mill two cards.\n−3: Return target creature card from your graveyard to the battlefield. That creature is a black Zombie in addition to its other colors and types.\n−7: Destroy all non-Zombie creatures.";
+export const URBORG_TEXT = 'Each land is a Swamp in addition to its other land types.';
+export const DOUBLING_SEASON_TEXT =
+  'If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\n' +
+  'If an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.';
+
+export const outOfTheTombs = (owner, over = {}) =>
+  perm(owner, 'tombs', 'Out of the Tombs', 'Enchantment', { rulesText: OUT_OF_THE_TOMBS_TEXT, manaCost: '{2}{B}', cmc: 3, ...over });
+export const incarnation = (owner, over = {}) =>
+  perm(owner, 'incarnation', 'Incarnation Technique', 'Sorcery', { rulesText: INCARNATION_TEXT, manaCost: '{4}{B}', cmc: 5, ...over });
+export const tombFortress = (owner, over = {}) =>
+  perm(owner, 'fortress', 'Tomb Fortress', 'Land', { rulesText: TOMB_FORTRESS_TEXT, ...over });
+export const liliana = (owner, over = {}) =>
+  perm(owner, 'liliana', "Liliana, Death's Majesty", 'Legendary Planeswalker — Liliana', { rulesText: LILIANA_TEXT, manaCost: '{3}{B}{B}', cmc: 5, counters: { loyalty: 7 }, ...over });
+export const urborg = (owner, over = {}) =>
+  perm(owner, 'urborg', 'Urborg, Tomb of Yawgmoth', 'Legendary Land', { rulesText: URBORG_TEXT, ...over });
+export const doublingSeason = (owner, over = {}) =>
+  perm(owner, 'season', 'Doubling Season', 'Enchantment', { rulesText: DOUBLING_SEASON_TEXT, manaCost: '{4}{G}', cmc: 5, ...over });
+export const zombie = (owner, id = 'zombie', over = {}) =>
+  perm(owner, id, `Zombie ${id}`, 'Creature — Zombie', { manaCost: '{1}{B}', cmc: 2, power: '2', toughness: '2', ...over });
+export const changeling = (owner, id = 'shape', over = {}) =>
+  perm(owner, id, 'Mirror Entity', 'Creature — Shapeshifter', { rulesText: 'Changeling (This card is every creature type.)', keywords: ['Changeling'], manaCost: '{2}{W}', cmc: 3, power: '1', toughness: '1', ...over });
+export const creatureCard = (owner, id, name, cmc, over = {}) =>
+  perm(owner, id, name, 'Creature — Beast', { manaCost: `{${cmc}}`, cmc, power: String(cmc), toughness: String(cmc), ...over });
+export const spellItem = (card, controller, over = {}) => ({ instanceId: `stack_${card.instanceId}`, card, controller, targetCardId: null, countered: false, ...over });
+export const abilityItem = (source, ability, controller, over = {}) => ({
+  instanceId: `stack_${source.instanceId}_${ability.id}`,
+  card: { name: `${source.name} Ability`, typeLine: 'Activated Ability', manaCost: '', cmc: 0, rulesText: ability.effectText || ability.raw,
+    instanceId: `${source.instanceId}_ability_${ability.id}`, isAbility: true, originalCard: source, ability },
+  controller, costPaid: null, targetCardId: null, countered: false, isAbility: true, ...over
+});
+
+// ---- batch 2: draw replacements and life-gain doubling ----
+export const PHIAL_TEXT = 'If you would draw a card while you have no cards in hand, draw two cards instead.\nIf you would gain life while you have 5 or less life, you gain twice that much life instead.\n{T}: Add one mana of any color.';
+export const LAB_MAN_TEXT = 'If you would draw a card while your library has no cards in it, you win the game instead.';
+export const FAITHMENDER_TEXT = 'Lifelink\nIf you would gain life, you gain twice that much life instead.';
+export const phial = (owner, over = {}) => perm(owner, 'phial', 'Phial of Galadriel', 'Legendary Artifact', { rulesText: PHIAL_TEXT, manaCost: '{3}', cmc: 3, ...over });
+export const labMan = (owner, over = {}) => perm(owner, 'labman', 'Laboratory Maniac', 'Creature — Human Wizard', { rulesText: LAB_MAN_TEXT, manaCost: '{2}{U}', cmc: 3, power: '2', toughness: '2', ...over });
+export const faithmender = (owner, over = {}) => perm(owner, 'faithmender', 'Rhox Faithmender', 'Creature — Rhino Monk', { rulesText: FAITHMENDER_TEXT, keywords: ['Lifelink'], manaCost: '{3}{W}', cmc: 4, power: '1', toughness: '5', ...over });
+export const handCard = (owner, id) => perm(owner, id, `Hand ${id}`, 'Instant', { manaCost: '{U}', cmc: 1 });
+
+// ---- batch 3: Flayer of the Hatebound ----
+export const FLAYER_TEXT = "Undying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)\nWhenever this creature or another creature enters from your graveyard, that creature deals damage equal to its power to any target.";
+export const flayer = (owner, over = {}) => perm(owner, 'flayer', 'Flayer of the Hatebound', 'Creature — Devil', { rulesText: FLAYER_TEXT, keywords: ['Undying'], manaCost: '{5}{R}', cmc: 6, power: '4', toughness: '2', ...over });

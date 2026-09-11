@@ -286,6 +286,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return eventType === 'etb' && controller === subjectController && !subject?.phasedOut &&
       /\bartifact\b/i.test(types) && /\bcreature\b/i.test(types);
   }
+  // Deck D — Flayer of the Hatebound: a ZONE-qualified entry ("whenever this
+  // creature or another creature enters from your graveyard"). The etb
+  // event carries `from` (stamped by the MOVE_CARD applier for the arriving
+  // card only); "your graveyard" is the LISTENER's controller's, whoever
+  // controls the arriving creature.
+  if (ability.entersFromGraveyard) return eventType === 'etb' && ctx.from?.zone === 'Graveyard' && ctx.from?.seat === controller &&
+    !!subject && /\bcreature\b/i.test(effectiveTypeLine(subject, ctx.state && computeStatics(ctx.state)));
   if (ability.entrySelfOrType) return eventType === 'etb' && controller === subjectController &&
     (subject?.instanceId === card.instanceId || (subject && creatureTypeNames(subject, ctx.state && computeStatics(ctx.state)).includes(ability.entrySelfOrType)));
   if (ability.dragonTargeted) return eventType === 'becameTarget' && controller === subjectController &&

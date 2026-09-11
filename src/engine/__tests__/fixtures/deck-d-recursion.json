@@ -1,0 +1,125 @@
+{
+ "cards": [
+  {
+   "name": "Flayer of the Hatebound",
+   "typeLine": "Creature — Devil",
+   "rulesText": "Undying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)\nWhenever this creature or another creature enters from your graveyard, that creature deals damage equal to its power to any target.",
+   "manaCost": "{5}{R}",
+   "cmc": 6,
+   "power": "4",
+   "toughness": "2",
+   "keywords": [
+    "Undying"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "oracleId": "ba9f3c5d-556f-48d1-8d87-723f7893cfcd"
+  },
+  {
+   "name": "Incarnation Technique",
+   "typeLine": "Sorcery",
+   "rulesText": "Demonstrate (When you cast this spell, you may copy it. If you do, choose an opponent to also copy it.)\nMill five cards, then return a creature card from your graveyard to the battlefield.",
+   "manaCost": "{4}{B}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Mill",
+    "Demonstrate"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "0ab9539d-3461-4936-95cd-4c229308c4a4"
+  },
+  {
+   "name": "Liliana, Death's Majesty",
+   "typeLine": "Legendary Planeswalker — Liliana",
+   "rulesText": "+1: Create a 2/2 black Zombie creature token. Mill two cards.\n−3: Return target creature card from your graveyard to the battlefield. That creature is a black Zombie in addition to its other colors and types.\n−7: Destroy all non-Zombie creatures.",
+   "manaCost": "{3}{B}{B}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": "5",
+   "keywords": [
+    "Mill"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "7fca595e-1902-40fd-a359-622caa612b6a"
+  },
+  {
+   "name": "Out of the Tombs",
+   "typeLine": "Enchantment",
+   "rulesText": "At the beginning of your upkeep, put two eon counters on this enchantment, then mill cards equal to the number of eon counters on it.\nIf you would draw a card while your library has no cards in it, instead return a creature card from your graveyard to the battlefield. If you can't, you lose the game.",
+   "manaCost": "{2}{B}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Mill"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "473a7998-669d-4181-83fe-f178a2e781f0"
+  },
+  {
+   "name": "Phial of Galadriel",
+   "typeLine": "Legendary Artifact",
+   "rulesText": "If you would draw a card while you have no cards in hand, draw two cards instead.\nIf you would gain life while you have 5 or less life, you gain twice that much life instead.\n{T}: Add one mana of any color.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "08f17ebc-c0fd-493f-84b3-e9250694543e"
+  },
+  {
+   "name": "Tomb Fortress",
+   "typeLine": "Land",
+   "rulesText": "This land enters tapped.\n{T}: Add {B}.\n{2}{B}{B}{B}, {T}, Exile this land: Mill four cards, then return a creature card from your graveyard to the battlefield. Activate only as a sorcery.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Mill"
+   ],
+   "colors": [],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "986f510c-e2ec-423e-a443-51a169939558"
+  },
+  {
+   "name": "Urborg, Tomb of Yawgmoth",
+   "typeLine": "Legendary Land",
+   "rulesText": "Each land is a Swamp in addition to its other land types.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "db6174d7-211d-4817-b8e4-8384594c83f9"
+  }
+ ]
+}

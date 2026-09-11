@@ -20,6 +20,14 @@
 export const RESUMERS = new Map();
 
 /**
+ * Deck D — the keys of a request that parks a DRAW mid-loop (the first-draw
+ * reveal; the empty-library replacement). The applier halts its batch on one,
+ * the state-based sweep waits on one, and the draw-step helper hands one to
+ * the table. One list, so the three cannot drift.
+ */
+export const isDrawParkKey = (key) => key === 'firstDrawReveal' || key === 'emptyLibraryDraw';
+
+/**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`
  * rebuilds the walk's callbacks from the SERIALISABLE request (its payload,
  * source name, filter …) and the caller's context (`tokensData`, …); see

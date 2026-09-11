@@ -2111,6 +2111,15 @@ const EFFECT_TEMPLATES = [
   // on the board: it is how much life the opponent has LOST this turn, which
   // only a tracker can answer. Read at RESOLUTION, which is when the number is
   // final — the same reason Scourge of Valkas counts its Dragons then (J3b).
+  // Deck D — Out of the Tombs: "mill cards equal to the number of eon
+  // counters on it". The count is read when the mill APPLIES, after the
+  // sibling counter placement (and any Doubling Season) has landed:
+  // `amountFromCounters` rides the mutation and the applier counts the
+  // live permanent.
+  {
+    re: /^mill cards equal to the number of ([\w+/-]+) counters? on (?:it|this (?:enchantment|artifact|creature|permanent|land))\.?$/i,
+    build: (m) => ({ kind: 'mill', amountFromCounters: { counterType: m[1].toLowerCase() } })
+  },
   {
     // Deck D — Archfiend of Despair prints the same clause with "that
     // player" for "they" ("each opponent loses life equal to the life that
@@ -3102,21 +3111,28 @@ function parseWipeFilter(raw) {
   // that is not a plain type still refuses ("non-Human" stays out — the
   // filter cannot express subtypes).
   const notTypes = [];
+  // Deck D — a creature SUBTYPE exclusion ("non-Zombie creatures", Liliana,
+  // Death's Majesty's −7). The applier reads it with the board's statics
+  // (`creatureTypeNames`: a changeling is every type), so it is allowed only
+  // on a CREATURE head noun — a non-Zombie permanent is not a question the
+  // type-name reader can answer.
+  const notSubtypes = [];
   let ex;
   while ((ex = text.match(/^non-?([a-z]+)\s+/))) {
-    if (!TYPES.includes(ex[1])) return null;
-    notTypes.push(ex[1]);
+    if (TYPES.includes(ex[1])) notTypes.push(ex[1]); else notSubtypes.push(ex[1]);
     text = text.slice(ex[0].length).trim();
   }
 
   const singular = text.replace(/s$/, '');
   if (!TYPES.includes(singular)) return null; // adjectives, subtypes
+  if (notSubtypes.length > 0 && singular !== 'creature') return null;
 
   // 'self'/'opponent' are relative to the spell's controller, which toMutations
   // resolves — the filter itself only speaks 'player'/'ai'/'both'. Step 3D —
   // 'opponent' is EVERY live opponent ("your opponents control", "each
   // opponent controls"): the emitter resolves it to the seat list.
-  return { kind: 'wipe', filter: singular, side, ...(side === 'opponent' ? { scope: 'each' } : {}), ...(notTypes.length > 0 ? { notTypes } : {}) };
+  return { kind: 'wipe', filter: singular, side, ...(side === 'opponent' ? { scope: 'each' } : {}), ...(notTypes.length > 0 ? { notTypes } : {}),
+    ...(notSubtypes.length > 0 ? { notSubtypes } : {}) };
 }
 
 /**
@@ -5349,6 +5365,7 @@ const classifyClause = (clause, card, index) => {
       ...(optionalOtherCounter?{optionalOtherCounter:true}:{}),
       ...(dragonTargeted ? {dragonTargeted:true} : {}),
       ...(/^whenever this creature or another Dragon you control enters$/i.test(split?.trigger || '') ? {entrySelfOrType:'Dragon'} : {}),
+      ...(/^whenever this creature or another creature enters from your graveyard$/i.test(split?.trigger || '') ? { entersFromGraveyard: 'selfOrAnother' } : {}),
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
       ...(/^whenever one or more artifact creatures you control enter$/i.test(split?.trigger || '') ? { artifactCreatureEntry: true } : {}),
       ...(/^whenever you attack a player$/i.test(split?.trigger || '') ? { playerAttack: 'own' } : {}),
@@ -6705,6 +6722,10 @@ export const compiledSpellEffects = (card) => {
   if (handResolutionCastShape(abilities)) return abilities;
   if (soleCreatureTypePump(abilities)) return abilities;
   if (soleMillReanimate(abilities)) return abilities;
+  // Deck D — the mandatory mill-then-choose (Incarnation Technique) escapes
+  // for its own rung on the same terms: the pick is made from the graveyard
+  // after the mill, which only resolution can open.
+  if (abilities.length === 1 && soleMillThenPick(abilities[0])) return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='lookChooseGraveyard')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='sacrificeRollReanimate')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='opponentSequence')return abilities;
@@ -6989,6 +7010,30 @@ export const solePayGateShape = (ability) => {
   if (pre.some(undeliverable)) return null;
   if ((rest[0].then || []).some(undeliverable)) return null;
   return { pre, gate: effects[gi], then: rest[0].then || [] };
+};
+
+/**
+ * Deck D — the MANDATORY mill-then-choose shape: readable, emitting pre-atoms
+ * (one of them a mill) and then ONE non-optional, non-targeted graveyard
+ * picker ("Mill five cards, then return a creature card from your graveyard
+ * to the battlefield": Incarnation Technique, Tomb Fortress). The may-gate
+ * shape serves the OPTIONAL twin (Overlord of the Balemurk); this one is
+ * served by the mill-then-pick rung, which lands the pre-atoms and then
+ * picks from the graveyard AS IT STANDS — the milled cards are legal choices.
+ */
+export const soleMillThenPick = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length < 2) return null;
+  const picker = effects[effects.length - 1];
+  if (!MAY_GATE_PICKER_KINDS.includes(picker.kind) || picker.optional) return null;
+  if (/\btarget\b/i.test(String(picker.raw || ''))) return null;
+  const pre = effects.slice(0, -1);
+  if (!pre.some(e => e.kind === 'mill')) return null;
+  const undeliverable = (e) => e.kind === 'unparsed' || e.optional || RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
+    MAY_GATE_PICKER_KINDS.includes(e.kind) || ['payGate', 'ifYouDo', 'chooseOne', 'search', 'reorderTop', 'putLandFromHand', 'drawAndRepeat'].includes(e.kind) ||
+    !!(TARGETING_KINDS[e.kind] && e.target && /\btarget\b/i.test(String(e.raw || '')));
+  if (pre.some(undeliverable)) return null;
+  return { pre, picker };
 };
 
 /**
@@ -7779,6 +7824,8 @@ export const xBoundToTargetMv = (ability) =>
 
 export const decisionServedActivated = (ability) => {
   if(isUnearthAbility(ability))return true;
+  // Deck D — Tomb Fortress: mill four, then choose a creature card to return.
+  if (['activated', 'loyalty'].includes(ability?.kind) && soleMillThenPick(ability)) return true;
   if(['activated','loyalty'].includes(ability?.kind)&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;
   if(targetRedirectionShape(ability))return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&ability.effects[0].kind==='opponentSequence')return true;
@@ -8073,7 +8120,9 @@ export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind
   // (Piru's death trigger) is a triggered ability like any other: it uses
   // the stack, where a response can save a creature, rather than landing
   // inline at the moment of death.
-  !!soleSacrificeUnlessPay(ability) || massDamageEffect(ability);
+  !!soleSacrificeUnlessPay(ability) || massDamageEffect(ability) ||
+  // Deck D — the mandatory mill-then-choose lands its mill and then asks.
+  !!soleMillThenPick(ability);
 
 export const decisionServedTrigger = (ability) => {
   if(ability?.sacrificeReturn)return true;
@@ -8112,12 +8161,14 @@ export const decisionServedTrigger = (ability) => {
   // over-fires (its own hand-cast ETB) and under-fires (another reanimated
   // creature). Serving its effect would execute a mis-firing trigger with
   // confidence — refuse whole, enactor owns it, declared in the plan.
-  if (/enters from/i.test(ability.trigger || '')) return false;
+  if (/enters from/i.test(ability.trigger || '') && !ability.entersFromGraveyard) return false;
   if (soleGraveyardReturn(ability)) return true;
   if (soleSearchSpec([ability])) return true;
   if (solePayGateShape(ability)) return true;
   // Deck D — the upkeep ransom rung asks the player or pays for the AI.
   if (soleSacrificeUnlessPay(ability)) return true;
+  // Deck D — the mandatory mill-then-choose rung opens the picker.
+  if (soleMillThenPick(ability)) return true;
   // 0.7.3 S7 — the may-gate rung asks the player or answers for the AI.
   // Taught in the SAME commit as the funnel refusal, or 22 rows flip to
   // "dead" and the baseline falsely drops (the Q2/Q4 trap).
@@ -10102,6 +10153,7 @@ export const toMutations = (ability, ctx = {}) => {
             // applier has always read this disjunctively.
             types: Array.isArray(e.filter) ? e.filter : [e.filter], side,
             ...(e.notTypes ? { notTypes: e.notTypes } : {}),
+            ...(e.notSubtypes ? { notSubtypes: e.notSubtypes } : {}),
             ...(e.nontoken ? {nontoken:true} : {}),
             ...thresholdFields
           },
@@ -10124,6 +10176,16 @@ export const toMutations = (ability, ctx = {}) => {
       // surveil did nothing. MILL is pure state; LOOK_TOP carries the
       // decision to the player as a pending request (the DISCARD precedent).
       case 'mill':
+        // Deck D — a count sized by the source's own counters (Out of the
+        // Tombs) is read by the applier, live; `lastKnown` is the fallback
+        // for a source that left before the mill applied.
+        if (e.amountFromCounters) {
+          if (!sourceCard?.instanceId) break;
+          out.push({ type: 'MILL', controller, amountFromCounters: { cardId: sourceCard.instanceId,
+            counterType: e.amountFromCounters.counterType,
+            lastKnown: normalizeCounters(sourceCard)[e.amountFromCounters.counterType] || 0 } });
+          break;
+        }
         out.push({ type: 'MILL', controller, amount: e.amount ?? 1 });
         break;
       // 0.7.7 H2 — hideaway's payoff. The card it may play is the one this

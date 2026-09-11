@@ -28,7 +28,6 @@ describe('sentences that swallowed a second clause', () => {
   const SWALLOWED = [
     // 0.7.19 — Alibou moved OUT of this table: its sentence now compiles to
     // the sole damageScryX atom (rung-only), read whole. See the pin below.
-    ['Out of the Tombs', 'Put an eon counter on this enchantment, then mill cards equal to the number of eon counters on it'],
     ['Y\'shtola Rhul', 'Exile target creature you control, then return it to the battlefield under its owner\'s control']
   ];
 
@@ -48,15 +47,18 @@ describe('sentences that swallowed a second clause', () => {
 // gets "scry 2" and parses it as its own atom.
 //
 // The guard is what makes this safe rather than a widening: when the remainder
-// does NOT parse, the sentence still refuses whole. Out of the Tombs stays in
-// the table above for exactly that reason — "mill cards equal to the number of
-// eon counters on it" is a count this engine cannot read, so taking the counter
-// alone would be the E1 failure. That is the discriminator: served when the
-// second half is readable, refused when it is not.
+// does NOT parse, the sentence still refuses whole. Out of the Tombs sat in
+// the table above for exactly that reason until deck D taught the engine
+// "mill cards equal to the number of eon counters on it" (a count read by the
+// applier, live); it is pinned below as served, both halves. That is the
+// discriminator: served when the second half is readable, refused when it is not.
 //
 // The other three templates in the sweep (damage, tapTarget, exileTarget) still
 // reach the guard and still refuse. This narrowing is one template wide.
 describe('a swallowed clause that CAN be read is served, not refused', () => {
+  it('Out of the Tombs reads the counter and the counters-sized mill together (deck D)', () => {
+    expect(kinds('Put an eon counter on this enchantment, then mill cards equal to the number of eon counters on it')).toEqual(['counter', 'mill']);
+  });
   it('Karazikar reads tapping and goading together', () => {
     expect(parseEffectAtoms('tap target creature that player controls and goad it')[0])
       .toMatchObject({ kind: 'tapTarget', goad: true, target: 'creature' });

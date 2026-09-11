@@ -24,6 +24,7 @@
 // Returns a new state. Pure; loops until stable (an SBA death can orphan an
 // aura, which is itself an SBA).
 
+import { isDrawParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
 import {settleLinkedControl} from './linkedControl';
 import {observeGraveyardArrivals} from './graveyardArrivals';
@@ -465,7 +466,7 @@ const sbaPass = (state,ctx={}) => {
  * changes, statics sources entering/leaving.
  */
 export const runStateBasedActions = (state,ctx={}) => {
-  if (state.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') return state;
+  if (isDrawParkKey(state.pendingResolutionChoice?.resumeKey)) return state;
   let updated = state;
   // Fixed-point: an SBA death can drop an anthem's power, flipping another
   // creature to lethal. Cap iterations to avoid pathological loops.

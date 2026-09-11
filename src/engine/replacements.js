@@ -1,3 +1,5 @@
+import { hasDrawReplacement } from './drawReplacements';
+import { lifeGainDoublerOf } from './lifeGainShape';
 import { turnOrdinal } from './phases';
 import {WARLOCK_EXILE_LINE} from './graveyardCollectorShape';
 import { protectionReplacements } from './playerProtection';
@@ -640,6 +642,9 @@ export const hasGameLossReplacement = card =>
 
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
+  // Deck D — the draw replacements and the life-gain doublers, read by the
+  // draw loop and the life writers rather than by this module's layer.
+  if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;
   return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||

@@ -62,9 +62,11 @@ describe('E4 — type exclusions in wipes', () => {
     expect(next.aiGraveyard.map(c => c.name).sort()).toEqual(['Their Bear', 'Their Sphere']);
   });
 
-  it('"non-Human" still refuses — the filter cannot express subtypes', () => {
-    const card = sorcery('Unreadable', 'Destroy all non-Human creatures.');
-    expect(mutationsOf(card).find(m => m.type === 'DESTROY_ALL')).toBeUndefined();
+  it('"non-Human" is a creature SUBTYPE exclusion now (deck D, Liliana\'s −7), read by the applier with the board\'s statics', () => {
+    const card = sorcery('Readable', 'Destroy all non-Human creatures.');
+    expect(mutationsOf(card).find(m => m.type === 'DESTROY_ALL')?.filter).toMatchObject({ types: ['creature'], notSubtypes: ['human'] });
+    // A subtype exclusion needs a creature head noun; a colour or a keyword still refuses.
+    expect(mutationsOf(sorcery('Unreadable', 'Destroy all non-Human permanents.')).find(m => m.type === 'DESTROY_ALL')).toBeUndefined();
   });
 });
 

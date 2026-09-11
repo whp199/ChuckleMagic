@@ -1,0 +1,86 @@
+// Deck D — the DRAW replacements (CR 614), read per draw event by the one
+// draw loop (services/gameEngine.js `drawCards`):
+//
+//   "If you would draw a card while you have no cards in hand, draw two cards
+//    instead."                                        — Phial of Galadriel
+//   "If you would draw a card except the first one you draw in each of your
+//    draw steps, draw two cards instead."        — Alhammarret's Archive
+//   "If you would draw a card while your library has no cards in it, instead
+//    return a creature card from your graveyard to the battlefield. If you
+//    can't, you lose the game."                       — Out of the Tombs
+//   "If you would draw a card while your library has no cards in it, you win
+//    the game instead."                               — Laboratory Maniac;
+//                                                       Jace, Wielder of Mysteries
+//
+// The empty-hand shape is applied inside the loop (one more card, once — the
+// hand is no longer empty for the next event, CR 614.5). The empty-library
+// shapes PARK a resolution choice: the draw loop cannot apply a zone move or
+// a game result itself, so the request rides `pendingResolutionChoice` under
+// the `emptyLibraryDraw` resumer (engine/drawResolution.js), which answers
+// for an AI seat at once and waits for a human. A card that would be
+// replaced is not drawn, so nothing is decked out.
+//
+// The sentence readers are pure; `activeDrawReplacements` reads the board.
+import { zoneKey } from './seats';
+import { computeStatics, hasLostAllAbilities } from './statics';
+
+const lines = card => String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').map(s => s.trim().replace(/\s+/g, ' ')).filter(Boolean);
+
+export const EMPTY_HAND_DRAW_TWO = /^if you would draw a card while you have no cards in hand, draw two cards instead\.?$/i;
+export const EXCEPT_FIRST_DRAW_TWO = /^if you would draw a card except the first one you draw in each of your draw steps, draw two cards instead\.?$/i;
+export const EMPTY_LIBRARY_RETURN = /^if you would draw a card while your library has no cards in it, instead return a creature card from your graveyard to the battlefield\. if you can'?t, you lose the game\.?$/i;
+export const EMPTY_LIBRARY_WIN = /^if you would draw a card while your library has no cards in it, you win the game instead\.?$/i;
+
+/** One printed line → `{ kind }` or null. */
+export const drawReplacementOf = (line) => {
+  const s = String(line || '').trim();
+  if (EMPTY_HAND_DRAW_TWO.test(s)) return { kind: 'emptyHandDrawTwo' };
+  if (EXCEPT_FIRST_DRAW_TWO.test(s)) return { kind: 'exceptFirstDrawTwo' };
+  if (EMPTY_LIBRARY_RETURN.test(s)) return { kind: 'emptyLibraryReturn' };
+  if (EMPTY_LIBRARY_WIN.test(s)) return { kind: 'emptyLibraryWin' };
+  return null;
+};
+export const drawReplacementsOf = (card) => lines(card).map(drawReplacementOf).filter(Boolean);
+export const hasDrawReplacement = (card) => drawReplacementsOf(card).length > 0;
+
+/** The replacements `seat` controls right now: `[{ kind, source }]`. A phased-out or silenced source counts for nothing. */
+export const activeDrawReplacements = (state, seat) => {
+  const field = state?.[zoneKey(seat, 'Battlefield')] || [];
+  if (field.length === 0) return [];
+  let statics = null;
+  const out = [];
+  for (const card of field) {
+    if (!card || card.phasedOut) continue;
+    const found = drawReplacementsOf(card);
+    if (found.length === 0) continue;
+    if (statics === null) statics = computeStatics(state);
+    if (hasLostAllAbilities(statics, card)) continue;
+    found.forEach(r => out.push({ ...r, source: card }));
+  }
+  return out;
+};
+
+/**
+ * The parked request for an empty-library replacement. A win, or a return
+ * with nothing to return, is a one-option prompt that says why; a return
+ * with candidates is a card pick. `remainingDraws` is what the draw loop
+ * still owed after this event; the resumer draws them after settling.
+ */
+export const emptyLibraryDrawRequest = ({ controller, replacement, candidates, remainingDraws }) => {
+  const name = replacement.source.name;
+  const base = {
+    type: 'resolutionChoice', controller, who: controller, audience: controller, sourceCardName: name,
+    resumeKey: 'emptyLibraryDraw', remainingSeats: [], answers: [],
+    payload: { controller, kind: replacement.kind, sourceName: name, remainingDraws, continuations: [] }
+  };
+  if (replacement.kind === 'emptyLibraryWin') {
+    return { ...base, kind: 'options', labels: [`Win the game with ${name}`], min: 1, max: 1,
+      choiceNote: 'You would draw a card from an empty library.' };
+  }
+  if (candidates.length === 0) {
+    return { ...base, kind: 'options', labels: [`No creature card to return — ${name} loses you the game`], min: 1, max: 1,
+      choiceNote: 'You would draw a card from an empty library, and your graveyard holds no creature card.' };
+  }
+  return { ...base, kind: 'cards', cards: candidates, min: 1, max: 1,
+    choiceLabel: 'return a creature card from your graveyard to the battlefield instead of drawing' };
+};

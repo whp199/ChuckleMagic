@@ -4,7 +4,26 @@
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.
 
-**Latest checkpoint: Archfiend of Despair and Piru, the Volatile.** The two
+**Latest checkpoint: deck D recursion, draws and Urborg.** Nine more of deck D's
+rows are printed behavior through shared mechanisms: a mandatory mill-then-choose
+rung (Incarnation Technique, Tomb Fortress), a counters-sized mill and the draw
+replacements (Out of the Tombs' return-or-lose, Laboratory Maniac's win, Phial's
+and Alhammarret's Archive's draw doubling), life-gain doubling, a creature
+subtype exclusion on wipes (Liliana's −7), a board-wide land type grant (Urborg,
+Yavimaya) and a zone-qualified entry trigger (Flayer of the Hatebound). See
+[the milestone](milestones/deck-d-recursion-draws.md): 107 new tests, three browser
+cases and 8,976 passing tests plus one expected failure. Supplied deck D has
+95/100 executable card buckets and 163/177 effect rows, with 11 cards retaining
+unserved rows; the cached top 1,000 is 783/1000 and 1384/1775.
+A fresh 92-second pod passes without stalls, refusals
+or any fallback; Incarnation Technique and its demonstrate copies resolved in play.
+Continue with deck D's remaining rows — Impending on both
+Overlords, Perpetual Timepiece's shuffle, Serra's Emissary's card-type protection,
+Terror of the Peaks' life tax, Animate Dead's return, Necromancy's flash clause,
+Ancient Brass Dragon, Breach the Multiverse, Valgavoth and Brass's Tunnel-Grinder
+(transform) — then C and A, and EDHREC gaps.
+
+**Preceding checkpoint: Archfiend of Despair and Piru, the Volatile.** The two
 fallbacks the previous pod recorded are printed behavior now, through shared
 mechanisms: a "can't gain life" prohibition read by every life writer, the
 end-step drain in Archfiend's wording, an upkeep ransom rung (the pay-gate's
@@ -752,7 +771,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

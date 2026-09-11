@@ -511,6 +511,16 @@ const BACK_MARKER = /^\[Back\]/i;
  * measure that decides for itself whether a rung owns a clause is the trap
  * PROJECT_STATE has recorded five times.
  */
+/**
+ * Deck D — Urborg, Tomb of Yawgmoth: "Each land is a Swamp in addition to its
+ * other land types." (Yavimaya, Cradle of Growth prints the Forest twin.)
+ * Returns the granted basic land type, capitalised, or null.
+ */
+export const landTypeGrantOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/\.$/, '').match(/^each land is an? (plains|island|swamp|mountain|forest) in addition to its other land types$/i);
+  return m ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : null;
+};
+
 export const staticClauses = (card) => {
   // A one-shot is never ON the battlefield, so it can never be the source of a
   // continuous effect from there. computeStatics only ever scans battlefields,
@@ -1406,6 +1416,25 @@ const computeStaticsUncached = (state) => {
     rec.keywordParams={};rec.wardCosts=[];
     for(const g of surviving)if(g.params)mergeKeywordParams(rec,g.params);
   }
+  // Deck D — Urborg, Tomb of Yawgmoth: a board-wide land TYPE grant to every
+  // land on every field (CR 305.7 is not invoked — each land keeps its other
+  // types), read by effectiveTypeLine and by the mana rules, so a Forest
+  // under Urborg taps for {B} too. A phased-out Urborg, or one that has
+  // lost its abilities, grants nothing.
+  {
+    const grants = [];
+    allPermanents.forEach(source => {
+      if (!source || source.phasedOut || out.get(source.instanceId)?.losesAbilities) return;
+      staticClauses(source).forEach(s => { const t = landTypeGrantOf(s); if (t && !grants.includes(t)) grants.push(t); });
+    });
+    if (grants.length > 0) allPermanents.forEach(land => {
+      if (!land || land.phasedOut || !/\bland\b/i.test(String(land.typeLine || ''))) return;
+      const rec = ensure(land.instanceId);
+      grants.forEach(t => {
+        if (!rec.addedTypes.includes(t) && !new RegExp(`\\b${t}\\b`, 'i').test(String(land.typeLine || ''))) rec.addedTypes.push(t);
+      });
+    });
+  }
   return out;
 };
 
@@ -2266,6 +2295,8 @@ export const ownsStaticGrant = (card) => {
   // Deck D — "Your opponents can't gain life." (Archfiend of Despair) and
   // its siblings, read by every life-gain writer through lifeGain.js.
   if (staticClauses(card).some(s => !!lifeGainProhibitionOf(s))) return true;
+  // Deck D — Urborg's board-wide land type grant, stamped on every land above.
+  if (staticClauses(card).some(s => !!landTypeGrantOf(s))) return true;
   if(String(card.rulesText||'').split('\n').some(counterTransformOf))return true;
   if(String(card.rulesText||'').split('\n').some(combatAssignmentShape))return true;
   if (String(card.rulesText || '').split('\n').some(activationHasteServed)) return true;

@@ -349,7 +349,7 @@ describe('the wipe template refuses filters DESTROY_ALL cannot express', () => {
 
   it('refuses adjectives and subtypes it cannot filter on', () => {
     for (const text of [
-      'Destroy all non-Human creatures.',
+      // ('Destroy all non-Human creatures.' is a creature subtype exclusion since deck D — see deckd-liliana-urborg.)
       'Destroy all creatures with flying.',
       'Destroy all tapped creatures.',
       'Destroy all Zombies.'
