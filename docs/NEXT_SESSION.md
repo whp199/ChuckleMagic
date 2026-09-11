@@ -145,6 +145,11 @@ supplied decks D, C and A, then the remaining EDHREC most-played cards. The
 [Commander support roadmap](COMMANDER_SUPPORT_ROADMAP.md) records the refreshed
 per-deck findings and acceptance criteria. This checkpoint is not a release.
 
+**Release checkpoint 0.13.0 — Out of the Tombs (2026-09-11).** See
+[the release milestone](milestones/out-of-the-tombs-0130.md). It bundles the four
+working checkpoints above and the first EDHREC pass; the numbers at the tag are
+there. Everything after this line is the 0.12.0 record and older.
+
 **Release checkpoint 0.12.0 — Commander Choices and Convoke (2026-09-09).**
 See [the release milestone](milestones/commander-choices-convoke-0120.md) for scope and validation. The user
 has resumed implementation toward an Arena-quality experience with arbitrary

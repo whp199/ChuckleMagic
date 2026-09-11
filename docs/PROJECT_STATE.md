@@ -1,8 +1,13 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-09 · release checkpoint 0.12.0 — Commander Choices and Convoke**
+**As of 2026-09-11 · release checkpoint 0.13.0 — Out of the Tombs**
 
-See [the release milestone](milestones/commander-choices-convoke-0120.md) for the combined scope and validation.
+See [the release milestone](milestones/out-of-the-tombs-0130.md) for the combined scope and validation:
+four working checkpoints on supplied deck D and a first pass over the cached EDHREC top 1,000, each a
+shared mechanism read off printed text. The 0.12.0 record follows.
+
+**Release checkpoint 0.12.0 — Commander Choices and Convoke (2026-09-09).**
+See [its milestone](milestones/commander-choices-convoke-0120.md).
 
 Printed Convoke now has a shared cost-payment path for humans and every AI
 seat. The picker combines creatures, floating mana and mana sources, shows
