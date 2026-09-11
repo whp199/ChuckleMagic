@@ -18,6 +18,7 @@ import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {archivedCards} from '../engine/sacrificeArchive';
 import { announcedTriggerSpec } from '../engine/zoneTargets';
 import {asEntersChoice} from '../engine/asEnters';
+import {annihilatorCount,annihilatorDefender} from '../engine/annihilator';
 import {graveyardReturnShape} from '../engine/graveyardReturns';
 import {revealedHandShape} from '../engine/revealedHandShape';
 import {searchThenLifeShape} from '../engine/searchThenLife';
@@ -454,6 +455,15 @@ const knownRequest = (state, key, request) => {
         !human(request.who) || !atTable(request.controller) || !record(data) ||
         !Array.isArray(request.remainingSeats) || !request.remainingSeats.every(atTable) ||
         !Array.isArray(request.answers) || !request.answers.every(answer => record(answer) && atTable(answer.seat) && strings(answer.answer))) return false;
+    if(request.resumeKey==='annihilator'){
+      const item=stackItem(data.item?.instanceId),defender=annihilatorDefender(item),amount=annihilatorCount(item?.card?.ability);
+      const pool=atTable(defender)?(state[defender+'Battlefield']||[]).filter(c=>!c.phasedOut):[];
+      return amount!==null&&item?.card?.isTrigger&&human(defender)&&request.who===defender&&request.audience===defender&&
+        request.controller===item.controller&&data.item?.controller===item.controller&&annihilatorDefender(data.item)===defender&&
+        request.min===Math.min(amount,pool.length)&&request.max===request.min&&request.min>0&&
+        request.answers.length===0&&request.remainingSeats.length===0&&distinct(request.cards.map(c=>c.instanceId))&&
+        request.cards.length===pool.length&&request.cards.every(c=>pool.some(live=>live.instanceId===c.instanceId&&(live.enteredAt??null)===(c.enteredAt??null)));
+    }
     if (request.resumeKey === 'opponentSequence') {
       const item = data.item, shape = data.shape;
       if(shape?.targeted&&(!atTable(item?.targetCardId)||item.targetCardId===item.controller||request.who!==item.targetCardId||

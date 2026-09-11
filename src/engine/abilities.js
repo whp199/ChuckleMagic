@@ -1,4 +1,5 @@
 import {isUnearthAbility} from './unearthShape';
+import {annihilatorCount} from './annihilator';
 import {CHAPTER_LINE,romanNumber} from './sagaShape';
 import {STRIVE_LINE, LAUNCH_LINE} from './strive';
 import {FLASH_COST_LINE} from './flashCost';
@@ -5005,6 +5006,9 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  const annihilator=/^annihilator (\d+)\.?$/i.exec(clause);
+  if(annihilator)return {...base,kind:'triggered',keyword:'annihilator',trigger:'Whenever this creature attacks',costs:[],
+    effects:[{kind:'defenderSacrifice',amount:Number(annihilator[1])}],confidence:'exact'};
   if(STRIVE_LINE.test(clause))return {...base,kind:'property',property:'strive',costs:[],effects:[],confidence:'exact'};
   if(GRAVEYARD_PILE_LINE.test(clause))return {...base,kind:'triggered',graveyardPile:true,trigger:'Self graveyard pile',costs:[],effects:[{kind:'graveyardPile'}],confidence:'exact'};
   if(MIRACLE_LINE.test(clause))return {...base,kind:'property',property:'miracle',costs:[],effects:[],confidence:'exact'};
@@ -6001,6 +6005,11 @@ const compilePrintedAbilities = (card) => {
     })),...(card.copyAddedAbilities||[]).map((clause,i)=>classifyClause(clause,card,override.length+i))];
   }
   const clauses = groupModalClauses(splitClauses(text(card)).flatMap(clause=>{
+    // Printed keyword lists can contain a numeric attack keyword. Do not
+    // extract it from an ability that grants it to another permanent.
+    if(/(?:^|,\s*)annihilator \d+(?:,|\.?$)/i.test(clause)&&
+      clause.split(/,\s*/).every(part=>/^(?:annihilator \d+|flying|trample|haste|vigilance|reach|menace|deathtouch|lifelink|first strike|double strike|indestructible|protection from [\w ]+)\.?$/i.test(part)))
+      return clause.split(/,\s*/);
     const chapter=/\bsaga\b/i.test(card.typeLine||'')&&CHAPTER_LINE.exec(clause);
     return chapter&&chapter[1].includes(',')?chapter[1].split(/,\s*/).map(n=>`${n} — ${chapter[2]}`):[clause];
   }));
@@ -7946,6 +7955,7 @@ export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if(annihilatorCount(ability)!==null)return true;
   if(revealedHandShape(ability))return true;
   if(ability?.kind==='triggered'&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;
   if(ability?.frenzy)return true;

@@ -1,6 +1,16 @@
 # Next session — Commander support remains in progress
 
-**Latest checkpoint: Unearth and departure replacement.** Printed Unearth now
+**Latest checkpoint: Annihilator and combat trigger timing.** Annihilator now
+has a counterable attack trigger and a saved mandatory sacrifice choice for
+the actual defending player. Guiltfeeder no longer creates an extra attack
+trigger before blockers. See [the milestone](milestones/annihilator.md): 23 new
+tests, six browser scenarios, 8,828 passing tests plus one expected failure,
+and a clean 83-second four-seat pod. Supplied deck D is 89/100 executable card
+buckets and 149/177 effect rows, with 21 cards retaining unserved rows.
+Continue the sacrificed-permanent return mechanic and remaining reanimation
+and creature-entry effects, then C and A, then EDHREC gaps.
+
+**Preceding checkpoint: Unearth and departure replacement.** Printed Unearth now
 has paid graveyard activations, haste, a counterable delayed exile and the
 replacement for leaving the battlefield. Blink, ability loss, phasing, mass
 bounce and restored state are covered. See [the milestone](milestones/unearth.md):
@@ -694,7 +704,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
 
 ## Restart checklist
 
-1. Resume from the current first-draw/Strive checkpoint above; `v0.12.0` is the
+1. Resume from the latest Commander support checkpoint above; `v0.12.0` is the
    preceding release baseline. Publication
    preserves the separate public branch ancestry; compare trees before pushing
    explicit refs. Do not merge unrelated historical ancestry.

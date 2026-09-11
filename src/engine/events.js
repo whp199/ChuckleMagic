@@ -112,6 +112,7 @@ const hasSelfTrigger = (card, verb) => {
   // for those cards the reminder is the ONLY printed home of the ETB.
   const text = String(card.rulesText || '').replace(/\(as an additional cost to cast this spell[^)]*\)/gi, '')
     .replace(/\bundying\s*\([^)]*\)/gi,'Undying')
+    .replace(/\bannihilator\s+(\d+)\s*\([^)]*\)/gi,'Annihilator $1')
     .replace(/"[^"]*"|“[^”]*”/g,'');
   const fullName = escapeRe(card.name);
   const shortName = escapeRe((card.name || '').split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
@@ -1326,7 +1327,8 @@ export const EVENT_CATALOG = {
     // self-noun sits next to "enters", so the plain verb anchor missed
     // the attack half entirely (no stack, no enactor, no log).
     selfMatches: (card,event,state) => hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
-      hasSelfTrigger(card, 'attacks') || hasSelfTrigger(card, 'enters or attacks') ||
+      compileAbilities(card).some(a=>a.keyword==='annihilator') ||
+      hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card }),
     observes: observesAttack,
     idSuffix: '_attack_trigger',

@@ -27,15 +27,15 @@ comparisons at each milestone.
 
 ## Supplied-deck baseline
 
-The complete deduplicated regression corpus now has **277/310 executable card
+The complete deduplicated regression corpus now has **278/310 executable card
 buckets and 486/576 served effect rows**, following the
-[Unearth checkpoint](milestones/unearth.md).
+[Annihilator checkpoint](milestones/annihilator.md).
 The per-deck measurements below overlap; do not sum them into a corpus total.
 Keep deck sources and raw reports outside tracked files.
 
 | Deck | Executable card buckets | Served effect rows | Cards with one or more unserved rows |
 |---|---:|---:|---:|
-| D | 88/100 | 149/177 | 21 |
+| D | 89/100 | 149/177 | 21 |
 | C | 69/74 | 114/121 | 7 |
 | A | 81/90 | 139/162 | 19 |
 | B (regression coverage) | 81/88 | 138/170 | 22 |
@@ -54,6 +54,10 @@ Overlord of the Mistmoors; Perpetual Timepiece; Phial of Galadriel;
 Piru, the Volatile; Serra's Emissary; Terror of the Peaks;
 Tomb Fortress; Urborg, Tomb of Yawgmoth;
 Valgavoth, Terror Eater.
+
+Printed Annihilator now resolves its defending-player sacrifice choice, but
+the separate sacrificed-permanent return mechanic remains a gap. The new
+checkpoint also removes Guiltfeeder's extra declaration-time attack trigger.
 
 The [reflexive graveyard checkpoint](milestones/reflexive-graveyard.md) corrects
 the two-stage exile/return mechanic and its saved choices. Continue reviewing
