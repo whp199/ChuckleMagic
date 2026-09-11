@@ -168,6 +168,9 @@ export const completeTokenCreation=(state,data,ctx={})=>{
  }
  for(const controller of [...new Set(arrivals.map(a=>a.controller))]){
   const tokens=arrivals.filter(a=>a.controller===controller);
+  // EDHREC — "you created a token this turn" (Idol of Oblivion): counted per
+  // seat where tokens are minted, cleared with the turn (gameEngine.js).
+  next={...next,tokensCreatedThisTurn:{...(next.tokensCreatedThisTurn||{}),[controller]:(next.tokensCreatedThisTurn?.[controller]||0)+tokens.length}};
   if(tokens.some(a=>a.entryRolled>0))next=emitEvent(next,{type:'diceRolled',controller},ctx).state;
   next=emitEvent(next,{type:'tokenEnters',controller,subject:tokens[0].card},ctx).state;
  }

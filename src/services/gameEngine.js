@@ -271,6 +271,10 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
   // the tracker above (Spinerock Knoll). Seeded here so a fresh match has the
   // field and JSON round-trips it (matchPersistence).
   state.damageToPlayersThisTurn = Object.fromEntries(order.map(s => [s, 0]));
+  // EDHREC — tokens created and attackers declared this turn, per seat
+  // (Idol of Oblivion, Minas Tirith); cleared with the turn below.
+  state.tokensCreatedThisTurn = Object.fromEntries(order.map(s => [s, 0]));
+  state.attackedWithThisTurn = Object.fromEntries(order.map(s => [s, 0]));
   // Commander damage RECEIVED, keyed by defending side then attacking commander id
   state.commanderDamage = Object.fromEntries(order.map(s => [s, {}]));
   order.forEach(seat => { state[zoneKey(seat, 'DeckedOut')] = false; });
@@ -654,6 +658,9 @@ export const progressPhase = (state) => {
     // a turn nobody was hit.
     updatedState.damageToPlayersThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     updatedState.combatPlayerDamageThisTurn=[];
+    // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
+    updatedState.tokensCreatedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
+    updatedState.attackedWithThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)
     updatedState.extraEndSteps = 0;

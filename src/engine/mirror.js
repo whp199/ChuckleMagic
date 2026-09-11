@@ -88,6 +88,8 @@ export const SIDE_PREFIXES = [
 /** Top-level maps keyed by seat: { player: …, ai: …, ai2: … }. Depth 0 only. */
 export const SIDE_KEYED_MAPS = new Set([
   'commanderDamage', 'lifeLostThisTurn', 'lifeGainedThisTurn', 'drawsThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn',
+  // EDHREC — tokens created / attackers declared this turn (Idol of Oblivion, Minas Tirith).
+  'tokensCreatedThisTurn', 'attackedWithThisTurn',
   'extraLandDrops', 'seats', 'startingLife', 'cityBlessing',
   // 0.8.4 S18 — a player's protection from everything / locked life total.
   'playerProtection',

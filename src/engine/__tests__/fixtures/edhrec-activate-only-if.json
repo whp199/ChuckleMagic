@@ -1,0 +1,71 @@
+{
+ "cards": [
+  {
+   "name": "Bonders' Enclave",
+   "typeLine": "Land",
+   "rulesText": "{T}: Add {C}.\n{3}, {T}: Draw a card. Activate only if you control a creature with power 4 or greater.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "f33ce38a-34ec-4b65-a0fc-160484a02007"
+  },
+  {
+   "name": "Idol of Oblivion",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Draw a card. Activate only if you created a token this turn.\n{8}, {T}, Sacrifice this artifact: Create a 10/10 colorless Eldrazi creature token.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "c232d974-9c65-4bce-b045-e5a7cc0c62e0"
+  },
+  {
+   "name": "Minas Tirith",
+   "typeLine": "Legendary Land",
+   "rulesText": "Minas Tirith enters tapped unless you control a legendary creature.\n{T}: Add {W}.\n{1}{W}, {T}: Draw a card. Activate only if you attacked with two or more creatures this turn.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "7b0d7e62-0287-454a-8702-b0bfa7b41245"
+  },
+  {
+   "name": "Sensei's Divining Top",
+   "typeLine": "Artifact",
+   "rulesText": "{1}: Look at the top three cards of your library, then put them back in any order.\n{T}: Draw a card, then put this artifact on top of its owner's library.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "13575cf9-65c1-4861-b21e-eb2155e07766"
+  },
+  {
+   "name": "Spire of Industry",
+   "typeLine": "Land",
+   "rulesText": "{T}: Add {C}.\n{T}, Pay 1 life: Add one mana of any color. Activate only if you control an artifact.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "55a519b4-61cb-448a-875b-4d6dbe00580f"
+  }
+ ]
+}

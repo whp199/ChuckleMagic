@@ -346,6 +346,30 @@ export const activationConditionHolds = (condition, state, side) => {
       reason: `Activate only if there are ${condition.min} or more card types among cards in your graveyard (you have ${types.length}).`
     };
   }
+  // EDHREC — a board type, a power threshold, and the two per-turn facts the
+  // engine tracks (tokenEntry.js counts tokens created; attackers.js counts
+  // attackers declared; the turn change clears both).
+  if (condition.kind === 'controlsType') {
+    const statics = computeStatics(state);
+    const has = (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut &&
+      new RegExp(`\\b${condition.type}\\b`, 'i').test(effectiveTypeLine(c, statics)));
+    return has ? { ok: true, reason: null } : { ok: false, reason: `Activate only if you control ${/^[aeiou]/.test(condition.type) ? 'an' : 'a'} ${condition.type}.` };
+  }
+  if (condition.kind === 'creaturePowerAtLeast') {
+    const statics = computeStatics(state);
+    const has = (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut &&
+      /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && effectiveStats(state, c).power >= condition.min);
+    return has ? { ok: true, reason: null } : { ok: false, reason: `Activate only if you control a creature with power ${condition.min} or greater.` };
+  }
+  if (condition.kind === 'createdTokenThisTurn') {
+    return (state?.tokensCreatedThisTurn?.[asSeat(side, 'ai')] || 0) > 0 ? { ok: true, reason: null }
+      : { ok: false, reason: 'Activate only if you created a token this turn.' };
+  }
+  if (condition.kind === 'attackedWithAtLeast') {
+    const n = state?.attackedWithThisTurn?.[asSeat(side, 'ai')] || 0;
+    return n >= condition.min ? { ok: true, reason: null }
+      : { ok: false, reason: `Activate only if you attacked with ${condition.min} or more creatures this turn (you attacked with ${n}).` };
+  }
   return { ok: false, reason: 'This engine cannot check that ability\'s activation restriction yet.' };
 };
 

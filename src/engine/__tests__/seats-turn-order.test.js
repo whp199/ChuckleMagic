@@ -52,7 +52,7 @@ const fourSeat = (over = {}) => {
     },
     currentPhase: 'main1', activePlayer: 'player', priorityPlayer: 'player', passedInSuccession: 0,
     turnNumber: 1, stack: [], logHistory: [], hasPlayedLandThisTurn: false, landsPlayedThisTurn: 0,
-    spellsCastThisTurn: {}, lifeLostThisTurn: {}, damageToPlayersThisTurn: {}, commanderDamage: {},
+    spellsCastThisTurn: {}, lifeLostThisTurn: {}, damageToPlayersThisTurn: {}, tokensCreatedThisTurn: {}, attackedWithThisTurn: {}, commanderDamage: {},
     playerProtection: {}, gameOver: null, mulliganPhase: false
   };
   SEATS.forEach(seat => {
@@ -723,6 +723,8 @@ describe('2A — initializeGameFromSeats: a game seated from a pod', () => {
         turnNumber: 1, hasPlayedLandThisTurn: false, landsPlayedThisTurn: 0,
         spellsCastThisTurn: { player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 } },
         lifeLostThisTurn: { player: 0, ai: 0 }, lifeGainedThisTurn: { player: 0, ai: 0 }, damageToPlayersThisTurn: { player: 0, ai: 0 },
+        // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith), seeded beside the trackers above.
+        tokensCreatedThisTurn: { player: 0, ai: 0 }, attackedWithThisTurn: { player: 0, ai: 0 },
         commanderDamage: { player: {}, ai: {} }, playerDeckedOut: false, aiDeckedOut: false, gameOver: null,
         opponentId: options.opponentId || 'jace', seats, mulliganPhase: true,
         playerMulliganCount: 0, aiMulliganCount: 0, playerMulliganState: 'deciding', aiMulliganState: 'deciding',

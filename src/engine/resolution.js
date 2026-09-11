@@ -5500,8 +5500,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // compiled rungs for the same reason search does: the order is a decision,
   // so it resolves through a request, and anything that emitted the riders
   // without asking would bury the decision and report success.
-  if (!card.isAbility && !card.isTrigger) {
-    const spec = soleReorderSpec(compiledSpellEffects(card));
+  // EDHREC — and an ACTIVATED ability whose whole effect is the reorder
+  // (Sensei's Divining Top's {1}), on the same terms: the same request for a
+  // human, the same printed order for an AI seat.
+  if (!card.isTrigger) {
+    const spec = card.isAbility ? soleReorderSpec(card.ability ? [card.ability] : []) : soleReorderSpec(compiledSpellEffects(card));
     if (spec) {
       // "You MAY shuffle" is a second decision on the same prompt, so the
       // optional shuffle is held back rather than emitted: shuffling away the

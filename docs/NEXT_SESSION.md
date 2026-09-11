@@ -4,7 +4,25 @@
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.
 
-**Latest checkpoint: EDHREC gaps through the token-creation replacements.**
+**Latest checkpoint: EDHREC gaps through the "activate only if" conditions and
+Sensei's Top.** Four more "Activate only if …" restrictions join
+`activationCondition` (a board type — Spire of Industry; a power threshold —
+Bonders' Enclave; and two per-seat turn trackers the engine now keeps,
+`tokensCreatedThisTurn` for Idol of Oblivion and `attackedWithThisTurn` for
+Minas Tirith), enforced by validateCosts on every surface; Sensei's Divining
+Top's {1} reorder rides the Ponder rung as an ACTIVATED ability and its tap is
+one atom (draw, then the Top to its owner's library top). See
+[the milestone](milestones/edhrec-activate-only-if.md): 9 new tests, four
+browser cases, 9,134 passing tests plus one expected failure. The cached top
+1,000 is 816/1000 card buckets and 1457/1773 effect rows, with 266 cards
+retaining unserved rows. A fresh 76-second pod passes without stalls or
+refusals. This checkpoint is not a release; 0.13.0 stays the baseline. A table
+stall found on the way (the practice defender holding priority in declare
+blockers when the human attacks at four seats) is filed for its own fix. Next:
+continue down the top 1,000 by shared mechanism (the opponent-draw triggers;
+the "whenever you cast" conditions; the equipped-creature combat triggers).
+
+**Preceding checkpoint: EDHREC gaps through the token-creation replacements.**
 Ojer Taq's "three times that many" creature tokens and Xorn's "plus an
 additional Treasure" ride replaceMutation's amount arm with a recipe filter;
 Peregrin Took's "plus an additional Food token" and Academy Manufactor's
@@ -959,7 +977,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-token-replacements.mjs`, `scripts/drive-chosen-type.mjs`, `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-activate-only-if.mjs`, `scripts/drive-token-replacements.mjs`, `scripts/drive-chosen-type.mjs`, `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

@@ -505,6 +505,9 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     [fieldKey]: field,
     [poolKey]: pool,
     attackersDeclared: true,
+    // EDHREC — "you attacked with two or more creatures this turn" (Minas
+    // Tirith): the declared count per seat, cleared with the turn.
+    attackedWithThisTurn: { ...(working.attackedWithThisTurn || {}), [side]: (working.attackedWithThisTurn?.[side] || 0) + declared.length },
     logHistory: [...(state.logHistory || []), ...logs]
   };
 

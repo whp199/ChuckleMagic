@@ -110,6 +110,9 @@ const fourSeatState = () => ({
   lifeGainedThisTurn: { player: 2, ai: 0, ai2: 6, ai3: 0 },
   damageToPlayersThisTurn: { player: 0, ai: 0, ai2: 5, ai3: 0 },
   spellsCastThisTurn: { player: { all: 1, noncreature: 0 }, ai: { all: 0, noncreature: 0 }, ai2: { all: 0, noncreature: 0 }, ai3: { all: 0, noncreature: 0 } },
+  // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
+  tokensCreatedThisTurn: { player: 0, ai: 1, ai2: 0, ai3: 0 },
+  attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },
   extraLandDrops: { ai2: 1 },
   startingLife: { player: 40, ai: 40, ai2: 40, ai3: 40 },
   playerProtection: { ai2: { everything: true, lifeLocked: false, source: 'ai2_tp' } },

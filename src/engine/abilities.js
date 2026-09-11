@@ -2286,6 +2286,27 @@ const EFFECT_TEMPLATES = [
     re: /^activate only if you control no creatures( and only during your turn)?\.?$/i,
     build: m => ({kind:'activationCondition',condition:{kind:'noCreatures'},...(m[1]?{ownTurn:true}:{})})
   },
+  // EDHREC — four more "Activate only if …" this engine can check, each on
+  // the whole sentence, enforced by activationConditionHolds on every
+  // surface: a board type (Spire of Industry's artifact), a power threshold
+  // (Bonders' Enclave), and two per-turn facts the engine now tracks —
+  // tokens created (Idol of Oblivion) and attackers declared (Minas Tirith).
+  {
+    re: /^activate only if you control an? (artifact|creature|enchantment|land|planeswalker)\.?$/i,
+    build: m => ({ kind: 'activationCondition', condition: { kind: 'controlsType', type: m[1].toLowerCase() } })
+  },
+  {
+    re: new RegExp(`^activate only if you control a creature with power ${COUNT_RE} or greater\\.?$`, 'i'),
+    build: m => { const n = toCount(m[1]); return Number.isFinite(n) ? { kind: 'activationCondition', condition: { kind: 'creaturePowerAtLeast', min: n } } : { kind: 'unparsed' }; }
+  },
+  {
+    re: /^activate only if you created a token this turn\.?$/i,
+    build: () => ({ kind: 'activationCondition', condition: { kind: 'createdTokenThisTurn' } })
+  },
+  {
+    re: new RegExp(`^activate only if you attacked with ${COUNT_RE} or more creatures this turn\\.?$`, 'i'),
+    build: m => { const n = toCount(m[1]); return Number.isFinite(n) ? { kind: 'activationCondition', condition: { kind: 'attackedWithAtLeast', min: n } } : { kind: 'unparsed' }; }
+  },
   {
     // 0.8.4 S16 — copying a SPELL on the stack: "copy target instant or
     // sorcery spell" (Dualcaster Mage, Twincast), "… , then return it to its
@@ -4880,6 +4901,14 @@ export const parseEffectAtoms = (right) => {
   }
   if (/^choose a colou?r\. add an amount of mana of that colou?r equal to the number of creatures you control of the chosen type\.?$/i.test(wholeText)) {
     return [{ kind: 'mana', anyColor: 1, variable: 'chosenTypeCount', raw: wholeText }];
+  }
+  // EDHREC — Sensei's Divining Top's tap: "Draw a card, then put this artifact
+  // on top of its owner's library." Matched WHOLE ahead of the clause
+  // splitter (which parts the sentence at "then" and refuses the self-move
+  // half): one atom for the pair, because the self-move must follow the draw
+  // and the source is the permanent whose ability this is.
+  if (/^draw a card, then put this (?:artifact|creature|enchantment|land|permanent) on top of its owner['’]s library\.?$/i.test(wholeText)) {
+    return [{ kind: 'drawThenSelfToTop', raw: wholeText }];
   }
   const sentences = String(right || '')
     // Reminder text in parentheses is never rules text.
@@ -8121,6 +8150,11 @@ export const xBoundToTargetMv = (ability) =>
 
 export const decisionServedActivated = (ability) => {
   if(isUnearthAbility(ability))return true;
+  // EDHREC — Sensei's Divining Top's "{1}: Look at the top three cards of your
+  // library, then put them back in any order": the reorder rung now takes an
+  // ACTIVATED ability on the same terms as Ponder. Taught here in the same
+  // commit as the rung.
+  if (ability?.kind === 'activated' && soleReorderSpec([ability])) return true;
   // Deck D — Tomb Fortress: mill four, then choose a creature card to return.
   if (['activated', 'loyalty'].includes(ability?.kind) && soleMillThenPick(ability)) return true;
   // EDHREC — the edict as a loyalty ability (Liliana, Dreadhorde General's −4).
@@ -9701,6 +9735,15 @@ export const toMutations = (ability, ctx = {}) => {
         const ownerSide = asSeat(sourceCard.owner, controller);
         out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'library' });
         out.push({ type: 'SHUFFLE_LIBRARY', controller: ownerSide });
+        break;
+      }
+      // EDHREC — Sensei's Divining Top: the draw first, then the source to the
+      // TOP of its owner's library (MOVE_CARD's library default is the top;
+      // the owner is read by the applier, CR 400.3).
+      case 'drawThenSelfToTop': {
+        if (!sourceCard?.instanceId) break;
+        out.push({ type: 'DRAW_CARDS', controller, amount: 1 });
+        out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'library' });
         break;
       }
 

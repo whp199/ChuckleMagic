@@ -355,12 +355,12 @@ describe('1C — the capture round-trips a pod and is unchanged at two seats', (
     // and one every reader already defaulted to 0 / {} when absent.
     expect(Object.keys(state).sort()).toEqual([
       'activePlayer', 'aiBattlefield', 'aiCommandZone', 'aiDeckedOut', 'aiExile', 'aiGraveyard', 'aiHand',
-      'aiLibrary', 'aiLife', 'aiManaPool', 'aiMulliganCount', 'aiMulliganState', 'attackersDeclared',
+      'aiLibrary', 'aiLife', 'aiManaPool', 'aiMulliganCount', 'aiMulliganState', 'attackedWithThisTurn', 'attackersDeclared',
       'commanderDamage', 'currentPhase', 'damageToPlayersThisTurn', 'gameOver', 'hasPlayedLandThisTurn',
       'landsPlayedThisTurn', 'lifeLostThisTurn', 'logHistory', 'mulliganPhase', 'passedInSuccession',
       'playerBattlefield', 'playerCommandZone', 'playerDeckedOut', 'playerExile', 'playerGraveyard',
       'playerHand', 'playerLibrary', 'playerLife', 'playerManaPool', 'playerMulliganCount',
-      'playerMulliganState', 'priorityPlayer', 'spellsCastThisTurn', 'stack', 'turnNumber'
+      'playerMulliganState', 'priorityPlayer', 'spellsCastThisTurn', 'stack', 'tokensCreatedThisTurn', 'turnNumber'
     ]);
     expect(state.commanderDamage).toEqual({ player: {}, ai: {} });
     expect(state.lifeLostThisTurn).toEqual({ player: 0, ai: 0 });

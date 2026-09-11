@@ -359,6 +359,10 @@ export const loadScenario = async (spec) => {
     ...(spec.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     damageToPlayersThisTurn: {},
     spellsCastThisTurn: {},
+    // EDHREC — the turn's tokens and attackers, stated by a scenario about
+    // an "activate only if" ability (Idol of Oblivion, Minas Tirith).
+    tokensCreatedThisTurn: { ...(spec.tokensCreatedThisTurn || {}) },
+    attackedWithThisTurn: { ...(spec.attackedWithThisTurn || {}) },
     gameOver: null,
     ...(spec.monarch ? { monarch: spec.monarch } : {}),
     ...(spec.cityBlessing ? {cityBlessing:{...spec.cityBlessing}} : {}),
