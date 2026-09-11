@@ -1,0 +1,38 @@
+{
+ "cards": [
+  {
+   "name": "Redirect Lightning",
+   "typeLine": "Instant — Lesson",
+   "rulesText": "As an additional cost to cast this spell, pay 5 life or pay {2}.\nChange the target of target spell or ability with a single target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "oracleId": "redirect-lightning-tla"
+  },
+  {
+   "name": "Murder",
+   "typeLine": "Instant",
+   "rulesText": "Destroy target creature.",
+   "manaCost": "{1}{B}{B}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "938b4e2c-88d9-4637-bc00-e228920c9a78"
+  }
+ ]
+}

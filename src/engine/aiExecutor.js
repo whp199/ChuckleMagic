@@ -70,7 +70,7 @@ import { effectiveCost, computeStatics } from './statics';
 import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
 import { compiledSpellTargetSpec } from './abilities';
-import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, validateAdditionalCastPayment, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
+import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, validateAdditionalCastPayment, additionalCastManaCost, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
 import { fixedTargetSelection } from './fixedTargets';
 import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
 import {triggerTargetSpec} from './abilities';
@@ -373,9 +373,15 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // and is applied AFTER the reducers, exactly as on the player's path,
           // so both sides charge the same number. Inert for every card without
           // the stamp (it asks `castableFromExile` itself).
-          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, castsFree ? parseManaCost('') : isCmd
+          // EDHREC — the mana branch of a printed additional cost ("pay 5 life
+          // or pay {2}", Redirect Lightning): added to the base BEFORE the
+          // reducers, as the player's path adds it (CR 601.2f), and never
+          // waived by a free cast — an alternative cost replaces the printed
+          // mana only. The choice itself was validated with castPayment above.
+          const withAddlMana = base => { const extra = additionalCastManaCost(card, updated, 'ai', action.additionalCostChoices, action); return extra ? addCosts(base, extra) : base; };
+          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost), action.targetCardIds), updated, 'ai'));
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             opponentBattlefields: opponentBoards(updated),

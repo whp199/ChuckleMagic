@@ -29,11 +29,11 @@ const targetOf = (s, id) => s.stack.find(i => i.instanceId === id)?.targetCardId
 describe('the compiler', () => {
   it('reads the two printings with their scope and their optionality', () => {
     expect(atomOf(boltBend('player')).atom).toMatchObject({ kind: 'changeTarget', mode: 'single', allowAbilities: true, filterText: 'spell or ability with a single target' });
-    // Redirect Lightning's own change-target sentence reads the same, but its
-    // additional cost ("pay 5 life or pay {2}") is a mana-or-life choice the
-    // cast flow does not pay yet, so the card refuses whole — recorded.
-    expect(compiledSpellEffects(redirectLightning('player')).length).toBe(0);
-    expect(atomOf(redirectLightning('player'))).toBeNull();
+    // Redirect Lightning's change-target sentence reads the same; its
+    // additional cost ("pay 5 life or pay {2}") is a cost CHOICE the cast
+    // flow pays (edhrec-mana-or-life.test.js), so the spell rung sees one effect.
+    expect(compiledSpellEffects(redirectLightning('player')).length).toBe(1);
+    expect(atomOf(redirectLightning('player')).atom).toMatchObject({ kind: 'changeTarget', mode: 'single', allowAbilities: true });
     expect(atomOf(deflectingSwat('player')).atom).toMatchObject({ kind: 'changeTarget', mode: 'new', optional: true, allowAbilities: true, filterText: 'spell or ability' });
     const imps = atomOf(impsMischief('player'));
     expect(imps.atom).toMatchObject({ kind: 'changeTarget', mode: 'single', allowAbilities: false });

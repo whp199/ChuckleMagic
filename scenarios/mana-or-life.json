@@ -1,0 +1,86 @@
+{
+  "name": "mana-or-life",
+  "note": "The mana-or-life additional cost through the real controls at four seats: the practice opponent casts Feed the Swarm at the human's creature; the human answers with Redirect Lightning and the additional-cost modal offers \"Pay 5 life\" and \"Pay {2}\" — paying {2} taps all three lands and keeps the life, paying the life taps only the Mountain and costs 5; then the seats swap: the human's Murder aims at the opponent's creature and the opponent's own Redirect Lightning pays {2} when its lands are there and 5 life when they are not.",
+  "turn": 5,
+  "phase": "end",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "battlefield": [
+      "Dauthi Horror",
+      "Mountain",
+      "Swamp",
+      "Swamp"
+    ],
+    "hand": [
+      "Redirect Lightning"
+    ],
+    "library": [
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain"
+    ]
+  },
+  "ai": {
+    "battlefield": [
+      "Audacious Reshapers",
+      "Swamp",
+      "Swamp",
+      "Swamp"
+    ],
+    "hand": [
+      "Feed the Swarm"
+    ],
+    "library": [
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai3": {
+    "battlefield": [
+      "Dark-Dweller Oracle"
+    ],
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}

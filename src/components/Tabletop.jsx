@@ -73,7 +73,7 @@ import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, equipActivationError } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, impendingOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, impendingOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
 import { castDiscardCandidates, castDiscardSelection, castExileCandidates, castExileSelection } from '../engine/abilities';
 import { parseZoneKey } from '../engine/seats';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
@@ -6140,6 +6140,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const squad = getSquadCost(card);
       if (squad) cost = addCosts(cost, repeatCost(squad, card.squadCount));
     }
+    // EDHREC — the mana branch of a printed additional cost ("pay 5 life or
+    // pay {2}", Redirect Lightning) is MORE mana on top of the spell's cost,
+    // added here before the reducers exactly as kicker is (CR 601.2f) — and
+    // unlike kicker never skipped: an alternative cost waives the printed
+    // mana, not an additional cost.
+    const addlMana = additionalCastManaCost(card, state, 'player', addlChoice?.additionalCostChoices, { ...addlChoice, chosenModes: card.chosenModes });
+    if (addlMana) cost = addCosts(cost, addlMana);
     // Cost reducers / taxers on either board (0.3.1 S4). Applied after the
     // kicker so "cost {1} less" discounts the whole cost, as printed.
     cost = addStriveCost(card, cost, card.multiTargets);

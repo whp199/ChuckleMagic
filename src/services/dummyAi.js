@@ -19,7 +19,7 @@ import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 // Zero network, deterministic enough for E2E tests, legal by construction
 // (its output passes the same validator as LLM output).
 
-import { parseManaCost, solveManaPayment, getManaProduction, getCommanderCost, canDeclareAttacker, getStats, totalManaCost, normalizeCounters, manaRestrictionAllows } from './rules';
+import { parseManaCost, solveManaPayment, addCosts, getManaProduction, getCommanderCost, canDeclareAttacker, getStats, totalManaCost, normalizeCounters, manaRestrictionAllows } from './rules';
 import {counterManaShape,bindCounterManaCosts} from '../engine/counterMana';
 import { compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
 import { fixedTargetCandidates } from '../engine/fixedTargets';
@@ -34,7 +34,7 @@ import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostCh
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { effectiveCost, computeStatics } from '../engine/statics';
 import { effectiveStats } from '../engine/statics';
-import { additionalCastCostOptions, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
+import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
 import { isLifeLocked } from '../engine/playerProtection';
 import { normalizeStep } from '../engine/phases';
 import { respondableOptions } from '../engine/priority';
@@ -545,6 +545,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           if (!castExileSelection(card, castState, 'ai', selection.exileIds, selection.additionalCostChoices).ok) continue;
           const additional = validateAdditionalCastPayment(card, castState, 'ai', selection);
           if (!additional.ok) continue;
+          // EDHREC — a plan that chose the mana branch of an additional cost
+          // ("pay {2}") pays that much more. Added after the reducers here, so
+          // the planner can only OVER-estimate (a capped reducer would have
+          // discounted the extra too) — it never proposes a cast the executor,
+          // which folds the extra in before the reducers, then refuses.
+          const addlMana = additionalCastManaCost(card, castState, 'ai', selection.additionalCostChoices, selection);
+          const planCost = addlMana ? addCosts(plannedCost, addlMana) : plannedCost;
           const solveCtx = {
             battlefield: virtualBattlefield,
             commanderIdentity: commanderIdentity(aiCommandZone),
@@ -562,7 +569,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
             if (!proposedX) continue;
           }
-          const proposedPayment = solveManaPayment(plannedCost, aiManaPool, availableSources, proposedX, solveCtx);
+          const proposedPayment = solveManaPayment(planCost, aiManaPool, availableSources, proposedX, solveCtx);
           if (!proposedPayment.ok) continue;
           const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
           if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
@@ -950,6 +957,34 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
  * Callers gate on canRespond first, so by the time this runs there is at
  * least one legal instant-speed play available.
  */
+// EDHREC — a response spell with a printed cost CHOICE (Redirect Lightning's
+// "pay 5 life or pay {2}") must announce the choice with the cast, or the
+// executor refuses it. The first plan this seat can pay in full, in the
+// planner's order: the mana branch when the mana is there, the life when it
+// is not and the life is; null when neither is, and the spell is kept.
+const responseCastChoices = (state, card) => {
+  if (!additionalCastCostOptions(card, state, 'ai').length) return {};
+  const sources = state.aiBattlefield || [];
+  for (const { selection } of additionalCastPlans(card, state)) {
+    const additional = validateAdditionalCastPayment(card, state, 'ai', selection);
+    if (!additional.ok) continue;
+    const extra = additionalCastManaCost(card, state, 'ai', selection.additionalCostChoices, selection);
+    const printed = parseManaCost(card.castPermission?.free ? '' : card.manaCost);
+    const cost = castCostUnderPermission(card, state, 'ai', effectiveCost(card, extra ? addCosts(printed, extra) : printed, state, 'ai'));
+    const payment = solveManaPayment(cost, state.aiManaPool, sources, 0, {
+      battlefield: sources, staticsMap: computeStatics(state), allowTokenSelfSac: true, spell: card,
+      life: (state.aiLife || 0) - (additional.lifeCost || 0), lifeLocked: isLifeLocked(state, 'ai'),
+      reservedSacrificeIds: additional.sacrificeIds || [], reservedTapIds: additional.tapIds || [],
+      commanderIdentity: commanderIdentity(state.aiCommandZone)
+    });
+    if (!payment.ok) continue;
+    const paid = validateAdditionalCastPayment(card, state, 'ai', selection, { payment });
+    if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
+    return selection;
+  }
+  return null;
+};
+
 export const generateDummyResponse = (gameState) => {
   const pass = (why) => ({ thoughtProcess: why, dialogue: '', actions: [] });
   if (!gameState) return pass('No state.');
@@ -984,10 +1019,10 @@ export const generateDummyResponse = (gameState) => {
     const deflect = options.spells.find(option => {
       const abilities = compiledSpellEffects(option.card);
       return !!soleChangeTarget(abilities) && changeTargetSpec(abilities[0])?.legal(top, null, gameState) &&
-        protectiveChangeTarget(gameState, top, 'ai');
+        protectiveChangeTarget(gameState, top, 'ai') && responseCastChoices(gameState, option.card) !== null;
     });
     if (deflect) return { thoughtProcess: `Redirecting "${top.card?.name || 'that object'}" with ${deflect.card.name}.`, dialogue: '',
-      actions: [{ type: 'CAST_SPELL', cardId: deflect.card.instanceId, targetCardId: top.instanceId }] };
+      actions: [{ type: 'CAST_SPELL', cardId: deflect.card.instanceId, targetCardId: top.instanceId, ...responseCastChoices(gameState, deflect.card) }] };
   }
 
   // Flash exploit creatures counter through a later triggered ability. They
@@ -1013,6 +1048,7 @@ export const generateDummyResponse = (gameState) => {
     let counter = null, counterMode = null;
     for (const option of options.spells) {
       if (!/counter target/.test(text(option.card))) continue;
+      if (responseCastChoices(gameState, option.card) === null) continue;
       const modal = soleModalClause(option.card);
       if (modal) {
         const mode = (modalTargetSpecs(option.card) || []).findIndex(spec => spec?.counterFilter &&
@@ -1029,7 +1065,8 @@ export const generateDummyResponse = (gameState) => {
         actions: [{
           type: 'CAST_SPELL',
           cardId: counter.card.instanceId,
-          ...(counterMode === null ? {targetCardId:top.instanceId} : {chosenModes:[counterMode],targetCardIds:[top.instanceId]})
+          ...(counterMode === null ? {targetCardId:top.instanceId} : {chosenModes:[counterMode],targetCardIds:[top.instanceId]}),
+          ...responseCastChoices(gameState, counter.card)
         }]
       };
     }

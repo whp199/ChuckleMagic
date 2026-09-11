@@ -180,7 +180,8 @@ const additionalCastPrompt = state => {
       for (const option of group.options) {
         const atom = option.costs.find(c => c.kind === 'sacrifice' || c.kind === 'discard');
         const selection = atom ? `; ${atom.kind === 'sacrifice' ? 'sacrificeIds' : 'discardIds'}: choose ${atom.count ?? atom.amount ?? 1} from ${JSON.stringify(option.candidates.map(c => c.instanceId))}` : '';
-        rows.push(`    Option ${option.optionIndex}: ${option.label} — ${option.available ? 'available' : `unavailable: ${option.reason}`}${selection}`);
+        const mana = option.manaCost ? `; adds ${option.manaCost} to the spell's mana cost` : '';
+        rows.push(`    Option ${option.optionIndex}: ${option.label} — ${option.available ? 'available' : `unavailable: ${option.reason}`}${selection}${mana}`);
       }
     }
   }

@@ -57,7 +57,7 @@ import {equippedAbilityCopyCost,hasOpposingEntryCopy} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
 import {sacrificeArchiveAbility,archiveReturnEffect} from './sacrificeArchiveShape';
 import {classLevelOf} from './classLevels';
-import { parseManaCost, formatManaCost, getManaProduction, parseManaRestriction, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
+import { parseManaCost, formatManaCost, addCosts, getManaProduction, parseManaRestriction, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
   parseCountPhrase, evaluateCount, countMatching, computeStatics
@@ -5429,9 +5429,20 @@ const classifyClause = (clause, card, index) => {
     // within a type filter ("artifact or creature") is not a cost choice.
     if (/\bor\s+(?:sacrifice|discard|pay|reveal|exile|tap|untap|remove|return)\b/i.test(text)) {
       const branches = text.split(/,\s*(?:or\s+)?(?=sacrifice|discard|pay)|\s+or\s+(?=sacrifice|discard|pay)/i);
-      const options = branches.map(part => parseCostAtoms(part.trim(), card));
+      // EDHREC — "pay 5 life or pay {2}" (Redirect Lightning): a "pay {…}"
+      // branch is MORE MANA on top of the spell's cost (CR 601.2f), read here
+      // as a mana atom because parseCostAtoms only knows mana written bare
+      // ("{2}, {T}:"). `additionalCastManaCost` folds the chosen branch into
+      // the cast's cost before the reducers, as kicker is; the payment
+      // validators ignore the atom because the mana solver charges it.
+      const parseBranch = part => {
+        const mana = part.match(/^pay ((?:\{[^}]+\}\s*)+)$/i);
+        return mana ? [{ kind: 'mana', cost: parseManaCost(mana[1].replace(/\s+/g, '')) }] : parseCostAtoms(part, card);
+      };
+      const options = branches.map(part => parseBranch(part.trim()));
       const supported = atom => atom.kind === 'life'
         ? Number.isInteger(atom.amount) && atom.amount >= 0
+        : atom.kind === 'mana' ? !!atom.cost && atom.cost.x === 0 && !atom.cost.phyrexian?.length && !atom.cost.hybrid?.length
         : atom.kind === 'discard' ? Number.isInteger(atom.amount) && atom.amount > 0
           : atom.kind === 'sacrifice' && !atom.self && Number.isInteger(atom.count) && atom.count > 0 &&
             !/\b(?:pay|discard|reveal|exile|tap|untap|remove|return|sacrifice)\b/i.test(atom.filter || '');
@@ -6565,6 +6576,20 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   });
 };
 
+/**
+ * EDHREC — the MANA an additional cost adds to the cast ("pay 5 life or pay
+ * {2}", Redirect Lightning, once the mana branch is chosen), as one parsed
+ * cost, or null when the chosen costs add none. Every cast path adds it to
+ * the printed cost BEFORE the reducers (CR 601.2f: additional costs, then
+ * reductions), exactly where kicker is added — and an alternative cost waives
+ * the printed mana, never this.
+ */
+export const additionalCastManaCost = (card, state, controller, choices = null, selection = {}) => {
+  const atoms = additionalCastCosts(card, state, controller, choices, selection).filter(atom => atom.kind === 'mana' && atom.cost);
+  if (!atoms.length) return null;
+  return atoms.reduce((sum, atom) => addCosts(sum, atom.cost), parseManaCost(''));
+};
+
 const tapCostCandidates = (card,state,controller,costs) => {
   const atoms=costs.filter(atom=>atom.kind==='tapOther');
   if(!atoms.length)return [];
@@ -6697,8 +6722,12 @@ export const additionalCastCostOptions = (card, state, controller) => {
         ? (state?.[zoneKey(controller, 'Hand')] || []).filter(c => c.instanceId !== card.instanceId &&
           (!atom.filter || (atom.filter === 'land' && /\bland\b/i.test(c.typeLine || ''))))
         : atom.kind === 'sacrifice' ? costCandidatesFor(state, controller, atom, card).filter(c => c.instanceId !== card.instanceId) : []);
+      const mana = costs.filter(atom => atom.kind === 'mana' && atom.cost).reduce((sum, atom) => addCosts(sum, atom.cost), parseManaCost(''));
       return { optionIndex, label: choice.labels[optionIndex], costs, available: result.ok,
-        candidates, reason: result.reason, lifeCost: costs.filter(atom => atom.kind === 'life').reduce((n,atom) => n + atom.amount, 0) };
+        candidates, reason: result.reason, lifeCost: costs.filter(atom => atom.kind === 'life').reduce((n,atom) => n + atom.amount, 0),
+        // EDHREC — the mana this branch ADDS to the spell's cost, for the modal,
+        // the model's prompt and the practice planner; null when none.
+        manaCost: costs.some(atom => atom.kind === 'mana') ? formatManaCost(mana) : null };
     })
   }));
 };
