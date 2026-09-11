@@ -4,7 +4,23 @@
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.
 
-**Latest checkpoint: EDHREC gaps through the mana-or-life additional cost.**
+**Latest checkpoint: EDHREC gaps through the granted mana abilities.** The
+quoted MANA ability a static grants to a class of its controller's permanents
+("Creatures you control have '{T}: Add one mana of any color.'" — Cryptolith
+Rite, Enduring Vitality; Jaheira's tokens; Goldspan Dragon's Treasures;
+Rishkar's countered creatures; The World Tree's lands under six lands), the
+general form of ZL's Chromatic Lantern: `manaGrantOf` reads the sentence, the
+statics scan stamps the quoted line on each matching permanent (`manaGrants`),
+and `getManaProduction` reads it as one more oracle line, so every solver and
+planner sees it. See [the milestone](milestones/edhrec-granted-mana.md): 9 new
+tests, two browser cases, 9,103 passing tests plus one expected failure. The
+cached top 1,000 is 806/1000 card buckets and 1440/1773 effect rows, with 280
+cards retaining unserved rows. A fresh 147-second pod passes without
+stalls or refusals. This checkpoint is not a release; 0.13.0 stays the baseline.
+Next: continue down the top 1,000 by shared mechanism (the chosen-color/type
+readers; the token-creation replacements; the "activate only if" conditions).
+
+**Preceding checkpoint: EDHREC gaps through the mana-or-life additional cost.**
 "As an additional cost to cast this spell, pay 5 life or pay {2}." (Redirect
 Lightning): the printed cost CHOICE the cast flow already asks for Bitter
 Triumph gains a branch that is MORE MANA. "pay {…}" reads as a mana atom and
@@ -910,7 +926,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

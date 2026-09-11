@@ -1,0 +1,133 @@
+{
+ "cards": [
+  {
+   "name": "Cryptolith Rite",
+   "typeLine": "Enchantment",
+   "rulesText": "Creatures you control have \"{T}: Add one mana of any color.\"",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "043f869d-b11c-4c0d-9591-2bf0df7bde55"
+  },
+  {
+   "name": "Enduring Vitality",
+   "typeLine": "Enchantment Creature — Elk Glimmer",
+   "rulesText": "Vigilance\nCreatures you control have \"{T}: Add one mana of any color.\"\nWhen Enduring Vitality dies, if it was a creature, return it to the battlefield under its owner's control. It's an enchantment. (It's not a creature.)",
+   "manaCost": "{1}{G}{G}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "3",
+   "keywords": [
+    "Vigilance"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "3577c47e-76d3-4659-b922-31c4b74be3a0"
+  },
+  {
+   "name": "Goldspan Dragon",
+   "typeLine": "Creature — Dragon",
+   "rulesText": "Flying, haste\nWhenever this creature attacks or becomes the target of a spell, create a Treasure token.\nTreasures you control have \"{T}, Sacrifice this artifact: Add two mana of any one color.\"",
+   "manaCost": "{3}{R}{R}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "4",
+   "keywords": [
+    "Flying",
+    "Treasure",
+    "Haste"
+   ],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "oracleId": "716b3ea2-45b7-4a8f-af72-de7f4e510eff"
+  },
+  {
+   "name": "Jaheira, Friend of the Forest",
+   "typeLine": "Legendary Creature — Human Elf Druid",
+   "rulesText": "Tokens you control have \"{T}: Add {G}.\"\nChoose a Background (You can have a Background as a second commander.)",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "3",
+   "keywords": [
+    "Choose a background"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "0aeeb0d7-15a3-4722-ad67-8fc7fe89220d"
+  },
+  {
+   "name": "Rishkar, Peema Renegade",
+   "typeLine": "Legendary Creature — Elf Druid",
+   "rulesText": "When Rishkar enters, put a +1/+1 counter on each of up to two target creatures.\nEach creature you control with a counter on it has \"{T}: Add {G}.\"",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "2",
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "761021ce-4559-464e-aa03-85c2fe78e267"
+  },
+  {
+   "name": "The World Tree",
+   "typeLine": "Land",
+   "rulesText": "This land enters tapped.\n{T}: Add {G}.\nAs long as you control six or more lands, lands you control have \"{T}: Add one mana of any color.\"\n{W}{W}{U}{U}{B}{B}{R}{R}{G}{G}, {T}, Sacrifice this land: Search your library for any number of God cards, put them onto the battlefield, then shuffle.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [
+    "B",
+    "G",
+    "R",
+    "U",
+    "W"
+   ],
+   "oracleId": "3437d504-bf62-4c27-b15f-f6330182ff7e"
+  },
+  {
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+  }
+ ]
+}

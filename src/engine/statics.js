@@ -707,6 +707,13 @@ const conditionalGrants = (card) => {
     const count = text.match(/^(creatures you control (?:get|have) .+?) as long as you control (one|two|three|four|five|\d+) or more (artifacts|creatures|enchantments|lands)$/i);
     if (count) out.push({ zone: 'Battlefield', text: count[1], type: count[3].slice(0, -1),
       count: ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[count[2].toLowerCase()] || Number(count[2]) });
+    // EDHREC — the LEADING form of the same condition, on a quoted mana grant:
+    // "As long as you control six or more lands, lands you control have '{T}:
+    // Add one mana of any color.'" (The World Tree). The inner sentence is
+    // what `manaGrantOf` reads once the count holds.
+    const lead = text.match(/^as long as you control (one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more (artifacts|creatures|enchantments|lands), (lands you control have ".+)$/i);
+    if (lead) out.push({ zone: 'Battlefield', text: lead[3], type: lead[2].slice(0, -1),
+      count: ({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 })[lead[1].toLowerCase()] || Number(lead[1]) });
   }
   return out;
 };
@@ -909,6 +916,11 @@ const EMPTY_STATICS = () => ({
   losesAbilities: false, typeLineOverride: null, manaGrant: null,
   // 0.7.21 ZL — Chromatic Lantern's board-wide grant, stamped on each land.
   manaGrantAny: false,
+  // EDHREC — quoted mana abilities GRANTED to this permanent by a static on
+  // its controller's side ("Creatures you control have '{T}: Add one mana of
+  // any color.'"), each carried as the oracle line it quotes; getManaProduction
+  // reads them as lines of this permanent. See `manaGrantOf`.
+  manaGrants: [],
   // 0.8.2 S13 — Wild Growth / Utopia Sprawl / Overgrowth: extra mana this
   // permanent's own taps produce, a bundle by colour letter, or null.
   manaBonus: null
@@ -920,6 +932,40 @@ export const activationHasteServed = sentence => /^you may activate abilities of
 // (Chromatic Lantern, rank 80 in the play-rate corpus and scored dead).
 const LANDS_ANY_COLOR_RE = /^lands you control have "\{T\}: Add one mana of any color\.?"?$/i;
 export const landsManaGrantServed = (sentence) => LANDS_ANY_COLOR_RE.test(String(sentence || '').trim());
+
+// EDHREC — a quoted MANA ability granted to a class of this side's
+// permanents, the general form of ZL's Chromatic Lantern: "Creatures you
+// control have '{T}: Add one mana of any color.'" (Cryptolith Rite, Enduring
+// Vitality), "Tokens you control have '{T}: Add {G}.'" (Jaheira), "Treasures
+// you control have '{T}, Sacrifice this artifact: Add two mana of any one
+// color.'" (Goldspan Dragon), "Each creature you control with a counter on it
+// has '{T}: Add {G}.'" (Rishkar) and, through conditionalGrants, The World
+// Tree's "lands you control have …" under six lands. The quoted line is
+// carried VERBATIM and stamped on each matching permanent (`manaGrants`),
+// where getManaProduction reads it as one more oracle line of that permanent
+// — so the solver on both sides, the float path and the practice planner see
+// it without learning a new vocabulary. Only a "{T}[, Sacrifice this
+// artifact]: Add …" line is claimed; any other quote stays refused. The
+// sentence reaches here split on ". ", so its closing period and quote are
+// routinely gone — tolerated, as the ZL regex tolerates them.
+const MANA_GRANT_RE = /^(?:(creatures|tokens|treasures|lands) you control have|each creature you control with a counter on it has)\s+"(\{T\}(?:, sacrifice this artifact)?: add [^"]+?)\.?"?$/i;
+export const manaGrantOf = (sentence) => {
+  const m = String(sentence || '').trim().match(MANA_GRANT_RE);
+  if (!m) return null;
+  return { subject: m[1] ? m[1].toLowerCase() : 'creatureWithCounter', line: `${m[2].replace(/\s+/g, ' ')}.` };
+};
+const manaGrantSubjectMatches = (subject, target) => {
+  if (!target || target.phasedOut) return false;
+  const tl = effectiveTypeLine(target).toLowerCase();
+  switch (subject) {
+    case 'creatures': return tl.includes('creature');
+    case 'tokens': return !!target.isToken;
+    case 'treasures': return /\btreasure\b/.test(tl);
+    case 'lands': return /\bland\b/.test(tl);
+    case 'creatureWithCounter': return tl.includes('creature') && Object.values(normalizeCounters(target)).some(n => n > 0);
+    default: return false;
+  }
+};
 
 // ---------------------------------------------------------------------------
 // 0.7.21 ZH — transform Auras (CR 613 layers 4, 6 and 7b)
@@ -1300,6 +1346,22 @@ const computeStaticsUncached = (state) => {
         if (/\bland\b/i.test(String(land.typeLine || ''))) ensure(land.instanceId).manaGrantAny = true;
       });
     }
+
+    // ---- EDHREC — quoted mana abilities granted to this side's permanents ----
+    // (see manaGrantOf). A conditional grant (The World Tree) arrives through
+    // activeGrantSentences only while its count holds; a source that lost its
+    // abilities was blanked above and grants nothing.
+    field.forEach(source => {
+      activeGrantSentences(source, state, side).forEach(sentence => {
+        const grant = manaGrantOf(sentence);
+        if (!grant) return;
+        field.forEach(target => {
+          if (!manaGrantSubjectMatches(grant.subject, target)) return;
+          const rec = ensure(target.instanceId);
+          if (!rec.manaGrants.includes(grant.line)) rec.manaGrants.push(grant.line);
+        });
+      });
+    });
 
     // ---- 0.8.2 S13 — mana-bonus Auras on this side, host on either side ----
     // "Whenever enchanted land is tapped for mana, its controller adds an
@@ -2473,6 +2535,9 @@ export const ownsStaticGrant = (card) => {
   if (attachClauses(card).some(s => attachedTransformOf(s))) return true;
   // 0.7.21 ZL — the board-wide land mana grant, stamped by the scan above.
   if (staticClauses(card).some(landsManaGrantServed)) return true;
+  // EDHREC — the quoted mana grants (Cryptolith Rite, Rishkar, Jaheira,
+  // Goldspan Dragon; The World Tree through the conditionalGrants recursion).
+  if (staticClauses(card).some(s => !!manaGrantOf(s))) return true;
   // 0.7.22 ZM — the graveyard land play, read by the land-play gates.
   if (staticClauses(card).some(graveyardLandPlayServed)) return true;
   // 0.8.0 S6 — the top-of-library land play and the reveal/look statics

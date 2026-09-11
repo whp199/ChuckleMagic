@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [EDHREC gaps through the mana-or-life additional cost](milestones/edhrec-mana-or-life.md),
-following [EDHREC gaps through the counter-unless-pay tax](milestones/edhrec-counter-tax.md).
+Checkpoint: 2026-09-11, after [EDHREC gaps through the granted mana abilities](milestones/edhrec-granted-mana.md),
+following [EDHREC gaps through the mana-or-life additional cost](milestones/edhrec-mana-or-life.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -99,8 +99,8 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **804/1000 executable card buckets and 1434/1773
-served effect rows**, with 285 cards having at least one
+The cached top 1,000 now has **806/1000 executable card buckets and 1440/1773
+served effect rows**, with 280 cards having at least one
 unserved row. No card or ability regressed at this checkpoint. Sanguine Bond,
 Exquisite Blood, Bloodthirsty Conqueror, Vito, Enduring Tenacity and Sheoldred,
 the Apocalypse are served through the
@@ -117,7 +117,9 @@ Wild, Hexing Squelcher, Chimil, Destiny Spinner and Mistrise Village through the
 ["can't be countered" checkpoint](milestones/edhrec-uncounterable.md); Spell Pierce,
 Mental Misstep and Force of Negation through the
 [counter-unless-pay checkpoint](milestones/edhrec-counter-tax.md); Redirect
-Lightning through the [mana-or-life checkpoint](milestones/edhrec-mana-or-life.md).
+Lightning through the [mana-or-life checkpoint](milestones/edhrec-mana-or-life.md);
+Cryptolith Rite, Enduring Vitality, Jaheira, Goldspan Dragon's Treasures, Rishkar
+and The World Tree through the [granted mana checkpoint](milestones/edhrec-granted-mana.md).
 
 High-ranked findings include Chrome
 Mox; Animate Dead; Sensei's Divining Top; Mirkwood Bats;

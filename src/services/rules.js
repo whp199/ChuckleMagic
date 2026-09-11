@@ -503,7 +503,10 @@ export const getManaProduction = (card, ctx = {}) => {
   if (grantsAnyColor) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }));
 
   // Oracle-text mana abilities: one per line, "cost part : Add ..."
-  const lines = (card.rulesText || '').split('\n');
+  // EDHREC — plus the lines a static on this side GRANTS this permanent
+  // ("Creatures you control have '{T}: Add one mana of any color.'"), stamped
+  // by the statics scan as `manaGrants` and read here as the permanent's own.
+  const lines = [...(card.rulesText || '').split('\n'), ...(transformed?.manaGrants || [])];
   for (const rawLine of lines) {
     const line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
     const parts = line.split(':');
@@ -603,7 +606,10 @@ export const getManaProduction = (card, ctx = {}) => {
       const colors = clauseLower.includes("commander's color identity") && Array.isArray(ctx.commanderIdentity)
         ? ctx.commanderIdentity.filter(c => ALL_FIVE.includes(c))
         : [...ALL_FIVE];
-      colors.forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }, cost, restriction));
+      // EDHREC — "Add two mana of any one color" (a Treasure under Goldspan
+      // Dragon): the amount is the written number, one colour per option.
+      const amount = ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[(clauseLower.match(/^(one|two|three|four|five) mana of any/) || [])[1]] || 1;
+      colors.forEach(color => pushOption({ ...emptyBundle(), [color]: amount }, cost, restriction));
       continue;
     }
 
@@ -656,7 +662,10 @@ export const getManaProduction = (card, ctx = {}) => {
   // De-duplicate identical options (dual-typed land + matching oracle line)
   const seen = new Set();
   const unique = options.filter(option => {
-    const key = `${formatBundle(option.bundle)}|${option.cost}|${option.restriction ? option.restriction.raw : ''}`;
+    // EDHREC — a self-sacrifice option is not the same option as a plain tap
+    // for the same mana: a Treasure under Jaheira taps for {G} AND may still be
+    // sacrificed for {G}, and the key without the flag kept only the first.
+    const key = `${formatBundle(option.bundle)}|${option.cost}|${option.restriction ? option.restriction.raw : ''}|${option.sacrifice ? 'sac' : ''}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
