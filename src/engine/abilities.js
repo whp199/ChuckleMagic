@@ -3112,6 +3112,11 @@ const EFFECT_TEMPLATES = [
   {
     re: /^put this card from your hand onto the battlefield\.?$/i,
     build: () => ({ kind: 'selfToBattlefield', from: 'hand' })
+  },
+  // EDHREC — Mistrise Village's one-shot shield for the controller's next spell.
+  {
+    re: /^the next spell you cast this turn can'?t be countered\.?$/i,
+    build: () => ({ kind: 'nextSpellUncounterable' })
   }
 ];
 
@@ -9502,6 +9507,11 @@ export const toMutations = (ability, ctx = {}) => {
       // which card moves, so this emits nothing rather than guessing.
       case 'selfToBattlefield':
         if (sourceCard?.instanceId) out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'battlefield', controller });
+        break;
+
+      // EDHREC — Mistrise Village: a per-seat one-shot the cast funnel consumes.
+      case 'nextSpellUncounterable':
+        out.push({ type: 'GRANT_NEXT_SPELL_UNCOUNTERABLE', controller, sourceName: sourceCard?.name || null });
         break;
 
       case 'crew':

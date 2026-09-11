@@ -2300,6 +2300,17 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   // taxes the first one, which means the count must read 1, not 0, while the
   // trigger is deciding.
   const side = stackItem.controller;
+  // EDHREC — Mistrise Village's one-shot: the seat's next spell this turn is
+  // stamped as it is cast, and the grant is spent.
+  if (withSpell.nextSpellUncounterable?.[side]) {
+    const by = withSpell.nextSpellUncounterable[side];
+    withSpell = {
+      ...withSpell,
+      stack: withSpell.stack.map(i => i.instanceId === stackItem.instanceId ? { ...i, cantBeCountered: true, cantBeCounteredBy: typeof by === 'string' ? by : null } : i),
+      nextSpellUncounterable: Object.fromEntries(Object.entries(withSpell.nextSpellUncounterable).filter(([seat]) => seat !== side)),
+      logHistory: [...withSpell.logHistory, `"${stackItem.card?.name}" can't be countered this turn${typeof by === 'string' ? ` ("${by}")` : ''}.`]
+    };
+  }
   const isCreature = /\bcreature\b/i.test(stackItem.card?.typeLine || '');
   // Seeded for every seat at the table (the four-seat series, step 1B) —
   // `{ player, ai }` in that order at two seats, as before.

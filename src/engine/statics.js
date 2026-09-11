@@ -12,6 +12,7 @@ import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts } from '..
 import {requiredFlashCost} from './castingTiming';
 import { effectiveTypeLine } from './replacements';
 import { cardColors } from './colors';
+import { uncounterableSpellsOf } from './uncounterableShape';
 import { creatureTypeNames } from './creatureTypeEffects';
 import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
@@ -2445,6 +2446,9 @@ export const ownsStaticGrant = (card) => {
   // Deck D — "Your opponents can't gain life." (Archfiend of Despair) and
   // its siblings, read by every life-gain writer through lifeGain.js.
   if (staticClauses(card).some(s => !!lifeGainProhibitionOf(s))) return true;
+  // EDHREC — "[Creature] spells you control can't be countered", read by the
+  // counter applier through engine/uncounterable.js.
+  if (staticClauses(card).some(s => !!uncounterableSpellsOf(s))) return true;
   // Deck D — Urborg's board-wide land type grant, stamped on every land above.
   if (staticClauses(card).some(s => !!landTypeGrantOf(s))) return true;
   // EDHREC — the own-lands every-type grant (Dryad of the Ilysian Grove).

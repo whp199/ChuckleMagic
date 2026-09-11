@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [EDHREC gaps through the change-the-target rung](milestones/edhrec-change-target.md),
-following [EDHREC gaps through Channel and the from-hand activations](milestones/edhrec-channel.md).
+Checkpoint: 2026-09-11, after [EDHREC gaps through the "can't be countered" statics](milestones/edhrec-uncounterable.md),
+following [EDHREC gaps through the change-the-target rung](milestones/edhrec-change-target.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -99,8 +99,8 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **798/1000 executable card buckets and 1425/1774
-served effect rows**, with 296 cards having at least one
+The cached top 1,000 now has **800/1000 executable card buckets and 1430/1774
+served effect rows**, with 291 cards having at least one
 unserved row. No card or ability regressed at this checkpoint. Sanguine Bond,
 Exquisite Blood, Bloodthirsty Conqueror, Vito, Enduring Tenacity and Sheoldred,
 the Apocalypse are served through the
@@ -112,10 +112,12 @@ Liliana's −4 and Massacre Wurm through the
 the five Channel lands, the Spirit Guides and Talon Gates of Madara through the
 [Channel checkpoint](milestones/edhrec-channel.md); Deflecting Swat, Bolt Bend and
 Imp's Mischief through the
-[change-the-target checkpoint](milestones/edhrec-change-target.md).
+[change-the-target checkpoint](milestones/edhrec-change-target.md); Rhythm of the
+Wild, Hexing Squelcher, Chimil, Destiny Spinner and Mistrise Village through the
+["can't be countered" checkpoint](milestones/edhrec-uncounterable.md).
 
 High-ranked findings include Chrome
-Mox; Rhythm of the Wild; Animate Dead; Sensei's Divining Top; Mirkwood Bats;
+Mox; Animate Dead; Sensei's Divining Top; Mirkwood Bats;
 Grand Abolisher's activated-ability half; Orcish Bowmasters; Sylvan Library;
 and Academy Manufactor. Urborg, Laboratory Maniac, Alhammarret's Archive,
 Seedborn Muse, Aetherize, Dryad of the Ilysian Grove, Authority of the Consuls,

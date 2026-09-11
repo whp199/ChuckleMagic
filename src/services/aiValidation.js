@@ -953,6 +953,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //   GRANT_HIDEAWAY_CAST  added by 0.7.7 H2, and the ONE thing the prompt
       //                      already tells the model it may never do — grant
       //                      permission to play an exiled card
+      //   GRANT_NEXT_SPELL_UNCOUNTERABLE  Mistrise Village's one-shot is the compiled
+      //                      atom's own emission (EDHREC): a per-seat flag the cast
+      //                      funnel consumes, not a thing an enactor may invent.
       //   ADD_END_STEP       turn structure is the engine's alone (0.7.19,
       //                      Y'shtola's named registry entry emits it); a
       //                      model minting extra steps would let one bad

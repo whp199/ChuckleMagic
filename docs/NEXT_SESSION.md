@@ -4,7 +4,22 @@
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.
 
-**Latest checkpoint: EDHREC gaps through the change-the-target rung.** "Change
+**Latest checkpoint: EDHREC gaps through the "can't be countered" statics.**
+One reader answers the counter applier: the spell's printed property, Mistrise
+Village's one-shot stamp (written on the seat's next spell by the cast funnel,
+cleared by the turn), or a static its controller controls — "[Creature] spells
+you control can't be countered" read as a closed type list. The applier no
+longer tests the whole text of the spell being countered, so Rhythm of the
+Wild itself can be countered again; the practice opponent keeps its counter
+for an open spell. See [the milestone](milestones/edhrec-uncounterable.md):
+12 new tests, three browser cases, 9,069 passing tests plus one expected failure. The cached top 1,000 is
+800/1000 card buckets and 1430/1774 effect rows, with 291 cards retaining
+unserved rows. A fresh 84-second pod passes without stalls or refusals. This
+checkpoint is not a release; 0.13.0 stays the baseline. Next: continue down the
+top 1,000 by shared mechanism (counter-unless-pay taxes; the mana-or-life
+additional cost; Sensei's Divining Top).
+
+**Preceding checkpoint: EDHREC gaps through the change-the-target rung.** "Change
 the target of target spell or ability with a single target" and "You may
 choose new targets for target spell or ability" share one stack-target spec
 and one rung: the original's target slots and candidates come from the copy
@@ -864,7 +879,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

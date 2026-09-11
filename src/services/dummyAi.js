@@ -8,6 +8,7 @@ import {protectiveRedirection} from '../engine/targetRedirection';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import { soleChangeTarget, changeTargetSpec } from '../engine/changeTargetSpec';
 import { protectiveChangeTarget } from '../engine/changeTarget';
+import { spellCantBeCountered } from '../engine/uncounterable';
 import { opponentImpulseChoice, playableExiledLands } from '../engine/abilities';
 import { zoneTargetCandidates } from '../engine/zoneTargets';
 import {graveyardReturnShape,graveyardReturnTargetSpec} from '../engine/graveyardReturns';
@@ -1005,7 +1006,10 @@ export const generateDummyResponse = (gameState) => {
   //    a third seat is as worth countering as the human's). Only a real spell
   //    — countering a trigger or an ability is a different (and usually
   //    wrong) thing to spend on.
-  if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.isAbility && !top.card?.isAbility && !top.countered) {
+  // EDHREC — a spell that can't be countered (its own text, a Rhythm of the
+  // Wild on its controller's board, Mistrise Village's stamp) is not worth a
+  // counter; the seat keeps it for the next one.
+  if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.isAbility && !top.card?.isAbility && !top.countered && !spellCantBeCountered(gameState, top)) {
     let counter = null, counterMode = null;
     for (const option of options.spells) {
       if (!/counter target/.test(text(option.card))) continue;

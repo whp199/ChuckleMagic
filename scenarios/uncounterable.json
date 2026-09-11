@@ -1,0 +1,88 @@
+{
+  "name": "uncounterable",
+  "note": "The can't-be-countered statics at four seats: with Rhythm of the Wild out the human's creature spell resolves past an opponent holding Counterspell with mana; Mistrise Village's activation shields the human's next spell; a creature cast with no shield is countered.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "battlefield": [
+      "Rhythm of the Wild",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Island",
+      "Mistrise Village"
+    ],
+    "hand": [
+      "Grizzly Bears",
+      "Giant Growth"
+    ],
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai": {
+    "battlefield": [
+      "Island",
+      "Island",
+      "Island",
+      "Island"
+    ],
+    "hand": [
+      "Counterspell",
+      "Counterspell"
+    ],
+    "library": [
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai3": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}

@@ -36,6 +36,7 @@ import { lifeGainBlockers, replaceLifeGain } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
+import { spellCantBeCountered } from './uncounterable';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { runStateBasedActions } from './sba';
 // 2D — "you win the game" / "loses the game" at a table of N seats (the
@@ -1977,6 +1978,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC — Mistrise Village: "The next spell you cast this turn can't be
+        // countered." A per-seat one-shot on state; the cast funnel stamps the
+        // next spell that seat casts and clears it, the turn change clears it.
+        case 'GRANT_NEXT_SPELL_UNCOUNTERABLE': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          updated.nextSpellUncounterable = { ...(updated.nextSpellUncounterable || {}), [seat]: mut.sourceName || true };
+          logs.push(`${labelFor(seat)}'s next spell this turn can't be countered${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
+
         case 'ADD_END_STEP': {
           // 0.7.19 — Y'shtola Rhul: "there is an additional end step after
           // this step." A pending count on state; progressPhase consumes it
@@ -3678,10 +3689,19 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               [{ type: 'CHANGE_LIFE', target: target.controller, amount: -amount }], controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true });
             logs.push(...updated.logHistory); updated.logHistory = [];
           };
-          if (/can't be countered|cannot be countered/i.test(target.card?.rulesText || '')) {
-            logs.push(`"${target.card?.name}" can't be countered!`);
-            applyLifeRider();
-            break;
+          // EDHREC — the shield is read by engine/uncounterable.js: the printed
+          // property, Mistrise Village's one-shot stamp, or a static its
+          // controller controls (Rhythm of the Wild, Chimil, Destiny Spinner).
+          // The old whole-text regex here also shielded a PERMANENT spell whose
+          // text grants the shield to OTHER spells — Rhythm of the Wild itself
+          // could not be countered — and that over-claim is gone with it.
+          {
+            const shield = spellCantBeCountered(updated, target);
+            if (shield) {
+              logs.push(`"${target.card?.name}" can't be countered${shield.source ? ` ("${shield.source}")` : ''}!`);
+              applyLifeRider();
+              break;
+            }
           }
 
           // Countering removes the object immediately (CR 701.5). Keeping a

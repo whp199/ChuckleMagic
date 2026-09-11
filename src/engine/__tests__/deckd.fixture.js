@@ -228,3 +228,16 @@ export const impsMischief = (owner, over = {}) => perm(owner, 'imps', "Imp's Mis
 export const murder = (owner, over = {}) => perm(owner, 'murder', 'Murder', 'Instant', { rulesText: 'Destroy target creature.', manaCost: '{1}{B}{B}', cmc: 3, ...over });
 export const giantGrowth = (owner, over = {}) => perm(owner, 'growth', 'Giant Growth', 'Instant', { rulesText: 'Target creature gets +3/+3 until end of turn.', manaCost: '{G}', cmc: 1, ...over });
 export const wrath = (owner, over = {}) => perm(owner, 'wrath', 'Wrath of God', 'Sorcery', { rulesText: "Destroy all creatures. They can't be regenerated.", manaCost: '{2}{W}{W}', cmc: 4, ...over });
+
+// ---- EDHREC batch: "can't be countered" statics — real Scryfall text ----
+export const RHYTHM_TEXT = "Creature spells you control can't be countered.\nNontoken creatures you control have riot. (They enter with your choice of a +1/+1 counter or haste.)";
+export const SQUELCHER_TEXT = "This spell can't be countered.\nWard—Pay 2 life.\nSpells you control can't be countered.\nOther creatures you control have \"Ward—Pay 2 life.\"";
+export const CHIMIL_TEXT = "Spells you control can't be countered.\nAt the beginning of your end step, discover 5. (Exile cards from the top of your library until you exile a nonland card with mana value 5 or less. Cast it without paying its mana cost or put it into your hand. Put the rest on the bottom in a random order.)";
+export const SPINNER_TEXT = "Creature and enchantment spells you control can't be countered.\n{3}{G}: Target land you control becomes an X/X Elemental creature with trample and haste until end of turn, where X is the number of enchantments you control. It's still a land.";
+export const MISTRISE_TEXT = "This land enters tapped unless you control a Mountain or a Forest.\n{T}: Add {U}.\n{U}, {T}: The next spell you cast this turn can't be countered.";
+export const rhythm = (owner, over = {}) => perm(owner, 'rhythm', 'Rhythm of the Wild', 'Enchantment', { rulesText: RHYTHM_TEXT, manaCost: '{1}{R}{G}', cmc: 3, ...over });
+export const squelcher = (owner, over = {}) => perm(owner, 'squelcher', 'Hexing Squelcher', 'Creature — Goblin Sorcerer', { rulesText: SQUELCHER_TEXT, manaCost: '{1}{R}', cmc: 2, power: '2', toughness: '2', ...over });
+export const chimil = (owner, over = {}) => perm(owner, 'chimil', 'Chimil, the Inner Sun', 'Legendary Artifact', { rulesText: CHIMIL_TEXT, manaCost: '{6}', cmc: 6, ...over });
+export const spinner = (owner, over = {}) => perm(owner, 'spinner', 'Destiny Spinner', 'Enchantment Creature — Human', { rulesText: SPINNER_TEXT, manaCost: '{1}{G}', cmc: 2, power: '2', toughness: '3', ...over });
+export const mistrise = (owner, over = {}) => perm(owner, 'mistrise', 'Mistrise Village', 'Land', { rulesText: MISTRISE_TEXT, manaCost: '', cmc: 0, ...over });
+export const counterspell = (owner, over = {}) => perm(owner, 'counterspell', 'Counterspell', 'Instant', { rulesText: 'Counter target spell.', manaCost: '{U}{U}', cmc: 2, ...over });

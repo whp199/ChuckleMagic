@@ -637,6 +637,8 @@ export const progressPhase = (state) => {
     updatedState.landsPlayedThisTurn = 0;
     // 0.7.20 ZD — and this turn's extra drops (Explore), which are the turn's.
     updatedState.extraLandDrops = {};
+    // EDHREC — Mistrise Village's "next spell you cast this turn" is the turn's.
+    updatedState.nextSpellUncounterable = {};
     // 0.4.2 Y5 — "their FIRST noncreature spell EACH TURN" (Esper Sentinel).
     // Counted per seat and cleared with the turn, exactly like the land drop.
     updatedState.spellsCastThisTurn = Object.fromEntries(seats.map(s => [s, { all: 0, noncreature: 0 }]));
