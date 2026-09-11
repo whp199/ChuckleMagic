@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [EDHREC gaps through protection from a chosen colour](milestones/edhrec-protection-color.md),
-following [EDHREC gaps through the casting permissions and locks](milestones/edhrec-cast-permissions.md).
+Checkpoint: 2026-09-11, after [EDHREC gaps through the damage and life-loss amplifiers](milestones/edhrec-damage-amplifiers.md),
+following [EDHREC gaps through protection from a chosen colour](milestones/edhrec-protection-color.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -101,8 +101,8 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **829/1000 executable card buckets and 1478/1773
-served effect rows**, with 249 cards having at least one
+The cached top 1,000 now has **831/1000 executable card buckets and 1481/1773
+served effect rows**, with 246 cards having at least one
 unserved row. No card or ability regressed at this checkpoint. Sanguine Bond,
 Exquisite Blood, Bloodthirsty Conqueror, Vito, Enduring Tenacity and Sheoldred,
 the Apocalypse are served through the
@@ -137,7 +137,9 @@ Borne Upon a Wind, Emergence Zone, Sigarda's Aid's permission, Silence,
 Ranger-Captain of Eos, Grand Abolisher and Drannith Magistrate through the
 [casting permissions checkpoint](milestones/edhrec-cast-permissions.md); Mother
 of Runes, Sejiri Shelter, Commander's Plate and the Swords' protections through
-the [protection colour checkpoint](milestones/edhrec-protection-color.md).
+the [protection colour checkpoint](milestones/edhrec-protection-color.md);
+Torbran, Solphim and Bloodletter of Aclazotz through the
+[damage amplifiers checkpoint](milestones/edhrec-damage-amplifiers.md).
 
 High-ranked findings include Chrome
 Mox; Animate Dead; Sensei's Divining Top; Mirkwood Bats;

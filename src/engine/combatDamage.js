@@ -75,8 +75,14 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
   // All damage in this step happens together, causing one life-loss event
   // for each player. Separate first-strike and regular steps stay separate.
   const losses = new Map();
-  for (const hit of batch.damageHits || []) if (hit.targetKind === 'player' && hit.amount > 0 && !isLifeLocked(batch.beforeBattlefieldState||recorded,hit.targetSide)) {
-    losses.set(hit.targetSide, (losses.get(hit.targetSide) || 0) + hit.amount);
+  // EDHREC — the ledger's figure when it carries one (Bloodletter's doubling
+  // makes the life lost differ from the damage dealt); the hits otherwise.
+  if (batch.lifeLossBySeat) {
+    for (const [side, amount] of Object.entries(batch.lifeLossBySeat)) if (amount > 0) losses.set(side, amount);
+  } else {
+    for (const hit of batch.damageHits || []) if (hit.targetKind === 'player' && hit.amount > 0 && !isLifeLocked(batch.beforeBattlefieldState||recorded,hit.targetSide)) {
+      losses.set(hit.targetSide, (losses.get(hit.targetSide) || 0) + hit.amount);
+    }
   }
   for (const [side, amount] of losses) next = emitEvent(next, {
     type: 'lifeLost', controller: side, payload: { lifeLost: amount, affectedPlayer: side }

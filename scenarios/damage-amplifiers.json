@@ -1,0 +1,26 @@
+{
+  "name": "damage-amplifiers",
+  "note": "The damage and life-loss amplifiers through the real controls: the human's Torbran makes Lightning Bolt hit the opponent for 5; Solphim makes it 6 and both together 8; Bloodletter of Aclazotz on the human's turn makes a 3-damage Bolt cost the opponent 6 life and an unblocked Grizzly Bears 4, while a Bolt cast on the opponent's own turn costs it 3.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": {
+    "battlefield": ["Mountain", "Mountain", "Mountain", "Swamp", "Swamp", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Mountain", "Swamp", "Plains", "Island"]
+  },
+  "ai": {
+    "battlefield": [],
+    "hand": [],
+    "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain"]
+  },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

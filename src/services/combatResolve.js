@@ -49,7 +49,7 @@ import { computeStatics } from '../engine/statics';
 import { hasKeywordWithStatics } from './rules';
 import { collectReplacements } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
-import { lifeGainBlockers, replaceLifeGain } from '../engine/lifeGain';
+import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from '../engine/lifeGain';
 import { ownerOf } from '../engine/ownership';
 import { damagePlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { isCombatStep } from '../engine/phases';
@@ -216,6 +216,10 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
   // EDHREC — the lifelink gain that actually LANDED per seat (nothing for a
   // forbidden or locked seat), for the gain's event beside the loss's.
   const lifeGainBySeat = {};
+  // EDHREC — the life each seat actually LOSES to this step's damage, after
+  // Bloodletter of Aclazotz's doubling (the damage dealt is unchanged: the
+  // triggers, the damage tracker and the commander tally read the hit).
+  const lifeLossBySeat = {};
   ledgerOrder.forEach(seat => {
     const before = prev[lifeKey(seat)];
     // Deck D — "can't gain life" (Archfiend of Despair): the lifelink half
@@ -233,7 +237,10 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
         if (doubled.amount !== gains[seat]) { logs.push(...doubled.lines.map(l => `Combat: ${l}`)); gains[seat] = doubled.amount; }
       }
     }
-    let after = Math.max(0, before + gains[seat] - damageTaken[seat]);
+    const loss = replaceLifeLoss(prev, seat, damageTaken[seat]);
+    if (loss.amount !== damageTaken[seat]) logs.push(...loss.lines.map(l => `Combat: ${l}`));
+    lifeLossBySeat[seat] = isLifeLocked(prev, seat) ? 0 : loss.amount;
+    let after = Math.max(0, before + gains[seat] - loss.amount);
     // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
     // the damage half was already prevented by the replacement layer
     // (protection from everything rides the same stamp); lifelink gain is
@@ -338,7 +345,7 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
     // writes life directly rather than emitting CHANGE_LIFE, so the tracker
     // that applier maintains sat at zero through any amount of combat and
     // every consumer read 0 after an alpha strike.
-    lifeLostThisTurn: withCombatLifeLost(prev.lifeLostThisTurn, { bySeat:Object.fromEntries(seats.map(seat=>[seat,isLifeLocked(prev,seat)?0:damageTaken[seat]])) }),
+    lifeLostThisTurn: withCombatLifeLost(prev.lifeLostThisTurn, { bySeat:Object.fromEntries(seats.map(seat=>[seat,lifeLossBySeat[seat] ?? (isLifeLocked(prev,seat)?0:damageTaken[seat])])) }),
     lifeGainedThisTurn: Object.fromEntries(seats.map(seat => [seat,
       (prev.lifeGainedThisTurn?.[seat] || 0) + (isLifeLocked(prev, seat) ? 0 : gains[seat])])),
     // 0.7.19 — and the DAMAGE tracker, from the identical figures. Combat
@@ -414,7 +421,8 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
     batches,
     commanderDamage,
     lifelinkBySource,
-    lifeGainBySeat
+    lifeGainBySeat,
+    lifeLossBySeat
   };
   const initialFirstStrikeIds = split ? participants
     .filter(c => hasKeywordWithStatics(c, 'first strike', combatStatics) || hasKeywordWithStatics(c, 'double strike', combatStatics))

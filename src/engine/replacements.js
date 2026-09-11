@@ -1,9 +1,10 @@
 import { hasDrawReplacement } from './drawReplacements';
-import { lifeGainDoublerOf } from './lifeGainShape';
+import { lifeGainDoublerOf, lifeLossDoublerOf } from './lifeGainShape';
 import { turnOrdinal } from './phases';
 import {WARLOCK_EXILE_LINE} from './graveyardCollectorShape';
 import { protectionReplacements } from './playerProtection';
 import { protectionFrom, protectionBlocksSource } from './targeting';
+import { cardColors } from './colors';
 import { computeStatics } from './statics';
 import { zoneKey, asSeat, seatsOf, findPermanent, seatOfPermanent } from './seats';
 // Replacement effects (CR 614). 0.5.0 B1.
@@ -134,6 +135,17 @@ const DAMAGE_MULTIPLY_FROM_OWN_TO_OPP =
   /if a source you control would deal damage to an opponent or a permanent an opponent controls, it deals (double|triple) that damage instead/i;
 const DAMAGE_MULTIPLY_FROM_OWN_ANY =
   /if a source you control would deal damage to a permanent or player, it deals (double|triple) that damage(?: to that permanent or player)? instead/i;
+
+// EDHREC — Torbran, Thane of Red Fell: a source OF A COLOUR the controller
+// controls, plus a fixed amount, to an opponent or their permanent. The
+// colour is read off the event's source card; an event that names no source
+// narrows to "does not apply".
+const DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP =
+  /if a (white|blue|black|red|green) source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus (\d+) instead/i;
+// EDHREC — Solphim, Mayhem Dominus: NONCOMBAT damage from any source the
+// controller controls, multiplied, to an opponent or their permanent.
+const DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP =
+  /if a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals (double|triple) that damage to that player or permanent instead/i;
 
 // Losheel, Clockwork Scholar — combat-only, and only ATTACKING artifact
 // creatures on the controller's own side.
@@ -268,6 +280,25 @@ export const collectReplacements = (state) => {
           event: 'damage', mode: 'multiply', factor: 2, scope: 'fromOwnCreatures'
         });
       }
+      // EDHREC — Torbran (a coloured source, plus N) and Solphim (noncombat, multiplied).
+      const colorPlusM = text.match(DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP);
+      if (colorPlusM) {
+        out.push({
+          id: `${source.instanceId}:dmgPlusColorOpp`, source: source.name, side,
+          sourceInstanceId: source.instanceId,
+          event: 'damage', mode: 'add', amount: Number(colorPlusM[2]), scope: 'fromOwnSourcesToOpponents',
+          sourceColor: colorPlusM[1].toLowerCase()
+        });
+      }
+      const noncombatM = text.match(DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP);
+      if (noncombatM) {
+        out.push({
+          id: `${source.instanceId}:dmgNoncombatOpp`, source: source.name, side,
+          sourceInstanceId: source.instanceId,
+          event: 'damage', mode: 'multiply', factor: FACTORS[noncombatM[1].toLowerCase()] || 2,
+          scope: 'fromOwnSourcesToOpponents', noncombatOnly: true
+        });
+      }
       if (COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text)) {
         out.push({
           id: `${source.instanceId}:dmgPreventLosheel`, source: source.name, side,
@@ -375,6 +406,10 @@ export const replaceDamageAmount = (state, event, replacements = null) => {
   const applies = (r) => {
     if (r.event !== 'damage') return false;
     if (r.combatOnly && !event.isCombat) return false;
+    // EDHREC — Solphim's noncombat-only, and Torbran's coloured source (an
+    // event naming no source card cannot say its colour: it does not apply).
+    if (r.noncombatOnly && event.isCombat) return false;
+    if (r.sourceColor && !(event.sourceCard && cardColors(event.sourceCard.originalCard || event.sourceCard).has(r.sourceColor))) return false;
     switch (r.scope) {
       case 'protectedPermanent':
         return event.targetCard?.instanceId === r.sourceInstanceId &&
@@ -407,10 +442,16 @@ export const replaceDamageAmount = (state, event, replacements = null) => {
   const applicable = all.filter(applies);
   if (applicable.length === 0) return { amount: before, notes: [] };
 
+  // EDHREC — an ADDITIVE damage replacement (Torbran's "plus 2") after the
+  // multipliers: the affected player orders these (CR 616.1), and for damage
+  // dealt to them multiplying first is the order that favours them (3 dealt
+  // under Solphim and Torbran: 3×2+2 = 8, not (3+2)×2 = 10) — the mirror of
+  // the counter family's additive-first, where more is what favours them.
   const ordered = [
     ...applicable.filter(r => r.mode === 'preventAll'),
     ...applicable.filter(r => r.mode === 'preventHalf'),
-    ...applicable.filter(r => r.mode === 'multiply')
+    ...applicable.filter(r => r.mode === 'multiply'),
+    ...applicable.filter(r => r.mode === 'add')
   ];
   let amount = before;
   const notes = [];
@@ -419,6 +460,7 @@ export const replaceDamageAmount = (state, event, replacements = null) => {
     const was = amount;
     if (r.mode === 'preventAll') amount = 0;
     else if (r.mode === 'preventHalf') amount = Math.floor(amount / 2);
+    else if (r.mode === 'add') amount = amount + (r.amount || 0);
     else amount = amount * (r.factor || 2);
     if (amount !== was) {
       notes.push(`[Replacement] "${r.source}": ${was} damage becomes ${amount}${
@@ -771,5 +813,7 @@ export const hasReplacementEffect = (card) => {
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) ||
-    DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text);
+    DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text) ||
+    DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP.test(text) || DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP.test(text) ||
+    text.split('\n').some(line => !!lifeLossDoublerOf(line.trim()));
 };

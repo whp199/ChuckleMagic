@@ -31,6 +31,21 @@ export const lifeGainDoublerOf = (sentence) => {
   return null;
 };
 
+/**
+ * EDHREC — the life-LOSS doubler: "If an opponent would lose life during
+ * your turn, they lose twice that much life instead." (Bloodletter of
+ * Aclazotz). A CR 614 replacement on the losing player's event — damage's
+ * life loss and a plain loss alike (CR 120.3 / 119.3: damage causes loss of
+ * life), never a life payment's arithmetic here, since the engine's payments
+ * are costs. Returns `{ audience: 'opponents', duringOwnTurn: true }` or null.
+ */
+export const lifeLossDoublerOf = (sentence) => {
+  // The printed line carries "(Damage causes loss of life.)" after the sentence.
+  const s = String(sentence || '').replace(/\s*\([^)]*\)/g, '').trim().replace(/\.$/, '');
+  if (/^if an opponent would lose life during your turn, they lose twice that much life instead$/i.test(s)) return { audience: 'opponents', duringOwnTurn: true };
+  return null;
+};
+
 export const lifeGainProhibitionOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
   if (/^your opponents can'?t gain life$/i.test(s)) return { audience: 'opponents' };

@@ -32,7 +32,7 @@ import {observeGraveyardArrivals} from './graveyardArrivals';
 import { escapeCostOf, impendingOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource } from './statics';
-import { lifeGainBlockers, replaceLifeGain } from './lifeGain';
+import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
@@ -2117,6 +2117,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             applied = doubled.amount;
             logs.push(...doubled.lines);
           }
+          // EDHREC — Bloodletter of Aclazotz: an opponent's loss on its
+          // controller's turn is doubled, damage's loss and a plain loss
+          // alike; the damage hit recorded above is unchanged.
+          if (amount < 0) {
+            const doubledLoss = replaceLifeLoss(updated, side, -amount);
+            applied = -doubledLoss.amount;
+            logs.push(...doubledLoss.lines);
+          }
           updated[lifeKey] = (updated[lifeKey] || 0) + applied;
           // 0.6.7 M3 — how much life each side has LOST this turn.
           //
@@ -2142,12 +2150,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             // `{ player: 0, ai: 0 }` at N=2); a seat with no row reads 0.
             const zeroes = () => Object.fromEntries(seatsOf(updated).map(s => [s, 0]));
             const lost = { ...(updated.lifeLostThisTurn || zeroes()) };
-            lost[side] = (lost[side] || 0) + Math.abs(amount);
+            lost[side] = (lost[side] || 0) + Math.abs(applied);
             updated.lifeLostThisTurn = lost;
             // Observe the loss now: a later instruction can remove the
             // listener, but cannot erase a trigger that already happened.
             updated = emitEvent({ ...updated, logHistory: logs.splice(0, logs.length) }, {
-              type: 'lifeLost', controller: side, payload: { lifeLost: -amount, affectedPlayer: side }
+              type: 'lifeLost', controller: side, payload: { lifeLost: -applied, affectedPlayer: side }
             }, ctx).state;
             logs.push(...updated.logHistory);
             updated = { ...updated, logHistory: [] };

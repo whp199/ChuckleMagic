@@ -11,7 +11,7 @@
 // with it (CR 800.4a), so nothing here reads eliminated flags.
 import { seatsOf, zoneKey } from './seats';
 import { computeStatics, staticClauses, hasLostAllAbilities } from './statics';
-import { lifeGainProhibitionOf, lifeGainDoublerOf } from './lifeGainShape';
+import { lifeGainProhibitionOf, lifeGainDoublerOf, lifeLossDoublerOf } from './lifeGainShape';
 import { labelFor } from './seats';
 
 const appliesTo = (prohibition, controller, side) =>
@@ -49,6 +49,37 @@ export const cantGainLife = (state, side) => lifeGainBlockers(state, side).lengt
  * ledger — add the amount and log the lines. The prohibition is asked first
  * by every caller: nothing to double when the gain does not happen.
  */
+/**
+ * EDHREC — a life LOSS for `side`, after Bloodletter of Aclazotz's doubling
+ * (an opponent's loss on Bloodletter's controller's turn). Returns
+ * `{ amount, lines }` like replaceLifeGain; asked by the CHANGE_LIFE applier
+ * (damage and plain loss) and the combat ledger, AFTER the damage layer has
+ * had its say — the damage dealt is unchanged, the life lost is not.
+ */
+export const replaceLifeLoss = (state, side, amount) => {
+  if (!(amount > 0) || !state || typeof state !== 'object' || !side) return { amount, lines: [] };
+  let result = amount;
+  const lines = [];
+  let statics = null;
+  for (const seat of seatsOf(state)) {
+    for (const card of state[zoneKey(seat, 'Battlefield')] || []) {
+      if (!card || card.phasedOut) continue;
+      // Read off the printed lines (the replacement is not a static clause the
+      // grant scan keeps), as hasReplacementEffect reads it.
+      const doubler = String(card.rulesText || '').split('\n').map(lifeLossDoublerOf).find(Boolean);
+      if (!doubler) continue;
+      if (doubler.audience === 'opponents' && seat === side) continue;
+      if (doubler.duringOwnTurn && state.activePlayer !== seat) continue;
+      if (statics === null) statics = computeStatics(state);
+      if (hasLostAllAbilities(statics, card)) continue;
+      const before = result;
+      result *= 2;
+      lines.push(`[Replacement] "${card.name}": ${labelFor(side)} loses ${result} life instead of ${before}.`);
+    }
+  }
+  return { amount: result, lines };
+};
+
 export const replaceLifeGain = (state, side, amount) => {
   if (!(amount > 0) || !state || typeof state !== 'object' || !side) return { amount, lines: [] };
   const life = state[zoneKey(side, 'Life')] ?? 0;
