@@ -71,6 +71,8 @@ import { counterTargetSpec } from './counterTargets';
 
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
 import {searchThenLifeShape,resolveSearchThenLife} from './searchThenLife';
+import {isUnearthAbility} from './unearthShape';
+import {resolveUnearth} from './unearthResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
@@ -1704,6 +1706,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     };
   }
 
+  if(card.isAbility&&isUnearthAbility(card.ability))return resolveUnearth(state,item,ctx);
   if(card.isTrigger&&searchThenLifeShape(card.ability))return resolveSearchThenLife(state,item,ctx);
   if (item.ward) return resolveWard(state,item,ctx);
   if(isRealCard&&frenzyShape(card))return resolveFrenzy(state,item,ctx);
@@ -1891,9 +1894,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if(!target)return declineWith(`"${card.name}" cannot find the same card in its owner's graveyard.`);
       return {handled:true,state:applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller}],controller,ctx)};
     }
-    const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut);
+    const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut&&(!record.unearthId||c.unearthed?.id===record.unearthId));
     if (!target || (record.action === 'sacrifice' && !(state[zoneKey(controller, 'Battlefield')] || []).includes(target))) {
-      return declineWith(`"${card.name}" has no token its controller can ${record.action}.`);
+      return declineWith(`"${card.name}" has no matching permanent its controller can ${record.action}.`);
     }
     return { handled: true, state: applyMutations(popStack(state), [{ type:'MOVE_CARD', cardId:target.instanceId,
       to:record.action === 'exile' ? 'exile' : 'graveyard' }], controller, ctx) };

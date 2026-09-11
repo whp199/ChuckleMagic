@@ -112,6 +112,19 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingAsEntersChoice') {
+    if(request.deferredMutation?.mutation?.unearthed){
+      const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
+      const source=origin&&(state[origin.zoneKey]||[]).find(c=>c.instanceId===origin.cardId&&c.graveyardObjectId===origin.graveyardObjectId);
+      const choice=request.kind==='cardName'?request.nonland===true&&distinct(request.options)&&request.options.length>0:
+        request.kind==='player'?distinct(request.playerOptions)&&request.playerOptions.length>0&&request.playerOptions.every(atTable):
+          ['creatureType','cardType','color','mode','chapter'].includes(request.kind)&&distinct(request.options)&&request.options.length>0;
+      return choice&&human(request.controller)&&text(request.cardId)&&text(request.cardName)&&request.chosen===null&&
+        deferred.controller===request.controller&&mutation.type==='MOVE_CARD'&&mutation.to==='battlefield'&&mutation.controller===request.controller&&
+        text(mutation.unearthed.id)&&text(mutation.unearthed.sourceName)&&text(deferred.answerKey)&&mutation.cardId===deferred.answerKey&&
+        origin?.cardId===mutation.cardId&&origin.zoneKey===request.controller+'Graveyard'&&text(origin.graveyardObjectId)&&!!source&&
+        (deferred.context===undefined||record(deferred.context))&&!request.deferredEntry&&!request.deferredBatch&&!request.deferredTransaction&&
+        !request.rest?.length&&(request.continuations===undefined||Array.isArray(request.continuations)&&request.continuations.every(mutationStep));
+    }
     if(request.kind==='chapter'){
       const choice=asEntersChoice(request.choiceCard);
       if(choice?.kind!=='chapter'||JSON.stringify(choice.options)!==JSON.stringify(request.options)||

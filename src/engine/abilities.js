@@ -1,3 +1,4 @@
+import {isUnearthAbility} from './unearthShape';
 import {CHAPTER_LINE,romanNumber} from './sagaShape';
 import {STRIVE_LINE, LAUNCH_LINE} from './strive';
 import {FLASH_COST_LINE} from './flashCost';
@@ -5405,7 +5406,7 @@ const classifyClause = (clause, card, index) => {
       activationZone: KEYWORD_ZONE[keyword[1].toLowerCase()] || 'battlefield',
       costs: [{ kind: 'mana', cost: parseManaCost(keyword[2].replace(/\s+/g, '')) }],
       effects: [{ kind: keyword[1].toLowerCase(), raw: clause, ...(kw === 'equip' ? {target:'target creature you control'} : {}) }],
-      timing: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? 'sorcery' : 'instant',
+      timing: /^(?:equip|fortify|reconfigure|unearth)$/i.test(keyword[1]) ? 'sorcery' : 'instant',
       targetSpec: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? { scope: 'ownCreature' } : null,
       confidence: 'exact'
     };
@@ -7652,6 +7653,7 @@ export const xBoundToTargetMv = (ability) =>
   (ability.effects || []).some(e => e.kind === 'becomeCopyOfTarget' && e.xBinding === 'targetMv');
 
 export const decisionServedActivated = (ability) => {
+  if(isUnearthAbility(ability))return true;
   if(['activated','loyalty'].includes(ability?.kind)&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;
   if(targetRedirectionShape(ability))return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&ability.effects[0].kind==='opponentSequence')return true;
@@ -8252,7 +8254,7 @@ export const orphanedManaAbilities = (card, statics) =>
 // Mana with additional costs is a manual action, but never a stack response.
 export const graveyardActivatableAbilities = card => compileAbilities(card)
   .filter(a => a.kind === 'activated' && a.activationZone === 'graveyard' &&
-    a.effects?.length === 1 && a.effects[0].kind === 'returnSelfFromGraveyard');
+    a.effects?.length === 1 && ['returnSelfFromGraveyard','unearth'].includes(a.effects[0].kind));
 
 export const manuallyActivatedAbilities = (card, zone = 'battlefield', statics) => zone === 'graveyard'
   ? graveyardActivatableAbilities(card) : [...activatableAbilities(card, statics), ...orphanedManaAbilities(card, statics)];

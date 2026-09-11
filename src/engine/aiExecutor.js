@@ -745,6 +745,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
           (!action.abilityId || !/\bClass\b/i.test(source.typeLine||'')) ? abilities[0] : null);
       if (!ability) break;
+      if (!sandboxMode && ability.timing === 'sorcery' && !canActivateSorcerySpeed(updated, 'ai').ok) break;
       if(counterManaShape(ability)){
         const pending=requestCounterMana(updated,source,ability,'ai'),req=pending.pendingManaAllocation;
         if(!req)break;

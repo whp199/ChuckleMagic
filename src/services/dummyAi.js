@@ -243,7 +243,7 @@ const heldForResponse = (card) => {
 // included to attach available Equipment to a legal creature; anything
 // it can't read is skipped rather than fired blindly.
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
-const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard']);
+const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth']);
 
 const abilityValue = (ability,state,source) => {
   if(graveyardReturnShape(ability))return zoneTargetCandidates(state,graveyardReturnTargetSpec(ability),'ai').length?6:0;

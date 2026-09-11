@@ -1,6 +1,17 @@
 # Next session — Commander support remains in progress
 
-**Latest checkpoint: Read Ahead and Saga sequencing.** Gix now supports its
+**Latest checkpoint: Unearth and departure replacement.** Printed Unearth now
+has paid graveyard activations, haste, a counterable delayed exile and the
+replacement for leaving the battlefield. Blink, ability loss, phasing, mass
+bounce and restored state are covered. See [the milestone](milestones/unearth.md):
+39 new tests and 8,805 passing tests plus one expected failure. Supplied deck D
+is 88/100 card buckets and 149/177 effect rows, with 21 cards retaining unserved
+rows. Seven browser cases and an 84-second four-seat pod pass; Priest actually
+Unearths in that game. The full log also records seven other fallbacks, including
+extra attack triggers. Investigate those before continuing reanimation and
+creature-entry effects, then C and A, then EDHREC.
+
+**Preceding checkpoint: Read Ahead and Saga sequencing.** Gix now supports its
 starting-chapter choice and all three chapters, including a saved mandatory
 tutor that searches and shuffles before losing life. Saga counter jumps,
 proliferation, combined chapter symbols and final-chapter sacrifice use the

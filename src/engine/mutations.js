@@ -513,7 +513,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn'
+    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -1217,6 +1217,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const escapeCounters = ctx.castEntry && card.escaped ? escapeCostOf(card)?.counters || 0 : 0;
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry,
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
+    ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry&&card.suspendHaste?.controller===seat?{suspendHaste:card.suspendHaste}:{}),
     ...('exileCostLink' in scrubbed ? {exileCostLink:ctx.castEntry ? scrubbed.exileCostLink : null} : {}),
     ...(/\{X\}/i.test(scrubbed.manaCost||'') ? {entryX:ctx.castEntry ? Math.max(0,Number(card.xValue)||0) : 0} : {}),
@@ -1246,6 +1247,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     entryOrdinal: stamped.entryOrdinal,
     [fieldKey]: [...(state[fieldKey] || []), cardToInsert]
   };
+  if(overrides.unearthed)updated={...updated,delayedDepartures:[...(updated.delayedDepartures||[]),{
+    controller:seat,cardId:cardToInsert.instanceId,unearthId:overrides.unearthed.id,action:'exile',
+    sourceName:overrides.unearthed.sourceName,after:endStepKeyOf(state,seat)}]};
   // 0.9.2 — JOINS whatever is already open rather than replacing it (the
   // 0.6.0 E8c overwrite); `queueAsEntersChoices` documents the queue shape.
   if (stamped.choice) updated = queueAsEntersChoices(updated, [stamped.choice]);
@@ -1711,7 +1715,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             ? (override || ownerOf(foundCard, ownerHint))
             : ownerOf(foundCard, ownerHint);
           let entryOverrides={tapped,summoningSickness,...(mut.entryCounters?{entryCounters:mut.entryCounters}:{}),
-            ...(mut.entryAddedTypes?{entryAddedTypes:mut.entryAddedTypes}:{})};
+            ...(mut.entryAddedTypes?{entryAddedTypes:mut.entryAddedTypes}:{}),...(mut.unearthed?{unearthed:mut.unearthed}:{})};
           if(to==='battlefield'){
             const resolving=foundZone==='stack'||foundZone==='resolving';
             const prep=preflightMutationEntries(updated,[{card:foundCard,controller:destController,
@@ -1780,6 +1784,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             }
           }
 
+          if(foundZone?.endsWith('Battlefield')&&foundCard.unearthed?.id&&to!=='exile'&&to!=='battlefield'){
+            to='exile';logs.push(`[Unearth] "${foundCard.name}" is exiled instead of leaving for another zone.`);
+          }
           if(foundZone?.endsWith('Battlefield')&&to==='graveyard'&&deathDestination(updated,foundCard,zoneSide)==='Exile'){
             to='exile';logs.push(`[Replacement] "${foundCard.name}" is exiled instead of dying.`);
           }
@@ -4107,9 +4114,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // — overloading a Rift must not launder a permanent you stole. A token
         // that leaves the battlefield ceases to exist, exactly as in a wipe.
         case 'BOUNCE_ALL': {
+          const beforeBounce={...updated},departures=[];
           const filter = mut.filter || {};
           const sides = seatsNamedBy(updated, filter.side, controller);
           const matches = (c) => {
+            if(c.phasedOut)return false;
             const tl = (c.typeLine || '').toLowerCase();
             if (filter.nonland && /\bland\b/.test(tl)) return false;
             if (filter.types && filter.types.length > 0 &&
@@ -4123,12 +4132,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             (updated[fKey] || []).forEach(c => {
               if (!matches(c)) { keep.push(c); return; }
               moved += 1;
+              departures.push({card:c,side});
+              const exiling=!!c.unearthed?.id;
               if (c.isToken) {
-                logs.push(`Token "${c.name}" is returned to hand and ceases to exist.`);
+                logs.push(`Token "${c.name}" is ${exiling?'exiled':'returned to hand'} and ceases to exist.`);
                 return;
               }
               const owner = ownerOf(c, side);
-              const handKey = zoneKey(owner, 'Hand');
+              const destKey = zoneKey(owner, exiling?'Exile':'Hand');
               // Strip battlefield-only state so it returns as a fresh card —
               // a bounced creature must not come back still tapped, still
               // attacking, or still carrying its +1/+1 counters.
@@ -4137,12 +4148,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 'counters', 'attachedTo', 'summoningSickness', 'controller',
                 'controlUntilEndOfTurn', 'controlSourceId', 'floatingFrom']
                 .forEach(k => delete clean[k]);
-              updated[handKey] = [...(updated[handKey] || []), clean];
-              logs.push(`"${c.name}" is returned to ${labelFor(owner)}'s hand.`);
+              updated[destKey] = [...(updated[destKey] || []), clean];
+              logs.push(exiling?`"${c.name}" is exiled instead of returning to hand.`:`"${c.name}" is returned to ${labelFor(owner)}'s hand.`);
             });
             updated[fKey] = keep;
           });
           if (moved === 0) logs.push('No permanents matched — nothing is returned.');
+          // As with a wipe, observers see all departures together and use
+          // the battlefield before the move, including leaving observers.
+          for(const {card,side} of departures){
+            updated=emitPermanentLeft({...updated,logHistory:logs.splice(0)},card,side,
+              {...ctx,beforeBattlefieldState:beforeBounce},{toGraveyard:false}).state;
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          }
+          updated=orderSimultaneousTriggers(updated,beforeBounce.stack);
           break;
         }
 

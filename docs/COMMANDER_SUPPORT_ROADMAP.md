@@ -28,16 +28,16 @@ comparisons at each milestone.
 ## Supplied-deck baseline
 
 The complete deduplicated regression corpus now has **277/310 executable card
-buckets and 484/576 served effect rows**, following the
-[Read Ahead checkpoint](milestones/read-ahead.md).
+buckets and 486/576 served effect rows**, following the
+[Unearth checkpoint](milestones/unearth.md).
 The per-deck measurements below overlap; do not sum them into a corpus total.
 Keep deck sources and raw reports outside tracked files.
 
 | Deck | Executable card buckets | Served effect rows | Cards with one or more unserved rows |
 |---|---:|---:|---:|
-| D | 88/100 | 148/177 | 22 |
+| D | 88/100 | 149/177 | 21 |
 | C | 69/74 | 114/121 | 7 |
-| A | 81/90 | 138/162 | 20 |
+| A | 81/90 | 139/162 | 19 |
 | B (regression coverage) | 81/88 | 138/170 | 22 |
 
 The lists below contain classifier findings. Confirm the missing printed clause
@@ -51,7 +51,7 @@ Brass's Tunnel-Grinder / Tecutlan, the Searing Rift; Breach the Multiverse;
 Flayer of the Hatebound; Incarnation Technique; It That Betrays;
 Liliana, Death's Majesty; Necromancy; Out of the Tombs; Overlord of the Balemurk;
 Overlord of the Mistmoors; Perpetual Timepiece; Phial of Galadriel;
-Piru, the Volatile; Priest of Fell Rites; Serra's Emissary; Terror of the Peaks;
+Piru, the Volatile; Serra's Emissary; Terror of the Peaks;
 Tomb Fortress; Urborg, Tomb of Yawgmoth;
 Valgavoth, Terror Eater.
 
@@ -72,12 +72,15 @@ Preserve the existing shared token-entry transaction and human entry choices.
 
 ### Deck A
 
-Cityscape Leveler; Coalstoke Gearhulk; Cyberdrive Awakener; Cybermen Squadron;
+Coalstoke Gearhulk; Cyberdrive Awakener; Cybermen Squadron;
 Insurrection; Inventors' Fair; Kefka, Court Mage / Kefka, Ruler of Ruin;
 Metalwork Colossus; Missy; Nautiloid Ship; One with the Machine;
 Padeem, Consul of Innovation; Scavenged Brawler; Scrapyard Recombiner;
 Strionic Resonator; Tezzeret, Master of the Bridge; The Indomitable;
 The Valeyard; Waste Not; Weatherlight.
+
+Cityscape Leveler now has no classified gaps after Unearth, but its cast/attack
+trigger and Powerstone rider still need behavioral review.
 
 Review artifact animation, granted abilities, copying and temporary control
 with their timestamps and cleanup. The existing optional copy/retarget path

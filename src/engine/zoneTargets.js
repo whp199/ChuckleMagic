@@ -1,3 +1,4 @@
+import {isUnearthAbility} from './unearthShape';
 import {borrowedArtifactSpec} from './borrowedAbilities';
 import {targetRedirectionSpec} from './targetRedirectionSpec';
 import { liveSeats, opponentsOf, seatIsHuman, zoneKey, labelFor, findPermanent } from './seats';
@@ -185,6 +186,10 @@ export const rememberGraveyardTarget=(state,id,stackItemId)=>{
 // Targets are chosen before activation costs. Preserve this graveyard visit
 // before a sacrifice/exile payment or any resulting trigger can move cards.
 export const rememberAbilityGraveyardTarget=(state,item)=>{
+ if(isUnearthAbility(item.card?.ability)){
+  const remembered=rememberGraveyardTarget(state,item.card.originalCard.instanceId,item.instanceId);
+  return {state:remembered.state,item:{...item,sourceGraveyardObjectId:remembered.objectId}};
+ }
  if(!announcedTriggerSpec(item)?.graveyardIdentity)return {state,item};
  const remembered=rememberGraveyardTarget(state,item.targetCardId,item.instanceId);
  return {state:remembered.state,item:{...item,targetGraveyardObjectId:remembered.objectId}};
