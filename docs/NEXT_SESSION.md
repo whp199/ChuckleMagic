@@ -4,6 +4,12 @@
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.
 
+**Release checkpoint 0.14.0 — The Top Thousand (2026-09-11).** See
+[the release milestone](milestones/the-top-thousand-0140.md). It bundles the
+thirteen EDHREC checkpoints below, from the life and draw events through the
+"whenever you cast" conditions; the numbers at the tag are there. Everything
+after this line is the working record the tag was cut from.
+
 **Latest checkpoint: EDHREC gaps through the "whenever you cast" conditions.**
 Aetherflux Reservoir's "for each spell you've cast this turn" reads the cast
 funnel's per-turn tally; Sram's "an Aura, Equipment, or Vehicle spell" is a
@@ -21,8 +27,8 @@ refused before, and the loot shape draws two. See
 browser cases, 9,163 passing tests plus one expected failure. The cached top
 1,000 is 822/1000 card buckets and 1466/1773 effect rows, with 259 cards
 retaining unserved rows. A fresh 111-second pod passes without stalls or
-refusals. This checkpoint is not a release; 0.13.0 stays the baseline. Next:
-continue down the top 1,000 by shared mechanism.
+refusals. Released as 0.14.0 (the paragraph above). Next: continue down the
+top 1,000 by shared mechanism.
 
 **Preceding checkpoint: EDHREC gaps through the opponent-draw triggers.** Razorkin
 Needlehead's "them" is the drawer (the damage emitter aims "them" / "that

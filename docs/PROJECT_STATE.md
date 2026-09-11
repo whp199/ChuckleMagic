@@ -1,10 +1,14 @@
 # ChuckleMagic — Project State
 
-**As of 2026-09-11 · release checkpoint 0.13.0 — Out of the Tombs**
+**As of 2026-09-11 · release checkpoint 0.14.0 — The Top Thousand**
 
-See [the release milestone](milestones/out-of-the-tombs-0130.md) for the combined scope and validation:
-four working checkpoints on supplied deck D and a first pass over the cached EDHREC top 1,000, each a
-shared mechanism read off printed text. The 0.12.0 record follows.
+See [the release milestone](milestones/the-top-thousand-0140.md) for the combined scope and validation:
+thirteen working checkpoints over the cached EDHREC top 1,000, each a shared mechanism read off
+printed text. The 0.13.0 record follows.
+
+**Release checkpoint 0.13.0 — Out of the Tombs (2026-09-11).**
+See [its milestone](milestones/out-of-the-tombs-0130.md): four working checkpoints on supplied deck D
+and a first pass over the cached EDHREC top 1,000. The 0.12.0 record follows.
 
 **Release checkpoint 0.12.0 — Commander Choices and Convoke (2026-09-09).**
 See [its milestone](milestones/commander-choices-convoke-0120.md).
