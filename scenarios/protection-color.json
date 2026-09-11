@@ -1,0 +1,27 @@
+{
+  "name": "protection-color",
+  "note": "Protection from a chosen colour and the Equipment protections through the real controls: the human's Mother of Runes gives Grizzly Bears protection from red through the colour prompt and Lightning Bolt's picker no longer offers the Bears; Sejiri Shelter gives it green and the red Bolt still may; Commander's Plate under a red-white commander keeps the green Rancor off the Bears while the Bolt may target it; Sword of Feast and Famine keeps the Rancor off and lets the Bolt through.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": {
+    "commander": "Jor Kadeen, the Prevailer",
+    "battlefield": ["Plains", "Plains", "Mountain", "Mountain", "Forest", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Mountain", "Swamp", "Plains", "Island"]
+  },
+  "ai": {
+    "battlefield": [],
+    "hand": [],
+    "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain"]
+  },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

@@ -10,7 +10,27 @@ thirteen EDHREC checkpoints below, from the life and draw events through the
 "whenever you cast" conditions; the numbers at the tag are there. Everything
 after this line is the working record the tag was cut from.
 
-**Latest checkpoint: EDHREC gaps through the casting permissions and locks.**
+**Latest checkpoint: EDHREC gaps through protection from a chosen colour.**
+Mother of Runes' tap and Sejiri Shelter's "gains protection from the color of
+your choice until end of turn" is a rung-only atom aimed like any target grant
+whose colour is the resolution's question — a human is asked through the
+chooseOne request with each colour's grant as its option, an AI seat takes
+the colour of whatever on the stack is aimed at the creature, else the colour
+most present among its opponents' permanents; Commander's Plate's "protection
+from each color that's not in your commander's color identity" is resolved at
+the statics scan from the controller's command zone (every colour with no
+commander); the Swords' "protection from black and from green" has reached
+the host since 0.8.2 and the report's partial-static arm now knows a carried
+protection from an unread one. See
+[the milestone](milestones/edhrec-protection-color.md): 12 new tests, four
+browser cases, 9,197 passing tests plus one expected failure. The cached top
+1,000 is 829/1000 card buckets and 1478/1773 effect rows, with 249 cards
+retaining unserved rows. A fresh 97-second pod passes without stalls,
+refusals or fallbacks. This checkpoint is not a release; 0.14.0 stays the
+baseline. Next: continue down the top 1,000 by shared mechanism (the damage
+and life-loss amplifiers; improvise; the tap-for-mana triggers).
+
+**Preceding checkpoint: EDHREC gaps through the casting permissions and locks.**
 Borne Upon a Wind's and Emergence Zone's "You may cast spells this turn as
 though they had flash" is a per-seat flag for the turn the cast-timing check
 reads beside the standing permissions and the turn change clears; Sigarda's
@@ -1043,7 +1063,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-cast-permissions.mjs`, `scripts/drive-cast-conditions.mjs`, `scripts/drive-opponent-draw.mjs`, `scripts/drive-activate-only-if.mjs`, `scripts/drive-token-replacements.mjs`, `scripts/drive-chosen-type.mjs`, `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-protection-color.mjs`, `scripts/drive-cast-permissions.mjs`, `scripts/drive-cast-conditions.mjs`, `scripts/drive-opponent-draw.mjs`, `scripts/drive-activate-only-if.mjs`, `scripts/drive-token-replacements.mjs`, `scripts/drive-chosen-type.mjs`, `scripts/drive-granted-mana.mjs`, `scripts/drive-mana-or-life.mjs`, `scripts/drive-counter-tax.mjs`, `scripts/drive-uncounterable.mjs`, `scripts/drive-change-target.mjs`, `scripts/drive-channel.mjs`, `scripts/drive-edict-vocabulary.mjs`, `scripts/drive-life-drain.mjs`, `scripts/drive-impending.mjs`, `scripts/drive-deck-d-recursion.mjs`, `scripts/drive-piru-ransom.mjs`, `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and

@@ -1,4 +1,4 @@
-import {commanderEntries} from './commandZone';
+import {commanderEntries, commanderIdentity} from './commandZone';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
 // seat's battlefield and derives per-card { powerDelta, toughnessDelta,
 // grantedKeywords } from anthem/lord/aura-equipment static abilities.
@@ -489,7 +489,29 @@ const keywordParamsFrom = (tail) => {
     out.protection = [...new Set(colors)];
   }
   if (/\bprotection from everything\b/i.test(readable)) out.protection = ['everything'];
+  // EDHREC — Commander's Plate: "protection from each color that's not in
+  // your commander's color identity". The colours are the CONTROLLER's, so
+  // the flag is resolved by `attachParams` at the scan, where the seat is known.
+  if (/\bprotection from each colou?r that'?s not in your commander'?s colou?r identity\b/i.test(readable)) out.protectionOutsideCommanderIdentity = true;
   return out;
+};
+
+const COLOR_WORD_OF = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+
+/**
+ * The attach-clause parameters for `side`'s equipment: keywordParamsFrom's
+ * reading with Commander's Plate's flag resolved to the colours outside the
+ * seat's commander identity — every colour when the seat has no commander,
+ * as the card's ruling says.
+ */
+const attachParams = (tail, state, side) => {
+  const params = keywordParamsFrom(tail);
+  if (!params.protectionOutsideCommanderIdentity) return params;
+  delete params.protectionOutsideCommanderIdentity;
+  const inside = new Set((commanderIdentity(state?.[zoneKey(side, 'CommandZone')]) || []).map(l => COLOR_WORD_OF[l]));
+  const outside = Object.values(COLOR_WORD_OF).filter(w => !inside.has(w));
+  params.protection = [...new Set([...(params.protection || []), ...outside])];
+  return params;
 };
 
 /**
@@ -1553,7 +1575,7 @@ const computeStaticsUncached = (state) => {
         // swallow a clause; scanning the sentence for the PARAMETER only does
         // not, because the sentence is already one attach static (colon,
         // trigger and duration lines are refused upstream).
-        grantParams(rec,keywordParamsFrom(sentence),source);
+        grantParams(rec,attachParams(sentence,state,side),source);
         rec.powerDelta += p;
         rec.toughnessDelta += t;
         grantKeywords(rec,kws,source);
@@ -1574,7 +1596,7 @@ const computeStaticsUncached = (state) => {
         // the CARD.
         if (INEXPRESSIBLE_GRANT_CLAUSE.test(hit[1])) return;
         const kws = expressibleKeywords(hit[1], parseKeywords(hit[1]));
-        const params = keywordParamsFrom(hit[1]);
+        const params = attachParams(hit[1], state, side);
         if (kws.length === 0 && Object.keys(params).length === 0) return;
         const rec = ensure(host.instanceId);
         grantParams(rec,params,source);
@@ -2371,7 +2393,15 @@ export const unclaimedStaticRestriction = (card) => {
       // each printed sentence still doing nothing — the Aether Tunnel shape
       // 0.6.0 E1 was written to close, one keyword family over.
       if (/["“”]/.test(s)) return s;
-      if (/\b(?:hexproof|protection|shroud)\s+from\b/i.test(s)) return s;
+      // 0.8.2 S13 / EDHREC — a protection the parameter reader carries (the
+      // Swords' colour list, Commander's Plate's outside-the-identity list,
+      // "from everything") reaches the host through keywordParams; only a
+      // "from" nobody reads (hexproof from monocolored) is still dropped.
+      if (/\b(?:hexproof|protection|shroud)\s+from\b/i.test(s)) {
+        const params = keywordParamsFrom(s);
+        if (!params.protection && !params.protectionOutsideCommanderIdentity) return s;
+        if (/\b(?:hexproof|shroud)\s+from\b/i.test(s)) return s;
+      }
     }
   }
   return null;

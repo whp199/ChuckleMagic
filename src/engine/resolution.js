@@ -1,4 +1,5 @@
 import {resolveGraveyardPile} from './graveyardPileResolution';
+import { protectionColorOptions } from './protectionColor';
 import {sameDrawnCard} from './drawReveals';
 import {resolveSharedExile} from './sharedExileResolution';
 import {frenzyShape} from './frenzyShape';
@@ -104,7 +105,7 @@ import { matchEffect, getEffectTargetSpec } from './effects';
 import {
   toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, searchSelectionLegal,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
-  overloadEffects, soleReorderSpec,
+  overloadEffects, soleReorderSpec, soleChosenColorProtection,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
   soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
@@ -5516,6 +5517,31 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // compiled rungs for the same reason search does: the order is a decision,
   // so it resolves through a request, and anything that emitted the riders
   // without asking would bury the decision and report success.
+  // EDHREC — "gains protection from the color of your choice until end of
+  // turn" (Mother of Runes' tap, Sejiri Shelter): the target was announced at
+  // activation or cast; the colour is this rung's question. A human is asked
+  // through the chooseOne request with each colour's grant as its option, an
+  // AI seat takes the first (protectionColor.js orders them: the colour of
+  // whatever on the stack is aimed at the creature, else the colour most
+  // present among its opponents' permanents). A target gone by resolution
+  // fizzles the whole thing, as any single-target effect does.
+  if (!card.isTrigger) {
+    const shape = card.isAbility ? soleChosenColorProtection(card.ability ? [card.ability] : []) : soleChosenColorProtection(compiledSpellEffects(card));
+    if (shape) {
+      const name = card.originalCard?.name || card.name;
+      const found = item.targetCardId ? findPermanent(state, item.targetCardId) : null;
+      if (!found || found.card.phasedOut) {
+        return { handled: true, state: { ...popStack(state), logHistory: [...state.logHistory, `"${name}" fizzles — its target is gone.`] } };
+      }
+      const options = protectionColorOptions(state, controller, found.card, shape, { resolvingId: item.instanceId });
+      if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player',
+        sourceCardName: name, choiceKind: 'color', labels: options.map(o => o.label),
+        min: 1, max: 1, optionMutations: options.map(o => o.mutations) }] };
+      return { handled: true, state: applyMutations({ ...popStack(state),
+        logHistory: [...state.logHistory, `${labelFor(controller)} chooses ${options[0].label} for "${name}".`] },
+      options[0].mutations, controller, { ...ctx, resolvingCard: card }) };
+    }
+  }
   // EDHREC — and an ACTIVATED ability whose whole effect is the reorder
   // (Sensei's Divining Top's {1}), on the same terms: the same request for a
   // human, the same printed order for an AI seat.

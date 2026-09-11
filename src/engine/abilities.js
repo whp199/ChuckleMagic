@@ -2865,15 +2865,19 @@ const EFFECT_TEMPLATES = [
     // template that actually owns that shape.
     re: /^(another )?target (attacking )?(creature|permanent)( you control)? gains? (.+?) until end of turn\.?$/i,
     build: (m) => {
-      const parsed = parseKeywordList(m[5]);
+      const parsed = parseKeywordList(m[5], { allowChosen: true });
       // 0.7.0 P4 — carry the FILTER. Without `target` the atom is invisible to
       // TARGETING_KINDS, so nothing ever aimed it and the emitter's
       // `if (targetId)` was never true. "you control" rides along so
       // `ownSideOnly` can narrow the picker to the caster's own board.
-      return parsed
-        ? { kind: 'targetGrant', target: `${m[1] || ''}${m[2] || ''}${m[3]}${m[4] || ''}`.trim(),
-          keywords: parsed.keywords, protection: parsed.protection }
-        : { kind: 'unparsed' };
+      if (!parsed) return { kind: 'unparsed' };
+      const target = `${m[1] || ''}${m[2] || ''}${m[3]}${m[4] || ''}`.trim();
+      // EDHREC — the chosen colour is the resolution rung's question
+      // (protectionColor.js); the atom is rung-only and aimed like targetGrant.
+      if (parsed.protection.includes('chosen')) {
+        return { kind: 'chosenColorProtection', target, keywords: parsed.keywords };
+      }
+      return { kind: 'targetGrant', target, keywords: parsed.keywords, protection: parsed.protection };
     }
   },
   // 0.6.0 E3 — pump AND grant in one sentence: "Target creature you control
@@ -5094,7 +5098,7 @@ const ALL_COLORS = ['white', 'blue', 'black', 'red', 'green'];
  * a LIST of colours, so granting it needs the colours carried explicitly
  * (0.3.4 V5). "protection from all colors" is Akroma's Will.
  */
-const parseKeywordList = (text) => {
+const parseKeywordList = (text, { allowChosen = false } = {}) => {
   const parts = String(text || '').toLowerCase()
     .split(/,|\band\b/).map(s => s.trim()).filter(Boolean);
   if (parts.length === 0) return null;
@@ -5102,6 +5106,16 @@ const parseKeywordList = (text) => {
   const keywords = [];
   const protection = [];
   for (const p of parts) {
+    // EDHREC — "protection from the color of your choice" (Mother of Runes,
+    // Sejiri Shelter): the colour is a resolution-time decision, carried as
+    // the marker 'chosen' for the ONE template that hands it to its rung;
+    // every other grant shape refuses it rather than granting a colour named
+    // "chosen".
+    if (/^protection from the colou?r of your choice$/.test(p)) {
+      if (!allowChosen) return null;
+      protection.push('chosen');
+      continue;
+    }
     // "protection from EACH color" is what Akroma's Will actually prints —
     // the fixture written from memory said "all colors" and the card refused.
     const prot = p.match(/^protection from (each colou?r|all colou?rs|white|blue|black|red|green)$/);
@@ -6912,6 +6926,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   'changeTarget', 'counterUnlessPay',
+  // EDHREC — the chosen-colour protection grant (Mother of Runes, Sejiri Shelter).
+  'chosenColorProtection',
   'choosePerOpponent', 'destroyChosenRandom', 'destroyPerPlayer', 'ownCasualtyCounters',
   'searchTwoSplit', 'revealChosen', 'opponentChoosesOne', 'splitChosenHandGrave',
   'villainousChoice', 'putFromHand', 'gyExileGate', 'whenYouDo', 'gyToTop', 'gyToHandLesser',
@@ -7126,6 +7142,8 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='sacrificeRollReanimate')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='opponentSequence')return abilities;
   if (soleKindredSummons(abilities)) return abilities;
+  // EDHREC — the chosen-colour protection spell (Sejiri Shelter) escapes for its rung.
+  if (soleChosenColorProtection(abilities)) return abilities;
   if (soleOpponentNonlandCast(abilities)) return abilities;
   if (soleSacrificeGain(abilities)) return abilities;
   // 0.7.19 — "Roll two dN and choose one result", on the same terms as the
@@ -7285,6 +7303,8 @@ const TARGETING_KINDS = {
   // in `target` ("creature", "creature you control"). specFor is reached only
   // when that field is set, so an atom without one still aims nothing.
   targetGrant: specFor,
+  // EDHREC — aimed like targetGrant; the colour is chosen at resolution.
+  chosenColorProtection: specFor,
   // 0.7.19 — `targetGrant`'s pump-and-grant sibling, added the day its template
   // learned to carry a filter. Same argument P4 made for the two atoms above:
   // the EMITTER has worked all along (`case 'targetPumpGrant'` emits GRANT_TEMP
@@ -8065,6 +8085,12 @@ export const soleChooseTypeEffect = abilities => {
   return effects.length === 1 && effects[0].kind === 'chooseTypeEffect' ? effects[0] : null;
 };
 
+/** EDHREC — the sole "gains protection from the color of your choice" grant (Mother of Runes' tap, Sejiri Shelter). */
+export const soleChosenColorProtection = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  return effects.length === 1 && effects[0].kind === 'chosenColorProtection' ? effects[0] : null;
+};
+
 export const soleKindredSummons = abilities => {
   const effects = (abilities || []).flatMap(a => a.effects || []);
   return effects.length === 1 && effects[0].kind === 'kindredSummons' ? effects[0] : null;
@@ -8243,6 +8269,8 @@ export const decisionServedActivated = (ability) => {
   // ACTIVATED ability on the same terms as Ponder. Taught here in the same
   // commit as the rung.
   if (ability?.kind === 'activated' && soleReorderSpec([ability])) return true;
+  // EDHREC — Mother of Runes' tap: the colour is the rung's question.
+  if (ability?.kind === 'activated' && soleChosenColorProtection([ability])) return true;
   // Deck D — Tomb Fortress: mill four, then choose a creature card to return.
   if (['activated', 'loyalty'].includes(ability?.kind) && soleMillThenPick(ability)) return true;
   // EDHREC — the edict as a loyalty ability (Liliana, Dreadhorde General's −4).

@@ -1,0 +1,100 @@
+{
+ "cards": [
+  {
+   "name": "Mother of Runes",
+   "typeLine": "Creature — Human Cleric",
+   "rulesText": "{T}: Target creature you control gains protection from the color of your choice until end of turn.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "60433b48-d27f-413c-905c-43839b1943f1"
+  },
+  {
+   "name": "Sejiri Shelter",
+   "typeLine": "Instant",
+   "rulesText": "Target creature you control gains protection from the color of your choice until end of turn.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "d54e4e37-042b-44a5-918d-757308545d4d"
+  },
+  {
+   "name": "Sword of Feast and Famine",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +2/+2 and has protection from black and from green.\nWhenever equipped creature deals combat damage to a player, that player discards a card and you untap all lands you control.\nEquip {2}",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "d0901053-6de0-46d0-9ee3-8d40510236c1"
+  },
+  {
+   "name": "Sword of Hearth and Home",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +2/+2 and has protection from green and from white.\nWhenever equipped creature deals combat damage to a player, exile up to one target creature you own, then search your library for a basic land card. Put both cards onto the battlefield under your control, then shuffle.\nEquip {2}",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "913e6182-706a-4872-8c8a-e146b0ae0738"
+  },
+  {
+   "name": "Commander's Plate",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +3/+3 and has protection from each color that's not in your commander's color identity.\nEquip commander {3}\nEquip {5}",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "cae166de-e681-40a0-83a8-3c17cf40e2fc"
+  },
+  {
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "oracleId": "4457ed35-7c10-48c8-9776-456485fdf070"
+  }
+ ]
+}
