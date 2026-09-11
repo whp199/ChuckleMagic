@@ -1,0 +1,72 @@
+{
+ "cards": [
+  {
+   "name": "Bolt Bend",
+   "typeLine": "Instant",
+   "rulesText": "This spell costs {3} less to cast if you control a creature with power 4 or greater.\nChange the target of target spell or ability with a single target.",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "oracleId": "c20a96f7-aa5a-4c15-b8b1-806685c99b27"
+  },
+  {
+   "name": "Deflecting Swat",
+   "typeLine": "Instant",
+   "rulesText": "If you control a commander, you may cast this spell without paying its mana cost.\nYou may choose new targets for target spell or ability.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "oracleId": "ae120613-97d6-4393-b39d-c3e6c076f5d6"
+  },
+  {
+   "name": "Imp's Mischief",
+   "typeLine": "Instant",
+   "rulesText": "Change the target of target spell with a single target. You lose life equal to that spell's mana value.",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "30ec73ad-c7a1-4527-8dc6-44bdd65b9ba6"
+  },
+  {
+   "name": "Murder",
+   "typeLine": "Instant",
+   "rulesText": "Destroy target creature.",
+   "manaCost": "{1}{B}{B}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "938b4e2c-88d9-4637-bc00-e228920c9a78"
+  }
+ ]
+}

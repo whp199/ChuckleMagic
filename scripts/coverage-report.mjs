@@ -395,6 +395,10 @@ const classify = (card, engine) => {
     if (impulse.length === 1 && engine.abilities.soleKeepSacrifice?.(impulse[0])) {
       return { bucket: 'spellExecutes', executable: true };
     }
+    // EDHREC — the change-the-target spell (Bolt Bend, Deflecting Swat): rung-only.
+    if (engine.abilities.soleChangeTarget?.(impulse)) {
+      return { bucket: 'spellExecutes', executable: true };
+    }
     if (engine.abilities.soleApexShape?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
@@ -988,6 +992,8 @@ export const classifyPerAbility = (card, engine) => {
     if (a.kind === 'spell' && A.soleMillThenPick?.(A.compiledSpellEffects(card)?.[0])) return { text, served: true, by: 'decision' };
     // EDHREC — the edict spell (Blasphemous Edict).
     if (a.kind === 'spell' && A.soleKeepSacrifice?.(A.compiledSpellEffects(card)?.[0])) return { text, served: true, by: 'decision' };
+    // EDHREC — the change-the-target spell.
+    if (a.kind === 'spell' && A.soleChangeTarget?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.groupedGraveyardReturnShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'announced targets'};
     if (a.kind === 'spell' && A.handResolutionCastShape?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };

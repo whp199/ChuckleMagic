@@ -5937,6 +5937,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         min: 1, max: 1, sourceCardName: card.name });
       return;
     }
+    // EDHREC — a stack spec with a filter (a counterspell, a change-the-target
+    // spell) is judged on the stack ITEM, abilities included when it admits
+    // them, and with more than one legal object the human picks through the
+    // zone picker graveyard targets already use; one legal object is taken.
+    if (castSpec?.zone === 'stack' && castSpec.counterFilter) {
+      const candidates = zoneTargetCandidates(castState, castSpec, 'player');
+      if (!candidates.length) { notifyRule(`${card.name} targets ${castSpec.hint} — there is none on the stack.`); return; }
+      if (candidates.length === 1) { executeCastSpell(card, isKicked, candidates[0].instanceId, addlChoice, { isOverloaded, skipOverload }); return; }
+      setZoneTargetChoice({ card, spec: castSpec, isKicked, addlChoice, isOverloaded, skipOverload }); return;
+    }
     if (castSpec?.zone === 'stack') {
       const legalOnStack = ((gameStateRef.current || gameState).stack || [])
         .filter(s => s.card && !s.card.isTrigger && !s.card.isAbility && !s.isTrigger && castSpec.legal(s.card));

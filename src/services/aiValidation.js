@@ -288,6 +288,10 @@ export const validateAiAction = (state, action) => {
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);
       if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(state,zoneSpec,'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal graveyard target.'};
+      // EDHREC — a STACK target named by the action (a change-the-target spell,
+      // a counterspell) must be one the spec admits; an action naming none is
+      // left to the executor's top-of-stack pick, as it always was.
+      if(zoneSpec?.zone==='stack'&&zoneSpec.counterFilter&&action.targetCardId&&!zoneTargetLegal(state,{...zoneSpec,sourceCard:card},'ai',action.targetCardId))return {ok:false,action,reason:`CAST_SPELL: "${card.name}" targets ${zoneSpec.hint}, and that object on the stack is not one.`};
       if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(state,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal creature target.'};
       if (!fixedTargetSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:'CAST_SPELL: choose the required number of distinct legal targets.',action};
       if (action.bestow) {

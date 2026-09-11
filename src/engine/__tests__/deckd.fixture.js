@@ -215,3 +215,16 @@ export const takenuma = (owner, over = {}) => perm(owner, 'takenuma', 'Takenuma,
 export const simianGuide = (owner, over = {}) => perm(owner, 'simian', 'Simian Spirit Guide', 'Creature — Ape Spirit', { rulesText: SIMIAN_GUIDE_TEXT, manaCost: '{2}{R}', cmc: 3, power: '2', toughness: '2', ...over });
 export const talonGates = (owner, over = {}) => perm(owner, 'talon', 'Talon Gates of Madara', 'Land — Gate', { rulesText: TALON_GATES_TEXT, manaCost: '', cmc: 0, ...over });
 export const landCard = (owner, id, name, typeLine) => perm(owner, id, name, typeLine, { manaCost: '', cmc: 0 });
+
+// ---- EDHREC batch: the change-the-target rung — real Scryfall text ----
+export const DEFLECTING_SWAT_TEXT = 'If you control a commander, you may cast this spell without paying its mana cost.\nYou may choose new targets for target spell or ability.';
+export const BOLT_BEND_TEXT = 'This spell costs {3} less to cast if you control a creature with power 4 or greater.\nChange the target of target spell or ability with a single target.';
+export const REDIRECT_LIGHTNING_TEXT = 'As an additional cost to cast this spell, pay 5 life or pay {2}.\nChange the target of target spell or ability with a single target.';
+export const IMPS_MISCHIEF_TEXT = "Change the target of target spell with a single target. You lose life equal to that spell's mana value.";
+export const deflectingSwat = (owner, over = {}) => perm(owner, 'swat', 'Deflecting Swat', 'Instant', { rulesText: DEFLECTING_SWAT_TEXT, manaCost: '{2}{R}', cmc: 3, ...over });
+export const boltBend = (owner, over = {}) => perm(owner, 'boltbend', 'Bolt Bend', 'Instant', { rulesText: BOLT_BEND_TEXT, manaCost: '{3}{R}', cmc: 4, ...over });
+export const redirectLightning = (owner, over = {}) => perm(owner, 'redirectl', 'Redirect Lightning', 'Instant — Lesson', { rulesText: REDIRECT_LIGHTNING_TEXT, manaCost: '{R}', cmc: 1, ...over });
+export const impsMischief = (owner, over = {}) => perm(owner, 'imps', "Imp's Mischief", 'Instant', { rulesText: IMPS_MISCHIEF_TEXT, manaCost: '{1}{B}', cmc: 2, ...over });
+export const murder = (owner, over = {}) => perm(owner, 'murder', 'Murder', 'Instant', { rulesText: 'Destroy target creature.', manaCost: '{1}{B}{B}', cmc: 3, ...over });
+export const giantGrowth = (owner, over = {}) => perm(owner, 'growth', 'Giant Growth', 'Instant', { rulesText: 'Target creature gets +3/+3 until end of turn.', manaCost: '{G}', cmc: 1, ...over });
+export const wrath = (owner, over = {}) => perm(owner, 'wrath', 'Wrath of God', 'Sorcery', { rulesText: "Destroy all creatures. They can't be regenerated.", manaCost: '{2}{W}{W}', cmc: 4, ...over });

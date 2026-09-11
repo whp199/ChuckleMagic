@@ -19,6 +19,10 @@ import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
+import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
+// EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
+// the abilities module it already loads.
+export { changeTargetSpec, soleChangeTarget };
 import { graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
 import {namedActivationProhibitionServed} from './namedActivations';
 import {hasHauntedOneGrant} from './grantedTriggers';
@@ -1968,7 +1972,8 @@ const EFFECT_TEMPLATES = [
   // second template for it produces one that never matches, which is precisely
   // what the first draft of Z1 did.
   {
-    re: /^(?:you\s+)?lose life equal to (?:that permanent'?s?|its) (?:mana value|converted mana cost)$/i,
+    // EDHREC — "that spell's mana value" (Imp's Mischief): the target on the STACK.
+    re: /^(?:you\s+)?lose life equal to (?:that permanent'?s?|that spell'?s?|its) (?:mana value|converted mana cost)$/i,
     build: () => ({ kind: 'life', amountRef: 'targetMv', sign: -1, who: 'you' })
   },
 
@@ -3079,6 +3084,20 @@ const EFFECT_TEMPLATES = [
   {
     re: /^this ability triggers only once each turn\.?$/i,
     build: () => ({ kind: 'oncePerTurn' })
+  },
+  // EDHREC — the change-the-target rung (engine/changeTarget.js): "with a
+  // single target" is a targeting restriction the stack spec enforces; "or
+  // ability" admits triggered and activated items. Rung-only.
+  {
+    re: /^change the target of target (spell or ability|spell) with a single target\.?$/i,
+    build: (m) => ({ kind: 'changeTarget', mode: 'single', allowAbilities: /ability/i.test(m[1]), filterText: `${m[1]} with a single target` })
+  },
+  // "You may choose new targets …" reaches here WITHOUT its "you may" (the
+  // may arm strips it and marks the atoms optional), so the inner form is
+  // the one that matches; the outer form is kept for a direct parse.
+  {
+    re: /^(?:you may )?choose new targets for target (spell or ability|spell)\.?$/i,
+    build: (m) => ({ kind: 'changeTarget', mode: 'new', optional: true, allowAbilities: /ability/i.test(m[1]), filterText: m[1] })
   },
   // EDHREC — Channel's cost rider on the five legendary lands (Boseiju,
   // Otawara, Eiganjo, Sokenzan, Takenuma): a fact about the ability's COST,
@@ -4964,7 +4983,11 @@ const parseKeywordList = (text) => {
 };
 
 // Properties of the spell honoured by other rungs (see classifyClause).
-const SPELL_PROPERTY_RE = /^this spell can'?t be countered\.?$/i;
+// EDHREC — Bolt Bend's conditional self-discount is a PROPERTY of the spell,
+// not an effect: statics.js's selfCostReductionFor reads the printed line
+// when the cost is paid, and the casting-modifier filter keeps it out of
+// the resolution list.
+const SPELL_PROPERTY_RE = /^(?:this spell can'?t be countered|this spell costs \{\d+\} less to cast if you control a creature with power \d+ or greater)\.?$/i;
 
 // ---------------------------------------------------------------------------
 // Alternative casting costs — "pitch" spells (0.3.4 V2)
@@ -6687,6 +6710,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'lookTargetHand', 'pickFromHand', 'discardChosen',
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
+  'changeTarget',
   'choosePerOpponent', 'destroyChosenRandom', 'destroyPerPlayer', 'ownCasualtyCounters',
   'searchTwoSplit', 'revealChosen', 'opponentChoosesOne', 'splitChosenHandGrave',
   'villainousChoice', 'putFromHand', 'gyExileGate', 'whenYouDo', 'gyToTop', 'gyToHandLesser',
@@ -6891,6 +6915,9 @@ export const compiledSpellEffects = (card) => {
   // escapes for its own rung, which walks every printed seat through the
   // same request the trigger printing has always used.
   if (abilities.length === 1 && soleKeepSacrifice(abilities[0])) return abilities;
+  // EDHREC — the change-the-target spell escapes for its own rung; a life
+  // rider (Imp's Mischief) rides along, anything else refuses whole.
+  if (soleChangeTarget(abilities)) return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='lookChooseGraveyard')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='sacrificeRollReanimate')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='opponentSequence')return abilities;
@@ -8512,6 +8539,8 @@ export const sequencedTargetSpecs = (ability) => {
  */
 export const compiledSpellTargetSpec = (card) => {
   for (const ability of compiledSpellEffects(card)) {
+    // EDHREC — a change-the-target spell aims at the STACK (engine/changeTargetSpec.js).
+    const change = changeTargetSpec(ability); if (change) return change;
     const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
     const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
     const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
@@ -9079,8 +9108,9 @@ export const toMutations = (ability, ctx = {}) => {
   const mvOfTarget = (e) => {
     if (e.amountRef !== 'targetMv') return null;
     if (!state || !targetId) return null;
-    const found = allOf(state, 'Battlefield')
-      .find(c => c.instanceId === targetId);
+    // EDHREC — the target may be a SPELL on the stack (Imp's Mischief).
+    const found = allOf(state, 'Battlefield').find(c => c.instanceId === targetId) ||
+      (state.stack || []).find(s => s.instanceId === targetId)?.card;
     if (!found) return null;
     const mv = found.cmc ?? found.manaValue ?? found.convertedManaCost;
     return typeof mv === 'number' && Number.isFinite(mv) ? mv : null;

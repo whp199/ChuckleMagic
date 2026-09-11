@@ -2356,6 +2356,16 @@ export const selfCostReductionFor = (spell, state, side) => {
   if (/^undaunted\b/im.test(text)) return -opponentsOf(state, asSeat(side, 'ai')).length + 0;
   const xMetric = xReductionMetricOf(text);
   if (xMetric) return -xMetric(state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [], state) + 0;
+  // EDHREC — Bolt Bend's "This spell costs {3} less to cast if you control a
+  // creature with power 4 or greater": a conditional self-reduction, read
+  // against LIVE power (counters and anthems count), closed to that shape.
+  const conditional = text.match(/\bthis spell costs \{(\d+)\} less to cast if you control a creature with power (\d+) or greater\b/i);
+  if (conditional) {
+    const field = state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [];
+    const statics = state ? computeStatics(state) : null;
+    const has = field.some(c => !c.phasedOut && isCreature(c) && getStats(c, statics ? staticsFor(statics, c) : undefined).power >= Number(conditional[2]));
+    return has ? -Number(conditional[1]) + 0 : 0;
+  }
   const affinity = text.match(AFFINITY_RE);
   const explicit = text.match(SELF_REDUCTION_RE);
   if (!affinity && !explicit) return 0;

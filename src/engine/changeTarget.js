@@ -1,0 +1,142 @@
+// EDHREC — the change-the-target RUNG: a resolving spell (Bolt Bend, Redirect
+// Lightning, Imp's Mischief, Deflecting Swat) points one target of the
+// spell or ability it targeted somewhere else. The new target has to be
+// legal for the ORIGINAL as its controller cast it (CR 115.7), so the
+// candidates come from the copy rung's slot reader, which already answers
+// that question for a copy's new targets; the change is written with the
+// same patch a copy is written with, and the becomes-the-target listeners
+// hear it. One occurrence is changed per resolution.
+import { compiledSpellEffects, toMutations } from './abilities';
+import { changeTargetShape, soleChangeTarget } from './changeTargetSpec';
+import { copyTargetSlots, copyTargetCandidates, copyTargetPatch, copyTargetName } from './copyTargets';
+import { aimedPolarity, POLARITY } from './polarity';
+import { permanentValue } from './sequencedTargets';
+import { findPermanent, seatIsHuman, isSeatId } from './seats';
+import { applyMutations } from './mutations';
+import { observeTargetEvents } from './targetEvents';
+import { registerResumer } from './resumers';
+
+const seatOfTarget = (state, id) => isSeatId(id) ? id : findPermanent(state, id)?.seat || null;
+
+/**
+ * Every (slot, candidate) change the original admits: a candidate the
+ * original's controller could have chosen for that slot, other than the
+ * one already there. Null when a slot's target structure is unreadable.
+ */
+export const changeTargetOptions = (state, original) => {
+  const slots = copyTargetSlots(original);
+  if (slots.some(slot => !slot.spec)) return null;
+  return slots.flatMap((slot, index) => copyTargetCandidates(state, original, original.controller, slot)
+    .filter(c => c.instanceId !== slot.id)
+    .filter(c => !slots.some((other, j) => j !== index && other.id === c.instanceId &&
+      (slot.distinct || (slot.distinctMode !== undefined && other.mode === slot.distinctMode))))
+    .map(c => ({ index, currentId: slot.id, targetId: c.instanceId, ...(slot.mode !== undefined ? { mode: slot.mode } : {}) })));
+};
+
+const polarityOf = (original) => {
+  const effects = original.card?.ability?.effects || compiledSpellEffects(original.card).flatMap(a => a.effects || []);
+  if (aimedPolarity(effects) === POLARITY.HARM || effects.some(e => ['damage', 'dividedDamage', 'destroy', 'exileTarget', 'bounce'].includes(e.kind))) return POLARITY.HARM;
+  return aimedPolarity(effects);
+};
+
+/**
+ * The AI's change, or null to leave the targets alone: harm goes to the most
+ * valuable target that is not the AI's (the original's controller's own
+ * permanents first), a gift comes home to the AI's most valuable permanent.
+ */
+export const aiChangeTarget = (state, original, controller, options) => {
+  if (!options?.length) return null;
+  const polarity = polarityOf(original);
+  const valueOf = (id) => isSeatId(id) ? 0 : permanentValue(findPermanent(state, id)?.card || {});
+  if (polarity === POLARITY.HARM) {
+    const away = options.filter(o => seatOfTarget(state, o.targetId) !== controller);
+    if (away.length === 0) return null;
+    const theirs = away.filter(o => seatOfTarget(state, o.targetId) === original.controller);
+    const pool = theirs.length ? theirs : away;
+    return pool.sort((a, b) => valueOf(b.targetId) - valueOf(a.targetId))[0];
+  }
+  if (polarity === POLARITY.GIFT) {
+    const mine = options.filter(o => seatOfTarget(state, o.targetId) === controller);
+    return mine.sort((a, b) => valueOf(b.targetId) - valueOf(a.targetId))[0] || null;
+  }
+  return null;
+};
+
+/** Does `original` aim harm at `controller`'s permanent (or face) with somewhere else to send it? */
+export const protectiveChangeTarget = (state, original, controller) => {
+  if (!original || original.countered || original.controller === controller) return false;
+  if (polarityOf(original) !== POLARITY.HARM) return false;
+  const slots = copyTargetSlots(original);
+  if (!slots.some(slot => seatOfTarget(state, slot.id) === controller)) return false;
+  const options = changeTargetOptions(state, original) || [];
+  return options.some(o => seatOfTarget(state, o.currentId) === controller && seatOfTarget(state, o.targetId) !== controller);
+};
+
+const applyChange = (state, original, option) => {
+  const ids = copyTargetSlots(original).map((slot, i) => i === option.index ? option.targetId : slot.id);
+  const changed = { ...original, ...copyTargetPatch(original, ids, state) };
+  return observeTargetEvents({ ...state, stack: state.stack.map(i => i === original ? changed : i) });
+};
+
+/** Pop the redirecting spell, apply its riders, file it — the same finish whichever way the change went. */
+const finish = ({ state, item, card, controller, ctx, shape, popStack, line }) => {
+  const original = state.stack.find(i => i.instanceId === item.targetCardId);
+  const riders = shape.riders.length
+    ? toMutations({ effects: shape.riders }, { controller, sourceCard: card, targetId: original?.instanceId || item.targetCardId, state })
+    : [];
+  const popped = popStack(state);
+  return { handled: true, state: applyMutations(
+    { ...popped, logHistory: [...popped.logHistory, line] }, riders, controller, { ...ctx, resolvingCard: card }) };
+};
+
+const settle = ({ state, item, card, controller, ctx, shape, popStack, option }) => {
+  const original = state.stack.find(i => i.instanceId === item.targetCardId);
+  if (!original) return finish({ state, item, card, controller, ctx, shape, popStack, line: `[Fizzle] "${card.name}" — its target has left the stack.` });
+  if (!option) return finish({ state, item, card, controller, ctx, shape, popStack, line: `[Redirect] "${card.name}" leaves the targets of "${original.card.name}" as they are.` });
+  const next = applyChange(state, original, option);
+  return finish({ state: next, item, card, controller, ctx, shape, popStack,
+    line: `[Redirect] "${card.name}" changes target ${option.index + 1} of "${original.card.name}" from "${copyTargetName(state, option.currentId)}" to "${copyTargetName(state, option.targetId)}".` });
+};
+
+registerResumer('changeTarget', (request, ctx) => ({
+  decide: () => null,
+  settle: (state, answers) => {
+    const { itemId, options } = request.payload;
+    const item = state.stack.find(i => i.instanceId === itemId);
+    if (!item) return state;
+    const shape = soleChangeTarget(compiledSpellEffects(item.card));
+    if (!shape) return state;
+    const pick = options[answers.at(-1)?.answer] || null;
+    const popStack = (s) => ({ ...s, stack: (s.stack || []).filter(i => i.instanceId !== itemId) });
+    return settle({ state, item, card: item.card, controller: item.controller, ctx, shape, popStack, option: pick && pick.keep ? null : pick }).state;
+  }
+}));
+
+/** The rung: called with the resolving redirect SPELL. */
+export const resolveChangeTarget = ({ state, item, card, controller, ctx, popStack, shape }) => {
+  const original = state.stack.find(i => i.instanceId === item.targetCardId);
+  if (!original || original.countered) {
+    return finish({ state, item, card, controller, ctx, shape, popStack, line: `[Fizzle] "${card.name}" — its target is no longer on the stack.` });
+  }
+  const options = changeTargetOptions(state, original);
+  // An unreadable target structure belongs to manual resolution, not to a
+  // successful no-op.
+  if (options === null) return { handled: false };
+  if (options.length === 0) {
+    return finish({ state, item, card, controller, ctx, shape, popStack, line: `[Redirect] "${card.name}" cannot change a target of "${original.card.name}" — nothing else is a legal target.` });
+  }
+  if (!seatIsHuman(state, controller)) {
+    const pick = aiChangeTarget(state, original, controller, options) || (shape.atom.optional ? null : options[0]);
+    return settle({ state, item, card, controller, ctx, shape, popStack, option: pick });
+  }
+  const labels = options.map(o => `Target ${o.index + 1}${o.mode !== undefined ? ` (mode ${o.mode + 1})` : ''}: ${copyTargetName(state, o.currentId)} → ${copyTargetName(state, o.targetId)}`);
+  const choices = shape.atom.optional ? [...options, { keep: true }] : options;
+  return { handled: true, state: { ...state, pendingResolutionChoice: {
+    type: 'resolutionChoice', kind: 'options', controller, who: controller, audience: controller,
+    sourceCardName: card.name, choiceLabel: 'new target',
+    choiceNote: `${changeTargetShape(compiledSpellEffects(card)[0])?.mode === 'single' ? 'Change the target' : 'Choose a new target'} of ${original.card.name}.`,
+    labels: shape.atom.optional ? [...labels, 'Keep the current targets'] : labels,
+    min: 1, max: 1, resumeKey: 'changeTarget', remainingSeats: [], answers: [],
+    payload: { itemId: item.instanceId, options: choices }
+  } } };
+};

@@ -6,6 +6,8 @@ import {suspendActionError,suspendPayment} from '../engine/suspendAction';
 import {commanderIdentity,commandersInZone} from '../engine/commandZone';
 import {protectiveRedirection} from '../engine/targetRedirection';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
+import { soleChangeTarget, changeTargetSpec } from '../engine/changeTargetSpec';
+import { protectiveChangeTarget } from '../engine/changeTarget';
 import { opponentImpulseChoice, playableExiledLands } from '../engine/abilities';
 import { zoneTargetCandidates } from '../engine/zoneTargets';
 import {graveyardReturnShape,graveyardReturnTargetSpec} from '../engine/graveyardReturns';
@@ -970,6 +972,21 @@ export const generateDummyResponse = (gameState) => {
       item.card.originalCard?.instanceId===card.instanceId&&item.targetCardId===top.instanceId))continue;
     return {thoughtProcess:`Protecting another permanent with ${card.name}.`,dialogue:'',
       actions:[{type:'ACTIVATE_ABILITY',cardId:card.instanceId,abilityId:ability.id,targetCardId:top.instanceId}]};
+  }
+
+  // EDHREC — a change-the-target spell (Bolt Bend, Deflecting Swat, Imp's
+  // Mischief) in response to harm aimed at this seat's permanent, when the
+  // original has somewhere else to go: cast it at the top object, and the
+  // rung's policy sends the harm to the most valuable target that is not
+  // this seat's.
+  if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.countered) {
+    const deflect = options.spells.find(option => {
+      const abilities = compiledSpellEffects(option.card);
+      return !!soleChangeTarget(abilities) && changeTargetSpec(abilities[0])?.legal(top, null, gameState) &&
+        protectiveChangeTarget(gameState, top, 'ai');
+    });
+    if (deflect) return { thoughtProcess: `Redirecting "${top.card?.name || 'that object'}" with ${deflect.card.name}.`, dialogue: '',
+      actions: [{ type: 'CAST_SPELL', cardId: deflect.card.instanceId, targetCardId: top.instanceId }] };
   }
 
   // Flash exploit creatures counter through a later triggered ability. They

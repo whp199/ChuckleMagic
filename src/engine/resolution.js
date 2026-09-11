@@ -7,6 +7,8 @@ import {borrowedArtifactSpec} from './borrowedAbilities';
 import {resolveBorrowedAbilities} from './borrowedAbilityResolution';
 import {targetRedirectionShape} from './targetRedirectionSpec';
 import {resolveTargetRedirection} from './targetRedirection';
+import { resolveChangeTarget } from './changeTarget';
+import { soleChangeTarget } from './changeTargetSpec';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
@@ -2988,6 +2990,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         });
       }
     }
+  }
+
+  // EDHREC — the change-the-target SPELL (Bolt Bend, Redirect Lightning,
+  // Imp's Mischief, Deflecting Swat): its own rung, before the generic spell
+  // path, which would emit nothing for a rung-only atom.
+  if (!card.isAbility && !card.isTrigger) {
+    const shape = soleChangeTarget(compiledSpellEffects(card));
+    if (shape) return resolveChangeTarget({ state, item, card, controller, ctx, popStack, shape });
   }
 
   // 0.6.0 E7b — trigger effects aimed at ANY target or a target PLAYER

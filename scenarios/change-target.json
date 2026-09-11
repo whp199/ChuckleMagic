@@ -1,0 +1,87 @@
+{
+  "name": "change-target",
+  "note": "The change-the-target rung through the real controls at four seats: the practice opponent casts Feed the Swarm at the human's best creature; the human answers with Bolt Bend (paid {R} with a 4-power creature out) through the stack picker and the new-target modal, sending it at another opponent's creature \u2014 the spell says \"an opponent controls\", so the caster's own creature is never a legal new target; then Imp's Mischief, which also costs the human the spell's mana value in life.",
+  "turn": 5,
+  "phase": "end",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "battlefield": [
+      "Chameleon Colossus",
+      "Dauthi Horror",
+      "Mountain",
+      "Swamp",
+      "Swamp"
+    ],
+    "hand": [
+      "Bolt Bend"
+    ],
+    "library": [
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain"
+    ]
+  },
+  "ai": {
+    "battlefield": [
+      "Audacious Reshapers",
+      "Swamp",
+      "Swamp",
+      "Swamp"
+    ],
+    "hand": [
+      "Feed the Swarm"
+    ],
+    "library": [
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp",
+      "Swamp"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai3": {
+    "battlefield": [
+      "Dark-Dweller Oracle"
+    ],
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}
