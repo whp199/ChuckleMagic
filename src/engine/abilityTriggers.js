@@ -1,3 +1,4 @@
+import {chapterReached} from './sagaShape';
 // Compiled triggered abilities (0.3.0 R4).
 //
 // Reads the "When[ever] <condition>" half of a triggered ability and decides
@@ -120,9 +121,8 @@ const EVENT_PATTERNS = [
   // control attack", Alibou): the verb is "attack", which the singular rule
   // below cannot see, so the trigger classified as no event at all and could
   // never be matched at resolution. Narrowed to the "one or more" wording on
-  // purpose — the bus emits one attack event per declared attacker, so this
-  // wording fires per attacker rather than once per combat, a pre-existing
-  // bus limit the enactor path shared and this does not widen.
+  // purpose. The attack bus chooses the first qualifying artifact creature
+  // in a declaration, so Alibou triggers only once for that group.
   // 0.7.19 — BEFORE the two generic attack rows, which would otherwise keep
   // claiming it. "Attacks and isn't blocked" is not the attack event: the
   // attack bus fires at DECLARE ATTACKERS, when no block has been declared and
@@ -381,6 +381,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 
   const wantType = subjectTypeOf(ability.trigger);
   if (wantType && subject && !typeOf(subject).includes(wantType)) return false;
+  if(/^whenever one or more artifact creatures you control attack$/i.test(ability.trigger||'')&&
+    (!subject||!(/\bartifact\b/i.test(typeOf(subject))&&/\bcreature\b/i.test(typeOf(subject)))))return false;
 
   // 0.7.19 — a NEGATED subject type ("whenever you cast a NONCREATURE
   // spell", Shark Typhoon). subjectTypeOf cannot see it — \bcreature\b has no
@@ -467,7 +469,7 @@ export const matchTriggeredAbilities = (card, eventType, ctx = {}) =>
     // the enactor, which with an LLM configured is handed a trigger the card
     // does not have. 0.6.3 H3 closed this for the statics rung; this is the
     // trigger rung's half of the same rule.
-    .filter(a => abilityIsLive(card, a))
+    .filter(a => a.stage?.kind==='chapter'&&eventType==='sagaChapter'?chapterReached(card,a,ctx.state,ctx.payload||ctx):abilityIsLive(card, a))
     .filter(a => !tokenBlocked(card, a))
     .filter(a => triggerMatches(a, card, eventType, ctx));
 
@@ -494,7 +496,7 @@ const tokenBlocked = (card, ability) =>
 export const tokenSilencesTriggers = (card, eventType, ctx = {}) => {
   if (!card?.isToken) return false;
   const matching = compileAbilities(card)
-    .filter(a => abilityIsLive(card, a))
+    .filter(a => a.stage?.kind==='chapter'&&eventType==='sagaChapter'?chapterReached(card,a,ctx.state,ctx.payload||ctx):abilityIsLive(card, a))
     .filter(a => triggerMatches(a, card, eventType, ctx));
   return matching.length > 0 && matching.every(a => tokenBlocked(card, a));
 };

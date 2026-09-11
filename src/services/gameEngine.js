@@ -1,3 +1,4 @@
+import {offerFirstDraw} from '../engine/drawReveals';
 import {backgroundPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
 import {collectUntapTriggers} from '../engine/untap';
@@ -358,30 +359,33 @@ export const drawCards = (state, side, n = 1) => {
   const handKey = zoneKey(seat, 'Hand');
   const deckedKey = zoneKey(seat, 'DeckedOut');
 
-  const library = [...(state[libKey] || [])];
-  const hand = [...(state[handKey] || [])];
-  const logs = [...state.logHistory];
-  let decked = state[deckedKey];
-
-  for (let i = 0; i < n; i++) {
-    if (library.length === 0) {
-      decked = true;
-      logs.push(`System: ${labelFor(seat)} attempts to draw from an empty library — that's a game loss!`);
+  let next = {...state, [libKey]:[...(state[libKey] || [])], [handKey]:[...(state[handKey] || [])],
+    logHistory:[...(state.logHistory || [])]};
+  const count = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  let logged = false, drawnCount = 0;
+  for (let i = 0; i < count; i++) {
+    if (!next[libKey].length) {
+      next = {...next, [deckedKey]:true, logHistory:[...next.logHistory,
+        `System: ${labelFor(seat)} attempts to draw from an empty library — that's a game loss!`]};
       break;
     }
-    hand.push(library.shift());
+    const card = next[libKey][0], drawIndex = (next.drawsThisTurn?.[seat] || 0) + 1;
+    next = {...next, [libKey]:next[libKey].slice(1), [handKey]:[...next[handKey], card],
+      drawsThisTurn:{...(next.drawsThisTurn || {}), [seat]:drawIndex},
+      pendingDrawEvents:[...(next.pendingDrawEvents || []), {type:'draw', controller:seat, subject:card, payload:{drawIndex}}],
+      logHistory:next.logHistory};
+    drawnCount++;
+    if (drawIndex === 1 && !state.mulliganPhase) {
+      const before = next;
+      next = offerFirstDraw(next, seat, card, count - i - 1, generateInstanceId);
+      if (next !== before) {next = {...next, logHistory:[...before.logHistory, `${labelFor(seat)} draws a card.`, ...next.logHistory.slice(before.logHistory.length)]};logged = true;}
+      if (next.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') break;
+    }
   }
-  if (n > 0 && !decked) {
-    logs.push(`${labelFor(seat)} draws ${n === 1 ? 'a card' : `${n} cards`}.`);
-  }
-
-  return {
-    ...state,
-    [libKey]: library,
-    [handKey]: hand,
-    [deckedKey]: decked,
-    logHistory: logs
-  };
+  const unlogged = drawnCount - (logged ? 1 : 0);
+  if (unlogged > 0) next = {...next, logHistory:[...next.logHistory,
+    `${labelFor(seat)} draws ${unlogged === 1 ? 'a card' : `${unlogged} cards`}.`]};
+  return next;
 };
 
 // ---------------------------------------------------------------------------
@@ -609,6 +613,7 @@ export const progressPhase = (state) => {
     // like the two counters above it.
     updatedState.lifeLostThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     delete updatedState.creatureDiedThisTurn;
+    updatedState.drawsThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     updatedState.lifeGainedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     // 0.7.19 — cleared beside it, and for the same reason: "this turn" is the
     // whole restriction, and a tracker that leaks would open Spinerock Knoll on

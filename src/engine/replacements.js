@@ -524,9 +524,9 @@ const TRIGGER_AGAIN =
 // OWN triggers and non-creatures' too; what they key on is the EVENT — its
 // type and its subject — which is why `extraTriggerTimes` takes the event now.
 const CAUSE_TRIGGER_AGAIN =
-  /if (?:an? |one or more )?([\w ,]+?) (entering the battlefield|dying|attacking|dealing combat damage to a player) causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time/i;
+  /if (?:an? |one or more )?([\w ,]+?) (entering(?: the battlefield)?|dying|attacking|dealing combat damage to a player) causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time/i;
 const CAUSE_EVENTS = {
-  'entering the battlefield': 'etb', dying: 'dies', attacking: 'attack',
+  entering: 'etb', 'entering the battlefield': 'etb', dying: 'dies', attacking: 'attack',
   'dealing combat damage to a player': 'combatDamageToPlayer'
 };
 
@@ -549,32 +549,34 @@ const causeApplies = (doubler, event, doublerSide) => {
   return doubler.types.some(t => t === 'permanent' || line.includes(t));
 };
 
-export const extraTriggerTimes = (state, listener, side, event = null) => {
+export const extraTriggerTimes = (state, listener, side, event = null, statics = null) => {
   if (!listener) return 0;
   // The cause family first: it has no creature-listener requirement.
   let causeExtra = 0;
   (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).forEach(source => {
+    if (source.phasedOut || statics?.get(source.instanceId)?.losesAbilities) return;
     const doubler = causeDoublerOf(source);
     if (doubler && causeApplies(doubler, event, side)) causeExtra += 1;
   });
-  return causeExtra + throneExtraTimes(state, listener, side);
+  return causeExtra + throneExtraTimes(state, listener, side, statics);
 };
 
-const throneExtraTimes = (state, listener, side) => {
+const throneExtraTimes = (state, listener, side, statics) => {
   // 0.5.1: read the DERIVED line, so a type granted by the Throne's own
   // "chosen type in addition to its other types" clause counts here too.
-  if (!/creature/i.test(effectiveTypeLine(listener))) return 0;
+  if (!/creature/i.test(effectiveTypeLine(listener, statics))) return 0;
 
   const field = state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [];
   let extra = 0;
   field.forEach(source => {
+    if (source.phasedOut || statics?.get(source.instanceId)?.losesAbilities) return;
     if (source.instanceId === listener.instanceId) return;        // "another"
     if (!TRIGGER_AGAIN.test(String(source.rulesText || ''))) return;
     const chosen = String(source.chosenType || '').toLowerCase();
     // No chosen type means it doubles NOTHING. An unstamped Throne doubling
     // every trigger is the over-claim direction, and the one nobody notices.
     if (!chosen) return;
-    if (!effectiveTypeLine(listener).toLowerCase().includes(chosen)) return;
+    if (!effectiveTypeLine(listener, statics).toLowerCase().includes(chosen)) return;
     extra += 1;
   });
   return extra;

@@ -20,7 +20,6 @@ import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
 import { compiledSpellTargetSpec } from '../engine/abilities';
-import { legalPlayerTargets } from '../engine/playerProtection';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { validateCosts } from '../engine/abilityCosts';
@@ -297,7 +296,7 @@ export const validateAiAction = (state, action) => {
         }
         card = bestowCard(card);
       }
-      if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(state).includes(action.targetCardId)) {
+      if (compiledSpellTargetSpec(card)?.zone === 'players' && !zoneTargetLegal(state,compiledSpellTargetSpec(card),'ai',action.targetCardId)) {
         return { ok: false, reason: `CAST_SPELL: "${card.name}" requires a legal player target.`, action };
       }
       const castPayment = validateAdditionalCastPayment(card, state, 'ai', action, { checkTarget: true });

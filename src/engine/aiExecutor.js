@@ -1,10 +1,13 @@
+import {addStriveCost} from './strive';
+import {requiredFlashCost} from './castingTiming';
+import {resolutionCastCost} from './resolutionCastPermission';
 import {replicateTapCost} from './replicate';
 import {suspendFromHand} from './suspendAction';
 import {commanderIdentity,commanderEntry,updateCommander} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
 import { payManaPool, applyManaTapPlan } from './manaPool';
-import { zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
+import { rememberAbilityGraveyardTarget, zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
 import {sequencedTargetSpecs} from './abilities';
 import {sequencedTargetLegal} from './sequencedTargets';
 import { resolutionCastAllowed } from './resolutionCastPermission';
@@ -67,7 +70,6 @@ import { effectiveCost, computeStatics } from './statics';
 import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
 import { compiledSpellTargetSpec } from './abilities';
-import { legalPlayerTargets } from './playerProtection';
 import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, validateAdditionalCastPayment, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
 import { fixedTargetSelection } from './fixedTargets';
 import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
@@ -303,7 +305,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": choose a legal creature or permanent to enchant.`);break;
           }
         }
-        if (compiledSpellTargetSpec(card)?.zone === 'players' && !legalPlayerTargets(updated).includes(action.targetCardId)) {
+        if (compiledSpellTargetSpec(card)?.zone === 'players' && !zoneTargetLegal(updated,compiledSpellTargetSpec(card),'ai',action.targetCardId)) {
           toasts.push({ type: 'warning', message: `${card.name} requires a legal player target.` });
           break;
         }
@@ -371,9 +373,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // and is applied AFTER the reducers, exactly as on the player's path,
           // so both sides charge the same number. Inert for every card without
           // the stamp (it asks `castableFromExile` itself).
-          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, castsFree ? parseManaCost('') : isCmd
+          let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, commandEntry.taxCount)
-            : (card.bestowed ? bestowCostOf(card) : graveOption?.cost) || parseManaCost(card.manaCost), updated, 'ai'));
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             opponentBattlefields: opponentBoards(updated),
@@ -608,6 +610,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`AI casts "${card.name}" onto the Stack (Modes: ${action.chosenModes.map(i => i + 1).join(', ')}${names.length > 0 ? `; Targeting ${names.join(', ')}` : ''}).`);
         } else {
           logs.push(`AI casts "${card.name}" onto the Stack.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
+          const flash=requiredFlashCost(card,state,'ai');
+          if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
         }
         shouldPause = true;
       }
@@ -741,6 +745,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
           (!action.abilityId || !/\bClass\b/i.test(source.typeLine||'')) ? abilities[0] : null);
       if (!ability) break;
+      if (!sandboxMode && ability.timing === 'sorcery' && !canActivateSorcerySpeed(updated, 'ai').ok) break;
       if(counterManaShape(ability)){
         const pending=requestCounterMana(updated,source,ability,'ai'),req=pending.pendingManaAllocation;
         if(!req)break;
@@ -879,6 +884,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           countered: false,
           isAbility: true
         }];
+        const remembered=rememberAbilityGraveyardTarget(updated,updated.stack.at(-1));
+        updated={...remembered.state,stack:[...updated.stack.slice(0,-1),remembered.item]};
         // 0.4.0 W3 / CR 117.3c — same reset as the player's activation path.
         // An ability is not "cast", so it never reaches pushSpellToStack.
         updated = afterStackPush(updated, 'ai');

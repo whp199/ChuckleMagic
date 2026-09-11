@@ -5,10 +5,11 @@ import {asSeat, zoneKey, labelFor} from './seats';
 import {shuffle} from '../services/gameEngine';
 import {isAura} from './auras';
 import {cloneShapeOf} from './abilities';
+import {asEntersChoice} from './asEnters';
 
 // A printed non-Aura may copy an Aura as it enters. Keep its library origin
 // and the searching effect intact until that copy and attachment are decided.
-export const shouldDeferLibraryEntry = card => isAura(card) || !!cloneShapeOf(card);
+export const shouldDeferLibraryEntry = card => isAura(card) || !!cloneShapeOf(card) || asEntersChoice(card)?.kind==='chapter';
 
 const requestFields = ['card', 'newStack', 'mode', 'lookedIds', 'slotConfig', 'sourceCardName',
   'reveal', 'hideawayOf', 'grantPermission', 'declined'];

@@ -3,6 +3,8 @@ import { computeStatics, hasLostAllAbilities } from './statics';
 import { zoneKey } from './seats';
 import {FRENZY_TIMING} from './frenzyShape';
 import {normalizeStep} from './phases';
+import {printedFlashCost} from './flashCost';
+import {resolutionCastAllowed} from './resolutionCastPermission';
 
 export const printedCastTimingProblem=(card,state)=>{
  if(!String(card?.rulesText||'').split('\n').some(line=>FRENZY_TIMING.test(line.trim())))return null;
@@ -18,7 +20,7 @@ export const flashPermissionClause = card => {
   return match ? match[1].toLowerCase().replace(/ spells$/, '') : null;
 };
 
-export const canCastAtInstantSpeed = (card, state, side) => {
+export const hasInstantTimingPermission = (card, state, side) => {
   const type = String(card?.typeLine || '');
   if (/\bland\b/i.test(type)) return false;
   if (/\binstant\b/i.test(type) || hasKeyword(card, 'flash')) return true;
@@ -31,4 +33,16 @@ export const canCastAtInstantSpeed = (card, state, side) => {
   if (!sources.length) return false;
   const statics = computeStatics(state);
   return sources.some(source => !hasLostAllAbilities(statics, source));
+};
+
+export const canCastAtInstantSpeed=(card,state,side)=>hasInstantTimingPermission(card,state,side)||
+ !!printedFlashCost(card)&&!/\bland\b/i.test(card?.typeLine||'');
+
+// Choose the ordinary cost whenever a separate timing permission suffices.
+// A cast offered during resolution supplies its own timing permission.
+export const requiredFlashCost=(card,state,side)=>{
+ const extra=printedFlashCost(card);
+ if(!extra||!state?.currentPhase||hasInstantTimingPermission(card,state,side)||resolutionCastAllowed(state,card,side))return null;
+ const sorceryWindow=state.activePlayer===side&&['main1','main2'].includes(normalizeStep(state.currentPhase))&&!(state.stack||[]).length;
+ return sorceryWindow?null:extra;
 };

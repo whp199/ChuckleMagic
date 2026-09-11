@@ -13,6 +13,6 @@ export const departureTriggersFor = (state, event, makeId) => {
     items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
       card: { instanceId: makeId('trigger'), name: `${r.sourceName} Delayed ${r.action === 'return'?'Return':r.action === 'exile' ? 'Exile' : 'Sacrifice'}`,
         typeLine: 'Triggered Ability', isTrigger: true, delayedDeparture: r,
-        rulesText: r.action==='return'?'Return that card to the battlefield.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} the token.` } }))
+        rulesText: r.action==='return'?'Return that card to the battlefield.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId?'that permanent':'the token'}.` } }))
   };
 };

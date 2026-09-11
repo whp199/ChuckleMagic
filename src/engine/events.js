@@ -1,3 +1,6 @@
+import {chapterReached} from './sagaShape';
+import {stackGraveyardPile} from './graveyardPile';
+import {activeAttackGrants, attackGrantAbility} from './grantedTriggers';
 import {consumeSharedExilePlay,stackSharedExilePlay} from './sharedExile';
 import {sharedExileAbility} from './sharedExileShape';
 import {rememberGraveyardTarget} from './zoneTargets';
@@ -8,6 +11,7 @@ import {orderLifeLossTriggers,orderCopyEntryTriggers,orderNewControllerTriggers}
 import {opposingEntryCopyListeners,opposingEntryCopyTriggers} from './opposingEntryCopies';
 import {undyingTriggersFor} from './undying';
 import {rememberTappedSource} from './tappedTriggers';
+import {observeSacrificeReturns} from './sacrificeReturns';
 // Unified trigger event bus (0.2.1 P1). Every game event runs the same
 // three-tier ladder that the five original bespoke pipelines converged on:
 //
@@ -109,6 +113,7 @@ const hasSelfTrigger = (card, verb) => {
   // for those cards the reminder is the ONLY printed home of the ETB.
   const text = String(card.rulesText || '').replace(/\(as an additional cost to cast this spell[^)]*\)/gi, '')
     .replace(/\bundying\s*\([^)]*\)/gi,'Undying')
+    .replace(/\bannihilator\s+(\d+)\s*\([^)]*\)/gi,'Annihilator $1')
     .replace(/"[^"]*"|“[^”]*”/g,'');
   const fullName = escapeRe(card.name);
   const shortName = escapeRe((card.name || '').split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
@@ -336,12 +341,14 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   const stacked = [];
   const previousStack=updated.stack||[];
   if(sacrificed&&!leftGame)updated=observeSacrifice(updated,card,controller,ctx,generateInstanceId);
+  if(sacrificed&&!leftGame)updated=observeSacrificeReturns(updated,card,controller,ctx,generateInstanceId);
   if (toGraveyard && !leftGame) {
     const owner=ownerOf(card,controller),key=zoneKey(owner,'Graveyard');
     const before={...updated};
     for(const side of seatsOf(updated))before[zoneKey(side,'Battlefield')]=ctx.beforeBattlefieldState?.[zoneKey(side,'Battlefield')]||state[zoneKey(side,'Battlefield')];
     before[key]=(updated[key]||[]).filter(c=>c.instanceId!==card.instanceId);
     updated=observeGraveyardArrivals(before,updated);
+    updated=stackGraveyardPile(updated,card,controller,ctx,generateInstanceId);
     const res = emitEvent(updated, { type: 'dies', controller, subject: card }, eventCtx);
     updated = res.state;
     fired.push(...(res.fired || []));
@@ -553,13 +560,9 @@ const observesDraw = (listener, listenerController, event) => {
 const castQualifierOk = (qualifier, event) => {
   const qual = String(qualifier || '').toLowerCase();
   const tl = (event.subject?.typeLine || '').toLowerCase();
-  if (qual.includes('noncreature')) {
-    if (tl.includes('creature')) return false;
-  } else if (qual.includes('creature') && !tl.includes('creature')) {
-    return false;
-  }
-  if (qual.includes('instant or sorcery') && !tl.includes('instant') && !tl.includes('sorcery')) return false;
-  return true;
+  const types=[...qual.matchAll(/\b(non)?(artifact|creature|enchantment|instant|sorcery|planeswalker|battle|kindred)\b/g)];
+  const matches=types.map(([,negative,type])=>negative?!new RegExp(`\\b${type}\\b`).test(tl):new RegExp(`\\b${type}\\b`).test(tl));
+  return !matches.length||(/\bor\b/.test(qual)?matches.some(Boolean):matches.every(Boolean));
 };
 
 const observesCast = (listener, listenerController, event) => {
@@ -678,7 +681,17 @@ const tribalAttackWatches = (listener, listenerController, event) =>
     controller: listenerController, subjectController: event.controller, subject: event.subject
   }).some(a => attackingSubtypeOf(a.trigger));
 
+const artifactAttackWatches=(listener,side,event,state)=>{
+  if(side!==event.controller)return false;
+  const statics=computeStatics(state),qualifies=card=>!card.phasedOut&&
+    /\bartifact\b/i.test(effectiveTypeLine(card,statics))&&/\bcreature\b/i.test(effectiveTypeLine(card,statics));
+  const first=(event.batchSubjects||[event.subject]).find(card=>card&&qualifies(card));
+  return !!first&&first.instanceId===event.subject?.instanceId;
+};
+const hasArtifactAttack=card=>compileAbilities(card).some(a=>/^whenever one or more artifact creatures you control attack$/i.test(a.trigger||''));
+
 const observesAttack = (listener, listenerController, event, state) => {
+  if(hasArtifactAttack(listener))return artifactAttackWatches(listener,listenerController,event,state);
   if (compileAbilities(listener).some(a => a.goadedAttack)) return matchTriggeredAbilities(listener, 'attack', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state,
     ...event.payload
@@ -989,19 +1002,9 @@ export const EVENT_CATALOG = {
       ? `[Trigger] "${names[0]}" Enters the Battlefield! Pushing its ETB ability onto the Stack.`
       : `[Trigger] "${event?.subject?.name}" enters — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
-  // 0.6.5 K4 — a lore counter arrived on a Saga (CR 714.2b; 714.3b is read
-  // ahead, miscited here until 0.9.2).
-  //
-  // 'subject': ONLY the Saga that gained the counter listens. A scan would give
-  // every Saga on the battlefield a chapter trigger every time any one of them
-  // advanced, which is the over-fire direction and the one nobody notices while
-  // only one Saga is out.
-  //
-  // The event carries no chapter NUMBER on purpose. Every chapter of the Saga
-  // matches this trigger text, and `abilityIsLive` picks the one whose stage
-  // equals the permanent's lore count — so the chapter that fires is decided by
-  // the layer that owns the answer rather than by a second copy of the rule
-  // living in the bus.
+  // Only the Saga receiving lore counters listens. The payload's previous
+  // total and the subject's current total identify the crossed chapters;
+  // Read Ahead restricts them on the Saga's entry turn.
   sagaChapter: {
     forceStack: true,
     mode: 'subject',
@@ -1056,7 +1059,7 @@ export const EVENT_CATALOG = {
   // that listens, which is precisely why it belongs at the choke points and
   // not on her own rung — her counter must answer Osgir's activation too.
   cardsExiled: {
-    mode: 'scan',
+    mode: 'scan',forceStack:true,
     patterns: [/whenever one or more cards? (?:are|is) put into exile/i],
     idSuffix: '_cards_exiled_trigger',
     stackName: (card) => `${card.name} Exile Trigger`,
@@ -1325,7 +1328,9 @@ export const EVENT_CATALOG = {
     // 0.6.0 E11a — "Whenever Kroxa and Kunoros enters or attacks": the
     // self-noun sits next to "enters", so the plain verb anchor missed
     // the attack half entirely (no stack, no enactor, no log).
-    selfMatches: (card) => hasSelfTrigger(card, 'attacks') || hasSelfTrigger(card, 'enters or attacks') ||
+    selfMatches: (card,event,state) => hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
+      compileAbilities(card).some(a=>a.keyword==='annihilator') ||
+      hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card }),
     observes: observesAttack,
     idSuffix: '_attack_trigger',
@@ -1384,6 +1389,9 @@ const matchesPatterns = (entry, card) =>
  * second copy of them in the report is exactly how the two would drift.
  */
 export const triggerReachable = (card, ability) => {
+  if(ability.sacrificeReturn)return true;
+  if(ability.graveyardPile)return true;
+  if(ability.firstDrawReveal)return true;
   if(ability.sharedExileTop&&sharedExileAbility(card))return true;
   if(ability.suspendGraveyard&&suspendGraveyardObserver(card))return true;
   if(ability.graveyardCollector&&graveyardCollectorAbility(card))return true;
@@ -1481,6 +1489,17 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
     } : null
   }
 });
+
+// Reflexive abilities are created by a resolving ability. They use its source
+// and controller, but are not abilities the permanent has: trigger doublers
+// such as Roaming Throne and Panharmonicon do not apply (CR 603.2d, 603.12).
+// The caller finishes the resolution/SBAs before ordering and announcing them.
+export const stackReflexiveAbility = (state, source, controller, ability) => {
+  const item=buildStackItem({stackName:card=>`${card.name} Reflexive Trigger`,idSuffix:'_reflexive'},
+    source,controller,{type:'reflexive',controller,subject:source},ability);
+  return afterStackPush({...state,stack:[...state.stack,item],logHistory:[...state.logHistory,
+    `[Trigger] "${source.name}": its reflexive ability goes on the stack.`]});
+};
 
 export const stackPendingUntapTriggers = state => {
   if (!state.pendingUntapTriggers?.length) return state;
@@ -1646,8 +1665,12 @@ const emitEventCore = (state, event, ctx = {}) => {
     ?(event.payload.grantedAbilities||[]).filter(g=>g.castBy&&g.castBy===event.payload.defender).flatMap((g,i)=>
       Array.from({length:1+extraTriggerTimes(ctx.beforeBattlefieldState||state,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.damageDealt,stackName:c=>`${c.name} — ${g.sourceName}`},event.subject,event.controller,event,damageGrantAbility(g,i)))):[];
+  const attackingGrants = event.type === 'attack' && event.subject && !isEliminated(state, event.controller)
+    ? activeAttackGrants(event.subject, computeStatics(observerState)).flatMap((grant, index) =>
+      Array.from({length:1 + extraTriggerTimes(observerState,event.subject,event.controller,event,computeStatics(observerState))}, () =>
+        buildStackItem(EVENT_CATALOG.attack,event.subject,event.controller,event,attackGrantAbility(grant,index)))) : [];
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
-  const extra = [...entryCopies,...granted,...rebound.items,...suspend.items, ...draws.items, ...departures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items, ...draws.items, ...departures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
@@ -1684,7 +1707,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
     const relevant=compileAbilities(c).filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes(event.type));
     // A readable inactive mode/chapter is a definite no. Letting the broad
     // text fallback see it creates phantom triggers from unchosen modes.
-    return relevant.length>0&&relevant.every(a=>a.stage&&!abilityIsLive(c,a));
+    return relevant.length>0&&relevant.every(a=>a.stage&&!(a.stage.kind==='chapter'&&event.type==='sagaChapter'?chapterReached(c,a,state,event.payload):abilityIsLive(c,a)));
   };
 
   const controller = event.controller;
@@ -2175,7 +2198,7 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   if(isCast)stackItem={...stackItem,castBy:stackItem.controller};
   if(isCast&&compiledSpellTargetSpec(stackItem.card)?.battlefieldIdentity)stackItem={...stackItem,
     spellTargetEnteredAt:findPermanent(state,stackItem.targetCardId)?.card.enteredAt??null};
-  if(isCast&&stackItem.card.graveyardArrivalId){const card={...stackItem.card};delete card.graveyardArrivalId;stackItem={...stackItem,card};}
+  if(isCast&&(stackItem.card.graveyardArrivalId||stackItem.card.sacrificeReturn)){const card={...stackItem.card};delete card.graveyardArrivalId;delete card.sacrificeReturn;stackItem={...stackItem,card};}
   if(isCast&&state.pendingResolutionCast?.suspendHaste&&state.pendingResolutionCast.cardIds.includes(stackItem.card.instanceId)&&
     /\bcreature\b/i.test(stackItem.card.typeLine||''))stackItem={...stackItem,card:{...stackItem.card,suspendHaste:{controller:stackItem.controller}}};
   if(isCast&&stackItem.castFrom==='exile'){
@@ -2248,4 +2271,12 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     subject: stackItem.card,
     payload: { stackInstanceId: stackItem.instanceId }
   }, ctx);
+};
+
+// Every actual draw, including turn-based draws, reaches the same observer bus.
+export const consumeDrawEvents = (state, ctx = {}) => {
+  const events = state.pendingDrawEvents || (state.pendingTurnDrawEvent ? [{type:'draw', controller:state.pendingTurnDrawEvent}] : []);
+  let next = {...state};delete next.pendingDrawEvents;delete next.pendingTurnDrawEvent;
+  for (const event of events) next = emitEvent(next, event, ctx).state;
+  return next;
 };

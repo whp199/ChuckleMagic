@@ -17,6 +17,18 @@ const resolveCrank = state => {
 };
 
 describe('Mindcrank life-loss events', () => {
+  it.each(seats)('%s loss still resolves deterministically after that recipient leaves the game', recipient => {
+    const controller=seats.find(side=>side!==recipient);
+    let s=podState();s[controller+'Battlefield']=[card('Mindcrank',controller)];
+    for(const side of seats)s[side+'Library']=library(side);
+    s=applyMutations(s,[{type:'CHANGE_LIFE',target:recipient,amount:-40}],controller);
+    expect(s.seats[recipient].eliminated).toBeTruthy();expect(s.stack).toHaveLength(1);
+    s=JSON.parse(JSON.stringify(s));
+    for(const side of seats)expect(fromView(viewFor(s,side),side)).toEqual(s);
+    const done=resolveCrank(s);expect(done.stack).toEqual([]);
+    for(const side of seats)expect(done[side+'Library']).toEqual(s[side+'Library']);
+  });
+
   it.each(seats)('%s observes each opponent’s loss and preserves that seat through transposition', side => {
     let s = podState(); s[`${side}Battlefield`] = [card('Mindcrank', side)];
     for (const seat of seats) s[`${seat}Library`] = library(seat);

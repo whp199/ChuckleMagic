@@ -1,3 +1,14 @@
+import {isUnearthAbility} from './unearthShape';
+import {annihilatorCount} from './annihilator';
+import {sacrificeReturnAbility} from './sacrificeReturnShape';
+import {CHAPTER_LINE,romanNumber} from './sagaShape';
+import {STRIVE_LINE, LAUNCH_LINE} from './strive';
+import {FLASH_COST_LINE} from './flashCost';
+import {sharedDrawTargetSpec} from './sharedDrawShape';
+import {opponentSequenceTargetSpec} from './opponentSequenceShape';
+import {revealedHandShape,revealedHandTargetSpec} from './revealedHandShape';
+import {GRAVEYARD_PILE_LINE} from './graveyardPile';
+import {MIRACLE_LINE, EISENHORN_REVEAL} from './drawReveals';
 import {hasConvoke} from './convoke';
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
 import {FRENZY_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
@@ -1711,6 +1722,10 @@ const EFFECT_TEMPLATES = [
         maxManaValue: m[2].toUpperCase() === 'X' ? 'lifeGainedThisTurn' : Number(m[2]) }
   },
   {
+    re: /^put target creature card from a graveyard onto the battlefield under your control\.?$/i,
+    build: () => ({kind:'graveyardReturn',filter:'creature',anyGraveyard:true,optional:false})
+  },
+  {
     re: /^(?:you may\s+)?(?:returns?|puts?)\s+(?:target\s+|a\s+|each\s+)?((?:[\w-]+\s+){0,3})creature\s+cards?\s+from\s+(?:your|a|their)\s+graveyard\s+(?:to|onto)\s+the\s+battlefield/i,
     build: (m) => ({ kind: 'reanimate', filter: `${m[1] || ''}creature`.trim() })
   },
@@ -2083,6 +2098,7 @@ const EFFECT_TEMPLATES = [
 
   // Tokens. parseTokenSpec refuses anything it can't build faithfully, so the
   // sentence stays unparsed and falls through to the enactor.
+  {re:/^investigate that many times\.?$/i, build:() => ({kind:'investigateDamage'})},
   {
     re: /^investigate\.?$/i,
     build: () => ({ kind: 'token', amount: 1, ...PREDEFINED_TOKENS.clue })
@@ -3996,7 +4012,7 @@ export const ghostHandEntries = (state, controller) => {
 };
 
 export const canCastFree = (card, state, controller) => {
-  if (resolutionCastAllowed(state, card, controller)) return true;
+  if (resolutionCastAllowed(state, card, controller)) return !state.pendingResolutionCast.alternativeCost;
   const option = freeCastOption(card);
   if (!option) return false;
   const { condition } = option;
@@ -4494,6 +4510,11 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  if(/^target opponent reveals their hand\. You choose a creature or planeswalker card from it\. That player discards that card\.?$/i.test(wholeText))
+    return [{kind:'revealedHandDiscard',types:['creature','planeswalker'],raw:wholeText}];
+  const targetedSequence=wholeText.match(/^target opponent sacrifices an? (creature(?: or planeswalker)?|artifact|enchantment|land|permanent)(?: of their choice)?, discards (a|one|two|three|\d+) cards?, and loses (\d+) life\. You draw (a|one|two|three|\d+) cards? and gain (\d+) life\.?$/i);
+  if(targetedSequence)return [{kind:'opponentSequence',targeted:true,sacrificeType:targetedSequence[1].toLowerCase(),
+    discard:toCount(targetedSequence[2]),lifeLoss:Number(targetedSequence[3]),draw:toCount(targetedSequence[4]),lifeGain:Number(targetedSequence[5]),raw:wholeText}];
   const opponentSequence=wholeText.match(/^each opponent sacrifices an? (creature|artifact|enchantment|land|permanent)(?: of their choice)?, discards (a|one|two|three|\d+) cards?, and loses (\d+) life\.?$/i);
   if(opponentSequence)return [{kind:'opponentSequence',sacrificeType:opponentSequence[1].toLowerCase(),discard:toCount(opponentSequence[2]),lifeLoss:Number(opponentSequence[3]),raw:wholeText}];
   const attackingGrant=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) (tapped and )?attacking\. Then attacking creatures gain menace until end of turn\.?$/i);
@@ -4513,6 +4534,7 @@ export const parseEffectAtoms = (right) => {
   if(lookChoose)return [{kind:'lookChooseGraveyard',amount:toCount(lookChoose[1]),raw:wholeText}];
   const millReanimate=wholeText.match(/^each player mills (one|two|three|four|five|\d+) cards?\. Then you put a creature card from a graveyard onto the battlefield under your control\.?$/i);
   if(millReanimate)return [{kind:'millThenReanimate',amount:toCount(millReanimate[1]),raw:wholeText}];
+  if (LAUNCH_LINE.test(wholeText)) return [{kind:'fixedTargets',action:'grantAttackToken',types:['creature'],min:0,max:Number.MAX_SAFE_INTEGER,raw:wholeText}];
   const rummageUpTo=wholeText.match(/^discard up to (one|two|three|\d+) cards?, then draw that many cards\.?$/i);
   if(rummageUpTo)return [{kind:'rummageUpTo',max:toCount(rummageUpTo[1]),raw:wholeText}];
   const sacrificeReanimate=wholeText.match(/^sacrifice an? (artifact|creature|enchantment)\. If you do, return target \1 card from your graveyard to the battlefield\.?$/i);
@@ -4818,8 +4840,6 @@ const LINKED_EXILE_PERMISSION_RE =
 // 0.7.19 — Rout. Anchored to the whole printed sentence rather than a loose
 // "as though it had flash": a card granting flash to something ELSE must not
 // be swallowed by an arm that claims a casting cost and executes nothing.
-const FLASH_FOR_MORE_RE =
-  /^you may cast this spell as though it had flash if you pay (?:\{[^}]+\})+ more to cast it\.?$/i;
 
 // The free-cast half we CAN model: no cost at all, gated on a board condition.
 // "If you control a commander, you may cast this spell without paying its mana
@@ -4959,7 +4979,7 @@ const stripAbilityWord = (clause) => clause.replace(ABILITY_WORD_RE, '');
 // 0.6.5 K4 — "I — <effect>", "II — <effect>", "III — <effect>". Anchored, and
 // only consulted for a card whose type line says Saga, so an ordinary sentence
 // opening with a capital I cannot be mistaken for chapter one.
-const CHAPTER_CLAUSE_RE = /^(I{1,3}|IV|V)\s*[—–-]\s*(.+)$/s;
+const CHAPTER_CLAUSE_RE = CHAPTER_LINE;
 
 /**
  * Split "When[ever] <condition>, <effect>" at the comma that ends the
@@ -4987,6 +5007,14 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  const sacrificeReturn=sacrificeReturnAbility({rulesText:clause});if(sacrificeReturn)return {...base,...sacrificeReturn};
+  const annihilator=/^annihilator (\d+)\.?$/i.exec(clause);
+  if(annihilator)return {...base,kind:'triggered',keyword:'annihilator',trigger:'Whenever this creature attacks',costs:[],
+    effects:[{kind:'defenderSacrifice',amount:Number(annihilator[1])}],confidence:'exact'};
+  if(STRIVE_LINE.test(clause))return {...base,kind:'property',property:'strive',costs:[],effects:[],confidence:'exact'};
+  if(GRAVEYARD_PILE_LINE.test(clause))return {...base,kind:'triggered',graveyardPile:true,trigger:'Self graveyard pile',costs:[],effects:[{kind:'graveyardPile'}],confidence:'exact'};
+  if(MIRACLE_LINE.test(clause))return {...base,kind:'property',property:'miracle',costs:[],effects:[],confidence:'exact'};
+  if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(FRENZY_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
@@ -5117,13 +5145,9 @@ const classifyClause = (clause, card, index) => {
   // 0.7.19 — Rout's "You may cast this spell as though it had flash if you pay
   // {2} more to cast it."
   //
-  // Classified as an alternative cost that is never OFFERED, which is a pure
-  // narrowing and the 0.3.4 V2 doctrine verbatim: the printed sorcery-speed
-  // cast is always legal, so declining the flash option can never make an
-  // illegal play — it only declines a legal one. What it buys is the card:
-  // until now this line compiled as unparsed spell text and rule 9 refused
-  // Rout's fully-parsed board wipe along with it.
-  if (FLASH_FOR_MORE_RE.test(clause)) {
+  // Timing and payment use the same reader; this sentence is not an effect
+  // to perform when the spell resolves.
+  if (FLASH_COST_LINE.test(clause)) {
     return {
       ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
       confidence: 'exact', freeCastCondition: null
@@ -5388,7 +5412,7 @@ const classifyClause = (clause, card, index) => {
       activationZone: KEYWORD_ZONE[keyword[1].toLowerCase()] || 'battlefield',
       costs: [{ kind: 'mana', cost: parseManaCost(keyword[2].replace(/\s+/g, '')) }],
       effects: [{ kind: keyword[1].toLowerCase(), raw: clause, ...(kw === 'equip' ? {target:'target creature you control'} : {}) }],
-      timing: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? 'sorcery' : 'instant',
+      timing: /^(?:equip|fortify|reconfigure|unearth)$/i.test(keyword[1]) ? 'sorcery' : 'instant',
       targetSpec: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? { scope: 'ownCreature' } : null,
       confidence: 'exact'
     };
@@ -5843,11 +5867,11 @@ const groupModalClauses = (clauses) => {
  * the STATICS rung and left the trigger rung open.
  */
 const LEVEL_MARKER_RE = /^(?:\{[^}]*\}\s*,?\s*)+:\s*level\s+(\d+)$/i;
-const CHAPTER_MARKER_RE = /^(I{1,3}|IV|V)\s*[—–-]\s*/;
+const CHAPTER_MARKER_RE = CHAPTER_LINE;
 const MODE_BULLET_RE = /^\s*•\s*([A-Za-z][\w' -]*?)\s*[—–-]\s*/;
 const AS_ENTERS_MODE_RE = /\bas [^,]+ enters(?: the battlefield)?, choose ([A-Za-z]+) or ([A-Za-z]+)\b/i;
 
-const ROMAN = { i: 1, ii: 2, iii: 3, iv: 4, v: 5 };
+
 
 const stagesForClauses = (clauses, card) => {
   const typeLine = String(card?.typeLine || '').toLowerCase();
@@ -5874,7 +5898,7 @@ const stagesForClauses = (clauses, card) => {
 
     if (isSaga) {
       const chapter = CHAPTER_MARKER_RE.exec(raw);
-      if (chapter) stages[i] = { kind: 'chapter', n: ROMAN[chapter[1].toLowerCase()] };
+      if (chapter) stages[i] = { kind: 'chapter', n: romanNumber(chapter[1]) };
       return;
     }
 
@@ -5982,7 +6006,15 @@ const compilePrintedAbilities = (card) => {
       ...a
     })),...(card.copyAddedAbilities||[]).map((clause,i)=>classifyClause(clause,card,override.length+i))];
   }
-  const clauses = groupModalClauses(splitClauses(text(card)));
+  const clauses = groupModalClauses(splitClauses(text(card)).flatMap(clause=>{
+    // Printed keyword lists can contain a numeric attack keyword. Do not
+    // extract it from an ability that grants it to another permanent.
+    if(/(?:^|,\s*)annihilator \d+(?:,|\.?$)/i.test(clause)&&
+      clause.split(/,\s*/).every(part=>/^(?:annihilator \d+|flying|trample|haste|vigilance|reach|menace|deathtouch|lifelink|first strike|double strike|indestructible|protection from [\w ]+)\.?$/i.test(part)))
+      return clause.split(/,\s*/);
+    const chapter=/\bsaga\b/i.test(card.typeLine||'')&&CHAPTER_LINE.exec(clause);
+    return chapter&&chapter[1].includes(',')?chapter[1].split(/,\s*/).map(n=>`${n} — ${chapter[2]}`):[clause];
+  }));
   // 0.6.5 K1 — the stage is a property of WHERE the clause sits on the card, so
   // it is computed over the whole list before any clause is classified.
   const stages = stagesForClauses(clauses, card);
@@ -7632,6 +7664,8 @@ export const xBoundToTargetMv = (ability) =>
   (ability.effects || []).some(e => e.kind === 'becomeCopyOfTarget' && e.xBinding === 'targetMv');
 
 export const decisionServedActivated = (ability) => {
+  if(isUnearthAbility(ability))return true;
+  if(['activated','loyalty'].includes(ability?.kind)&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;
   if(targetRedirectionShape(ability))return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&ability.effects[0].kind==='opponentSequence')return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&['rummageUpTo','sacrificeReanimate','artifactReturnEmblem'].includes(ability.effects[0].kind))return true;
@@ -7914,7 +7948,7 @@ export const optionalLootShape = ability => {
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+export const stackedEffectRequired = ability => ability?.effects?.some(e=>e.kind==='investigateDamage') || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['opponentSequence','dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -7923,8 +7957,14 @@ export const stackedEffectRequired = ability => !!ability?.sharedExileTop || !!s
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT)));
 
 export const decisionServedTrigger = (ability) => {
+  if(ability?.sacrificeReturn)return true;
+  if(annihilatorCount(ability)!==null)return true;
+  if(revealedHandShape(ability))return true;
+  if(ability?.kind==='triggered'&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;
   if(ability?.frenzy)return true;
   if(ability?.sharedExileTop||ability?.sharedExilePlay)return true;
+  if(ability?.graveyardPile)return true;
+  if(ability?.firstDrawReveal)return true;
   if(ability?.suspendGraveyard)return true;
   if(ability?.graveyardCollector)return true;
   if(ability?.sacrificeArchive||ability?.effects?.length===1&&ability.effects[0].kind==='rollArchiveReturn')return true;
@@ -8061,6 +8101,9 @@ export const hasTargetedEffect = (ability) => !!playerCreatureCounterSpec(abilit
  * carries "up to one" / "you may": declining is a real answer.
  */
 export const triggerTargetSpec = (ability, source = null) => {
+  const reveal=revealedHandTargetSpec(ability);if(reveal)return reveal;
+  const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
+  const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
   const redirect=targetRedirectionSpec(ability);if(redirect)return redirect;
   const activatedDamage=activatedDamageTargetSpec(ability,source);if(activatedDamage)return activatedDamage;
   const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
@@ -8115,6 +8158,8 @@ export const sequencedTargetSpecs = (ability) => {
  */
 export const compiledSpellTargetSpec = (card) => {
   for (const ability of compiledSpellEffects(card)) {
+    const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
+    const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
     const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
     const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
     for (const e of ability.effects || []) {
@@ -8222,7 +8267,7 @@ export const orphanedManaAbilities = (card, statics) =>
 // Mana with additional costs is a manual action, but never a stack response.
 export const graveyardActivatableAbilities = card => compileAbilities(card)
   .filter(a => a.kind === 'activated' && a.activationZone === 'graveyard' &&
-    a.effects?.length === 1 && a.effects[0].kind === 'returnSelfFromGraveyard');
+    a.effects?.length === 1 && ['returnSelfFromGraveyard','unearth'].includes(a.effects[0].kind));
 
 export const manuallyActivatedAbilities = (card, zone = 'battlefield', statics) => zone === 'graveyard'
   ? graveyardActivatableAbilities(card) : [...activatableAbilities(card, statics), ...orphanedManaAbilities(card, statics)];
@@ -9397,6 +9442,11 @@ export const toMutations = (ability, ctx = {}) => {
         const live=state?.[zoneKey(controller,'Battlefield')]?.find(c=>!c.phasedOut&&c.instanceId===sourceCard?.instanceId&&
           (c.enteredAt??null)===(sourceCard.enteredAt??null));
         if(live)out.push({type:'MOVE_CARD',cardId:live.instanceId,to:'graveyard',sacrifice:true});
+        break;
+      }
+      case 'investigateDamage': {
+        const amount = Number(ctx.damage);
+        if (amount > 0) out.push({type:'CREATE_TOKEN', controller, amount, ...PREDEFINED_TOKENS.clue});
         break;
       }
       case 'token': {

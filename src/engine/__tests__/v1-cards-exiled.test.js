@@ -17,6 +17,8 @@ import { compileAbilities } from '../abilities';
 import { triggerEventsOf } from '../abilityTriggers';
 import { applyMutations } from '../mutations';
 import { effectiveStats } from '../statics';
+import {resolveScriptedItem} from '../resolution';
+const resolveExileTrigger=s=>{expect(s.stack).toHaveLength(1);return resolveScriptedItem(s,s.stack[0]).state;};
 
 const LAELIA_TEXT = 'Haste\nWhenever Laelia attacks, exile the top card of your library. You may play that card this turn.\nWhenever one or more cards are put into exile from your library and/or your graveyard, put a +1/+1 counter on Laelia.';
 
@@ -58,7 +60,7 @@ describe('V1 — the counter lands, once per batch', () => {
       [{ type: 'EXILE_TOP', from: 'ai', amount: 1,
          castPermission: { by: 'ai', free: false, maxMv: null, includeLands: true, sourceName: 'Laelia, the Blade Reforged' } }],
       'ai', {});
-    const after = next.aiBattlefield.find(c => c.instanceId === l.instanceId);
+    const after = resolveExileTrigger(next).aiBattlefield.find(c => c.instanceId === l.instanceId);
     expect(after.counters?.['+1/+1'] ?? after.counters).toBe(1);
     expect(effectiveStats(next, after)).toMatchObject({ power: 3, toughness: 3 });
   });
@@ -67,7 +69,7 @@ describe('V1 — the counter lands, once per batch', () => {
     const l = laelia();
     const state = baseState({ aiBattlefield: [l], aiLibrary: lib(5) });
     const next = applyMutations(state, [{ type: 'EXILE_TOP', from: 'ai', amount: 3 }], 'ai', {});
-    const after = next.aiBattlefield.find(c => c.instanceId === l.instanceId);
+    const after = resolveExileTrigger(next).aiBattlefield.find(c => c.instanceId === l.instanceId);
     expect(after.counters?.['+1/+1'] ?? after.counters).toBe(1);
   });
 
@@ -77,7 +79,7 @@ describe('V1 — the counter lands, once per batch', () => {
     const state = baseState({ aiBattlefield: [l], aiGraveyard: [relic] });
     const next = applyMutations(state,
       [{ type: 'MOVE_CARD', cardId: relic.instanceId, to: 'exile', controller: 'ai' }], 'ai', {});
-    const after = next.aiBattlefield.find(c => c.instanceId === l.instanceId);
+    const after = resolveExileTrigger(next).aiBattlefield.find(c => c.instanceId === l.instanceId);
     expect(after.counters?.['+1/+1'] ?? after.counters).toBe(1);
   });
 

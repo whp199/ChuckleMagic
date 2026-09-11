@@ -1,3 +1,4 @@
+import {striveCost, addStriveCost} from '../engine/strive';
 import {archivedCards} from '../engine/sacrificeArchive';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {replicateTapCost,replicateTapCandidates} from '../engine/replicate';
@@ -7,6 +8,7 @@ import {protectiveRedirection} from '../engine/targetRedirection';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import { opponentImpulseChoice, playableExiledLands } from '../engine/abilities';
 import { zoneTargetCandidates } from '../engine/zoneTargets';
+import {graveyardReturnShape,graveyardReturnTargetSpec} from '../engine/graveyardReturns';
 import {counterTargetSpec} from '../engine/counterTargets';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 // Built-in "Practice Mode" opponent: a scripted heuristic AI with the exact
@@ -37,7 +39,6 @@ import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
 import { compiledSpellTargetSpec, compiledSpellEffects } from '../engine/abilities';
-import { legalPlayerTargets } from '../engine/playerProtection';
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
@@ -242,9 +243,10 @@ const heldForResponse = (card) => {
 // included to attach available Equipment to a legal creature; anything
 // it can't read is skipped rather than fired blindly.
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
-const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard']);
+const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth']);
 
 const abilityValue = (ability,state,source) => {
+  if(graveyardReturnShape(ability))return zoneTargetCandidates(state,graveyardReturnTargetSpec(ability),'ai').length?6:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='rollArchiveReturn')return state&&archivedCards(state,archiveKey(source)).some(c=>c.owner==='ai')?4:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='artifactReturnEmblem')return 15;
   if(ability.effects?.length===1&&ability.effects[0].kind==='sacrificeReanimate')return 8;
@@ -458,7 +460,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     const candidates = aiHand
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
       .filter(c => resolutionCardId || !heldForResponse(c))
-      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? '' : c.manaCost), gameState, 'ai') }));
+      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : c.manaCost), gameState, 'ai') }));
     // 0.6.0 E12a — cards an impulse exile left castable for free. Exile is
     // owner-keyed, so the opponent's pile counts too (that is where
     // Villainous Wealth puts them). A free cast sorts to the front below
@@ -499,7 +501,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       const replicateMax=replicateTapCost(card)?Math.min(replicateIds.length,Math.max(0,
         replicateSpec?.zone==='graveyard'?zoneTargetCandidates(castState,replicateSpec,'ai').length-1:replicateIds.length)):0;
       const replicatePlans=replicateTapCost(card)?Array.from({length:replicateMax+1},(_,i)=>({tapIds:replicateIds.slice(0,replicateMax-i)})):[{}];
-      const planPayment = (modeSelection = {}) => {
+      const planPayment = (modeSelection = {}, targetIds = []) => {
+        const plannedCost = striveCost(card) ? castCostUnderPermission(card,gameState,'ai',effectiveCost(card,
+          addStriveCost(card,parseManaCost(resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : card.castPermission?.free ? '' : card.manaCost),targetIds),gameState,'ai')) : cost;
         for (const repeat of replicatePlans) for (const plan of additionalCastPlans(card, castState)) {
           const selection = { ...plan.selection, ...repeat, ...modeSelection };
           if (!castDiscardSelection(card, castState, 'ai', selection.discardIds, selection.additionalCostChoices).ok) continue;
@@ -523,7 +527,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
             if (!proposedX) continue;
           }
-          const proposedPayment = solveManaPayment(cost, aiManaPool, availableSources, proposedX, solveCtx);
+          const proposedPayment = solveManaPayment(plannedCost, aiManaPool, availableSources, proposedX, solveCtx);
           if (!proposedPayment.ok) continue;
           const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
           if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
@@ -545,11 +549,16 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         const fixedTargets = fixedSpellTargetSpec(card, gameState, 'ai');
         if (fixedTargets) {
           const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));
-          const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>!ownIds.has(c.instanceId))
+          const friendly = fixedTargets.action === 'grantAttackToken';
+          const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
             .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,fixedTargets.max).map(c=>c.instanceId);
+          if (friendly) {
+            while (ids.length && !planPayment({},ids).payment?.ok) ids.pop();
+            if (!ids.length) continue;
+          }
           if (ids.length < fixedTargets.min) continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:ids,...castChoices});
-          thoughts.push(`Casting ${card.name} at ${ids.length} opposing permanents.`);
+          thoughts.push(`Casting ${card.name} at ${ids.length} ${friendly ? 'friendly' : 'opposing'} permanents.`);
           break;
         }
         if (bestowCostOf(card) && !resolutionCardId && !card.castPermission?.free) {
@@ -745,7 +754,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
         } else if (compiledSpellTargetSpec(card)?.zone === 'players') {
-          const candidates = legalPlayerTargets(gameState).filter(side => side !== 'ai');
+          const candidates = zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai').map(c=>c.instanceId).filter(side => side !== 'ai');
           const target = candidates.sort((a, b) =>
             (gameState[zoneKey(b, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length -
             (gameState[zoneKey(a, 'Battlefield')] || []).filter(c => /creature/i.test(c.typeLine)).length)[0];

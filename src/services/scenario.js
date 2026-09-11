@@ -1,4 +1,5 @@
 import {sharedExileKey} from '../engine/sharedExileShape';
+import {annihilatorCount,annihilatorDefender} from '../engine/annihilator';
 // Scenarios (0.4.2 Y2a) — author a board state instead of playing to it.
 //
 // A named scenario is a small JSON document describing a game state by CARD NAME.
@@ -200,6 +201,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.chosenType) card.chosenType = mods.chosenType;
   if (mods.chosenColor) card.chosenColor = mods.chosenColor;
   if (mods.chosenPlayer) card.chosenPlayer = mods.chosenPlayer;
+  if (mods.unearthed?.id) card.unearthed={...mods.unearthed};
+  if (mods.sagaEnteredTurn) card.sagaEnteredTurn={...mods.sagaEnteredTurn};
   if (mods.chosenCardName) card.chosenCardName = mods.chosenCardName;
   if (mods.chosenMode) card.chosenMode = mods.chosenMode;   // 0.6.5 K2
   if (mods.isCommander) card.isCommander = true;
@@ -473,6 +476,7 @@ export const loadScenario = async (spec) => {
     state.delayedDepartures = [...(state.delayedDepartures || []), {
       controller: record.controller, cardId: candidate?.name === record.card ? candidate.instanceId : null,
       sourceName: record.sourceName, action: record.action, after: record.after,
+      ...(record.unearthId?{unearthId:record.unearthId}:{}),
       ...(record.action==='return'?{graveyardObjectId:record.graveyardObjectId}:{})
     }];
   }
@@ -611,7 +615,8 @@ export const loadScenario = async (spec) => {
         },
         controller, targetCardId, countered: !!item.countered, isTrigger: true,
         triggerContext: {
-          eventType, subjectName: data.name, subjectController: controller, payload: null,
+          eventType, subjectName: data.name, subjectController: controller,
+          payload:sides.includes(item.defender)?{defender:item.defender}:null,
           subject: {
             name: data.name, typeLine: data.typeLine || '',
             power: data.power ?? null, toughness: data.toughness ?? null,
@@ -774,6 +779,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     // unstamped board state without any author error.
     if (card.chosenType) mods.chosenType = card.chosenType;
     if (card.chosenPlayer) mods.chosenPlayer = card.chosenPlayer;
+    if (card.unearthed) mods.unearthed={...card.unearthed};
+    if (card.sagaEnteredTurn) mods.sagaEnteredTurn={...card.sagaEnteredTurn};
     if (card.chosenCardName) mods.chosenCardName = card.chosenCardName;
     if (card.chosenMode) mods.chosenMode = card.chosenMode;
     if (card.chosenColor) mods.chosenColor = card.chosenColor;
@@ -841,7 +848,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.cityBlessing ? {cityBlessing:{...state.cityBlessing}} : {}),
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
-      const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after };
+      const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after,
+        ...(r.unearthId?{unearthId:r.unearthId}:{}) };
       if(r.action==='return'){
         const pile=state[zoneKey(r.controller,'Graveyard')]||[],graveyardIndex=pile.findIndex(c=>c.instanceId===r.cardId&&c.graveyardObjectId===r.graveyardObjectId);
         return {...base,graveyardIndex,card:pile[graveyardIndex]?.name,graveyardObjectId:r.graveyardObjectId};
@@ -865,7 +873,11 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     passedInSuccession: state.passedInSuccession || 0,
     ...(pod ? { seats: seatIds.map(seatEntry), turnOrder: [...seatIds] } : {}),
     ...Object.fromEntries(seatIds.map(id => [id, side(id)])),
-    stack: (state.stack || []).map(i => ({
+    stack: (state.stack || []).map(i => annihilatorCount(i.card?.ability)!==null?{
+      card:i.card.originalCard.name,controller:i.controller,triggerEvent:'attack',defender:annihilatorDefender(i),
+      triggerIndex:Math.max(0,compileAbilities(i.card.originalCard).filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes('attack'))
+        .findIndex(a=>a.id===i.card.ability.id)),...(i.countered?{countered:true}:{})
+    }:({
       card: i.card?.name,
       controller: i.controller,
       ...(i.countered ? { countered: true } : {}),

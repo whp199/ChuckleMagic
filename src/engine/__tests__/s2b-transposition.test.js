@@ -106,6 +106,7 @@ const fourSeatState = () => ({
   }),
   commanderDamage: { player: {}, ai: {}, ai2: { player_cmd_1: 7 }, ai3: { ai_cmd_1: 21 } },
   lifeLostThisTurn: { player: 0, ai: 0, ai2: 5, ai3: 0 },
+  drawsThisTurn: { player: 1, ai: 0, ai2: 2, ai3: 4 },
   lifeGainedThisTurn: { player: 2, ai: 0, ai2: 6, ai3: 0 },
   damageToPlayersThisTurn: { player: 0, ai: 0, ai2: 5, ai3: 0 },
   spellsCastThisTurn: { player: { all: 1, noncreature: 0 }, ai: { all: 0, noncreature: 0 }, ai2: { all: 0, noncreature: 0 }, ai3: { all: 0, noncreature: 0 } },

@@ -192,7 +192,8 @@ const KEYWORDS = new Set([
   'haste', 'hexproof', 'indestructible', 'vigilance', 'menace', 'reach', 'shroud',
   'defender', 'flash', 'infect', 'wither', 'skulk', 'intimidate', 'fear', 'shadow',
   'protection', 'ward', 'prowess', 'convoke', 'delve', 'cascade', 'storm',
-  'annihilator', 'persist', 'undying', 'exalted', 'battle cry', 'melee',
+  // Annihilator is scored by its actual triggered-ability resolver below.
+  'persist', 'undying', 'exalted', 'battle cry', 'melee',
   'partner', 'myriad', 'horsemanship', 'banding', 'changeling', 'devoid',
   // 0.8.0 S9 — basic landwalk: enforced at block time by services/combat.js
   // (blockPairError reads the defending field), off Scryfall's keyword list.

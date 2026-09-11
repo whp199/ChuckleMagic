@@ -1,3 +1,7 @@
+import {sagaTurn,finalChapter} from './sagaShape';
+import {clearMovedSacrificeLinks} from './sacrificeReturnShape';
+import './drawResolution';
+import {consumeDrawEvents} from './events';
 import {updateCommander} from './commandZone';
 import {resolveEquipAttachment} from './equipment';
 import {beginTokenCreation} from './tokenEntry';
@@ -165,17 +169,10 @@ export const fireEtb = (state, card, controller, ctx = {}) =>
 export const fireCardsExiled = (state, side, ctx = {}) =>
   emitEvent(state, { type: 'cardsExiled', controller: side }, ctx).state;
 
-/**
- * 0.6.5 K4 — a lore counter arrived on a Saga (CR 714.2b; 714.3b is READ
- * AHEAD and was cited here by mistake until 0.9.2's third fix pass).
- *
- * Carries no chapter number: every chapter of the Saga matches the same trigger
- * text, and `abilityIsLive` picks the one whose stage equals the lore count. The
- * caller's job is to put the counter on FIRST, so exactly one chapter is live
- * when this fires.
- */
-export const fireSagaChapter = (state, card, controller, ctx = {}) =>
-  emitEvent(state, { type: 'sagaChapter', controller, subject: card }, ctx).state;
+// A counter event carries its previous total so a multi-counter instruction
+// can trigger every crossed chapter. Announcement waits for the whole group.
+export const fireSagaChapter = (state, card, controller, ctx = {}, previousLore = Math.max(0,loreOf(card)-1)) =>
+  emitEvent(state, { type: 'sagaChapter', controller, subject: card, payload:{previousLore} }, {...ctx,deferTriggerAnnouncement:true}).state;
 
 /**
  * 0.6.5 K4 — CR 714.3c: every Saga its controller controls gets a lore
@@ -189,12 +186,14 @@ export const fireSagaChapter = (state, card, controller, ctx = {}) =>
  */
 export const advanceSagas = (state, side, ctx = {}) => {
   const key = zoneKey(asSeat(side, 'ai'), 'Battlefield');
-  const before = (state[key] || []).filter(isSaga);
+  const statics=computeStatics(state);
+  const advances=c=>isSaga(c)&&finalChapter(c)>0&&!c.phasedOut&&!hasLostAllAbilities(statics,c);
+  const before = (state[key] || []).filter(advances);
   if (before.length === 0) return state;
 
   let updated = {
     ...state,
-    [key]: (state[key] || []).map(c => (isSaga(c) ? withNextLoreCounter(c) : c))
+    [key]: (state[key] || []).map(c => (advances(c) ? withNextLoreCounter(c) : c))
   };
   const logs = before.map(saga => {
     const now = (updated[key] || []).find(c => c.instanceId === saga.instanceId);
@@ -204,9 +203,9 @@ export const advanceSagas = (state, side, ctx = {}) => {
 
   before.forEach(saga => {
     const now = (updated[key] || []).find(c => c.instanceId === saga.instanceId);
-    if (now) updated = fireSagaChapter(updated, now, side, ctx);
+    if (now) updated = fireSagaChapter(updated, now, side, ctx,loreOf(saga));
   });
-  return updated;
+  return ctx.deferTriggerAnnouncement?updated:orderNewControllerTriggers(updated,state.stack);
 };
 
 /** Landfall triggers for the controller whose land just entered.
@@ -467,7 +466,7 @@ const freshOnEntry = (card) => {
     // reanimated creature comes back still pointing at a planeswalker, and
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
     // the id when it clears `attacking`.
-    'attacking', 'blocking', 'blockedBy', 'attackingWalkerId',
+    'attacking', 'blocking', 'blockedBy', 'attackingWalkerId', 'attackingWalkerEnteredAt',
     // Borrowed control, and mana provenance.
     'controlSourceId', 'controlUntilEndOfTurn', 'controlEffects', 'floatingFrom',
     // Per-turn locks. Both are cleared by a LATER step than end of turn —
@@ -515,7 +514,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste'
+    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -713,8 +712,11 @@ export const stampEntering = (state, card, controller, {
   // 0.7.19 — seedEnterCountersX reads the PRE-entry battlefield (the entering
   // card is excluded by id anyway) and sits inside this chain so the CR 614.1c
   // replacement pass below still sees what it seeded.
+  const entryChoice=asEntersChoice(card);
+  const first=entryChoice?.kind==='chapter'?Number(asEntersAnswer||defaultAsEntersAnswer(state,controller,entryChoice)):1;
   let cardToInsert = withFirstLoreCounter(withStartingLoyalty(
-    seedEnterCountersX(seedEnterCounters(card), state, controller)));
+    seedEnterCountersX(seedEnterCounters(card), state, controller)),first);
+  if(isSaga(cardToInsert))cardToInsert={...cardToInsert,sagaEnteredTurn:sagaTurn(state)};
   // The seeder has spent it; the permanent that stays on the battlefield must
   // not carry it, or the next entry would seed a second helping.
   if (cardToInsert.timesKicked !== undefined) {
@@ -855,7 +857,7 @@ export const stampEntering = (state, card, controller, {
     delete fresh.chosenMode;               // 0.6.5 K2 — same per-ENTRY rule
     delete fresh.chosenPlayer;
     delete fresh.chosenCardName;
-    const answer = asEntersAnswer || (['player','cardName'].includes(entersChoice.kind)?null:previous)
+    const answer = asEntersAnswer || (['player','cardName','chapter'].includes(entersChoice.kind)?null:previous)
       || defaultAsEntersAnswer(state, controller, entersChoice);
     cardToInsert = withAsEntersChoice(fresh, entersChoice.kind, answer);
     // The player gets to change it. The card is already stamped, so the game
@@ -881,7 +883,7 @@ export const stampEntering = (state, card, controller, {
         options: entersChoice.kind === 'cardName' ? cardNameOptions(state,controller,entersChoice) : entersChoice.kind === 'player' ? liveSeats(state) : entersChoice.kind === 'creatureType'
           ? creatureTypeOptions(state, controller, { complete: true })
           // 0.6.5 K2 — a named mode's options come off the card itself.
-          : entersChoice.kind === 'mode'
+          : ['mode','chapter'].includes(entersChoice.kind)
             ? entersChoice.options
             // 0.8.4 S16 — a card type (Reflections of Littjara).
             : entersChoice.kind === 'cardType'
@@ -928,10 +930,11 @@ const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||re
 const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName||answer?.value;};
 const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>a.cardId!==key),
   {cardId:key,[kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
-const mustChooseBeforeEntry = card => ['player','cardName'].includes(asEntersChoice(card)?.kind);
+const mustChooseBeforeEntry = card => ['player','cardName','chapter'].includes(asEntersChoice(card)?.kind);
 const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => {
   const choice=asEntersChoice(choiceCard);
   return {cardId:generateInstanceId('entry_choice'),cardName:choiceCard.name,controller,...choice,chosen:null,
+    ...(choice.kind==='chapter'?{choiceCard}:{}),
     ...(choice.kind==='cardName'?{options:[...new Set([...cardNameOptions(state,controller,choice),
       ...cardNameChoicesForCard(choiceCard,choice)])]}:choice.kind==='player'?{playerOptions:liveSeats(state)}:
       {options:choice.kind==='creatureType'?creatureTypeOptions(state,controller,{complete:true}):
@@ -950,6 +953,7 @@ export const entryOriginOf = (state,card,zone=null) => {
   return zoneKey?{zoneKey,cardId:card.instanceId,
     ...(card.graveyardObjectId?{graveyardObjectId:card.graveyardObjectId}:{}),
     ...(card.graveyardArrivalId?{graveyardArrivalId:card.graveyardArrivalId}:{}),
+    ...(card.sacrificeReturn?{sacrificeReturnId:card.sacrificeReturn.id}:{}),
     ...(card.enteredAt!==undefined?{enteredAt:card.enteredAt}:{})}:null;
 };
 export const entryOriginStillPresent = (state,origin) => {
@@ -957,6 +961,7 @@ export const entryOriginStillPresent = (state,origin) => {
   const card=(state[origin.zoneKey]||[]).find(candidate=>candidate.instanceId===origin.cardId);
   return !!card&&(!origin.graveyardObjectId||card.graveyardObjectId===origin.graveyardObjectId)&&
     (!origin.graveyardArrivalId||card.graveyardArrivalId===origin.graveyardArrivalId)&&
+    (!origin.sacrificeReturnId||card.sacrificeReturn?.id===origin.sacrificeReturnId)&&
     (origin.enteredAt===undefined||card.enteredAt===origin.enteredAt);
 };
 
@@ -1215,6 +1220,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const escapeCounters = ctx.castEntry && card.escaped ? escapeCostOf(card)?.counters || 0 : 0;
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry,
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
+    ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry&&card.suspendHaste?.controller===seat?{suspendHaste:card.suspendHaste}:{}),
     ...('exileCostLink' in scrubbed ? {exileCostLink:ctx.castEntry ? scrubbed.exileCostLink : null} : {}),
     ...(/\{X\}/i.test(scrubbed.manaCost||'') ? {entryX:ctx.castEntry ? Math.max(0,Number(card.xValue)||0) : 0} : {}),
@@ -1244,6 +1250,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     entryOrdinal: stamped.entryOrdinal,
     [fieldKey]: [...(state[fieldKey] || []), cardToInsert]
   };
+  if(overrides.unearthed)updated={...updated,delayedDepartures:[...(updated.delayedDepartures||[]),{
+    controller:seat,cardId:cardToInsert.instanceId,unearthId:overrides.unearthed.id,action:'exile',
+    sourceName:overrides.unearthed.sourceName,after:endStepKeyOf(state,seat)}]};
   // 0.9.2 — JOINS whatever is already open rather than replacing it (the
   // 0.6.0 E8c overwrite); `queueAsEntersChoices` documents the queue shape.
   if (stamped.choice) updated = queueAsEntersChoices(updated, [stamped.choice]);
@@ -1404,7 +1413,8 @@ export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, 
   // stack. AFTER fireEtb, because a Saga's own ETB and its chapter I are
   // different triggers and the chapter is the later of the two.
   if (isSaga(cardToInsert)) {
-    updated = fireSagaChapter(updated, cardToInsert, controller, ctx);
+    updated = fireSagaChapter(updated, cardToInsert, controller, ctx,0);
+    if(!ctx.deferTriggerAnnouncement)updated=orderNewControllerTriggers(updated,state.stack);
   }
 
   // 0.7.19 — Evoke: "If you do, it's sacrificed when it enters."
@@ -1537,6 +1547,11 @@ export const enterBattlefieldBatch = (state,cards,controller,ctx={},overrides={}
 export { distinctCardTypes } from './cardTypes';
 
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
+  if (state.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
+    const req = state.pendingResolutionChoice;
+    return {...state, pendingResolutionChoice:{...req, payload:{...req.payload,
+      continuations:[...req.payload.continuations, {mutations, controller, context:{...entryContext(ctx), resolvingCard:ctx.resolvingCard || null}}]}}};
+  }
   state=migrateClassLevels(state);
   const { resolvingCard = null } = ctx;
   let updated = updateCityBlessing({ ...state },resolvingCard,controller);
@@ -1550,15 +1565,22 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   // DRAW_PER_DISCARDED_TYPES in the same list counts types among them; the
   // player's picker discards are added by the completion handler instead.
   const batchDiscards = [];
-  // 0.7.6 V1 — sides whose library/graveyard lost cards to EXILE this batch.
-  // Collected here and fired ONCE per side after the loop: every printed
-  // listener says "one or more cards", so a five-card impulse is one trigger.
+  // One event per exile instruction. Consecutive individual MOVE_CARDs
+  // represent one bulk choice/cost; EXILE_TOP and EXILE_ZONE each stand alone.
   const exiledFromZones = [];
+  const flushExileEvents=()=>{
+    for(const side of new Set(exiledFromZones.splice(0))){
+      updated=fireCardsExiled({...updated,logHistory:logs.splice(0)},side,{...ctx,deferTriggerAnnouncement:true,forceStackTriggers:true});
+      logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+    }
+  };
   const damageHits = [];
   const damageSource = mut => {
     const snapshot = mut.sourceCard || resolvingCard?.originalCard || resolvingCard || null;
-    const live = allOf(updated, 'Battlefield').find(c => c.instanceId === snapshot?.instanceId);
-    const original = allOf(state, 'Battlefield').find(c => c.instanceId === snapshot?.instanceId);
+    const sameObject=c=>c.instanceId===snapshot?.instanceId&&(!Object.hasOwn(snapshot,'enteredAt')||
+      (c.enteredAt??null)===(snapshot.enteredAt??null));
+    const live = allOf(updated, 'Battlefield').find(sameObject);
+    const original = allOf(state, 'Battlefield').find(sameObject);
     const source = live || original || snapshot;
     if (!source) return null;
     if (!live && !original && source.lastKnownDamageKeywords) return {...source,...source.lastKnownDamageKeywords,damageGrantedAbilities:[]};
@@ -1588,10 +1610,26 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   // continuation's `payload.rest`; nothing after it is applied here.
   let halted = false;
   let entryRest=null;
+  let drawRest=null;
+  const draw = (side, count) => {
+    const beforeStack = state.stack || [];
+    const drawn = drawCards({...updated, logHistory:logs.splice(0)}, side, count);
+    const reveal = drawn.pendingResolutionChoice?.resumeKey === 'firstDrawReveal' || drawn.stack?.some(i=>i.card.drawReveal && !beforeStack.some(old=>old.instanceId===i.instanceId));
+    updated = consumeDrawEvents(drawn, reveal ? {...ctx, forceStackTriggers:true, deferTriggerAnnouncement:true} : ctx);
+    const req = updated.pendingResolutionChoice;
+    if (req?.resumeKey === 'firstDrawReveal') updated = {...updated, pendingResolutionChoice:{...req,
+      payload:{...req.payload, previousStack:beforeStack}}};
+    logs.push(...updated.logHistory); updated = {...updated, logHistory:[]};
+  };
 
   if (mutations && Array.isArray(mutations)) {
     mutations.forEach((rawMut, mutIndex) => {
       if (halted) return;
+      const previous=mutations[mutIndex-1];
+      if(!(previous?.type==='MOVE_CARD'&&previous.to==='exile'&&rawMut.type==='MOVE_CARD'&&rawMut.to==='exile'))flushExileEvents();
+      if (updated.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
+        drawRest = mutations.slice(mutIndex); halted = true; return;
+      }
       if(['CREATE_TOKEN','CREATE_TOKEN_BATCH'].includes(rawMut.type)&&hasDeferredEntry(updated)){
         entryRest=mutations.slice(mutIndex);halted=true;return;
       }
@@ -1602,6 +1640,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         : { mutation: withSource, notes: [] };
       const mut = replaced.mutation;
       const beforeGraveyard={...updated};
+      const beforeLore=['ADD_COUNTER','PROLIFERATE_PICKED'].includes(mut.type)?allOf(updated,'Battlefield').filter(isSaga):[];
       const beforeUntap=['TAP_UNTAP_CARD','GAIN_CONTROL'].includes(mut.type)?{...updated}:null;
       const beforeTapped=['TAP_UNTAP_CARD','MOVE_CARD','DAMAGE_CREATURE','DESTROY_ALL'].includes(mut.type)?{...updated}:null;
       replaced.notes.forEach(n => logs.push(n));
@@ -1679,7 +1718,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             ? (override || ownerOf(foundCard, ownerHint))
             : ownerOf(foundCard, ownerHint);
           let entryOverrides={tapped,summoningSickness,...(mut.entryCounters?{entryCounters:mut.entryCounters}:{}),
-            ...(mut.entryAddedTypes?{entryAddedTypes:mut.entryAddedTypes}:{})};
+            ...(mut.entryAddedTypes?{entryAddedTypes:mut.entryAddedTypes}:{}),...(mut.unearthed?{unearthed:mut.unearthed}:{})};
           if(to==='battlefield'){
             const resolving=foundZone==='stack'||foundZone==='resolving';
             const prep=preflightMutationEntries(updated,[{card:foundCard,controller:destController,
@@ -1713,6 +1752,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               updated={...paid,logHistory:[]};logs.push(...paid.logHistory);
             }
           }
+          if (foundZone?.endsWith('Hand')) {foundCard={...foundCard};delete foundCard.drawObjectId;delete foundCard.drawRevealIds;}
           if (foundZone?.endsWith('Library') && to === 'graveyard') foundCard={...foundCard,milledTurn:turnOrdinal(updated)};
           else if (foundZone?.endsWith('Graveyard') && to !== 'graveyard' && foundCard.milledTurn != null) {
             foundCard={...foundCard};delete foundCard.milledTurn;
@@ -1747,6 +1787,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             }
           }
 
+          if(foundZone?.endsWith('Battlefield')&&foundCard.unearthed?.id&&to!=='exile'&&to!=='battlefield'){
+            to='exile';logs.push(`[Unearth] "${foundCard.name}" is exiled instead of leaving for another zone.`);
+          }
           if(foundZone?.endsWith('Battlefield')&&to==='graveyard'&&deathDestination(updated,foundCard,zoneSide)==='Exile'){
             to='exile';logs.push(`[Replacement] "${foundCard.name}" is exiled instead of dying.`);
           }
@@ -1830,7 +1873,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 logs.push(`"${foundCard.name}" moves to bottom of ${labelFor(destController)}'s library.`);
               } else {
                 updated[destKey] = [...(updated[destKey] || []), foundCard];
-                logs.push(`"${foundCard.name}" moves to ${labelFor(destController)}'s ${to}.`);
+                logs.push(mut.unrevealed&&fromZone?.zone==='Library'&&to==='hand'
+                  ?`${labelFor(destController)} puts a searched card into their hand.`
+                  :`"${foundCard.name}" moves to ${labelFor(destController)}'s ${to}.`);
               }
             }
           }
@@ -2118,23 +2163,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const { controller: drawController, amount } = mut;
           const destController = drawController || controller;
           const count = amount !== undefined ? amount : 1;
-          const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, destController, count);
-          updated = drawnState;
-          // 0.6.2 audit — "whenever you draw a card" fires PER CARD, so a
-          // spell that draws three triggers Psychosis Crawler three times.
-          // Emitted here, at the one mutation every non-turn draw goes
-          // through. 0.7.12 Z2 — the turn's own draw is emitted at its step by
-          // `advanceStepFrom` (components/Tabletop.jsx), off the
-          // `pendingTurnDrawEvent` stamp progressPhase leaves. Until then this
-          // comment claimed that and it was false: this was the ONLY draw
-          // emission in the tree, so the one draw that happens every turn
-          // triggered nothing.
-          for (let d = 0; d < count; d++) {
-            const evD = emitEvent(updated, { type: 'draw', controller: destController }, ctx);
-            updated = evD.state;
-          }
-          logs.push(...updated.logHistory);
-          updated = { ...updated, logHistory: [] };
+          draw(destController, count);
           break;
         }
 
@@ -2199,6 +2228,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const shedPermission = toExilePile ? (mut.castPermission || null) : null;
           const shedVerb = toExilePile ? 'exiles' : 'discards';
           const placeShed = (c, owner) => {
+            c={...c}; delete c.drawObjectId; delete c.drawRevealIds;
             if (!toExilePile) {
               const gKey = zoneKey(owner, 'Graveyard');
               updated[gKey] = [...(updated[gKey] || []), c];
@@ -2777,9 +2807,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             ? `"${name}": ${tally} ${mut.counterType} counter(s) — ${labelFor(who)} draws ${n}.`
             : `"${name}": no ${mut.counterType} counters, so ${labelFor(who)} draws nothing.`);
           if (n === 0) break;
-          const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, who, n);
-          logs.push(...(drawnState.logHistory || []));
-          updated = { ...drawnState, logHistory: [] };
+          draw(who, n);
           break;
         }
 
@@ -2803,14 +2831,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             ? `"${name}": ${types.length} card type${types.length === 1 ? '' : 's'} among the discarded cards (${pretty}) — ${labelFor(who)} draws ${types.length}.`
             : `"${name}": no cards were discarded, so ${labelFor(who)} draws nothing.`);
           if (types.length === 0) break;
-          const drawnState = drawCards({ ...updated, logHistory: logs.splice(0, logs.length) }, who, types.length);
-          updated = drawnState;
-          for (let d = 0; d < types.length; d++) {
-            const evD = emitEvent(updated, { type: 'draw', controller: who }, ctx);
-            updated = evD.state;
-          }
-          logs.push(...updated.logHistory);
-          updated = { ...updated, logHistory: [] };
+          draw(who, types.length);
           break;
         }
 
@@ -3955,6 +3976,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 ...mut.activatedAbilities.map((grant,index)=>({...grant,index,timestamp,afterAbilityLossIds:grantStatics.get(c.instanceId)?.abilityLossSources||[]}))];
               if(mut.triggeredAbilities?.length)next.tempTriggeredAbilities=[...(c.tempTriggeredAbilities||[]),
                 ...mut.triggeredAbilities.map(grant=>({...grant,timestamp,afterAbilityLossIds:grantStatics.get(c.instanceId)?.abilityLossSources||[]}))];
+              if(mut.triggeredAbilities?.some(grant=>grant.kind==='attackToken')) logs.push(`"${c.name}" gains an ability until end of turn: whenever it attacks, create a tapped and attacking 1/1 white Soldier creature token.`);
               return withPostControlGrants(next,[...flags,...protection.map(color=>'protection:'+String(color).toLowerCase())]);
             });
           }
@@ -4095,9 +4117,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // — overloading a Rift must not launder a permanent you stole. A token
         // that leaves the battlefield ceases to exist, exactly as in a wipe.
         case 'BOUNCE_ALL': {
+          const beforeBounce={...updated},departures=[];
           const filter = mut.filter || {};
           const sides = seatsNamedBy(updated, filter.side, controller);
           const matches = (c) => {
+            if(c.phasedOut)return false;
             const tl = (c.typeLine || '').toLowerCase();
             if (filter.nonland && /\bland\b/.test(tl)) return false;
             if (filter.types && filter.types.length > 0 &&
@@ -4111,12 +4135,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             (updated[fKey] || []).forEach(c => {
               if (!matches(c)) { keep.push(c); return; }
               moved += 1;
+              departures.push({card:c,side});
+              const exiling=!!c.unearthed?.id;
               if (c.isToken) {
-                logs.push(`Token "${c.name}" is returned to hand and ceases to exist.`);
+                logs.push(`Token "${c.name}" is ${exiling?'exiled':'returned to hand'} and ceases to exist.`);
                 return;
               }
               const owner = ownerOf(c, side);
-              const handKey = zoneKey(owner, 'Hand');
+              const destKey = zoneKey(owner, exiling?'Exile':'Hand');
               // Strip battlefield-only state so it returns as a fresh card —
               // a bounced creature must not come back still tapped, still
               // attacking, or still carrying its +1/+1 counters.
@@ -4125,12 +4151,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 'counters', 'attachedTo', 'summoningSickness', 'controller',
                 'controlUntilEndOfTurn', 'controlSourceId', 'floatingFrom']
                 .forEach(k => delete clean[k]);
-              updated[handKey] = [...(updated[handKey] || []), clean];
-              logs.push(`"${c.name}" is returned to ${labelFor(owner)}'s hand.`);
+              updated[destKey] = [...(updated[destKey] || []), clean];
+              logs.push(exiling?`"${c.name}" is exiled instead of returning to hand.`:`"${c.name}" is returned to ${labelFor(owner)}'s hand.`);
             });
             updated[fKey] = keep;
           });
           if (moved === 0) logs.push('No permanents matched — nothing is returned.');
+          // As with a wipe, observers see all departures together and use
+          // the battlefield before the move, including leaving observers.
+          for(const {card,side} of departures){
+            updated=emitPermanentLeft({...updated,logHistory:logs.splice(0)},card,side,
+              {...ctx,beforeBattlefieldState:beforeBounce},{toGraveyard:false}).state;
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          }
+          updated=orderSimultaneousTriggers(updated,beforeBounce.stack);
           break;
         }
 
@@ -4243,6 +4277,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         default:
           console.warn(`Mutations: unknown mutation type: ${mut.type}`);
       }
+      updated=clearMovedSacrificeLinks(updated);
+      if(beforeLore.length){
+        for(const saga of beforeLore){
+          const hit=findPermanent(updated,saga.instanceId),now=hit?.card;
+          if(now&&loreOf(now)>loreOf(saga)){
+            updated=fireSagaChapter({...updated,logHistory:logs.splice(0)},now,hit.seat,{...ctx,deferTriggerAnnouncement:true},loreOf(saga));
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          }
+        }
+      }
       if(beforeUntap){
         const triggers=collectUntapTriggers(beforeUntap,updated,c=>!hasLostAllAbilities(computeStatics(updated),c));
         if(triggers.length){
@@ -4264,19 +4308,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     });
   }
 
-  // 0.7.6 V1 — one batched cardsExiled event per affected side. Fired after
-  // the whole mutation list so a multi-card exile is a single trigger, and
-  // before the resolving-card fallback so the trigger stacks above the spell
-  // that caused it.
-  if (exiledFromZones.length > 0) {
-    [...new Set(exiledFromZones)].forEach(side => {
-      const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
-      updated = fireCardsExiled(withLogs, side, ctx);
-      logs.push(...updated.logHistory);
-      updated = { ...updated, logHistory: [] };
-    });
-  }
+  flushExileEvents();
 
+  if (updated.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
+    const req = updated.pendingResolutionChoice;
+    const context = {...entryContext(ctx), resolvingCard:movedCardIds.has(resolvingCard?.instanceId) ? null : resolvingCard};
+    return emitDamageEvents({...updated, logHistory:logs, pendingResolutionChoice:{...req, payload:{...req.payload,
+      continuations:[...req.payload.continuations, {mutations:drawRest || [], controller, context}]}}}, damageHits, {...ctx, deferTriggerAnnouncement:true, forceStackTriggers:true});
+  }
   if(entryRest!==null){
     const context={...entryContext(ctx),resolvingCard:movedCardIds.has(resolvingCard?.instanceId)?null:resolvingCard};
     const paused=appendEntryContinuations({...updated,logHistory:logs},[{mutations:entryRest,controller,context}]);
@@ -4402,7 +4441,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   const tapped=stackPendingTappedTriggers(settled,ctx,state.stack);
   const sacrificed=mutations.some(m=>m.sacrifice===true||m.type==='SACRIFICE_ALL');
   const final=ctx.simultaneousDamage||sacrificed?orderSimultaneousTriggers(tapped,state.stack):tapped;
-  return sacrificed&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
+  return (sacrificed||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
 };
 
 /**

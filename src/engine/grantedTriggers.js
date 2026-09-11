@@ -4,10 +4,10 @@ export const hasHauntedOneGrant = text => String(text||'').split('\n').some(line
  /^Commander creatures you own have ["“]Whenever this creature becomes tapped, it and other creatures you control that share a creature type with it each get \+2\/\+0 and gain undying until end of turn\.["”](?:\s*\([^)]*\))?$/i.test(line.trim()));
 
 export const abilityLossKey = card => `${card.instanceId}:${card.enteredAt ?? ''}`;
-export const activeDamageGrants = (card, statics) => {
+const activeGrants = (card, statics, kind) => {
   if (!card || card.phasedOut) return [];
   const loss = statics?.get(card.instanceId);
-  return (card.tempTriggeredAbilities || []).filter(grant => grant.kind === 'damageSacrifice' &&
+  return (card.tempTriggeredAbilities || []).filter(grant => grant.kind === kind &&
     (!loss?.losesAbilities || (loss.abilityLossSources?.length > 0 &&
       loss.abilityLossSources.every(id => grant.afterAbilityLossIds?.includes(id)||
         loss.counterAbilityLossSources?.includes(id)&&grant.timestamp>loss.counterAbilityLossAt))));
@@ -18,4 +18,12 @@ export const damageGrantAbility = (grant, index) => ({
   trigger: `When this permanent deals damage to the player who cast ${grant.sourceName}`,
   raw: `When this permanent deals damage to the player who cast ${grant.sourceName}, sacrifice this permanent. You lose ${grant.lifeLoss} life.`,
   effects: [{ kind: 'sacrificeSameObject' }, { kind: 'life', amount: -grant.lifeLoss, who: 'you' }]
+});
+
+export const activeDamageGrants = (card, statics) => activeGrants(card, statics, 'damageSacrifice');
+export const activeAttackGrants = (card, statics) => activeGrants(card, statics, 'attackToken');
+export const attackGrantAbility = (grant, index) => ({
+  id:`grantedAttack:${index}`, kind:'triggered', confidence:'exact', costs:[], trigger:'Whenever this creature attacks',
+  raw:`Whenever this creature attacks, create a 1/1 white Soldier creature token that's tapped and attacking. (${grant.sourceName})`,
+  effects:[{kind:'token',amount:1,name:'Soldier Token',subtype:'Soldier',power:1,toughness:1,colors:['W'],tapped:true,attacking:true}]
 });

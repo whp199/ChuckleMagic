@@ -1,4 +1,4 @@
-import {compiledSpellEffects,compiledSpellTargetSpec,triggerTargetSpec,sequencedTargetSpecs,modalTargetSpecs,modalAbilityTargetSpecs,soleAnyTargetDamage,soleTargetPlayerDrawLose} from './abilities';
+import {fixedSpellTargetSpec,compiledSpellEffects,compiledSpellTargetSpec,triggerTargetSpec,sequencedTargetSpecs,modalTargetSpecs,modalAbilityTargetSpecs,soleAnyTargetDamage,soleTargetPlayerDrawLose} from './abilities';
 import {announcedTargetSpec,announcedTriggerSpec,zoneTargetCandidates} from './zoneTargets';
 import {groupedTargetSpecs} from './groupedTargets';
 import {findPermanent,liveSeats,zoneKey} from './seats';
@@ -10,7 +10,7 @@ import {dividedDamageShape} from './damageDivision';
 // persisted. Rebuild the specs whenever a serializable choice resumes.
 export const copyTargetSlots = original => {
  const card=original.card,ability=card.ability,source=card.originalCard||card;
- const specFor=a=>announcedTargetSpec(a,original.instanceId,source)||triggerTargetSpec(a,source)||
+ const specFor=a=>announcedTargetSpec(a,original.instanceId,source,original.triggerContext)||triggerTargetSpec(a,source)||
   (soleAnyTargetDamage(a)?{zone:'damageTargets',sourceCard:source}:null)||
   (soleTargetPlayerDrawLose(a)?{zone:'players'}:null);
  if(original.damageTargets)return original.damageTargets.map(t=>({id:t.targetId,distinct:true,
@@ -30,6 +30,8 @@ export const copyTargetSlots = original => {
  }
  const seq=ability&&sequencedTargetSpecs(ability);
  if(seq)return ids.map((id,index)=>({spec:seq[index],id,distinct:ability.effects[0].kind==='playerSequence'}));
+ const fixed = !ability && fixedSpellTargetSpec(card);
+ if (fixed) return ids.map(id => ({id,distinct:true,spec:{zone:'battlefield',types:fixed.types}}));
  let spec=ability?specFor(ability):compiledSpellEffects(card).map(specFor).find(Boolean)||compiledSpellTargetSpec(card);
  if(!spec&&isAura(card))spec=enchantScope(card)==='player'?{zone:'players'}:{zone:'battlefield',enchantAura:card,legal:c=>canEnchant(card,c)};
  if(!spec){const registry=getEffectTargetSpec(card);if(registry)spec={...registry,zone:'battlefield',ownSideOnly:registry.side==='own'};}
@@ -51,6 +53,8 @@ export const copyTargetName = (state,id) => liveSeats(state).includes(id)?id.toU
  state.stack?.find(i=>i.instanceId===id)?.card.name || 'original target';
 export const copyTargetPatch = (original,ids,state = null) => ({
  targetCardId:ids[0]??null,
+ ...(original.fixedTargetRefs ? {fixedTargetRefs:ids.map((cardId,index) => cardId === original.targetCardIds?.[index] ? original.fixedTargetRefs[index] :
+   {cardId,enteredAt:(state&&findPermanent(state,cardId)?.card.enteredAt)??null})} : {}),
  ...(Object.hasOwn(original,'spellTargetEnteredAt')?{spellTargetEnteredAt:ids[0]===original.targetCardId
   ?original.spellTargetEnteredAt:(state&&findPermanent(state,ids[0])?.card.enteredAt)??null}:{}),
  ...(Object.hasOwn(original,'targetEnteredAt')?{targetEnteredAt:ids[0]===original.targetCardId

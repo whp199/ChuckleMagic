@@ -1,3 +1,4 @@
+import {sameDrawnCard} from './drawReveals';
 import { seatsOf, zoneKey } from './seats';
 import { spellManaValue } from './delayedMana';
 
@@ -19,5 +20,9 @@ export const resolutionCastCandidates = state => {
   const pool = request.sourceZone === 'Hand'
     ? state[zoneKey(request.controller, 'Hand')] || []
     : seatsOf(state).flatMap(side => state[zoneKey(side, request.sourceZone === 'Graveyard' ? 'Graveyard' : 'Exile')] || []);
-  return request.cardIds.map(id => pool.find(c => c.instanceId === id)).filter(Boolean);
+  return request.cardIds.map(id => pool.find(c => c.instanceId === id)).filter(c => c &&
+    (!request.drawReveal || sameDrawnCard(state, request.controller, request.drawReveal) === c));
 };
+
+export const resolutionCastCost = (state, card, side) =>
+  resolutionCastAllowed(state, card, side) ? state.pendingResolutionCast.alternativeCost || null : null;

@@ -479,6 +479,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         attacking: true,
         attackingPlayer: defender,
         attackingWalkerId: walker ? walker.instanceId : undefined,
+        attackingWalkerEnteredAt: walker ? walker.enteredAt??null : undefined,
         tapped: vigilance ? c.tapped : true,
         blocking: null,
         blockedBy: [],
@@ -529,7 +530,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         type: 'attack', controller: side, subject: attacker,
         defender, walkerId: attacker.attackingWalkerId || null,
         payload: { wasGoaded: goadersOf(next, attacker, statics).length > 0 },
-        batchIndex: i, batchSize: declared.length
+        batchIndex: i, batchSize: declared.length, batchSubjects: declared.map(d=>d.card)
       },
       triggerCtx);
     next = res.state;

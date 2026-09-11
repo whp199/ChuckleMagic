@@ -465,6 +465,7 @@ const sbaPass = (state,ctx={}) => {
  * changes, statics sources entering/leaving.
  */
 export const runStateBasedActions = (state,ctx={}) => {
+  if (state.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') return state;
   let updated = state;
   // Fixed-point: an SBA death can drop an anthem's power, flipping another
   // creature to lethal. Cap iterations to avoid pathological loops.

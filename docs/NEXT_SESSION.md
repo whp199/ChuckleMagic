@@ -1,5 +1,89 @@
 # Next session — Commander support remains in progress
 
+**Latest checkpoint: sacrificed-permanent returns.** The return mechanic now
+tracks opponents' sacrificed nontoken permanents in their first public zone,
+including exile replacements, and preserves saved pre-entry decisions. See
+[the milestone](milestones/sacrifice-return.md): 41 new tests, seven browser
+cases, six Annihilator regression cases and 8,869 passing tests plus one expected failure. Supplied deck D has
+89/100 executable card buckets and 150/177 effect rows, with 20 cards retaining
+unserved rows. A fresh 136-second pod passes without stalls or validator
+refusals. Its full log records three remaining fallbacks: Archfiend's end-step
+trigger and Piru's upkeep and death triggers. Review those next, then remaining
+reanimation and creature-entry effects, C and A, and EDHREC gaps.
+
+**Preceding checkpoint: Annihilator and combat trigger timing.** Annihilator now
+has a counterable attack trigger and a saved mandatory sacrifice choice for
+the actual defending player. Guiltfeeder no longer creates an extra attack
+trigger before blockers. See [the milestone](milestones/annihilator.md): 23 new
+tests, six browser scenarios, 8,828 passing tests plus one expected failure,
+and a clean 83-second four-seat pod. Supplied deck D is 89/100 executable card
+buckets and 149/177 effect rows, with 21 cards retaining unserved rows.
+Continue the sacrificed-permanent return mechanic and remaining reanimation
+and creature-entry effects, then C and A, then EDHREC gaps.
+
+**Preceding checkpoint: Unearth and departure replacement.** Printed Unearth now
+has paid graveyard activations, haste, a counterable delayed exile and the
+replacement for leaving the battlefield. Blink, ability loss, phasing, mass
+bounce and restored state are covered. See [the milestone](milestones/unearth.md):
+39 new tests and 8,805 passing tests plus one expected failure. Supplied deck D
+is 88/100 card buckets and 149/177 effect rows, with 21 cards retaining unserved
+rows. Seven browser cases and an 84-second four-seat pod pass; Priest actually
+Unearths in that game. The full log also records seven other fallbacks, including
+extra attack triggers. Investigate those before continuing reanimation and
+creature-entry effects, then C and A, then EDHREC.
+
+**Preceding checkpoint: Read Ahead and Saga sequencing.** Gix now supports its
+starting-chapter choice and all three chapters, including a saved mandatory
+tutor that searches and shuffles before losing life. Saga counter jumps,
+proliferation, combined chapter symbols and final-chapter sacrifice use the
+shared paths. See [the milestone](milestones/read-ahead.md): 46 new tests, seven
+human browser scenarios and 8,766 passing tests plus one expected failure.
+Supplied deck D is 88/100 card buckets and 148/177 effect rows, with 22 cards
+retaining unserved rows. Continue Unearth and the remaining reanimation and
+creature-entry effects, then C and A, then EDHREC gaps.
+
+**Preceding checkpoint: announced reanimation and revealed hands.** Priest of Fell
+Rites pays its costs after choosing a graveyard target and preserves that
+object through responses and captures. Gix chapters I and III now use announced
+targets, a saved revealed-hand discard choice and ownership-preserving return.
+See [the milestone](milestones/announced-reanimation.md): 38 new tests, five
+human browser cases and 8,720 passing tests plus one expected failure. Supplied
+deck D has 88/100 card buckets and 147/177 effect rows, with 23 cards retaining
+unserved rows. Continue Read Ahead, Unearth and the remaining reanimation and
+creature-entry effects, then C and A, then EDHREC gaps.
+
+**Preceding checkpoint: targeted opponent sequences.** Archon of Cruelty announces
+an opponent and resolves sacrifice, discard, life loss, draw and life gain in
+order. Saved opposing-player choices and the complete reanimation chain are
+verified. See [the milestone](milestones/archon-opponent-sequence.md): 29 new
+tests, five browser scenarios and 8,682 passing tests plus one expected failure.
+Supplied deck D is now 88/100 card buckets and 146/177 effect rows, with 23
+cards having unserved rows. Continue its graveyard activations, reanimation
+targets and creature-entry damage effects, then C and A, then EDHREC gaps.
+
+**Preceding checkpoint: reflexive graveyard choices.** Kroxa and Kunoros now
+exiles exactly five as an optional resolution choice, then creates a separate
+targeted return trigger with a response window. Source removal, copied triggers,
+graveyard identity, capture and ordinary Resume are verified. Current Oracle's
+“entering” wording also works for Panharmonicon and Ancient Greenwarden.
+See [the milestone](milestones/reflexive-graveyard.md): 33 new tests, seven human
+browser cases, 8,653 passing tests plus one expected failure. Continue supplied
+deck D's remaining reanimation effects, then C and A, then EDHREC gaps.
+
+**Working checkpoint (2026-09-10): the remaining named Lorehold review now
+covers Gearhulk, Battlesphere, Quicksmith Genius, Rout, Secret Rendezvous,
+Dispatch and Laelia, plus Digsite Engineer's spurious nonartifact trigger.** See [artifact choices and timing](milestones/precon-artifact-choices.md),
+following [target timing and scry](milestones/precon-target-timing.md).
+The full suite passes 8,620 tests plus one expected failure across 449 files;
+87 new behavioral tests and eleven human browser cases cover this checkpoint.
+The fresh four-seat Lorehold Practice pod passes in 99 seconds with zero stalls
+or validator refusals and every game/chat-audit criterion satisfied.
+The five-precon audit passes with zero classified gaps. General replacements,
+legacy observations and interaction review remain necessary. Continue with
+supplied decks D, C and A, then the remaining EDHREC most-played cards. The
+[Commander support roadmap](COMMANDER_SUPPORT_ROADMAP.md) records the refreshed
+per-deck findings and acceptance criteria. This checkpoint is not a release.
+
 **Release checkpoint 0.12.0 — Commander Choices and Convoke (2026-09-09).**
 See [the release milestone](milestones/commander-choices-convoke-0120.md) for scope and validation. The user
 has resumed implementation toward an Arena-quality experience with arbitrary
@@ -211,8 +295,8 @@ copy dialog displays the original ability and its selected mode. Only Aboleth
 changes in the 2,216-row comparison; the other card records are unchanged.
 The timing follows [Aboleth's official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
 
-Next: implement the remaining miracle cards, Inquisitor Eisenhorn and Launch
-the Fleet, then continue the legacy printed-behavior review.
+Miracle, Inquisitor Eisenhorn and Launch the Fleet are now implemented and
+tested at the working checkpoint above. Continue the legacy printed-behavior review.
 Full arbitrary-deck support remains the active goal.
 
 The reusable Background pod starts the included Mind Flayarrrs list with Zellix
@@ -455,13 +539,16 @@ Request timeouts include response-body reads. The pacing follows the
 Twenty-two mocked-network tests cover concurrent endpoints, a 160-card cold
 load, cache reuse, rate-limit recovery, local fallback, and stalled responses.
 
-The current five-precon audit reports **5 cards with classified gaps**; Dusk
+The current five-precon audit reports **0 cards with classified gaps**; Dusk
 Mangler, Phyrexian Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn, Haunted One, Zellix, Grell Philosopher, Psionic Ritual, Nihilith and Phthisis are no longer on that list. Mind Flayarrrs has 151/151 effect rows, with
 additional costs and Background deck-construction permissions correctly excluded from the effect-row denominator. The
-seven presets measure **533/553 cards and 964/998 ability rows**; the public top
+seven presets measure **536/553 cards and 968/994 ability rows**; the cached public top
 1000 measures **777/1000 cards and 1376/1775 ability rows**. Baseline comparisons show no card regressions; cost-property exclusions are documented above. Changes are the Dusk Mangler,
 Revoker, Collective Effort, Dead Man's Chest, Spellskite, Aboleth Spawn and Haunted One support, plus additional-cost
 row exclusions for Dusk Mangler, Bitter Triumph and Collective Effort, and deck-construction property exclusions for Zellix and Jaheira.
+The current checkpoint additionally serves Triumph's graveyard pile, Eisenhorn
+and Launch, and excludes three Miracle rows and one Strive row as tested cost
+properties. See its milestone for the exact comparison against 0.12.0.
 The complete 310-card corpus comparison remains **276/310 cards and 481/576
 ability rows** in both the 0.11.4 baseline and current tree, with no per-card or
 per-ability differences. The two missing records were fetched and cached before
@@ -609,10 +696,9 @@ At the 0.11.4 release, the classifier reported **22 cards with gaps**. Mind Flay
 has 149/157 classified rows; Redemptor's casting cost is now excluded from
 effect rows and tested as a cost. Lorehold Legacies has
 150/150 classified ability rows, but its legacy behavior still needs scrutiny.
-The next implementation work includes linked exile/casting permissions,
-alternate and additional casting costs, targeted multi-part effects, and
-unserved creature characteristics. The exact printed card list is generated by
-`node scripts/precon-support.mjs --gaps`; passing that audit alone is not enough.
+The next implementation work is the legacy precon behavior review followed by
+the supplied-deck roadmap. `node scripts/precon-support.mjs --check` now passes;
+passing that audit alone does not certify complete printed behavior.
 
 The 0.11.0 mechanics, including Bracers/Demonstrate, Bosh, Daretti, Extract from
 Darkness, and Danse Macabre, remain documented in the prior release milestone.
@@ -622,14 +708,15 @@ private corpus, 518/553 and 943/1006 for the seven presets, and 774/1000 and
 0.11.3 have no regressions. See [Commander Stack and Exploit](milestones/commander-stack-exploit-0114.md).
 
 Important remaining shared gaps: battles; generic sacrifice observers;
-additional/alternate costs such as miracle; arbitrary inline trigger timing;
+additional/alternate costs beyond the verified printed Miracle/Convoke paths; arbitrary inline trigger timing;
 several older target-at-resolution paths; generic copy-spell retargeting beyond
 the new Bracers/Demonstrate path; exact timestamp layers; and complete scenario
 round trips of stack/pending state. Never read “classified” as “fully supported.”
 
 ## Restart checklist
 
-1. Resume from the public `v0.12.0` tree and read its milestone. Publication
+1. Resume from the latest Commander support checkpoint above; `v0.12.0` is the
+   preceding release baseline. Publication
    preserves the separate public branch ancestry; compare trees before pushing
    explicit refs. Do not merge unrelated historical ancestry.
 2. Run `node scripts/precon-support.mjs --gaps` to refresh the list below. Noncast
@@ -637,8 +724,8 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    all copy and as-enters choices before simultaneous arrival. Sun Titan and
    Celestine now announce their graveyard targets before priority. Spellskite's
    single-target redirection and Phyrexian payment are verified. Outpost Siege
-   now respects its mode and announces fixed damage targets. Implement
-   Aboleth Spawn's opposing entry-trigger copies. Those use the second APNAP
+   now respects its mode and announces fixed damage targets. Aboleth Spawn's
+   opposing entry-trigger copies are implemented. Those use the second APNAP
    pass in CR 603.3b and must always sit above the entering creature's trigger,
    as confirmed in the [official release notes](https://magic.wizards.com/en/news/feature/commander-legends-battle-baldurs-gate-release-notes-2022-06-01).
    Exact captures now preserve the stack, verified pending requests and identity
@@ -647,7 +734,7 @@ round trips of stack/pending state. Never read “classified” as “fully supp
    browser scenarios for every claimed card.
 3. Recreate development/browser processes after reboot. Do not depend on old
    process IDs, temporary profiles, or reports in the system temporary directory.
-   Durable behavior drivers include `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
+   Durable behavior drivers include `scripts/drive-first-draw.mjs`, `scripts/drive-precon-final-gaps.mjs`, `scripts/drive-shared-exile.mjs`, `scripts/drive-sacrifice-archive.mjs`, `scripts/drive-outpost-departure.mjs`, `scripts/drive-target-redirection.mjs`, `scripts/drive-phyrexian-activation.mjs`, `scripts/drive-graveyard-targets.mjs`, `scripts/drive-token-entry.mjs`, `scripts/drive-aura-entry.mjs`, `scripts/drive-state-capture.mjs`,
    `scripts/drive-state-capture-ui.mjs`, `scripts/drive-precon-dead-mans-chest.mjs`,
    `scripts/drive-precon-collective-effort.mjs`, `scripts/drive-precon-revoker.mjs`, `scripts/drive-precon-dusk-mangler.mjs`,
    `scripts/drive-precon-equip.mjs`, `scripts/drive-precon-exploit.mjs`, and
@@ -665,22 +752,29 @@ Remaining classified cards, grouped by deck:
 | Planar Portal | No classified gaps; legacy behavior review remains necessary, including the documented Bag exile-replacement ruling |
 | Draconic Rage | No classified gaps; legacy printed-behavior review remains necessary |
 | Mind Flayarrrs | No classified gaps; legacy behavior review remains necessary |
-| Forces of the Imperium | Triumph of Saint Katherine: graveyard pile and miracle; Zephyrim and Sister Repentia: miracle; Inquisitor Eisenhorn: first-draw reveal, legendary token and investigate; Launch the Fleet: strive and granted attacking-token triggers |
+| Forces of the Imperium | No classified gaps; Miracle, Triumph's graveyard pile, Eisenhorn and Launch are implemented; legacy behavior review remains necessary |
 | Lorehold Legacies | No classified gaps, but legacy behavior still needs the review below |
 
-Lorehold's legacy review should cover Laelia's one-or-more exile trigger,
-Quicksmith Genius's optional discard, Combustible Gearhulk's opponent choice,
-Alibou's announced any-target trigger, Myr Battlesphere's Myr tap/X damage,
-Scrap Trawler's announced lesser-value graveyard target and last known value,
-Sanctum Gargoyle's optional graveyard target, Rout's alternate timing/cost,
-Secret Rendezvous's opponent announcement, and Dispatch's metalcraft branch.
+The named Lorehold legacy review now verifies Laelia's one-or-more exile
+trigger, Quicksmith Genius's optional discard, Combustible Gearhulk's opponent
+choice and actual damage, Myr Battlesphere's Myr tap/X damage, Rout's extra
+timing cost, Secret Rendezvous's opponent announcement, and Dispatch's metalcraft
+branch. See [the checkpoint](milestones/precon-artifact-choices.md) for validation
+and remaining shared limitations. Alibou's announced target/full-group scry, Scrap Trawler's lesser-value
+graveyard target/last known value, and Sanctum Gargoyle's optional targeted return
+are verified in the latest checkpoint. The ordered-scry continuation currently
+serves Alibou; other generic multi-card scry paths retain their older limitations.
 
-Additional shared findings to retain: requested draw counts are not necessarily
-actual draws, and first-draw tracking needs work before miracle/Eisenhorn.
-Generic sacrificed and life-gained observations are incomplete. Some keyword
-rows are classified without complete payment/rules support, including convoke.
+Additional shared findings to retain: actual-draw counting and first-draw
+tracking are implemented; arbitrary draw replacements still need work.
+Generic sacrificed and life-gained observations are incomplete. Some legacy
+keyword rows are classified without complete payment/rules support; the printed
+Miracle and Convoke paths now have independent payment verification.
 Some multi-move and sacrifice paths still process entries/deaths sequentially.
 Generic copy retargeting must preserve object identities and divided amounts.
+Mindcrank's life-loss trigger now handles an eliminated affected opponent as
+a deterministic no-op. All four recipient seats have lethal-loss regressions;
+the earlier Practice fallback finding is closed for that recorded event shape.
 Walker death observations, regeneration tap observations and legacy
 characteristic definitions need review. Multiple new targeted counter triggers
 can currently see all newly formed stack items while announcing targets; general
@@ -688,8 +782,8 @@ announcement ordering needs review beyond the tested exploit cases.
 
 Frenzy's ignored-die, blocking-requirement and replacement-chooser paths are
 implemented and tested above. The shared blocking-cost path currently reads
-War Cadence's turn-wide generic cost. Convoke still needs actual payment
-support; its legacy keyword classification does not establish that behavior.
+War Cadence's turn-wide generic cost. Printed Convoke payment is implemented;
+granted Convoke and the documented broader mana-cost limitations remain open.
 
 Implementation notes:
 

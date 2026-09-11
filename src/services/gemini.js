@@ -1,3 +1,5 @@
+import {isDrawRevealed} from '../engine/drawReveals';
+import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers';
 import {blockTaxFor} from '../engine/blockCosts';
 import {blockChooserFor} from '../engine/blockingControl';
 import {sacrificeArchiveAbility} from '../engine/sacrificeArchiveShape';
@@ -34,6 +36,7 @@ import { attackersAimedAt } from '../engine/attackers';
 import { compiledSpellTargetSpec } from '../engine/abilities';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
+import {zoneTargetCandidates} from '../engine/zoneTargets';
 
 /**
  * 4C (plan §8.2) — THE BOARD BUDGET, in characters of rendered prompt.
@@ -103,11 +106,12 @@ const counterNote = (c) => {
 };
 
 const statNote = (c, staticsMap = null) => {
-  if (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined) return '';
+  const grants = activeAttackGrants(c, staticsMap).map((grant,index) => ` | Until end of turn: ${attackGrantAbility(grant,index).raw}`).join('');
+  if (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined) return grants;
   const printed = ` | P/T: ${c.power}/${c.toughness}`;
   const eff = getStats(c, staticsMap?.get?.(c.instanceId));
-  if (String(c.power) === String(eff.power) && String(c.toughness) === String(eff.toughness)) return printed;
-  return `${printed} (currently ${eff.power}/${eff.toughness})`;
+  if (String(c.power) === String(eff.power) && String(c.toughness) === String(eff.toughness)) return printed + grants;
+  return `${printed} (currently ${eff.power}/${eff.toughness})${grants}`;
 };
 
 // 3C — the seat labels the three builders print. `Player` and `AI` are the
@@ -264,7 +268,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
         desc += c.castPermission.resolutionOnly ? ' Use its current resolution casting window.' : ' Normal spell timing still applies.';
       }
       if (compiledSpellTargetSpec(c)?.zone === 'players') {
-        desc += ` | Cast target: pass targetCardId as one of these player seats: ${legalPlayerTargets(gameState).join(', ')}.`;
+        desc += ` | Cast target: pass targetCardId as one of these player seats: ${zoneTargetCandidates(gameState,compiledSpellTargetSpec(c),'ai').map(c=>c.instanceId).join(', ')}.`;
       }
       const groups=groupedSpellTargets(c);
       if(groups)desc+=` | Cast targets: pass targetGroups: [{group: zero-based category, targetId: your graveyard card ID}]. Categories: ${groups.types.map((type,i)=>`${i}=${type}`).join(', ')}. Each category is optional and occurs at most once; [] chooses none. A multitype card can fill several categories.`;
@@ -432,7 +436,8 @@ Casting your commander is often a strong play — do it when you can afford the 
   : `Commander "${commander.name}" is on the battlefield or elsewhere (NOT castable from the Command Zone right now).`)).join('\n\n') : 'Commander: None'}
 
 -- YOUR PRIVATE HAND (AI) --
-${formatZone(aiHand, false)}${additionalCastPrompt(gameState)}
+${formatZone(aiHand, false)}${additionalCastPrompt(gameState)}${opponents.flatMap(side => zoneOf(side, 'Hand').filter(c => isDrawRevealed(gameState, c)).map(c =>
+  `\nRevealed card in ${labelFor(side)}'s hand: ${c.name} (ID: ${c.instanceId}). Other cards in that hand remain private.`)).join('\n')}
 ${(() => {
   // 0.7.19 — cycling and typecycling. The ability list above walks the
   // BATTLEFIELD, so a hand-activated ability had no listing rung at all and the

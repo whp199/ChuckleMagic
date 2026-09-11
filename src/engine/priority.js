@@ -343,7 +343,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     if (!anySpeed && !canCastAtInstantSpeed(card, state, side)) continue;
     if (anySpeed && /\bland\b/i.test(String(card?.typeLine || ''))) continue;   // played, not cast
     if (ruledOutByTargeting(card, state, side)) continue;
-    if (canCastFree(card, state, side)) {
+    if (canCastFree(card, state, side) && canPay(state,side,effectiveCost(card,parseManaCost(''),state,side),untapped,card)) {
       found.spells.push({ card, free: true });
       if (firstOnly) return found;
       continue;
