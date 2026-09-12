@@ -223,6 +223,16 @@ export const parseXDescriptor = (definition) => {
   // The per-turn tally pushSpellToStack keeps, read for the listener's own
   // seat; at a cast trigger it already counts the spell whose cast fired it.
   if (/^spells? you['’]ve cast this turn$/i.test(t)) return { kind: 'spellsCastThisTurn' };
+  // EDHREC — the sizes the board or the paid cost define: "the sacrificed
+  // creature's power" (Greater Good, Altar of Dementia — read off the paid
+  // record, which carries the power as it was at payment), "the greatest
+  // toughness among creatures you control" (Last March of the Ents),
+  // "creature(s) you control with a +1/+1 counter on it" (Inspiring Call).
+  if (/^the sacrificed creature['’]s power$/i.test(t)) return { kind: 'costPaid.sacrificedPower' };
+  const greatest = t.match(/^(?:the )?greatest (power|toughness) among creatures you control$/i);
+  if (greatest) return { kind: 'greatestStat', stat: greatest[1].toLowerCase() };
+  const withCounter = t.match(/^creatures? you control with an? ([\w+/-]+) counter on (?:it|them)$/i);
+  if (withCounter) return { kind: 'creaturesWithCounter', counterType: withCounter[1] };
   return null;
 };
 
@@ -376,6 +386,31 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state?.spellsCastThisTurn ? (state.spellsCastThisTurn[controller]?.all || 0) : null;
     case 'costPaid.sacrificed':
       return costPaid ? (costPaid.sacrificed || []).length : null;
+    // EDHREC — the paid record's power, recorded at payment (abilityCosts);
+    // an older record without it refuses rather than reading zero.
+    case 'costPaid.sacrificedPower': {
+      if (!costPaid) return null;
+      const gone = costPaid.sacrificed || [];
+      if (!gone.length || gone.some(s => !Number.isFinite(s.power))) return null;
+      return gone.reduce((n, s) => n + Math.max(0, s.power), 0);
+    }
+    case 'greatestStat': {
+      if (!state) return null;
+      return (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
+        .filter(c => !c.phasedOut && /creature/i.test(effectiveTypeLine(c, computeStatics(state))))
+        .reduce((best, c) => { const v = effectiveStats(state, c)[xFrom.stat]; return Number.isFinite(v) ? Math.max(best, v) : best; }, 0);
+    }
+    case 'creaturesWithCounter':
+      return state ? (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
+        .filter(c => !c.phasedOut && /creature/i.test(effectiveTypeLine(c, computeStatics(state))) && (normalizeCounters(c)[xFrom.counterType] || 0) > 0).length : null;
+    // EDHREC — the source's OWN X: a permanent's entry X (The Meathook
+    // Massacre's "each creature gets -X/-X" on its own entry trigger) or a
+    // spell's chosen X.
+    case 'ownX': {
+      if (Number.isSafeInteger(sourceCard?.entryX)) return Math.max(0, sourceCard.entryX);
+      const x = Number(sourceCard?.xValue);
+      return Number.isFinite(x) ? Math.max(0, x) : null;
+    }
     case 'costPaid.tapped':
       return costPaid ? (costPaid.tapped || []).length : null;
     default:
@@ -1160,6 +1195,17 @@ const EFFECT_TEMPLATES = [
       return xFrom ? { kind: 'draw', who: 'you', amount: 'X', xFrom } : { kind: 'unparsed' };
     }
   },
+  // EDHREC — "Draw cards equal to <size>" (Greater Good's sacrificed power,
+  // Last March of the Ents' greatest toughness): the same sized draw.
+  // A CLOSED capture, not $-anchored: the template loop parses the tail
+  // ("…, then discard three cards") as the sentence's suffix.
+  {
+    re: /^draw cards equal to (the sacrificed creature['’]s power|(?:the )?greatest (?:power|toughness) among creatures you control)/i,
+    build: (m) => {
+      const xFrom = parseXDescriptor(m[1]);
+      return xFrom ? { kind: 'draw', who: 'you', amount: 'X', xFrom } : { kind: 'unparsed' };
+    }
+  },
   {
     re: new RegExp(`^(?:you )?draw ${COUNT_RE} cards?`, 'i'),
     build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'you' })
@@ -1227,6 +1273,12 @@ const EFFECT_TEMPLATES = [
   { re: new RegExp(`^mill ${COUNT_RE} cards?`, 'i'), build: (m) => ({ kind: 'mill', amount: toCount(m[1]) ?? 1 }) },
   { re: new RegExp(`^target player mills ${COUNT_RE} cards?\\.?$`, 'i'),
     build: m => ({kind:'millPlayer',target:'any player',amount:toCount(m[1])}) },
+  // EDHREC — Altar of Dementia: "Target player mills cards equal to the
+  // sacrificed creature's power", sized by the paid record.
+  {
+    re: /^target player mills cards equal to (the sacrificed creature['’]s power|(?:the )?greatest (?:power|toughness) among creatures you control)/i,
+    build: m => { const xFrom = parseXDescriptor(m[1]); return xFrom ? { kind: 'millPlayer', target: 'any player', amount: 'X', xFrom } : { kind: 'unparsed' }; }
+  },
   // 0.7.1 Q7b — Captain N'ghathrod: "Whenever a Horror you control deals combat
   // damage to a player, THAT PLAYER MILLS THAT MANY CARDS." Both halves of that
   // sentence come from the EVENT rather than the text — who was damaged, and
@@ -2862,6 +2914,14 @@ const EFFECT_TEMPLATES = [
       };
     }
   },
+  // EDHREC — The Meathook Massacre's entry: "each creature gets -X/-X until
+  // end of turn", every creature on every battlefield, X the source's own
+  // (its entry X on a permanent's trigger, a spell's chosen X otherwise).
+  {
+    re: /^each creature gets ([+-])X\/([+-])X until end of turn\.?$/i,
+    build: (m) => ({ kind: 'massPump', audience: 'all', filter: null, power: 'X', toughness: 'X',
+      powerSign: m[1] === '-' ? -1 : 1, toughnessSign: m[2] === '-' ? -1 : 1, xFrom: { kind: 'ownX' } })
+  },
   {
     re: /^(?!target\b)(?:(.+?)\s+)?creatures you control get ([+-]\d+)\/([+-]\d+) and gain (.+?) until end of turn\.?$/i,
     build: (m) => {
@@ -2931,6 +2991,18 @@ const EFFECT_TEMPLATES = [
   {
     re: /^target creature can't block this turn\.?$/i,
     build: () => ({ kind: 'targetGrant', target: 'creature', keywords: ['cantBlock'], protection: [] })
+  },
+  // EDHREC — Inspiring Call: "Those creatures gain indestructible until end
+  // of turn" after "Draw a card for each creature you control with a +1/+1
+  // counter on it" — the set the sized draw just counted. Folded at the
+  // parseEffectAtoms tail onto that draw's counter type; unpartnered it
+  // refuses.
+  {
+    re: /^those creatures gain (.+?) until end of turn\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[1]);
+      return parsed ? { kind: 'grantCountedCreatures', keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' };
+    }
   },
   // 0.6.0 E3 — "It gains hexproof until end of turn." after a targeted
   // sentence (Snakeskin Veil). The haste-only form above keeps its Act of
@@ -5043,6 +5115,16 @@ export const parseEffectAtoms = (right) => {
   // EDHREC — Force of Negation: "If that spell is countered this way, exile it
   // instead …" is a rider on the counter before it, folded so the ability
   // keeps ONE effect and the stack spec still sees it.
+  // EDHREC — "Those creatures gain …" takes the counter type of the sized
+  // draw before it (Inspiring Call); without one there is no "those".
+  const countedIdx = atoms.findIndex(a => a.kind === 'grantCountedCreatures');
+  if (countedIdx !== -1) {
+    const drawIdx = atoms.findIndex((a, i) => i < countedIdx && a.xFrom?.kind === 'creaturesWithCounter');
+    if (drawIdx === -1) return atoms.map(a => a.kind === 'grantCountedCreatures' ? { kind: 'unparsed', raw: a.raw } : a);
+    const folded = atoms.slice();
+    folded[countedIdx] = { ...folded[countedIdx], counterType: atoms[drawIdx].xFrom.counterType };
+    return folded;
+  }
   const riderIdx = atoms.findIndex(a => a.kind === 'counterExileRider');
   if (riderIdx !== -1) {
     const counterIdx = atoms.findIndex((a, i) => i < riderIdx && (a.kind === 'counterSpell' || a.kind === 'counterUnlessPay'));
@@ -9758,9 +9840,12 @@ export const toMutations = (ability, ctx = {}) => {
         const wantCreature = e.kind === 'massPump' || e.scope !== 'permanent';
         const statics = computeStatics(state);
         // EDHREC — the opponents' form reaches every other live seat's field.
+        // EDHREC — "each creature" (The Meathook Massacre) is every seat's field.
         const pool = e.audience === 'opponents'
           ? othersOf().flatMap(s => state[zoneKey(s, 'Battlefield')] || [])
-          : (state[fieldKey] || []);
+          : e.audience === 'all'
+            ? seatsOf(state).flatMap(s => state[zoneKey(s, 'Battlefield')] || [])
+            : (state[fieldKey] || []);
         const ids = pool.filter(c => {
           if (c.phasedOut) return false;
           const tl = effectiveTypeLine(c,statics).toLowerCase();
@@ -9776,10 +9861,33 @@ export const toMutations = (ability, ctx = {}) => {
           return tl.includes(e.filter);
         }).map(c => c.instanceId);
         if (ids.length === 0) break;
+        // EDHREC — an X half (Meathook's -X/-X) resolves at emission; a
+        // source whose X is unknowable emits nothing, and X=0 is a nothing.
+        let power = e.power, toughness = e.toughness;
+        if (e.power === 'X' || e.toughness === 'X') {
+          const x = resolveXAmount(e.xFrom, xctx);
+          if (x === null) break;
+          if (x === 0) { logX0(); break; }
+          power = e.power === 'X' ? (e.powerSign || 1) * x : e.power;
+          toughness = e.toughness === 'X' ? (e.toughnessSign || 1) * x : e.toughness;
+        }
         out.push(e.kind === 'massPump'
-          ? { type: 'GRANT_TEMP', cardIds: ids, tempPower: e.power, tempToughness: e.toughness,
+          ? { type: 'GRANT_TEMP', cardIds: ids, tempPower: power, tempToughness: toughness,
             ...(e.keywords ? { flags: e.keywords, protection: e.protection } : {}) }
           : { type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords, protection: e.protection });
+        break;
+      }
+
+      // EDHREC — Inspiring Call's second sentence: the controller's creatures
+      // carrying the counter the draw counted, granted until end of turn.
+      case 'grantCountedCreatures': {
+        if (!state || !e.counterType) break;
+        const statics = computeStatics(state);
+        const ids = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
+          .filter(c => !c.phasedOut && /creature/i.test(effectiveTypeLine(c, statics)) && (normalizeCounters(c)[e.counterType] || 0) > 0)
+          .map(c => c.instanceId);
+        if (ids.length === 0) break;
+        out.push({ type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords, protection: e.protection });
         break;
       }
 
@@ -10893,9 +11001,15 @@ export const toMutations = (ability, ctx = {}) => {
           out.push(...revealed.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'graveyard'})));
         }
         break;
-      case 'millPlayer':
-        if (legalPlayerTargets(state).includes(targetId)) out.push({type:'MILL',controller:targetId,amount:e.amount});
+      case 'millPlayer': {
+        if (!legalPlayerTargets(state).includes(targetId)) break;
+        // EDHREC — Altar of Dementia's sacrificed-power mill.
+        const amount = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : e.amount;
+        if (amount === null) break;
+        if (amount === 0) { logX0(); break; }
+        out.push({type:'MILL',controller:targetId,amount});
         break;
+      }
       case 'millPlayers': {
         const sides = e.who === 'opponent'
           ? seatsFor(e, e, 'mill')

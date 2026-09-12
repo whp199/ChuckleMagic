@@ -1,0 +1,83 @@
+{
+ "cards": [
+  {
+   "name": "Inspiring Call",
+   "typeLine": "Instant",
+   "rulesText": "Draw a card for each creature you control with a +1/+1 counter on it. Those creatures gain indestructible until end of turn. (Damage and effects that say \"destroy\" don't destroy them.)",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "9b9a10ff-5a5d-4df8-88aa-18d84ff9117c"
+  },
+  {
+   "name": "Greater Good",
+   "typeLine": "Enchantment",
+   "rulesText": "Sacrifice a creature: Draw cards equal to the sacrificed creature's power, then discard three cards.",
+   "manaCost": "{2}{G}{G}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "oracleId": "dc0593c2-ccb4-4648-a592-c5bcd121dc72"
+  },
+  {
+   "name": "Altar of Dementia",
+   "typeLine": "Artifact",
+   "rulesText": "Sacrifice a creature: Target player mills cards equal to the sacrificed creature's power.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [
+    "Mill"
+   ],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "d64e9152-ef24-4394-aeb0-9c3befc56549"
+  },
+  {
+   "name": "Walking Ballista",
+   "typeLine": "Artifact Creature — Construct",
+   "rulesText": "This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+   "manaCost": "{X}{X}",
+   "cmc": 0,
+   "power": "0",
+   "toughness": "0",
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "4b515bb0-f275-4400-8032-3173b799ab40"
+  },
+  {
+   "name": "The Meathook Massacre",
+   "typeLine": "Legendary Enchantment",
+   "rulesText": "When The Meathook Massacre enters, each creature gets -X/-X until end of turn.\nWhenever a creature you control dies, each opponent loses 1 life.\nWhenever a creature an opponent controls dies, you gain 1 life.",
+   "manaCost": "{X}{B}{B}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "127de52b-df75-4342-95a0-20d84c5bf916"
+  }
+ ]
+}

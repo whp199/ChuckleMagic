@@ -128,12 +128,17 @@ const probeSourceFor = (card) =>
 // an ability whose cost list carries a controller-sized 'X' count. The
 // answer is the engine's own hasVariableCountCost, so the report cannot
 // hand a costPaid to an ability whose activation never records one.
+// EDHREC — and a FIXED sacrifice cost ("Sacrifice a creature:"), which the
+// game records the same way, power and toughness included (Greater Good's
+// "the sacrificed creature's power").
 const probeCostPaidFor = (ability, engine) =>
   engine.abilities.hasVariableCountCost?.(ability)
-    ? { sacrificed: [{ name: 'Probe', cmc: 2 }, { name: 'Probe', cmc: 2 }], tapped: ['probe_c1', 'probe_t1'] }
+    ? { sacrificed: [{ name: 'Probe', cmc: 2, power: 2, toughness: 2 }, { name: 'Probe', cmc: 2, power: 2, toughness: 2 }], tapped: ['probe_c1', 'probe_t1'] }
     : (ability?.costs || []).some(c => c.kind === 'exile')
       ? { sacrificed: [], tapped: [], exiled: [{ instanceId: 'probe_exiled_cost', name: 'Probe Artifact', typeLine: 'Artifact', manaCost: '{3}', cmc: 3, rulesText: '' }] }
-      : null;
+      : (ability?.costs || []).some(c => c.kind === 'sacrifice' && !c.self)
+        ? { sacrificed: [{ name: 'Probe', cmc: 2, power: 2, toughness: 2 }], tapped: [] }
+        : null;
 
 // Some atoms read the BOARD rather than the text — Windfall's redraw count is
 // the largest hand pitched, "untap up to three lands" needs lands that are
@@ -910,7 +915,9 @@ export const classifyPerAbility = (card, engine) => {
     // supplies a target and probeStateFor supplies a board.
     if (/\benters\b/i.test(rawOf(a)) && /\bcounters?\b/i.test(rawOf(a)) &&
         (engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0, timesKicked: 1 })?.counters ||
-         engine.mutations?.seedEnterCountersX?.({ ...clauseCard(a), counters: 0 }, PROBE_STATE, 'player')?.counters)) {
+         // EDHREC — the probe hands the card an entry X of 2, as a cast entry
+         // stamps one (Walking Ballista's "enters with X +1/+1 counters").
+         engine.mutations?.seedEnterCountersX?.({ ...clauseCard(a), counters: 0, entryX: 2 }, PROBE_STATE, 'player')?.counters)) {
       return { text, served: true, by: 'entersWith' };
     }
     // 0.7.0 P1 — a cost-modifier clause ("Affinity for artifacts", "this spell

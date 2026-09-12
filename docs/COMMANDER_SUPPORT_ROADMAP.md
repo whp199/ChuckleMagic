@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-11, after [EDHREC gaps through the sacrifice tutors and the untap-all effects](milestones/edhrec-tutors-untap.md),
-following [EDHREC gaps through the damage and life-loss amplifiers](milestones/edhrec-damage-amplifiers.md).
+Checkpoint: 2026-09-11, after [EDHREC gaps through the board-sized and cost-sized X](milestones/edhrec-x-sized.md),
+following [EDHREC gaps through the sacrifice tutors and the untap-all effects](milestones/edhrec-tutors-untap.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -101,8 +101,8 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **834/1000 executable card buckets and 1486/1773
-served effect rows**, with 242 cards having at least one
+The cached top 1,000 now has **837/1000 executable card buckets and 1491/1773
+served effect rows**, with 237 cards having at least one
 unserved row. No card or ability regressed at this checkpoint. Sanguine Bond,
 Exquisite Blood, Bloodthirsty Conqueror, Vito, Enduring Tenacity and Sheoldred,
 the Apocalypse are served through the
@@ -142,7 +142,9 @@ Torbran, Solphim and Bloodletter of Aclazotz through the
 [damage amplifiers checkpoint](milestones/edhrec-damage-amplifiers.md);
 Expedition Map, Inventors' Fair, Nature's Rhythm's search, Unwinding Clock and
 Dramatic Reversal through the
-[sacrifice tutors checkpoint](milestones/edhrec-tutors-untap.md).
+[sacrifice tutors checkpoint](milestones/edhrec-tutors-untap.md); Inspiring
+Call, Greater Good, Altar of Dementia, Walking Ballista and The Meathook
+Massacre through the [board-sized X checkpoint](milestones/edhrec-x-sized.md).
 
 High-ranked findings include Chrome
 Mox; Animate Dead; Sensei's Divining Top; Mirkwood Bats;

@@ -388,6 +388,18 @@ export const seedEnterCounters = (card) => {
  * empty board is X=0, a real answer, not a refusal.
  */
 export const seedEnterCountersX = (card, state, side) => {
+  // EDHREC — the plain "enters with X <type> counters on it" (Walking
+  // Ballista, Hangarback Walker): X is the CAST's X, stamped on the arriving
+  // card as `entryX` (0 for an entry that was not a cast — a blinked Ballista
+  // comes back empty, CR 107.3), read here and nowhere else.
+  const plain = String(card.rulesText || '').match(/enters(?:\s+the\s+battlefield)?\s+with\s+x\s+([\w+/\-']+?)\s+counters?\s+on\s+it\.?(?:\n|$)/i);
+  if (plain) {
+    const x = Number.isSafeInteger(card.entryX) ? Math.max(0, card.entryX) : 0;
+    if (x <= 0) return card;
+    const counters = { ...normalizeCounters(card) };
+    counters[plain[1]] = (counters[plain[1]] || 0) + x;
+    return { ...card, counters };
+  }
   const m = String(card.rulesText || '').match(
     /enters(?:\s+the\s+battlefield)?\s+with\s+x\s+([\w+/\-']+?)\s+counters?\s+on\s+it,\s+where\s+x\s+is\s+the\s+greatest\s+power\s+among\s+other\s+creatures\s+you\s+control/i);
   if (!m) return card;

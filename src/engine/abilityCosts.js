@@ -667,10 +667,14 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         // sacrificed artifact's mana value, and by resolution that artifact is
         // in the graveyard — no board scan can answer it. Recorded here, at the
         // only moment the answer exists, and carried on the stack item.
-        going.forEach(c => paid.sacrificed.push({
+        // EDHREC — and its power and toughness as they were at payment
+        // (Greater Good's "the sacrificed creature's power").
+        going.forEach(c => { const stats = effectiveStats(state, c); paid.sacrificed.push({
           name: c.name,
-          cmc: Number.isFinite(Number(c.cmc)) ? Number(c.cmc) : 0
-        }));
+          cmc: Number.isFinite(Number(c.cmc)) ? Number(c.cmc) : 0,
+          power: Number.isFinite(stats?.power) ? stats.power : 0,
+          toughness: Number.isFinite(stats?.toughness) ? stats.toughness : 0
+        }); });
         if (going.length > 0) {
           logs.push(`[Cost] ${who} sacrifices ${going.map(c => `"${c.name}"`).join(', ')}.`);
         }

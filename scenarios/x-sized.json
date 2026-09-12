@@ -1,0 +1,26 @@
+{
+  "name": "x-sized",
+  "note": "The sizes the board or the paid cost define, through the real controls: the human's Inspiring Call draws one per countered creature and makes those indestructible; Greater Good sacrifices the Bears through the cost picker, draws two and the discard picker sheds three; Altar of Dementia sacrifices the Bears and mills the chosen opponent two; Walking Ballista cast at X=2 enters with two counters; The Meathook Massacre cast at X=2 shrinks every creature and the 2/2s die.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": {
+    "battlefield": ["Forest", "Forest", "Forest", "Forest", "Swamp", "Swamp"],
+    "hand": [],
+    "library": ["Forest", "Mountain", "Swamp", "Plains", "Island"]
+  },
+  "ai": {
+    "battlefield": [],
+    "hand": [],
+    "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain"]
+  },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

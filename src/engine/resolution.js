@@ -1926,8 +1926,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   const playerMillSpec = playerMillTargetSpec(zoneAbility) || playerBoardPumpSpec(zoneAbility);
   if (playerMillSpec) {
     if (!zoneTargetLegal(state, playerMillSpec, controller, item.targetCardId)) return declineWith(`"${card.name}" has no legal player target and does not resolve.`);
+    // EDHREC — the paid record rides along (Altar of Dementia's "cards equal
+    // to the sacrificed creature's power"), as the compiled-ability rung's does.
     return {handled:true,state:applyMutations(popStack(state),toMutations(zoneAbility,{
-      controller,targetId:item.targetCardId,sourceCard:card.originalCard || card,state
+      controller,targetId:item.targetCardId,sourceCard:card.originalCard || card,state,costPaid:item.costPaid||null
     }),controller,{...ctx,resolvingCard:card})};
   }
   const stackSpec = card.isTrigger && counterTargetSpec(zoneAbility, item.instanceId);
