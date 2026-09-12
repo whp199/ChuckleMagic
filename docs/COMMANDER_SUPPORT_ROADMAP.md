@@ -1,7 +1,7 @@
 # Commander support priorities
 
-Checkpoint: 2026-09-12, after [EDHREC gaps through reflected mana, the entering subject and the wheel](milestones/edhrec-mana-entry.md),
-following [EDHREC gaps through the board-sized and cost-sized X](milestones/edhrec-x-sized.md).
+Checkpoint: 2026-09-12, after [EDHREC gaps through the board mana bonuses](milestones/edhrec-mana-bonus.md),
+following [EDHREC gaps through reflected mana, the entering subject and the wheel](milestones/edhrec-mana-entry.md).
 The target is full printed behavior in four-player Commander pods. An executable
 card bucket or a served effect row is a triage signal, not acceptance evidence.
 
@@ -101,8 +101,8 @@ should be reused where the new card actually has the same rules shape.
 
 ## EDHREC baseline
 
-The cached top 1,000 now has **841/1000 executable card buckets and 1496/1773
-served effect rows**, with 233 cards having at least one
+The cached top 1,000 now has **841/1000 executable card buckets and 1498/1773
+served effect rows**, with 231 cards having at least one
 unserved row. No card or ability regressed at this checkpoint. Sanguine Bond,
 Exquisite Blood, Bloodthirsty Conqueror, Vito, Enduring Tenacity and Sheoldred,
 the Apocalypse are served through the
@@ -147,7 +147,9 @@ Call, Greater Good, Altar of Dementia, Walking Ballista and The Meathook
 Massacre through the [board-sized X checkpoint](milestones/edhrec-x-sized.md);
 Reflecting Pool, Incubation Druid's mana, Dragon Tempest, Soul's Attendant and
 Wheel of Fortune through the
-[reflected mana checkpoint](milestones/edhrec-mana-entry.md).
+[reflected mana checkpoint](milestones/edhrec-mana-entry.md); Crypt Ghast and
+Forsaken Monument through the
+[board mana bonuses checkpoint](milestones/edhrec-mana-bonus.md).
 
 High-ranked findings include Chrome
 Mox; Animate Dead; Sensei's Divining Top; Mirkwood Bats;

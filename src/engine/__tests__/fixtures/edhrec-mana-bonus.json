@@ -1,0 +1,36 @@
+{
+ "cards": [
+  {
+   "name": "Crypt Ghast",
+   "typeLine": "Creature — Spirit",
+   "rulesText": "Extort (Whenever you cast a spell, you may pay {W/B}. If you do, each opponent loses 1 life and you gain that much life.)\nWhenever you tap a Swamp for mana, add an additional {B}.",
+   "manaCost": "{3}{B}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "2",
+   "keywords": [
+    "Extort"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "oracleId": "a3c8d817-7949-4dae-b9f5-f9d952479270"
+  },
+  {
+   "name": "Forsaken Monument",
+   "typeLine": "Legendary Artifact",
+   "rulesText": "Colorless creatures you control get +2/+2.\nWhenever you tap a permanent for {C}, add an additional {C}.\nWhenever you cast a colorless spell, you gain 2 life.",
+   "manaCost": "{5}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "7777fab1-df3f-467f-b9e2-46dd2bd2166e"
+  }
+ ]
+}

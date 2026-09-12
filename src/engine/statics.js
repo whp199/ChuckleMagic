@@ -1749,6 +1749,37 @@ const computeStaticsUncached = (state) => {
       });
     }
   }
+  // ---- EDHREC — the board mana bonuses and the typed permanent echo ----
+  // Crypt Ghast's "Whenever you tap a Swamp for mana, add an additional {B}"
+  // lands on every Swamp its controller controls — by EFFECTIVE type, so a
+  // Forest under Urborg counts, which is why this pass runs after the land
+  // type grants above; Forsaken Monument's "Whenever you tap a permanent for
+  // {C}, add an additional {C}" is a typed echo on every permanent the seat
+  // controls, added by getManaProduction only when the tap produced that
+  // type. A phased-out source, or one that has lost its abilities, adds
+  // nothing.
+  for (const side of (state && typeof state === 'object' ? seatsOf(state) : [])) {
+    const field = state[zoneKey(side, 'Battlefield')] || [];
+    const live = field.filter(source => source && !source.phasedOut && !out.get(source.instanceId)?.losesAbilities);
+    const boardBonuses = live.flatMap(source => printedLines(source).map(manaBoardBonusOf).filter(Boolean));
+    const typedEchoes = live.flatMap(source => printedLines(source).map(manaTypedEchoOf).filter(Boolean));
+    if (!boardBonuses.length && !typedEchoes.length) continue;
+    field.forEach(target => {
+      if (!target || target.phasedOut) return;
+      const tl = effectiveTypeLine(target, out).toLowerCase();
+      boardBonuses.forEach(({ subject, bonus }) => {
+        const admits = subject === 'permanent' || (subject === 'land' ? /\bland\b/.test(tl) : new RegExp(`\\b${subject}\\b`).test(tl));
+        if (!admits) return;
+        const rec = ensure(target.instanceId);
+        rec.manaBonus = { ...(rec.manaBonus || {}) };
+        Object.entries(bonus).forEach(([c, n]) => { rec.manaBonus[c] = (rec.manaBonus[c] || 0) + n; });
+      });
+      typedEchoes.forEach(({ letter }) => {
+        const rec = ensure(target.instanceId);
+        rec.manaEchoColors = { ...(rec.manaEchoColors || {}), [letter]: ((rec.manaEchoColors || {})[letter] || 0) + 1 };
+      });
+    });
+  }
   return out;
 };
 
@@ -2820,7 +2851,29 @@ const grantsAnything = (rec) => !!rec && (
 // been chosen yet is no bonus at all.
 const MANA_BONUS_RE = /\bwhenever enchanted (?:land|forest|island|swamp|mountain|plains) is tapped for mana, its controller adds an additional ((?:\{[WUBRGC]\})+|one mana of the chosen colou?r)/i;
 const COLOR_WORD_TO_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G', w: 'W', u: 'U', b: 'B', r: 'R', g: 'G' };
-export const manaBonusServed = (sentence) => MANA_BONUS_RE.test(String(sentence || ''));
+// EDHREC — the BOARD forms, stamped by the scan on the seat's own
+// permanents rather than an Aura's host: Crypt Ghast's "Whenever you tap a
+// Swamp for mana, add an additional {B}" (a bonus on every Swamp the seat
+// controls, by effective type) and Forsaken Monument's "Whenever you tap a
+// permanent for {C}, add an additional {C}" (a typed echo on every permanent
+// the seat controls — added only when the tap produced that type).
+const MANA_BONUS_BOARD_RE = /^whenever you tap an? (swamp|island|forest|mountain|plains|land|permanent) for mana, add an additional ((?:\{[WUBRGC]\})+)\.?$/i;
+const MANA_ECHO_TYPED_RE = /^whenever you tap a permanent for \{([WUBRGC])\}, add an additional \{([WUBRGC])\}\.?$/i;
+/** `{ subject, bonus }` for the board bonus sentence, or null. */
+export const manaBoardBonusOf = (sentence) => {
+  const m = String(sentence || '').trim().match(MANA_BONUS_BOARD_RE);
+  if (!m) return null;
+  const bonus = {};
+  (m[2].match(/\{([WUBRGC])\}/gi) || []).forEach(sym => { const c = sym.slice(1, -1).toUpperCase(); bonus[c] = (bonus[c] || 0) + 1; });
+  return { subject: m[1].toLowerCase(), bonus };
+};
+/** `{ letter }` for the typed permanent echo (the same letter tapped for and added), or null. */
+export const manaTypedEchoOf = (sentence) => {
+  const m = String(sentence || '').trim().match(MANA_ECHO_TYPED_RE);
+  return m && m[1].toUpperCase() === m[2].toUpperCase() ? { letter: m[1].toUpperCase() } : null;
+};
+export const manaBonusServed = (sentence) => MANA_BONUS_RE.test(String(sentence || '')) ||
+  !!manaBoardBonusOf(sentence) || !!manaTypedEchoOf(sentence);
 export const manaBonusOf = (source) => {
   const m = String(source?.rulesText || '').match(MANA_BONUS_RE);
   if (!m) return null;
