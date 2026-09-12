@@ -9,6 +9,8 @@ const callbacks = (item, shape, ctx) => ({
   decide: (state, seat) => {
     const size = (state[zoneKey(seat, 'Hand')] || []).length;
     const count = shape.draw === 'discarded' ? size : shape.draw;
+    // EDHREC — Wheel of Fortune: nobody is asked; every seat discards and draws.
+    if (shape.mandatory) return 0;
     if (!seatIsHuman(state, seat)) {
       const librarySize = (state[zoneKey(seat, 'Library')] || []).length;
       return count > 0 && librarySize >= count && (shape.loot || count >= size) ? 0 : 1;
@@ -25,7 +27,10 @@ const callbacks = (item, shape, ctx) => ({
     }));
     const popped = { ...state, stack:(state.stack || []).filter(i => i.instanceId !== item.instanceId),
       logHistory:[...(state.logHistory || []), ...answers.map(a =>
-        `[Choice] ${labelFor(a.seat)} ${a.answer === 0 ? (shape.loot ? 'draws then discards' : 'discards and redraws') : 'keeps their hand'} for "${item.card.originalCard?.name || item.card.name}".`)] };
+        `[Choice] ${labelFor(a.seat)} ${a.answer === 0 ? (shape.loot ? 'draws then discards' : shape.mandatory ? `discards their hand and draws ${shape.draw}` : 'discards and redraws') : 'keeps their hand'} for "${item.card.originalCard?.name || item.card.name}".`)] };
+    // EDHREC — a SPELL (Wheel of Fortune) is filed as it resolves; a trigger
+    // or ability item has nothing to file, as before.
+    const resolvingCard = item.card?.isTrigger || item.card?.isAbility ? null : item.card;
     if (shape.loot) {
       // EDHREC — the draw is the shape's (Mask of Memory draws two); the
       // discard is always one card.
@@ -43,7 +48,7 @@ const callbacks = (item, shape, ctx) => ({
     return runStateBasedActions(applyMutations(popped, [
       { type:'DISCARD_HANDS', subjects:selected.map(({ controller }) => ({ controller })) },
       ...selected.filter(r => r.amount > 0).map(r => ({ type:'DRAW_CARDS', ...r }))
-    ], item.controller, { ...ctx, resolvingCard:null, deferStateBasedActions:true }));
+    ], item.controller, { ...ctx, resolvingCard, deferStateBasedActions:true }));
   }
 });
 

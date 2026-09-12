@@ -16,7 +16,7 @@ import {chapterReached} from './sagaShape';
 import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition} from './abilities';
 import { zoneKey, asSeat, opponentsOf } from './seats';
 import { goadersOf } from './goad';
-import { computeStatics } from './statics';
+import { computeStatics, effectiveStats } from './statics';
 import {linkedCastCard} from './linkedCastExile';
 import { effectiveTypeLine } from './replacements';
 import { hasKeyword } from '../services/rules';
@@ -361,6 +361,28 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     const threshold = String(ability.trigger || '').match(/deals (\d+) or more damage to a player/i);
     if (threshold && ctx.damage != null && (ctx.targetKind !== 'player' || ctx.damage < Number(threshold[1]))) return false;
     if (!threshold && ctx.firstForSource === false) return false;
+  }
+  // EDHREC — an ENTRY qualifier ("a creature you control with flying
+  // enters" — Dragon Tempest; "with power 3 or greater"): the event
+  // observer reads it (events.js), and so must the matcher, or a non-flier
+  // entering would take the haste inline. A keyword word, or a
+  // power/toughness/mana-value comparison; any other qualifier refuses, as
+  // the observer does.
+  if (eventType === 'etb' && subject) {
+    const withM = String(ability.trigger || '').match(/\b(?:creature|permanent|artifact|token)s?\s+(?:you control\s+)?with\s+([^,]+?)\s+(?:you control\s+)?enters?\b/i);
+    if (withM) {
+      const q = withM[1].trim();
+      const cmp = q.match(/^(power|toughness|mana value)\s+(\d+)\s+or\s+(greater|less)$/i);
+      if (cmp) {
+        const stats = ctx.state ? effectiveStats(ctx.state, subject) : { power: Number(subject.power) || 0, toughness: Number(subject.toughness) || 0 };
+        const have = cmp[1].toLowerCase() === 'power' ? stats.power : cmp[1].toLowerCase() === 'toughness' ? stats.toughness : (subject.cmc ?? subject.manaValue ?? 0);
+        if (!(cmp[3].toLowerCase() === 'greater' ? have >= Number(cmp[2]) : have <= Number(cmp[2]))) return false;
+      } else if (/^[a-z]+$/i.test(q)) {
+        if (!hasKeyword(subject, q.toLowerCase())) return false;
+      } else {
+        return false;
+      }
+    }
   }
   const attackType = attackingSubtypeOf(ability.trigger);
   if (attackType && !new RegExp(`\\b${escapeRe(attackType)}\\b`, 'i').test(subject?.typeLine || '')) return false;

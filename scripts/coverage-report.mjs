@@ -121,6 +121,13 @@ const probeTargetIdsFor = (ability, engine) => {
 // chosen X stamped on the stack card; the probe stamps one for the same
 // reason PROBE_STATE holds turn trackers — the question is "would this emit
 // once the GAME hands it what it needs".
+// EDHREC — "any type that a land you control could produce" (Reflecting
+// Pool) reads the controller's OTHER lands: the probe hands it one Forest, as
+// probeStateFor hands an effect its board.
+const manaProbeCtx = (text) => /any type that a land you control could produce/i.test(String(text || ''))
+  ? { battlefield: [{ instanceId: 'probe_reflect_l1', name: 'Forest', typeLine: 'Basic Land — Forest', rulesText: '({T}: Add {G}.)' }] }
+  : {};
+
 const probeSourceFor = (card) =>
   /\{X\}/i.test(String(card.manaCost || card.mana_cost || '')) ? { ...card, xValue: 3 } : card;
 
@@ -425,6 +432,10 @@ const classify = (card, engine) => {
     if (engine.abilities.soleChosenColorProtection?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
+    // EDHREC — the hand-renewal spell (Wheel of Fortune): the renewal rung's.
+    if (engine.abilities.soleHandRenewal?.(impulse)) {
+      return { bucket: 'spellExecutes', executable: true };
+    }
     // EDHREC — the counter-unless-pay tax (Spell Pierce, Mana Leak): rung-only.
     if (impulse.length === 1 && impulse[0].effects?.length === 1 && impulse[0].effects[0].kind === 'counterUnlessPay') {
       return { bucket: 'spellExecutes', executable: true };
@@ -623,7 +634,7 @@ const classify = (card, engine) => {
   // this ABOVE abilityCostOnly: a real mana source carrying one extra
   // enactor-bound ability (Academy Ruins, Rogue's Passage) filed as
   // non-executable while its mana worked every game.
-  if (engine.rules.getManaProduction(/of the chosen colou?r/i.test(card.rulesText || '') ? { ...card, chosenColor: card.chosenColor || 'green' } : card)) return { bucket: 'mana', executable: true };
+  if (engine.rules.getManaProduction(/of the chosen colou?r/i.test(card.rulesText || '') ? { ...card, chosenColor: card.chosenColor || 'green' } : card, manaProbeCtx(card.rulesText))) return { bucket: 'mana', executable: true };
   // Cost is known but the effect is not — 0.3.0 rule 5 keeps these activatable,
   // and the cost really is charged, but the EFFECT still needs the enactor.
   if (activated.length > 0) return { bucket: 'abilityCostOnly', executable: false, blockers: unparsedRaws(abilities) };
@@ -958,7 +969,7 @@ export const classifyPerAbility = (card, engine) => {
     // already follows — and the row is judged on whether the TEXT can be read.
     if (a.kind === 'mana' ||
         engine.rules.getManaProduction({ ...clauseCard(a), typeLine: 'Artifact',
-          ...(/of the chosen colou?r/i.test(text) ? { chosenColor: card.chosenColor || 'green' } : {}) })) {
+          ...(/of the chosen colou?r/i.test(text) ? { chosenColor: card.chosenColor || 'green' } : {}) }, manaProbeCtx(text))) {
       return { text, served: true, by: 'mana' };
     }
     // 0.7.0 P1 — an as-enters choice (CR 614.12) is run by asEnters.js, and a
@@ -1042,6 +1053,7 @@ export const classifyPerAbility = (card, engine) => {
     // EDHREC — the change-the-target spell.
     if (a.kind === 'spell' && A.soleChangeTarget?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleChosenColorProtection?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
+    if (a.kind === 'spell' && A.soleHandRenewal?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     // EDHREC — the counter-unless-pay tax.
     if (a.kind === 'spell' && A.compiledSpellEffects(card)?.[0]?.effects?.[0]?.kind === 'counterUnlessPay') return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.groupedGraveyardReturnShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'announced targets'};

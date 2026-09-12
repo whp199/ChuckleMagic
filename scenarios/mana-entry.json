@@ -1,0 +1,26 @@
+{
+  "name": "mana-entry",
+  "note": "Reflected mana, the entering flier's haste, a stripped 'you may' and the mandatory wheel through the real controls: the human's Reflecting Pool taps for the green its Forest could produce and pays for Grizzly Bears; Serra Angel enters with haste under Dragon Tempest; Soul's Attendant asks and gains 1 life when the Bears enters; at two seats Wheel of Fortune makes every player discard and draw seven.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": {
+    "battlefield": ["Plains", "Plains", "Plains", "Mountain", "Mountain", "Forest"],
+    "hand": [],
+    "library": ["Forest", "Mountain", "Swamp", "Plains", "Island"]
+  },
+  "ai": {
+    "battlefield": [],
+    "hand": [],
+    "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain"]
+  },
+  "ai2": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

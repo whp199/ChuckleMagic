@@ -105,7 +105,7 @@ import { matchEffect, getEffectTargetSpec } from './effects';
 import {
   toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, searchSelectionLegal,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
-  overloadEffects, soleReorderSpec, soleChosenColorProtection,
+  overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
   soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
@@ -2209,6 +2209,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       : handCast.maxManaValue;
     const next = beginHandResolutionCast(drawn, item, limit);
     return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
+  }
+  // EDHREC — the hand-renewal SPELL (Wheel of Fortune): the same walk the
+  // trigger form takes, every seat discarding and drawing, the spell filed.
+  if (isRealCard && !card.isTrigger && !card.isAbility) {
+    const renewal = soleHandRenewal(compiledSpellEffects(card));
+    if (renewal) return resolveHandRenewal(state, item, renewal, ctx);
   }
   const typePump = soleCreatureTypePump(compiledSpellEffects(card));
   // EDHREC — the same question ahead of a mass effect (Kindred Dominance,

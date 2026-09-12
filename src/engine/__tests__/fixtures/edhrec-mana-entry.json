@@ -1,0 +1,88 @@
+{
+ "cards": [
+  {
+   "name": "Reflecting Pool",
+   "typeLine": "Land",
+   "rulesText": "{T}: Add one mana of any type that a land you control could produce.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [],
+   "colorIdentity": [],
+   "oracleId": "67f43ac6-2a58-4b53-b5d7-0330e2a252e2"
+  },
+  {
+   "name": "Dragon Tempest",
+   "typeLine": "Enchantment",
+   "rulesText": "Whenever a creature you control with flying enters, it gains haste until end of turn.\nWhenever a Dragon you control enters, it deals X damage to any target, where X is the number of Dragons you control.",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "oracleId": "b9bacb46-fd1d-459b-81c2-d7d08fe73848"
+  },
+  {
+   "name": "Soul's Attendant",
+   "typeLine": "Creature — Human Cleric",
+   "rulesText": "Whenever another creature enters, you may gain 1 life.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "045a9d3d-c20d-427f-a77b-0bffc6f55526"
+  },
+  {
+   "name": "Wheel of Fortune",
+   "typeLine": "Sorcery",
+   "rulesText": "Each player discards their hand, then draws seven cards.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "oracleId": "a8abd966-de7b-46a3-8ac7-8747ab35653a"
+  },
+  {
+   "name": "Serra Angel",
+   "typeLine": "Creature — Angel",
+   "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "4",
+   "keywords": [
+    "Flying",
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "oracleId": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d"
+  }
+ ]
+}

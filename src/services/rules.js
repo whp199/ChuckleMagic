@@ -404,6 +404,11 @@ const opponentPermanentsOf = (ctx) => {
   return out;
 };
 
+// EDHREC — the reflected-mana sentence (Reflecting Pool), read by getManaProduction.
+const REFLECTS_LANDS = /^add one mana of any type that a land you control could produce\b/i;
+// The same sentence anywhere in a card's printed text (a "{T}: Add …" line), for the exclusion.
+const REFLECTS_LANDS_ANYWHERE = /add one mana of any type that a land you control could produce/i;
+
 export const getManaProduction = (card, ctx = {}) => {
   if (!card) return null;
   if (card.tempActivatedAbilities?.length) {
@@ -575,6 +580,27 @@ export const getManaProduction = (card, ctx = {}) => {
       if (!wordedCost && /^for each colou?r among permanents you control, add one mana of that colou?r/i.test(effect)) {
         const seen = colorsAmongPermanents(field);
         if (seen.size > 0) pushOption(ALL_FIVE.reduce((b, c) => ({ ...b, [c]: seen.has(c) ? 1 : 0 }), emptyBundle()), genericCost);
+        continue;
+      }
+      // EDHREC — Reflecting Pool, Incubation Druid's first sentence: "Add one
+      // mana of any type that a land you control could produce" — one option
+      // per type among the controller's OTHER lands' own production, read
+      // through this same reader; a land carrying the sentence itself is
+      // skipped (two Pools do not recurse), and with no other land it adds
+      // nothing.
+      if (!wordedCost && REFLECTS_LANDS.test(effect)) {
+        const types = new Set();
+        field.filter(c => c && c.instanceId !== card.instanceId && /\bland\b/i.test(String(c.typeLine || '')) && !REFLECTS_LANDS_ANYWHERE.test(String(c.rulesText || '')))
+          .forEach(land => {
+            const prod = getManaProduction(land, ctx);
+            (prod?.options || []).forEach(o => { const b = o.bundle || o; Object.keys(emptyBundle()).forEach(t => { if ((b[t] || 0) > 0) types.add(t); }); });
+          });
+        // Incubation Druid's rider: "If this creature has a +1/+1 counter on
+        // it, add three mana of that type instead." — read off the card's
+        // own counters, one option per type either way.
+        const tripled = /if this creature has a \+1\/\+1 counter on it, add three mana of that type instead/i.test(effect) &&
+          (normalizeCounters(card)['+1/+1'] || 0) > 0;
+        types.forEach(t => pushOption({ ...emptyBundle(), [t]: tripled ? 3 : 1 }, genericCost));
         continue;
       }
     }

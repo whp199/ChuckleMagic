@@ -4803,7 +4803,14 @@ const parseSentence = (sentence, depth = 0) => {
 
   const may = sentence.match(/^(?:you\s+)?may\s+(.+)$/i);
   if (may) {
-    const inner = parseSentence(may[1].trim(), depth + 1);
+    let inner = parseSentence(may[1].trim(), depth + 1);
+    // EDHREC — "you may gain 1 life" (Soul's Attendant): the stripped tail
+    // "gain 1 life" names no subject; re-read with the "you" the sentence
+    // had, the subject-inheritance retry the template loop already makes.
+    if (inner.some(a => a.kind === 'unparsed') && !/^you\b/i.test(may[1].trim())) {
+      const retried = parseSentence(`you ${may[1].trim()}`, depth + 1);
+      if (!retried.some(a => a.kind === 'unparsed')) inner = retried;
+    }
     if (inner.some(a => a.kind === 'unparsed' || isSelfCost(a))) {
       return [{ kind: 'unparsed', raw: sentence }];
     }
@@ -4970,6 +4977,9 @@ export const parseEffectAtoms = (right) => {
   if (/^destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard\.?$/i.test(wholeText)) return [{kind:'destroy',target:'creature',controllerGraveyardCap:true,raw:wholeText}];
   if (/^you may discard all the cards in your hand\. If you do, draw that many cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'own',draw:'discarded',raw:wholeText}];
   if (/^each player may discard their hand and draw seven cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'all',draw:7,raw:wholeText}];
+  // EDHREC — Wheel of Fortune: the MANDATORY whole-table renewal; nobody is asked.
+  { const wheel = wholeText.match(/^each player discards (?:their|his or her) hand, then draws (\w+) cards?\.?$/i);
+    if (wheel && Number.isFinite(toCount(wheel[1]))) return [{kind:'handRenewal',audience:'all',draw:toCount(wheel[1]),mandatory:true,raw:wholeText}]; }
   if (/^create a token that's a copy of target creature card in your graveyard, except it's an artifact in addition to its other types\. It gains haste\. Sacrifice it at the beginning of the next end step\.?$/i.test(wholeText)) return [{ kind:'graveyardTokenCopy', audience:'own', artifact:true, haste:true, delayedAction:'sacrifice', raw:wholeText }];
   if(/^add X mana in any combination of colors, where X is the total power of attacking creatures\. Spend this mana only to cast spells\. Until end of turn, you don'?t lose this mana as steps and phases end\.?$/i.test(wholeText)) return [{kind:'attackersMana',raw:wholeText}];
   const retainedMana=wholeText.match(/^add ((?:\{[WUBRGC]\})+)\. Until end of turn, you don'?t lose this mana as steps and phases end\.?$/i);
@@ -7257,6 +7267,8 @@ export const compiledSpellEffects = (card) => {
   if (soleKindredSummons(abilities)) return abilities;
   // EDHREC — the chosen-colour protection spell (Sejiri Shelter) escapes for its rung.
   if (soleChosenColorProtection(abilities)) return abilities;
+  // EDHREC — the hand-renewal spell (Wheel of Fortune) escapes for the renewal rung.
+  if (soleHandRenewal(abilities)) return abilities;
   if (soleOpponentNonlandCast(abilities)) return abilities;
   if (soleSacrificeGain(abilities)) return abilities;
   // 0.7.19 — "Roll two dN and choose one result", on the same terms as the
@@ -8202,6 +8214,12 @@ export const soleChooseTypeEffect = abilities => {
 export const soleChosenColorProtection = abilities => {
   const effects = (abilities || []).flatMap(a => a.effects || []);
   return effects.length === 1 && effects[0].kind === 'chosenColorProtection' ? effects[0] : null;
+};
+
+/** EDHREC — the sole hand renewal on a SPELL (Wheel of Fortune), served by the same rung the trigger form uses. */
+export const soleHandRenewal = abilities => {
+  const effects = (abilities || []).flatMap(a => a.effects || []);
+  return effects.length === 1 && effects[0].kind === 'handRenewal' ? effects[0] : null;
 };
 
 export const soleKindredSummons = abilities => {
@@ -10716,6 +10734,15 @@ export const toMutations = (ability, ctx = {}) => {
         if (take) {
           if (e.kind === 'untapIt') take.untap = true;
           else take.haste = true;
+          break;
+        }
+        // EDHREC — Dragon Tempest: "Whenever a creature you control with flying
+        // enters, it gains haste until end of turn" — "it" is the trigger's
+        // subject (or the spell's target); with no control change to ride,
+        // the haste is its own temporary grant.
+        if (e.kind === 'grantHasteIt') {
+          const id = targetId || ctx.subject?.instanceId;
+          if (id) out.push({ type: 'GRANT_TEMP', cardIds: [id], flags: ['haste'], protection: [] });
         }
         break;
       }
