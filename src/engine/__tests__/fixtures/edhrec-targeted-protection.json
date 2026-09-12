@@ -1,0 +1,60 @@
+{
+  "cards": [
+    {
+      "name": "Shadowspear",
+      "typeLine": "Legendary Artifact — Equipment",
+      "rulesText": "Equipped creature gets +1/+1 and has trample and lifelink.\n{1}: Permanents your opponents control lose hexproof and indestructible until end of turn.\nEquip {2}",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "keywords": [
+        "Equip"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "8b27326f-e7b8-4a4d-b589-df459246d19a"
+    },
+    {
+      "name": "Plaza of Heroes",
+      "typeLine": "Land",
+      "rulesText": "{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a legendary spell.\n{T}: Add one mana of any color among legendary permanents you control.\n{3}, {T}, Exile this land: Target legendary creature gains hexproof and indestructible until end of turn.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "9c58d241-4d9f-4b46-b8ee-f4587f9acfd6"
+    },
+    {
+      "name": "Access Tunnel",
+      "typeLine": "Land",
+      "rulesText": "{T}: Add {C}.\n{3}, {T}: Target creature with power 3 or less can't be blocked this turn.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "ed9cc560-f30b-4b60-a094-ccf93ed656a7"
+    },
+    {
+      "name": "Shizo, Death's Storehouse",
+      "typeLine": "Legendary Land",
+      "rulesText": "{T}: Add {B}.\n{B}, {T}: Target legendary creature gains fear until end of turn. (It can't be blocked except by artifact creatures and/or black creatures.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "008f2698-1721-45a3-8353-10f2f400dc8f"
+    }
+  ]
+}

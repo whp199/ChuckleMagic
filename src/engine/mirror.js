@@ -103,6 +103,7 @@ export const SIDE_KEYED_MAPS = new Set([
 
 /** Fields whose VALUE names a seat (a string, or an array of them), anywhere in the tree. */
 export const SIDE_VALUE_KEYS = new Set([
+  'spellController',
   'owner', 'controller', 'side', 'by', 'subjectController', 'attachedToPlayer', 'sourceSide', 'affectedPlayer',
   'targetCardId', 'targetCardIds', 'targetId',
   'activePlayer', 'priorityPlayer', 'target', 'tokensFor', 'from', 'duringTurnOf', 'who',
@@ -197,6 +198,8 @@ const swapString = (s, key, P) => {
 const swapKey = (k, P) => P.keys[k] || swapId(k, P);
 
 const swapNode = (node, key, depth, P) => {
+  // A human's profile is free text, never a seat id or a zone reference.
+  if (key === 'profile') return node;
   if (typeof node === 'string') return swapString(node, key, P);
   if (Array.isArray(node)) return node.map(v => swapNode(v, key, depth + 1, P));
   if (node && typeof node === 'object') {

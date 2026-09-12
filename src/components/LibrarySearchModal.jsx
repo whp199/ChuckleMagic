@@ -151,7 +151,7 @@ export default function LibrarySearchModal({
   if (!accepted) return (
     <div role="dialog" aria-label="Optional library search" style={{ position: 'fixed', inset: 0,
       zIndex: 2000, background: 'rgba(7, 5, 12, 0.96)', display: 'grid', placeItems: 'center' }}>
-      <div style={{ maxWidth: '480px', padding: '24px', color: '#f8fafc',
+      <div style={{ maxWidth: '480px', padding: '24px', color: 'var(--text-heading)',
         background: '#171125', border: '1px solid #6d4c91', borderRadius: '12px' }}>
         <h2>{sourceCardName}</h2>
         <p>You may search your library.</p>
@@ -178,7 +178,7 @@ export default function LibrarySearchModal({
       flexDirection: 'column',
       zIndex: 2000,
       padding: '24px',
-      color: '#f8fafc',
+      color: 'var(--text-heading)',
       fontFamily: 'Outfit, Inter, sans-serif'
     }}>
       {/* Top Banner */}
@@ -203,7 +203,7 @@ export default function LibrarySearchModal({
             <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, letterSpacing: '0.02em', background: 'linear-gradient(to right, #ffffff, #c084fc)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
               {title}
             </h2>
-            <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '4px 0 0 0' }}>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
               Resolving effect for: <strong style={{ color: '#e9d5ff' }}>{sourceCardName}</strong>
             </p>
           </div>
@@ -293,11 +293,11 @@ export default function LibrarySearchModal({
           return (
             <div key={slot.id} style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: '1 1 280px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#c084fc' }}></span>
                   {slot.label}
                 </span>
-                <span style={{ fontSize: '0.72rem', color: currentList.length === countLimit ? '#10b981' : '#94a3b8', fontWeight: 600 }}>
+                <span style={{ fontSize: '0.72rem', color: currentList.length === countLimit ? '#10b981' : 'var(--text-secondary)', fontWeight: 600 }}>
                   {currentList.length} / {countLimit} Assigned
                 </span>
               </div>
@@ -313,7 +313,7 @@ export default function LibrarySearchModal({
                 overflowX: 'auto'
               }}>
                 {currentList.length === 0 ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 'auto', color: '#64748b', fontSize: '0.78rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 'auto', color: 'var(--text-muted)', fontSize: '0.78rem' }}>
                     <AlertCircle size={14} />
                     Click a valid card below to assign here
                   </div>
@@ -367,7 +367,7 @@ export default function LibrarySearchModal({
       }}>
         {/* Search Bar */}
         <div style={{ position: 'relative', flex: 1 }}>
-          <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+          <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
           <input
             type="text"
             placeholder="Search cards by name..."
@@ -380,7 +380,7 @@ export default function LibrarySearchModal({
               borderRadius: '8px',
               padding: '8px 12px 8px 36px',
               fontSize: '0.85rem',
-              color: '#f8fafc',
+              color: 'var(--text-heading)',
               outline: 'none',
               transition: 'all 0.2s ease',
               fontFamily: 'Outfit'
@@ -397,7 +397,7 @@ export default function LibrarySearchModal({
         </div>
 
         {/* Valid targets filter checkbox */}
-        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: '#94a3b8', cursor: 'pointer', userSelect: 'none' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'var(--text-secondary)', cursor: 'pointer', userSelect: 'none' }}>
           <input
             type="checkbox"
             checked={validOnly}
@@ -427,7 +427,7 @@ export default function LibrarySearchModal({
         alignContent: 'start'
       }}>
         {filteredLibrary.length === 0 ? (
-          <div style={{ gridColumn: '1 / -1', textAlign: 'center', color: '#64748b', padding: '40px', fontSize: '0.88rem' }}>
+          <div style={{ gridColumn: '1 / -1', textAlign: 'center', color: 'var(--text-muted)', padding: '40px', fontSize: '0.88rem' }}>
             No valid target cards matching filters found in library.
           </div>
         ) : (

@@ -107,7 +107,7 @@ describe('parseCountPhrase — one closed list', () => {
     // Tarmogoyf — four-word noun, the compound where the lies live.
     expect(parseCountPhrase('the number of card types among cards in all graveyards')).toBeNull();
     // A subject this vocabulary has no zone for.
-    expect(parseCountPhrase('creatures your opponents control')).toBeNull();
+    expect(parseCountPhrase('creatures your opponents control with flying')).toBeNull();
     expect(parseCountPhrase("cards in the chosen player's hand")).toBeNull();
     // A qualifier outside the closed three.
     expect(parseCountPhrase('blocking Elf you control')).toBeNull();
@@ -313,7 +313,7 @@ describe('the count-sized self boost', () => {
     expect(selfCountBoostServed(
       'This creature gets +X/+X, where X is the number of card types among cards in all graveyards.')).toBe(false);
     expect(selfCountBoostServed(
-      'This creature gets +X/+X, where X is the number of creatures your opponents control.')).toBe(false);
+      'This creature gets +X/+X, where X is the number of creatures your opponents control with flying.')).toBe(false);
     const refused = nighthowler({
       instanceId: 'cv_refused',
       rulesText: 'This creature gets +X/+X, where X is the number of card types among cards in all graveyards.'

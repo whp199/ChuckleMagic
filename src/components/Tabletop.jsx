@@ -1,3 +1,6 @@
+import {hasDelve,delvePaymentProblem,delvePaymentMutations} from '../engine/delve';
+import {landFaceForPlay} from '../engine/modalFaces';
+import {drawAfterTargetSpec} from '../engine/drawAfterShape';
 import {chapterLabel} from '../engine/sagaShape';
 import {addStriveCost} from '../engine/strive';
 import {requiredFlashCost} from '../engine/castingTiming';
@@ -14,7 +17,7 @@ import {defaultDamageAssignments} from '../engine/combatDistribution';
 import { beginOpeningHandActions, advanceOpeningHandActions, chooseOpeningHandAction, openingHandCards } from '../engine/openingHand';
 import { modalSelectionLegal, stampModalTargets } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
-import { allocateMana, automaticManaAllocation, requestCounterMana } from '../engine/manaAllocation';
+import { allocateMana, automaticManaAllocation, requestCounterMana, requestAllocatedMana } from '../engine/manaAllocation';
 import {counterManaShape} from '../engine/counterMana';
 import { payManaPool, applyManaTapPlan, manaSpentFor } from '../engine/manaPool';
 import { rememberAbilityGraveyardTarget, graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
@@ -35,7 +38,7 @@ import { initializeGame, initializeGameFromSeats, progressPhase, moveCardBetween
 import {
   hasKeywordWithStatics, canDeclareAttacker,
   parseManaCost, formatManaCost, formatBundle, solveManaPayment, getManaProduction,
-  getCommanderCost, getKickerCost, getMultikickerCost, getSquadCost, repeatCost, addCosts, canCastNow, canActivateSorcerySpeed,
+  getCommanderCost, getKickerCost, getMultikickerCost, getSquadCost, repeatCost, addCosts, canCastNow, canPlayLandNow, canActivateSorcerySpeed,
   checkGameEnd, MANA_COLORS, normalizeCounters
 } from '../services/rules';
 import ManaPaymentModal from './ManaPaymentModal';
@@ -125,7 +128,8 @@ import {
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
 import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, defenderOf, attackOptionsFor, DECLARE_FIRST_RULE } from '../engine/attackers';
-import { cleanupDiscardCount, maxHandSizeFor } from '../engine/handSize';
+import { maxHandSizeFor } from '../engine/handSize';
+import {runCleanupStep} from '../engine/cleanupStep';
 import { passPriority, foldPasses, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
 import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES, END_STEP_STOP_POLICIES, SPELL_CAP_AUTO, SPELL_CAP_UNLIMITED } from '../engine/stops';
 // 5A (plan §10.7) — the pacing table itself: every fixed AI delay in this
@@ -159,7 +163,7 @@ import CardPreview from './CardPreview';
 import { toast } from './Toast';
 import { VERSION_LABEL } from '../services/appInfo';
 import { queryGeminiAi, queryAiResponse, queryAiEnactor, queryAiChat, practiceTaunt, seatShortOf } from '../services/gemini';
-import { getAiConfig, enableSessionPracticeMode, clearSessionProvider, isSessionPracticeMode } from '../services/aiConfig';
+import { getAiConfig, getSeatAiOverrides, aiModelLabel, enableSessionPracticeMode, clearSessionProvider, isSessionPracticeMode } from '../services/aiConfig';
 import { failureLogLine, describeAiFailure, resetAiHealth } from '../services/aiHealth';
 import { Eye, Flame, Sparkles, Swords, Shield, Scale, RotateCcw } from 'lucide-react';
 import { fetchCardDetails, fetchTokenDetails } from '../services/scryfall';
@@ -173,6 +177,7 @@ import { getOpponent, DEFAULT_OPPONENT_ID } from '../services/opponents';
 import { portraitFor } from '../services/portraits';
 import ScenarioPanel from './ScenarioPanel';
 import playerAvatar from '../assets/khan_chuckling.jpg';
+import { withPlayerProfile } from '../services/preferences';
 
 // Four-seat series, step 3A (plan §10.7, §0.4 P1) — every fixed AI delay in
 // this file reads through `delayFor(kind, involvesHuman)`, defined inside the
@@ -324,7 +329,7 @@ const LANE_HANDLER_NAMES = [
   'tapToggle', 'addCounter', 'removeCounter', 'moveToZone', 'activateAbility',
   'beginCardDrag', 'setFannedHost', 'setFannedStack', 'openZoneBrowser',
   'lifeChange', 'manualDraw', 'manualShuffle', 'toggleLibraryTools',
-  'libraryTool', 'castCommander', 'recoverCommander', 'untapAll', 'exitGame',
+  'libraryTool', 'castCommander', 'recoverCommander', 'untapAll', 'exitGame', 'openPreferences',
   'acceptPracticeFallback', 'dismissPracticeOffer'
 ];
 
@@ -459,7 +464,7 @@ const promptIsOpen = (spec, value) => (spec.open ? !!value?.[spec.open] : !!valu
 // ledger labels, for the same reason.
 const ATTACKER_LABELS = Object.freeze({ player: 'Your', ai: "AI's" });
 
-export default function Tabletop({ setupData, initialGameState, apiKey, onExitGame, sandboxMode = false, onToggleSandbox }) {
+export default function Tabletop({ setupData, initialGameState, apiKey, onExitGame, sandboxMode = false, onToggleSandbox, playerProfile, onOpenPreferences }) {
   // 0.9.0 W1 1G — when this render began, for `__chuckle.perf.lastCommitMs`
   // (the layout effect below the game-state ref). DEV only.
   const renderStartedAt = import.meta.env.DEV ? performance.now() : 0;
@@ -476,12 +481,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // is `setGameState` exactly; a plain value is never lensed (a handler that
   // assigns a snapshot took it from the real table).
   const answerLensRef = useRef(null);
+  const playerProfileRef = useRef(playerProfile);
+  playerProfileRef.current = playerProfile;
   const stalePassNotedRef = useRef(null);   // the last stale pass traced (see `noteStalePass`)
   const setGameState = (next) => {
     const seat = answerLensRef.current;
-    if (!seat || typeof next !== 'function') return rawSetGameState(next);
-    return rawSetGameState(prev => chairUpdate(prev, seat, 'player', next));
+    if (!seat || typeof next !== 'function') return rawSetGameState(prev=>withPlayerProfile(typeof next==='function'?next(prev):next,playerProfileRef.current));
+    return rawSetGameState(prev => withPlayerProfile(chairUpdate(prev, seat, 'player', next),playerProfileRef.current));
   };
+  useEffect(()=>{rawSetGameState(state=>withPlayerProfile(state,playerProfile));},[playerProfile]);
+  const humanPortrait = playerProfile?.portrait || playerAvatar;
   const [stateHistory, setStateHistory] = useState([]);
   const [isJudgeModalOpen, setIsJudgeModalOpen] = useState(false);
   // 0.4.4 A5 — the Judge & Rules Office is a pop-out now, not sidebar furniture.
@@ -503,7 +512,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 0.7.16 — { title, detail } while the AI backend is unreachable, else null.
   // React state rather than a read of the module-level health, because the
   // health changes inside an async service call and nothing would re-render.
-  const [aiOffline, setAiOffline] = useState(null);
+  const [aiOffline, setAiOffline] = useState({});
   // …and the module-level health has to be cleared with it. This component
   // remounts per match, so `aiOffline` resets by itself — but the health in
   // services/aiHealth.js is a page-lifetime singleton, and a match that ENDED
@@ -1270,6 +1279,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // any more than it could over the ones checked above.
     if (live.pendingCardPick) return live;
 
+    // Every defender declares before the response round can end. Damage
+    // starts only after that round; a block timer must never skip priority.
+    if (normalizeStep(live.currentPhase) === 'declareBlockers') {
+      if (blockWindowOf(live).pendingSeat) return live;
+      const declared = finishBlockDeclarations({ ...live, blocksDeclared: true }, { tokensData });
+      if (!live.blockTriggersFired) return declared;
+      return resolveCombatDamageStep(live, {}, {
+        tokensData, onTrigger: message => toast(message, 'trigger')
+      });
+    }
+
     // Regular damage follows the priority window after first strike.
     if (live.pendingCombatDamage) return resolveCombatDamageStep(live, {}, {
       tokensData, onTrigger: message => toast(message, 'trigger')
@@ -1296,43 +1316,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if ((live.stack || []).length > (cleared.stack || []).length) return live;
     }
 
+    if(live.currentPhase==='cleanup')return runCleanupStep(live,{tokensData});
     const event = phaseTriggerEventFor(live.currentPhase);
     if (!event) return advancePhaseWithDraws(live, {tokensData});
 
-    // 0.4.4 A2 / CR 514.1 — the cleanup discard, on the way out of the end
-    // step and AFTER its triggers have resolved. Deliberately NOT inside the
-    // trigger latch: on a turn whose end-step trigger uses the stack, the
-    // step is left via the latched re-entry below, which used to return
-    // progressPhase directly — so that turn ended with NO discard at all.
-    // `excess` is recomputed from the live hand, so the discard is
-    // once-per-turn by arithmetic, not by the latch. The DISCARD mutation
-    // already knows both sides: the AI sheds deterministically, the player
-    // gets the picker via `pendingDiscardRequest`.
-    const cleanupThenProgress = (s) => {
-      // 0.7.19 — with an additional end step pending, the CR 514.1 discard
-      // belongs to the LAST end step, not this one; progressPhase will bring
-      // the turn back into 'end' and this funnel runs the discard then.
-      if (event === 'endStep' && (s.extraEndSteps || 0) === 0) {
-        const excess = cleanupDiscardCount(s, s.activePlayer);
-        if (excess > 0) {
-          let next = applyMutations(
-            s,
-            [{ type: 'DISCARD', controller: s.activePlayer, amount: excess }],
-            s.activePlayer,
-            { tokensData }
-          );
-          next = {
-            ...next,
-            logHistory: [...next.logHistory,
-              `[Cleanup] ${s.activePlayer.toUpperCase()} is over the maximum hand size and discards ${excess}.`]
-          };
-          // The player has to answer before the turn can end.
-          if (next.pendingDiscardRequest) return next;
-          return advancePhaseWithDraws(next, {tokensData});
-        }
-      }
-      return advancePhaseWithDraws(s, {tokensData});
-    };
+    const cleanupThenProgress = s => event === 'endStep' && !(s.extraEndSteps || 0)
+      ? runCleanupStep(s,{tokensData}) : advancePhaseWithDraws(s,{tokensData});
 
     const key = stepTriggerKey(live);
     if (live.phaseTriggersFiredFor === key) return cleanupThenProgress(live);
@@ -1687,8 +1676,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // answered: 'llm' asks the model (the two-seat default — today's game);
   // 'practice-for-responses' lets the practice actor answer on the view, so
   // a pod costs one model call per decision cycle and the human's own turn
-  // never waits on three round-trips per spell (`responsePolicyFor`).
-  const responsePolicyOf = (s) => responsePolicyFor(s || gameStateRef.current || gameState, stopSettings);
+  // uses heuristic responses unless a seat has its own model choice. Explicit
+  // response settings still win (`responsePolicyFor`).
+  const responsePolicyOf = (s, seat) => responsePolicyFor(s || gameStateRef.current || gameState, stopSettings, {
+    seatModel: !!getSeatAiOverrides()[seat] && getAiConfig(seat)?.provider !== 'practice'
+  });
   // 3A — model calls per turn, for the perf mirror (`__chuckle.perf.
   // llmCallsByTurn` / `llmCallsByKind` / `llmCallsBySeat`, dev) and the debug
   // capture's session summary at GAME OVER. Counted at EVERY call site in
@@ -1700,7 +1692,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const llmCallsRef = useRef({});
   const llmCallsByKindRef = useRef({});
   const noteLlmCall = (seat, kind) => {
-    if (getAiConfig()?.provider === 'practice') return;
+    if (getAiConfig(kind === 'enactor' ? null : seat)?.provider === 'practice') return;
     const turn = String((gameStateRef.current || gameState)?.turnNumber ?? 0);
     const calls = llmCallsRef.current;
     calls[turn] = (calls[turn] || 0) + 1;
@@ -2104,42 +2096,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     return () => clearTimeout(timer);
   }, [gameState?.mulliganPhase, mulliganSeat, mulliganCount, gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 0.8.0 S2 — combat for a chair with no human in it. The human's combat is
-  // two buttons: "AI Declare Blockers" when they attack, "Resolve Damage &
-  // Clash" in both directions. This presses them for an AI seat: when it
-  // DEFENDS it assigns blocks (the opponent's assignment, on the mirror when
-  // the seat is the player's — so the human attacking the opponent no longer
-  // has to ask it to block), and when nobody human is left to press the
-  // button the damage resolves on a timer. `blocksDeclared` is the flag that
-  // stops a defender with nothing to block with being asked every render.
+  // AI defenders declare in APNAP order. The priority round, including
+  // human combat tricks, advances to damage after all declarations finish.
   useEffect(() => {
     if (!gameState || gameState.gameOver || gameState.mulliganPhase || sandboxMode) return;
     if (gameState.isSearchingLibrary || gameState.isBrainstorming || pendingDecisionOf(gameState)) return;
-    if ((gameState.stack || []).length > 0) return;
     if (normalizeStep(gameState.currentPhase) !== 'declareBlockers') return;
     const attackerSide = gameState.activePlayer;
     if (!(gameState[zoneKey(attackerSide, 'Battlefield')] || []).some(c => c.attacking)) return;
-    // 3A / CR 509.1a (§6.3, §0.4 R16) — each ATTACKED seat declares in its
-    // own window, in APNAP order (`blockWindowOf`): the first attacked seat
-    // not yet in `blocksDeclaredBy` is asked; an AI seat answers here on its
-    // view, the human through the Shield buttons. `blocksDeclared` (the
-    // aggregate) says every attacked seat has declared — at two seats the
-    // one exit writes both flags, as before. Damage resolves on the timer
-    // only when no live human is the attacker or an attacked seat; otherwise
-    // it is the human's "Resolve Damage & Clash".
     const { pendingSeat, humanInvolved } = blockWindowOf(gameState);
     if (pendingSeat && seatIsHuman(gameState, pendingSeat) && blockChooserFor(gameState,pendingSeat)===pendingSeat) return;
-    if (!pendingSeat && humanInvolved) return;
+    if (!pendingSeat) return;
     const timer = setTimeout(() => {
       if (isAiThinkingRef.current || isAiExecutingRef.current) return;
       const live = gameStateRef.current;
-      if (!live || normalizeStep(live.currentPhase) !== 'declareBlockers' || (live.stack || []).length > 0) return;
-      if (pendingSeat) {
-        if (!live.blocksDeclared && !(live.blocksDeclaredBy || {})[pendingSeat]) handleAiDeclareBlockers({ seat: pendingSeat });
-        return;
-      }
-      handleResolveCombatDamage({});
-    }, delayFor(pendingSeat ? 'blocks' : 'resolveCombat', humanInvolved));
+      if (!live || normalizeStep(live.currentPhase) !== 'declareBlockers') return;
+      if (blockWindowOf(live).pendingSeat === pendingSeat) handleAiDeclareBlockers({ seat: pendingSeat });
+    }, delayFor('blocks', humanInvolved));
     return () => clearTimeout(timer);
     // Wave-4 fix pass (adversarial review of 3A, problem 11) — the effect
     // reads `zoneKey(attackerSide, 'Battlefield')` for ANY seat, so naming
@@ -2437,6 +2410,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!gameState || gameState.gameOver || gameState.mulliganPhase) return trace('no live game');
     if (gameState.isSearchingLibrary || gameState.isBrainstorming || pendingDecisionOf(gameState)) return trace('modal');
     if (isAiThinking || isResolvingSpell || manaPayment || commanderChoice || targeting) return trace('flag');
+    if (normalizeStep(gameState.currentPhase) === 'declareBlockers' && blockWindowOf(gameState).pendingSeat) return trace('waiting for blocker declarations');
 
     const holder = gameState.priorityPlayer;
     if (!holder) return trace('nobody holds priority');
@@ -2525,7 +2499,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     const timer = setTimeout(() => passPriorityFor(holder), delay);
     return () => clearTimeout(timer);
-  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, gameState?.attackersDeclared, gameState?.seats, stopSettings, passUntilEmpty, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingPlayerChoice, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.priorityPlayer, gameState?.passedInSuccession, gameState?.stack, gameState?.currentPhase, gameState?.holdingPriority, gameState?.attackersDeclared, gameState?.blocksDeclared, gameState?.blocksDeclaredBy, gameState?.blockTriggersFired, gameState?.seats, stopSettings, passUntilEmpty, isAiThinking, isResolvingSpell, manaPayment, commanderChoice, targeting, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, gameState?.pendingLandRequests, gameState?.pendingPlayerChoice, gameState?.isBrainstorming, gameState?.isSearchingLibrary]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 3A (§0.4 M11) — `spellStopsThisTurn`: how many times this turn the human
   // stopped on an OPPONENT's stack object. Counted once per object (the loop
@@ -2806,16 +2780,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // its header for why DOWN fires on the first failure rather than the second.
   const announceAiHealth = (failure) => {
     if (!failure?.announce) return;
+    const seat = failure.seat || 'ai';
+    const label = getOpponent(personaFor(seat)).short;
     if (failure.announce === 'recovered') {
-      setAiOffline(null);
-      addLog('[AI ONLINE] The AI backend is responding again.');
-      toast('The AI backend is responding again.', 'success');
+      setAiOffline(prev => { const next = { ...prev }; delete next[seat]; return next; });
+      addLog(`[AI ONLINE] ${label}'s model is responding again.`);
+      toast(`${label}'s model is responding again.`, 'success');
       return;
     }
-    const config = getAiConfig();
+    const config = getAiConfig(seat);
     const described = describeAiFailure(failure.kind, config);
-    setAiOffline(described);
-    addLog(failureLogLine(failure.kind, config));
+    setAiOffline(prev => ({ ...prev, [seat]: described }));
+    addLog(`${label} (${aiModelLabel(config)}): ${failureLogLine(failure.kind, config)}`);
     // THREE surfaces, because the failure has three durations. The toast is the
     // INTERRUPT (4.2s, bottom-centre); the chip on the opponent's nameplate is
     // the STATE and stays up; the log lines are the RECORD. One of them alone
@@ -2824,7 +2800,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     toast(`${described.title}. ${described.detail}`, 'warn');
     // Said once more in plain words, because the line above is the WHAT and a
     // player mid-game needs the SO WHAT: its turns are doing nothing.
-    addLog('[AI OFFLINE] The opponent will pass every turn until this is fixed.');
+    addLog(`[AI OFFLINE] ${label} will pass every turn until this is fixed.`);
   };
 
   // 0.7.16 — the other half of the report: "it simply did not play the game."
@@ -2842,8 +2818,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const acceptPracticeFallback = () => {
     enableSessionPracticeMode();
     setAiFallbackAnswered(true);
-    addLog('[AI OFFLINE] Switched to the built-in practice opponent for this match. Your saved provider is untouched.');
-    toast('Now playing the built-in opponent. Your saved settings are unchanged.', 'info');
+    addLog('[AI OFFLINE] All AI seats switched to Practice for this match. Your saved model choices are untouched.');
+    toast('All AI seats now use Practice. Your saved model choices are unchanged.', 'info');
   };
 
   const addLog = (message) => {
@@ -2881,7 +2857,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // triggers on becoming the target of a spell OR an ability (CR 702.21b),
     // and that path re-enters through this one function.
     if (t.abilityActivation) {
-      const { payment, cost, chosen } = t.abilityActivation;
+      const { payment, cost, chosen, xValue } = t.abilityActivation;
       // 0.8.4 S16 — an X bound to the target's mana value: nothing was solved
       // before the click, so re-enter the activation with the target known
       // and let it charge X from there.
@@ -2903,12 +2879,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return;
         }
         finalizeAbilityActivation(t.card, t.ability, {
-          payment, cost, chosen, targetCardIds: collected
+          payment, cost, chosen, xValue, targetCardIds: collected
         });
         return;
       }
       finalizeAbilityActivation(t.card, t.ability, {
-        payment, cost, chosen, targetCardId: targetCard.instanceId
+        payment, cost, chosen, xValue, targetCardId: targetCard.instanceId
       });
       return;
     }
@@ -3053,8 +3029,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.7.19 review — the spec's own-side narrowing ("exile target
       // creature YOU CONTROL") is enforced at cast time too, same guard as
       // the resolveItem branch below.
-      if (spec?.side === 'own' && targetSide !== 'player') {
+      if ((spec?.side === 'own' || spec?.ownSideOnly) && targetSide !== 'player') {
         notifyRule(`${targeting.card.name} targets ${spec.hint} — choose one of your own.`);
+        return;
+      }
+      if (spec?.opponentOnly && targetSide === 'player') {
+        notifyRule(`${targeting.card.name} targets ${spec.hint} — choose an opponent's permanent.`);
         return;
       }
     }
@@ -3276,6 +3256,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const live = gameStateRef.current || gameState;
     if (!live || live.gameOver || live.mulliganPhase) return;
     if (live.isSearchingLibrary || live.isBrainstorming || pendingDecisionOf(live)) return;
+    if (normalizeStep(live.currentPhase) === 'declareBlockers' && blockWindowOf(live).pendingSeat) return;
     if (live.priorityPlayer !== side) return;
 
     // 6A — ONE COMMIT FOR A ROUND OF PASSES. `foldPasses` applies this
@@ -3444,7 +3425,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // model call carries `{ seat, persona, responsePolicy }` as its options
       // argument (3C reads it into the capture; 4C acts on the policy).
       const persona = personaFor(seat);
-      const responsePolicy = responsePolicyOf(real);
+      const responsePolicy = responsePolicyOf(real, seat);
       const byPolicy = responsePolicy === 'practice-for-responses' && real?.activePlayer !== seat;
       if (!byPolicy) noteLlmCall(seat, 'response');
       const res = byPolicy
@@ -4196,7 +4177,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!canSpeak(live, seat)) return;
       setTyping(seat, true);
       noteLlmCall(seat, 'chat');
-      const options = pod ? { speaker, others: othersFor(live, seat), seat, persona } : { speaker };
+      const options = pod ? { speaker, others: othersFor(live, seat), seat, persona } : { speaker, seat, persona };
       queryAiChat(apiKey, promptViewOf(liveFor(seat), seat), seatChatRef.current[seat] || [], heard, persona, options)
         .then(res => {
           const line = String(res?.reply || '').trim();
@@ -4245,7 +4226,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const persona = pod ? personaFor(target) : aiPersonality;
       const args = pod
         ? [promptViewOf(liveFor(target), target), seatChatRef.current[target] || [], text, persona, { others: othersFor(st, target), seat: target, persona }]
-        : [st, chatHistory, text, persona];
+        : [st, chatHistory, text, persona, { seat: target, persona }];
       const res = await queryAiChat(apiKey, ...args);
       if (pod) rememberTableTalk(target, res.reply);
       setChatHistory(prev => [...prev, chatEntry(target, res.reply, { kind: 'reply', to: 'player' })]);
@@ -4300,7 +4281,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // whose life fell — when it is a seat at this table other than the
     // speaker. A pod only: a duel's entries carry `to: null` as they did.
     const to = pod && facts.about && facts.about !== speakerSeat && seatsOf(st).includes(facts.about) ? facts.about : null;
-    if (getAiConfig()?.provider === 'practice') {
+    if (getAiConfig(speakerSeat)?.provider === 'practice') {
       const line = practiceTaunt(persona, eventKind);
       if (line) {
         setChatHistory(prev => [...prev, chatEntry(speakerSeat, line, { kind: 'taunt', to })]);
@@ -4314,7 +4295,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     noteLlmCall(speakerSeat, 'chat');
     const args = pod
       ? [promptViewOf(liveFor(speakerSeat), speakerSeat), seatChatRef.current[speakerSeat] || [], `[event: ${seed || eventKind}]`, persona, { others: othersFor(st, speakerSeat), seat: speakerSeat, persona }]
-      : [st, chatHistory, `[event: ${seed || eventKind}]`, persona];
+      : [st, chatHistory, `[event: ${seed || eventKind}]`, persona, { seat: speakerSeat, persona }];
     queryAiChat(apiKey, ...args)
       .then(res => {
         setChatHistory(prev => [...prev, chatEntry(speakerSeat, res.reply, { kind: 'taunt', to })]);
@@ -4341,7 +4322,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const persona = personaFor(seat);
       noteLlmCall(seat, 'actor');
       const response = await queryGeminiAi(apiKey, promptViewOf(currentState, seat), persona,
-        { seat, persona, responsePolicy: responsePolicyOf(gameStateRef.current || currentState) });
+        { seat, persona, responsePolicy: responsePolicyOf(gameStateRef.current || currentState, seat) });
       if (tableGenRef.current !== gen) return;
       // 0.7.16 — the outage reaches the GAME LOG, which is the surface a player
       // scrolls back through. The toast raised in gemini.js is gone in 4.2s and
@@ -4377,9 +4358,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
     recordHistory();
-    if ((assignments?.battlefield || []).some(shouldDeferLibraryEntry)) {
+    if (librarySearch.afterSearchEffects || (assignments?.battlefield || []).some(shouldDeferLibraryEntry)) {
       const request = Object.fromEntries(['card','newStack','mode','lookedIds','lookLibraryOwner','slotConfig',
-        'sourceCardName','reveal','hideawayOf','grantPermission'].filter(key => librarySearch[key] !== undefined)
+        'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound'].filter(key => librarySearch[key] !== undefined)
         .map(key => [key, librarySearch[key]]));
       setLibrarySearch(CLOSED_LIBRARY_SEARCH);
       setGameState(prev => resumeAiQueueIfIdle(completeLibraryEntry(prev,
@@ -4857,7 +4838,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.6.7 M2 — what the selection MEANS depends on which printing asked.
       // Archfiend's picks what stays; "sacrifices a creature of their choice"
       // picks what goes, and reading one as the other sacrifices the board.
-      const pool = sacrificePool(prev.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken });
+      const pool = sacrificePool(prev.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken, staticsMap:computeStatics(prev) });
       const doomed = Number.isFinite(req.sacrifice)
         ? pool.filter(c => picked.has(c.instanceId))
         : pool.filter(c => !picked.has(c.instanceId));
@@ -5295,7 +5276,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   // MANUAL SANDBOX CONTROLS (PLAYER ACTIONS)
-  const handlePlayerPlayLand = (card) => {
+  const handlePlayerPlayLand = (card,faceIndex) => {
+    const chosen=landFaceForPlay(card,faceIndex);
+    if(!chosen){notifyRule('Choose a playable land face.');return;}
     // 0.7.14 — THE LIVE STATE, not the render's closure over it.
     //
     // Found by driving a real game: the player played TWO lands on one turn.
@@ -5308,6 +5291,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // trusts — the landfall read eight lines below has used it since 0.6.2.
     // The gate was the one part still reading the closure.
     const live = gameStateRef.current || gameState;
+    if(!sandboxMode&&!canPlayLandNow(live,'player').ok){notifyRule(canPlayLandNow(live,'player').reason);return;}
     // 0.7.20 ZD — plus this turn's one-shot allowance (Explore's EXTRA_LAND_DROP).
     const maxLands = 1 + getExtraLandAllowance(live.playerBattlefield || playerBattlefield) + (live.extraLandDrops?.player || 0);
     const currentPlayed = live.landsPlayedThisTurn || (live.hasPlayedLandThisTurn ? 1 : 0);
@@ -5333,6 +5317,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     recordHistory();
 
     setGameState(prev => {
+      if(!sandboxMode&&(!canPlayLandNow(prev,'player').ok||
+        (prev.landsPlayedThisTurn||(prev.hasPlayedLandThisTurn?1:0))>=1+getExtraLandAllowance(prev.playerBattlefield)+(prev.extraLandDrops?.player||0)))return prev;
+      const physical=[...prev.playerHand,...(prev.playerGraveyard||[]),...(prev.playerLibrary||[]).slice(0,1),
+        ...seatsOf(prev).flatMap(side=>prev[zoneKey(side,'Exile')]||[])].find(c=>c.instanceId===chosen.instanceId);
+      const card=landFaceForPlay(physical,chosen.modalFaceIndex??faceIndex);
+      if(!card)return prev;
       const nextPlayed = (prev.landsPlayedThisTurn || 0) + 1;
       // 0.6.2 G1 — "you may PLAY those cards" covers playing a land, and an
       // impulse-exiled land is played from EXILE. instanceIds are unique, so
@@ -5341,7 +5331,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const fromExile = seatsOf(prev).flatMap(side=>prev[zoneKey(side,'Exile')] || [])
         .some(c => c.instanceId === card.instanceId);
       if (fromExile && !sandboxMode && (!card.castPermission?.includeLands || !castableFromExile(card,prev,'player') ||
-        !canActivateSorcerySpeed(prev,'player').ok)) return prev;
+        !canPlayLandNow(prev,'player').ok)) return prev;
       // 0.7.22 ZM — a land played from the GRAVEYARD leaves it, and only while
       // a permanent grants that (re-read here, at removal, the 0.7.2 R1 rule).
       const fromGraveyard = (prev.playerGraveyard || []).some(c => c.instanceId === card.instanceId);
@@ -5525,7 +5515,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!fixedTargetSelection(prev, card, 'player', stackItem.targetCardIds)) return prev;
       if (!groupedTargetSelection(prev,card,'player',stackItem.targetGroups)) return prev;
       const zoneSpec=compiledSpellTargetSpec(card);
-      if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(prev,zoneSpec,'player',stackItem.targetCardId)) return prev;
+      if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(prev,{...zoneSpec,zone:'battlefield',sourceCard:card},'player',stackItem.targetCardId)) return prev;
+      if(['graveyard','damageTargets'].includes(zoneSpec?.zone)&&!zoneTargetLegal(prev,zoneSpec,'player',stackItem.targetCardId)) return prev;
       const modeSpecs = modalTargetSpecs(card);
       if ((chosenModes || modeSpecs?.some(spec => ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) &&
           !modalSelectionLegal(prev, card, 'player', chosenModes, (modeTargets || []).map(t => t.targetId), {xValue,modeTargets})) return prev;
@@ -5555,7 +5546,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           `[Rules] "${card.name}" needs ${discardChoice.count} eligible card(s) discarded as its additional cost.`] };
       }
 
+      const delveProblem=delvePaymentProblem(card,payment,{graveyard:prev.playerGraveyard,reservedExileIds:exileChoice.ids});
+      if(delveProblem)return {...prev,logHistory:[...prev.logHistory,`[Rules] ${card.name}: ${delveProblem}`]};
       if (payment) {
+        sacrificeMutations.push(...delvePaymentMutations(payment));
         updated.playerBattlefield = applyManaTapPlan(prev.playerBattlefield, payment.tapPlan);
         updated=queueTappedTriggers(updated,collectTappedTriggers(prev,updated));
         const newPool = payManaPool(prev.playerManaPool, payment);
@@ -5941,6 +5935,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         min: 1, max: 1, sourceCardName: card.name });
       return;
     }
+    if(castSpec?.zone==='damageTargets'){
+      if(!zoneTargetCandidates(castState,castSpec,'player').length){notifyRule(`${card.name}: no legal damage target.`);return;}
+      setZoneTargetChoice({card,spec:castSpec,isKicked,addlChoice,isOverloaded,skipOverload});return;
+    }
     // EDHREC — a stack spec with a filter (a counterspell, a change-the-target
     // spell) is judged on the stack ITEM, abilities included when it admits
     // them, and with more than one legal object the human picks through the
@@ -6163,7 +6161,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     cost = castCostUnderPermission(card, state, 'player', cost);
 
     // X and Phyrexian symbols require the player's payment choice.
-    if (cost.x > 0 || cost.phyrexian?.length || hasConvoke(card)) {
+    if (cost.x > 0 || cost.phyrexian?.length || hasConvoke(card) || hasDelve(card)) {
       setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: null, explicitTargetId,
         addlCosts, addlChoice, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
       return;
@@ -6196,6 +6194,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // its spell should.
   const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null, abilitySource = null, additionalChoice = null, ability = null) => ({
     battlefield: state?.playerBattlefield || [],
+    graveyard:state?.playerGraveyard||[],reservedExileIds:spell?castExileSelection(spell,state,'player',additionalChoice?.exileIds,additionalChoice?.additionalCostChoices).ids:[],
     opponentBattlefield: state?.aiBattlefield || [],
     // Automatic payments avoid lethal life payments; an explicit choice may pay the last life.
     life: state?.playerLife - (spell ? additionalCastCosts(spell, state, 'player', additionalChoice?.additionalCostChoices, { chosenModes: spell.chosenModes })
@@ -6242,7 +6241,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const cost = effectiveCost(cmd, getCommanderCost(cmd, entry.taxCount), state, 'player');
     const untapped = state.playerBattlefield || [];
     const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, cmd));
-    if (!payment.ok || cost.phyrexian?.length || hasConvoke(cmd)) {
+    if (!payment.ok || cost.phyrexian?.length || hasConvoke(cmd) || hasDelve(cmd)) {
       setManaPayment({ card: cmd, cost, isKicked: false, isCommander: true, reasonHint: payment.reason });
       return;
     }
@@ -6649,7 +6648,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
    * single ADD_MANA. Nothing here ever reaches `solveManaPayment` — the whole
    * point of the orphan set is that the solver must not spend these on its own.
    */
-  const finalizeManaAbility = (card, ability, { payment = null, cost = null, chosen = {}, mana, restriction }) => {
+  const finalizeManaAbility = (card, ability, { payment = null, cost = null, chosen = {}, mana, restriction, allocation = false }) => {
     recordHistory();
     setGameState(prev => {
       if (!activationAbilityExists(card,ability,computeStatics(prev),prev)) return {...prev,logHistory:[...prev.logHistory,'[Rules] That permanent no longer has the selected ability.']};
@@ -6682,13 +6681,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // the one applier. NO `resolvingCard` — nothing is resolving; this is a
       // cost being paid, and passing it would drop the source in the graveyard
       // exactly as it did in Y1b.
-      return applyMutations(
+      const result = applyMutations(
         updated,
-        [...paid.mutations, { type: 'ADD_MANA', controller: 'player', mana, ...(restriction?{restriction}:{}) },
+        [...paid.mutations, ...(!allocation?[{ type: 'ADD_MANA', controller: 'player', mana, ...(restriction?{restriction}:{}) }]:[]),
           ...manaAbilityRiderMutations(ability,card,'player',updated)],
         'player',
         { tokensData }
       );
+      return allocation?requestAllocatedMana(result,card,ability,'player'):result;
     });
   };
 
@@ -6722,7 +6722,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule('The card is no longer in your graveyard.');
       return;
     }
-    const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability);
+    const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability)||drawAfterTargetSpec(ability);
     if(zoneSpec&&!zoneTargetLegal(gameStateRef.current,zoneSpec,'player',targetCardId)){notifyRule('Choose a legal target.');return;}
     if (!validExileCostChoices(gameStateRef.current, ability, card, 'player', chosen)) {
       notifyRule('The chosen graveyard card is no longer available.');
@@ -6740,6 +6740,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         notifyRule(`"${card.name}": this engine can't read how much mana that makes.`);
         return;
       }
+      if(produced.allocation){finalizeManaAbility(card,ability,{payment,cost,chosen,allocation:true});return;}
       if (produced.anyColor && !manaColor) {
         setManaColorChoice({ card, ability, payment, cost, chosen, options: manaAbilityChoices(ability,productionContext) });
         return;
@@ -6805,6 +6806,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // card and no scan can find it.
         costPaid: paid.paid,
         ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null}:{}),
+        ...(ability.effects?.some(e=>['targetGrant','combatShield'].includes(e.kind)) && targetCardId
+          ? {targetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null} : {}),
         // 0.6.3 H6 — chosen at activation, above, and read back by the compiled
         // ability rung (resolution.js) and by allTargetsInvalid's fizzle check.
         targetCardId,
@@ -7000,7 +7003,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // 0.6.7 M2 — the shared pool answer, and the filter travels: it is
             // not always `creature`.
             const ksFilter = request.filter || 'creature';
-            const pool = sacrificePool(popped.playerBattlefield, ksFilter, { nontoken: !!request.nontoken });
+            const pool = sacrificePool(popped.playerBattlefield, ksFilter, { nontoken: !!request.nontoken, staticsMap:computeStatics(popped) });
             return {
               ...popped,
               pendingKeepSacrifice: {
@@ -7185,6 +7188,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               fetchSubtypes: null,
               basicOnly: false,
               cardFilter: request.cardFilter || null,
+              reveal:!!request.reveal,
+              afterSearchEffects:request.afterSearchEffects,spellController:request.spellController,
+              exileOnResolve:request.exileOnResolve,rebound:request.rebound,
               slotConfig: [{
                 id: request.destination,
                 label: request.destination === 'battlefield'
@@ -7251,6 +7257,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               reveal: !!request.reveal,
               // 0.3.4 V1: explicit filter from the compiled search rung
               cardFilter: request.cardFilter || null,
+              afterSearchEffects:request.afterSearchEffects,spellController:request.spellController,
+              exileOnResolve:request.exileOnResolve,rebound:request.rebound,
               slotConfig: request.slotConfig,
               resolveItem: itemToResolve,
               newStack
@@ -7605,6 +7613,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const unlocked = new Map(staticsMap);
     unlocked.set(card.instanceId, { ...staticsMap.get(card.instanceId), namedActivationLockedBy: [] });
     const production = getManaProduction(card, { battlefield: state[`${side}Battlefield`],
+      opponentBattlefields:opponentsOf(state,side).map(seat=>state[zoneKey(seat,'Battlefield')]||[]),
       commanderIdentity: commanderIdentity(state[`${side}CommandZone`]),
       staticsMap: unlocked });
     const sick = production && !production.usableWhileSick && card.summoningSickness &&
@@ -7631,6 +7640,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (willTap && side === 'player') {
       const tapCtx = {
         battlefield: current[fieldKey],
+        opponentBattlefields:opponentsOf(current,side).map(seat=>current[zoneKey(seat,'Battlefield')]||[]),
         commanderIdentity: commanderIdentity(current[`${side}CommandZone`]),
         staticsMap: computeStatics(current)
       };
@@ -7670,6 +7680,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       let newFloatingFrom = card.floatingFrom || null;
       const tapCtx = {
         battlefield: prev[fieldKey],
+        opponentBattlefields:opponentsOf(prev,side).map(seat=>prev[zoneKey(seat,'Battlefield')]||[]),
         commanderIdentity: commanderIdentity(prev[`${side}CommandZone`]),
         staticsMap: computeStatics(prev)
       };
@@ -8702,6 +8713,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // explicit damage amounts; React click events are never option objects.
   const handleResolveCombatDamage = (maybeOrder = null) => {
     const live=gameStateRef.current||gameState;
+    if (!sandboxMode) {
+      const pendingSeat = blockWindowOf(live).pendingSeat;
+      if (pendingSeat) {
+        if (seatIsHuman(live, blockChooserFor(live, pendingSeat))) handleConfirmBlocks(pendingSeat);
+        return;
+      }
+      passPriorityFor('player');
+      return;
+    }
+
     for(const seat of blockWindowOf(live).attacked){
       if(!(live[zoneKey(seat,'Battlefield')]||[]).some(c=>c.mustBlockThisTurn))continue;
       const problem=blockPlanProblem(live,seat,currentBlockPlan(live,seat));
@@ -8925,15 +8946,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // this attacking", and nothing here decides anything.
   const podTable = !!gameState && liveSeats(gameState).length > 2;
   const combatWindow = gameState ? blockWindowOf(gameState) : { attackerSeat: null, attacked: [], pendingSeat: null, humanInvolved: false };
-  // Wave-4 fix pass (§6.3, CR 509.1a / 101.4b) — which of the three things
-  // the combat button is right now. All three are null at two seats and in
-  // sandbox, where the button is what it has always been: "Resolve Damage &
-  // Clash", enabled, with no `disabled` attribute in the DOM.
-  //   · `blockConfirmSeat` — the HUMAN's window is the open one: the press
-  //     records its declaration and hands the window on.
-  //   · `blockWaitSeat`    — an AI seat's window is open: the phase effect
-  //     (or "AI Declare Blockers") answers it; the button waits.
-  const podBlockWindow = podTable && !sandboxMode && !!combatWindow.pendingSeat ? combatWindow.pendingSeat : null;
+  // Confirm owed blocks, then pass through the ordinary response round.
+  const podBlockWindow = !sandboxMode && !!combatWindow.pendingSeat ? combatWindow.pendingSeat : null;
   const blockConfirmSeat = podBlockWindow && seatIsHuman(gameState, podBlockWindow) ? podBlockWindow : null;
   const blockWaitSeat = podBlockWindow && !blockConfirmSeat ? podBlockWindow : null;
   // Round 3 of the fix pass (verifier problem 2) — "AI Declare Blockers"
@@ -9023,10 +9037,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       id: seatId,
       isMine: mine,
       isHuman: human,
-      short: mine ? (playerPersona ? playerPersona.short : 'You') : (persona ? persona.short : labelFor(seatId)),
-      title: persona?.title || '',
+      short: human ? (playerProfile?.name || 'You') : (persona ? persona.short : labelFor(seatId)),
+      title: human ? (playerProfile?.title || '') : (persona?.title || ''),
       accent: mine ? '#38bdf8' : (persona ? persona.accent : '#c084fc'),
-      portraitUrl: mine ? playerAvatar : (persona ? portraitFor(personaId) : null),
+      portraitUrl: human ? humanPortrait : (persona ? portraitFor(personaId) : null),
       persona,
       life: gameState[zoneKey(seatId, 'Life')],
       tax: gameState[zoneKey(seatId, 'CommandZone')]?.taxCount || 0,
@@ -9201,9 +9215,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       fannedStackId,
       fannedHostId,
       thinking: view.thinking,
-      offline: seatId === 'ai' ? aiOffline : null,
+      offline: aiOffline[seatId] || null,
+      modelLabel: aiModelLabel(getAiConfig(seatId)),
       fallbackAnswered: aiFallbackAnswered,
-      fallbackOpponent: seatId === 'ai' ? isSessionPracticeMode() : false,
+      fallbackOpponent: isSessionPracticeMode(),
       handlers: laneHandlers,
       layout,
       focused: seatId === focusSeat,
@@ -9250,16 +9265,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     ? seatsOf(gameState).map(seat => {
       const v = seatViewOf(seat);
       return {
-        id: seat, monarch: gameState.monarch === seat, cityBlessing:!!gameState.cityBlessing?.[seat], emblems:(gameState.emblems||[]).filter(e=>e.controller===seat),
-        label: v.isMine ? (playerPersona ? `${playerPersona.short} · your seat` : 'You') : v.short,
+        id: seat, model: seatIsAi(gameState, seat) ? aiModelLabel(getAiConfig(seat)) : null, monarch: gameState.monarch === seat, cityBlessing:!!gameState.cityBlessing?.[seat], emblems:(gameState.emblems||[]).filter(e=>e.controller===seat),
+        label: v.isMine && playerPersona ? `${playerPersona.short} · your seat` : v.short,
         color: v.accent, life: v.life, active: activePlayer === seat, hasPriority: v.hasPriority,
         eliminated: eliminatedViewOf(seat, v.eliminated), isMine: v.isMine,
         curses: fieldsOfOthers(seat).filter(c => c.attachedToPlayer === seat)
       };
     })
     : [
-      { id: 'player', emblems:(gameState.emblems||[]).filter(e=>e.controller==='player'), monarch: gameState.monarch === 'player', cityBlessing:!!gameState.cityBlessing?.player, label: playerPersona ? `${playerPersona.short} · your seat` : 'You', color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
-      { id: 'ai', emblems:(gameState.emblems||[]).filter(e=>e.controller==='ai'), monarch: gameState.monarch === 'ai', cityBlessing:!!gameState.cityBlessing?.ai, label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
+      { id: 'player', model: playerPersona ? aiModelLabel(getAiConfig('player')) : null, emblems:(gameState.emblems||[]).filter(e=>e.controller==='player'), monarch: gameState.monarch === 'player', cityBlessing:!!gameState.cityBlessing?.player, label: playerPersona ? `${playerPersona.short} · your seat` : (playerProfile?.name || 'You'), color: '#38bdf8', life: playerLife, active: activePlayer === 'player', curses: (aiBattlefield || []).filter(c => c.attachedToPlayer === 'player') },
+      { id: 'ai', model: aiModelLabel(getAiConfig('ai')), emblems:(gameState.emblems||[]).filter(e=>e.controller==='ai'), monarch: gameState.monarch === 'ai', cityBlessing:!!gameState.cityBlessing?.ai, label: opponent.short, color: opponent.accent, life: aiLife, active: activePlayer === 'ai', curses: (playerBattlefield || []).filter(c => c.attachedToPlayer === 'ai') }
     ];
   const commanderMatrix = podSized
     ? {
@@ -9336,7 +9351,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const answerFor = (s) => {
     if (s.pendingResolutionChoice) {
       const req=s.pendingResolutionChoice;
-      const answer=req.kind==='damage' ? defaultDamageAssignments(req.assignments) : req.kind==='cards' ? req.cards.slice(0,Math.ceil(req.cards.length/2)).map(c=>c.instanceId) : 0;
+      const candidates=(req.cards||[]).filter(c=>!req.selectableIds||req.selectableIds.includes(c.instanceId));
+      const count=req.orderCards||req.exactOrNone?req.max:Math.min(req.max??candidates.length,Math.max(req.min??0,Math.ceil(candidates.length/2)));
+      const answer=req.kind==='damage' ? defaultDamageAssignments(req.assignments) : req.kind==='cards' ? candidates.slice(0,count).map(c=>c.instanceId) : 0;
       setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData})));
       return 'resolutionChoice';
     }
@@ -9408,7 +9425,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     if (s.pendingKeepSacrifice) {
       const req = s.pendingKeepSacrifice;
-      const pool = sacrificePool(s.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken });
+      const pool = sacrificePool(s.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken, staticsMap:computeStatics(s) });
       // FIRST fix pass, 0.9.2 — through the ENGINE's `keepSacrificePolicy`,
       // the third and last hand-rolled copy of this answer. It was neither
       // wrong-sized nor wrong-meaning (unlike the Cancel copy the triage pass
@@ -9535,7 +9552,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (live()?.pendingAsEntersChoice?.kind !== 'auraAttachment') throw new Error('No Aura attachment choice is open.');
         handleAsEntersChoice(attachment);
       },
-      playLand: (name) => handlePlayerPlayLand(findPlayable(name)),
+      playLand: (name,faceIndex) => handlePlayerPlayLand(findPlayable(name),faceIndex),
       // 0.7.3 S8 — the drag-to-arrange write, by NAME, through the same
       // handler the pointer drop calls. beforeName null moves to the end.
       reorder: (name, beforeName = null) => {
@@ -10050,6 +10067,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     recoverCommander: handleReturnCommanderToZone,
     untapAll: handleManualUntapAll,
     exitGame: onExitGame,
+    openPreferences: onOpenPreferences,
     acceptPracticeFallback,
     dismissPracticeOffer: () => setAiFallbackAnswered(true)
   };
@@ -10059,7 +10077,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       display: 'grid',
       gridTemplateColumns: '1fr 420px',
       height: '100vh',
-      backgroundColor: '#07050a',
+      backgroundColor: 'var(--table-bg)',
       overflow: 'hidden'
     }}>
       
@@ -10070,6 +10088,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <PhaseTracker
           currentPhase={currentPhase}
           activePlayer={activePlayer}
+          playerProfile={playerProfile}
           /* 5A — the ACTIVE seat's persona (at two seats the one opponent) */
           opponent={activePlayer !== 'player' && activeSeatView.persona ? activeSeatView.persona : opponent}
           passOrder={passOrderStrip}
@@ -10162,7 +10181,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             fannedStackId={fannedStackId}
             fannedHostId={fannedHostId}
             thinking={(isAiThinking || isAiExecuting) && thinkingSeat === 'ai'}
-            offline={aiOffline}
+            offline={aiOffline.ai}
+            modelLabel={aiModelLabel(getAiConfig('ai'))}
             fallbackAnswered={aiFallbackAnswered}
             fallbackOpponent={isSessionPracticeMode()}
             handlers={laneHandlers}
@@ -10266,7 +10286,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         borderBottom: '1px solid rgba(255,255,255,0.05)'
                       }}>
                         <img
-                          src={isPlayer ? playerAvatar : (ctl.portraitUrl || playerAvatar)}
+                          src={isPlayer ? humanPortrait : (ctl.portraitUrl || playerAvatar)}
                           alt={isPlayer ? (playerPersona?.short || 'You') : ctl.short}
                           style={{
                             width: '11px', height: '11px', borderRadius: '50%', flexShrink: 0,
@@ -10328,7 +10348,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             alt={card.name} 
                           />
                         ) : (
-                          <div style={{ padding: '6px', fontSize: '0.55rem', color: '#cbd5e1', fontWeight: 600, textAlign: 'center' }}>
+                          <div style={{ padding: '6px', fontSize: '0.55rem', color: 'var(--text-soft)', fontWeight: 600, textAlign: 'center' }}>
                             {card.name}
                           </div>
                         )}
@@ -10505,7 +10525,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   style={{
                     marginTop: '6px',
                     fontSize: '0.52rem',
-                    color: gameState.stack.length > 0 ? '#fbbf24' : '#64748b',
+                    color: gameState.stack.length > 0 ? '#fbbf24' : 'var(--text-muted)',
                     fontWeight: gameState.stack.length > 0 ? 600 : 400,
                     textShadow: gameState.stack.length > 0 ? '0 0 6px rgba(251, 191, 36, 0.4)' : 'none',
                     fontStyle: 'italic',
@@ -10552,7 +10572,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     {labelOf(currentPhase)}
                   </span>
                 </div>
-                <p style={{ fontSize: '0.72rem', color: '#cbd5e1', margin: 0, lineHeight: '1.4' }}>
+                <p style={{ fontSize: '0.72rem', color: 'var(--text-soft)', margin: 0, lineHeight: '1.4' }}>
                   {activePlayer === 'player'
                     ? (gameState?.attackersDeclared && !sandboxMode
                       ? "Attackers are declared. Cast an instant now if you want to, then let the AI block and resolve damage."
@@ -10583,7 +10603,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     ) : normalizeStep(currentPhase) !== 'declareAttackers' && !sandboxMode ? (
                       // beginCombat: the buttons would only be refused here
                       // (0.7.15 ZK's step gate); say what the step is for instead.
-                      <span style={{ fontSize: '0.68rem', fontWeight: 700, color: '#94a3b8', padding: '5px 0' }}>
+                      <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-secondary)', padding: '5px 0' }}>
                         Attackers are declared in the next step.
                       </span>
                     ) : (
@@ -10642,7 +10662,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           style={{
                             background: 'rgba(255, 255, 255, 0.05)',
                             border: '1px solid rgba(255, 255, 255, 0.1)',
-                            color: '#e2e8f0',
+                            color: 'var(--text-primary)',
                             borderRadius: '8px',
                             padding: '6px 12px',
                             fontSize: '0.7rem',
@@ -10673,7 +10693,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             style={{
                               background: 'rgba(255, 255, 255, 0.05)',
                               border: '1px solid rgba(255, 255, 255, 0.1)',
-                              color: '#e2e8f0',
+                              color: 'var(--text-primary)',
                               borderRadius: '8px',
                               padding: '6px 12px',
                               fontSize: '0.7rem',
@@ -10713,7 +10733,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         style={{
                           background: 'rgba(255, 255, 255, 0.05)',
                           border: '1px solid rgba(255, 255, 255, 0.1)',
-                          color: '#e2e8f0',
+                          color: 'var(--text-primary)',
                           borderRadius: '8px',
                           padding: '6px 12px',
                           fontSize: '0.7rem',
@@ -10795,22 +10815,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   )}
 
                   <button
-                    // 4A (§6.3, CR 509.1a), corrected in the wave-4 fix pass
-                    // — every ATTACKED seat declares in its own window before
-                    // damage, and this is BOTH presses: while the human's own
-                    // window is the open one the button confirms its blocks
-                    // (the §6.3 writer that the first cut left out, without
-                    // which the button disabled itself against a flag only it
-                    // could set); once every attacked seat has declared it
-                    // resolves. Only in a pod: at two seats there is one
-                    // window, `blockConfirmSeat`/`blockWaitSeat` are null, the
-                    // label and the click are what they always were, and
-                    // `disabled={false}` emits no attribute, so the two-seat
-                    // DOM is unchanged.
                     onClick={() => (blockConfirmSeat
                       ? handleConfirmBlocks(blockConfirmSeat)
                       : handleResolveCombatDamage())}
-                    disabled={!!blockWaitSeat}
+                    disabled={!!blockWaitSeat || (!sandboxMode && !blockConfirmSeat && (gameState.priorityPlayer !== 'player' || !!gameState.stack?.length))}
                     title={blockWaitSeat
                       ? `Waiting on ${seatShortIn(gameState, blockWaitSeat)} to declare blockers.`
                       : blockConfirmSeat
@@ -10833,11 +10841,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     }}
                   >
                     <Sparkles size={11} />
-                    {blockConfirmSeat ? 'Confirm Blocks' : 'Resolve Damage & Clash'}
+                    {blockConfirmSeat ? 'Confirm Blocks' : sandboxMode ? 'Resolve Damage & Clash' : 'Pass to Damage'}
                   </button>
                 </div>
 
-                <div style={{ fontSize: '0.52rem', color: '#64748b', fontStyle: 'italic', textAlign: 'center', lineHeight: '1.2' }}>
+                <div style={{ fontSize: '0.52rem', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center', lineHeight: '1.2' }}>
                   ⚔️ Damage reduces life & sends dead cards to the Graveyard!
                 </div>
               </div>
@@ -10855,7 +10863,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 top: '50%',
                 left: '50%',
                 transform: 'translate(-50%, -50%)',
-                background: '#07050a',
+                background: 'var(--table-bg)',
                 border: '1.5px solid rgba(139, 92, 246, 0.35)',
                 borderRadius: '10px',
                 padding: '2px 12px',
@@ -10884,7 +10892,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             seatId="player"
             variant="mine"
             isActive={activePlayer === 'player'}
-            portraitUrl={playerAvatar}
+            portraitUrl={playerPersona ? portraitFor(playerPersona.id) : humanPortrait}
+            modelLabel={playerPersona ? aiModelLabel(getAiConfig('player')) : ''}
+            offline={aiOffline.player}
+            playerProfile={playerPersona ? {name:playerPersona.short,title:playerPersona.title} : playerProfile}
             life={playerLife}
             protection={gameState.playerProtection?.player || null}
             phasedOutCount={(gameState.playerPhasedOut || []).length}
@@ -10977,7 +10988,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               <div style={{
                 position: 'absolute', top: '4px', left: '10px', zIndex: 5,
                 fontSize: '0.52rem', fontWeight: 800,
-                color: over ? '#f87171' : '#94a3b8',
+                color: over ? '#f87171' : 'var(--text-secondary)',
                 textTransform: 'uppercase', letterSpacing: '0.08em',
                 background: over ? 'rgba(239, 68, 68, 0.12)' : 'rgba(148, 163, 184, 0.1)',
                 border: `1px solid ${over ? 'rgba(239, 68, 68, 0.4)' : 'rgba(148, 163, 184, 0.28)'}`,
@@ -11001,18 +11012,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // discard) and never count against hand size.
             const fanEntries = [
               ...playerHand.map(card => ({ card, ghostZone: null })),
-              ...ghostHand.map(({ card, zone }) => ({ card, ghostZone: zone }))
+              ...ghostHand.map(({ card, zone, landPlay, option, permission }) => ({ card, ghostZone: zone, landPlayOnly:landPlay&&!option&&!permission }))
             ];
             if (fanEntries.length === 0) {
               return (
-                <span style={{ fontSize: '0.75rem', color: 'rgba(255, 255, 255, 0.15)', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', margin: 'auto' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', margin: 'auto' }}>
                   Your Hand is Empty
                 </span>
               );
             }
             return (
               <div className="hand-fan" style={{ flex: 1, minWidth: 0, gap: fanEntries.length > 8 ? '2px' : '6px' }}>
-                {fanEntries.map(({ card, ghostZone }, i) => {
+                {fanEntries.map(({ card, ghostZone, landPlayOnly }, i) => {
                   // Gentle Arena arc: middle card upright, edges fan out + dip.
                   const n = fanEntries.length;
                   const center = (n - 1) / 2;
@@ -11044,8 +11055,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         title={chrome
                           ? `From ${chrome.label.toLowerCase()} — ${card.castPermission?.sourceName
                             ? `${card.castPermission.sourceName} allows casting it from here`
-                            : (ghostZone === 'graveyard' && /\bland\b/i.test(card.typeLine || '')
-                              ? 'a permanent you control lets you play lands from your graveyard'
+                            : (landPlayOnly
+                              ? `a permanent you control lets you play a land from your ${ghostZone}`
                               : 'it may be cast from there')}. ${permissionManaNote(card.castPermission)} Normal timing rules apply, as with a card in hand.`
                           : undefined}
                       >
@@ -11063,10 +11074,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         )}
                         <CardWidget
                           card={card}
+                          landPlayOnly={landPlayOnly}
+                          canPlayLand={!ghostZone||landPlayOnly||!!card.castPermission?.includeLands}
                           onHover={setHoveredCard}
                           onClick={(c, action) => {
-                            if (action === 'play_land' || (c.typeLine || '').toLowerCase().includes('land')) {
-                              handlePlayerPlayLand(c);
+                            if (action === 'play_land_back' || action === 'play_land' || (c.typeLine || '').toLowerCase().includes('land')) {
+                              handlePlayerPlayLand(c,action==='play_land_back'?1:undefined);
                             } else {
                               handlePlayerCastSpell(c);
                             }
@@ -11092,8 +11105,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       {/* RIGHT UTILITIES SIDEBAR */}
       <div style={{
-        backgroundColor: '#0c0812',
-        background: 'linear-gradient(180deg, #09060d 0%, #0e0a17 100%)',
+        backgroundColor: 'var(--panel-bg)',
+        background: 'var(--panel-bg)',
         borderLeft: '1px solid rgba(255,255,255,0.06)',
         display: 'flex',
         flexDirection: 'column',
@@ -11131,7 +11144,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         >
           <Scale size={12} style={{ color: '#fbbf24', filter: 'drop-shadow(0 0 4px rgba(245, 158, 11, 0.4))' }} />
           Judge &amp; Rules Office
-          <span style={{ marginLeft: 'auto', color: '#64748b', fontWeight: 700 }}>&#8599;</span>
+          <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontWeight: 700 }}>&#8599;</span>
         </button>
 
         {judgePanelOpen && (
@@ -11176,7 +11189,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               <button
                 onClick={() => setJudgePanelOpen(false)}
                 style={{
-                  marginLeft: 'auto', background: 'none', border: 'none', color: '#94a3b8',
+                  marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-secondary)',
                   cursor: 'pointer', fontSize: '0.85rem', fontWeight: 800, lineHeight: 1, padding: '0 2px'
                 }}
                 title="Close (or click outside)"
@@ -11184,7 +11197,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 ×
               </button>
             </div>
-            <span style={{ fontSize: '0.65rem', color: '#64748b', fontWeight: 500, paddingLeft: '2px' }}>
+            <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 500, paddingLeft: '2px' }}>
               Rollback rule infractions or run manual tabletop overrides.
             </span>
           </div>
@@ -11200,7 +11213,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 border: '1.5px solid ' + (stateHistory.length === 0 ? 'rgba(255, 255, 255, 0.03)' : 'rgba(245, 158, 11, 0.25)'),
                 borderRadius: '8px',
                 padding: '9px 12px',
-                color: stateHistory.length === 0 ? '#475569' : '#fbbf24',
+                color: stateHistory.length === 0 ? 'var(--text-subtle)' : '#fbbf24',
                 fontSize: '0.75rem',
                 fontWeight: 700,
                 cursor: stateHistory.length === 0 ? 'not-allowed' : 'pointer',
@@ -11348,7 +11361,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
                   borderRadius: '8px', padding: '7px 10px', cursor: 'pointer',
-                  color: '#cbd5e1', fontSize: '0.66rem', fontWeight: 700, fontFamily: 'Outfit'
+                  color: 'var(--text-soft)', fontSize: '0.66rem', fontWeight: 700, fontFamily: 'Outfit'
                 }}
               >
                 {setting.label}
@@ -11378,7 +11391,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 borderRadius: '8px', padding: '8px 10px'
               }}>
                 <div style={{
-                  fontSize: '0.6rem', fontWeight: 800, color: '#94a3b8', fontFamily: 'Outfit',
+                  fontSize: '0.6rem', fontWeight: 800, color: 'var(--text-secondary)', fontFamily: 'Outfit',
                   textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '6px'
                 }}>
                   Stop at step
@@ -11394,7 +11407,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         padding: '3px 7px', borderRadius: '6px', cursor: 'pointer',
                         background: stopSettings.steps[step] ? 'rgba(167, 139, 250, 0.18)' : 'rgba(255,255,255,0.03)',
                         border: stopSettings.steps[step] ? '1px solid rgba(167, 139, 250, 0.5)' : '1px solid rgba(255,255,255,0.08)',
-                        color: stopSettings.steps[step] ? '#c4b5fd' : '#64748b'
+                        color: stopSettings.steps[step] ? '#c4b5fd' : 'var(--text-muted)'
                       }}
                     >
                       {labelOf(step)}
@@ -11414,7 +11427,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               borderRadius: '8px', padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '8px'
             }}>
               <div style={{
-                fontSize: '0.6rem', fontWeight: 800, color: '#94a3b8', fontFamily: 'Outfit',
+                fontSize: '0.6rem', fontWeight: 800, color: 'var(--text-secondary)', fontFamily: 'Outfit',
                 textTransform: 'uppercase', letterSpacing: '0.07em'
               }}>
                 The table
@@ -11441,14 +11454,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 },
                 {
                   key: 'responsePolicy', label: 'Response windows',
-                  title: "How a NON-ACTIVE AI seat's response window is answered: 'auto' asks the model at two seats and lets the practice actor answer in a pod (one model call per decision cycle); the other two force it.",
+                  title: "How a NON-ACTIVE AI seat's response window is answered: 'auto' asks the model at two seats and for seats with a custom model choice; other pod seats use Practice responses. Choose 'model' or 'practice' to apply one policy to every seat.",
                   value: stopSettings.responsePolicy || 'auto',
                   options: [{ value: 'auto', label: 'auto' }, { value: 'llm', label: 'model' }, { value: 'practice-for-responses', label: 'practice' }],
                   onPick: (v) => updateStops({ responsePolicy: v === 'auto' ? undefined : v })
                 }
               ].map(row => (
                 <div key={row.key} data-cm-setting={row.key} title={row.title} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <span style={{ color: '#cbd5e1', fontSize: '0.64rem', fontWeight: 700, fontFamily: 'Outfit' }}>{row.label}</span>
+                  <span style={{ color: 'var(--text-soft)', fontSize: '0.64rem', fontWeight: 700, fontFamily: 'Outfit' }}>{row.label}</span>
                   <div style={{ display: 'flex', gap: '3px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                     {row.options.map(opt => {
                       const on = String(opt.value) === String(row.value);
@@ -11461,7 +11474,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             padding: '3px 7px', borderRadius: '6px', cursor: 'pointer',
                             background: on ? 'rgba(167, 139, 250, 0.18)' : 'rgba(255,255,255,0.03)',
                             border: on ? '1px solid rgba(167, 139, 250, 0.5)' : '1px solid rgba(255,255,255,0.08)',
-                            color: on ? '#c4b5fd' : '#64748b'
+                            color: on ? '#c4b5fd' : 'var(--text-muted)'
                           }}
                         >
                           {opt.label}
@@ -11499,7 +11512,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
                 background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
                 borderRadius: '8px', padding: '7px 10px', cursor: 'pointer',
-                color: '#cbd5e1', fontSize: '0.66rem', fontWeight: 700, fontFamily: 'Outfit'
+                color: 'var(--text-soft)', fontSize: '0.66rem', fontWeight: 700, fontFamily: 'Outfit'
               }}
             >
               <Sparkles size={12} style={{ color: '#c084fc' }} />
@@ -11532,6 +11545,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             history={chatHistory}
             opponent={opponent}
             playerPersona={playerPersona}
+            playerProfile={playerProfile}
             isThinking={isChatThinking}
             isPlaying={isAiThinking}
             onSend={handleChatSend}
@@ -11672,7 +11686,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           slice did. */}
       {gameState?.pendingKeepSacrifice && (() => {
         const ksReq = gameState.pendingKeepSacrifice;
-        const ksCandidates = sacrificePool(gameState.playerBattlefield, ksReq.filter || 'creature', { nontoken: !!ksReq.nontoken });
+        const ksCandidates = sacrificePool(gameState.playerBattlefield, ksReq.filter || 'creature', { nontoken: !!ksReq.nontoken, staticsMap:computeStatics(gameState) });
         const ksSacrificing = Number.isFinite(ksReq.sacrifice);
         const ksCount = Math.min(ksSacrificing ? ksReq.sacrifice : ksReq.keep, ksCandidates.length);
         return (
@@ -11882,6 +11896,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           onHover={setHoveredCard}
           onComplete={handleCompleteBrainstorm}
           confirmLabel="Confirm Put Back"
+          orderHint="Your last pick will be the next card you draw. Select a card again to remove it."
         />
       )}
 
@@ -11920,7 +11935,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '4px' }}>
               {xLifeChoice.card.name}
             </div>
-            <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '16px' }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>
               Pay how much life? (0–{xLifeChoice.maxLife})
             </div>
             <input
@@ -11972,7 +11987,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
               {overloadChoice.card.name}
             </div>
-            <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '18px', lineHeight: 1.5 }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               Cast it normally for {formatManaCost(parseManaCost(overloadChoice.card.manaCost))},
               or <strong style={{ color: '#38bdf8' }}>overload</strong> it for {formatManaCost(overloadChoice.cost)} —
               every “target” becomes “each”.
@@ -12019,7 +12034,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
               {evokeChoice.card.name}
             </div>
-            <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '18px', lineHeight: 1.5 }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               Cast it normally for {formatManaCost(parseManaCost(evokeChoice.card.manaCost))},
               or <strong style={{ color: '#38bdf8' }}>{evokeChoice.keyword === 'bestow' ? 'bestow' : evokeChoice.keyword === 'impending' ? 'cast it for impending' : 'evoke'}</strong> {evokeChoice.keyword === 'impending' ? 'at' : 'it for'} {formatManaCost(evokeChoice.cost)}.
               {evokeChoice.keyword === 'bestow' ? ' It enchants a creature, then becomes a creature itself when it is no longer attached.'
@@ -12067,7 +12082,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'white', marginBottom: '4px' }}>
               {manaColorChoice.card.name}
             </div>
-            <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '18px' }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px' }}>
               Choose mana to add
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', maxWidth: '310px', gap: '10px', justifyContent: 'center' }}>
@@ -12466,7 +12481,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             <h2 style={{ margin: '0 0 8px 0', fontSize: '1.4rem', fontWeight: 800, color: '#fda4af' }}>
               You are out of the game
             </h2>
-            <p style={{ color: '#cbd5e1', fontSize: '0.85rem', lineHeight: 1.6, margin: '0 0 22px 0' }}>
+            <p style={{ color: 'var(--text-soft)', fontSize: '0.85rem', lineHeight: 1.6, margin: '0 0 22px 0' }}>
               {liveSeats(gameState).length} players are still in it. Watch the rest, or end here?
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
@@ -12542,11 +12557,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             width: 'min(520px, 94vw)', padding: '26px', borderRadius: '16px',
             border: '1px solid rgba(139, 92, 246, 0.35)', textAlign: 'center'
           }}>
-            <h2 style={{ margin: '0 0 8px 0', fontSize: '1.15rem', fontWeight: 800, color: '#f8fafc' }}>
+            <h2 style={{ margin: '0 0 8px 0', fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-heading)' }}>
               Squad {squadPrompt.costLabel}
             </h2>
-            <p style={{ color: '#94a3b8', fontSize: '0.85rem', margin: '0 0 20px 0', lineHeight: 1.55 }}>
-              Casting <strong style={{ color: '#e2e8f0' }}>{squadPrompt.card?.name}</strong>. Pay{' '}
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 20px 0', lineHeight: 1.55 }}>
+              Casting <strong style={{ color: 'var(--text-primary)' }}>{squadPrompt.card?.name}</strong>. Pay{' '}
               {squadPrompt.costLabel} any number of times — each payment makes one token copy
               when it enters.
             </p>
@@ -12590,11 +12605,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             width: 'min(520px, 94vw)', padding: '26px', borderRadius: '16px',
             border: '1px solid rgba(139, 92, 246, 0.35)', textAlign: 'center'
           }}>
-            <h2 style={{ margin: '0 0 8px 0', fontSize: '1.15rem', fontWeight: 800, color: '#f8fafc' }}>
+            <h2 style={{ margin: '0 0 8px 0', fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-heading)' }}>
               Multikicker {multikickerPrompt.costLabel}
             </h2>
-            <p style={{ color: '#94a3b8', fontSize: '0.85rem', margin: '0 0 20px 0', lineHeight: 1.55 }}>
-              Casting <strong style={{ color: '#e2e8f0' }}>{multikickerPrompt.card?.name}</strong>. Pay{' '}
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 20px 0', lineHeight: 1.55 }}>
+              Casting <strong style={{ color: 'var(--text-primary)' }}>{multikickerPrompt.card?.name}</strong>. Pay{' '}
               {multikickerPrompt.costLabel} any number of times — it enters with one counter
               for each time it was kicked.
             </p>
@@ -12650,7 +12665,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             width: '100%',
             textAlign: 'center',
             boxShadow: '0 10px 40px rgba(139, 92, 246, 0.3), inset 0 0 20px rgba(139, 92, 246, 0.1)',
-            color: '#f8fafc',
+            color: 'var(--text-heading)',
             transform: 'scale(1)',
             animation: 'fadeInScale 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)'
           }}>
@@ -12677,8 +12692,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               Pay Kicker Cost?
             </h3>
             
-            <p style={{ fontSize: '0.88rem', color: '#94a3b8', margin: '0 0 24px 0', lineHeight: '1.5' }}>
-              You are casting <strong style={{ color: '#e2e8f0' }}>{kickerPrompt.card?.name}</strong>.<br />
+            <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '0 0 24px 0', lineHeight: '1.5' }}>
+              You are casting <strong style={{ color: 'var(--text-primary)' }}>{kickerPrompt.card?.name}</strong>.<br />
               Would you like to pay the kicker cost of <strong style={{ color: '#c084fc' }}>{'{2}{G}'}</strong> to search for up to <strong style={{ color: '#a78bfa' }}>two</strong> basic land cards instead of one?
             </p>
 
@@ -12691,7 +12706,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   borderRadius: '10px',
                   backgroundColor: 'rgba(255, 255, 255, 0.05)',
                   border: '1px solid rgba(255, 255, 255, 0.1)',
-                  color: '#e2e8f0',
+                  color: 'var(--text-primary)',
                   fontSize: '0.85rem',
                   fontWeight: 600,
                   cursor: 'pointer',
@@ -12768,7 +12783,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             flexDirection: 'column',
             gap: '24px',
             boxShadow: '0 25px 60px rgba(139, 92, 246, 0.2), inset 0 0 30px rgba(139, 92, 246, 0.05)',
-            color: '#f8fafc',
+            color: 'var(--text-heading)',
             overflow: 'auto'
           }}>
             {/* Header */}
@@ -12796,7 +12811,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               }}>
                 Mulligan Decisions
               </h2>
-              <p style={{ fontSize: '0.85rem', color: '#94a3b8', margin: 0, maxWidth: '600px', marginLeft: 'auto', marginRight: 'auto' }}>
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0, maxWidth: '600px', marginLeft: 'auto', marginRight: 'auto' }}>
                 Commander/London Rules: Your first mulligan is completely free (keep 7). Subsequent mulligans draw 7, but you must place one card on the bottom of your library for each mulligan taken beyond the first.
               </p>
             </div>
@@ -12807,7 +12822,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               {/* Hand Section */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 <div style={{ display: 'flex', justifycontent: 'space-between', alignItems: 'center' }}>
-                  <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: '#e2e8f0' }}>
+                  <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
                     {gameState.playerMulliganState === 'putting_back' 
                       ? `Select cards to put on the bottom (${selectedMulliganCards.length} of ${mulliganBottomCount(gameState, gameState.playerMulliganCount)} selected)`
                       : "Your Starting Hand"}
@@ -12918,7 +12933,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 borderLeft: '1px solid rgba(255,255,255,0.06)',
                 paddingLeft: '24px'
               }}>
-                <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 4px 0', color: '#e2e8f0' }}>Status & Stats</h3>
+                <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 4px 0', color: 'var(--text-primary)' }}>Status & Stats</h3>
                 
                 {/* Stats Panel */}
                 <div style={{ 
@@ -12931,15 +12946,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   gap: '12px'
                 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
-                    <span style={{ color: '#94a3b8' }}>Your Mulligans Taken:</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>Your Mulligans Taken:</span>
                     <span style={{ color: '#fff', fontWeight: 700 }}>{gameState.playerMulliganCount}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
-                    <span style={{ color: '#94a3b8' }}>AI Mulligans Taken:</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>AI Mulligans Taken:</span>
                     <span style={{ color: '#fff', fontWeight: 700 }}>{gameState.aiMulliganCount}</span>
                   </div>
                   <div style={{ borderTop: '1px solid rgba(255,255,255,0.05)', display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', paddingTop: '8px' }}>
-                    <span style={{ color: '#94a3b8' }}>AI State:</span>
+                    <span style={{ color: 'var(--text-secondary)' }}>AI State:</span>
                     <span style={{ 
                       color: gameState.aiMulliganState === 'kept' ? '#34d399' : '#f59e0b', 
                       fontWeight: 700,
@@ -12978,7 +12993,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 {/* Instructions */}
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                   {gameState.playerMulliganState === 'deciding' && (
-                    <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: '0.82rem', lineHeight: '1.5' }}>
+                    <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.82rem', lineHeight: '1.5' }}>
                       <p>Analyze your hand above. Do you have a good balance of lands and playable early spells?</p>
                       <p style={{ color: '#c084fc', fontWeight: 600 }}>
                         {gameState.playerMulliganCount === 0 ? "This starting hand draw is completely free." : "This mulligan is free (1st mulligan)."}
@@ -12986,16 +13001,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     </div>
                   )}
                   {gameState.playerMulliganState === 'putting_back' && (
-                    <div style={{ textAlign: 'center', color: '#cbd5e1', fontSize: '0.82rem', lineHeight: '1.5' }}>
+                    <div style={{ textAlign: 'center', color: 'var(--text-soft)', fontSize: '0.82rem', lineHeight: '1.5' }}>
                       <p style={{ color: '#fbbf24', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>London Mulligan Placement</p>
                       <p>Since you took {gameState.playerMulliganCount} mulligan(s), you must put <strong>{mulliganBottomCount(gameState, gameState.playerMulliganCount)}</strong> card(s) onto the bottom of your library.</p>
-                      <p style={{ fontSize: '0.75rem', color: '#64748b' }}>Select {mulliganBottomCount(gameState, gameState.playerMulliganCount)} card(s) from your hand above to continue.</p>
+                      <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Select {mulliganBottomCount(gameState, gameState.playerMulliganCount)} card(s) from your hand above to continue.</p>
                     </div>
                   )}
                   {gameState.playerMulliganState === 'kept' && (
                     <div style={{ textAlign: 'center', color: '#34d399', fontSize: '0.85rem', fontWeight: 600 }}>
                       <p>✓ You have kept your starting hand!</p>
-                      <p style={{ color: '#94a3b8', fontSize: '0.78rem', fontWeight: 400 }}>Waiting for the AI opponent to make its final mulligan decisions...</p>
+                      <p style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', fontWeight: 400 }}>Waiting for the AI opponent to make its final mulligan decisions...</p>
                     </div>
                   )}
                 </div>
@@ -13133,7 +13148,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           borderRadius: '8px',
                           backgroundColor: 'transparent',
                           border: '1px solid rgba(255, 255, 255, 0.1)',
-                          color: '#94a3b8',
+                          color: 'var(--text-secondary)',
                           fontWeight: 600,
                           fontSize: '0.78rem',
                           cursor: 'pointer',
@@ -13251,7 +13266,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               </div>
               <div style={{
                 fontSize: '0.78rem',
-                color: '#e2e8f0',
+                color: 'var(--text-primary)',
                 fontFamily: 'monospace',
                 textAlign: 'left',
                 backgroundColor: 'rgba(0, 0, 0, 0.4)',

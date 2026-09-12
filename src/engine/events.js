@@ -1,6 +1,10 @@
+import {departureReturnShape,HOST_DEPARTURE_RETURN} from './departureReturnShape';
+import {restoreModalZoneFaces} from './modalFaces';
+import {entryAttachmentShape} from './entryAttachmentShape';
+import {selfTapDamage} from './tappedTriggerShape';
 import {chapterReached} from './sagaShape';
 import {stackGraveyardPile} from './graveyardPile';
-import {activeAttackGrants, attackGrantAbility} from './grantedTriggers';
+import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from './grantedTriggers';
 import {consumeSharedExilePlay,stackSharedExilePlay} from './sharedExile';
 import {sharedExileAbility} from './sharedExileShape';
 import {rememberGraveyardTarget} from './zoneTargets';
@@ -45,6 +49,8 @@ import {findPermanent} from './seats';
 import {graveyardCollectorAbility} from './graveyardCollectorShape';
 import {deathDestination} from './deathDestination';
 import {observeGraveyardArrivals} from './graveyardArrivals';
+import {graveyardArrivalEffect} from './graveyardTriggerShape';
+import {grantedDamageTokenAbility} from './damageTokenShape';
 import {observeSacrifice} from './sacrificeArchive';
 import {sacrificeArchiveAbility} from './sacrificeArchiveShape';
 import {orderSimultaneousTriggers} from './simultaneousTriggers';
@@ -52,7 +58,7 @@ export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import { departureTriggersFor } from './delayedDepartures';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
-import {equippedAbilityCopyCost,hasDemonstrate,hasOpposingEntryCopy,triggerStage} from './stackCopies';
+import {equippedAbilityCopyCost,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
@@ -60,7 +66,8 @@ import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getIn
 import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf } from './abilities';
-import { extraTriggerTimes, effectiveTypeLine } from './replacements';
+import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
+import {powerTriggerDoublerOf} from './powerStaticShape';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
 import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveManaPayment, parseManaCost } from '../services/rules';
 // 0.6.6 L1 — from the LEAF, not from priority.js: priority.js now imports
@@ -76,8 +83,8 @@ import { cascadeTriggersFor, finishResolutionCast } from './resolutionCast';
 // Step 2B — whose objects leave when a seat leaves the game (CR 800.4a).
 import { ownerOf } from './ownership';
 import {
-  isLand, isShockLand, isCheckLand, isRevealLand, isKarooLand,
-  isScryLand, isSurveilLand, isFetchLand
+  isLand, isShockLand, isCheckLand, isRevealLand,
+  isFetchLand
 } from './landEntry';
 
 // The four-seat series, step 2B — every walk over "the other side" in this
@@ -115,10 +122,10 @@ const hasSelfTrigger = (card, verb) => {
     .replace(/\bundying\s*\([^)]*\)/gi,'Undying')
     .replace(/\bannihilator\s+(\d+)\s*\([^)]*\)/gi,'Annihilator $1')
     .replace(/"[^"]*"|“[^”]*”/g,'');
-  const fullName = escapeRe(card.name);
-  const shortName = escapeRe((card.name || '').split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
+  const fullName = escapeRe(String(card.name||'').split(' // ')[0]);
+  const shortName = escapeRe((card.name || '').split(' // ')[0].split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
   const self = new RegExp(
-    `\\bwhen(?:ever)?\\s+(?:${fullName}|${shortName}|this\\s+(?:creature|card|artifact|enchantment|permanent|land|spell|vehicle|token))\\s+${verb}\\b`, 'i');
+    `\\bwhen(?:ever)?\\s+(?:${fullName}|${shortName}|this\\s+(?:creature|card|artifact|enchantment|aura|permanent|land|spell|vehicle|token))\\s+${verb}\\b`, 'i');
   return self.test(text);
 };
 const hasSelfEtbTrigger = (card) => hasSelfTrigger(card, 'enters');
@@ -142,6 +149,9 @@ const selfConditionsAllow = (state,card,event) => {
 // and side-mismatched "you control" clauses.
 const observesEtb = (listener, listenerController, event, state) => {
   if (!event.subject || listener.instanceId === event.subject.instanceId) return false;
+  if(compileAbilities(listener).some(entryAttachmentShape))return matchTriggeredAbilities(listener,'etb',{
+    controller:listenerController,subjectController:event.controller,subject:event.subject,state,...event.payload
+  }).some(entryAttachmentShape);
   if (compileAbilities(listener).some(a => a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard)) return matchTriggeredAbilities(listener, 'etb', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state, ...event.payload
   }).some(a => a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard);
@@ -271,23 +281,24 @@ const observesEtb = (listener, listenerController, event, state) => {
  * the transient event as `departed`; the stored payload stays `{ leftGame:
  * true }` — nothing seat-valued is added to state (no mirror registration).
  */
-export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveyard = true, sacrificed = false } = {}) => {
+export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveyard = true, sacrificed = false, destination = toGraveyard ? 'graveyard' : 'exile' } = {}) => {
   const previous = ctx?.beforeBattlefieldState;
   if (previous) {
     const map = computeStatics(previous);
     card = { ...card, lastKnownTypeLine: effectiveTypeLine(card, map),
       lastKnownPower: getStats(card, staticsFor(map, card)).power,
+      lastKnownToughness: getStats(card, staticsFor(map, card)).toughness,
       lastKnownDamageKeywords: {lifelink:hasKeywordWithStatics(card,'lifelink',map),deathtouch:hasKeywordWithStatics(card,'deathtouch',map)},
       lastKnownChangeling: hasKeywordWithStatics(card, 'changeling', map) };
   }
   state = rememberTappedSource(rememberAttachmentDeparture(state, card, controller),card);
-  if(card.tempActivatedAbilities?.length||card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer||card.chosenCardName||card.tempKeywordGrants?.length){
+  if(card.permanentActivatedAbilities?.length||card.tempActivatedAbilities?.length||card.tempTriggeredAbilities?.length||card.damageGrantedAbilities||card.chosenPlayer||card.chosenCardName||card.tempKeywordGrants?.length){
     state={...state};
     for(const side of seatsOf(state))for(const zone of ['Hand','Graveyard','Exile','Library','CommandZone']){
       const key=zoneKey(side,zone);
       const cleanCard=c=>{
         if(c.instanceId!==card.instanceId)return c;
-        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.tempActivatedAbilities;delete clean.damageGrantedAbilities;delete clean.chosenPlayer;delete clean.chosenCardName;delete clean.tempKeywordGrants;return clean;
+        const clean={...c};delete clean.tempTriggeredAbilities;delete clean.tempActivatedAbilities;delete clean.permanentActivatedAbilities;delete clean.damageGrantedAbilities;delete clean.chosenPlayer;delete clean.chosenCardName;delete clean.tempKeywordGrants;return clean;
       };
       if(Array.isArray(state[key]))state[key]=state[key].map(cleanCard);
       else if(state[key]?.instanceId===card.instanceId)state[key]=cleanCard(state[key]);
@@ -321,6 +332,7 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     updated = { ...unstamped.state, logHistory: [...(unstamped.state.logHistory || []),
       `[Vanilla] "${card.name}" leaves the battlefield and has its printed characteristics again.`] };
   }
+  updated=restoreModalZoneFaces(updated);
   // CR 400.7: the destination contains a new object. Keep the departing
   // object intact below for death/leave triggers and their last known values.
   // In particular, an animated artifact is no longer a creature card in exile.
@@ -339,9 +351,25 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   }
   const fired = [];
   const stacked = [];
+  // A departure trigger follows the new object in its first public zone,
+  // never a later visit by the same physical card (CR 400.7d).
+  let departurePayload={departureZone:leftGame?null:destination};
+  const returnListener=activeDeathReturnGrants(card,computeStatics(previous||state)).length>0||compileAbilities(card).some(departureReturnShape)||
+    allOf(previous||state,'Battlefield').some(listener=>listener.attachedTo===card.instanceId&&compileAbilities(listener).some(departureReturnShape));
+  if(returnListener&&!leftGame&&['graveyard','exile'].includes(destination)){
+    const owner=ownerOf(card,controller),key=zoneKey(owner,destination==='graveyard'?'Graveyard':'Exile');
+    const target=!card.isToken&&(updated[key]||[]).find(c=>c.instanceId===card.instanceId);
+    const marker=target?{id:generateInstanceId('departure_return'),zoneKey:key}:null;
+    if(target)updated={...updated,[key]:updated[key].map(c=>c===target?{...c,departureReturn:marker}:c)};
+    departurePayload={...departurePayload,departureReturn:{owner,zoneKey:key,cardId:card.instanceId,objectId:marker?.id||null}};
+  }
   const previousStack=updated.stack||[];
   if(sacrificed&&!leftGame)updated=observeSacrifice(updated,card,controller,ctx,generateInstanceId);
   if(sacrificed&&!leftGame)updated=observeSacrificeReturns(updated,card,controller,ctx,generateInstanceId);
+  if(sacrificed&&!leftGame){
+    const res=emitEvent(updated,{type:'sacrificed',controller,subject:card},{...eventCtx,forceStackTriggers:true});
+    updated=res.state;fired.push(...res.fired);stacked.push(...res.stacked);
+  }
   if (toGraveyard && !leftGame) {
     const owner=ownerOf(card,controller),key=zoneKey(owner,'Graveyard');
     const before={...updated};
@@ -349,13 +377,13 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     before[key]=(updated[key]||[]).filter(c=>c.instanceId!==card.instanceId);
     updated=observeGraveyardArrivals(before,updated);
     updated=stackGraveyardPile(updated,card,controller,ctx,generateInstanceId);
-    const res = emitEvent(updated, { type: 'dies', controller, subject: card }, eventCtx);
+    const res = emitEvent(updated, { type: 'dies', controller, subject: card, payload:departurePayload }, eventCtx);
     updated = res.state;
     fired.push(...(res.fired || []));
     stacked.push(...(res.stacked || []));
   }
   const res = emitEvent(updated, {
-    type: 'leavesBattlefield', controller, subject: card,
+    type: 'leavesBattlefield', controller, subject: card, payload:departurePayload,
     ...(leftGame ? { leftGame: true, departed: departedSeat, payload: { leftGame: true } } : {})
   }, eventCtx);
   // Returns emitEvent's own shape so a caller that toasts what fired keeps
@@ -363,7 +391,8 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   return { state: sacrificed?orderSimultaneousTriggers(res.state,previousStack):res.state, fired: [...fired, ...(res.fired || [])], stacked: [...stacked, ...(res.stacked || [])] };
 };
 
-const observesLeavesBattlefield = (listener, listenerController, event) => {
+const observesLeavesBattlefield = (listener, listenerController, event, state) => {
+  if(matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(departureReturnShape))return true;
   const text = listener.rulesText || '';
   const line = (text.split('\n')
     .find(l => /\bwhenever\b[^\n.]{0,80}?\bleaves the battlefield\b/i.test(l)) || '');
@@ -379,11 +408,19 @@ const observesLeavesBattlefield = (listener, listenerController, event) => {
   return true;
 };
 
+const hasMultipleDeathAbilities = card => compileAbilities(card)
+  .filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes('dies')).length>1;
+
 const observesDies = (listener, listenerController, event, state) => {
   // The four-seat series, step 2B (CR 700.4) — an object that left the GAME
   // with its seat did not die. `emitPermanentLeft` never emits `dies` for it
   // and `emitEvent` refuses one; this gate is the third lock on the door.
   if (leftGameEvent(event)) return false;
+  // A permanent can watch different deaths with separate clauses. Reading
+  // only its first clause loses Meathook's opponent-creature life gain.
+  if (hasMultipleDeathAbilities(listener)) return matchTriggeredAbilities(listener,'dies',{
+    controller:listenerController,subjectController:event.controller,subject:event.subject,state
+  }).length>0;
   if (compileAbilities(listener).some(a => a.effects?.some(e => e.kind === 'returnAuraAfterHostDies'))) {
     return matchTriggeredAbilities(listener, 'dies', {
       controller: listenerController, subjectController: event.controller, subject: event.subject, state
@@ -401,7 +438,7 @@ const observesDies = (listener, listenerController, event, state) => {
   // reminders here silences three cards and wakes none. Undying's own death
   // trigger is now delivered separately by undyingTriggersFor.
   const text = String(listener.rulesText || '')
-    .split('\n').map(stripReminder).filter(Boolean).join('\n');
+    .split('\n').map(stripReminder).filter(line=>line&&!HOST_DEPARTURE_RETURN.test(line.split(',')[0])).join('\n');
   // 0.7.4 T4 — "is put into a graveyard from the battlefield" IS the dies
   // event in its long templating (the trigger classifier has said so at
   // abilityTriggers.js since 0.6.x; this gate never did). Marionette
@@ -495,6 +532,8 @@ const observesDies = (listener, listenerController, event, state) => {
   };
   if (selfOnly(`this\\s+[\\w'’-]+`)) return false;
   if (selfNouns.some(n => selfOnly(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))) return false;
+  // A token death cannot satisfy a printed nontoken restriction.
+  if (/\bnontoken\b/.test(condition) && event.subject?.isToken) return false;
   const sameSide = event.controller === listenerController;
   if (condition.includes('an opponent controls') && sameSide) return false;
   if (condition.includes('you control') && !sameSide) return false;
@@ -593,7 +632,7 @@ const observesCast = (listener, listenerController, event, state = null) => {
   // "their second spell each turn") is asked through it, payload and all: an
   // observer that said yes on the text alone stacked a phantom trigger for
   // the enactor on every unqualified cast (the opponent-draw lesson).
-  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.castOrdinal)) {
+  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.castOrdinal || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger))) {
     return matchTriggeredAbilities(listener, 'cast', { controller: listenerController, subjectController: event.controller,
       subject: event.subject, state, ...(event.payload || {}) }).length > 0;
   }
@@ -659,7 +698,7 @@ const observesCast = (listener, listenerController, event, state = null) => {
 const combatDamageWatches = (listener, subject, sameSide) => {
   const clauses = (listener?.rulesText || '')
     .match(/whenever [^.\n]*?deals combat damage to a player[^.\n]*/gi) || [];
-  const selfNames = [escapeRe(listener?.name || ''), escapeRe(String(listener?.name || '').split(',')[0])]
+  const selfNames = [escapeRe(listener?.name || ''), escapeRe(String(listener?.name || '').split(' // ')[0].split(',')[0])]
     .filter(Boolean);
   const subjectTypes = String(subject?.typeLine || '').toLowerCase();
   const isSelf = !!subject && !!listener && subject.instanceId === listener.instanceId;
@@ -731,6 +770,7 @@ const artifactAttackWatches=(listener,side,event,state)=>{
 const hasArtifactAttack=card=>compileAbilities(card).some(a=>/^whenever one or more artifact creatures you control attack$/i.test(a.trigger||''));
 
 const observesAttack = (listener, listenerController, event, state) => {
+  if(compileAbilities(listener).some(a=>a.keyword==='exalted'))return matchTriggeredAbilities(listener,'attack',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).length>0;
   if(hasArtifactAttack(listener))return artifactAttackWatches(listener,listenerController,event,state);
   if (compileAbilities(listener).some(a => a.goadedAttack)) return matchTriggeredAbilities(listener, 'attack', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state,
@@ -786,34 +826,10 @@ const observesAttack = (listener, listenerController, event, state) => {
   });
 };
 
-// Special lands' entry behavior belongs to the landEntry engine (scry/shock/
-// karoo requests, tapped evaluation); stacking a generic ETB trigger on top
-// would double-fire them through the enactor.
-//
-// 0.7.7 H4 — `entersTappedAlways` is NOT one of them, and its presence here
-// was swallowing ten lands' printed ETB triggers outright. Entering tapped is
-// a replacement effect the landEntry engine applies to the entry itself; it
-// performs no ability, so there is nothing for a stacked trigger to double.
-// The remaining six predicates each own something the landEntry engine
-// performs — a scry, a surveil, a karoo bounce, a shock's pay-2 request, a
-// fetch — and keep the gate. (`isCheckLand` is the honest exception: what it
-// owns is CONDITIONAL tappedness, which by the argument above is not an effect
-// either. It stays only because no corpus check-land carries a printed ETB
-// trigger, so moving it would change nothing and prove nothing; the 0.7.7
-// review flagged the wording, not the behaviour.)
-//
-// Measured over the 761-card corpus, the lands this frees are exactly the ten
-// whose only claim was tappedness: Mosswort Bridge and Spinerock Knoll
-// (hideaway, the reported pair), the five gain-lands — Jungle Hollow,
-// Thornwood Falls, Dismal Backwater, Tranquil Cove, Scoured Barrens, which
-// have never gained their life — plus Halimar Depths, Mortuary Mire and
-// Bojuka Bog. Every land carrying a SECOND predicate (the Temples, the
-// surveil lands, the Karoos) still routes through landEntry as before.
-const isLandEntryOwned = (card) =>
-  isLand(card) && (
-    isShockLand(card) || isCheckLand(card) || isRevealLand(card) ||
-    isKarooLand(card) || isScryLand(card) || isSurveilLand(card) ||
-    isFetchLand(card));
+// Entry replacements belong to landEntry. Printed scry, surveil and bounce
+// abilities announce ordinary triggers after entry, including forced tapped entry.
+const isLandEntryOwned = card => isLand(card) && (
+  isShockLand(card) || isCheckLand(card) || isRevealLand(card) || isFetchLand(card));
 
 // Vanishing/fading (0.2.2 Q1): the mechanic keyword gates upkeep counter
 // removal. Vanishing → time counters, fading → fade counters. The sacrifice
@@ -1077,7 +1093,7 @@ export const EVENT_CATALOG = {
     checkSubject: true,
     selfMatches: (card, event, state) => (hasSelfEtbTrigger(card) && !isLandEntryOwned(card)) ||
       matchTriggeredAbilities(card, 'etb', { controller: event?.controller, subjectController: event?.controller, subject: card, state, ...event?.payload })
-        .some(a => a.keyword==='exploit' || a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
+        .some(a => entryAttachmentShape(a) || a.keyword==='exploit' || a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
     observes: observesEtb,
     idSuffix: '_trigger',
     stackName: (card) => `${card.name} ETB Trigger`,
@@ -1107,9 +1123,18 @@ export const EVENT_CATALOG = {
     fallbackRules: (card) => card.rulesText || `Chapter ability of ${card.name}.`,
     stackLog: (names) => `[Saga] ${names.map(n => `"${n}"`).join(', ')} chapter ability goes on the Stack.`
   },
+  landPlayed: {
+    mode:'observed',forceStack:true,checkSubject:false,
+    observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'landPlayed',{controller,subjectController:event.controller,subject:event.subject,state}).length>0,
+    patterns:[/whenever (?:an opponent|a player|you) plays? a land/i],
+    idSuffix:'_land_played_trigger',
+    stackName:card=>`${card.name} Land Played Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.map(n=>`"${n}"`).join(', ')} land-play trigger(s) pushed onto the Stack.`
+  },
   landfall: {
     mode: 'scan',
-    patterns: [/landfall/i],
+    patterns: [/landfall/i,/whenever (?:a land|this land or another land) you control enters/i],
     idSuffix: '_landfall_trigger',
     stackName: (card) => `${card.name} Landfall Trigger`,
     fallbackRules: (card) => `Landfall ability of ${card.name}.`,
@@ -1210,6 +1235,30 @@ export const EVENT_CATALOG = {
     fallbackRules: (card) => card.rulesText || `Cycle trigger of ${card.name}.`,
     stackLog: (names) => `[Cycle] ${names.map(n => `"${n}"`).join(', ')} trigger(s) pushed onto the Stack.`
   },
+  countersPlaced: {
+    mode:'subject',forceStack:true,
+    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i],
+    idSuffix:'_counters_placed',stackName:card=>`${card.name} Counter Trigger`,fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')} trigger(s) after counters are placed.`
+  },
+  sacrificed: {
+    mode:'observed',forceStack:true,checkSubject:true,
+    patterns:[/whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)/i,/whenever you create or sacrifice a token/i],
+    selfMatches:(card,event)=>!event ? /whenever (?:you|a player|an opponent) sacrifices?|whenever you create or sacrifice/i.test(card.rulesText||'')
+      : matchTriggeredAbilities(card,'sacrificed',{controller:event.controller,subjectController:event.controller,subject:card}).length>0,
+    observes:(card,controller,event)=>matchTriggeredAbilities(card,'sacrificed',{controller,subjectController:event?.controller,subject:event?.subject}).length>0,
+    idSuffix:'_sacrificed',stackName:card=>`${card.name} Sacrifice Trigger`,fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')} trigger(s) after a sacrifice.`
+  },
+  tokenCreated: {
+    mode:'observed',forceStack:true,checkSubject:true,
+    patterns:[/whenever you create(?: or sacrifice)? a token/i],
+    selfMatches:(card,event)=>!event ? /whenever you create(?: or sacrifice)? a token/i.test(card.rulesText||'')
+      : matchTriggeredAbilities(card,'tokenCreated',{controller:event.controller,subjectController:event.controller,subject:card}).length>0,
+    observes:(card,controller,event)=>matchTriggeredAbilities(card,'tokenCreated',{controller,subjectController:event?.controller,subject:event?.subject}).length>0,
+    idSuffix:'_token_created',stackName:card=>`${card.name} Creation Trigger`,fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')} trigger(s) after a token is created.`
+  },
   tokenEnters: {
     mode: 'scan',
     patterns: [/whenever one or more tokens[^,]*\benters?\b/i],
@@ -1270,7 +1319,7 @@ export const EVENT_CATALOG = {
   // is scoped by abilityTriggers like "your upkeep".
   beginCombat: {
     mode: 'scan',
-    patterns: [/at the beginning of combat( on (?:your|each|each player's) turn)?/i],
+    patterns: [/at the beginning of (?:each )?combat( on (?:your|each|each player's) turn)?/i],
     idSuffix: '_trigger',
     stackName: (card) => `${card.name} Beginning of Combat Trigger`,
     fallbackRules: (card) => card.rulesText || `beginning of combat trigger of ${card.name}.`,
@@ -1305,7 +1354,10 @@ export const EVENT_CATALOG = {
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} end-step trigger(s) pushed onto the Stack.`
   },
   untapped: {
-    mode:'subject',forceStack:true,patterns:[/\bbecomes untapped\b/i],
+    mode:'observed',forceStack:true,checkSubject:true,
+    selfMatches:(card,event,state)=>!!event&&matchTriggeredAbilities(card,'untapped',{controller:event.controller,subjectController:event.controller,subject:event.subject,state}).length>0,
+    observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'untapped',{controller,subjectController:event.controller,subject:event.subject,state}).length>0,
+    patterns:[/\bbecomes untapped\b/i],
     idSuffix:'_untap_trigger',stackName:card=>`${card.name} Untap Trigger`,
     fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} became untapped.`
@@ -1370,6 +1422,8 @@ export const EVENT_CATALOG = {
     // anchor misses the compound.
     selfMatches: (card, event) => hasSelfTrigger(card,
       '(?:enters(?: the battlefield)? or )?(?:dies|is put into a graveyard from the battlefield)') ||
+      (hasMultipleDeathAbilities(card) &&
+        matchTriggeredAbilities(card,'dies',{controller:event?.controller,subjectController:event?.controller,subject:card}).length>0) ||
       matchTriggeredAbilities(card, 'dies', { controller: event?.controller, subjectController: event?.controller,
         subject: card }).some(a => a.combatDeathRoles),
     observes: observesDies,
@@ -1378,6 +1432,14 @@ export const EVENT_CATALOG = {
     fallbackRules: (card, event) =>
       `"${event.subject?.name}" died. Triggered ability of ${card.name}: ${card.rulesText}`,
     stackLog: (names, event) => `[Trigger] "${event.subject?.name}" dies — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  spellCopied: {
+    mode:'observed',checkSubject:false,forceStack:true,
+    observes:(listener,side,event,state)=>matchTriggeredAbilities(listener,'spellCopied',{
+      state,controller:side,subjectController:event.controller,subject:event.subject,...event.payload}).length>0,
+    idSuffix:'_spell_copy_trigger',stackName:card=>`${card.name} Copy Trigger`,
+    fallbackRules:(card,event)=>`"${event.subject?.name}" was copied. ${card.rulesText}`,
+    stackLog:(names,event)=>`[Trigger] "${event.subject?.name}" is copied — ${names.join(', ')} trigger(s) go on the Stack.`
   },
   cast: {
     mode: 'observed',
@@ -1395,9 +1457,9 @@ export const EVENT_CATALOG = {
     // the way down. The compiled rung below is the only self-cast server.
     subjectSkipsRegistry: true,
     // A keyword's REMINDER text is not a printed trigger (0.7.6 V4). Cascade,
-    // Demonstrate and Replicate all spell their reminder "(When you cast this
-    // spell, …)", and none of the three has a server anywhere in the engine —
-    // waking them here would stack a mechanic the enactor cannot perform.
+    // Demonstrate, Replicate and Storm spell their reminder "(When you cast
+    // this spell, …)". pushSpellToStack owns their keyword triggers; waking
+    // the reminders here would duplicate those triggers.
     // Measured over the 760-card corpus: 7 cards match the raw phrase, and
     // exactly ONE still matches once parentheses are stripped.
     selfMatches: (card) =>
@@ -1419,7 +1481,8 @@ export const EVENT_CATALOG = {
     // self-noun sits next to "enters", so the plain verb anchor missed
     // the attack half entirely (no stack, no enactor, no log).
     selfMatches: (card,event,state) => hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
-      compileAbilities(card).some(a=>a.keyword==='annihilator') ||
+      (compileAbilities(card).some(a=>a.keyword==='exalted')&&event?.payload?.attackingAlone) ||
+      compileAbilities(card).some(a=>['annihilator','melee'].includes(a.keyword)) ||
       hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card }),
     observes: observesAttack,
@@ -1479,12 +1542,15 @@ const matchesPatterns = (entry, card) =>
  * second copy of them in the report is exactly how the two would drift.
  */
 export const triggerReachable = (card, ability) => {
+  // Tap records capture this compiled ability through every payment and tap path.
+  if(selfTapDamage(ability))return true;
   if(ability.sacrificeReturn)return true;
   if(ability.graveyardPile)return true;
   if(ability.firstDrawReveal)return true;
   if(ability.sharedExileTop&&sharedExileAbility(card))return true;
   if(ability.suspendGraveyard&&suspendGraveyardObserver(card))return true;
   if(ability.graveyardCollector&&graveyardCollectorAbility(card))return true;
+  if(graveyardArrivalEffect(ability))return true;
   if(ability.sacrificeArchive&&sacrificeArchiveAbility(card))return true;
   if(hasOpposingEntryCopy(ability?.raw))return true;
   if(equippedAbilityCopyCost(ability?.raw))return true;
@@ -1523,16 +1589,17 @@ export const triggerReachable = (card, ability) => {
 };
 
 // 0.7.6 V3 — `ability` is the ability that actually fired, stamped when the
-// funnel can name exactly one. registryTextOf has ALWAYS preferred
+// funnel identifies the matching clause. registryTextOf has ALWAYS preferred
 // `card.ability` and only fell back to the whole card's text because a
 // wrapper never carried one — which is how Solemn Simulacrum's DEATH trigger
 // resolved its ENTERS half and ramped the AI (reported live), and how
 // Sheoldred's upkeep and Cruelty of Gix's chapters resolve as reanimations.
-// Nullable by design: zero or two matching abilities keep the old fallback,
-// so nothing that works today changes.
+// Each matched ability gets its own wrapper; only an unreadable trigger uses
+// the whole-card fallback.
 const buildStackItem = (entry, card, controller, event, ability = null) => ({
   instanceId: generateInstanceId('trigger'),
   card: {
+    ...(event.type==='dies'&&hasMultipleDeathAbilities(card)?{deferredByResolution:true}:{}),
     name: entry.stackName(card),
     typeLine: 'Triggered Ability',
     manaCost: '',
@@ -1593,16 +1660,21 @@ export const stackReflexiveAbility = (state, source, controller, ability) => {
 
 export const stackPendingUntapTriggers = state => {
   if (!state.pendingUntapTriggers?.length) return state;
-  const records=state.pendingUntapTriggers.filter(r=>!isEliminated(state,r.controller));
+  const records=state.pendingUntapTriggers;
   const items=records.flatMap(r=>{
     const event={type:'untapped',controller:r.controller,subject:r.subject};
     const eventState={...state,...r.eventState};
-    const abilities=matchTriggeredAbilities(r.subject,'untapped',{state:eventState,controller:r.controller,subjectController:r.controller,subject:r.subject});
-    const copies=1+extraTriggerTimes(eventState,r.subject,r.controller,event);
-    return abilities.flatMap(ability=>Array.from({length:copies},()=>buildStackItem(EVENT_CATALOG.untapped,r.subject,r.controller,event,ability)));
+    const statics=computeStatics(eventState);
+    return apnapOrder(eventState).filter(side=>!isEliminated(state,side)).flatMap(side=>
+      (eventState[zoneKey(side,'Battlefield')]||[]).flatMap(source=>{
+        if(source.phasedOut||hasLostAllAbilities(statics,source))return [];
+        const abilities=matchTriggeredAbilities(source,'untapped',{state:eventState,controller:side,subjectController:r.controller,subject:r.subject});
+        const copies=1+extraTriggerTimes(eventState,source,side,event);
+        return abilities.flatMap(ability=>Array.from({length:copies},()=>buildStackItem(EVENT_CATALOG.untapped,source,side,event,ability)));
+      }));
   });
   const next={...state,pendingUntapTriggers:[],stack:[...(state.stack||[]),...items],
-    logHistory:[...(state.logHistory||[]),...records.map(r=>`[Trigger] "${r.subject.name}" became untapped — its ability goes on the stack.`)]};
+    logHistory:[...(state.logHistory||[]),...items.map(i=>`[Trigger] "${i.triggerContext.subjectName}" became untapped — "${i.card.originalCard.name}" ability goes on the stack.`)]};
   return items.length?afterStackPush(orderSimultaneousTriggers(next,state.stack)):next;
 };
 
@@ -1610,12 +1682,14 @@ export const stackPendingTappedTriggers = (state,ctx={},previousStack=state.stac
   if(!state.pendingTappedTriggers?.length||ctx.deferTappedTriggers)return state;
   const items=state.pendingTappedTriggers.filter(r=>!isEliminated(state,r.controller)).map(r=>({
     instanceId:generateInstanceId('trigger'),controller:r.controller,isTrigger:true,
-    card:{instanceId:generateInstanceId('trigger_card'),name:`${r.subject.name} — ${r.grantedTap.sourceName}`,
+    card:r.ability?{instanceId:generateInstanceId('trigger_card'),name:`${r.subject.name} — tapped`,
+      typeLine:'Triggered Ability',isTrigger:true,originalCard:r.subject,ability:r.ability,rulesText:r.ability.effectText}:
+    {instanceId:generateInstanceId('trigger_card'),name:`${r.subject.name} — ${r.grantedTap.sourceName}`,
       typeLine:'Triggered Ability',isTrigger:true,originalCard:r.subject,grantedTap:r.grantedTap,
       rulesText:'This creature and other creatures you control that share a creature type with it each get +2/+0 and gain undying until end of turn.'}
   }));
   const next={...state,stack:[...(state.stack||[]),...items],logHistory:[...(state.logHistory||[]),
-    ...items.map(i=>`[Trigger] "${i.card.originalCard.name}" became tapped — "${i.card.grantedTap.sourceName}" grants its ability.`)]};
+    ...items.map(i=>`[Trigger] "${i.card.originalCard.name}" became tapped — ${i.card.ability?'its ability goes on the stack':`"${i.card.grantedTap.sourceName}" grants its ability`}.`)]};
   delete next.pendingTappedTriggers;
   if(!items.length)return next;
   const ordered=orderSimultaneousTriggers(afterStackPush(next,state.priorityPlayer),previousStack);
@@ -1665,9 +1739,8 @@ const stackTriggerCopies = (state, entry, listener, side, event, triggerState=st
   // 0.7.6 V3 — name the ability that fired, when the answer is unambiguous.
   // This funnel already holds everything matchTriggeredAbilities needs,
   // including the live counters that make abilityIsLive pick exactly one
-  // Saga chapter. Exactly ONE match stamps; zero or two leave the wrapper
-  // unstamped and the whole-card fallback in charge, which is the
-  // conservative half of the rule and loses nothing measured.
+  // Saga chapter. Every match gets a separate stamped item. With no readable
+  // match, an unstamped wrapper keeps the whole-card fallback available.
   const matched = matchTriggeredAbilities(listener, event.type, {
     controller: side,
     subjectController: event.controller,
@@ -1687,6 +1760,9 @@ const stackTriggerCopies = (state, entry, listener, side, event, triggerState=st
 const applyCompiledTriggers = (state, listener, side, event, ctx) => {
   if (ctx.forceStackTriggers) return null;
   if (EVENT_CATALOG[event.type]?.forceStack) return null;
+  // Keep separately scoped death abilities individually counterable, rather
+  // than applying one clause inline while another waits on the stack.
+  if (event.type==='dies'&&hasMultipleDeathAbilities(listener)) return null;
   if (event.type === 'etb' && grantsArtifactTypeWithCounters(listener)) return null;
   if (matchTriggeredAbilities(listener, event.type, { controller: side, subjectController: event.controller,
     subject: event.subject, state }).some(a => a.interveningIf?.kind === 'isMonarch' || a.effects?.some(e => e.kind === 'becomeMonarch'))) return null;
@@ -1721,6 +1797,8 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
 };
 
 export const emitEvent = (state, event, ctx = {}) => {
+  if(event.type==='attack')event={...event,payload:{...event.payload,attackingAlone:event.batchSize!=null?event.batchSize===1:
+    (state[zoneKey(event.controller,'Battlefield')]||[]).filter(c=>c.attacking&&!c.phasedOut).length===1}};
   const next=event.type==='playFromExile'?consumeSharedExilePlay(state,event,generateInstanceId):state;
   const shared=next!==state,land=/\bland\b/i.test(event.subject?.typeLine||'');
   const result=emitEventCore(next,event,shared?{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true}:ctx);
@@ -1740,6 +1818,13 @@ export const emitEvent = (state, event, ctx = {}) => {
 };
 const emitEventCore = (state, event, ctx = {}) => {
   const observerState=ctx.eventBattlefieldState||state;
+  // Separate trigger instances need their own response windows and choices.
+  // Use the look-back battlefield for simultaneous deaths, just as the
+  // doubling evaluator does when it counts those instances.
+  const powerState=ctx.eventBattlefieldState||(['dies','leavesBattlefield','sacrificed'].includes(event.type)&&ctx.beforeBattlefieldState)||state;
+  const powerDoublers=allOf(powerState,'Battlefield').filter(c=>!c.phasedOut&&(hasTypeTriggerDoubler(c)||hasSpellTriggerDoubler(c)||String(c.rulesText||'').split('\n').some(line=>powerTriggerDoublerOf(line.trim()))));
+  if(powerDoublers.length&&powerDoublers.some(c=>!hasLostAllAbilities(computeStatics(powerState),c)))ctx={...ctx,forceStackTriggers:true};
+  if(event.type==='cast'&&allOf(observerState,'Battlefield').some(c=>compileAbilities(c).some(a=>isMagecraftTrigger(a.trigger))))ctx={...ctx,forceStackTriggers:true};
   const copyListeners=opposingEntryCopyListeners(observerState,event);
   if(copyListeners.length)ctx={...ctx,forceStackTriggers:true};
   if(event.type==='dies'&&!leftGameEvent(event)&&/\bcreature\b/i.test(event.subject?.lastKnownTypeLine||event.subject?.typeLine||''))state={...state,creatureDiedThisTurn:true};
@@ -1753,19 +1838,27 @@ const emitEventCore = (state, event, ctx = {}) => {
   let result = insertMonarchTrigger(state, emitCardEvent(undying.state, event, ctx), inherent);
   if(ctx.forceStackTriggers){
     const old=new Set((state.stack||[]).map(i=>i.instanceId));
-    result={...result,state:{...result.state,stack:result.state.stack.map(i=>old.has(i.instanceId)?i:
+    result={...result,state:{...result.state,stack:(result.state.stack||[]).map(i=>old.has(i.instanceId)?i:
       {...i,card:{...i.card,deferredByResolution:true}})}};
   }
   const granted=event.type==='damageDealt'&&event.payload?.targetKind==='player'&&event.payload.damage>0&&!isEliminated(state,event.controller)
     ?(event.payload.grantedAbilities||[]).filter(g=>g.castBy&&g.castBy===event.payload.defender).flatMap((g,i)=>
       Array.from({length:1+extraTriggerTimes(ctx.beforeBattlefieldState||state,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.damageDealt,stackName:c=>`${c.name} — ${g.sourceName}`},event.subject,event.controller,event,damageGrantAbility(g,i)))):[];
+  const combatTokenGrants=event.type==='damageDealt'&&event.payload?.isCombat&&event.payload.damage>0&&!isEliminated(state,event.controller)
+    ?(event.payload.combatTokenGrants||[]).filter(g=>g.targets.includes(event.payload.targetKind==='player'?'player':/\bplaneswalker\b/i.test(event.payload.targetTypeLine||'')?'planeswalker':'other')).flatMap((g,i)=>
+      Array.from({length:1+extraTriggerTimes(observerState,event.subject,event.controller,event)},()=>
+        buildStackItem({...EVENT_CATALOG.damageDealt,stackName:c=>`${c.name} — ${g.sourceName}`},event.subject,event.controller,event,grantedDamageTokenAbility(g,i)))):[];
   const attackingGrants = event.type === 'attack' && event.subject && !isEliminated(state, event.controller)
     ? activeAttackGrants(event.subject, computeStatics(observerState)).flatMap((grant, index) =>
       Array.from({length:1 + extraTriggerTimes(observerState,event.subject,event.controller,event,computeStatics(observerState))}, () =>
         buildStackItem(EVENT_CATALOG.attack,event.subject,event.controller,event,attackGrantAbility(grant,index)))) : [];
+  const deathReturnGrants=event.type==='dies'&&!leftGameEvent(event)&&event.subject&&!isEliminated(state,event.controller)
+    ?activeDeathReturnGrants(event.subject,computeStatics(powerState)).flatMap((grant,index)=>
+      Array.from({length:1+extraTriggerTimes(powerState,event.subject,event.controller,event)},()=>
+        buildStackItem({...EVENT_CATALOG.dies,stackName:c=>`${c.name} — ${grant.sourceName}`},event.subject,event.controller,event,deathReturnGrantAbility(grant,index)))):[];
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
-  const extra = [...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items, ...draws.items, ...departures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items, ...draws.items, ...departures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
@@ -1774,7 +1867,8 @@ const emitEventCore = (state, event, ctx = {}) => {
   const fresh = [...(result.state.stack || []).filter(i => !existing.has(i.instanceId)), ...extra]
     .sort((a, b) => triggerStage(a)-triggerStage(b)||order.indexOf(a.controller) - order.indexOf(b.controller));
   const next=afterStackPush({ ...result.state, stack: [...prior, ...fresh],
-    logHistory:[...(result.state.logHistory||[]),...granted.map(i=>`[Trigger] ${labelFor(i.controller)} puts "${i.card.name}" on the Stack after damage.`)] });
+    logHistory:[...(result.state.logHistory||[]),...granted.map(i=>`[Trigger] ${labelFor(i.controller)} puts "${i.card.name}" on the Stack after damage.`),
+      ...deathReturnGrants.map(i=>`[Trigger] ${labelFor(i.controller)} puts "${i.card.name}" on the Stack after its creature dies.`)] });
   return { ...result, stacked: [...result.stacked, ...extra.map(i => i.card.name)],
     state: ctx.deferTriggerAnnouncement ? next : entryCopies.length?orderNewControllerTriggers(next,state.stack):orderLifeLossTriggers(next,event,state.stack) };
 };
@@ -1794,7 +1888,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
   // the state the event arrived with; every listener walk below asks it.
   // Reported live: Dr. Eggman under Imprisoned in the Moon fired its end-step
   // trigger every turn while the card said it was a land with no abilities.
-  const lookback = ctx.eventBattlefieldState || (['dies', 'leavesBattlefield'].includes(event.type) && ctx.beforeBattlefieldState
+  const lookback = ctx.eventBattlefieldState || (['dies', 'leavesBattlefield','sacrificed'].includes(event.type) && ctx.beforeBattlefieldState
     ? ctx.beforeBattlefieldState : state);
   const silencedMap = computeStatics(lookback);
   const silenced = (c) => {
@@ -2038,7 +2132,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
             updated = compiled;
             fired.push(listener.name);
           } else {
-            const { items, extraLog, matched } = stackTriggerCopies(updated, entry, listener, side, event,ctx.forceStackTriggers?lookback:updated);
+            const { items, extraLog, matched } = stackTriggerCopies(updated, entry, listener, side, event,ctx.eventBattlefieldState||(ctx.forceStackTriggers?lookback:updated));
             newItems.push(...items);
             updated = stampOncePerTurn(updated, listener, side, matched);
             if (extraLog.length > 0) {
@@ -2070,12 +2164,16 @@ const emitCardEvent = (state, event, ctx = {}) => {
   // The scan registry batches identical permanents into one effect call with
   // `copies` = n, so the trigger-count replacement multiplies THERE: a
   // replaced listener contributes 1 + extra to its entry's copies.
+  // A conditional self-copy needs its own source identity and a resolution-time
+  // land count, so it cannot use the legacy registry's batched inline trigger.
+  const individualCopy = c => compileAbilities(c).some(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes(event.type)&&a.effects?.some(e=>e.kind==='landThresholdTokenCopy'));
+  const registryField=scanField.filter(c=>!individualCopy(c));
   const mutations = fireTriggers(event.type, {
     state: updated,
-    battlefield: scanField, controller,
+    battlefield: ctx.forceStackTriggers ? [] : registryField, controller,
     extraCopies: (c) => extraTriggerTimes(updated, c, controller, event)
   });
-  const scanRegistered = scanField.filter(c => hasRegisteredTrigger(event.type, c));
+  const scanRegistered = ctx.forceStackTriggers ? [] : registryField.filter(c => hasRegisteredTrigger(event.type, c));
   fired.push(...new Set(scanRegistered.map(c => c.name)));
   if (mutations.length > 0) {
     updated = applyMutations(updated, mutations, controller, { ...ctx, resolvingCard: null });
@@ -2099,7 +2197,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
   const eachOpponentRe = /at the beginning of each\b[^,.]*?\b(?:opponent|other player)/i;
   const unknown = [];
   scanField
-    .filter(c => !hasRegisteredTrigger(event.type, c) && matchesPatterns(entry, c))
+    .filter(c => individualCopy(c) || ctx.forceStackTriggers && hasRegisteredTrigger(event.type,c) || !hasRegisteredTrigger(event.type,c) && matchesPatterns(entry,c))
     .forEach(c => {
       const relevant = compileAbilities(c).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(event.type));
       if (relevant.length && relevant.every(a => a.stage != null || a.interveningIf) && !matchTriggeredAbilities(c, event.type, {
@@ -2189,21 +2287,26 @@ const emitCardEvent = (state, event, ctx = {}) => {
   // the step owner. Archfiend of Depravity on one seat is therefore ONE item
   // per opponent's end step with ONE audience — never a walk (§0.4 R1). At
   // two seats the list is `[other]`, as before.
-  if (event.type === 'upkeep' || event.type === 'endStep') {
+  if (event.type === 'upkeep' || event.type === 'endStep' || event.type === 'beginCombat' || event.type === 'drawStep') {
     const others = apnapOrder(state).filter(s => s !== controller);
-    const stepWord = event.type === 'upkeep' ? 'upkeep' : 'end step';
+    const stepWord = event.type === 'upkeep' ? 'upkeep' : event.type==='drawStep' ? 'draw step' : 'end step';
     // 0.8.4 S18 — and the bare "the upkeep" / "the end step" (Biovisionary:
     // "At the beginning of the end step, if you control four or more
     // creatures named Biovisionary"): every player's step, like "each" —
     // and not "the NEXT end step", which is a delayed trigger's wording.
-    const eachRe = new RegExp(`at the beginning of (?:each (?!of your\\b)|the (?!next\\b))[^.]*?${stepWord}`, 'i');
+    const eachRe = event.type==='beginCombat' ? /at the beginning of (?:each )?combat(?! on your turn)/i :
+      new RegExp(`at the beginning of (?:each (?!of your\\b)|the (?!next\\b))[^.]*?${stepWord}`, 'i');
     const crossUnknown = [];
     others.forEach(other => {
       (updated[zoneKey(other, 'Battlefield')] || [])
-        .filter(c => !c.attachedToPlayer &&
+        .filter(c => !c.attachedToPlayer && !silenced(c) &&
           !hasRegisteredTrigger(event.type, c) &&
           eachRe.test(c.rulesText || ''))
         .forEach(c => {
+          const relevant=compileAbilities(c).filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes(event.type));
+          if(relevant.length&&relevant.every(a=>a.stage!=null||a.interveningIf)&&!matchTriggeredAbilities(c,event.type,{
+            state:updated,controller:other,subjectController:controller,subject:event.subject
+          }).length)return;
           const compiled = applyCompiledTriggers(updated, c, other, event, ctx);
           if (compiled) {
             updated = compiled;
@@ -2288,9 +2391,16 @@ export const emitActivatedAbility = (state,stackItem) => {
     ...items.map(i=>`[Trigger] "${i.card.originalCard.name}" can copy "${stackItem.card.name}".`)]},stackItem.controller):state;
 };
 
+// Called only when a new stack copy is created; casts of card copies use cast.
+export const emitSpellCopy = (state,copy,ctx={}) => isInstantSorcerySpell(copy)
+  ?emitEvent(state,{type:'spellCopied',controller:copy.controller,subject:copy.card,
+    payload:{stackItemId:copy.instanceId}},{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true}).state:state;
+
 export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   const isCast=!(stackItem.isTrigger||stackItem.card?.isTrigger||stackItem.card?.isAbility||stackItem.card?.isCopy&&!stackItem.castFrom);
   if(isCast)stackItem={...stackItem,castBy:stackItem.controller};
+  if(isCast&&compiledSpellTargetSpec(stackItem.card)?.spellDamageTarget)stackItem={...stackItem,
+    targetEnteredAt:findPermanent(state,stackItem.targetCardId)?.card.enteredAt??null};
   if(isCast&&compiledSpellTargetSpec(stackItem.card)?.battlefieldIdentity)stackItem={...stackItem,
     spellTargetEnteredAt:findPermanent(state,stackItem.targetCardId)?.card.enteredAt??null};
   if(isCast&&(stackItem.card.graveyardArrivalId||stackItem.card.sacrificeReturn)){const card={...stackItem.card};delete card.graveyardArrivalId;delete card.sacrificeReturn;stackItem={...stackItem,card};}
@@ -2309,7 +2419,7 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     // Triggers reach the stack DURING a resolution, and CR 117.3b already
     // hands priority to the active player once that resolution finishes.
     // Granting it to the trigger's controller here would be wrong.
-    return { state: withSpell, fired: [], stacked: [] };
+    return { state: stackItem.card?.isCopy&&!stackItem.castFrom?emitSpellCopy(withSpell,stackItem,ctx):withSpell, fired: [], stacked: [] };
   }
   const duringResolution = state.pendingResolutionCast?.controller === stackItem.controller &&
     state.pendingResolutionCast.cardIds.includes(stackItem.card?.instanceId);
@@ -2322,6 +2432,16 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     /(?:^|\n)the first spell you cast from exile each turn has cascade\./i.test(c.rulesText || '')).length : 0;
   const cascades = cascadeTriggersFor(stackItem, granted);
   if (cascades.length) withSpell = { ...withSpell, stack: [...withSpell.stack, ...cascades] };
+  const storms=stormInstances(stackItem.card);
+  if(storms){
+    const count=Object.values(state.spellsCastThisTurn||{}).reduce((n,seat)=>n+(Number(seat?.all)||0),0);
+    withSpell={...withSpell,stack:[...withSpell.stack,...Array.from({length:storms},()=>({
+      instanceId:generateInstanceId('trigger'),controller:stackItem.controller,isTrigger:true,
+      card:{instanceId:generateInstanceId('trigger_card'),name:`${stackItem.card.name} Storm`,typeLine:'Triggered Ability',isTrigger:true,
+        originalCard:stackItem.card,copyInstruction:{kind:'storm',count,original:stackItem},
+        rulesText:`Copy this spell ${count} time(s). You may choose new targets for each copy.`}
+    }))]};
+  }
   if(replicateTapCost(stackItem.card)&&Number.isSafeInteger(stackItem.replicateCount)&&stackItem.replicateCount>0)withSpell={...withSpell,stack:[...withSpell.stack,{
     instanceId:generateInstanceId('trigger'),controller:stackItem.controller,isTrigger:true,
     card:{instanceId:generateInstanceId('trigger_card'),name:`${stackItem.card.name} Replicate`,typeLine:'Triggered Ability',isTrigger:true,

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import CardWidget from './CardWidget';
-import { Layers, Check, AlertCircle, ArrowUp } from 'lucide-react';
+import { Layers, Check, AlertCircle } from 'lucide-react';
 
 /**
  * Select N cards from hand, in order.
@@ -23,6 +23,7 @@ export default function BrainstormModal({
   count = 2,
   title = 'Brainstorm',
   instruction = 'from hand to put on top of library',
+  orderHint = 'Numbers show your selection order. Select a card again to remove it from your selection.',
   confirmLabel = 'Confirm',
   secondaryLabel = null,
   onSecondary = null,
@@ -70,7 +71,7 @@ export default function BrainstormModal({
       flexDirection: 'column',
       zIndex: 2500,
       padding: '24px',
-      color: '#f8fafc',
+      color: 'var(--text-heading)',
       fontFamily: 'Outfit, Inter, sans-serif'
     }}>
       {/* Top Banner */}
@@ -95,7 +96,7 @@ export default function BrainstormModal({
             <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, letterSpacing: '0.02em', background: 'linear-gradient(to right, #ffffff, #a78bfa)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
               {title}
             </h2>
-            <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '4px 0 0 0' }}>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
               Select <strong style={{ color: '#c084fc' }}>{targetCount}</strong> card{targetCount !== 1 && 's'} {instruction}
             </p>
           </div>
@@ -103,7 +104,7 @@ export default function BrainstormModal({
 
         {/* Action Controls */}
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          {skipLabel && onSkip && <button onClick={onSkip} style={{padding:'10px 16px',borderRadius:'8px',border:'1px solid #64748b',background:'transparent',color:'#e2e8f0',cursor:'pointer'}}>{skipLabel}</button>}
+          {skipLabel && onSkip && <button onClick={onSkip} style={{padding:'10px 16px',borderRadius:'8px',border:'1px solid #64748b',background:'transparent',color:'var(--text-primary)',cursor:'pointer'}}>{skipLabel}</button>}
           {secondaryLabel && onSecondary && (
             <button
               onClick={onSecondary}
@@ -112,7 +113,7 @@ export default function BrainstormModal({
                 borderRadius: '8px',
                 background: 'rgba(148, 163, 184, 0.12)',
                 border: '1px solid rgba(148, 163, 184, 0.35)',
-                color: '#cbd5e1',
+                color: 'var(--text-soft)',
                 fontSize: '0.82rem',
                 fontWeight: 600,
                 cursor: 'pointer'
@@ -131,7 +132,7 @@ export default function BrainstormModal({
                 ? 'linear-gradient(135deg, #8b5cf6, #6366f1)' 
                 : 'rgba(255,255,255,0.05)',
               border: selectedIds.length === targetCount ? 'none' : '1px solid rgba(255,255,255,0.1)',
-              color: selectedIds.length === targetCount ? '#ffffff' : '#64748b',
+              color: selectedIds.length === targetCount ? '#ffffff' : 'var(--text-muted)',
               fontSize: '0.85rem',
               fontWeight: 700,
               cursor: selectedIds.length === targetCount ? 'pointer' : 'not-allowed',
@@ -171,22 +172,12 @@ export default function BrainstormModal({
         alignItems: 'center',
         gap: '12px',
         boxShadow: 'inset 0 0 15px rgba(0,0,0,0.4)',
-        color: '#94a3b8',
+        color: 'var(--text-secondary)',
         fontSize: '0.85rem'
       }}>
         <AlertCircle size={18} style={{ color: '#a78bfa', flexShrink: 0 }} />
         <div>
-          The order you select the cards determines how they are placed on your library:
-          <div style={{ display: 'flex', gap: '20px', marginTop: '6px', fontSize: '0.78rem' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#c084fc' }}>
-              <strong style={{ display: 'inline-block', width: '16px', height: '16px', borderRadius: '50%', backgroundColor: 'rgba(167, 139, 250, 0.2)', textAlign: 'center', lineHeight: '16px', border: '1px solid #c084fc' }}>1</strong>
-              First selected: Goes on top of library second (bottom of the two)
-            </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#38bdf8' }}>
-              <strong style={{ display: 'inline-block', width: '16px', height: '16px', borderRadius: '50%', backgroundColor: 'rgba(56, 189, 248, 0.2)', textAlign: 'center', lineHeight: '16px', border: '1px solid #38bdf8' }}>2</strong>
-              Second selected: Goes on top of library last (very top, drawn first!)
-            </span>
-          </div>
+          {orderHint}
         </div>
       </div>
 
@@ -211,6 +202,11 @@ export default function BrainstormModal({
             <div
               key={card.instanceId}
               data-choice-card-id={card.instanceId}
+              role="button"
+              tabIndex={0}
+              aria-label={`${card.name}${isSelected ? `, pick ${selectIndex + 1}` : ''}`}
+              aria-pressed={isSelected}
+              onKeyDown={event => {if(event.key==='Enter'||event.key===' '){event.preventDefault();handleSelectCard(card);}}}
               onClick={() => handleSelectCard(card)}
               style={{
                 cursor: 'pointer',
@@ -296,8 +292,7 @@ export default function BrainstormModal({
                   gap: '2px',
                   border: `1px solid ${selectIndex === 0 ? 'rgba(167, 139, 250, 0.3)' : 'rgba(56, 189, 248, 0.3)'}`
                 }}>
-                  <ArrowUp size={8} />
-                  {selectIndex === 0 ? 'Placed Second' : 'On Top (Drawn 1st)'}
+                  Pick {selectIndex + 1}
                 </div>
               )}
             </div>

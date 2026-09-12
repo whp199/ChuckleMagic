@@ -33,7 +33,7 @@ import OpponentPortrait from './OpponentPortrait';
 // pre-5A `{ role, text }` shape still renders, through the same fallbacks.
 export default function TableTalkPanel({
   history = [], onSend, isThinking = false, isPlaying = false,
-  opponent, playerPersona = null, tauntsEnabled = true, onToggleTaunts,
+  opponent, playerPersona = null, playerProfile = null, tauntsEnabled = true, onToggleTaunts,
   // 5A — the OTHER seats' views, in turn order: [{ id, short, name, accent,
   // portraitUrl, persona, eliminated, muted }]. Two or more = a pod.
   table = null,
@@ -45,6 +45,7 @@ export default function TableTalkPanel({
   const [draft, setDraft] = useState('');
   const scrollRef = useRef(null);
   const pod = Array.isArray(table) && table.length > 1;
+  const playerLabel = playerPersona?.short || playerProfile?.name || 'You';
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -105,7 +106,7 @@ export default function TableTalkPanel({
                   <button
                     onClick={(e) => { e.stopPropagation(); onToggleMute(seat.id); }}
                     title={seat.muted ? `Unmute ${seat.short}` : `Mute ${seat.short}'s unprompted remarks`}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: seat.muted ? '#475569' : seat.accent, display: 'flex', alignItems: 'center' }}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: seat.muted ? 'var(--text-subtle)' : seat.accent, display: 'flex', alignItems: 'center' }}
                   >
                     {seat.muted ? <MegaphoneOff size={10} /> : <Megaphone size={10} />}
                   </button>
@@ -123,7 +124,7 @@ export default function TableTalkPanel({
               }}>
                 {opponent.name}
               </div>
-              <div style={{ fontSize: '0.57rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+              <div style={{ fontSize: '0.57rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                 {isPlaying ? 'taking their turn…' : (playerPersona ? `vs ${playerPersona.short}, who plays your seat` : 'Table Talk · flavor only')}
               </div>
             </div>
@@ -135,7 +136,7 @@ export default function TableTalkPanel({
             title={tauntsEnabled ? (pod ? 'Mute every unprompted remark at the table' : 'Mute their unprompted remarks') : (pod ? 'Unmute the table' : 'Unmute their unprompted remarks')}
             style={{
               background: 'none', border: 'none', cursor: 'pointer', padding: 0,
-              color: tauntsEnabled ? accent : '#475569', display: 'flex', alignItems: 'center'
+              color: tauntsEnabled ? accent : 'var(--text-subtle)', display: 'flex', alignItems: 'center'
             }}
           >
             {tauntsEnabled ? <Megaphone size={13} /> : <MegaphoneOff size={13} />}
@@ -148,7 +149,7 @@ export default function TableTalkPanel({
         flexDirection: 'column', gap: '8px', minHeight: 0
       }}>
         {history.length === 0 && (
-          <div style={{ color: '#475569', fontSize: '0.72rem', fontStyle: 'italic', textAlign: 'center', marginTop: '12px' }}>
+          <div style={{ color: 'var(--text-subtle)', fontSize: '0.72rem', fontStyle: 'italic', textAlign: 'center', marginTop: '12px' }}>
             {pod ? 'Say something to the table…' : `Say something to ${opponent.short}…`}
           </div>
         )}
@@ -166,8 +167,8 @@ export default function TableTalkPanel({
                 color: m.role === 'player' ? '#22d3ee' : tint,
                 textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px'
               }}>
-                {m.speaker || (m.role === 'player' ? (playerPersona ? playerPersona.short : 'You') : opponent.short)}
-                {to ? <span style={{ color: '#64748b', fontWeight: 700 }}> → {to}</span> : null}
+                {m.speaker || (m.role === 'player' ? playerLabel : opponent.short)}
+                {to ? <span style={{ color: 'var(--text-muted)', fontWeight: 700 }}> → {to}</span> : null}
               </span>
               {m.text}
             </>
@@ -179,7 +180,7 @@ export default function TableTalkPanel({
             background: m.role === 'player' ? 'rgba(6, 182, 212, 0.14)' : `${tint}1f`,
             border: `1px solid ${m.role === 'player' ? 'rgba(6,182,212,0.28)' : `${tint}3d`}`,
             borderRadius: '10px', padding: '7px 11px',
-            color: '#e2e8f0', fontSize: '0.76rem', lineHeight: 1.45,
+            color: 'var(--text-primary)', fontSize: '0.76rem', lineHeight: 1.45,
             ...(seat ? { display: 'flex', gap: '8px', alignItems: 'flex-start' } : {})
           }}>
             {seat ? (
@@ -196,15 +197,15 @@ export default function TableTalkPanel({
         {pod ? (
           typingSeats.map(id => {
             const seat = seatOf(id);
-            const short = id === 'player' ? (playerPersona ? playerPersona.short : 'You') : (seat?.short || opponent.short);
+            const short = id === 'player' ? playerLabel : (seat?.short || opponent.short);
             return (
-              <div key={id} data-cm-typing={id} style={{ alignSelf: 'flex-start', color: '#64748b', fontSize: '0.7rem', fontStyle: 'italic' }}>
+              <div key={id} data-cm-typing={id} style={{ alignSelf: 'flex-start', color: 'var(--text-muted)', fontSize: '0.7rem', fontStyle: 'italic' }}>
                 {short} is typing…
               </div>
             );
           })
         ) : isThinking && (
-          <div style={{ alignSelf: 'flex-start', color: '#64748b', fontSize: '0.7rem', fontStyle: 'italic' }}>
+          <div style={{ alignSelf: 'flex-start', color: 'var(--text-muted)', fontSize: '0.7rem', fontStyle: 'italic' }}>
             {opponent.short} is typing…
           </div>
         )}
@@ -217,7 +218,7 @@ export default function TableTalkPanel({
               key={s.id}
               onClick={() => { onAddress?.(s.id); setDraft(''); }}
               style={{
-                background: 'rgba(255,255,255,0.05)', border: `1px solid ${s.accent || '#94a3b8'}55`, color: s.accent || '#cbd5e1',
+                background: 'rgba(255,255,255,0.05)', border: `1px solid ${s.accent || '#94a3b8'}55`, color: s.accent || 'var(--text-soft)',
                 borderRadius: '999px', padding: '2px 8px', fontSize: '0.6rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'Outfit'
               }}
             >
@@ -242,7 +243,7 @@ export default function TableTalkPanel({
             style={{
               flexShrink: 0, background: addressed ? `${addressed.accent}22` : 'rgba(255,255,255,0.05)',
               border: `1px solid ${addressed ? addressed.accent : 'rgba(255,255,255,0.14)'}`,
-              color: addressed ? addressed.accent : '#94a3b8',
+              color: addressed ? addressed.accent : 'var(--text-secondary)',
               borderRadius: '7px', padding: '0 9px', fontSize: '0.66rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'Outfit', whiteSpace: 'nowrap'
             }}
           >
@@ -256,7 +257,7 @@ export default function TableTalkPanel({
           placeholder={pod ? (addressed ? `Talk to ${addressed.short}…` : 'Talk to the table…') : `Talk to ${opponent.short}…`}
           style={{
             flex: 1, minWidth: 0, background: 'rgba(255,255,255,0.05)', border: `1px solid ${accent}3d`,
-            borderRadius: '7px', padding: '7px 10px', color: '#f8fafc',
+            borderRadius: '7px', padding: '7px 10px', color: 'var(--text-heading)',
             fontSize: '0.74rem', outline: 'none', fontFamily: 'Outfit'
           }}
         />

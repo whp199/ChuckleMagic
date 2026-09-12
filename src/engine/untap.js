@@ -11,6 +11,10 @@ export const collectUntapTriggers = (before,after,isLiveSource) => {
   if (!changed.length) return [];
   const eventState={activePlayer:after.activePlayer,seats:after.seats,turnOrder:after.turnOrder,
     ...Object.fromEntries(seatsOf(after).map(side=>[zoneKey(side,'Battlefield'),after[zoneKey(side,'Battlefield')]]))};
-  return changed.filter(({card})=>/\bbecomes untapped\b/i.test(card.rulesText||'') && isLiveSource(card))
-    .map(({card,seat})=>({controller:seat,subject:{...card},eventState}));
+  // An observer can sit on any battlefield (Mesmeric Orb). Keep the whole
+  // event-time board so its abilities still trigger if it leaves before upkeep.
+  const listeners=seatsOf(after).flatMap(side=>isEliminated(after,side)?[]:(after[zoneKey(side,'Battlefield')]||[]))
+    .filter(card=>!card.phasedOut && /\bbecomes untapped\b/i.test(card.rulesText||'') && isLiveSource(card));
+  if (!listeners.length) return [];
+  return changed.map(({card,seat})=>({controller:seat,subject:{...card},eventState}));
 };

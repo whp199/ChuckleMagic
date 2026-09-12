@@ -1,0 +1,373 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Dig Through Time",
+      "typeLine": "Instant",
+      "rulesText": "Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)\nLook at the top seven cards of your library. Put two of them into your hand and the rest on the bottom of your library in any order.",
+      "manaCost": "{6}{U}{U}",
+      "cmc": 8,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Delve"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Growing Rites of Itlimoc // Itlimoc, Cradle of the Sun",
+      "typeLine": "Legendary Enchantment",
+      "rulesText": "When Growing Rites of Itlimoc enters, look at the top four cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the bottom of your library in any order.\nAt the beginning of your end step, if you control four or more creatures, transform Growing Rites of Itlimoc.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Transform"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "transform",
+      "backRulesText": "(Transforms from Growing Rites of Itlimoc.)\n{T}: Add {G}.\n{T}: Add {G} for each creature you control.",
+      "cardFaces": [
+        {
+          "name": "Growing Rites of Itlimoc",
+          "typeLine": "Legendary Enchantment",
+          "rulesText": "When Growing Rites of Itlimoc enters, look at the top four cards of your library. You may reveal a creature card from among them and put it into your hand. Put the rest on the bottom of your library in any order.\nAt the beginning of your end step, if you control four or more creatures, transform Growing Rites of Itlimoc.",
+          "manaCost": "{2}{G}",
+          "colors": [
+            "G"
+          ]
+        },
+        {
+          "name": "Itlimoc, Cradle of the Sun",
+          "typeLine": "Legendary Land",
+          "rulesText": "(Transforms from Growing Rites of Itlimoc.)\n{T}: Add {G}.\n{T}: Add {G} for each creature you control.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Loot, Exuberant Explorer",
+      "typeLine": "Legendary Creature — Beast Noble",
+      "rulesText": "You may play an additional land on each of your turns.\n{4}{G}{G}, {T}: Look at the top six cards of your library. You may reveal a creature card with mana value less than or equal to the number of lands you control from among them and put it onto the battlefield. Put the rest on the bottom in a random order.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "decks": [
+        "Draconic Rage"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ]
+    },
+    {
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "decks": [
+        "Mind Flayarrrs",
+        "Forces of the Imperium"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ]
+    },
+    {
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "decks": [
+        "Planar Portal",
+        "Mind Flayarrrs",
+        "Forces of the Imperium"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ]
+    },
+    {
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Walking Ballista",
+      "typeLine": "Artifact Creature — Construct",
+      "rulesText": "This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+      "manaCost": "{X}{X}",
+      "cmc": 0,
+      "power": "0",
+      "toughness": "0",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "name": "Stifle",
+      "typeLine": "Instant",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "rulesText": "Counter target activated or triggered ability. (Mana abilities can’t be targeted.)",
+      "colors": [
+        "U"
+      ],
+      "keywords": []
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Panharmonicon",
+      "typeLine": "Artifact",
+      "rulesText": "If an artifact or creature entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+      "manaCost": "{4}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Narset, Parter of Veils",
+      "typeLine": "Legendary Planeswalker — Narset",
+      "rulesText": "Each opponent can't draw more than one card each turn.\n−2: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": "5",
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Avenger of Zendikar",
+      "typeLine": "Creature — Elemental",
+      "rulesText": "When this creature enters, create a 0/1 green Plant creature token for each land you control.\nLandfall — Whenever a land you control enters, you may put a +1/+1 counter on each Plant creature you control.",
+      "manaCost": "{5}{G}{G}",
+      "cmc": 7,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Landfall"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Chord of Calling",
+      "typeLine": "Instant",
+      "rulesText": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nSearch your library for a creature card with mana value X or less, put it onto the battlefield, then shuffle.",
+      "manaCost": "{X}{G}{G}{G}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Convoke"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "name": "Elvish Visionary",
+      "typeLine": "Creature — Elf Shaman",
+      "rulesText": "When this creature enters, draw a card.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "c6a3a882-a127-4590-93d7-679ef4313efe"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Treasure Cruise",
+      "typeLine": "Sorcery",
+      "rulesText": "Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)\nDraw three cards.",
+      "manaCost": "{7}{U}",
+      "cmc": 8,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Delve"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Sapphire Medallion",
+      "typeLine": "Artifact",
+      "rulesText": "Blue spells you cast cost {1} less to cast.",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Realmwalker",
+      "typeLine": "Creature — Shapeshifter",
+      "rulesText": "Changeling (This card is every creature type.)\nAs this creature enters, choose a creature type.\nYou may look at the top card of your library any time.\nYou may cast creature spells of the chosen type from the top of your library.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Changeling"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Phyrexian Metamorph",
+      "typeLine": "Artifact Creature — Phyrexian Shapeshifter",
+      "rulesText": "({U/P} can be paid with either {U} or 2 life.)\nYou may have this creature enter as a copy of any artifact or creature on the battlefield, except it's an artifact in addition to its other types.",
+      "manaCost": "{3}{U/P}",
+      "cmc": 4,
+      "power": "0",
+      "toughness": "0",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Counterspell",
+      "typeLine": "Instant",
+      "rulesText": "Counter target spell.",
+      "manaCost": "{U}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

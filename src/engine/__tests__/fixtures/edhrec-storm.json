@@ -1,0 +1,62 @@
+{
+  "cards": [
+    {
+      "name": "Flusterstorm",
+      "typeLine": "Instant",
+      "rulesText": "Counter target instant or sorcery spell unless its controller pays {1}.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "keywords": [
+        "Storm"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "86bf58f2-7f25-4e10-b797-25e0e8e67769"
+    },
+    {
+      "name": "Grapeshot",
+      "typeLine": "Sorcery",
+      "rulesText": "Grapeshot deals 1 damage to any target.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+      "manaCost": "{1}{R}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "keywords": [
+        "Storm"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "ebd2d760-5ad8-4027-b124-171822f3edfe"
+    },
+    {
+      "name": "Brain Freeze",
+      "typeLine": "Instant",
+      "rulesText": "Target player mills three cards.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "keywords": [
+        "Storm",
+        "Mill"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "464c0150-3dbc-403b-9ada-fef25ab1f29d"
+    }
+  ]
+}

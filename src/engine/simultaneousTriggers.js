@@ -6,7 +6,7 @@ import {triggerStage} from './stackCopies';
 export const orderSimultaneousTriggers = (state, previousStack = []) => {
   const oldIds = new Set((previousStack || []).map(i => i.instanceId));
   const added = (state.stack || []).filter(i => !oldIds.has(i.instanceId) && (i.isTrigger || i.card?.isTrigger));
-  if (added.length < 2) return state;
+  if (added.length === 0) return state;
   const ids = new Set(added.map(i => i.instanceId));
   const order = apnapOrder(state);
   added.sort((a, b) => triggerStage(a)-triggerStage(b)||order.indexOf(a.controller) - order.indexOf(b.controller));

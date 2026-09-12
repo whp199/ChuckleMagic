@@ -1,0 +1,23 @@
+{
+  "cards": [
+    {
+      "name": "Arixmethes, Slumbering Isle",
+      "typeLine": "Legendary Creature — Kraken",
+      "rulesText": "Arixmethes enters tapped with five slumber counters on it.\nAs long as Arixmethes has a slumber counter on it, it's a land. (It's not a creature.)\nWhenever you cast a spell, you may remove a slumber counter from Arixmethes.\n{T}: Add {G}{U}.",
+      "manaCost": "{2}{G}{U}",
+      "cmc": 4,
+      "power": "12",
+      "toughness": "12",
+      "keywords": [],
+      "colors": [
+        "G",
+        "U"
+      ],
+      "colorIdentity": [
+        "G",
+        "U"
+      ],
+      "oracleId": "caeb39ee-f0bb-4305-9e8b-b30ba0a74c78"
+    }
+  ]
+}

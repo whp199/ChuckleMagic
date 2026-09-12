@@ -1,3 +1,8 @@
+import {HOST_DEPARTURE_RETURN} from './departureReturnShape';
+import {entryAttachmentShape} from './entryAttachmentShape';
+import {isMagecraftTrigger} from './stackCopies';
+import {boardTriggerConditionHolds,sourceForCondition} from './boardTriggerConditions';
+import {normalizeCounters} from '../services/rules';
 import {chapterReached} from './sagaShape';
 // Compiled triggered abilities (0.3.0 R4).
 //
@@ -14,7 +19,7 @@ import {chapterReached} from './sagaShape';
 // to the enactor exactly as before. Silence is the safe answer.
 
 import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition} from './abilities';
-import { zoneKey, asSeat, opponentsOf } from './seats';
+import { zoneKey, asSeat, opponentsOf, findPermanent } from './seats';
 import { goadersOf } from './goad';
 import { computeStatics, effectiveStats } from './statics';
 import {linkedCastCard} from './linkedCastExile';
@@ -40,9 +45,13 @@ const typeOf = (card) => lower(card?.typeLine);
  * "enters" case, and combat damage before the bare "deals damage".
  */
 const EVENT_PATTERNS = [
+  [/^whenever (?:an opponent|a player|you) plays? a land$/i,'landPlayed'],
   [/\bexploits a creature\b/i,'exploited'],
   [/\bbecomes level \d+\b/i,'classLevel'],
   [/\bbecomes untapped\b/i, 'untapped'],
+  [/^whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)$/i,'sacrificed'],
+  [/^whenever you create a token$/i,'tokenCreated'],
+  [/^whenever one or more \+1\/\+1 counters are put on this creature$/i,'countersPlaced'],
   [/\bbecomes the target of\b/i, 'becameTarget'],
   [/\bbecomes blocked\b/i, 'becomesBlocked'],
   [/whenever a player mills one or more creature cards/i, 'milled'],
@@ -90,17 +99,18 @@ const EVENT_PATTERNS = [
   // other trigger word at all; it is here for order-consistency, not conflict.
   [/\brolls? one or more dice\b/i, 'diceRolled'],
   [/whenever a land an opponent controls enters/i, 'etb'],
-  [/\blandfall\b|whenever a land\b[^,]*\benters\b/i, 'landfall'],
+  [/whenever this land or another land you control enters|\blandfall\b|whenever a land\b[^,]*\benters\b/i, 'landfall'],
   [/at the beginning of [^,]*?upkeep/i, 'upkeep'],
   [/at the beginning of [^,]*?first main phase/i, 'firstMain'],
   [/at the beginning of [^,]*?draw step/i, 'drawStep'],   // 0.8.0 S7
-  [/at the beginning of combat\b/i, 'beginCombat'],       // 0.8.3 S15
+  [/at the beginning of (?:each )?combat\b/i, 'beginCombat'],
   [/at the beginning of [^,]*?end step/i, 'endStep'],
   // 0.6.2 audit — the BATCH form first: "whenever one or more creatures you
   // control deal combat damage to a player" is one trigger for the whole
   // combat, not one per attacker, and the per-creature rule below would have
   // claimed it and fired it once per connecting creature.
   [/whenever one or more[^,]*\bdeal combat damage to a player/i, 'combatDamageBatch'],
+  [/deals combat damage to a player or planeswalker/i, 'damageDealt'],
   [/deals combat damage to a player/i, 'combatDamageToPlayer'],
   [/\bdeals combat damage\b/i, 'damageDealt'],
   [/\bis dealt damage\b/i, 'damageReceived'],
@@ -163,6 +173,9 @@ export const triggerEventOf = (condition) => {
  */
 export const triggerEventsOf = (condition) => {
   const text = String(condition || '');
+  if(HOST_DEPARTURE_RETURN.test(text))return ['leavesBattlefield'];
+  if(isMagecraftTrigger(text))return ['cast','spellCopied'];
+  if(/^whenever you create or sacrifice a token$/i.test(text))return ['tokenCreated','sacrificed'];
   if (/^when (?:this creature|.+?) enters(?: the battlefield)? and at the beginning of your upkeep$/i.test(text)) return ['etb', 'upkeep'];
   if (/^whenever this creature attacks or becomes the target of a spell an opponent controls$/i.test(text)) return ['attack', 'becameTarget'];
   if (/\benters(?: the battlefield)? or (?:dies|is put into a graveyard from the battlefield)\b/i.test(text)) return ['etb', 'dies'];
@@ -220,7 +233,7 @@ export const triggerScopeOf = (condition, card) => {
   // the opponent's discards too, which is a trigger the card does not have.
   if (/\bwhen(?:ever)?\s+you\s+\w+/i.test(text)) return 'ownSide';
 
-  const cardName = String(card?.name || '');
+  const cardName = String(card?.name || '').split(' // ')[0];
   const shortName = cardName.split(',')[0];
   const selfRe = new RegExp(
     `when(?:ever)?\\s+(?:${escapeRe(cardName)}|${escapeRe(shortName)}|this\\s+\\w+)\\b`, 'i');
@@ -271,6 +284,21 @@ export const subjectTypeOf = (condition) => {
  */
 export const interveningConditionHolds = (ability, ctx = {}) => {
   if (!ability?.interveningIf) return true;
+  if(ability.interveningIf.kind==='sourceCounters')return (normalizeCounters(sourceForCondition(ctx))[ability.interveningIf.counterType]||0)>=ability.interveningIf.min;
+  if(ability.interveningIf.kind==='boardTrigger')return boardTriggerConditionHolds(ability.interveningIf.condition,ctx);
+  if(['graft','evolve'].includes(ability.interveningIf.kind)){
+    const original=ctx.sourceCard,found=findPermanent(ctx.state,original?.instanceId);
+    const source=found&&!found.card.phasedOut&&(found.card.enteredAt??null)===(original?.enteredAt??null)?found.card:null;
+    if(!source)return false;
+    if(ability.interveningIf.kind==='graft')return normalizeCounters(source)['+1/+1']>0;
+    const subject=ctx.subject,live=findPermanent(ctx.state,subject?.instanceId);
+    const current=live&&!live.card.phasedOut&&!ctx.subjectLastKnown&&(live.card.enteredAt??null)===(subject?.enteredAt??null)?live.card:null;
+    const known=ctx.subjectLastKnown;
+    if(!current&&!known)return false;
+    const a=effectiveStats(ctx.state,source),b=current?effectiveStats(ctx.state,current):{
+      power:known.lastKnownPower??Number(known.power),toughness:known.lastKnownToughness??Number(known.toughness)};
+    return b.power>a.power||b.toughness>a.toughness;
+  }
   if (ability.interveningIf.kind==='linkedCastCard')return !!linkedCastCard(ctx.state,ctx.sourceCard||ctx.subject);
   if (ability.interveningIf.kind==='creatureDiedThisTurn')return !!ctx.state?.creatureDiedThisTurn;
   if (ability.interveningIf.kind === 'boardCondition') return evaluateCondition(ctx.state,ability.interveningIf.condition,ctx.controller,ctx.subject);
@@ -290,17 +318,39 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
 };
 
 export const triggerMatches = (ability, card, eventType, ctx = {}) => {
+  if(ability?.keyword==='exalted'&&!(ctx.attackingAlone??ctx.payload?.attackingAlone))return false;
   if (!ability || ability.kind !== 'triggered') return false;
-  if (!triggerEventsOf(ability.trigger).includes(eventType)) return false;
+  if (!(ability.grantedDamageTokens?eventType==='damageDealt':triggerEventsOf(ability.trigger).includes(eventType))) return false;
   if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
 
   const { controller, subjectController, subject } = ctx;
+  const attachment=entryAttachmentShape(ability);
+  if(attachment){
+    if(eventType!=='etb'||!subject||controller!==subjectController)return false;
+    const self=subject.instanceId===card.instanceId;
+    if(attachment.scope==='self')return self;
+    return attachment.scope==='selfOrEquipment'&&self||/\bequipment\b/i.test(effectiveTypeLine(subject,ctx.state&&computeStatics(ctx.state)));
+  }
+  if(isMagecraftTrigger(ability.trigger))return controller===subjectController&&!!subject&&/\b(?:instant|sorcery)\b/i.test(subject.typeLine||'');
+  if(subject?.isToken&&/\bnontoken\b/i.test(ability.trigger||''))return false;
+  if(eventType==='countersPlaced')return subject?.instanceId===card.instanceId &&
+    (ctx.counterType ?? ctx.payload?.counterType)==='+1/+1' && (ctx.amount ?? ctx.payload?.amount)>0;
+  if(['sacrificed','tokenCreated'].includes(eventType)){
+    const compound=/^whenever you create or sacrifice a token$/i.test(ability.trigger);
+    const match=String(ability.trigger||'').match(/^whenever (you|a player|an opponent) (?:creates?|sacrifices?) (?:a|an) (permanent|token|Clue)$/i);
+    if(!compound&&!match)return false;
+    const who=compound?'you':match[1].toLowerCase(),type=compound?'token':match[2].toLowerCase();
+    if(!subject||!subjectController)return false;
+    if(who==='you'&&controller!==subjectController||who==='an opponent'&&controller===subjectController)return false;
+    return type==='permanent'||type==='token'&&!!subject.isToken||type==='clue'&&/\bclue\b/i.test(subject.lastKnownTypeLine||subject.typeLine||'');
+  }
   // EDHREC — the two draw qualifiers, read off the event's payload (spread
   // into ctx at emission and carried on the stacked trigger's context):
   // Faerie Mastermind's ordinal, and Orcish Bowmasters' compound whose enter
   // half is the listener itself and whose draw half is an opponent's draw
   // that is not the first of their draw step.
   // (spread at emission; nested under `payload` when a stacked item re-matches).
+  if(HOST_DEPARTURE_RETURN.test(ability.trigger)&&!['graveyard','exile'].includes(ctx.departureZone??ctx.payload?.departureZone))return false;
   const drawIndex = ctx.drawIndex ?? ctx.payload?.drawIndex;
   const firstOfDrawStep = ctx.firstOfDrawStep ?? ctx.payload?.firstOfDrawStep;
   if (ability.drawOrdinal && (eventType !== 'draw' || drawIndex !== ability.drawOrdinal)) return false;
@@ -360,7 +410,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (/deals combat damage/i.test(ability.trigger || '') && ctx.isCombat === false) return false;
     const threshold = String(ability.trigger || '').match(/deals (\d+) or more damage to a player/i);
     if (threshold && ctx.damage != null && (ctx.targetKind !== 'player' || ctx.damage < Number(threshold[1]))) return false;
-    if (!threshold && ctx.firstForSource === false) return false;
+    const playerOrWalker=/deals combat damage to a player or planeswalker/i.test(ability.trigger);
+    if(playerOrWalker&&!(ctx.targetKind==='player'||/\bplaneswalker\b/i.test(ctx.targetTypeLine||'')))return false;
+    if (!threshold && !playerOrWalker && !ability.grantedDamageTokens && ctx.firstForSource === false) return false;
   }
   // EDHREC — an ENTRY qualifier ("a creature you control with flying
   // enters" — Dragon Tempest; "with power 3 or greater"): the event
@@ -451,7 +503,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // narrowing, the 0.5.0 rule — and the subject's type line must carry it.
   if (/\bof the chosen type\b/i.test(ability.trigger || '')) {
     const chosen = String(card?.chosenType || '').toLowerCase();
-    if (!chosen || !subject || !typeOf(subject).includes(chosen)) return false;
+    if (!chosen || !subject || !(typeOf(subject).split(/\W+/).includes(chosen)||creatureTypeNames(subject).some(type=>type.toLowerCase()===chosen))) return false;
   }
 
   const wantType = subjectTypeOf(ability.trigger);

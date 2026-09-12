@@ -38,7 +38,7 @@ export const enchantSpec = card => {
   const clause=clauses[0];
   const player=clause.match(/^enchant (player|opponent)$/);
   if (player) return {zone:'players',audience:player[1]};
-  const permanent=clause.match(/^enchant (nonland permanent|(?:creature|permanent|land|artifact|enchantment)(?: or (?:creature|permanent|land|artifact|enchantment))?)(?: (you control|an opponent controls))?$/);
+  const permanent=clause.match(/^enchant (nonland permanent|(?:creature|planeswalker|permanent|land|artifact|enchantment)(?: or (?:creature|planeswalker|permanent|land|artifact|enchantment))?)(?: (you control|an opponent controls))?$/);
   if (!permanent) return null;
   return {zone:'battlefield',types:permanent[1].replace(/^nonland /,'').split(' or '),
     nonland:permanent[1].startsWith('nonland '),

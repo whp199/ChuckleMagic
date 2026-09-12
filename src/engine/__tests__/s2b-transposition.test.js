@@ -129,7 +129,7 @@ const fourSeatState = () => ({
     chosenPlayer:'ai3',playerOptions:['player','ai3'],replacedControllers:['player','ai2'],
     facing: 'ai3', from: 'ai2Graveyard', by: 'ai2', loser: 'ai3',
     // wave-3 3E — the split search's deciding opponent (a `search` request field).
-    decidingSeat: 'ai', startingSeat: 'ai2'
+    decidingSeat: 'ai', startingSeat: 'ai2', spellController: 'ai2'
   }],
   pendingCardPick: {
     type: 'cardPick', zone: 'ai2Graveyard', zones: ['ai2Graveyard', 'aiGraveyard'], candidateIds: ['ai2_g1', 'ai_g1'],
@@ -470,7 +470,7 @@ describe('0B — the ai2 view, field by field', () => {
       controller: 'ai', targetCardId: 'player_k', tokensFor: 'ai', thenController: 'ai2', affected: ['ai2', 'ai3'],
       duringTurnOf: 'ai', sourceSide: 'ai', castBy: 'ai', defender: 'ai3', attacker: 'player', attackerSeat: 'player',
       defenderSeat: 'ai3', who: 'ai', facing: 'ai3', from: 'aiGraveyard', by: 'ai', loser: 'ai3',
-      decidingSeat: 'ai2'
+      decidingSeat: 'ai2', spellController: 'ai'
     });
     expect(v.stack[0].card.instanceId).toBe('ai_fp');
     // A bare array of instance ids at depth 0 (4D's `spellStopIds`) is rule 4

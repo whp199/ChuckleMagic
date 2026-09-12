@@ -87,14 +87,15 @@ describe('N5 evaluateLandEntry', () => {
     expect(poor.lifeDelta).toBe(0);
   });
 
-  it('player karoo/scry/surveil emit requests; AI auto-behaves', () => {
+  it('triggered land abilities do not run inside tapped-entry evaluation', () => {
     const karoo = land('Golgari Rot Farm', { rulesText: 'Golgari Rot Farm enters the battlefield tapped.\nWhen Golgari Rot Farm enters the battlefield, return a land you control to its owner\'s hand.' });
-    expect(evaluateLandEntry(baseState(), karoo, 'player').request?.type).toBe('karooBounce');
-    expect(evaluateLandEntry(baseState(), karoo, 'ai').aiBounce).toBe(true);
+    expect(evaluateLandEntry(baseState(), karoo, 'player')).toEqual({tapped:true,log:'Golgari Rot Farm enters tapped.'});
+    expect(evaluateLandEntry(baseState(), karoo, 'ai').aiBounce).toBeUndefined();
 
-    const temple = land('Temple of Malady', { rulesText: 'When Temple of Malady enters the battlefield, scry 1.' });
-    expect(evaluateLandEntry(baseState(), temple, 'player').request?.type).toBe('scrySurveil');
-    expect(evaluateLandEntry(baseState(), temple, 'ai').aiScry).toBe(true);
+    const temple = land('Temple of Malady', { rulesText: 'This land enters tapped.\nWhen Temple of Malady enters the battlefield, scry 1.' });
+    expect(evaluateLandEntry(baseState(), temple, 'player')).toMatchObject({tapped:true});
+    expect(evaluateLandEntry(baseState(), temple, 'player').request).toBeUndefined();
+    expect(evaluateLandEntry(baseState(), temple, 'ai').aiScry).toBeUndefined();
   });
 });
 

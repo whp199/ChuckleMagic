@@ -101,7 +101,7 @@ function ZonePreview({ card, filter, lazy = false }) {
       display: 'flex', alignItems: 'center', justifyContent: 'center',
       padding: '3px', boxSizing: 'border-box',
       backgroundColor: 'rgba(15, 10, 25, 0.92)',
-      color: '#94a3b8', fontSize: '0.44rem', fontWeight: 700,
+      color: 'var(--text-secondary)', fontSize: '0.44rem', fontWeight: 700,
       textAlign: 'center', overflow: 'hidden'
     }}>
       {card?.name || ''}
@@ -167,19 +167,19 @@ function LiteCard({ card, onHover }) {
         {card.imageUrl ? (
           <img src={card.imageUrl} alt={card.name || 'card'} className="card-art-img" draggable={false} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'fill' }} />
         ) : (
-          <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', padding: '6px', boxSizing: 'border-box', fontSize: '0.7rem', background: 'linear-gradient(160deg, #1e1b2e, #0f0b14)', color: '#e2e8f0' }}>
+          <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', padding: '6px', boxSizing: 'border-box', fontSize: '0.7rem', background: 'linear-gradient(160deg, #1e1b2e, #0f0b14)', color: 'var(--text-primary)' }}>
             <div style={{ fontWeight: 'bold', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '3px', marginBottom: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{card.name || 'Unknown Card'}</div>
-            <div style={{ fontSize: '0.58rem', color: '#94a3b8', fontStyle: 'italic', flex: 1 }}>{card.typeLine || ''}</div>
+            <div style={{ fontSize: '0.58rem', color: 'var(--text-secondary)', fontStyle: 'italic', flex: 1 }}>{card.typeLine || ''}</div>
             {card.power != null && card.toughness != null && (
               <div style={{ alignSelf: 'flex-end', background: 'rgba(0,0,0,0.5)', padding: '1px 4px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.1)', fontWeight: 'bold', fontSize: '0.62rem' }}>{card.power}/{card.toughness}</div>
             )}
           </div>
         )}
         {card.isToken && (
-          <div style={{ position: 'absolute', bottom: '4px', left: '50%', transform: 'translateX(-50%)', background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(203, 213, 225, 0.55)', color: '#cbd5e1', borderRadius: '6px', padding: '0px 6px', fontSize: '0.46rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: 'Outfit', pointerEvents: 'none', zIndex: 5 }}>Token</div>
+          <div style={{ position: 'absolute', bottom: '4px', left: '50%', transform: 'translateX(-50%)', background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(203, 213, 225, 0.55)', color: 'var(--text-soft)', borderRadius: '6px', padding: '0px 6px', fontSize: '0.46rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em', fontFamily: 'Outfit', pointerEvents: 'none', zIndex: 5 }}>Token</div>
         )}
         {walker && (
-          <div title={`${loyaltyOf(card)} loyalty`} style={{ position: 'absolute', bottom: '4px', right: '4px', backgroundColor: 'rgba(15, 23, 42, 0.92)', border: '2px solid #e2e8f0', borderRadius: '50%', minWidth: '26px', height: '26px', padding: '0 4px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#f8fafc', fontWeight: 900, fontSize: '0.74rem', boxShadow: '0 2px 8px rgba(0,0,0,0.6)' }}>{loyaltyOf(card)}</div>
+          <div title={`${loyaltyOf(card)} loyalty`} style={{ position: 'absolute', bottom: '4px', right: '4px', backgroundColor: 'rgba(15, 23, 42, 0.92)', border: '2px solid #e2e8f0', borderRadius: '50%', minWidth: '26px', height: '26px', padding: '0 4px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-heading)', fontWeight: 900, fontSize: '0.74rem', boxShadow: '0 2px 8px rgba(0,0,0,0.6)' }}>{loyaltyOf(card)}</div>
         )}
         {card.tapped && (
           <div style={{ position: 'absolute', top: '4px', right: '4px', backgroundColor: 'rgba(239, 68, 68, 0.85)', border: '1px solid #ef4444', borderRadius: '50%', width: '18px', height: '18px' }} />
@@ -250,6 +250,7 @@ function SeatLane({
   variant,
   isActive,
   persona = null,          // the roster record behind an opponent lane; null for mine
+  playerProfile = null,
   portraitUrl = null,      // the opponent's watermark AND avatar; my avatar
   life,
   protection = null,
@@ -274,6 +275,7 @@ function SeatLane({
   libraryLocked = false,   // mine: a library search / brainstorm is in progress
   commanderRecoverable = false,
   thinking = false,        // opponent: the AI is deciding or executing
+  modelLabel = '',
   offline = null,          // opponent: { title, detail } while the backend is down
   fallbackAnswered = false,
   fallbackOpponent = false,
@@ -441,7 +443,7 @@ function SeatLane({
         {!lands && groupCount > 1 && fannedStackId !== rep.instanceId && (
           <span onClick={(e) => { e.stopPropagation(); handlers.setFannedStack(rep.instanceId); }} title={lands ? `${groupCount} identical permanents — click to fan them out` : `${groupCount} identical tokens — click to fan them out and act on any of them`} style={{
             position: 'absolute', bottom: '2px', left: '2px', zIndex: 3,
-            background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+            background: 'rgba(15, 23, 42, 0.92)', color: 'var(--text-primary)',
             fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
             borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
             boxShadow: '0 1px 4px rgba(0,0,0,0.7)', cursor: 'pointer'
@@ -455,7 +457,7 @@ function SeatLane({
             title={`Collapse the ${groupCount} identical permanents back into a stack`}
             style={{
               position: 'absolute', bottom: '2px', left: '2px', zIndex: 3, cursor: 'pointer',
-              background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+              background: 'rgba(15, 23, 42, 0.92)', color: 'var(--text-primary)',
               fontSize: '0.58rem', fontWeight: 900, padding: '1px 6px',
               borderRadius: '8px', border: '1px solid rgba(148, 163, 184, 0.5)',
               boxShadow: '0 1px 4px rgba(0,0,0,0.7)'
@@ -471,7 +473,7 @@ function SeatLane({
           title={`${groupCount} lands in this group — click to show each card`}
           onClick={e=>{e.stopPropagation();handlers.setFannedStack(rep.instanceId);}}
           style={{position:'relative',zIndex:4,marginTop:2,padding:'2px 7px',borderRadius:8,
-            background:'#172335',border:'1px solid #64748b',color:'#f1f5f9',fontSize:'0.7rem',fontWeight:800,cursor:'pointer'}}>
+            background:'#172335',border:'1px solid #64748b',color:'var(--text-heading)',fontSize:'0.7rem',fontWeight:800,cursor:'pointer'}}>
           ×{groupCount}
         </button>
       )}
@@ -493,8 +495,8 @@ function SeatLane({
     const groups = lands ? landGroups : nonlandGroups;
     if (groups.length === 0) {
       return lands
-        ? <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.08)', fontStyle: 'italic', paddingLeft: '8px' }}>No resource zones deployed</div>
-        : <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.1)', fontStyle: 'italic', paddingLeft: '8px' }}>No active permanents</div>;
+        ? <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontStyle: 'italic', paddingLeft: '8px' }}>No resource zones deployed</div>
+        : <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontStyle: 'italic', paddingLeft: '8px' }}>No active permanents</div>;
     }
     return groups.flatMap((group) =>
       (fannedStackId === group.rep.instanceId ? group.members : [group.rep])
@@ -537,7 +539,7 @@ function SeatLane({
         </div>
         <span style={{
           writingMode: 'vertical-rl', transform: 'rotate(180deg)', fontSize: '0.56rem', fontWeight: 800,
-          color: '#94a3b8', fontFamily: 'Outfit', letterSpacing: '0.08em', textTransform: 'uppercase', whiteSpace: 'nowrap'
+          color: 'var(--text-secondary)', fontFamily: 'Outfit', letterSpacing: '0.08em', textTransform: 'uppercase', whiteSpace: 'nowrap'
         }}>
           {`OUT${eliminated?.turn != null ? ` · turn ${eliminated.turn}` : ''}${eliminated?.label ? ` · ${eliminated.label}` : ''}`}
         </span>
@@ -572,7 +574,7 @@ function SeatLane({
             ? <img src={portraitUrl} alt={persona?.short || ''} className={`avatar-badge${thinking ? ' is-thinking' : ''}${hasPriority ? ' is-priority' : ''}`} style={{ width: '36px', height: '36px', '--plate-accent': `${accent}99`, '--plate-glow': `${accent}4d` }} />
             : <div className={`avatar-badge${hasPriority ? ' is-priority' : ''}`} style={{ width: '36px', height: '36px', background: `${accent}44`, color: accent, '--plate-accent': `${accent}99`, '--plate-glow': `${accent}4d` }}>{(persona?.short || '?').slice(0, 1)}</div>}
           <span style={{ fontSize: '0.9rem', fontWeight: 900, fontFamily: 'Outfit', color: life <= 10 ? '#fb7185' : accent, lineHeight: 1 }}>{life}</span>
-          <span style={{ fontSize: '0.5rem', fontWeight: 700, color: '#64748b' }}>hand {hand.length}</span>
+          <span style={{ fontSize: '0.5rem', fontWeight: 700, color: 'var(--text-muted)' }}>hand {hand.length}</span>
           {prompt && (
             <span className="nameplate-chip" data-cm-choose-seat={seatId}
               onClick={(e) => { e.stopPropagation(); prompt.onPick?.(); }}
@@ -585,7 +587,7 @@ function SeatLane({
           <span title={`${stackCount} object${stackCount === 1 ? '' : 's'} on the stack`} style={{ fontSize: '0.5rem', fontWeight: 900, color: '#fbbf24', border: '1px solid rgba(251, 191, 36, 0.4)', borderRadius: '8px', padding: '0 5px' }}>⚡{stackCount}</span>
         )}
         {targetCount !== null && (
-          <span data-cm-target-count={targetCount} style={{ fontSize: '0.5rem', fontWeight: 900, color: targetCount > 0 ? '#fde68a' : '#475569', border: `1px solid ${targetCount > 0 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: '8px', padding: '0 5px' }}>{targetCount} tgt</span>
+          <span data-cm-target-count={targetCount} style={{ fontSize: '0.5rem', fontWeight: 900, color: targetCount > 0 ? '#fde68a' : 'var(--text-subtle)', border: `1px solid ${targetCount > 0 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: '8px', padding: '0 5px' }}>{targetCount} tgt</span>
         )}
         {/* §10.6 item 5 — a scroll container that skips the layout and paint
             of what is scrolled out of view (`content-visibility: auto`), and
@@ -614,7 +616,7 @@ function SeatLane({
               {count > 1 && (
                 <span data-cm-stack-count={count} style={{
                   position: 'absolute', bottom: '1px', left: '1px', zIndex: 2,
-                  background: 'rgba(15, 23, 42, 0.92)', color: '#e2e8f0',
+                  background: 'rgba(15, 23, 42, 0.92)', color: 'var(--text-primary)',
                   fontSize: '0.46rem', fontWeight: 900, padding: '0 3px', borderRadius: '3px',
                   border: '1px solid rgba(148, 163, 184, 0.5)', lineHeight: 1.4
                 }}>
@@ -635,10 +637,10 @@ function SeatLane({
         <div className={onClick ? 'zone-pile-clickable' : undefined} style={{ width: '36px', height: '50px', borderRadius: '4px', overflow: 'hidden', position: 'relative', border: '1px solid rgba(255,255,255,0.1)', backgroundColor: 'rgba(0,0,0,0.3)', ...extraStyle }}>
           {child}
           {Number.isFinite(count) && (
-            <span style={{ position: 'absolute', bottom: '1px', right: '1px', background: 'rgba(0,0,0,0.85)', color: '#e2e8f0', fontSize: '0.46rem', fontWeight: 900, padding: '0 3px', borderRadius: '3px' }}>{count}</span>
+            <span style={{ position: 'absolute', bottom: '1px', right: '1px', background: 'rgba(0,0,0,0.85)', color: 'var(--text-primary)', fontSize: '0.46rem', fontWeight: 900, padding: '0 3px', borderRadius: '3px' }}>{count}</span>
           )}
         </div>
-        <span style={{ fontSize: '0.5rem', color: '#64748b', fontWeight: 600 }}>{label}</span>
+        <span style={{ fontSize: '0.5rem', color: 'var(--text-muted)', fontWeight: 600 }}>{label}</span>
       </div>
     );
     return (
@@ -687,6 +689,7 @@ function SeatLane({
         }}>
           <div data-cm-seat={seatId} onClick={() => handlers.focusSeat?.(seatId)} style={{ cursor: 'pointer' }}>
             <PlayerNameplate
+              modelLabel={modelLabel}
               side={seatId}
               name={persona.short}
               subtitle={persona.title}
@@ -725,12 +728,12 @@ function SeatLane({
                 <span data-cm-stack-count={stackCount} title={`${stackCount} object${stackCount === 1 ? '' : 's'} on the stack`} style={{ fontSize: '0.55rem', fontWeight: 900, color: '#fbbf24', border: '1px solid rgba(251, 191, 36, 0.45)', background: 'rgba(251, 191, 36, 0.1)', borderRadius: '8px', padding: '1px 6px' }}>⚡ {stackCount} on stack</span>
               )}
               {targetCount !== null && (
-                <span data-cm-target-count={targetCount} title="Legal targets on this lane" style={{ fontSize: '0.55rem', fontWeight: 900, color: targetCount > 0 ? '#fde68a' : '#475569', border: `1px solid ${targetCount > 0 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: '8px', padding: '1px 6px' }}>{targetCount} target{targetCount === 1 ? '' : 's'}</span>
+                <span data-cm-target-count={targetCount} title="Legal targets on this lane" style={{ fontSize: '0.55rem', fontWeight: 900, color: targetCount > 0 ? '#fde68a' : 'var(--text-subtle)', border: `1px solid ${targetCount > 0 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: '8px', padding: '1px 6px' }}>{targetCount} target{targetCount === 1 ? '' : 's'}</span>
               )}
               <button
                 onClick={() => handlers.pinSeat?.(pinned ? null : seatId)}
                 title={pinned ? 'Unpin — let the focus follow the game again' : 'Pin this lane as the focused one'}
-                style={{ background: pinned ? `${accent}33` : 'none', border: `1px solid ${pinned ? accent : 'rgba(255,255,255,0.1)'}`, color: pinned ? accent : '#64748b', cursor: 'pointer', padding: '2px 4px', borderRadius: '6px', display: 'flex', alignItems: 'center' }}
+                style={{ background: pinned ? `${accent}33` : 'none', border: `1px solid ${pinned ? accent : 'rgba(255,255,255,0.1)'}`, color: pinned ? accent : 'var(--text-muted)', cursor: 'pointer', padding: '2px 4px', borderRadius: '6px', display: 'flex', alignItems: 'center' }}
               >
                 <Pin size={10} />
               </button>
@@ -834,7 +837,7 @@ function SeatLane({
                 padding: '6px 10px', fontSize: '0.68rem', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap'
               }}
             >
-              Use built-in opponent
+              Use Practice for all seats
             </button>
             <button
               onClick={handlers.dismissPracticeOffer}
@@ -862,14 +865,15 @@ function SeatLane({
           ? { position: 'absolute', bottom: '8px', left: '10px', zIndex: 30 }
           : { position: 'absolute', top: '8px', left: '10px', zIndex: 30 }}>
         <PlayerNameplate
+          modelLabel={modelLabel}
           side={seatId}
-          name={mine ? 'You' : persona.short}
-          subtitle={mine ? undefined : persona.title}
+          name={mine ? (playerProfile?.name || 'You') : persona.short}
+          subtitle={mine ? playerProfile?.title : persona.title}
           accent={mine ? undefined : persona.accent}
           avatarUrl={portraitUrl}
           previewOpponent={mine ? undefined : persona}
           thinking={mine ? undefined : thinking}
-          offline={mine ? undefined : offline}
+          offline={offline}
           fallbackOpponent={mine ? undefined : fallbackOpponent}
           life={life}
           isActive={isActive}
@@ -912,12 +916,12 @@ function SeatLane({
                 transition: 'all 0.2s ease'
               }}
             >
-              <div className="card-back-pattern" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'rgba(255,255,255,0.3)' }}>
+              <div className="card-back-pattern" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)' }}>
                 {library.length}
               </div>
             </div>
             <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
-              <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Draw</span>
+              <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', fontWeight: 600 }}>Draw</span>
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1006,11 +1010,11 @@ function SeatLane({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
             <div className="card-back" style={{ width: '54px', height: '76px', borderRadius: '6px' }}>
-              <div className="card-back-pattern" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'rgba(255,255,255,0.3)' }}>
+              <div className="card-back-pattern" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)' }}>
                 {library.length}
               </div>
             </div>
-            <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Library</span>
+            <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', fontWeight: 600 }}>Library</span>
           </div>
         )}
 
@@ -1033,14 +1037,14 @@ function SeatLane({
               transition: 'box-shadow 0.15s ease, transform 0.15s ease'
             }}>
               <ZonePreview card={graveyard[graveyard.length - 1]} filter="grayscale(0.3)" />
-              <span style={{ position: 'absolute', bottom: '2px', right: '2px', background: 'rgba(0,0,0,0.85)', color: '#e2e8f0', fontSize: '0.5rem', fontWeight: 900, padding: '1px 3px', borderRadius: '3px' }}>
+              <span style={{ position: 'absolute', bottom: '2px', right: '2px', background: 'rgba(0,0,0,0.85)', color: 'var(--text-primary)', fontSize: '0.5rem', fontWeight: 900, padding: '1px 3px', borderRadius: '3px' }}>
                 {graveyard.length}
               </span>
             </div>
           ) : (
             <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px solid rgba(255,255,255,0.04)', borderRadius: '6px', backgroundColor: 'rgba(0,0,0,0.3)', transition: 'box-shadow 0.15s ease' }} />
           )}
-          <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Grave ({graveyard.length})</span>
+          <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', fontWeight: 600 }}>Grave ({graveyard.length})</span>
         </div>
 
         {/* Exile */}
@@ -1069,7 +1073,7 @@ function SeatLane({
               EXILE
             </div>
           )}
-          <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 600 }}>Exile ({exile.length})</span>
+          <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', fontWeight: 600 }}>Exile ({exile.length})</span>
         </div>
       </div>
 
@@ -1162,6 +1166,7 @@ function SeatLane({
           >
             Exit Arena
           </button>
+          <button onClick={handlers.openPreferences} className="btn-secondary" style={{fontSize:'0.65rem',padding:'6px 8px',justifyContent:'center'}}>Appearance &amp; profile</button>
         </div>
       ) : (
         /* Hand — card backs, or face-up CardWidgets when revealed */
@@ -1215,7 +1220,7 @@ function SeatLane({
           <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#c084fc', fontFamily: 'Outfit', marginTop: '6px' }}>
             {hand.length} cards{!handRevealed && revealedHandIds.length > 0 ? ` · ${hand.length - revealedHandIds.length} hidden` : ''}
           </span>
-          <span style={{ fontSize: '0.55rem', color: '#64748b', fontWeight: 600 }}>
+          <span style={{ fontSize: '0.55rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             {persona.short}&apos;s hand{handRevealed ? ' · REVEALED' : ''}
           </span>
         </div>

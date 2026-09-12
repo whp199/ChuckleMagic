@@ -1,5 +1,6 @@
 import { spellManaValue } from './delayedMana';
 import { zoneKey, seatOfPermanent } from './seats';
+import { cardColors } from './colors';
 
 export const withinControllerGraveyard = (state, card, controller = null) => {
   if (!state || !card) return false;
@@ -12,6 +13,7 @@ export const matchesCounterFilter = (item, filter = { any:true }, state = null) 
   const ability = !!(item?.isAbility || item?.isTrigger || card.isAbility || card.isTrigger || /^(?:Activated|Triggered) Ability$/i.test(card.typeLine || ''));
   if (filter.abilityOnly) return ability;
   if (ability) return !!filter.allowAbilities;
+  if (filter.color && !cardColors(card).has(filter.color)) return false;
   if (filter.controllerGraveyardCap && !withinControllerGraveyard(state, card, item.controller)) return false;
   // EDHREC — "spell with mana value N" (Mental Misstep): an exact mana value.
   if (filter.mvExact !== undefined && spellManaValue(card) !== filter.mvExact) return false;

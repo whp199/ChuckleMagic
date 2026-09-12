@@ -77,7 +77,8 @@ export const hasTurnBasedAction = (state, side) => {
   // (services/tableSeats.js `idleDeclarationWindow`) — the engine cannot see
   // the queue and keeps rule 10a's answer.
   if (isActive && step === 'declareAttackers') return seatIsAi(state, side) || !state?.attackersDeclared;
-  if (!isActive && step === 'declareBlockers') return attackersAimedAt(state, side).length > 0;
+  if (!isActive && step === 'declareBlockers') return !state.blocksDeclared &&
+    !state.blocksDeclaredBy?.[side] && attackersAimedAt(state, side).length > 0;
   return false;
 };
 
@@ -709,7 +710,7 @@ export const turnActionAvailable = (state, side) => {
   // window only ever opens for the attacked side, so the answer is the
   // unconditional string this replaces.
   if (!isActive && step === 'declareBlockers') {
-    return attackersAimedAt(state, side).length > 0 ? 'blockers to declare' : null;
+    return hasTurnBasedAction(state, side) ? 'blockers to declare' : null;
   }
   return null;
 };

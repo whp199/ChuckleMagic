@@ -1,0 +1,68 @@
+{
+  "cards": [
+    {
+      "name": "Guardian Project",
+      "typeLine": "Enchantment",
+      "rulesText": "Whenever a nontoken creature you control enters, if it doesn't have the same name as another creature you control or a creature card in your graveyard, draw a card.",
+      "manaCost": "{3}{G}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "4f9e07ae-6341-4b46-9f77-f17ab659d266"
+    },
+    {
+      "name": "Land Tax",
+      "typeLine": "Enchantment",
+      "rulesText": "At the beginning of your upkeep, if an opponent controls more lands than you, you may search your library for up to three basic land cards, reveal them, put them into your hand, then shuffle.",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "oracleId": "d2d9ecea-7925-420e-98b9-2f87f41f387c"
+    },
+    {
+      "name": "Field of the Dead",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\n{T}: Add {C}.\nWhenever this land or another land you control enters, if you control seven or more lands with different names, create a 2/2 black Zombie creature token.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "aa959340-c869-4caa-92c7-572bd8d23eef"
+    },
+    {
+      "name": "Padeem, Consul of Innovation",
+      "typeLine": "Legendary Creature — Vedalken Artificer",
+      "rulesText": "Artifacts you control have hexproof. (They can't be the targets of spells or abilities your opponents control.)\nAt the beginning of your upkeep, if you control the artifact with the greatest mana value or tied for the greatest mana value, draw a card.",
+      "manaCost": "{3}{U}",
+      "cmc": 4,
+      "power": "1",
+      "toughness": "4",
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "0c7ba712-6a99-4d2f-9242-a2163a11f69c"
+    }
+  ]
+}

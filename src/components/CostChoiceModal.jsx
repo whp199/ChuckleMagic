@@ -16,7 +16,7 @@ const VERB = {
 // Pick the cards that pay a cost atom (0.3.0 R2) — "Sacrifice a creature",
 // "Discard three cards", "Tap ten untapped Elves you control". One modal per
 // atom that needs a choice; Tabletop walks the list in order.
-export default function CostChoiceModal({ need, candidates = [], sourceName, onConfirm, onCancel, powerOf: powerOfProp = null, showAbilityText = false }) {
+export default function CostChoiceModal({ need, candidates = [], sourceName, onConfirm, onCancel, powerOf: powerOfProp = null, showAbilityText = false, selectableIds = null }) {
   const [picked, setPicked] = useState([]);
   const dialog = useRef(null);
   useEffect(() => {
@@ -56,6 +56,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
     .reduce((n, c) => n + powerOf(c), 0);
 
   const toggle = (instanceId) => {
+    if(selectableIds&&!selectableIds.includes(instanceId))return;
     setPicked(prev => prev.includes(instanceId)
       ? prev.filter(id => id !== instanceId)
       // A threshold has no upper bound — over-crewing is legal, and refusing
@@ -89,7 +90,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(7, 5, 12, 0.94)', backdropFilter: 'blur(14px)',
       display: 'flex', flexDirection: 'column', zIndex: 2400,
-      padding: '24px 32px', color: '#f8fafc', fontFamily: 'Outfit, Inter, sans-serif'
+      padding: '24px 32px', color: 'var(--text-heading)', fontFamily: 'Outfit, Inter, sans-serif'
     }}>
       <div style={{
         display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -109,7 +110,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
                   ? `Choose ${need.min}–${required} targets`
                 : `${verb} ${required === candidates.length && need.count === 'hand' ? 'your hand' : required}`)}
           </span>
-          <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             {['target','mode','choice'].includes(need.atom.kind) ? `for ${sourceName}` : `to pay ${sourceName}'s cost`} · {threshold !== null
               ? `${total}/${threshold} power chosen`
               : `${picked.length}/${required} chosen`}
@@ -120,7 +121,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
             onClick={() => onConfirm(picked)}
             disabled={!ready}
             id="btn-cost-confirm"
-            className="btn-primary"
+            className="btn-premium"
             style={{
               display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 16px',
               fontSize: '0.72rem', opacity: ready ? 1 : 0.4, cursor: ready ? 'pointer' : 'not-allowed'
@@ -138,29 +139,29 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
         </div>
       </div>
 
-      {need.description && <p style={{ color: '#cbd5e1', lineHeight: 1.5, margin: '0 0 16px' }}>{need.description}</p>}
+      {need.description && <p style={{ color: 'var(--text-soft)', lineHeight: 1.5, margin: '0 0 16px' }}>{need.description}</p>}
 
       <div style={{
         flex: 1, overflowY: 'auto', display: 'flex', flexWrap: 'wrap', gap: '16px',
         alignContent: 'flex-start'
       }}>
         {candidates.length === 0 ? (
-          <div style={{ color: '#475569', fontSize: '0.85rem', fontStyle: 'italic' }}>
+          <div style={{ color: 'var(--text-subtle)', fontSize: '0.85rem', fontStyle: 'italic' }}>
             {need.emptyText || (need.atom.kind==='target'?'No legal targets remain.':'Nothing available to pay this cost.')}
           </div>
         ) : candidates.map(card => {
-          const isPicked = picked.includes(card.instanceId);
+          const isPicked = picked.includes(card.instanceId),disabled=!!selectableIds&&!selectableIds.includes(card.instanceId);
           return (
             <div
               key={card.instanceId}
-              role="button" tabIndex={0} aria-pressed={isPicked} aria-label={card.name}
+              role="button" tabIndex={0} aria-pressed={isPicked} aria-disabled={disabled} aria-label={card.name}
               onClick={() => toggle(card.instanceId)}
               onKeyDown={event => {
                 if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(card.instanceId); }
               }}
               id={`cost-pick-${card.instanceId}`}
               style={{
-                width: showAbilityText ? '320px' : '150px', maxWidth: '100%', borderRadius: '8px', overflow: 'hidden', cursor: 'pointer',
+                width: showAbilityText ? '320px' : '150px', maxWidth: '100%', borderRadius: '8px', overflow: 'hidden', cursor: disabled?'default':'pointer',
                 ...(showAbilityText ? {padding:'18px',backgroundColor:'#171321',boxSizing:'border-box'} : {}),
                 border: isPicked ? '2px solid #fb7185' : '1px solid rgba(255,255,255,0.08)',
                 boxShadow: isPicked ? '0 0 18px rgba(251,113,133,0.45)' : '0 4px 14px rgba(0,0,0,0.5)',
@@ -170,8 +171,9 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
             >
               {showAbilityText ? <>
                 <div style={{fontSize:'1rem',fontWeight:700,lineHeight:1.4,marginBottom:12}}>{card.name}</div>
-                <div style={{fontSize:'0.9rem',lineHeight:1.6,color:'#e2e8f0',whiteSpace:'pre-line'}}>{card.rulesText}</div>
+                <div style={{fontSize:'0.9rem',lineHeight:1.6,color:'var(--text-primary)',whiteSpace:'pre-line'}}>{card.rulesText}</div>
               </> : card.isPlayerTarget ? <div style={{padding:'24px 8px',textAlign:'center',fontWeight:700}}>{card.name}</div> : <CardWidget card={card} canInteract={false} showActionsMenu={false} />}
+              {disabled&&<div style={{padding:6,fontSize:12,textAlign:'center',color:'var(--text-secondary)'}}>Cannot choose this card</div>}
               {card.targetZoneLabel && <div style={{padding:'6px',fontSize:'0.75rem',textAlign:'center'}}>{card.targetZoneLabel}</div>}
             </div>
           );

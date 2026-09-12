@@ -1,0 +1,279 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Ojer Taq, Deepest Foundation // Temple of Civilization",
+      "typeLine": "Legendary Creature — God",
+      "rulesText": "Vigilance\nIf one or more creature tokens would be created under your control, three times that many of those tokens are created instead.\nWhen Ojer Taq dies, return it to the battlefield tapped and transformed under its owner's control.",
+      "manaCost": "{4}{W}{W}",
+      "cmc": 6,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "(Transforms from Ojer Taq, Deepest Foundation.)\n{T}: Add {W}.\n{2}{W}, {T}: Transform this land. Activate only if you attacked with three or more creatures this turn and only as a sorcery.",
+      "cardFaces": [
+        {
+          "name": "Ojer Taq, Deepest Foundation",
+          "keywords": [
+            "Vigilance"
+          ],
+          "typeLine": "Legendary Creature — God",
+          "rulesText": "Vigilance\nIf one or more creature tokens would be created under your control, three times that many of those tokens are created instead.\nWhen Ojer Taq dies, return it to the battlefield tapped and transformed under its owner's control.",
+          "manaCost": "{4}{W}{W}",
+          "colors": [
+            "W"
+          ],
+          "power": "6",
+          "toughness": "6"
+        },
+        {
+          "name": "Temple of Civilization",
+          "keywords": [
+            "Transform"
+          ],
+          "typeLine": "Land",
+          "rulesText": "(Transforms from Ojer Taq, Deepest Foundation.)\n{T}: Add {W}.\n{2}{W}, {T}: Transform this land. Activate only if you attacked with three or more creatures this turn and only as a sorcery.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Lotus Cobra",
+      "typeLine": "Creature — Snake",
+      "rulesText": "Landfall — Whenever a land you control enters, add one mana of any color.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Landfall"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Go for the Throat",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target nonartifact creature.",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "name": "Stifle",
+      "typeLine": "Instant",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "rulesText": "Counter target activated or triggered ability. (Mana abilities can’t be targeted.)",
+      "colors": [
+        "U"
+      ],
+      "keywords": []
+    },
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Nature's Claim",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target artifact or enchantment. Its controller gains 4 life.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "decks": [
+        "Draconic Rage"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ]
+    },
+    {
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "decks": [
+        "Mind Flayarrrs",
+        "Forces of the Imperium"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ]
+    },
+    {
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "decks": [
+        "Planar Portal",
+        "Mind Flayarrrs",
+        "Forces of the Imperium"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ]
+    },
+    {
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+    },
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Phyrexian Metamorph",
+      "typeLine": "Artifact Creature — Phyrexian Shapeshifter",
+      "rulesText": "({U/P} can be paid with either {U} or 2 life.)\nYou may have this creature enter as a copy of any artifact or creature on the battlefield, except it's an artifact in addition to its other types.",
+      "manaCost": "{3}{U/P}",
+      "cmc": 4,
+      "power": "0",
+      "toughness": "0",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "decks": [
+        "Lorehold Legacies",
+        "Forces of the Imperium"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "W"
+      ]
+    },
+    {
+      "name": "Elvish Visionary",
+      "typeLine": "Creature — Elf Shaman",
+      "rulesText": "When this creature enters, draw a card.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "c6a3a882-a127-4590-93d7-679ef4313efe"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Walking Ballista",
+      "typeLine": "Artifact Creature — Construct",
+      "rulesText": "This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+      "manaCost": "{X}{X}",
+      "cmc": 0,
+      "power": "0",
+      "toughness": "0",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    }
+  ]
+}

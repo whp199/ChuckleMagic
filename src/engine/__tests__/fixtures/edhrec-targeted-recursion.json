@@ -1,0 +1,40 @@
+{
+  "cards": [
+    {
+      "name": "Noxious Revival",
+      "typeLine": "Instant",
+      "rulesText": "({G/P} can be paid with either {G} or 2 life.)\nPut target card from a graveyard on top of its owner's library.",
+      "manaCost": "{G/P}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "97cabeda-9fe3-490d-99b4-4c8d87c17157"
+    },
+    {
+      "name": "Unearth",
+      "typeLine": "Sorcery",
+      "rulesText": "Return target creature card with mana value 3 or less from your graveyard to the battlefield.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "keywords": [
+        "Cycling"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "4e0b647a-6e1a-421b-bca9-8d5e346bda80"
+    }
+  ]
+}

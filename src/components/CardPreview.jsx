@@ -85,10 +85,10 @@ export default function CardPreview({ card, statics }) {
           <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
             {card.name} <span style={{ color: '#a78bfa', fontSize: '0.8rem' }}>{card.manaCost}</span>
           </div>
-          <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontStyle: 'italic', marginBottom: '10px' }}>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontStyle: 'italic', marginBottom: '10px' }}>
             {card.typeLine}
           </div>
-          <p style={{ flex: 1, overflow: 'hidden', fontSize: '0.8rem', color: '#cbd5e1', lineHeight: 1.5, whiteSpace: 'pre-wrap', margin: 0 }}>
+          <p style={{ flex: 1, overflow: 'hidden', fontSize: '0.8rem', color: 'var(--text-soft)', lineHeight: 1.5, whiteSpace: 'pre-wrap', margin: 0 }}>
             {card.activeFaceFlipped && card.backRulesText ? card.backRulesText : card.rulesText}
           </p>
         </div>

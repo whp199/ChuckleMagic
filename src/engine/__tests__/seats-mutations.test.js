@@ -52,7 +52,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield } from '../mutations';
 import { runStateBasedActions } from '../sba';
 import { emitPermanentLeft } from '../events';
-import { evaluateLandEntry } from '../landEntry';
+
 import { rankForAi } from '../cardPick';
 import { phaseInFor } from '../phasing';
 import { isLifeLocked, isPlayerProtected, protectionReplacements } from '../playerProtection';
@@ -429,7 +429,7 @@ describe('1A — an AI seat decides inline; the human is asked', () => {
     });
     const scry = apply(played, [{ type: 'LOOK_TOP', controller: 'player', amount: 1, mode: 'scry' }], 'player');
     expect(scry.pendingLookRequest).toBeUndefined();
-    expect(log(scry)).toMatch(/^PLAYER keeps "Island" on top\.$/m);
+    expect(log(scry)).toMatch(/PLAYER looks at 1 card\(s\), keeps 1 on top/);
     const clone = creature('player_clone', 'player', 'Clone', {
       typeLine: 'Creature — Shapeshifter', power: '0', toughness: '0',
       rulesText: 'You may have Clone enter as a copy of any creature on the battlefield.'
@@ -480,16 +480,16 @@ describe('1A — an AI seat decides inline; the human is asked', () => {
     const scry = apply(base, [{ type: 'LOOK_TOP', controller: 'ai3', amount: 1, mode: 'scry' }], 'ai3');
     expect(scry.pendingLookRequest).toBeUndefined();
     expect(names(scry.ai3Library)).toEqual(['Island', 'Under']);
-    expect(log(scry)).toMatch(/^AI3 keeps "Island" on top\.$/m);
+    expect(log(scry)).toMatch(/AI3 looks at 1 card\(s\), keeps 1 on top/);
 
     const surveil = apply(base, [{ type: 'LOOK_TOP', controller: 'ai3', amount: 1, mode: 'surveil' }], 'ai3');
     expect(names(surveil.ai3Graveyard)).toEqual(['Island']);
     expect(names(surveil.ai3Library)).toEqual(['Under']);
     expect(names(surveil.aiLibrary)).toEqual(['Not mine']);
-    expect(log(surveil)).toMatch(/^AI3 surveils "Island" into the graveyard\.$/m);
+    expect(log(surveil)).toMatch(/puts 1 into the graveyard/);
 
-    const human = apply(base, [{ type: 'LOOK_TOP', controller: 'player', amount: 2, mode: 'scry' }], 'player');
-    expect(human.pendingLookRequest).toMatchObject({ side: 'player', mode: 'scry', remaining: 2 });
+    const human = apply({...base,playerLibrary:[land('player_top','player','Forest')]}, [{ type: 'LOOK_TOP', controller: 'player', amount: 2, mode: 'scry' }], 'player');
+    expect(human.pendingResolutionChoice).toMatchObject({controller:'player',resumeKey:'lookOrder',max:1,payload:{mode:'scry'}});
   });
 
   it('REQUEST_CHOICE for ai2 over ai3Graveyard picks with rankForAi and moves the card under ai2', () => {
@@ -672,7 +672,7 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
     expect(names(s.aiHand)).toEqual(['Forest']);
     expect(names(s.aiGraveyard)).toEqual(['Big']);
     expect(log(s)).toMatch(/^AI discards 1 card\(s\): "Big"\.$/m);
-    expect(log(s)).toMatch(/^AI keeps "Island" on top\.$/m);
+    expect(log(s)).toMatch(/AI looks at 1 card\(s\), keeps 1 on top/);
   });
 });
 
@@ -755,7 +755,7 @@ describe("1A — the S18 leaves: a player's protection and phasing for a third s
     expect(log(s)).toMatch(/^\[Phasing\] AI3's "AI3 Bear" phases out\.$/m);
   });
 
-  it('two seats: the grant and the phase-out deep-equal the pre-step output', () => {
+  it('two seats: phasing records last-known stats and restores the original object', () => {
     const state = twoSeatState({ logHistory: ['prior'] });
     const granted = apply(state, [{ type: 'GRANT_PLAYER_PROTECTION', side: 'ai', everything: true, sourceName: 'The One Ring' }], 'ai');
     expect(granted).toEqual({
@@ -771,7 +771,7 @@ describe("1A — the S18 leaves: a player's protection and phasing for a third s
       ...board,
       playerBattlefield: [],
       aiBattlefield: [titan],
-      playerPhasedOut: [{ ...bear, phasedOut: true, phasedOutFrom: 'player' }],
+      playerPhasedOut: [{ ...bear, lastKnownPower: 2, lastKnownToughness: 2, phasedOut: true, phasedOutFrom: 'player' }],
       aiPhasedOut: [],
       logHistory: ['[Phasing] PLAYER\'s "Grizzly Bears" phases out.']
     });
@@ -881,34 +881,5 @@ describe('1A — a wipe names only seats at this table; the land-entry policy ar
     expect(names(four.ai2Battlefield)).toEqual(['Grizzly Bears']);
   });
 
-  it("a karoo bounce, a scry and a surveil the evaluator hands to ai2's policy arm are logged for AI2", () => {
-    const forest = land('ai2_f1', 'ai2');
-    const karoo = land('ai2_k', 'ai2', 'Simic Growth Chamber');
-    evaluateLandEntry.mockReturnValueOnce({ tapped: true, aiBounce: true, log: 'Simic Growth Chamber enters tapped; AI2 returns a land to its hand.' });
-    const bounced = enterBattlefield(fourSeatState({ ai2Battlefield: [forest] }), karoo, 'ai2', {});
-    expect(names(bounced.ai2Battlefield)).toEqual(['Simic Growth Chamber']);
-    expect(names(bounced.ai2Hand)).toEqual(['Forest']);
-    expect(bounced.logHistory.at(-1)).toBe('AI2 returns "Forest" to its hand.');
 
-    const temple = land('ai2_t', 'ai2', 'Temple of Mystery');
-    const lib = fourSeatState({ ai2Library: [spell('ai2_l1', 'ai2', 'Top Spell', 3), land('ai2_l2', 'ai2', 'Island')] });
-    evaluateLandEntry.mockReturnValueOnce({ tapped: true, aiScry: true, log: 'Temple of Mystery enters tapped; AI2 scries 1.' });
-    const scried = enterBattlefield(lib, temple, 'ai2', {});
-    expect(names(scried.ai2Library)).toEqual(['Island', 'Top Spell']);
-    expect(scried.logHistory.at(-1)).toBe('AI2 bottoms "Top Spell".');
-    evaluateLandEntry.mockReturnValueOnce({ tapped: true, aiScry: true, log: 'Temple of Mystery enters tapped; AI2 scries 1.' });
-    const kept = enterBattlefield(fourSeatState({ ai2Library: [land('ai2_l2', 'ai2', 'Island')] }), temple, 'ai2', {});
-    expect(kept.logHistory.at(-1)).toBe('AI2 keeps "Island" on top.');
-    evaluateLandEntry.mockReturnValueOnce({ tapped: true, aiSurveil: true, log: 'Temple enters tapped; AI2 surveils 1.' });
-    const surveilled = enterBattlefield(lib, temple, 'ai2', {});
-    expect(names(surveilled.ai2Graveyard)).toEqual(['Top Spell']);
-    expect(surveilled.logHistory.at(-1)).toBe('AI2 surveils "Top Spell" into the graveyard.');
-
-    // The ai chair, through the REAL evaluator's karoo arm: the same line as always.
-    const bounceLand = land('ai_k', 'ai', 'Simic Growth Chamber');
-    bounceLand.rulesText = 'Simic Growth Chamber enters tapped.\nWhen Simic Growth Chamber enters, return a land you control to its owner\'s hand.\n{T}: Add {G}{U}.';
-    const two = enterBattlefield(twoSeatState({ aiBattlefield: [land('ai_f1', 'ai')] }), bounceLand, 'ai', {});
-    expect(names(two.aiHand)).toEqual(['Forest']);
-    expect(two.logHistory.at(-1)).toBe('AI returns "Forest" to its hand.');
-  });
 });

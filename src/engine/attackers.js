@@ -500,14 +500,19 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     }).join(', ')}.`
     : `Combat: ${label} declares no attackers.`);
 
+  const previousAttackers=working.attackedCreatureRefsThisTurn || [];
+  const newlyAttacked=declared.filter(d=>!previousAttackers.some(r=>r.controller===side&&
+    r.cardId===d.card.instanceId&&r.enteredAt===(d.card.enteredAt??null)))
+    .map(d=>({controller:side,cardId:d.card.instanceId,enteredAt:d.card.enteredAt??null}));
   let next = {
     ...working,
+    ...(newlyAttacked.length?{attackedCreatureRefsThisTurn:[...previousAttackers,...newlyAttacked]}:{}),
     [fieldKey]: field,
     [poolKey]: pool,
     attackersDeclared: true,
     // EDHREC — "you attacked with two or more creatures this turn" (Minas
     // Tirith): the declared count per seat, cleared with the turn.
-    attackedWithThisTurn: { ...(working.attackedWithThisTurn || {}), [side]: (working.attackedWithThisTurn?.[side] || 0) + declared.length },
+    attackedWithThisTurn: { ...(working.attackedWithThisTurn || {}), [side]: (working.attackedWithThisTurn?.[side] || 0) + newlyAttacked.length },
     logHistory: [...(state.logHistory || []), ...logs]
   };
 
@@ -532,7 +537,8 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       {
         type: 'attack', controller: side, subject: attacker,
         defender, walkerId: attacker.attackingWalkerId || null,
-        payload: { wasGoaded: goadersOf(next, attacker, statics).length > 0 },
+        payload: { wasGoaded: goadersOf(next, attacker, statics).length > 0,
+          opponentsAttacked:new Set(declared.filter(d=>!d.walker).map(d=>d.defender)).size },
         batchIndex: i, batchSize: declared.length, batchSubjects: declared.map(d=>d.card)
       },
       triggerCtx);

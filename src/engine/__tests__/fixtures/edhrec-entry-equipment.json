@@ -1,0 +1,146 @@
+{
+  "cards": [
+    {
+      "name": "Mithril Coat",
+      "typeLine": "Legendary Artifact — Equipment",
+      "rulesText": "Flash\nIndestructible\nWhen Mithril Coat enters, attach it to target legendary creature you control.\nEquipped creature has indestructible.\nEquip {3}",
+      "manaCost": "{3}",
+      "cmc": 3,
+      "keywords": [
+        "Indestructible",
+        "Equip",
+        "Flash"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "3dc364f3-3094-4660-80ca-9418588c7fde"
+    },
+    {
+      "name": "Hammer of Nazahn",
+      "typeLine": "Legendary Artifact — Equipment",
+      "rulesText": "Whenever Hammer of Nazahn or another Equipment you control enters, you may attach that Equipment to target creature you control.\nEquipped creature gets +2/+0 and has indestructible.\nEquip {4}",
+      "manaCost": "{4}",
+      "cmc": 4,
+      "keywords": [
+        "Equip"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "e3955573-3db5-490e-903e-65e0172a9202"
+    },
+    {
+      "name": "Sigarda's Aid",
+      "typeLine": "Enchantment",
+      "rulesText": "You may cast Aura and Equipment spells as though they had flash.\nWhenever an Equipment you control enters, you may attach it to target creature you control.",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "oracleId": "4f5f2792-0cc4-4caa-b798-2ee9597f2524"
+    },
+    {
+      "name": "Shadowspear",
+      "typeLine": "Legendary Artifact — Equipment",
+      "rulesText": "Equipped creature gets +1/+1 and has trample and lifelink.\n{1}: Permanents your opponents control lose hexproof and indestructible until end of turn.\nEquip {2}",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "keywords": [
+        "Equip"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "8b27326f-e7b8-4a4d-b589-df459246d19a"
+    },
+    {
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487"
+    },
+    {
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+    },
+    {
+      "name": "Sram, Senior Edificer",
+      "typeLine": "Legendary Creature — Dwarf Advisor",
+      "rulesText": "Whenever you cast an Aura, Equipment, or Vehicle spell, draw a card.",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "oracleId": "7e00b0cd-d212-4604-ba07-da21f4fe00b0"
+    },
+    {
+      "name": "Lightning Greaves",
+      "typeLine": "Artifact — Equipment",
+      "rulesText": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "keywords": [
+        "Equip"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "ca204b66-8d0c-431a-8d34-282f7c2d17da"
+    },
+    {
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+    },
+    {
+      "name": "Nature's Claim",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target artifact or enchantment. Its controller gains 4 life.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "6d4e558e-9109-4918-a082-fdcbaffd516b"
+    }
+  ]
+}

@@ -1,0 +1,213 @@
+{
+  "cards": [
+    {
+      "name": "Malakir Rebirth // Malakir Mire",
+      "typeLine": "Instant",
+      "rulesText": "Choose target creature. You lose 2 life. Until end of turn, that creature gains \"When this creature dies, return it to the battlefield tapped under its owner's control.\"",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "keywords": [],
+      "oracleId": "a731e87b-8d99-4b64-8ee3-8e540d652366",
+      "layout": "modal_dfc",
+      "cardFaces": [
+        {
+          "name": "Malakir Rebirth",
+          "typeLine": "Instant",
+          "rulesText": "Choose target creature. You lose 2 life. Until end of turn, that creature gains \"When this creature dies, return it to the battlefield tapped under its owner's control.\"",
+          "manaCost": "{B}",
+          "colors": [
+            "B"
+          ]
+        },
+        {
+          "name": "Malakir Mire",
+          "typeLine": "Land",
+          "rulesText": "This land enters tapped.\n{T}: Add {B}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ],
+      "backRulesText": "This land enters tapped.\n{T}: Add {B}."
+    },
+    {
+      "name": "Rancor",
+      "typeLine": "Enchantment \u2014 Aura",
+      "rulesText": "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen this Aura is put into a graveyard from the battlefield, return it to its owner's hand.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Enchant"
+      ],
+      "oracleId": "9d2d6479-531c-4ce1-b52b-00e36fa63b64"
+    },
+    {
+      "name": "Kaya's Ghostform",
+      "typeLine": "Enchantment \u2014 Aura",
+      "rulesText": "Enchant creature or planeswalker you control\nWhen enchanted permanent dies or is put into exile, return that card to the battlefield under your control.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "keywords": [
+        "Enchant"
+      ],
+      "oracleId": "b15c6203-6311-44eb-916d-a4c271960c74"
+    },
+    {
+      "name": "Grizzly Bears",
+      "typeLine": "Creature \u2014 Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+    },
+    {
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "oracleId": "4457ed35-7c10-48c8-9776-456485fdf070"
+    },
+    {
+      "name": "Swords to Plowshares",
+      "typeLine": "Instant",
+      "rulesText": "Exile target creature. Its controller gains life equal to its power.",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "keywords": [],
+      "oracleId": "b1544f21-7e98-461b-aed5-e748b0168c52"
+    },
+    {
+      "name": "Forest",
+      "typeLine": "Basic Land \u2014 Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+    },
+    {
+      "name": "Swamp",
+      "typeLine": "Basic Land \u2014 Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "keywords": [],
+      "oracleId": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68"
+    },
+    {
+      "name": "Mountain",
+      "typeLine": "Basic Land \u2014 Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "oracleId": "a3fb7228-e76b-4e96-a40e-20b5fed75685"
+    },
+    {
+      "name": "Narset, Parter of Veils",
+      "typeLine": "Legendary Planeswalker \u2014 Narset",
+      "rulesText": "Each opponent can't draw more than one card each turn.\n\u22122: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "loyalty": "5",
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "keywords": [],
+      "oracleId": "ab26fbe2-e808-48b9-8d0d-3fbb6c3d554f"
+    },
+    {
+      "name": "Lathril, Blade of the Elves",
+      "typeLine": "Legendary Creature \u2014 Elf Noble",
+      "rulesText": "Menace (This creature can't be blocked except by two or more creatures.)\nWhenever Lathril deals combat damage to a player, create that many 1/1 green Elf Warrior creature tokens.\n{T}, Tap ten untapped Elves you control: Each opponent loses 10 life and you gain 10 life.",
+      "manaCost": "{2}{B}{G}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "3",
+      "colors": [
+        "B",
+        "G"
+      ],
+      "colorIdentity": [
+        "B",
+        "G"
+      ],
+      "keywords": [
+        "Menace"
+      ],
+      "oracleId": "9b568c34-ba0a-44a7-a0ee-bee3a37b3396"
+    },
+    {
+      "name": "Noxious Revival",
+      "typeLine": "Instant",
+      "rulesText": "({G/P} can be paid with either {G} or 2 life.)\nPut target card from a graveyard on top of its owner's library.",
+      "manaCost": "{G/P}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "97cabeda-9fe3-490d-99b4-4c8d87c17157"
+    }
+  ]
+}

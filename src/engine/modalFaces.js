@@ -1,0 +1,50 @@
+import {restoreTransformFront} from './transform';
+// Printed face choice is a play decision. Previewing a face never changes it.
+// This leaf is shared by the UI, land plays and zone-change restoration.
+const CHARACTERISTICS=['name','typeLine','rulesText','manaCost','cmc','power','toughness','loyalty','colors','color','keywords',
+ 'imageUrl','backImageUrl','backRulesText'];
+
+export const restoreModalFront=card=>{
+ card=restoreTransformFront(card);
+ if(!card?.modalFront)return card;
+ const restored={...card};for(const key of CHARACTERISTICS)delete restored[key];
+ Object.assign(restored,card.modalFront);delete restored.modalFront;delete restored.modalFaceIndex;
+ return restored;
+};
+
+export const modalLandFaces=card=>{
+ if(!card||card.isToken||card.layout!=='modal_dfc'||card.cardFaces?.length!==2)return [];
+ const front=restoreModalFront(card);
+ return front.cardFaces.flatMap((face,index)=>{
+  const typeLine=face.typeLine||(index===0?front.typeLine:null);
+  const rulesText=face.rulesText??(index===0?front.rulesText:front.backRulesText);
+  return /\bland\b/i.test(typeLine||'')&&typeof rulesText==='string'
+   ?[{index,name:face.name,typeLine,rulesText,colors:face.colors||[],imageUrl:face.imageUrl??(index===0?front.imageUrl:front.backImageUrl)}]:[];
+ });
+};
+
+export const landFaceForPlay=(card,index)=>{
+ if(!card)return null;
+ if(card.layout!=='modal_dfc')return (index===undefined||index===0)&&/\bland\b/i.test(card.typeLine||'')?card:null;
+ const faces=modalLandFaces(card),face=faces.find(f=>f.index===(index??faces[0]?.index));
+ if(!face)return null;
+ const front=restoreModalFront(card);
+ return {...front,name:face.name,typeLine:face.typeLine,rulesText:face.rulesText,manaCost:'',cmc:0,
+  power:null,toughness:null,loyalty:null,colors:face.colors,color:'',keywords:[],imageUrl:face.imageUrl,
+  backImageUrl:face.index===1?front.imageUrl:front.backImageUrl,
+  backRulesText:face.index===1?front.rulesText:front.backRulesText,
+  modalFaceIndex:face.index,modalFront:Object.fromEntries(CHARACTERISTICS.filter(k=>Object.hasOwn(front,k)).map(k=>[k,front[k]]))};
+};
+
+export const hasLandFace=card=>!!landFaceForPlay(card);
+
+// Direct bulk moves do not always pass through MOVE_CARD. Public/hidden zones
+// contain only the front face, regardless of the face previously played.
+export const restoreModalZoneFaces=state=>{
+ let next=state;
+ for(const [key,cards] of Object.entries(state)){
+  if(!/^(player|ai\d*)(Hand|Library|Graveyard|Exile|CommandZone)$/.test(key)||!Array.isArray(cards)||!cards.some(c=>c.modalFront||c.transformFront))continue;
+  next={...next,[key]:cards.map(restoreModalFront)};
+ }
+ return next;
+};

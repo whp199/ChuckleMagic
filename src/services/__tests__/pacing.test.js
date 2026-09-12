@@ -41,11 +41,11 @@ describe("4C — 'normal' is today's game, to the millisecond", () => {
   it('the seven transitions 3A added keep the constants that sat at their call sites', () => {
     expect({
       response: DELAYS.response, passPhase: DELAYS.passPhase, mulliganAi: DELAYS.mulliganAi,
-      mulliganSeat: DELAYS.mulliganSeat, blocks: DELAYS.blocks, resolveCombat: DELAYS.resolveCombat,
+      mulliganSeat: DELAYS.mulliganSeat, blocks: DELAYS.blocks,
       autoStep: DELAYS.autoStep, autoAnswer: DELAYS.autoAnswer
     }).toEqual({
       response: 500, passPhase: 1000, mulliganAi: 1500, mulliganSeat: 1200,
-      blocks: 600, resolveCombat: 900, autoStep: 350, autoAnswer: 350
+      blocks: 600, autoStep: 350, autoAnswer: 350
     });
   });
 

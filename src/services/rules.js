@@ -1,3 +1,6 @@
+import {spendPermittedManaCost} from '../engine/manaSpendingPermission';
+import {hasDelve,solveDelvePayment} from '../engine/delve';
+import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
 import {hasConvoke,solveConvokePayment} from '../engine/convoke';
 import {activeBorrowedAbilities} from '../engine/borrowedAbilities';
 // Pure MTG rules helpers shared by the tabletop UI, combat, and AI validation.
@@ -11,7 +14,7 @@ import { canCastAtInstantSpeed,printedCastTimingProblem } from '../engine/castin
 // answer to "what types does this permanent actually have" (0.7.0 P6's added
 // types, 0.7.12 Z7's removed ones).
 import { effectiveTypeLine } from '../engine/replacements';
-import { cardColors } from '../engine/colors';
+import { cardColors, COLOR_LETTERS } from '../engine/colors';
 import { activationRestrictionError, namedActivationLockError } from '../engine/namedActivations';
 
 /**
@@ -151,10 +154,11 @@ export const hasKeyword = (card, keyword) => {
 export const hasKeywordWithStatics = (card, keyword, staticsMap) => {
   if (!card) return false;
   const kw = String(keyword).toLowerCase();
-  if (card.tempLostKeywords?.includes(kw)) return false;
+  if (card.tempLostKeywords?.includes(kw) && !card.tempKeywordLosses?.some(g=>g.keyword===kw)) return false;
   if (staticsMap && typeof staticsMap.get === 'function') {
     const rec = staticsMap.get(card.instanceId);
     if (rec && (rec.grantedKeywords || []).some(k => String(k).toLowerCase() === kw)) return true;
+    if (card.tempLostKeywords?.includes(kw)) return false;
     // 0.7.21 ZH — a permanent that has LOST all its abilities has no printed
     // keywords left; only what an attachment grants (Darksteel Mutation's
     // indestructible) survives, and that was answered just above.
@@ -311,6 +315,8 @@ export const parseManaRestriction = (text) => {
   if (!any) return null;
   if(/^\s*to cast Dragon spells or activate abilities of Dragons\s*$/i.test(any[1]))
     return {raw:'Dragon spells or activated abilities of Dragons',dragonSpellsOrAbilities:true};
+  if(/^\s*to cast creature spells or activate abilities of creatures\s*$/i.test(any[1]))
+    return {raw:'creature spells or activated abilities of creatures',creatureSpellsOrAbilities:true};
   const m = String(text || '').match(RESTRICTION_RE);
   if (!m) return { raw: any[1].trim() || 'unreadable restriction', unreadable: true };
   const phrase = m[1].toLowerCase().trim();
@@ -352,6 +358,10 @@ export const manaRestrictionAllows = (restriction, spell, source, ctx={}) => {
     if(!candidate)return false;
     return /\bDragon\b/i.test(effectiveTypeLine(candidate,ctx.staticsMap))||hasKeywordWithStatics(candidate,'changeling',ctx.staticsMap);
   }
+  if(restriction.creatureSpellsOrAbilities){
+    const candidate=spell||(ctx.abilitySource&&(ctx.battlefield||[]).find(c=>!c.phasedOut&&c.instanceId===ctx.abilitySource.instanceId));
+    return !!candidate && /\bcreature\b/i.test(spell?spell.typeLine:effectiveTypeLine(candidate,ctx.staticsMap));
+  }
   if (!spell) return false;
 
   const typeLine = String(spell.typeLine || '').toLowerCase();
@@ -375,16 +385,22 @@ export const manaRestrictionAllows = (restriction, spell, source, ctx={}) => {
 // colours-among reads printed colours, falling back to the cost's pips.
 const devotionTo = (cards, colorLetter) => {
   const re = new RegExp(`\\{[^}]*${colorLetter}[^}]*\\}`, 'g');
-  return (cards || []).reduce((n, c) =>
+  return (cards || []).filter(c=>!c.phasedOut).reduce((n, c) =>
     n + (String(c?.manaCost || '').match(re) || []).filter(s => !/\{[XYZ]\}/i.test(s)).length, 0);
 };
-const colorsAmongPermanents = (cards) => {
+const colorsAmongPermanents = (cards,statics) => {
   const seen = new Set();
-  (cards || []).forEach(c => {
-    const printed = Array.isArray(c?.colors) && c.colors.length > 0 ? c.colors : (String(c?.manaCost || '').match(/[WUBRG]/g) || []);
-    printed.forEach(x => { if (/^[WUBRG]$/.test(x)) seen.add(x); });
+  (cards || []).filter(c=>!c.phasedOut).forEach(card=>{
+    const colors=cardColors(card,statics);
+    Object.entries(COLOR_LETTERS).forEach(([letter,word])=>{if(colors.has(word))seen.add(letter);});
   });
   return seen;
+};
+const countedManaType = (card,word,statics) => {
+  if(card.phasedOut)return false;
+  const creatureType=CREATURE_TYPES.find(t=>t.toLowerCase()===word.toLowerCase());
+  return creatureType?creatureTypeNames(card,statics).includes(creatureType):
+    effectiveTypeLine(card,statics).toLowerCase().split(/\W+/).includes(word.toLowerCase());
 };
 
 /**
@@ -410,13 +426,13 @@ const REFLECTS_LANDS = /^add one mana of any type that a land you control could 
 const REFLECTS_LANDS_ANYWHERE = /add one mana of any type that a land you control could produce/i;
 
 export const getManaProduction = (card, ctx = {}) => {
-  if (!card) return null;
-  if (card.tempActivatedAbilities?.length) {
+  if (!card||card.phasedOut) return null;
+  if (card.tempActivatedAbilities?.length || card.permanentActivatedAbilities?.length) {
     const loss = ctx.staticsMap?.get(card.instanceId);
     const borrowed = activeBorrowedAbilities(card, ctx.staticsMap).filter(a => a.kind === 'mana');
     const lines = [loss?.losesAbilities ? '' : card.rulesText || '', ...borrowed.map(a => a.raw)];
     if (loss?.losesAbilities && loss.manaGrant) lines.push(`{T}: Add {${loss.manaGrant}}.`);
-    const virtual = {...card, tempActivatedAbilities:undefined, rulesText:lines.filter(Boolean).join('\n')};
+    const virtual = {...card, tempActivatedAbilities:undefined, permanentActivatedAbilities:undefined, rulesText:lines.filter(Boolean).join('\n')};
     if (loss?.typeLineOverride) virtual.typeLine = loss.typeLineOverride;
     const staticsMap = ctx.staticsMap ? new Map(ctx.staticsMap) : undefined;
     if (loss?.losesAbilities) staticsMap.set(card.instanceId, {...loss, losesAbilities:false});
@@ -494,18 +510,14 @@ export const getManaProduction = (card, ctx = {}) => {
   // options, stamped here so the tap plan can carry it and the appliers
   // deal it. Reported live: a Talisman tapped for {G} and nobody paid.
   let linePain = 0;
-  // 0.8.2 S13 — "Whenever this land becomes tapped, it deals 1 damage to you"
-  // (City of Brass): pain on EVERY option, from a trigger line the engine has
-  // no tap event for; and "Whenever you tap this land for mana, target
-  // opponent creates a 1/1 colorless Spirit creature token" (Forbidden
-  // Orchard): a rider the tap-plan applier materialises for the opponent.
-  const cardPain = Number((String(card.rulesText || '').match(/\bwhenever this land becomes tapped, it deals (\d+) damage to you\b/i) || [])[1] || 0);
+  // Becoming tapped is an independent stack trigger (City of Brass). Only
+  // damage printed in the mana ability itself is paid with its production.
   const orchard = String(card.rulesText || '').match(/\bwhenever you tap this land for mana, target opponent creates (?:a|an) (.+? token)\b/i);
   const riders = orchard ? [{ kind: 'opponentToken', text: orchard[1] }] : [];
   const pushOption = (bundle, cost = 0, restriction = null) => {
-    const pain = Math.max(linePain, cardPain);
+    const pain = linePain;
     yieldsOf(bundle).forEach(yielded => {
-      if (bundleTotal(yielded) <= 0) return;
+      if (bundleTotal(yielded) <= 0 && !ctx.includeZeroMana) return;
       options.push({ bundle: yielded, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}), ...(pain > 0 ? { pain } : {}), ...(riders.length > 0 ? { riders } : {}) });
     });
   };
@@ -547,6 +559,21 @@ export const getManaProduction = (card, ctx = {}) => {
     // layers and is honestly out of reach.
     if (/["“”]/.test(activation)) continue;
 
+    // Activation restrictions apply to automatic payment and manual floating
+    // too. Read the complete known condition; an unknown qualifier refuses
+    // this line instead of silently producing its printed mana.
+    const only=effect.match(/\bactivate only\b([\s\S]*)$/i);
+    if(only){
+      const power=only[1].match(/^ if you control a creature with power (\d+) or greater\.?$/i);
+      const landTypes=only[1].match(/^ if you control an? (Plains|Island|Swamp|Mountain|Forest)(?: or an? (Plains|Island|Swamp|Mountain|Forest))?\.?$/i);
+      const hasPower=power && (ctx.battlefield||[]).some(c=>!c.phasedOut &&
+        /\bcreature\b/i.test(effectiveTypeLine(c,ctx.staticsMap)) &&
+        getStats(c,ctx.staticsMap?.get(c.instanceId)).power>=Number(power[1]));
+      const hasType=landTypes && (ctx.battlefield||[]).some(c=>!c.phasedOut && landTypes.slice(1).filter(Boolean)
+        .some(type=>new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(c,ctx.staticsMap))));
+      if(!hasPower&&!hasType)continue;
+    }
+
     // Must be a {T}-activated ability whose effect BEGINS with "Add ..." —
     // anything else (triggered producers, effect-before-add like Deathrite)
     // is not an auto-tappable source.
@@ -562,23 +589,23 @@ export const getManaProduction = (card, ctx = {}) => {
     {
       const activationRest = activation.replace(/\{T\}/gi, '');
       const genericCost = (activationRest.match(/\{(\d+)\}/g) || []).reduce((n, sym) => n + parseInt(sym.slice(1, -1), 10), 0);
-      const wordedCost = /sacrifice|pay|discard|exile|remove|\{[WUBRGC]\}/i.test(activationRest);
-      const field = ctx.battlefield || [];
+      const wordedCost = /sacrifice|pay|discard|exile|remove|\btap\b|\breturn\b|\bunattach\b|\{[WUBRGCXYZQ]\}/i.test(activationRest);
+      const field = (ctx.battlefield || []).filter(c=>!c.phasedOut);
       if (!wordedCost && /^choose a colou?r\. add an amount of mana of that colou?r equal to your devotion to that colou?r/i.test(effect)) {
         ALL_FIVE.forEach(color => {
           const n = devotionTo(field, color);
-          if (n > 0) pushOption({ ...emptyBundle(), [color]: n }, genericCost);
+          if (n > 0 || ctx.includeZeroMana) pushOption({ ...emptyBundle(), [color]: n }, genericCost);
         });
         continue;
       }
       if (!wordedCost && /^choose a colou?r\. add an amount of mana of that colou?r equal to the number of creatures you control of the chosen type/i.test(effect)) {
         const chosen = String(card.chosenType || '').toLowerCase();
-        const n = chosen ? field.filter(c => /creature/i.test(String(c.typeLine || '')) && String(c.typeLine || '').toLowerCase().includes(chosen)).length : 0;
-        if (n > 0) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, genericCost));
+        const n = chosen ? field.filter(c => /\bcreature\b/i.test(effectiveTypeLine(c,ctx.staticsMap)) && creatureTypeNames(c,ctx.staticsMap).some(type=>type.toLowerCase()===chosen)).length : 0;
+        if (n > 0 || ctx.includeZeroMana) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, genericCost));
         continue;
       }
       if (!wordedCost && /^for each colou?r among permanents you control, add one mana of that colou?r/i.test(effect)) {
-        const seen = colorsAmongPermanents(field);
+        const seen = colorsAmongPermanents(field,ctx.staticsMap);
         if (seen.size > 0) pushOption(ALL_FIVE.reduce((b, c) => ({ ...b, [c]: seen.has(c) ? 1 : 0 }), emptyBundle()), genericCost);
         continue;
       }
@@ -619,9 +646,9 @@ export const getManaProduction = (card, ctx = {}) => {
     // such a line is stamped `sacrifice: true` so the appliers can consume it.
     const selfSacToken = Boolean(ctx.allowTokenSelfSac) && !(ctx.reservedSacrificeIds || []).includes(card.instanceId) && Boolean(card.isToken) &&
       /sacrifice this (?:token|artifact)/i.test(activationWithoutTap) &&
-      !/pay|discard|exile|remove/i.test(activationWithoutTap) &&
+      !/pay|discard|exile|remove|\btap\b|\breturn\b|\bunattach\b|\{[XYZQ]\}/i.test(activationWithoutTap) &&
       !/sacrifice (?!this (?:token|artifact))/i.test(activationWithoutTap);
-    if (/sacrifice|pay|discard|exile|remove/i.test(activationWithoutTap) && !selfSacToken) continue;
+    if (/sacrifice|pay|discard|exile|remove|\btap\b|\breturn\b|\bunattach\b|\{[XYZQ]\}/i.test(activationWithoutTap) && !selfSacToken) continue;
     lineIsSelfSac = selfSacToken;
     if (/\{[WUBRGC]\}/i.test(activationWithoutTap)) continue;
     let cost = 0;
@@ -672,25 +699,35 @@ export const getManaProduction = (card, ctx = {}) => {
       pushOption({ ...emptyBundle(), [counterMatch[1].toUpperCase()]: n }, cost, restriction);
       continue;
     }
-    const forEachMatch = clauseLower.match(/\{([wubrgc])\}\s+for each (\w+)/);
-    const equalPowerMatch = clauseLower.match(/of \{([wubrgc])\} equal to .*power/);
+    const forEachMatch = clauseLower.match(/^\{([wubrgc])\}\s+for each (\w+) (you control|on the battlefield)$/);
+    const equalPowerMatch = clauseLower.match(/^an amount of \{([wubrgc])\} equal to (.+)'s power$/);
     if (forEachMatch) {
       const color = forEachMatch[1].toUpperCase();
       const word = forEachMatch[2];
+      if(!['permanent','artifact','creature','enchantment','planeswalker','land','battle','plains','island','swamp','mountain','forest'].includes(word)&&!CREATURE_TYPES.some(t=>t.toLowerCase()===word))continue;
       const own = ctx.battlefield || [];
       const both = clauseLower.includes('on the battlefield')
         ? [...own, ...opponentPermanentsOf(ctx)]
         : own;
-      const count = both.filter(c =>
-        (c.typeLine || '').toLowerCase().includes(word) || (c.name || '').toLowerCase().includes(word)
-      ).length;
+      const count = both.filter(c => word==='permanent'?!c.phasedOut:countedManaType(c,word,ctx.staticsMap)).length;
       pushOption({ ...emptyBundle(), [color]: count }, cost, restriction);
       continue;
     }
     if (equalPowerMatch) {
       const color = equalPowerMatch[1].toUpperCase();
-      pushOption({ ...emptyBundle(), [color]: getStats(card).power }, cost, restriction);
+      if(!['this creature',String(card.name||'').toLowerCase(),String(card.name||'').split(',')[0].toLowerCase()].includes(equalPowerMatch[2]))continue;
+      pushOption({ ...emptyBundle(), [color]: Math.max(0,getStats(card,ctx.staticsMap?.get(card.instanceId)).power) }, cost, restriction);
       continue;
+    }
+
+    // Unknown variable qualifiers must not fall through to a single printed pip.
+    if(/\bfor each\b|\bequal to\b/i.test(clauseLower))continue;
+
+    const manaNumbers={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20};
+    const numberedSymbol=clause.match(new RegExp(`^(${Object.keys(manaNumbers).join('|')}|\\d+) (\\{[WUBRGC]\\})$`,'i'));
+    if(numberedSymbol){
+      const number=/^\d+$/.test(numberedSymbol[1])?Number(numberedSymbol[1]):manaNumbers[numberedSymbol[1].toLowerCase()];
+      pushOption({...emptyBundle(),[numberedSymbol[2][1].toUpperCase()]:number},cost,restriction);continue;
     }
 
     // Symbol clauses: a COMMA or "or" separates alternative bundles; within a
@@ -701,7 +738,7 @@ export const getManaProduction = (card, ctx = {}) => {
     // two mana. Three-colour lands are everywhere in modern decks, so this was
     // free mana for both sides in every game.
     clause.split(/\s*,\s*|\bor\b/i)
-      .filter(segment => /\{/.test(segment))
+      .filter(segment => /^(?:\s*\{[WUBRGC]\}\s*)+$/i.test(segment))
       .forEach(segment => pushOption(symbolsToBundle(segment), cost, restriction));
   }
 
@@ -770,7 +807,9 @@ export const isUsableManaSource = (card, ctx = {}) => {
  * ({B:1,G:1}); `leftover` is overproduction returned to the floating pool.
  */
 export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0, ctx = {}) => {
+  if(!ctx.skipDelve&&hasDelve(ctx.spell))return solveDelvePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   if(!ctx.skipConvoke&&hasConvoke(ctx.spell))return solveConvokePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
+  cost = spendPermittedManaCost(cost);
   const fail = (reason) => ({ ok: false, reason, tapPlan: [], poolSpend: null, leftover: null });
 
   // 0.7.3 S5 — TWO passes, not one pass with ordering. The DFS takes the
@@ -851,7 +890,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
   for(const lot of floatingPool?.lots||[]) {
     // Dragon mana may fund another mana ability during this payment even when
     // the final spell is ineligible. The sequence simulation checks both uses.
-    if(!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source,ctx)&&!lot.restriction?.dragonSpellsOrAbilities)continue;
+    if(!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source,ctx)&&!lot.restriction?.dragonSpellsOrAbilities&&!lot.restriction?.creatureSpellsOrAbilities)continue;
     for(const color of MANA_COLORS)for(let i=0;i<(lot.mana[color]||0);i++) poolSources.push({
       kind:'pool',color,lotId:lot.id,options:[{bundle:{...emptyBundle(),[color]:1},cost:0,restriction:lot.restriction}]
     });
@@ -1366,6 +1405,14 @@ export const canActivateSorcerySpeed = (state, side) => {
     return { ok: false, reason: 'The stack must be empty first.' };
   }
   return { ok: true, reason: null };
+};
+
+// Lands are special actions, available only while their player has priority.
+export const canPlayLandNow = (state, side) => {
+  const timing = canActivateSorcerySpeed(state, side);
+  if (!timing.ok) return timing;
+  if (Object.hasOwn(state, 'priorityPlayer') && state.priorityPlayer !== side) return {ok:false,reason:'Wait until you have priority to play a land.'};
+  return timing;
 };
 
 // ---------------------------------------------------------------------------

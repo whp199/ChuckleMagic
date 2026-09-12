@@ -599,7 +599,9 @@ const buildRemovalSpec = (card) => {
   // set requiredType='land' AND nonland=true and the predicate rejected
   // everything: a permanent the card used to destroy became untargetable.
   // The P2(d) caution, paid for.
-  let requiredType = TYPE_WORDS.find(t => new RegExp(`\\b${t}\\b`).test(clause)) || null;
+  const typeClause=clause.replace(/\b(?:mana value|converted mana cost|power|toughness) \d+ or (?:less|greater)\b/g,'');
+  const requiredTypes=TYPE_WORDS.filter(t=>new RegExp(`\\b${t}\\b`).test(typeClause));
+  const anyType=/\bor\b/.test(typeClause);
   const nonland = clause.includes('nonland');
 
   // Modifier predicates
@@ -616,7 +618,8 @@ const buildRemovalSpec = (card) => {
   const legal = (c) => {
     const tl = (c.typeLine || '').toLowerCase();
     if (nonland && tl.includes('land')) return false;
-    if (requiredType && requiredType !== 'permanent' && !tl.includes(requiredType)) return false;
+    const matchesType=t=>t==='permanent'||new RegExp(`\\b${t}\\b`).test(tl);
+    if(requiredTypes.length&&!(anyType?requiredTypes.some(matchesType):requiredTypes.every(matchesType)))return false;
     if (mvLe && (c.cmc || 0) > parseInt(mvLe[1], 10)) return false;
     if (cmcLe && (c.cmc || 0) > parseInt(cmcLe[1], 10)) return false;
     if (mvGe && (c.cmc || 0) < parseInt(mvGe[1], 10)) return false;

@@ -269,3 +269,26 @@ describe('bulk fallback and stalled requests', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe('creature cards and token art with the same name',()=>{
+  const name='Fanatic of Rhonas';
+  const original={...rawCard(name),layout:'normal',type_line:'Creature — Snake Druid',oracle_text:'Eternalize {2}{G}{G}',mana_cost:'{1}{G}',power:'1',toughness:'4'};
+  const token={...rawCard(name),layout:'token',type_line:'Token Creature — Zombie Snake Druid',oracle_text:'{T}: Add {G}.',mana_cost:'',power:'4',toughness:'4'};
+  it('fetching token art never overwrites a cached creature or its eternalize text',async()=>{
+    fetchMock.mockImplementation(url=>url.includes('/search')?reply(200,{data:[token]}):reply(200,original));
+    const creature=await finish(api.fetchCardDetails(name)),art=await finish(api.fetchTokenDetails(name));
+    expect(art.layout).toBe('token');expect(await api.fetchCardDetails(name)).toEqual(creature);expect(await api.fetchTokenDetails(name)).toEqual(art);expect(calls).toHaveLength(2);
+    expect(JSON.parse(cache.get('scryfall_card_v3_fanaticofrhonas')).rulesText).toContain('Eternalize');
+  });
+  it('fetching token art first leaves the ordinary card lookup uncached',async()=>{
+    fetchMock.mockImplementation(url=>url.includes('/search')?reply(200,{data:[token]}):reply(200,original));
+    await finish(api.fetchTokenDetails(name));expect(cache.has('scryfall_card_v3_fanaticofrhonas')).toBe(false);
+    expect((await finish(api.fetchCardDetails(name))).layout).toBe('normal');expect(calls).toHaveLength(2);
+  });
+  it.each(['single','bulk'])('%s import repairs a legacy cache polluted by a token printing',async mode=>{
+    cache.set('scryfall_card_v3_fanaticofrhonas',JSON.stringify(api.extractCardProperties(token)));
+    fetchMock.mockResolvedValue(mode==='single'?reply(200,original):reply(200,{data:[original],not_found:[]}));
+    const result=mode==='single'?await finish(api.fetchCardDetails(name)):(await finish(api.bulkFetchCards([name]))).cards[name];
+    expect(result.rulesText).toContain('Eternalize');expect(result.typeLine).toBe('Creature — Snake Druid');expect(calls).toHaveLength(1);
+  });
+});

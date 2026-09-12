@@ -1,0 +1,365 @@
+{
+  "cards": [
+    {
+      "owner": "player",
+      "name": "Decree of Savagery",
+      "typeLine": "Instant",
+      "rulesText": "Put four +1/+1 counters on each creature you control.\nCycling {4}{G}{G} ({4}{G}{G}, Discard this card: Draw a card.)\nWhen you cycle this card, you may put four +1/+1 counters on target creature.",
+      "manaCost": "{7}{G}{G}",
+      "cmc": 9,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Cycling"
+      ],
+      "oracleId": "96a6a8d4-6077-470f-984e-b576a24557a2",
+      "decks": [
+        "Draconic Rage"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ]
+    },
+    {
+      "owner": "player",
+      "name": "Steel Overseer",
+      "typeLine": "Artifact Creature — Construct",
+      "rulesText": "{T}: Put a +1/+1 counter on each artifact creature you control.",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "986ae327-f433-4c58-93dc-afc544b9bfcb",
+      "decks": [
+        "Lorehold Legacies"
+      ],
+      "colors": [],
+      "colorIdentity": []
+    },
+    {
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+    },
+    {
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "decks": [
+        "Planar Portal",
+        "Draconic Rage",
+        "Lorehold Legacies",
+        "Mind Flayarrrs",
+        "Forces of the Imperium"
+      ],
+      "colors": [],
+      "colorIdentity": []
+    },
+    {
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "decks": [
+        "Draconic Rage"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ]
+    },
+    {
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "oracleId": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "decks": [
+        "Mind Flayarrrs",
+        "Forces of the Imperium"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ]
+    },
+    {
+      "name": "Hardened Scales",
+      "typeLine": "Enchantment",
+      "rulesText": "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "a1f3da21-af6d-450e-bf0b-985d158418e6"
+    },
+    {
+      "name": "Doubling Season",
+      "typeLine": "Enchantment",
+      "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "01546b7d-a233-4176-8843-d732074dc5b6"
+    },
+    {
+      "name": "Song of the Dryads",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant permanent\nEnchanted permanent is a colorless Forest land.",
+      "colors": [
+        "G"
+      ],
+      "keywords": [
+        "Enchant"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "imageUrl": null
+    },
+    {
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "oracleId": "4457ed35-7c10-48c8-9776-456485fdf070"
+    },
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Oran-Rief, the Vastwood",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\n{T}: Add {G}.\n{T}: Put a +1/+1 counter on each green creature that entered this turn.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Rishkar, Peema Renegade",
+      "typeLine": "Legendary Creature — Elf Druid",
+      "rulesText": "When Rishkar enters, put a +1/+1 counter on each of up to two target creatures.\nEach creature you control with a counter on it has \"{T}: Add {G}.\"",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Nature's Claim",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target artifact or enchantment. Its controller gains 4 life.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Counterspell",
+      "typeLine": "Instant",
+      "rulesText": "Counter target spell.",
+      "manaCost": "{U}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "owner": "player",
+      "name": "Wulfgar of Icewind Dale",
+      "typeLine": "Legendary Creature — Human Barbarian",
+      "rulesText": "Melee (Whenever this creature attacks, it gets +1/+1 until end of turn for each opponent you attacked this combat.)\nIf a creature you control attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+      "manaCost": "{3}{R}{G}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Melee"
+      ],
+      "oracleId": "b19d1459-eb08-4e75-95f4-402d86371a78",
+      "decks": [
+        "Draconic Rage"
+      ],
+      "colors": [
+        "G",
+        "R"
+      ],
+      "colorIdentity": [
+        "G",
+        "R"
+      ]
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Vanquisher's Banner",
+      "typeLine": "Artifact",
+      "rulesText": "As this artifact enters, choose a creature type.\nCreatures you control of the chosen type get +1/+1.\nWhenever you cast a creature spell of the chosen type, draw a card.",
+      "manaCost": "{5}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Elvish Mystic",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Eternal Witness",
+      "typeLine": "Creature — Human Shaman",
+      "rulesText": "When this creature enters, you may return target card from your graveyard to your hand.",
+      "manaCost": "{1}{G}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Realmwalker",
+      "typeLine": "Creature — Shapeshifter",
+      "rulesText": "Changeling (This card is every creature type.)\nAs this creature enters, choose a creature type.\nYou may look at the top card of your library any time.\nYou may cast creature spells of the chosen type from the top of your library.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Changeling"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_99",
+      "owner": "player",
+      "name": "Elspeth, Storm Slayer",
+      "typeLine": "Legendary Planeswalker — Elspeth",
+      "rulesText": "If one or more tokens would be created under your control, twice that many of those tokens are created instead.\n+1: Create a 1/1 white Soldier creature token.\n0: Put a +1/+1 counter on each creature you control. Those creatures gain flying until your next turn.\n−3: Destroy target creature an opponent controls with mana value 3 or greater.",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": "5",
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

@@ -55,19 +55,19 @@ function Standings({ rows, seatLabel, mySeat }) {
             border: `1px solid ${r.place === 1 ? 'rgba(52, 211, 153, 0.4)' : 'rgba(255, 255, 255, 0.07)'}`
           }}
         >
-          <span style={{ fontWeight: 800, fontSize: '0.85rem', color: r.place === 1 ? '#34d399' : '#94a3b8' }}>
+          <span style={{ fontWeight: 800, fontSize: '0.85rem', color: r.place === 1 ? '#34d399' : 'var(--text-secondary)' }}>
             {shared.has(r.place) ? 'T' : ''}{r.place}
           </span>
-          <span style={{ fontSize: '0.82rem', color: '#e2e8f0', fontWeight: 700 }}>
+          <span style={{ fontSize: '0.82rem', color: 'var(--text-primary)', fontWeight: 700 }}>
             {seatLabel(r.seat)}
-            <span style={{ color: '#64748b', fontWeight: 500, marginLeft: '8px', fontSize: '0.74rem' }}>
+            <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginLeft: '8px', fontSize: '0.74rem' }}>
               {r.reason
                 ? `${SHORT_REASON[r.reason] || r.reason}${r.turn != null ? ` · turn ${r.turn}` : ''}`
                 : 'still standing'}
               {r.detail?.name ? ` · "${r.detail.name}"` : ''}
             </span>
           </span>
-          <span style={{ fontSize: '0.78rem', color: '#94a3b8', fontVariantNumeric: 'tabular-nums' }}>
+          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
             {r.life == null ? '—' : `${r.life} life`}
           </span>
         </div>
@@ -143,7 +143,7 @@ export default function GameOverScreen({
 
         {pod ? (
           <>
-            <p style={{ color: '#cbd5e1', fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 16px 0' }}>
+            <p style={{ color: 'var(--text-soft)', fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 16px 0' }}>
               {isDraw
                 ? gameOver.detail || 'The last players left together.'
                 /* No winner: the game is still going and you walked away from
@@ -157,14 +157,14 @@ export default function GameOverScreen({
           </>
         ) : (
           <>
-            <p style={{ color: '#cbd5e1', fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 6px 0' }}>
+            <p style={{ color: 'var(--text-soft)', fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 6px 0' }}>
               {isDraw
                 ? gameOver.detail || 'Both players lost simultaneously.'
                 : gameOver.reason === 'effect' && gameOver.detail
                   ? gameOver.detail
                   : `${gameOver.winner === 'player' ? (opponent?.short || 'The AI') : 'You'} lost: ${REASON_TEXT[gameOver.reason] || gameOver.reason}.`}
             </p>
-            <p style={{ color: '#64748b', fontSize: '0.8rem', margin: '0 0 28px 0' }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: '0 0 28px 0' }}>
               Turn {turnNumber} · Final life — You: {playerLife}, {opponent?.short || 'AI'}: {aiLife}
             </p>
           </>

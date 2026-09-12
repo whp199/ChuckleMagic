@@ -9,7 +9,7 @@ export const answerResolutionChoice = (state,answer,ctx={}) => {
   const valid=req.kind==='damage' ? validDamageAssignments(req.assignments,answer) : req.kind==='cards' ? Array.isArray(answer) && answer.length >= (req.min??0) &&
     answer.length <= (req.max??req.cards.length) && (!req.exactOrNone || answer.length===0 || answer.length===req.max) &&
     new Set(answer).size===answer.length &&
-    answer.every(id=>req.cards.some(c=>c.instanceId===id))
+    answer.every(id=>req.cards.some(c=>c.instanceId===id)&&(!req.selectableIds||req.selectableIds.includes(id)))
     : Number.isInteger(answer) && answer>=0 && answer<req.labels.length;
   if (!valid) return state;
   const resumed=resumeRequest(state,req,answer,ctx);

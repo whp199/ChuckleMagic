@@ -9,7 +9,7 @@ const activeGrants = (card, statics, kind) => {
   const loss = statics?.get(card.instanceId);
   return (card.tempTriggeredAbilities || []).filter(grant => grant.kind === kind &&
     (!loss?.losesAbilities || (loss.abilityLossSources?.length > 0 &&
-      loss.abilityLossSources.every(id => grant.afterAbilityLossIds?.includes(id)||
+      loss.abilityLossSources.every(id => loss.printedAbilityLossSources?.includes(id)||grant.afterAbilityLossIds?.includes(id)||
         loss.counterAbilityLossSources?.includes(id)&&grant.timestamp>loss.counterAbilityLossAt))));
 };
 
@@ -22,6 +22,12 @@ export const damageGrantAbility = (grant, index) => ({
 
 export const activeDamageGrants = (card, statics) => activeGrants(card, statics, 'damageSacrifice');
 export const activeAttackGrants = (card, statics) => activeGrants(card, statics, 'attackToken');
+export const activeDeathReturnGrants = (card, statics) => activeGrants(card, statics, 'deathReturn');
+export const deathReturnGrantAbility = (grant,index) => ({
+ id:`grantedDeathReturn:${index}`,kind:'triggered',confidence:'exact',costs:[],trigger:'When this creature dies',
+ raw:`When this creature dies, return it to the battlefield tapped under its owner's control. (${grant.sourceName})`,
+ effects:[{kind:'returnDepartedSelf',tapped:true}]
+});
 export const attackGrantAbility = (grant, index) => ({
   id:`grantedAttack:${index}`, kind:'triggered', confidence:'exact', costs:[], trigger:'Whenever this creature attacks',
   raw:`Whenever this creature attacks, create a 1/1 white Soldier creature token that's tapped and attacking. (${grant.sourceName})`,

@@ -1,3 +1,20 @@
+import {selectionShapeForItem,resolveLibrarySelection} from './librarySelectionResolution';
+import {randomDiscardShape} from './randomDiscardShape';
+import {resolveRandomDiscard} from './randomDiscardResolution';
+import {splitLandSearchShape} from './splitLandSearchShape';
+import {resolveSplitLandSearch} from './splitLandSearchResolution';
+import {landReturnShape} from './landReturnShape';
+import {resolveLandReturn} from './landReturnResolution';
+import {canChooseDraw} from './drawLimits';
+import {powerTriggerShape} from './powerTriggerShape';
+import {resolvePowerTrigger} from './powerTriggerResolution';
+import {counterChoiceShape} from './counterChoiceShape';
+import {resolveCounterChoice} from './counterChoiceResolution';
+import {selfTapDamage} from './tappedTriggerShape';
+import {drawAfterShape} from './drawAfterShape';
+import {resolveDrawAfter} from './drawAfterResolution';
+import {counterGrowthAbility} from './counterGrowthShape';
+import {resolveCounterGrowth} from './counterGrowthResolution';
 import {resolveGraveyardPile} from './graveyardPileResolution';
 import { protectionColorOptions } from './protectionColor';
 import {sameDrawnCard} from './drawReveals';
@@ -9,6 +26,8 @@ import {resolveBorrowedAbilities} from './borrowedAbilityResolution';
 import {targetRedirectionShape} from './targetRedirectionSpec';
 import {resolveTargetRedirection} from './targetRedirection';
 import { resolveChangeTarget } from './changeTarget';
+import {cycleCounterShape} from './cycleCounterShape';
+import {resolveCycleCounters} from './cycleCounterResolution';
 import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
 import { soleChangeTarget } from './changeTargetSpec';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
@@ -33,7 +52,7 @@ import {resolveGraveyardCollection} from './graveyardCollection';
 import {resolveExploit} from './exploit';
 import {resolveOpponentSequence} from './opponentSequence';
 import {resolveRevealEntry} from './revealEntry';
-import {completeLibraryEntry, shouldDeferLibraryEntry} from './libraryEntry';
+import {completeLibraryEntry, shouldDeferLibraryEntry, finishSearchSpell} from './libraryEntry';
 import {auraEntryPlan} from './auraEntry';
 import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
@@ -56,7 +75,8 @@ import { resolveDelayedDraw } from './delayedDraw';
 import { allocateMana, automaticManaAllocation } from './manaAllocation';
 import { payManaPool, applyManaTapPlan } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
-import { tokenCopySpec, addTypesToLine } from './tokens';
+import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
+import {graveyardTokenCopyShape} from './graveyardTokenCopy';
 import { resolveHandRenewal } from './handRenewal';
 import { resolveConnive } from './connive';
 import { counterTargetSpec } from './counterTargets';
@@ -75,6 +95,17 @@ import { counterTargetSpec } from './counterTargets';
 //                                       (graveyard/battlefield fallback)
 
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
+import {commanderHandShape} from './commanderHandShape';
+import {resolveCommanderToHand} from './commanderHandResolution';
+import {resolveDepartureReturn} from './departureReturnResolution';
+import {triggeredLibraryOrder} from './libraryOrderShape';
+import {resolveLibraryOrder} from './libraryOrderResolution';
+import {entryAttachmentShape} from './entryAttachmentShape';
+import {resolveEntryAttachment} from './entryAttachmentResolution';
+import {graveyardArrivalEffect} from './graveyardTriggerShape';
+import {resolveGraveyardTrigger} from './graveyardTriggerResolution';
+import {upkeepSacrificeShape} from './sacrificeUpkeepShape';
+import {resolveUpkeepSacrifice} from './sacrificeUpkeep';
 import {searchThenLifeShape,resolveSearchThenLife} from './searchThenLife';
 import {isUnearthAbility} from './unearthShape';
 import {resolveUnearth} from './unearthResolution';
@@ -307,6 +338,7 @@ const resolveLookPick = (state, shape, side, sourceName) => {
       logHistory: logs
     };
   }
+  if(shape.reveal)logs.push(`${Z.label} reveals "${pick.name}" from their library.`);
   logs.push(`${Z.label} puts "${pick.name}" into their hand; the rest go to the bottom in a random order.`);
   return { ...next, [Z.hand]: [...(next[Z.hand] || []), pick], logHistory: logs };
 };
@@ -794,7 +826,7 @@ const keepSacrificeShapeOf = (request) => {
 
 /** What a seat may give up, and how many of them go. */
 const keepSacrificeFor = (state, seat, shape) => {
-  const pool = sacrificePool(state[zoneKey(seat, 'Battlefield')] || [], shape.filter, { nontoken: !!shape.nontoken });
+  const pool = sacrificePool(state[zoneKey(seat, 'Battlefield')] || [], shape.filter, { nontoken: !!shape.nontoken, staticsMap:computeStatics(state) });
   return { pool, going: sacrificeCountFor(shape, pool.length) };
 };
 
@@ -1269,7 +1301,7 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
   if (legal.length === 0) {
     logs.push(`"${card.name}" resolves, but ${possessive(searcher)} library has no legal card to find.`);
     logs.push(`${Z.label} shuffles their library.`);
-    return finishAiSearch({ ...popped, [Z.library]: shuffle(library) }, item, logs, ctx);
+    return finishAiSearch({ ...popped, [Z.library]: shuffle(library) }, item, logs, ctx, spec.afterSearchEffects);
   }
 
   const isLand = (c) => String(c.typeLine || '').toLowerCase().includes('land');
@@ -1301,7 +1333,8 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
     return completeLibraryEntry({...popped, logHistory: logs}, {
       controller: searcher, assignments: {battlefield: picks},
       newLibrary: shuffle(library.filter(card => !pickedIds.has(card.instanceId))),
-      request: {card, newStack: popped.stack, reveal: spec.reveal,
+      request: {card, newStack: popped.stack, reveal: spec.reveal, afterSearchEffects:spec.afterSearchEffects,
+        spellController:item.controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
         slotConfig: [{id: 'battlefield', tapped: !!spec.tapped}]}
     }, ctx);
   }
@@ -1337,20 +1370,12 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
     }
   }
   logs.push(`${Z.label} shuffles their library.`);
-  return finishAiSearch(updated, item, logs, ctx);
+  return finishAiSearch(updated, item, logs, ctx, spec.afterSearchEffects);
 };
 
 /** The searching card itself then goes where a resolved spell normally goes. */
-const finishAiSearch = (state, item, logs, ctx) => {
-  const card = item.card;
-  let updated = { ...state, logHistory: logs };
-  if (!card.isAbility && !card.isTrigger) {
-    const graveKey = zoneKey(ownerOf(card, item.controller), 'Graveyard');
-    updated[graveKey] = [...(updated[graveKey] || []), card];
-    updated.logHistory = [...updated.logHistory, `"${card.name}" resolves and moves to Graveyard.`];
-  }
-  return applyMutations(updated, [], item.controller, { ...ctx });
-};
+const finishAiSearch = (state, item, logs, ctx, afterSearchEffects) =>
+  finishSearchSpell({...state,logHistory:logs},item.card,item.controller,afterSearchEffects,ctx);
 
 // Fizzle rule (0.2.2 Q4): a targeted spell whose chosen targets are ALL gone
 // or illegal when it resolves is countered by the game rules — it goes to the
@@ -1416,6 +1441,10 @@ const allTargetsInvalid = (state, item) => {
     const found = findPermanent(state, id);
     if (!found) return true;
     if (item.spellTargetEnteredAt !== undefined && (found.card.enteredAt ?? null) !== item.spellTargetEnteredAt) return true;
+    if(item.card?.ability?.effects?.some(e=>['targetGrant','combatShield'].includes(e.kind)) && Object.hasOwn(item,'targetEnteredAt') &&
+      (found.card.enteredAt??null)!==item.targetEnteredAt)return true;
+    if(item.zoneTargetAnnounced&&announcedTriggerSpec(item)?.entryIdentity&&Object.hasOwn(item,'targetEnteredAt')&&
+      (found.card.enteredAt??null)!==item.targetEnteredAt)return true;
     // Illegal-now (hexproof/shroud granted since cast, protection) also fizzles.
     // 0.6.3 H4 — computed from the board AS IT IS NOW, which is the whole point
     // of this check: an Equipment bolted onto the target in response is exactly
@@ -1758,6 +1787,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   };
   if (!item.countered && card?.isTrigger && card.ability?.interveningIf && !interveningConditionHolds(card.ability, {
     sourceCard:card.originalCard,
+    sourceLastKnown:item.triggerContext?.sourceLastKnown,
+    subject:item.triggerContext?.subject,subjectLastKnown:item.triggerContext?.subjectLastKnown,
     // EDHREC — the event's own facts (Boromir's manaSpent) ride the
     // trigger's payload; a re-check that could not see them declined every
     // such trigger as "no longer true".
@@ -1778,7 +1809,43 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     };
   }
 
+  if(selectionShapeForItem(item))return resolveLibrarySelection(state,item,ctx);
+  if(card.isTrigger&&landReturnShape(card.ability))return resolveLandReturn(state,item,ctx);
+  if(splitLandSearchShape(card))return resolveSplitLandSearch(state,item,ctx);
+  const departureReturn=resolveDepartureReturn(state,item,ctx);
+  if(departureReturn)return departureReturn;
+  if(card.isAbility&&commanderHandShape(card.ability))return resolveCommanderToHand(state,item);
+  if(card.isTrigger&&upkeepSacrificeShape(card.ability))return resolveUpkeepSacrifice(state,item,ctx);
+  if(card.isTrigger&&graveyardArrivalEffect(card.ability))return resolveGraveyardTrigger(state,item,ctx);
+  if(card.isTrigger&&entryAttachmentShape(card.ability))return resolveEntryAttachment(state,item,ctx);
+  if(card.isTrigger&&triggeredLibraryOrder(card.ability))return resolveLibraryOrder(state,item,ctx);
+  if(card.isTrigger&&card.ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(card.ability.effects[0].kind)){
+    const melee=card.ability.effects[0].kind==='meleePump',amount=melee?Number(item.triggerContext?.payload?.opponentsAttacked)||0:1;
+    const subject=item.triggerContext?.subject,found=findPermanent(state,subject?.instanceId)?.card;
+    const live=found&&!found.phasedOut&&(found.enteredAt??null)===(subject?.enteredAt??null)?found:null;
+    return {handled:true,state:applyMutations(popStack(state),live&&amount?[{type:'GRANT_TEMP',cardIds:[live.instanceId],tempPower:amount,tempToughness:amount}]:[
+      {type:'LOG_MESSAGE',message:`[${melee?'Melee':'Exalted'}] "${card.originalCard?.name}": ${live?'no opponents were attacked':'the original attacker is gone'}.`}],controller,{...ctx,resolvingCard:null})};
+  }
+  if(card.isTrigger&&selfTapDamage(card.ability))return {handled:true,state:applyMutations(popStack(state),
+    toMutations(card.ability,{state,controller,sourceCard:card.originalCard}),controller,{...ctx,resolvingCard:null})};
+  if((card.isAbility||card.isTrigger)&&drawAfterShape(card.ability))return resolveDrawAfter(state,item,ctx);
+  if(card.isTrigger&&powerTriggerShape(card.ability))return resolvePowerTrigger(state,item,ctx);
+  if(card.isTrigger&&counterChoiceShape(card.ability))return resolveCounterChoice(state,item,ctx);
+  if(card.isTrigger&&!card.ability&&card.originalCard){
+    const matches=matchTriggeredAbilities(card.originalCard,item.triggerContext?.eventType,{
+      state,controller,subjectController:item.triggerContext?.subjectController,subject:item.triggerContext?.subject,
+      ...(item.triggerContext?.payload||{})});
+    if(matches.length===1&&counterChoiceShape(matches[0])){
+      const stamped={...item,card:{...card,ability:matches[0]}};
+      return resolveCounterChoice({...state,stack:state.stack.map(i=>i.instanceId===item.instanceId?stamped:i)},stamped,ctx);
+    }
+  }
+  if(card.isTrigger&&counterGrowthAbility(card.ability))return resolveCounterGrowth(state,item,ctx);
   if(card.isAbility&&isUnearthAbility(card.ability))return resolveUnearth(state,item,ctx);
+  if(card.isAbility&&graveyardTokenCopyShape(card.ability)){
+    const copy=graveyardTokenCopySpec(card.originalCard,controller,graveyardTokenCopyShape(card.ability));
+    return {handled:true,state:applyMutations(popStack(state),copy?[copy]:[],controller,{...ctx,resolvingCard:null})};
+  }
   if(card.isTrigger&&annihilatorCount(card.ability)!==null)return resolveAnnihilator(state,item,ctx);
   if(card.isTrigger&&card.sacrificedReturn)return resolveSacrificeReturn(state,item,ctx);
   if(card.isTrigger&&searchThenLifeShape(card.ability))return resolveSearchThenLife(state,item,ctx);
@@ -1847,11 +1914,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card})};
   }
   if(millDamageChoiceShape(card.ability))return resolveMillDamageChoice(state,item,ctx);
+  if(card.isTrigger&&randomDiscardShape(card.ability))return resolveRandomDiscard(state,item,ctx);
   if(card.isTrigger&&discardDrawShape(card.ability))return resolveDiscardDraw(state,item,ctx);
   if(card.isTrigger&&soleTapXPump(card.ability))return resolveTapAttack(state,item,ctx);
   if(card.isTrigger&&soleGraveyardGate(card.ability))return resolveGraveyardExileGate(state,item,ctx);
   if(revealedHandShape(card.ability))return resolveRevealedHand(state,item,ctx);
-  if((card.isTrigger||card.isAbility)&&graveyardReturnShape(card.ability))return resolveGraveyardReturn(state,item,ctx);
+  if(graveyardReturnShape(zoneAbility)&&((card.isTrigger||card.isAbility)||compiledSpellEffects(card).length===1))
+    return resolveGraveyardReturn(state,item,ctx,zoneAbility);
   if(card.isTrigger&&soleDamageScryX(card.ability)){
     const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard,live=findPermanent(state,snapshot?.instanceId);
     const same=live&&(live.card.enteredAt??null)===(snapshot?.enteredAt??null);
@@ -1884,10 +1953,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if(answers.length&&!mutations.length)return declineWith(`"${card.name}" has no legal damage targets and does not resolve.`);
     return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card,simultaneousDamage:true})};
   }
-  if(card.isAbility&&item.announcedDamageTarget||card.isTrigger&&item.zoneTargetAnnounced&&triggeredFlatDamageTargetSpec(zoneAbility)){
+  if(card.isAbility&&item.announcedDamageTarget||card.isTrigger&&item.zoneTargetAnnounced&&triggeredFlatDamageTargetSpec(zoneAbility)||
+    !card.isAbility&&!card.isTrigger&&item.targetCardId&&compiledSpellTargetSpec(card)?.spellDamageTarget){
     const live=findPermanent(state,card.originalCard?.instanceId);
     const sameObject=live&&live.card.enteredAt===card.originalCard?.enteredAt;
-    const source=sameObject?live.card:card.originalCard,sourceSide=sameObject?live.seat:controller;
+    const source=sameObject?live.card:card.originalCard||card,sourceSide=sameObject?live.seat:controller;
     const spec={zone:'damageTargets',sourceCard:source};
     const target=findPermanent(state,item.targetCardId);
     if(!zoneTargetLegal(state,spec,controller,item.targetCardId)||target&&Object.hasOwn(item,'targetEnteredAt')&&
@@ -1940,6 +2010,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }), controller, { ...ctx, resolvingCard:card }) };
   }
   const loot = card.isTrigger && optionalLootShape(zoneAbility);
+  if(loot&&!canChooseDraw(state,controller,loot.draw))return declineWith(`[Draw limit] "${card.originalCard?.name}": the optional draw cannot be chosen.`);
   if (loot) return resolveHandRenewal(state, item, loot, ctx);
   // EDHREC — connive (Ledger Shredder): draw, the discard pick, the counter.
   if (card.isTrigger && soleConnive(zoneAbility)) return resolveConnive(state, item, ctx);
@@ -2012,6 +2083,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:(seatIsAi(state,controller)?resolveAutomaticCastChoice(beginExiledResolutionCast(state,item,cards,{multiple:true}),ctx):beginExiledResolutionCast(state,item,cards,{multiple:true}))};
   }
 
+  if(card.isTrigger && item.zoneTargetAnnounced && cycleCounterShape(card.ability))return resolveCycleCounters(state,item,ctx);
   if (card.isTrigger && card.ability?.optionalOtherCounter) {
     const target=findPermanent(state,item.targetCardId)?.card;
     if(item.targetCardId&&(!target||(target.enteredAt??null)!==item.targetEnteredAt||
@@ -2115,7 +2187,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const ids = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets) &&
       (!item.fixedTargetRefs || item.fixedTargetRefs.some(ref => ref.cardId === id && (findPermanent(state,id)?.card.enteredAt ?? null) === ref.enteredAt)));
     if (!ids.length && (chosenIds.length || fixedTargets.min > 0)) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
-    return { handled: true, state: applyMutations(popStack(state), ids.length ? fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}] : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],
+    return { handled: true, state: applyMutations(popStack(state), ids.length ? fixedTargets.action==='counter'
+      ? ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount,counterType:fixedTargets.counterType}))
+      : fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}] : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],
       controller, { ...ctx, resolvingCard: card }) };
   }
 
@@ -2697,6 +2771,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const sourceCard = card.originalCard || card;
       const mctx = { controller, sourceCard, targetId: null, state, subject };
       const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
+
       const gateCost = shape.gate.manaCost ? parseManaCost(shape.gate.manaCost) : null;
       const costLabel = shape.gate.manaCost
         ? `pay ${shape.gate.manaCost}`
@@ -2801,6 +2876,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const mctx = { controller, sourceCard: original, targetId: null, state,
         subject: subject0, damage: item.triggerContext.payload?.damage };
       const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
+      if(shape.may.some(e=>e.kind==='draw'&&Number.isFinite(e.amount)&&!canChooseDraw(state,controller,e.amount)))
+        return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+          `[Draw limit] "${original.name}": the optional draw cannot be chosen.`]},preMutations,controller,{...ctx,resolvingCard:card})};
       const effectText = mgAbility.effectText || mgAbility.raw || '';
       // 0.7.7 O3 — a may whose payoff is a graveyard recursion is served by
       // opening the existing picker, not by emitting: `toMutations` has never
@@ -2918,8 +2996,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const stamped = asSeat(item.triggerContext.subjectController, null);
     const opponents = opponentsOf(state, controller);
     const stepOwner = (stamped && stamped !== controller) ? stamped : (opponents[0] || null);
-    const abilities = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
-      controller, subjectController: stepOwner, subject: card.originalCard, state
+    const abilities = card.ability ? [card.ability] : matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
+      controller, subjectController:item.triggerContext.subjectController,
+      subject:item.triggerContext.subject || card.originalCard, state, ...item.triggerContext.payload
     });
     const ksAbility = abilities.find(a => soleKeepSacrifice(a));
     if (ksAbility) {
@@ -2941,10 +3020,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // the difference between "every seat" and "the step owner" the day the
       // parser learns the printing — 3D's `who`/`scope` pair is read first for
       // the same reason, so a tagged atom needs no edit here.
-      const printedAudience = (ks.who === 'each' || ks.scope === 'all' || /^each player\b/.test(printed))
+      const printedAudience = ks.scope==='own' ? [controller] : (ks.who === 'each' || ks.scope === 'all' || /^each player\b/.test(printed))
         ? apnapOrder(state)
         // "each OPPONENT sacrifices …" — every live opponent answers.
-        : (ks.scope === 'each' || /^each opponent\b/.test(printed))
+        : (ks.scope === 'each' || /^each (?:opponent|other player)\b/.test(printed))
           ? opponents
           // "that player" (Archfiend, Sheoldred — R1: a step-owner trigger is
           // ONE trigger per opponent's step with ONE audience, never a walk)
@@ -5115,17 +5194,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
   }
 
-  // 0.7.19 — the ACTIVATED look-pick whose X is what the cost tapped
-  // (Belisarius Cawl: "Tap X untapped creatures you control: Look at the top
-  // X cards"). NARROWED to the amountFromCost member — the trigger rung above
-  // keeps the finite-amount member, per the E12b rule for multi-member
-  // shapes. X is read off the stack item's costPaid, recorded by
-  // payNonManaCosts at the only moment it exists; an item with no record is
-  // an X nobody measured, and the shape refuses upstream anyway.
-  if (card.isAbility && card.ability && soleLookPick(card.ability)?.amountFromCost === 'tappedCount') {
+  // Activated and loyalty look-picks use their printed finite count, or the
+  // number of permanents actually tapped for an X cost (Belisarius Cawl).
+  if (card.isAbility && card.ability && (soleLookPick(card.ability)?.amountFromCost === 'tappedCount'||Number.isFinite(soleLookPick(card.ability)?.amount))) {
     const original = card.originalCard || card;
-    const shape = soleLookPick(card.ability);
-    const x = (item.costPaid?.tapped || []).length;
+    const shape = {...soleLookPick(card.ability),reveal:/\breveal\b/i.test(card.ability.effectText||'')};
+    const x = shape.amount??(item.costPaid?.tapped || []).length;
     const popped = popStack(state);
     if (x === 0) {
       const next = applyMutations(
@@ -5145,6 +5219,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           destination: shape.to,
           tapped: shape.tapped,
           optional: shape.optional,
+          reveal:shape.reveal,
           hideawayOf: null
         }]
       };
@@ -5455,8 +5530,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         })
         : (!card.isAbility && !card.isTrigger ? compiledSpellEffects(card) : []);
     let spec = soleSearchSpec(searchAbilities);
-    if (spec?.filter?.mvMax === 'X') spec = {...spec, filter:{...spec.filter,
-      mvMax:Math.max(0, Number(card.xValue) || 0)}};
+    if (spec?.filter?.mvMax === 'X') {
+      const paid = item.costPaid?.sacrificed;
+      if (spec.filter.mvFromSacrifice != null && (paid?.length !== 1 || !Number.isFinite(paid[0].manaValue))) return {handled:false};
+      spec = {...spec,filter:{...spec.filter,mvMax:spec.filter.mvFromSacrifice != null
+        ? Math.max(0,paid[0].manaValue + spec.filter.mvFromSacrifice) : Math.max(0,Number(card.xValue)||0)}};
+    }
+    if (spec?.afterSearchEffects?.length && toMutations({effects:spec.afterSearchEffects},{sourceCard:card,controller,state}).length === 0) return {handled:false};
     if (spec) {
       const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
 
@@ -5492,6 +5572,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             who: 'player',
             sourceCardName: card.originalCard?.name || card.name,
             cardFilter: spec.filter,
+            afterSearchEffects:spec.afterSearchEffects || [],
+            spellController:controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
             // 0.4.2 Y3 — a tutor's life rider ("You lose 2 life") rides the
             // same field fetch lands already use, so no second mechanism.
             lifeCost: spec.lifeCost || 0,
@@ -5789,7 +5871,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const departedMill=card.ability?.effects?.length===1&&card.ability.effects[0].kind==='millDamagedPlayer'&&
       trigger.eventType==='lifeLost'&&isSeatId(trigger.payload?.affectedPlayer)&&
       isEliminated(state,trigger.payload.affectedPlayer)&&trigger.payload.lifeLost>0;
-    if (mutations.length || stackedEffectRequired(card.ability) || departedMill) return { handled: true,
+    const departedSubjectMill=card.ability?.effects?.length===1&&card.ability.effects[0].kind==='mill'&&
+      card.ability.effects[0].who==='subjectController'&&isSeatId(trigger.subjectController)&&isEliminated(state,trigger.subjectController);
+    if (mutations.length || stackedEffectRequired(card.ability) || departedMill || departedSubjectMill) return { handled: true,
       state: applyMutations(popStack(state), mutations, controller, { ...ctx, resolvingCard: card }) };
   }
 

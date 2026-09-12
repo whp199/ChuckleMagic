@@ -1,3 +1,4 @@
+import {hasLandFace,modalLandFaces} from '../engine/modalFaces';
 import {isDrawRevealed} from '../engine/drawReveals';
 import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers';
 import {blockTaxFor} from '../engine/blockCosts';
@@ -15,6 +16,7 @@ import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, norma
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
+import {allocatedManaShape} from '../engine/allocatedMana';
 import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
   additionalCastCostOptions, castableFromExile, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause } from '../engine/abilities';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
@@ -25,6 +27,7 @@ import { record } from './debugLog';
 import { getOpponent, personaKnobs } from './opponents';
 import { practicePick } from './tableTalk';
 import { personaPromptOf } from './personas';
+import { playerProfilePrompt } from './preferences';
 // 3C (the four-seat series, plan §8.2) — the prompts seat every opponent.
 // The actor builder runs on the acting seat's VIEW (in which that seat IS
 // `ai`); the judge and the enactor run on the real state. Every new section,
@@ -148,7 +151,7 @@ const aiFirst = (seats) => [...seats].sort((a, b) => (a === 'ai' ? -1 : b === 'a
  * `seatShortOf(state, seat)` to the other.
  */
 export const seatShortOf = (state, seat) => {
-  if (seatIsHuman(state, seat)) return 'Player';
+  if (seatIsHuman(state, seat)) return state.seats?.[seat]?.profile?.name || 'Player';
   const personaId = seatPersonaId(state, seat);
   const persona = personaId ? getOpponent(personaId) : null;
   return persona && persona.id === personaId ? persona.short : labelFor(seat);
@@ -258,6 +261,8 @@ export const compileGameStatePrompt = (gameState, personality) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.permanentAddedTypes?effectiveTypeLine(c,boardStatics):c.typeLine}`;
+      const landFaces=modalLandFaces(c);
+      if(landFaces.length&&!c.modalFront)desc+=` | Land face choices: ${landFaces.map(f=>`${f.index}: ${f.name} (${f.rulesText})`).join('; ')}. Use PLAY_LAND with faceIndex and this card id when permitted to play a land from this zone.`;
       if (c.castPermission?.anyColor && castableFromExile(c, gameState, 'ai')) {
         desc += c.castPermission.anyType
           ? ' | Exile mana permission: any mana may pay colored requirements and printed {C} requirements.'
@@ -310,7 +315,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
     }).reverse().join('\n');
   };
 
-  const personalityPrompt = getPersonalityPrompt(personality);
+  const personalityPrompt = getPersonalityPrompt(personality) + playerProfilePrompt(gameState);
 
   // 4C (§8.2) — one permanent in a summarised board: everything an action
   // needs to NAME it and judge it, and no oracle text. The `[ID: …]` prefix
@@ -401,7 +406,8 @@ ${(() => {
           ? ` (targets ${seq.map(s => s.label).join(', then ')} — pass targetCardIds: [first, second] in that order)`
           : (single ? ` (targets ${single.label || single.hint} — pass targetCardId)` : '');
         let spendingHint = '';
-        if (ability.borrowedGrant?.controller === 'ai') spendingHint = ' (you may spend blue mana as mana of any color for this ability)';
+        if(allocatedManaShape(ability))spendingHint=' (optional manaAllocation: {W:0,U:0,B:0,R:0,G:0}, with counts totaling X before mana multipliers; omit for automatic colors)';
+        if (ability.borrowedGrant?.blueAsAnyColor && ability.borrowedGrant.controller === 'ai') spendingHint = ' (you may spend blue mana as mana of any color for this ability)';
         rows.push(
           `[abilityId: ${ability.id}] on [ID: ${card.instanceId}] "${card.name}" — Cost: ${describeCost(ability) || 'none'} → ${ability.effectText || ability.raw}` +
           (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '') + aimHint +
@@ -473,7 +479,7 @@ ${(() => {
   if (castable.length === 0) return '';
   return `
 -- CASTABLE FROM EXILE OR YOUR GRAVEYARD (AI) --
-These are NOT in your hand. ${castable.some(c=>/\bland\b/i.test(c.typeLine||''))?'Spells use CAST_SPELL and lands use PLAY_LAND, using the card id':'Each may be cast with CAST_SPELL using its id'}${castable.some(c => c.castPermission.free) ? ', and the free ones cost no mana' : ''}:
+These are NOT in your hand. ${castable.some(hasLandFace)?'Spells use CAST_SPELL and lands use PLAY_LAND, using the card id':'Each may be cast with CAST_SPELL using its id'}${castable.some(c => c.castPermission.free) ? ', and the free ones cost no mana' : ''}:
 ${formatZone(castable, false)}`;
 })()}
 ${(() => {
@@ -481,7 +487,7 @@ ${(() => {
   // Crucible of Worlds). The lands are listed so the model can name them;
   // the validator re-derives the grant from the board.
   if (!canPlayLandsFromGraveyard(gameState.aiBattlefield)) return '';
-  const lands = (gameState.aiGraveyard || []).filter(c => /\bland\b/i.test(String(c.typeLine || '')));
+  const lands = (gameState.aiGraveyard || []).filter(hasLandFace);
   if (lands.length === 0) return '';
   return `
 -- LANDS YOU MAY PLAY FROM YOUR GRAVEYARD (AI) --
@@ -494,7 +500,7 @@ ${(() => {
   // drop it may be, under "you may play lands from the top of your library".
   const top = (gameState.aiLibrary || [])[0];
   if (!top || !topCardRevealed(gameState.aiBattlefield)) return '';
-  const playable = canPlayLandsFromTop(gameState.aiBattlefield) && /\bland\b/i.test(String(top.typeLine || ''));
+  const playable = canPlayLandsFromTop(gameState.aiBattlefield) && hasLandFace(top);
   return `
 -- TOP CARD OF YOUR LIBRARY (AI, revealed by a permanent you control) --
 ${formatZone([top], false)}${playable ? '\nIt is a land you may PLAY_LAND from the top of your library (counts as your land drop); use its id.' : ''}`;
@@ -547,6 +553,8 @@ To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your 
 - Summoning Sickness: Ensure you do not attack with any creature cast this turn, unless it has the "Haste" keyword.
 - Zone Validity: Verify all target card IDs are in the correct starting zone (e.g. casting cards only from your Hand or Command Zone).
 
+For a spell with Delve, CAST_SPELL may include an optional \`delveIds\` array of your graveyard card IDs to exile as payment. Each pays one generic mana; colored mana still must be paid. Omit the array for automatic payment, or use [] to keep every graveyard card.
+
 1. **Mana Generation**: To cast a spell, you MUST have mana in your pool. You can generate mana by tapping a land permanent. Include a 'TAP_CARD' action for the land, and specify adding mana.
 2. **Casting Spells & The Stack**: When you execute a 'CAST_SPELL' action, it does NOT resolve immediately. Instead, it enters the shared FILO **Stack**.
    - If the player has a spell on the stack and you are holding an Instant-speed spell (like *Counterspell*, *Arcane Denial*, or *Cancel*) and have enough mana in your pool, you can response-cast it to counter their threat!
@@ -588,7 +596,8 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
     },
     {
       "type": "PLAY_LAND",
-      "cardId": "instance_id_of_land_in_hand" // AT MOST one per turn
+      "cardId": "instance_id_of_land_in_hand", // Uses a land drop
+      "faceIndex": 1 // ONLY for a modal double-faced card: 0 for its front land, 1 for its back land
     },
     {
       "type": "CAST_SPELL",
@@ -735,9 +744,6 @@ export const robustJsonParse = (text) => {
   throw lastError || new Error('No JSON found in model response.');
 };
 
-/** Model used for all Gemini-provider calls (actor, judge, enactor). */
-const getActiveModel = () => getAiConfig()?.model || DEFAULT_GEMINI_MODEL;
-
 /**
  * fetch with a timeout, plus one retry on 429 (respecting Retry-After, capped)
  * and one retry on 5xx / network failure.
@@ -782,14 +788,13 @@ const llmFetch = async (url, options, { timeoutMs = 60_000 } = {}) => {
  * Provider-agnostic "send prompt, get JSON back" used by all three AI roles.
  * Throws on any failure; callers decide their own fallback behavior.
  */
-const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, purpose = 'unknown' } = {}) => {
-  const config = getAiConfig();
+const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, purpose = 'unknown', config = getAiConfig() } = {}) => {
   if (!config) throw new Error('No AI provider configured. Open the setup wizard to connect one.');
   const provider = config.provider;
 
   if (provider === 'gemini') {
-    const key = config.apiKey || apiKey;
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${getActiveModel()}:generateContent?key=${key}`;
+    const key = config.apiKey ?? apiKey;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${config.model || DEFAULT_GEMINI_MODEL}:generateContent?key=${key}`;
     const send = async () => {
       const response = await llmFetch(endpoint, {
         method: 'POST',
@@ -824,7 +829,7 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   }
 
   // OpenAI-Compatible (OpenRouter, LM Studio, Ollama, OpenAI, etc.)
-  const baseUrl = config.baseUrl || OPENROUTER_BASE_URL;
+  const baseUrl = (config.baseUrl || OPENROUTER_BASE_URL).replace(/\/+$/, '');
   const openaiKey = config.apiKey || '';
   const model = config.model || DEFAULT_OPENROUTER_MODEL;
 
@@ -893,6 +898,9 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
  */
 const callLlmForJson = async (apiKey, prompt, opts = {}) => {
   const purpose = opts.purpose || 'unknown';
+  // Capture one route for the entire request, including retries and diagnostics.
+  // The enactor and judge use the table default; their seat is attribution only.
+  const config = opts.config || getAiConfig();
   // 3C — which seat asked, and as whom. Every query function threads its
   // `options.seat`/`options.persona` here (the actor's persona defaults to
   // the personality it was called with), so a pod's capture can be read per
@@ -903,15 +911,15 @@ const callLlmForJson = async (apiKey, prompt, opts = {}) => {
   const startedAt = Date.now();
   record('ai-request', {
     purpose,
-    provider: getAiConfig()?.provider,
-    model: getActiveModel(),
+    provider: config?.provider,
+    model: config?.model || (config?.provider === 'gemini' ? DEFAULT_GEMINI_MODEL : DEFAULT_OPENROUTER_MODEL),
     promptChars: prompt.length,
     prompt,
     seat,
     persona
   });
   try {
-    const parsed = await callLlmRaw(apiKey, prompt, opts);
+    const parsed = await callLlmRaw(apiKey, prompt, { ...opts, config });
     record('ai-response', { purpose, ms: Date.now() - startedAt, response: parsed, seat, persona });
     return parsed;
   } catch (err) {
@@ -1015,7 +1023,7 @@ export const RESPONSE_ACTION_TYPES = new Set([
 export const queryAiResponse = async (apiKey, gameState, personality, options = {}) => {
   const practiceAnswers = options.responsePolicy === 'practice-for-responses' &&
     gameState?.activePlayer !== 'ai';
-  if (getAiConfig()?.provider === 'practice' || practiceAnswers) {
+  if (getAiConfig(options.seat ?? 'ai')?.provider === 'practice' || practiceAnswers) {
     return generateDummyResponse(gameState);
   }
   const res = await queryGeminiAi(apiKey, gameState, personality, options);
@@ -1030,8 +1038,10 @@ export const queryAiResponse = async (apiKey, gameState, personality, options = 
  * Always returns a usable actor object — falls back to PASS_PHASE on any failure.
  */
 export const queryGeminiAi = async (apiKey, gameState, personality, options = {}) => {
+  const seat = options.seat ?? 'ai';
+  const config = getAiConfig(seat);
   // Practice Mode: the built-in scripted opponent, zero network
-  if (getAiConfig()?.provider === 'practice') {
+  if (config?.provider === 'practice') {
     return generateDummyActions(gameState);
   }
 
@@ -1039,7 +1049,7 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
   try {
     const parsed = await callLlmForJson(apiKey, prompt, {
       systemMessage: 'You are playing Magic: The Gathering Commander tabletop against a human player. Return strictly valid JSON conforming exactly to the requested MtG format instruction.',
-      temperature: 0.7, purpose: 'actor',
+      temperature: 0.7, purpose: 'actor', config,
       seat: options.seat, persona: options.persona ?? personality
     });
 
@@ -1070,12 +1080,12 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
     // 0.7.16 — the down -> up edge. Announced once, because a player who was
     // told the opponent is offline needs to be told when it is back; and the
     // health has to be cleared or the badge outlives the outage.
-    const recovered = noteAiSuccess();
+    const recovered = noteAiSuccess(seat);
     return {
       thoughtProcess: String(parsed.thoughtProcess || ''),
       dialogue: String(parsed.dialogue || ''),
       actions: actions.length > 0 ? actions : [{ type: 'PASS_PHASE' }],
-      failure: recovered.announce === 'recovered' ? { kind: null, announce: 'recovered' } : undefined
+      failure: recovered.announce === 'recovered' ? { kind: null, announce: 'recovered', seat } : undefined
     };
   } catch (error) {
     console.error('Error calling AI actor:', error);
@@ -1088,8 +1098,8 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
     // of one event across two layers — the log line would still have to come
     // from the component, which owns the log. The caller gets the transition
     // and says everything.
-    const { kind, announce } = noteAiFailure(error, gameState?.turnNumber ?? null);
-    return getFallbackActionList(error, { kind, announce });
+    const { kind, announce } = noteAiFailure(error, gameState?.turnNumber ?? null, seat);
+    return getFallbackActionList(error, { kind, announce, seat });
   }
 };
 
@@ -1602,11 +1612,12 @@ export const practiceTaunt = (personality, eventKind) =>
  * always rendered (`seats-prompts` pins both against captured files).
  */
 export const compileChatPrompt = (gameState, history, playerMessage, personality, { speaker = null, others = null } = {}) => {
-  const personalityPrompt = getPersonalityPrompt(personality);
+  const personalityPrompt = getPersonalityPrompt(personality) + playerProfilePrompt(gameState);
   // 0.8.0 S4 — table talk between two AIs: the other voice is another
   // planeswalker, named, not "the player". Its lines still arrive in the
   // `player` role of THIS persona's history (each seat keeps its own).
-  const other = speaker ? speaker.toUpperCase() : 'PLAYER';
+  const human = Object.keys(gameState.seats || {}).find(seat=>seatIsHuman(gameState,seat));
+  const other = (speaker || (human && gameState.seats[human].profile?.name) || 'PLAYER').toUpperCase();
   const recent = (history || []).slice(-8).map(m =>
     `${m.role === 'player' ? other : 'YOU'}: ${m.text}`).join('\n');
   // FIX ROUND 2 (problem 4) — a ragged row is a caller bug (5A builds these),
@@ -1685,14 +1696,15 @@ Respond with strict JSON: {"reply": "<your in-character reply>"}`;
  * Practice Mode returns a canned line keyed by personality.
  */
 export const queryAiChat = async (apiKey, gameState, history, playerMessage, personality = 'default', options = {}) => {
-  if (getAiConfig()?.provider === 'practice') {
+  const config = getAiConfig(options.seat ?? 'ai');
+  if (config?.provider === 'practice') {
     return { reply: practiceChat(personality, playerMessage) };
   }
   const prompt = compileChatPrompt(gameState, history, playerMessage, personality, options);
   try {
     const parsed = await callLlmForJson(apiKey, prompt, {
       systemMessage: 'You are a Magic: The Gathering opponent engaged in playful table banter. Return strictly valid JSON with a "reply" string. You have ZERO authority over the game state.',
-      temperature: 0.9, purpose: 'chat',
+      temperature: 0.9, purpose: 'chat', config,
       seat: options.seat, persona: options.persona ?? personality
     });
     if (!parsed || typeof parsed.reply !== 'string') {

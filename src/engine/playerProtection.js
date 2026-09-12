@@ -94,5 +94,5 @@ export const protectionReplacements = (state) =>
     sourceInstanceId: null,
     event: 'damage',
     mode: 'preventAll',
-    scope: 'toYou'
+    scope: 'playerOnly'
   }));

@@ -9,8 +9,16 @@ import { loadMatch, clearMatch } from './services/matchPersistence';
 import { loadScenario } from './services/scenario';
 import { canRestorePendingRequests } from './services/captureEligibility';
 import { ToastHost } from './components/Toast';
+import PreferencesDialog from './components/PreferencesDialog';
+import { loadPreferences, savePreferences, applyTheme } from './services/preferences';
 
 export default function App() {
+  const [preferences, setPreferences] = useState(loadPreferences);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  useEffect(() => { applyTheme(preferences.theme); }, [preferences.theme]);
+  const closePreferences = () => { applyTheme(preferences.theme); setPreferencesOpen(false); };
+  const preferencesDialog = preferencesOpen ? <PreferencesDialog preferences={preferences}
+    onClose={closePreferences} onSave={draft=>{const saved=savePreferences(draft);setPreferences(saved);applyTheme(saved.theme);setPreferencesOpen(false);}}/> : null;
   const [aiConfig, setAiConfigState] = useState(() => getAiConfig());
   // null | 'first-run' | 'settings'. The first-run wizard opens by itself when
   // nothing has been configured yet; the same component reopens as a plain
@@ -134,7 +142,10 @@ export default function App() {
           onExitGame={handleExitGame}
           sandboxMode={sandboxMode}
           onToggleSandbox={handleToggleSandbox}
+          playerProfile={preferences.playerProfile}
+          onOpenPreferences={()=>setPreferencesOpen(true)}
         />
+        {preferencesDialog}
         <ToastHost />
       </ErrorBoundary>
     );
@@ -154,7 +165,10 @@ export default function App() {
         onDiscardMatch={handleDiscardMatch}
         sandboxMode={sandboxMode}
         onToggleSandbox={handleToggleSandbox}
+        playerProfile={preferences.playerProfile}
+        onOpenPreferences={()=>setPreferencesOpen(true)}
       />
+      {preferencesDialog}
 
       <ToastHost />
 

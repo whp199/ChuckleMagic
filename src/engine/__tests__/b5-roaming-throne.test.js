@@ -17,6 +17,8 @@
 import { describe, it, expect } from 'vitest';
 import { extraTriggerTimes, effectiveTypeLine } from '../replacements';
 import { emitEvent } from '../events';
+import {resolveScriptedItem} from '../resolution';
+const finish=s=>{while(s.stack.length){const r=resolveScriptedItem(s,s.stack.at(-1));expect(r.handled).toBe(true);s=r.state;}return s;};
 import { asEntersChoice } from '../asEnters';
 
 const THRONE_TEXT =
@@ -156,17 +158,19 @@ describe('0.5.1 — the funnel: REGISTRY rungs double too, not just the compiled
   });
   const bear = (id = 'D') => ({ instanceId: id, name: 'Grizzly Bears', typeLine: 'Creature — Bear', rulesText: '', counters: {} });
 
-  it('a scan-mode registry trigger (Scute Swarm landfall) fires an additional time', () => {
+  it('Scute Swarm landfall stacks an additional trigger', () => {
     const s = state({ playerBattlefield: [throne('Insect'), scute()] });
     const res = emitEvent(s, { type: 'landfall', controller: 'player' }, {});
-    expect(res.state.playerBattlefield.filter(c => c.isToken)).toHaveLength(2);
+    expect(res.state.stack).toHaveLength(2);
+    expect(finish(res.state).playerBattlefield.filter(c => c.isToken)).toHaveLength(2);
     expect(res.state.logHistory.join(' ')).toMatch(/triggers an additional time/);
   });
 
   it('the same landfall makes ONE token with no Throne', () => {
     const s = state({ playerBattlefield: [scute()] });
     const res = emitEvent(s, { type: 'landfall', controller: 'player' }, {});
-    expect(res.state.playerBattlefield.filter(c => c.isToken)).toHaveLength(1);
+    expect(res.state.stack).toHaveLength(1);
+    expect(finish(res.state).playerBattlefield.filter(c => c.isToken)).toHaveLength(1);
   });
 
   it('an observed-mode registry trigger (Blood Artist on a death) fires an additional time', () => {
@@ -187,7 +191,8 @@ describe('0.5.1 — the funnel: REGISTRY rungs double too, not just the compiled
   it('a Throne of the WRONG type doubles neither registry rung', () => {
     const s = state({ playerBattlefield: [throne('Zombie'), scute(), bloodArtist()] });
     const land = emitEvent(s, { type: 'landfall', controller: 'player' }, {});
-    expect(land.state.playerBattlefield.filter(c => c.isToken)).toHaveLength(1);
+    expect(land.state.stack).toHaveLength(1);
+    expect(finish(land.state).playerBattlefield.filter(c => c.isToken)).toHaveLength(1);
     const death = emitEvent(s, { type: 'dies', controller: 'player', subject: bear() }, {});
     expect(death.state.playerLife).toBe(41);
   });

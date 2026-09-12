@@ -1,0 +1,83 @@
+{
+  "cards": [
+    {
+      "name": "Incubation Druid",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add one mana of any type that a land you control could produce. If this creature has a +1/+1 counter on it, add three mana of that type instead.\n{3}{G}{G}: Adapt 3. (If this creature has no +1/+1 counters on it, put three +1/+1 counters on it.)",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "0",
+      "toughness": "2",
+      "keywords": [
+        "Adapt"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "34428f42-03ac-4795-8286-6cbea796df2b"
+    },
+    {
+      "name": "Mossborn Hydra",
+      "typeLine": "Creature — Elemental Hydra",
+      "rulesText": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nThis creature enters with a +1/+1 counter on it.\nLandfall — Whenever a land you control enters, double the number of +1/+1 counters on this creature.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "0",
+      "toughness": "0",
+      "keywords": [
+        "Trample",
+        "Double",
+        "Landfall"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "84122d81-9634-4d3f-85a5-f6cf4303691a"
+    },
+    {
+      "name": "Bristly Bill, Spine Sower",
+      "typeLine": "Legendary Creature — Plant Druid",
+      "rulesText": "Landfall — Whenever a land you control enters, put a +1/+1 counter on target creature.\n{3}{G}{G}: Double the number of +1/+1 counters on each creature you control.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [
+        "Double",
+        "Landfall"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "d3b2d8a2-d3bc-448c-9cf6-6bead6010c28"
+    },
+    {
+      "name": "Evolution Witness",
+      "typeLine": "Creature — Elf Shaman Mutant",
+      "rulesText": "{1}{G}: Adapt 2. (If this creature has no +1/+1 counters on it, put two +1/+1 counters on it.)\nWhenever one or more +1/+1 counters are put on this creature, return target permanent card from your graveyard to your hand.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "1",
+      "keywords": [
+        "Adapt"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "0e07f1af-5ff6-4da5-8683-aea4cc390975"
+    }
+  ]
+}

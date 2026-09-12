@@ -114,7 +114,7 @@ describe('subject mode (etb / combat damage)', () => {
     expect(aesiRes.state.playerHand).toHaveLength(1);
   });
 
-  it('etb tier 2 ignores statics, observer triggers, and landEntry-owned lands', () => {
+  it('etb tier 2 ignores statics and observers while stacking a Temple trigger', () => {
     const tapland = card('Ice Tunnel', {
       typeLine: 'Snow Land — Island Swamp',
       rulesText: 'Ice Tunnel enters the battlefield tapped.'
@@ -133,7 +133,8 @@ describe('subject mode (etb / combat damage)', () => {
     const counterStatic = card('Deep Forest Hermit', {
       rulesText: 'Vanishing 3 (This creature enters the battlefield with three time counters on it...) When Deep Forest Hermit enters the battlefield, create four 1/1 green Squirrel creature tokens.'
     });
-    [tapland, temple, felidar, soulWarden].forEach(c => {
+    expect(emitEvent(baseState(), {type:'etb',controller:'player',subject:temple}).state.stack).toHaveLength(1);
+    [tapland, felidar, soulWarden].forEach(c => {
       const res = emitEvent(baseState(), { type: 'etb', controller: 'player', subject: c }, {});
       expect(res.stacked, c.name).toEqual([]);
       expect(res.state.stack, c.name).toHaveLength(0);

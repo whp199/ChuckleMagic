@@ -188,9 +188,10 @@ export const stepArmedOn = (state) => (state
  * 'practice-for-responses' lets the practice actor answer on the view, so a
  * pod costs one model call per decision cycle. Read from the stop settings
  * when a stored blob carries it (5A adds the control), else by seat count.
+ * A seat with its own model selection asks that model by default.
  */
-export const responsePolicyFor = (state, settings) =>
-  settings?.responsePolicy || (liveSeats(state).length > 2 ? 'practice-for-responses' : 'llm');
+export const responsePolicyFor = (state, settings, { seatModel = false } = {}) =>
+  settings?.responsePolicy || (!seatModel && liveSeats(state).length > 2 ? 'practice-for-responses' : 'llm');
 
 // ─── Phase automation (§8.3) ────────────────────────────────────────────────
 

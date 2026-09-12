@@ -49,7 +49,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
                 boxShadow: row.active ? `0 0 10px ${row.color}` : 'none',
                 opacity: row.active ? 1 : 0.5
               }} />
-              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#cbd5e1', fontFamily: 'Outfit' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-soft)', fontFamily: 'Outfit' }}>
                 {row.label}
               </span>
               {row.cityBlessing && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
@@ -129,8 +129,9 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
             <span style={{ width: '10px', fontSize: '0.6rem', color: row.color, flexShrink: 0 }}>
               {row.hasPriority && !out ? '▶' : ''}
             </span>
-            <span style={{ fontSize: '0.78rem', fontWeight: 800, color: out ? '#64748b' : '#cbd5e1', fontFamily: 'Outfit', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+            <span style={{ fontSize: '0.78rem', fontWeight: 800, color: out ? 'var(--text-muted)' : 'var(--text-soft)', fontFamily: 'Outfit', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
               {row.label}
+              {row.model && <small data-cm-score-model={row.id} title={row.model} style={{display:'block',fontSize:'.59rem',fontWeight:500,color:'var(--text-secondary)',overflow:'hidden',textOverflow:'ellipsis'}}>{row.model}</small>}
             </span>
             {row.cityBlessing && !out && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
             {!out&&(row.emblems||[]).map(e=><span key={e.id} data-emblem-seat={row.id} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>)}
@@ -153,7 +154,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
               </span>
             )}
             <span style={{
-              fontSize: '1.25rem', fontWeight: 900, fontFamily: 'Outfit', color: out ? '#64748b' : row.color,
+              fontSize: '1.25rem', fontWeight: 900, fontFamily: 'Outfit', color: out ? 'var(--text-muted)' : row.color,
               textShadow: out ? 'none' : `0 0 12px ${row.color}55`, minWidth: '36px', textAlign: 'right'
             }}>
               {out ? 'OUT' : row.life}
@@ -164,7 +165,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
 
       {anyDamage && columns.length > 0 && (
         <div data-cm-cmd-matrix="1" style={{ marginTop: '2px', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '6px' }}>
-          <div style={{ fontSize: '0.52rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px', fontFamily: 'Outfit' }}>
+          <div style={{ fontSize: '0.52rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '4px', fontFamily: 'Outfit' }}>
             Commander damage
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: `minmax(64px, 1fr) repeat(${columns.length}, 28px)`, gap: '2px 4px', alignItems: 'center' }}>
@@ -178,7 +179,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
             ))}
             {liveRows.map(row => (
               <React.Fragment key={row.id}>
-                <span style={{ fontSize: '0.6rem', fontWeight: 700, color: '#94a3b8', fontFamily: 'Outfit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span style={{ fontSize: '0.6rem', fontWeight: 700, color: 'var(--text-secondary)', fontFamily: 'Outfit', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {row.label}
                 </span>
                 {columns.map(col => {

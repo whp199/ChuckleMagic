@@ -97,15 +97,15 @@ describe('S7 — the rung: the player is asked', () => {
     triggerContext: { eventType, subjectName: subject?.name || original.name, subject }
   });
 
-  it('the request carries the effect text, the may atoms and the SOURCE card', () => {
+  it('a legacy optional-counter trigger opens the saved counter choice', () => {
     const ancient = ANCIENT();
     const item = stackedTrigger(ancient, 'cast', { name: 'Some Spell' });
     const state = baseState({ playerBattlefield: [ancient], stack: [item] });
     const rr = resolveScriptedItem(state, item, {});
     expect(rr.handled).toBe(true);
-    expect(rr.requests?.[0]?.type).toBe('mayGate');
-    expect(rr.requests[0].sourceCard?.name).toBe('Forgotten Ancient');
-    expect(rr.requests[0].mayEffects.length).toBeGreaterThan(0);
+    expect(rr.state.pendingResolutionChoice.resumeKey).toBe('counterChange');
+    expect(rr.state.pendingResolutionChoice.sourceCardName).toBe('Forgotten Ancient');
+    expect(rr.state.pendingResolutionChoice.choiceNote).toContain('+1/+1');
   });
 });
 

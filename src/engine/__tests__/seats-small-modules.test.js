@@ -131,7 +131,10 @@ describe('1D — sweepOrphanedAuras over every seat', () => {
     expect(out.ai2Battlefield).toEqual([attached]);
     expect(out.aiGraveyard).toEqual([]);
     expect(out.playerGraveyard).toEqual([]);
-    expect(out.logHistory).toEqual(['[Aura] "Rancor" is put into the graveyard — the permanent it enchanted left the battlefield.']);
+    expect(out.logHistory).toEqual(['[Aura] "Rancor" is put into the graveyard — the permanent it enchanted left the battlefield.',
+      '[Trigger] "Rancor" dies — "Rancor" trigger(s) go on the Stack.']);
+    expect(out.stack).toHaveLength(1);
+    expect(out.stack[0].controller).toBe('ai3');
   });
 
   it('two-seat regression: an orphan on the AI\'s field still goes to the AI\'s graveyard', () => {
@@ -327,10 +330,10 @@ describe('1D — land entry forks on the seat record and reads the seat\'s zones
     });
   });
 
-  it('a karoo entering for ai3 bounces by policy under AI3', () => {
+  it('a bounce land entering for ai3 sets tappedness without an inline return', () => {
     const karoo = card('Simic Growth Chamber', { instanceId: 'ai3_karoo', owner: 'ai3', typeLine: 'Land', rulesText: KAROO, power: null, toughness: null, cmc: 0 });
     expect(evaluateLandEntry(fourSeatState(), karoo, 'ai3')).toEqual({
-      tapped: true, aiBounce: true, log: 'Simic Growth Chamber enters tapped; AI3 returns a land to its hand.'
+      tapped: true, log: 'Simic Growth Chamber enters tapped.'
     });
   });
 

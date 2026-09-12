@@ -5,10 +5,17 @@ import { pushSpellToStack, orderSimultaneousTriggers } from './events';
 import { orderNewControllerTriggers } from './triggerOrder';
 import { additionalCostSpellTargetSpec, fixedSpellTargetSpec } from './abilities';
 import { findPermanent } from './seats';
+import {spellManaValue} from './delayedMana';
 
 export const pushPaidSpellToStack = (state, stackItem, {
   costMutations = [], manaTapPlan = [], lifePaid = 0, ...ctx
 } = {}) => {
+  // Record the additional sacrifice before any cost removes its object.
+  // Resolution must not infer its mana value from a later graveyard card.
+  const sacrificed = [...new Set(costMutations.filter(m => m.type === 'SACRIFICE_ALL').flatMap(m => m.filter?.cardIds || []))]
+    .map(id => findPermanent(state,id)?.card).filter(Boolean)
+    .map(card => ({instanceId:card.instanceId,manaValue:spellManaValue({...card,xValue:0})}));
+  if (sacrificed.length) stackItem = {...stackItem, costPaid:{...(stackItem.costPaid || {}),sacrificed}};
   if (fixedSpellTargetSpec(stackItem.card,state,stackItem.controller)?.action === 'grantAttackToken') stackItem = {...stackItem,
     fixedTargetRefs:(stackItem.targetCardIds || []).map(cardId => ({cardId,enteredAt:findPermanent(state,cardId)?.card.enteredAt ?? null}))};
   // Every single battlefield target follows the chosen object through this

@@ -5,6 +5,7 @@ import { normalizeCounters, counterTypeMeta } from '../services/rules';
 import { activatableAbilities, orphanedManaAbilities, handActivatableAbilities, describeCost } from '../engine/abilities';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import {classLevelOf,isClass} from '../engine/classLevels';
+import {modalLandFaces} from '../engine/modalFaces';
 
 export default function CardWidget({ 
   card, 
@@ -19,6 +20,8 @@ export default function CardWidget({
   onActivateAbility, // callback: (card)
   onCycle, // callback: (card) — hand-activated abilities (cycling, typecycling)
   onSuspend,
+  landPlayOnly = false,
+  canPlayLand = true,
   zone = 'battlefield'
 }) {
   const { name = 'Unknown Card', imageUrl = '', backImageUrl = '', rulesText = '', backRulesText = '', typeLine = 'Unknown', manaCost = '', power = null, toughness = null, tapped = false, instanceId } = card || {};
@@ -44,6 +47,7 @@ export default function CardWidget({
   // graveyard/exile entry rendered in the fan) gets no button because the
   // handler is not passed — it is not in hand to discard.
   const handAbilities = zone === 'hand' ? handActivatableAbilities(card) : [];
+  const backLand=zone==='hand'&&canPlayLand?modalLandFaces(card).find(face=>face.index===1):null;
   const [flipped, setFlipped] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   // 0.7.5 U2 — when the menu OPENED, so its buttons can refuse the second
@@ -110,7 +114,7 @@ export default function CardWidget({
         if (canInteract) {
           setShowMenu(false);
           if (zone === 'hand') {
-            if (onClick) onClick(card, (typeLine || '').toLowerCase().includes('land') ? 'play_land' : 'cast');
+            if (onClick) onClick(card, landPlayOnly && backLand ? 'play_land_back' : (typeLine || '').toLowerCase().includes('land') ? 'play_land' : 'cast');
           } else if (zone === 'battlefield') {
             if (onTapToggle) onTapToggle(instanceId);
           }
@@ -175,7 +179,7 @@ export default function CardWidget({
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '80px' }}>{name}</span>
               <span style={{ color: '#fbbf24', fontSize: '0.62rem' }}>{manaCost}</span>
             </div>
-            <div style={{ fontSize: '0.58rem', color: '#94a3b8', fontStyle: 'italic', marginBottom: '4px' }}>
+            <div style={{ fontSize: '0.58rem', color: 'var(--text-secondary)', fontStyle: 'italic', marginBottom: '4px' }}>
               {typeLine}
             </div>
             {zone==='battlefield'&&card.permanentAddedTypes?.length>0&&(
@@ -184,7 +188,7 @@ export default function CardWidget({
                 + {card.permanentAddedTypes.join(', ')}
               </div>
             )}
-            <div style={{ flex: 1, fontSize: '0.54rem', color: '#cbd5e1', overflow: 'hidden', lineHeight: '1.2' }}>
+            <div style={{ flex: 1, fontSize: '0.54rem', color: 'var(--text-soft)', overflow: 'hidden', lineHeight: '1.2' }}>
               {activeRules}
             </div>
             {power !== null && toughness !== null && (
@@ -202,7 +206,7 @@ export default function CardWidget({
           <div style={{
             position: 'absolute', bottom: '4px', left: '50%', transform: 'translateX(-50%)',
             background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(203, 213, 225, 0.55)',
-            color: '#cbd5e1', borderRadius: '6px', padding: '0px 6px',
+            color: 'var(--text-soft)', borderRadius: '6px', padding: '0px 6px',
             fontSize: '0.46rem', fontWeight: 800, textTransform: 'uppercase',
             letterSpacing: '0.1em', fontFamily: 'Outfit', pointerEvents: 'none', zIndex: 5
           }}>
@@ -212,8 +216,8 @@ export default function CardWidget({
 
         {isClass(card) && zone === 'battlefield' && (
           <div data-class-level={classLevelOf(card)} title={`Class level ${classLevelOf(card)}`}
-            style={{position:'absolute',bottom:'4px',right:'4px',background:'#0f172a',
-              color:'#f8fafc',border:'1px solid #cbd5e1',borderRadius:'5px',padding:'2px 5px',fontWeight:800,fontSize:'0.64rem'}}>
+            style={{position:'absolute',bottom:'4px',right:'4px',background:'var(--bg-dark)',
+              color:'var(--text-heading)',border:'1px solid #cbd5e1',borderRadius:'5px',padding:'2px 5px',fontWeight:800,fontSize:'0.64rem'}}>
             Level {classLevelOf(card)}
           </div>
         )}
@@ -245,7 +249,7 @@ export default function CardWidget({
               backgroundColor: 'rgba(15, 23, 42, 0.92)', border: '2px solid #e2e8f0',
               borderRadius: '50%', minWidth: '26px', height: '26px', padding: '0 4px',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: '#f8fafc', fontWeight: 900, fontSize: '0.74rem',
+              color: 'var(--text-heading)', fontWeight: 900, fontSize: '0.74rem',
               boxShadow: '0 2px 8px rgba(0,0,0,0.6)'
             }}
           >
@@ -405,13 +409,14 @@ export default function CardWidget({
           padding: '4px 8px',
           display: 'flex',
           gap: '10px',
+          ...(backLand?{width:'170px',flexWrap:'wrap',justifyContent:'center'}:{}),
           zIndex: 90,
           boxShadow: '0 4px 15px rgba(0, 0, 0, 0.65)'
         }}>
           {zone === 'hand' ? (
             <>
               {/* Play / Cast Button */}
-              <button 
+              {(!landPlayOnly || /\bland\b/i.test(typeLine)) && <button
                 onClick={(e) => handleAction(e, (typeLine || '').toLowerCase().includes('land') ? 'play_land' : 'cast')} 
                 title={(typeLine || '').toLowerCase().includes('land') ? "Play Land" : "Cast Spell"}
                 id={`btn-cast-${instanceId}`}
@@ -426,10 +431,17 @@ export default function CardWidget({
                 }}
               >
                 <Play size={14} />
-              </button>
+              </button>}
 
+              {backLand && (
+                <button onClick={e=>handleAction(e,'play_land_back')}
+                  id={`btn-play-back-${instanceId}`} title={`Play ${backLand.name}`} aria-label={`Play ${backLand.name}`}
+                  style={{background:'none',border:'none',color:'var(--text-main)',padding:'2px 4px',cursor:'pointer',fontSize:'0.7rem',whiteSpace:'normal',flexBasis:'100%',order:-1}}>
+                  Play {backLand.name}
+                </button>
+              )}
               {/* Flip Button (Double-sided preview in hand) */}
-              {backImageUrl && (
+              {(backImageUrl || backRulesText) && (
                 <button 
                   onClick={handleFlip} 
                   title="Preview Back Face"
@@ -566,7 +578,7 @@ export default function CardWidget({
               )}
               
               {/* Flip Button (Double-sided cards only) */}
-              {backImageUrl && (
+              {(backImageUrl || backRulesText) && (
                 <button 
                   onClick={handleFlip} 
                   title="Flip Card"
@@ -640,7 +652,7 @@ export default function CardWidget({
                   style={{
                     background: 'none',
                     border: 'none',
-                    color: '#cbd5e1',
+                    color: 'var(--text-soft)',
                     padding: '2px',
                     cursor: 'pointer',
                     display: 'flex',

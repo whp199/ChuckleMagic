@@ -1,0 +1,83 @@
+{
+  "cards": [
+    {
+      "name": "Halimar Depths",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, look at the top three cards of your library, then put them back in any order.\n{T}: Add {U}.",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "42d121a2-5266-483a-ab16-e0a8073cd6a3"
+    },
+    {
+      "name": "Forest",
+      "typeLine": "Basic Land \u2014 Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+    },
+    {
+      "name": "Island",
+      "typeLine": "Basic Land \u2014 Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "b2c6aa39-2d2a-459c-a555-fb48ba993373"
+    },
+    {
+      "name": "Swamp",
+      "typeLine": "Basic Land \u2014 Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68"
+    },
+    {
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487"
+    },
+    {
+      "name": "Narset, Parter of Veils",
+      "typeLine": "Legendary Planeswalker \u2014 Narset",
+      "rulesText": "Each opponent can't draw more than one card each turn.\n\u22122: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "loyalty": "5",
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "ab26fbe2-e808-48b9-8d0d-3fbb6c3d554f"
+    }
+  ]
+}

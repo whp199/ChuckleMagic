@@ -47,11 +47,11 @@ describe('S13 — mana read off the board', () => {
 });
 
 describe('S13 — tap riders and the Wild Growth bonus', () => {
-  it('City of Brass hurts on every option', () => {
+  it('City of Brass mana has no immediate damage rider; its tap trigger owns damage', () => {
     const city = card('p_cob', 'City of Brass', 'Land', 'Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.');
     const opts = getManaProduction(city, {}).options;
     expect(opts.length).toBe(5);
-    expect(opts.every(o => o.pain === 1)).toBe(true);
+    expect(opts.every(o => !o.pain)).toBe(true);
   });
   it("Forbidden Orchard's Spirit goes to the opponent when it pays", () => {
     const orchard = card('p_orch', 'Forbidden Orchard', 'Land', '{T}: Add one mana of any color.\nWhenever you tap this land for mana, target opponent creates a 1/1 colorless Spirit creature token.');

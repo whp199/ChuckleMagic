@@ -1,3 +1,4 @@
+import {hasLandFace,landFaceForPlay} from '../engine/modalFaces';
 import {commanderIdentity,commanderEntry} from '../engine/commandZone';
 import { playableExiledLands } from '../engine/abilities';
 import { zoneTargetLegal } from '../engine/zoneTargets';
@@ -7,7 +8,7 @@ import {suspendActionError} from '../engine/suspendAction';
 // illegal moves; everything here re-checks them against the real rules before
 // the Tabletop appliers touch state.
 
-import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canActivateSorcerySpeed } from './rules';
+import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canPlayLandNow, canActivateSorcerySpeed } from './rules';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import {activationRestrictionError} from '../engine/namedActivations';
 import { attackOptionsFor } from '../engine/attackers';
@@ -245,6 +246,7 @@ export const validateAiAction = (state, action) => {
       // silently strips `addMana` and the AI taps it for nothing.
       const manaCtx = {
         battlefield: state.aiBattlefield || [],
+        opponentBattlefields:opponentsOf(state,'ai').map(side=>state[zoneKey(side,'Battlefield')]||[]),
         commanderIdentity: commanderIdentity(state.aiCommandZone),
         staticsMap: computeStatics(state)
       };
@@ -256,7 +258,7 @@ export const validateAiAction = (state, action) => {
         addMana = undefined;
       } else if (production && addMana) {
         const producible = MANA_COLORS.filter(color =>
-          production.options.some(o => o.cost === 0 && (o.bundle[color] || 0) > 0));
+          production.options.some(o => o.cost === 0 && !o.restriction && !o.sacrifice && (o.bundle[color] || 0) > 0));
         if (!producible.includes(addMana)) addMana = producible[0];
       }
       return { ok: true, action: { ...action, addMana } };
@@ -287,7 +289,10 @@ export const validateAiAction = (state, action) => {
       let card = fromHand || fromExile || commandEntry?.commander;
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);
-      if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(state,zoneSpec,'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal graveyard target.'};
+      if(zoneSpec && (!zoneSpec.zone || zoneSpec.zone==='battlefield') && action.targetCardId &&
+          !zoneTargetLegal(state,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))
+        return {ok:false,action,reason:`CAST_SPELL requires a legal ${zoneSpec.hint || 'permanent'} target.`};
+      if(['graveyard','damageTargets'].includes(zoneSpec?.zone)&&!zoneTargetLegal(state,zoneSpec,'ai',action.targetCardId))return {ok:false,action,reason:`CAST_SPELL requires a legal ${zoneSpec.hint} target.`};
       // EDHREC — a STACK target named by the action (a change-the-target spell,
       // a counterspell) must be one the spec admits; an action naming none is
       // left to the executor's top-of-stack pick, as it always was.
@@ -392,21 +397,23 @@ export const validateAiAction = (state, action) => {
     case 'PLAY_LAND': {
       // 0.7.22 ZM — a land in the AI's graveyard is playable only while a
       // permanent grants it; re-derived from the board, never from the action.
+      if(!canPlayLandNow(state,'ai').ok)return {ok:false,action,reason:canPlayLandNow(state,'ai').reason};
       const libraryTop = (state.aiLibrary || [])[0];
       const fromExile = playableExiledLands(state,'ai').find(c=>c.instanceId===action.cardId);
-      if (fromExile && !canActivateSorcerySpeed(state,'ai').ok) return {ok:false,action,reason:canActivateSorcerySpeed(state,'ai').reason};
-      const land = fromExile || (state.aiHand || []).find(c => c.instanceId === action.cardId) ||
+      if (fromExile && !canPlayLandNow(state,'ai').ok) return {ok:false,action,reason:canPlayLandNow(state,'ai').reason};
+      const candidate = fromExile || (state.aiHand || []).find(c => c.instanceId === action.cardId) ||
         (canPlayLandsFromGraveyard(state.aiBattlefield)
-          ? (state.aiGraveyard || []).find(c => c.instanceId === action.cardId && /\bland\b/i.test(String(c.typeLine || '')))
+          ? (state.aiGraveyard || []).find(c => c.instanceId === action.cardId && hasLandFace(c))
           : null) ||
         // 0.8.0 S6 — the top of the library under Oracle of Mul Daya's grant.
         (canPlayLandsFromTop(state.aiBattlefield) && libraryTop?.instanceId === action.cardId &&
-          /\bland\b/i.test(String(libraryTop.typeLine || '')) ? libraryTop : null);
-      if (!land) {
+          hasLandFace(libraryTop) ? libraryTop : null);
+      if (!candidate) {
         return { ok: false, reason: `PLAY_LAND: card ${action.cardId} is not in the AI's hand (or playable from exile, its graveyard, or the top of its library).`, action };
       }
-      if (!(land.typeLine || '').toLowerCase().includes('land')) {
-        return { ok: false, reason: `PLAY_LAND: "${land.name}" is not a land.`, action };
+      const land=landFaceForPlay(candidate,action.faceIndex);
+      if (!land) {
+        return { ok: false, reason: `PLAY_LAND: "${candidate.name}" is not a land.`, action };
       }
       // Per-turn count is enforced in the applier (it owns landsPlayedThisTurn)
       return { ok: true, action };
@@ -940,6 +947,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //   ADD_MANA           mana is conserved (architecture rule 6a); a model
       //                      minting it breaks the invariant the solver needs
       //   LOOK_TOP           opens a player REQUEST the enactor cannot answer
+      //   FINISH_LOOK        applies an ordered, private library choice owned by the engine
+      //   GRANT_PERMANENT_ABILITIES carries parsed, timestamped abilities supplied by a resolving engine effect
       //   REVEAL_TOP_ROUTE   same
       //   LEVEL_UP           needs card-specific state the model cannot see
       //   BECOME_CREATURE    crew: the Vehicle prints the P/T, and which
@@ -1017,6 +1026,15 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      mode. A restriction the compiled mode places on
       //                      the permanent it just tapped; a model naming it
       //                      would be shutting off any permanent it liked.
+      //   FINISH_COMBAT_PREVENTION completes damage after prevention's token
+      //                      entry choices, before the next priority window.
+      //   PREVENT_COMBAT_DAMAGE stores the compiled spell or ability's
+      //                      durational prevention, never an enactor-selected shield.
+      //   FINISH_LAND_PLAY notifies land-play observers after actual entry;
+      //                      only the legal land-play action can issue this event.
+      //   DRAW_FOR_OPPONENTS_WHO_DREW finishes a compiled draw sequence.
+      //   FINISH_DRAW_AFTER resumes a compiled draw ability after its draw
+      //                      replacement choices; the owning stack item alone supplies the effect.
       //   DRAW_PER_COUNTER   added by 0.8.0 S10 for The One Ring, on
       //                      DRAW_PER_DISCARDED_TYPES' reasoning: its count is
       //                      a tally the applier reads off the live permanent,
@@ -1526,6 +1544,8 @@ export const unappliedClauseNotes = (card, accepted) => {
 // DISCARD_HANDS is built from the collected APNAP choices of a scripted hand-redraw ability; the enactor cannot choose those answers.
 // REVEAL_CREATURE_TYPES requires the scripted choice or the dead creature's recorded types; the enactor cannot supply either.
 // GRANT_ATTACKING follows a scripted token-entry continuation and reads the completed attacking-creature set; the enactor cannot bypass that choice.
+// ADD_TEMPORARY_MANA_BONUS is emitted by the compiled turn-wide mana trigger; its duration and mana calculation are engine-owned.
 
+// TRANSFORM requires the announced source incarnation and transformation count; only compiled abilities emit it.
 // ATTACH_EQUIPMENT resolves a paid, announced Equip ability; the enactor cannot attach Equipment directly.
 // DISCARD_SELECTED applies choices already validated by the ordered opponent effect; the model cannot choose another player's discard.

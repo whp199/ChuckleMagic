@@ -1,16 +1,13 @@
-import {enterBattlefield,applyMutations} from './mutations';
-import {emitEvent,orderSimultaneousTriggers} from './events';
-import {orderNewControllerTriggers} from './triggerOrder';
+import {enterBattlefield,continueEntryInstructions} from './mutations';
 
-// Playing a shared land is one action. Its entry triggers and the shared
-// refill are announced together only after entry and state actions finish.
+// Playing a land is one action. Entry, land-play, and shared-exile observers
+// are announced together after entry choices and state actions finish.
 export const enterPlayedLand=(state,card,controller,fromExile,ctx={})=>{
- const shared=fromExile&&card.castPermission?.sharedSource;
- const entryCtx=shared?{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true}:ctx;
+ const entryCtx={...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true};
  const entering={...card};delete entering.castPermission;
- let next=enterBattlefield(state,entering,controller,entryCtx);
- if(fromExile)next=emitEvent(next,{type:'playFromExile',controller,subject:card},entryCtx).state;
- if(!shared)return next;
- next=applyMutations(next,[],controller,entryCtx);
- return orderNewControllerTriggers(orderSimultaneousTriggers(next,state.stack),state.stack);
+ const next=enterBattlefield(state,entering,controller,entryCtx,{allAsEntersChoices:true});
+ return continueEntryInstructions(next,[{controller,mutations:[{
+  type:'FINISH_LAND_PLAY',card,fromExile:!!fromExile,
+  previousStackIds:(state.stack||[]).map(item=>item.instanceId)
+ }]}],ctx);
 };

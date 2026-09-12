@@ -1,13 +1,18 @@
+import BrainstormModal from './BrainstormModal';
 import CostChoiceModal from './CostChoiceModal';
 import ModalChoiceModal from './ModalChoiceModal';
 import DamageOrderModal from './DamageOrderModal';
 
 export default function ResolutionChoiceModal({request,onAnswer}) {
   if (!request) return null;
+  if(request.kind==='cards'&&request.orderCards)return <BrainstormModal key={`${request.resumeKey}:${request.payload?.stage}`} isOpen hand={request.cards} count={request.max}
+    title={request.orderTitle || `${request.sourceCardName} — Put Back in Any Order`}
+    instruction={request.orderInstruction || 'back on top of your library — your FIRST pick is the next card you draw'}
+    confirmLabel="Confirm Order" onComplete={({selectedInstanceIds})=>onAnswer(selectedInstanceIds)} />;
   if(request.kind==='damage')return <DamageOrderModal assignments={request.assignments} onComplete={onAnswer} />;
-  if (request.kind==='cards') return <CostChoiceModal candidates={request.cards} sourceName={request.sourceCardName}
+  if (request.kind==='cards') return <CostChoiceModal candidates={request.cards} selectableIds={request.selectableIds} sourceName={request.sourceCardName}
     showAbilityText={request.resumeKey==='triggerOrder'}
-    need={{atom:{kind:'choice'},count:request.max,min:request.min,exactOrNone:request.exactOrNone,prompt:request.prompt || request.choiceLabel}} onConfirm={onAnswer} />;
+    need={{description:request.choiceDescription,emptyText:'No cards to choose.',atom:{kind:'choice'},count:request.max,min:request.min,exactOrNone:request.exactOrNone,prompt:request.prompt || request.choiceLabel}} onConfirm={onAnswer} />;
   return <ModalChoiceModal isOpen sourceCardName={request.sourceCardName} modes={request.labels}
     confirmLabel={['chosenBlocks','chosenBlocksTax'].includes(request.resumeKey)?'Continue':'Resolve'}
     choiceNote={request.choiceNote} choiceLabel={request.choiceLabel || 'option'} min={1} max={1} onComplete={({selectedIndices})=>onAnswer(selectedIndices[0])} />;

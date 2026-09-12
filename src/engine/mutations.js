@@ -1,7 +1,15 @@
+import {transformPermanent,transformFace} from './transform';
+import {clearMovedDepartureLinks} from './departureReturnShape';
+import {restoreModalZoneFaces} from './modalFaces';
+import {finishDrawAfter} from './drawAfterResolution';
+import {beginStepPriority} from './priority';
+import {graftCount} from './counterGrowthShape';
 import {sagaTurn,finalChapter} from './sagaShape';
 import {clearMovedSacrificeLinks} from './sacrificeReturnShape';
 import {answerAiDrawPark} from './drawResolution';
-import {isDrawParkKey} from './resumers';
+import {isDrawParkKey,isInstructionParkKey} from './resumers';
+import {lookData,lookChoice,aiLookOrder,commitLookOrder} from './lookTop';
+import './lookResolution';
 import {consumeDrawEvents} from './events';
 import {updateCommander} from './commandZone';
 import {resolveEquipAttachment} from './equipment';
@@ -24,6 +32,7 @@ import {classLevelOf,isClass,migrateClassLevels} from './classLevels';
 
 import { drawCards, shuffle, generateInstanceId } from '../services/gameEngine';
 import { matchesCounterFilter } from './counterTargets';
+import { cardColors } from './colors';
 import { spellManaValue } from './delayedMana';
 import { scheduleUpkeepDraw } from './delayedDraw';
 import { exileForRebound } from './rebound';
@@ -35,7 +44,7 @@ import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTapp
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
-import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers } from './events';
+import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy } from './events';
 import { spellCantBeCountered } from './uncounterable';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { runStateBasedActions } from './sba';
@@ -219,8 +228,8 @@ export const advanceSagas = (state, side, ctx = {}) => {
 
 /** Landfall triggers for the controller whose land just entered.
  * Thin binding over the unified event bus (engine/events.js). */
-export const fireLandfall = (state, controller, ctx = {}) =>
-  emitEvent(state, { type: 'landfall', controller }, ctx).state;
+export const fireLandfall = (state, controller, ctx = {}, subject = null) =>
+  emitEvent(state, { type: 'landfall', controller, subject }, ctx).state;
 
 /**
  * Upkeep/end-step triggers for the active player.
@@ -301,6 +310,8 @@ export const sweepAtNextEndStep = (state, ctx = {}) => {
 export const addCreatureType = (typeLine) => addTypesToLine(typeLine, ['Creature']);
 
 export const seedEnterCounters = (card) => {
+  const graft=graftCount(card);
+  if(graft!==null)return {...card,counters:{...normalizeCounters(card),'+1/+1':(normalizeCounters(card)['+1/+1']||0)+graft}};
   const text = card.rulesText || '';
   const name = card.name || 'This permanent';
   // 0.7.12 Z7 — a CLOSED set of adverbs between "enters" and "with". Arixmethes,
@@ -507,7 +518,7 @@ const freshOnEntry = (card) => {
   //
   // Everything below must SURVIVE end of turn and must NOT survive a zone
   // change, which is exactly why it is here and not in the shared list.
-  ['counters', 'escaped',
+  ['counters', 'escaped', 'permanentActivatedAbilities',
     // Combat. `attackingWalkerId` travels with `attacking` — without it a
     // reanimated creature comes back still pointing at a planeswalker, and
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
@@ -563,7 +574,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn'
+    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -633,7 +644,7 @@ export const applyCloneOnto = (card, source, shape) => {
     toughness: printedToughness,
     loyalty: source.loyalty,
     color: source.color, colors: source.colors,
-    manaCost: source.manaCost, cmc: source.cmc,
+    manaCost: source.manaCost, cmc: source.transformFaceIndex===1?0:source.cmc,
     rulesText: source.rulesText || '',
     imageUrl: source.imageUrl || card.imageUrl || '',
     keywords: source.keywords,
@@ -961,8 +972,8 @@ export const stampEntering = (state, card, controller, {
   // field — so "which entered last" is stamped on the object from a counter
   // the state carries, never read off an index a cosmetic drag can change.
   // Stamped fresh on every entry (a returning card is a new object).
-  const enteredAt = (ordinal !== undefined ? ordinal : (state.entryOrdinal || 0)) + 1;
-  cardToInsert = { ...cardToInsert, enteredAt };
+  const enteredAt = Math.max(ordinal ?? state.entryOrdinal ?? 0, nextEffectTimestamp(state)-1, card.enteredAt??0) + 1;
+  cardToInsert = { ...cardToInsert, enteredAt, enteredTurn:turnOrdinal(state) };
 
   return { card: cardToInsert, logs, choice, entryOrdinal: enteredAt, rolled };
 };
@@ -1004,6 +1015,7 @@ export const entryOriginOf = (state,card,zone=null) => {
     ...(card.graveyardObjectId?{graveyardObjectId:card.graveyardObjectId}:{}),
     ...(card.graveyardArrivalId?{graveyardArrivalId:card.graveyardArrivalId}:{}),
     ...(card.sacrificeReturn?{sacrificeReturnId:card.sacrificeReturn.id}:{}),
+    ...(card.departureReturn?{departureReturnId:card.departureReturn.id}:{}),
     ...(card.enteredAt!==undefined?{enteredAt:card.enteredAt}:{})}:null;
 };
 export const entryOriginStillPresent = (state,origin) => {
@@ -1012,6 +1024,7 @@ export const entryOriginStillPresent = (state,origin) => {
   return !!card&&(!origin.graveyardObjectId||card.graveyardObjectId===origin.graveyardObjectId)&&
     (!origin.graveyardArrivalId||card.graveyardArrivalId===origin.graveyardArrivalId)&&
     (!origin.sacrificeReturnId||card.sacrificeReturn?.id===origin.sacrificeReturnId)&&
+    (!origin.departureReturnId||card.departureReturn?.id===origin.departureReturnId)&&
     (origin.enteredAt===undefined||card.enteredAt===origin.enteredAt);
 };
 
@@ -1092,6 +1105,10 @@ export const continueEntryInstructions = (state,continuations,ctx) => {
   let next=state;
   for(let i=0;i<continuations.length;i++){
     if(hasDeferredEntry(next))return appendEntryContinuations(next,continuations.slice(i));
+    if(isInstructionParkKey(next.pendingResolutionChoice?.resumeKey)){
+      const req=next.pendingResolutionChoice;
+      return {...next,pendingResolutionChoice:{...req,payload:{...req.payload,continuations:[...req.payload.continuations,...continuations.slice(i)]}}};
+    }
     const step=continuations[i];next=applyMutations(next,step.mutations,step.controller,{...ctx,...step.context});
   }
   return next;
@@ -1159,6 +1176,7 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
 };
 
 export const enterBattlefield = (state, card, controller, ctx = {}, overrides = {}) => {
+  if(card?.layout==='modal_dfc'&&!card.modalFront&&!isPermanentCard(card))return state;
   // Resolving a non-Aura spell as a copy of an Aura still chooses a host.
   // Record the original spell shape before the clone branch changes it.
   ctx={...ctx,auraSpellEntry:overrides.auraSpellEntry??ctx.auraSpellEntry??(!!ctx.castEntry&&isAura(card)),
@@ -1237,7 +1255,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     }]);
   }
   const choiceCard=overrides.copyUntilEndOfTurn?.source||card;
-  if(mustChooseBeforeEntry(choiceCard)&&seatIsHuman(state,seat)&&!overrides.asEntersAnswer){
+  if((mustChooseBeforeEntry(choiceCard)||overrides.allAsEntersChoices&&asEntersChoice(choiceCard))&&seatIsHuman(state,seat)&&!overrides.asEntersAnswer){
     return queueAsEntersChoices(state,[deferredEntryRequest(state,card,seat,{deferredEntry:{card,controller,
       context:entryContext(ctx),overrides}},choiceCard)]);
   }
@@ -1386,42 +1404,6 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       if (evaluation.log) {
         updated.logHistory = [...updated.logHistory, evaluation.log];
       }
-      // The evaluator's policy arms for an AI seat (landEntry.js decides who
-      // takes them); they act on and are logged for the ENTERING seat — the
-      // same 'AI' line as always for the ai chair.
-      if (evaluation.aiBounce) {
-        const others = (updated[fieldKey] || []).filter(c =>
-          (c.typeLine || '').toLowerCase().includes('land') && c.instanceId !== cardToInsert.instanceId);
-        if (others.length > 0) {
-          const cheapest = others[0];
-          const handKey = zoneKey(seat, 'Hand');
-          updated[fieldKey] = updated[fieldKey].filter(c => c.instanceId !== cheapest.instanceId);
-          updated[handKey] = [...(updated[handKey] || []), { ...cheapest, tapped: false }];
-          updated.logHistory = [...updated.logHistory, `${labelFor(seat)} returns "${cheapest.name}" to its hand.`];
-        }
-      }
-      if (evaluation.aiScry || evaluation.aiSurveil) {
-        const libKey = zoneKey(seat, 'Library');
-        const lib = updated[libKey] || [];
-        if (lib.length > 0) {
-          const top = lib[0];
-          // AI heuristic: keep lands when short (<4 lands), else bottom/bin
-          const landsOnField = (updated[fieldKey] || []).filter(c => (c.typeLine || '').toLowerCase().includes('land')).length;
-          const isLandCard = (top.typeLine || '').toLowerCase().includes('land');
-          const keep = evaluation.aiScry ? (isLandCard && landsOnField < 4) : false;
-          if (keep) {
-            updated.logHistory = [...updated.logHistory, `${labelFor(seat)} keeps "${top.name}" on top.`];
-          } else if (evaluation.aiScry) {
-            updated[libKey] = [...lib.slice(1), top];
-            updated.logHistory = [...updated.logHistory, `${labelFor(seat)} bottoms "${top.name}".`];
-          } else {
-            const graveKey = zoneKey(seat, 'Graveyard');
-            updated[libKey] = lib.slice(1);
-            updated[graveKey] = [...(updated[graveKey] || []), top];
-            updated.logHistory = [...updated.logHistory, `${labelFor(seat)} surveils "${top.name}" into the graveyard.`];
-          }
-        }
-      }
       // Player-interactive request rides on state for Tabletop to service
       if (evaluation.request) {
         updated.pendingLandRequests = [...(updated.pendingLandRequests || []), evaluation.request];
@@ -1438,7 +1420,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
 
 export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, evoked, ctx) => {
   let updated = state;
-  if (/\bland\b/i.test(cardToInsert.typeLine || '')) updated = fireLandfall(updated, controller, ctx);
+  if (/\bland\b/i.test(cardToInsert.typeLine || '')) updated = fireLandfall(updated, controller, ctx, cardToInsert);
   // 0.6.2 G5 — Squad. The keyword's ETB ("create that many tokens that are
   // copies of it") has no printed clause to compile: it lives entirely in
   // reminder text, which the compiler strips. The count was chosen and PAID
@@ -1475,6 +1457,9 @@ export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, 
   }
 
   updated = fireEtb(updated, cardToInsert, controller, ctx);
+  const entryCounters = normalizeCounters(cardToInsert)['+1/+1'] || 0;
+  if(entryCounters>0)updated=emitEvent(updated,{type:'countersPlaced',subject:cardToInsert,controller,
+    payload:{counterType:'+1/+1',amount:entryCounters}},{...ctx,deferTriggerAnnouncement:true}).state;
   // 0.6.5 K4 — CR 714.2b. The first lore counter was stamped on above, so
   // chapter I is already the live one; this is the event that puts it on the
   // stack. AFTER fireEtb, because a Saga's own ETB and its chapter I are
@@ -1614,7 +1599,7 @@ export const enterBattlefieldBatch = (state,cards,controller,ctx={},overrides={}
 export { distinctCardTypes } from './cardTypes';
 
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
-  if (state.pendingResolutionChoice?.resumeKey === 'firstDrawReveal') {
+  if (isInstructionParkKey(state.pendingResolutionChoice?.resumeKey)) {
     const req = state.pendingResolutionChoice;
     return {...state, pendingResolutionChoice:{...req, payload:{...req.payload,
       continuations:[...req.payload.continuations, {mutations, controller, context:{...entryContext(ctx), resolvingCard:ctx.resolvingCard || null}}]}}};
@@ -1720,7 +1705,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       if (halted) return;
       const previous=mutations[mutIndex-1];
       if(!(previous?.type==='MOVE_CARD'&&previous.to==='exile'&&rawMut.type==='MOVE_CARD'&&rawMut.to==='exile'))flushExileEvents();
-      if (isDrawParkKey(updated.pendingResolutionChoice?.resumeKey)) {
+      if (isInstructionParkKey(updated.pendingResolutionChoice?.resumeKey)) {
         drawRest = mutations.slice(mutIndex); halted = true; return;
       }
       if(['CREATE_TOKEN','CREATE_TOKEN_BATCH'].includes(rawMut.type)&&hasDeferredEntry(updated)){
@@ -1733,7 +1718,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         : { mutation: withSource, notes: [] };
       const mut = replaced.mutation;
       const beforeGraveyard={...updated};
-      const beforeLore=['ADD_COUNTER','PROLIFERATE_PICKED'].includes(mut.type)?allOf(updated,'Battlefield').filter(isSaga):[];
+      const beforeLore=mut.type==='ADD_COUNTER'?allOf(updated,'Battlefield').filter(isSaga):[];
       const beforeUntap=['TAP_UNTAP_CARD','GAIN_CONTROL'].includes(mut.type)?{...updated}:null;
       const beforeTapped=['TAP_UNTAP_CARD','MOVE_CARD','DAMAGE_CREATURE','DESTROY_ALL'].includes(mut.type)?{...updated}:null;
       replaced.notes.forEach(n => logs.push(n));
@@ -1803,7 +1788,18 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             console.warn(`Mutations: MOVE_CARD target "${cardId}" not found in any zone.`);
             break;
           }
+          if(to==='battlefield'&&mut.transformed){
+            const back=transformFace(foundCard,1);
+            if(!back){logs.push(`[Return] "${foundCard.name}" cannot enter transformed.`);break;}
+            foundCard={...back,transformCount:0};
+          }
           const fromZone = parseZoneKey(foundZone);
+          // An effect puts a modal card onto the battlefield front face up.
+          // An instant/sorcery front cannot enter, even after its land was blinked.
+          if(to==='battlefield'&&foundCard.layout==='modal_dfc'&&!foundCard.modalFront&&!isPermanentCard(foundCard)){
+            logs.push(`[Rules] "${foundCard.name}" cannot enter the battlefield with its nonpermanent front face.`);
+            break;
+          }
           const zoneSide = fromZone ? fromZone.seat : null;
           const ownerHint = destControllerOverride || zoneSide || controller;
           const override = destControllerOverride ? asSeat(destControllerOverride, 'ai') : null;
@@ -1882,6 +1878,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
           if(foundZone?.endsWith('Battlefield')&&foundCard.unearthed?.id&&to!=='exile'&&to!=='battlefield'){
             to='exile';logs.push(`[Unearth] "${foundCard.name}" is exiled instead of leaving for another zone.`);
+          }
+          // Flashback replaces every departure from the stack, including a
+          // spell's own instruction to return or shuffle itself elsewhere.
+          if ((foundZone === 'stack' || foundZone === 'resolving') && !foundCard.isCopy &&
+            ((ctx.exileOnResolve && resolvingCard?.instanceId === foundCard.instanceId) ||
+              (foundZone === 'stack' && updated.stack[foundIndex]?.exileOnResolve)) && to !== 'exile') {
+            to='exile';logs.push(`"${foundCard.name}" is exiled by its casting permission instead of leaving for another zone.`);
           }
           if(foundZone?.endsWith('Battlefield')&&to==='graveyard'&&deathDestination(updated,foundCard,zoneSide)==='Exile'){
             to='exile';logs.push(`[Replacement] "${foundCard.name}" is exiled instead of dying.`);
@@ -2000,7 +2003,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               const currentLogs = logs.splice(0, logs.length);
               updated = emitPermanentLeft(
                 { ...updated, logHistory: currentLogs },
-                foundCard, diedController, { ...ctx, beforeBattlefieldState: beforeMove }, { toGraveyard: to === 'graveyard', sacrificed:mut.sacrifice===true }).state;
+                foundCard, diedController, { ...ctx, beforeBattlefieldState: beforeMove }, { toGraveyard: to === 'graveyard', destination:to, sacrificed:mut.sacrifice===true }).state;
               logs.push(...updated.logHistory);
               updated = { ...updated, logHistory: [] };
             }
@@ -2317,6 +2320,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             });
           }
           if (hit) logs.push(`Placed ${countAmt} ${type} counter(s) on card ID "${cardId}".`);
+          const permanent = countAmt > 0 && findPermanent(updated,cardId);
+          if(permanent && !permanent.card.phasedOut && type === '+1/+1'){
+            updated=emitEvent({...updated,logHistory:logs.splice(0)},
+              {type:'countersPlaced',subject:permanent.card,controller:permanent.seat,payload:{counterType:type,amount:countAmt}},
+              {...ctx,deferTriggerAnnouncement:true}).state;
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          }
           break;
         }
 
@@ -2350,6 +2360,41 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        case 'FINISH_COMBAT_PREVENTION': {
+          const settled=runStateBasedActions({...updated,logHistory:logs.splice(0)});
+          updated=beginStepPriority(orderNewControllerTriggers(orderSimultaneousTriggers(settled,[]),[]));
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
+        case 'PREVENT_COMBAT_DAMAGE': {
+          const target=mut.cardId?findPermanent(updated,mut.cardId)?.card:null;
+          if(mut.cardId&&!target)break;
+          updated={...updated,combatPreventionEffects:[...(updated.combatPreventionEffects||[]),{
+            id:generateInstanceId('prevention'),controller:mut.controller||controller,source:mut.source,
+            targetCardId:target?.instanceId||null,targetEnteredAt:target?.enteredAt??null,
+            ...(mut.audience?{audience:mut.audience}:{}),...(mut.rewardToken?{rewardToken:mut.rewardToken}:{})
+          }]};
+          logs.push(`[Prevention] "${mut.source}": combat damage ${target?`to and from "${target.name}" `:mut.audience==='you'?`to ${labelFor(mut.controller||controller)} `:''}is prevented this turn.`);
+          break;
+        }
+        case 'FINISH_LAND_PLAY': {
+          const eventCtx={...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true};
+          updated=emitEvent({...updated,logHistory:logs.splice(0)},{type:'landPlayed',controller,subject:mut.card},eventCtx).state;
+          if(mut.fromExile)updated=emitEvent(updated,{type:'playFromExile',controller,subject:mut.card},eventCtx).state;
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
+        case 'FINISH_DRAW_AFTER': {
+          const item=updated.stack?.find(i=>i.instanceId===mut.stackItemId);
+          updated=finishDrawAfter({...updated,logHistory:logs.splice(0)},item,ctx);
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
+        case 'DRAW_FOR_OPPONENTS_WHO_DREW': {
+          const count=mut.subjects.filter(row=>(updated.drawsThisTurn?.[row.controller]||0)>row.draws).length;
+          if(count>0)draw(mut.controller||controller,count);
+          break;
+        }
         case 'DRAW_CARDS': {
           const { controller: drawController, amount } = mut;
           const destController = drawController || controller;
@@ -2813,17 +2858,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const ids = new Set(mut.cardIds || []);
           if (ids.size === 0) break;
           const grown = [];
+          const placements = [];
           for (const zone of battlefieldKeys(updated)) {
-            updated[zone] = (updated[zone] || []).map(c => {
-              if (!ids.has(c.instanceId)) return c;
+            for (const c of updated[zone] || []) {
+              if (!ids.has(c.instanceId) || c.phasedOut) continue;
               const counters = { ...normalizeCounters(c) };
               const kinds = Object.keys(counters).filter(k => counters[k] > 0);
-              if (kinds.length === 0) return c;
-              kinds.forEach(k => { counters[k] += 1; });
+              if (kinds.length === 0) continue;
+              kinds.forEach(counterType => placements.push({type:'ADD_COUNTER',cardId:c.instanceId,counterType,amount:1}));
               grown.push(`"${c.name}" (${kinds.join(', ')})`);
-              return { ...c, counters };
-            });
+            }
           }
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},placements,controller,
+            {...ctx,resolvingCard:null,deferStateBasedActions:true,deferTriggerAnnouncement:true});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           if (grown.length > 0) logs.push(`${mut.sourceName ? `"${mut.sourceName}": ` : ''}proliferate — ${grown.join(', ')}.`);
           break;
         }
@@ -3551,6 +3599,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // (canLevelUp), so by the time this runs the step is legal; this only
         // has to be monotonic, because a level is never lost and an out-of-order
         // mutation must not walk one backwards.
+        case 'GRANT_PERMANENT_ABILITIES': {
+          const hit=findPermanent(updated,mut.cardId);
+          if(!hit||hit.card.phasedOut||(hit.card.enteredAt??null)!==mut.sourceEnteredAt)break;
+          const timestamp=nextEffectTimestamp(updated),statics=computeStatics(updated),source=hit.card;
+          updated={...updated,entryOrdinal:timestamp,[zoneKey(hit.seat,'Battlefield')]:updated[zoneKey(hit.seat,'Battlefield')].map(c=>c!==source?c:
+            {...c,permanentActivatedAbilities:[...(c.permanentActivatedAbilities||[]),...mut.abilities.map((ability,index)=>({ability,index,timestamp,
+              donorName:c.name,controller:hit.seat,afterAbilityLossIds:statics.get(c.instanceId)?.abilityLossSources||[]}))]})};
+          logs.push(`"${source.name}" gains ${mut.abilities.length} activated ability(s).`);
+          break;
+        }
         case 'LEVEL_UP': {
           const leveled=[];
           battlefieldKeys(updated).forEach(key => {
@@ -3572,44 +3630,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         }
 
         case 'LOOK_TOP': {
-          const side = asSeat(mut.controller || controller, 'ai');
-          const n = Math.max(0, mut.amount ?? 1);
-          if (n === 0) break;
-          const verb = mut.mode === 'surveil' ? 'surveils' : 'scries';
-          if (seatIsHuman(updated, side)) {
-            updated.pendingLookRequest = {
-              side, mode: mut.mode === 'surveil' ? 'surveil' : 'scry',
-              remaining: n,
-              sourceName: mut.sourceName || resolvingCard?.name || ctx.resolvingCard?.name || 'Effect'
-            };
-            logs.push(`PLAYER ${verb} ${n}.`);
-            break;
+          const side=asSeat(mut.controller||controller,'ai'),amount=Math.max(0,Math.floor(mut.amount??1));
+          if(!amount)break;
+          const data=lookData(updated,side,mut.mode,amount,mut.sourceName||resolvingCard?.name||'Effect');
+          if(!data.lookedIds.length)break;
+          if(seatIsHuman(updated,side))updated=lookChoice(updated,data);
+          else {
+            updated=commitLookOrder({...updated,logHistory:logs.splice(0)},aiLookOrder(updated,data));
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           }
-          // The AI arm reads the deciding SEAT's library and board — any AI
-          // seat, not the 'ai' chair.
-          const libKey = zoneKey(side, 'Library');
-          const landsOnField = (updated[zoneKey(side, 'Battlefield')] || [])
-            .filter(c => (c.typeLine || '').toLowerCase().includes('land')).length;
-          for (let i = 0; i < n; i++) {
-            const lib = updated[libKey] || [];
-            if (lib.length === 0) break;
-            const top = lib[0];
-            const isLandCard = (top.typeLine || '').toLowerCase().includes('land');
-            if (mut.mode === 'surveil') {
-              const gKey = zoneKey(ownerOf(top, side), 'Graveyard');
-              updated[libKey] = lib.slice(1);
-              updated[gKey] = [...(updated[gKey] || []), top];
-              logs.push(`${labelFor(side)} surveils "${top.name}" into the graveyard.`);
-            } else if (isLandCard && landsOnField < 4) {
-              // Keeping ends the scry: with one card examined at a time,
-              // nothing beneath a kept card can be reordered.
-              logs.push(`${labelFor(side)} keeps "${top.name}" on top.`);
-              break;
-            } else {
-              updated[libKey] = [...lib.slice(1), top];
-              logs.push(`${labelFor(side)} bottoms "${top.name}".`);
-            }
-          }
+          break;
+        }
+        case 'FINISH_LOOK': {
+          updated=commitLookOrder({...updated,logHistory:logs.splice(0)},mut.data);
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
         }
 
@@ -3620,6 +3654,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         //
         // The pool is emptied as phases change (gameEngine.progressPhase), so
         // this needs no expiry of its own.
+        case 'ADD_TEMPORARY_MANA_BONUS': {
+          if(!['island','swamp','forest','mountain','plains','land','permanent'].includes(mut.subject)||
+            !Object.keys(mut.bonus||{}).length||Object.entries(mut.bonus).some(([c,n])=>!['W','U','B','R','G','C'].includes(c)||!Number.isSafeInteger(n)||n<=0))break;
+          updated={...updated,temporaryManaBonuses:[...(updated.temporaryManaBonuses||[]).filter(b=>b.untilTurn===turnOrdinal(updated)),
+            {subject:mut.subject,bonus:mut.bonus,untilTurn:turnOrdinal(updated),sourceName:mut.sourceName}]};
+          logs.push(`${mut.sourceName||'Mana effect'} adds extra mana when any player's ${mut.subject} is tapped for mana this turn.`);
+          break;
+        }
         case 'ADD_MANA': {
           const { controller: manaController, mana } = mut;
           const side = asSeat(manaController || controller, 'ai');
@@ -3708,6 +3750,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           });
           break;
         }
+        case 'TRANSFORM': {
+          const found=findPermanent(updated,mut.cardId);
+          if(!found)break;
+          const changed=transformPermanent(found.card,mut);
+          if(changed===found.card)break;
+          updated[zoneKey(found.seat,'Battlefield')]=updated[zoneKey(found.seat,'Battlefield')].map(c=>c===found.card?changed:c);
+          logs.push(`[Transform] "${found.card.name}" transforms into "${changed.name}".`);
+          break;
+        }
         case 'TAP_UNTAP_CARD': {
           const { cardId, tapped } = mut;
           if (!cardId) break;
@@ -3766,6 +3817,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // countering none, and much harder to spot in a log.
           if (filter && !matchesCounterFilter(target, filter, updated)) {
             logs.push(`"${target.card?.name || 'The spell'}" is not a legal target for this counter (${filterText || 'restricted'}); nothing is countered.`);
+            break;
+          }
+          if(mut.ifTargetColor && !cardColors(target.card).has(mut.ifTargetColor)) {
+            logs.push(`"${target.card?.name || 'The spell'}" is not ${mut.ifTargetColor}; nothing is countered.`);
             break;
           }
           // An uncounterable spell is still a legal target. Mana Drain's
@@ -3897,7 +3952,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               logs.push(`"${src.card.name}" is returned to ${labelFor(owner)}'s hand.`);
             }
           }
-          updated.stack = nextStack;
+          updated=emitSpellCopy({...updated,stack:nextStack,logHistory:[]},copy,ctx);
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
         }
 
@@ -4118,12 +4174,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         }
 
         case 'RETURN_ALL_GRAVEYARD': {
-          const side = asSeat(mut.controller, controller), key = zoneKey(side, 'Graveyard');
-          const cards = (updated[key] || []).filter(c => String(c.typeLine || '').toLowerCase().includes(mut.cardType || 'artifact'));
-          const prep=preflightMutationEntries(updated,cards.map(card=>({card,controller:side,origin:entryOriginOf(updated,card,key)})),mut,controller,ctx);
+          const side = asSeat(mut.controller, controller);
+          const keys=(mut.from==='all'?liveSeats(updated):[side]).map(owner=>zoneKey(owner,'Graveyard'));
+          const cards = keys.flatMap(key=>(updated[key] || []).filter(c => String(c.typeLine || '').toLowerCase().includes(mut.cardType || 'artifact')));
+          const prep=preflightMutationEntries(updated,cards.map(card=>({card,controller:side,origin:entryOriginOf(updated,card),
+            overrides:{tapped:!!mut.tapped}})),mut,controller,ctx);
           if(prep.pending){updated=prep.state;break;}
           const entering=prep.ready.map(entry=>entry.card),ids = new Set(entering.map(c => c.instanceId));
-          updated[key] = (updated[key] || []).filter(c => !ids.has(c.instanceId));
+          for(const key of keys)updated[key] = (updated[key] || []).filter(c => !ids.has(c.instanceId));
           const currentLogs = logs.splice(0, logs.length);
           updated = enterBattlefieldBatch({ ...updated, logHistory: currentLogs }, entering, side,
             { ...ctx, resolvingCard: null }, {preparedEntries:prep.ready});
@@ -4138,8 +4196,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         }
         case 'REMOVE_KEYWORDS_TEMP': {
           const ids = new Set(mut.cardIds || []), keywords = mut.keywords || [];
+          const timestamp=nextEffectTimestamp(updated);updated.entryOrdinal=timestamp;
           for (const key of battlefieldKeys(updated)) updated[key] = (updated[key] || []).map(c => ids.has(c.instanceId)
-            ? { ...c, tempLostKeywords: [...new Set([...(c.tempLostKeywords || []), ...keywords])] } : c);
+            ? { ...c, tempLostKeywords: [...new Set([...(c.tempLostKeywords || []), ...keywords])],
+              tempKeywordLosses:[...(c.tempKeywordLosses || []).filter(g=>!keywords.includes(g.keyword)),...keywords.map(keyword=>({keyword,timestamp}))] } : c);
           break;
         }
 
@@ -4375,7 +4435,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // the battlefield before the move, including leaving observers.
           for(const {card,side} of departures){
             updated=emitPermanentLeft({...updated,logHistory:logs.splice(0)},card,side,
-              {...ctx,beforeBattlefieldState:beforeBounce},{toGraveyard:false}).state;
+              {...ctx,beforeBattlefieldState:beforeBounce},{toGraveyard:false,destination:card.unearthed?.id?'exile':'hand'}).state;
             logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           }
           updated=orderSimultaneousTriggers(updated,beforeBounce.stack);
@@ -4497,7 +4557,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         default:
           console.warn(`Mutations: unknown mutation type: ${mut.type}`);
       }
-      updated=clearMovedSacrificeLinks(updated);
+      updated=restoreModalZoneFaces(clearMovedDepartureLinks(clearMovedSacrificeLinks(updated)));
       if(beforeLore.length){
         for(const saga of beforeLore){
           const hit=findPermanent(updated,saga.instanceId),now=hit?.card;
@@ -4530,7 +4590,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
   flushExileEvents();
 
-  if (isDrawParkKey(updated.pendingResolutionChoice?.resumeKey)) {
+  if (isInstructionParkKey(updated.pendingResolutionChoice?.resumeKey)) {
     const req = updated.pendingResolutionChoice;
     const context = {...entryContext(ctx), resolvingCard:movedCardIds.has(resolvingCard?.instanceId) ? null : resolvingCard};
     return emitDamageEvents({...updated, logHistory:logs, pendingResolutionChoice:{...req, payload:{...req.payload,
@@ -4660,8 +4720,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   const settled=ctx.deferStateBasedActions?ordered:runStateBasedActions(ordered,{...ctx,deferTappedTriggers:true});
   const tapped=stackPendingTappedTriggers(settled,ctx,state.stack);
   const sacrificed=mutations.some(m=>m.sacrifice===true||m.type==='SACRIFICE_ALL');
-  const final=ctx.simultaneousDamage||sacrificed?orderSimultaneousTriggers(tapped,state.stack):tapped;
-  return (sacrificed||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
+  const landPlay=mutations.find(m=>m.type==='FINISH_LAND_PLAY');
+  if(landPlay){
+    const previous=(state.stack||[]).filter(item=>landPlay.previousStackIds.includes(item.instanceId));
+    const ordered=orderSimultaneousTriggers(tapped,previous);
+    return ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,previous);
+  }
+  const copied=mutations.some(m=>m.type==='COPY_SPELL');
+  const final=ctx.simultaneousDamage||sacrificed||copied?orderSimultaneousTriggers(tapped,state.stack):tapped;
+  return (copied||sacrificed||mutations?.some(m=>['ADD_COUNTER','PROLIFERATE_PICKED'].includes(m.type)))&&!ctx.deferTriggerAnnouncement?orderNewControllerTriggers(final,state.stack):final;
 };
 
 /**

@@ -221,9 +221,9 @@ describe('what conditionals still refuse', () => {
     refuses('if you control three or more artifacts, untangle the metaphysical weave');
   });
 
-  it('still refuses Scute Swarm — copy tokens and "instead"', () => {
+  it('refuses an unsupported conditional copy rider', () => {
     const swarm = card('Scute Swarm',
-      'Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that\'s a copy of this creature instead.');
+      'Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that\'s a copy of this creature instead with three time counters.');
     const muts = compileAbilities(swarm)
       .filter(a => a.kind === 'triggered')
       .flatMap(a => toMutations(a, {

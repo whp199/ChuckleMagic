@@ -1,0 +1,1129 @@
+{
+  "cards": [
+    {
+      "name": "Sink into Stupor // Soporific Springs",
+      "layout": "modal_dfc",
+      "rulesText": "Return target spell or nonland permanent an opponent controls to its owner's hand.",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}.",
+      "typeLine": "Instant",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "colors": [
+        "U"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "bcc6eece-75ea-494c-b33a-d4477d504e0b",
+      "cardFaces": [
+        {
+          "name": "Sink into Stupor",
+          "typeLine": "Instant",
+          "rulesText": "Return target spell or nonland permanent an opponent controls to its owner's hand.",
+          "manaCost": "{1}{U}{U}",
+          "colors": [
+            "U"
+          ]
+        },
+        {
+          "name": "Soporific Springs",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Fell the Profane // Fell Mire",
+      "layout": "modal_dfc",
+      "rulesText": "Destroy target creature or planeswalker.",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.",
+      "typeLine": "Instant",
+      "manaCost": "{2}{B}{B}",
+      "cmc": 4,
+      "colors": [
+        "B"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "053a69d8-2b5e-4f14-8b02-ca405891dc4a",
+      "cardFaces": [
+        {
+          "name": "Fell the Profane",
+          "typeLine": "Instant",
+          "rulesText": "Destroy target creature or planeswalker.",
+          "manaCost": "{2}{B}{B}",
+          "colors": [
+            "B"
+          ]
+        },
+        {
+          "name": "Fell Mire",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Malakir Rebirth // Malakir Mire",
+      "layout": "modal_dfc",
+      "rulesText": "Choose target creature. You lose 2 life. Until end of turn, that creature gains \"When this creature dies, return it to the battlefield tapped under its owner's control.\"",
+      "backRulesText": "This land enters tapped.\n{T}: Add {B}.",
+      "typeLine": "Instant",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "colors": [
+        "B"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "a731e87b-8d99-4b64-8ee3-8e540d652366",
+      "cardFaces": [
+        {
+          "name": "Malakir Rebirth",
+          "typeLine": "Instant",
+          "rulesText": "Choose target creature. You lose 2 life. Until end of turn, that creature gains \"When this creature dies, return it to the battlefield tapped under its owner's control.\"",
+          "manaCost": "{B}",
+          "colors": [
+            "B"
+          ]
+        },
+        {
+          "name": "Malakir Mire",
+          "typeLine": "Land",
+          "rulesText": "This land enters tapped.\n{T}: Add {B}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Witch Enchanter // Witch-Blessed Meadow",
+      "layout": "modal_dfc",
+      "rulesText": "When this creature enters, destroy target artifact or enchantment an opponent controls.",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {W}.",
+      "typeLine": "Creature \u2014 Human Warlock",
+      "manaCost": "{3}{W}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "2",
+      "colors": [
+        "W"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "W"
+      ],
+      "oracleId": "0355249a-8e4e-41db-9cea-1b901faffbe6",
+      "cardFaces": [
+        {
+          "name": "Witch Enchanter",
+          "typeLine": "Creature \u2014 Human Warlock",
+          "rulesText": "When this creature enters, destroy target artifact or enchantment an opponent controls.",
+          "manaCost": "{3}{W}",
+          "power": "2",
+          "toughness": "2",
+          "colors": [
+            "W"
+          ]
+        },
+        {
+          "name": "Witch-Blessed Meadow",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {W}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Bala Ged Recovery // Bala Ged Sanctuary",
+      "layout": "modal_dfc",
+      "rulesText": "Return target card from your graveyard to your hand.",
+      "backRulesText": "This land enters tapped.\n{T}: Add {G}.",
+      "typeLine": "Sorcery",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "colors": [
+        "G"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "d2075f58-b0e9-4e85-b7e6-0523a27a1d5b",
+      "cardFaces": [
+        {
+          "name": "Bala Ged Recovery",
+          "typeLine": "Sorcery",
+          "rulesText": "Return target card from your graveyard to your hand.",
+          "manaCost": "{2}{G}",
+          "colors": [
+            "G"
+          ]
+        },
+        {
+          "name": "Bala Ged Sanctuary",
+          "typeLine": "Land",
+          "rulesText": "This land enters tapped.\n{T}: Add {G}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Disciple of Freyalise // Garden of Freyalise",
+      "layout": "modal_dfc",
+      "rulesText": "When this creature enters, you may sacrifice another creature. If you do, you gain X life and draw X cards, where X is that creature's power.",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {G}.",
+      "typeLine": "Creature \u2014 Elf Druid",
+      "manaCost": "{3}{G}{G}{G}",
+      "cmc": 6,
+      "power": "3",
+      "toughness": "3",
+      "colors": [
+        "G"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "2699005b-a471-429f-a9d8-fbf2077ee2fd",
+      "cardFaces": [
+        {
+          "name": "Disciple of Freyalise",
+          "typeLine": "Creature \u2014 Elf Druid",
+          "rulesText": "When this creature enters, you may sacrifice another creature. If you do, you gain X life and draw X cards, where X is that creature's power.",
+          "manaCost": "{3}{G}{G}{G}",
+          "power": "3",
+          "toughness": "3",
+          "colors": [
+            "G"
+          ]
+        },
+        {
+          "name": "Garden of Freyalise",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {G}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Valakut Awakening // Valakut Stoneforge",
+      "layout": "modal_dfc",
+      "rulesText": "Put any number of cards from your hand on the bottom of your library, then draw that many cards plus one.",
+      "backRulesText": "This land enters tapped.\n{T}: Add {R}.",
+      "typeLine": "Instant",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "colors": [
+        "R"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "ff0ab867-b710-4b1a-baed-95fc3cf68f79",
+      "cardFaces": [
+        {
+          "name": "Valakut Awakening",
+          "typeLine": "Instant",
+          "rulesText": "Put any number of cards from your hand on the bottom of your library, then draw that many cards plus one.",
+          "manaCost": "{2}{R}",
+          "colors": [
+            "R"
+          ]
+        },
+        {
+          "name": "Valakut Stoneforge",
+          "typeLine": "Land",
+          "rulesText": "This land enters tapped.\n{T}: Add {R}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Pinnacle Monk // Mystic Peak",
+      "layout": "modal_dfc",
+      "rulesText": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nWhen this creature enters, return target instant or sorcery card from your graveyard to your hand.",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {R}.",
+      "typeLine": "Creature \u2014 Djinn Monk",
+      "manaCost": "{3}{R}{R}",
+      "cmc": 5,
+      "power": "2",
+      "toughness": "2",
+      "colors": [
+        "R"
+      ],
+      "keywords": [
+        "Prowess"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "f3d48efa-910a-4872-a5b1-a353c5dbce99",
+      "cardFaces": [
+        {
+          "name": "Pinnacle Monk",
+          "typeLine": "Creature \u2014 Djinn Monk",
+          "rulesText": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nWhen this creature enters, return target instant or sorcery card from your graveyard to your hand.",
+          "manaCost": "{3}{R}{R}",
+          "power": "2",
+          "toughness": "2",
+          "colors": [
+            "R"
+          ]
+        },
+        {
+          "name": "Mystic Peak",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {R}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Hydroelectric Specimen // Hydroelectric Laboratory",
+      "layout": "modal_dfc",
+      "rulesText": "Flash\nWhen this creature enters, you may change the target of target instant or sorcery spell with a single target to this creature.",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}.",
+      "typeLine": "Creature \u2014 Weird",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "4",
+      "colors": [
+        "U"
+      ],
+      "keywords": [
+        "Flash"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "573151f0-00d4-4a8a-8a09-745c5f376532",
+      "cardFaces": [
+        {
+          "name": "Hydroelectric Specimen",
+          "typeLine": "Creature \u2014 Weird",
+          "rulesText": "Flash\nWhen this creature enters, you may change the target of target instant or sorcery spell with a single target to this creature.",
+          "manaCost": "{2}{U}",
+          "power": "1",
+          "toughness": "4",
+          "colors": [
+            "U"
+          ]
+        },
+        {
+          "name": "Hydroelectric Laboratory",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Boggart Trawler // Boggart Bog",
+      "layout": "modal_dfc",
+      "rulesText": "When this creature enters, exile target player's graveyard.",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.",
+      "typeLine": "Creature \u2014 Goblin",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "1",
+      "colors": [
+        "B"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "727f3201-1cfc-4ab2-9dfe-be4f7251f42f",
+      "cardFaces": [
+        {
+          "name": "Boggart Trawler",
+          "typeLine": "Creature \u2014 Goblin",
+          "rulesText": "When this creature enters, exile target player's graveyard.",
+          "manaCost": "{2}{B}",
+          "power": "3",
+          "toughness": "1",
+          "colors": [
+            "B"
+          ]
+        },
+        {
+          "name": "Boggart Bog",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Sea Gate Restoration // Sea Gate, Reborn",
+      "layout": "modal_dfc",
+      "rulesText": "Draw cards equal to the number of cards in your hand plus one. You have no maximum hand size for the rest of the game.",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}.",
+      "typeLine": "Sorcery",
+      "manaCost": "{4}{U}{U}{U}",
+      "cmc": 7,
+      "colors": [
+        "U"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "4a8d41fe-e04d-484b-a7d1-19be311e6ca7",
+      "cardFaces": [
+        {
+          "name": "Sea Gate Restoration",
+          "typeLine": "Sorcery",
+          "rulesText": "Draw cards equal to the number of cards in your hand plus one. You have no maximum hand size for the rest of the game.",
+          "manaCost": "{4}{U}{U}{U}",
+          "colors": [
+            "U"
+          ]
+        },
+        {
+          "name": "Sea Gate, Reborn",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Bridgeworks Battle // Tanglespan Bridgeworks",
+      "layout": "modal_dfc",
+      "rulesText": "Target creature you control gets +2/+2 until end of turn. It fights up to one target creature you don't control. (Each deals damage equal to its power to the other.)",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {G}.",
+      "typeLine": "Sorcery",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "colors": [
+        "G"
+      ],
+      "keywords": [
+        "Fight"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "9d581188-ce80-494e-bd38-f411e1f4efb5",
+      "cardFaces": [
+        {
+          "name": "Bridgeworks Battle",
+          "typeLine": "Sorcery",
+          "rulesText": "Target creature you control gets +2/+2 until end of turn. It fights up to one target creature you don't control. (Each deals damage equal to its power to the other.)",
+          "manaCost": "{2}{G}",
+          "colors": [
+            "G"
+          ]
+        },
+        {
+          "name": "Tanglespan Bridgeworks",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {G}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Sundering Eruption // Volcanic Fissure",
+      "layout": "modal_dfc",
+      "rulesText": "Destroy target land. Its controller may search their library for a basic land card, put it onto the battlefield tapped, then shuffle. Creatures without flying can't block this turn.",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {R}.",
+      "typeLine": "Sorcery",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "colors": [
+        "R"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "c95309e9-5c2f-4518-b2fd-825d3d0a4ae0",
+      "cardFaces": [
+        {
+          "name": "Sundering Eruption",
+          "typeLine": "Sorcery",
+          "rulesText": "Destroy target land. Its controller may search their library for a basic land card, put it onto the battlefield tapped, then shuffle. Creatures without flying can't block this turn.",
+          "manaCost": "{2}{R}",
+          "colors": [
+            "R"
+          ]
+        },
+        {
+          "name": "Volcanic Fissure",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {R}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Revitalizing Repast // Old-Growth Grove",
+      "layout": "modal_dfc",
+      "rulesText": "Put a +1/+1 counter on target creature. It gains indestructible until end of turn.",
+      "backRulesText": "This land enters tapped.\n{T}: Add {B} or {G}.",
+      "typeLine": "Instant",
+      "manaCost": "{B/G}",
+      "cmc": 1,
+      "colors": [
+        "B",
+        "G"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "B",
+        "G"
+      ],
+      "oracleId": "8dd6d060-d023-48a6-85cb-7a5521b6257b",
+      "cardFaces": [
+        {
+          "name": "Revitalizing Repast",
+          "typeLine": "Instant",
+          "rulesText": "Put a +1/+1 counter on target creature. It gains indestructible until end of turn.",
+          "manaCost": "{B/G}",
+          "colors": [
+            "B",
+            "G"
+          ]
+        },
+        {
+          "name": "Old-Growth Grove",
+          "typeLine": "Land",
+          "rulesText": "This land enters tapped.\n{T}: Add {B} or {G}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Clearwater Pathway // Murkwater Pathway",
+      "layout": "modal_dfc",
+      "rulesText": "{T}: Add {U}.",
+      "backRulesText": "{T}: Add {B}.",
+      "typeLine": "Land",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "keywords": [],
+      "colorIdentity": [
+        "B",
+        "U"
+      ],
+      "oracleId": "144119bc-7fd1-45c5-9e29-f742e7c255ac",
+      "cardFaces": [
+        {
+          "name": "Clearwater Pathway",
+          "typeLine": "Land",
+          "rulesText": "{T}: Add {U}.",
+          "manaCost": "",
+          "colors": []
+        },
+        {
+          "name": "Murkwater Pathway",
+          "typeLine": "Land",
+          "rulesText": "{T}: Add {B}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Brightclimb Pathway // Grimclimb Pathway",
+      "layout": "modal_dfc",
+      "rulesText": "{T}: Add {W}.",
+      "backRulesText": "{T}: Add {B}.",
+      "typeLine": "Land",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "keywords": [],
+      "colorIdentity": [
+        "B",
+        "W"
+      ],
+      "oracleId": "1c633e02-95ef-445e-b4e0-fbfbc5ed9cc9",
+      "cardFaces": [
+        {
+          "name": "Brightclimb Pathway",
+          "typeLine": "Land",
+          "rulesText": "{T}: Add {W}.",
+          "manaCost": "",
+          "colors": []
+        },
+        {
+          "name": "Grimclimb Pathway",
+          "typeLine": "Land",
+          "rulesText": "{T}: Add {B}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Blightstep Pathway // Searstep Pathway",
+      "layout": "modal_dfc",
+      "rulesText": "{T}: Add {B}.",
+      "backRulesText": "{T}: Add {R}.",
+      "typeLine": "Land",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "keywords": [],
+      "colorIdentity": [
+        "B",
+        "R"
+      ],
+      "oracleId": "e580a229-e800-4746-9d37-c32fcef8de28",
+      "cardFaces": [
+        {
+          "name": "Blightstep Pathway",
+          "typeLine": "Land",
+          "rulesText": "{T}: Add {B}.",
+          "manaCost": "",
+          "colors": []
+        },
+        {
+          "name": "Searstep Pathway",
+          "typeLine": "Land",
+          "rulesText": "{T}: Add {R}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Needleverge Pathway // Pillarverge Pathway",
+      "layout": "modal_dfc",
+      "rulesText": "{T}: Add {R}.",
+      "backRulesText": "{T}: Add {W}.",
+      "typeLine": "Land",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "keywords": [],
+      "colorIdentity": [
+        "R",
+        "W"
+      ],
+      "oracleId": "a9b8d020-4d72-4934-8942-df29ef19fc1d",
+      "cardFaces": [
+        {
+          "name": "Needleverge Pathway",
+          "typeLine": "Land",
+          "rulesText": "{T}: Add {R}.",
+          "manaCost": "",
+          "colors": []
+        },
+        {
+          "name": "Pillarverge Pathway",
+          "typeLine": "Land",
+          "rulesText": "{T}: Add {W}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Riverglide Pathway // Lavaglide Pathway",
+      "layout": "modal_dfc",
+      "rulesText": "{T}: Add {U}.",
+      "backRulesText": "{T}: Add {R}.",
+      "typeLine": "Land",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "keywords": [],
+      "colorIdentity": [
+        "R",
+        "U"
+      ],
+      "oracleId": "4924b3a4-a218-4783-8a4d-82361fdecc78",
+      "cardFaces": [
+        {
+          "name": "Riverglide Pathway",
+          "typeLine": "Land",
+          "rulesText": "{T}: Add {U}.",
+          "manaCost": "",
+          "colors": []
+        },
+        {
+          "name": "Lavaglide Pathway",
+          "typeLine": "Land",
+          "rulesText": "{T}: Add {R}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Agadeem's Awakening // Agadeem, the Undercrypt",
+      "layout": "modal_dfc",
+      "rulesText": "Return from your graveyard to the battlefield any number of target creature cards that each have a different mana value X or less.",
+      "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.",
+      "typeLine": "Sorcery",
+      "manaCost": "{X}{B}{B}{B}",
+      "cmc": 3,
+      "colors": [
+        "B"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "562d71b9-1646-474e-9293-55da6947a758",
+      "cardFaces": [
+        {
+          "name": "Agadeem's Awakening",
+          "typeLine": "Sorcery",
+          "rulesText": "Return from your graveyard to the battlefield any number of target creature cards that each have a different mana value X or less.",
+          "manaCost": "{X}{B}{B}{B}",
+          "colors": [
+            "B"
+          ]
+        },
+        {
+          "name": "Agadeem, the Undercrypt",
+          "typeLine": "Land",
+          "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Sejiri Shelter // Sejiri Glacier",
+      "layout": "modal_dfc",
+      "rulesText": "Target creature you control gains protection from the color of your choice until end of turn.",
+      "backRulesText": "This land enters tapped.\n{T}: Add {W}.",
+      "typeLine": "Instant",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "colors": [
+        "W"
+      ],
+      "keywords": [],
+      "colorIdentity": [
+        "W"
+      ],
+      "oracleId": "d54e4e37-042b-44a5-918d-757308545d4d",
+      "cardFaces": [
+        {
+          "name": "Sejiri Shelter",
+          "typeLine": "Instant",
+          "rulesText": "Target creature you control gains protection from the color of your choice until end of turn.",
+          "manaCost": "{1}{W}",
+          "colors": [
+            "W"
+          ]
+        },
+        {
+          "name": "Sejiri Glacier",
+          "typeLine": "Land",
+          "rulesText": "This land enters tapped.\n{T}: Add {W}.",
+          "manaCost": "",
+          "colors": []
+        }
+      ]
+    },
+    {
+      "name": "Rancor",
+      "typeLine": "Enchantment \u2014 Aura",
+      "rulesText": "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen this Aura is put into a graveyard from the battlefield, return it to its owner's hand.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [
+        "Enchant"
+      ],
+      "oracleId": "9d2d6479-531c-4ce1-b52b-00e36fa63b64"
+    },
+    {
+      "name": "Kaya's Ghostform",
+      "typeLine": "Enchantment \u2014 Aura",
+      "rulesText": "Enchant creature or planeswalker you control\nWhen enchanted permanent dies or is put into exile, return that card to the battlefield under your control.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "keywords": [
+        "Enchant"
+      ],
+      "oracleId": "b15c6203-6311-44eb-916d-a4c271960c74"
+    },
+    {
+      "name": "Grizzly Bears",
+      "typeLine": "Creature \u2014 Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+    },
+    {
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "oracleId": "4457ed35-7c10-48c8-9776-456485fdf070"
+    },
+    {
+      "name": "Swords to Plowshares",
+      "typeLine": "Instant",
+      "rulesText": "Exile target creature. Its controller gains life equal to its power.",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "keywords": [],
+      "oracleId": "b1544f21-7e98-461b-aed5-e748b0168c52"
+    },
+    {
+      "name": "Forest",
+      "typeLine": "Basic Land \u2014 Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "keywords": [],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+    },
+    {
+      "name": "Swamp",
+      "typeLine": "Basic Land \u2014 Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "keywords": [],
+      "oracleId": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68"
+    },
+    {
+      "name": "Mountain",
+      "typeLine": "Basic Land \u2014 Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "colors": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "keywords": [],
+      "oracleId": "a3fb7228-e76b-4e96-a40e-20b5fed75685"
+    },
+    {
+      "name": "Narset, Parter of Veils",
+      "typeLine": "Legendary Planeswalker \u2014 Narset",
+      "rulesText": "Each opponent can't draw more than one card each turn.\n\u22122: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "loyalty": "5",
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "keywords": [],
+      "oracleId": "ab26fbe2-e808-48b9-8d0d-3fbb6c3d554f"
+    },
+    {
+      "name": "Lathril, Blade of the Elves",
+      "typeLine": "Legendary Creature \u2014 Elf Noble",
+      "rulesText": "Menace (This creature can't be blocked except by two or more creatures.)\nWhenever Lathril deals combat damage to a player, create that many 1/1 green Elf Warrior creature tokens.\n{T}, Tap ten untapped Elves you control: Each opponent loses 10 life and you gain 10 life.",
+      "manaCost": "{2}{B}{G}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "3",
+      "colors": [
+        "B",
+        "G"
+      ],
+      "colorIdentity": [
+        "B",
+        "G"
+      ],
+      "keywords": [
+        "Menace"
+      ],
+      "oracleId": "9b568c34-ba0a-44a7-a0ee-bee3a37b3396"
+    },
+    {
+      "name": "Noxious Revival",
+      "typeLine": "Instant",
+      "rulesText": "({G/P} can be paid with either {G} or 2 life.)\nPut target card from a graveyard on top of its owner's library.",
+      "manaCost": "{G/P}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "97cabeda-9fe3-490d-99b4-4c8d87c17157"
+    },
+    {
+      "name": "Oracle of Mul Daya",
+      "rulesText": "You may play an additional land on each of your turns.\nPlay with the top card of your library revealed.\nYou may play lands from the top of your library.",
+      "typeLine": "Creature \u2014 Elf Shaman",
+      "manaCost": "{3}{G}",
+      "cmc": 4,
+      "keywords": [],
+      "power": "2",
+      "toughness": "2",
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ]
+    },
+    {
+      "name": "Crucible of Worlds",
+      "rulesText": "You may play lands from your graveyard.",
+      "typeLine": "Artifact",
+      "manaCost": "{3}",
+      "cmc": 3,
+      "keywords": [],
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "colorIdentity": []
+    },
+    {
+      "name": "Exploration",
+      "rulesText": "You may play an additional land on each of your turns.",
+      "typeLine": "Enchantment",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "keywords": [],
+      "power": null,
+      "toughness": null,
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ]
+    },
+    {
+      "name": "Simic Growth Chamber",
+      "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {G}{U}.",
+      "typeLine": "Land",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "colorIdentity": [
+        "G",
+        "U"
+      ]
+    },
+    {
+      "name": "Crop Rotation",
+      "typeLine": "Instant",
+      "rulesText": "As an additional cost to cast this spell, sacrifice a land.\nSearch your library for a land card, put that card onto the battlefield, then shuffle.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "colors": [
+        "G"
+      ],
+      "keywords": []
+    },
+    {
+      "name": "Golgari Rot Farm",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {B}{G}.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "keywords": []
+    },
+    {
+      "name": "Dimir Aqueduct",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {U}{B}.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "keywords": []
+    },
+    {
+      "name": "Orzhov Basilica",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {W}{B}.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "keywords": []
+    },
+    {
+      "name": "Izzet Boilerworks",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {U}{R}.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "keywords": []
+    },
+    {
+      "name": "Gruul Turf",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {R}{G}.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "keywords": []
+    },
+    {
+      "name": "Azorius Chancery",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {W}{U}.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "keywords": []
+    },
+    {
+      "name": "Tatyova, Benthic Druid",
+      "typeLine": "Legendary Creature \u2014 Merfolk Druid",
+      "rulesText": "Landfall \u2014 Whenever a land you control enters, you gain 1 life and draw a card.",
+      "manaCost": "{3}{G}{U}",
+      "cmc": 5,
+      "power": "3",
+      "toughness": "3",
+      "colors": [
+        "G",
+        "U"
+      ],
+      "keywords": [
+        "Landfall"
+      ]
+    },
+    {
+      "name": "Boros Garrison",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {R}{W}.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "keywords": []
+    },
+    {
+      "name": "Rakdos Carnarium",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {B}{R}.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "keywords": []
+    },
+    {
+      "name": "Selesnya Sanctuary",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {G}{W}.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "colors": [],
+      "keywords": []
+    },
+    {
+      "name": "Ancient Greenwarden",
+      "typeLine": "Creature \u2014 Elemental",
+      "rulesText": "Reach (This creature can block creatures with flying.)\nYou may play lands from your graveyard.\nIf a land entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+      "manaCost": "{4}{G}{G}",
+      "cmc": 6,
+      "power": "5",
+      "toughness": "7",
+      "colors": [
+        "G"
+      ],
+      "keywords": [
+        "Reach"
+      ]
+    }
+  ]
+}

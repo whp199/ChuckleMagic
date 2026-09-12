@@ -1,3 +1,4 @@
+import {hasDelve,delveCandidates} from '../engine/delve';
 import {hasConvoke,convokeCandidates,convokeColors} from '../engine/convoke';
 import { useEffect, useRef, useState } from 'react';
 import { X, Check, Zap } from 'lucide-react';
@@ -43,9 +44,10 @@ export default function ManaPaymentModal({
   onConfirm,          // (paymentSolution, xValue) => void
   onCancel
 }) {
-  const convoking=actionLabel==='Cast'&&hasConvoke(card);
+  const convoking=actionLabel==='Cast'&&hasConvoke(card),delving=actionLabel==='Cast'&&hasDelve(card);
+  const [delveIds,setDelveIds]=useState([]);
   const [convokeIds,setConvokeIds]=useState([]);
-  const [selectedIds, setSelectedIds] = useState(() => (baseCost.phyrexian?.length||convoking)
+  const [selectedIds, setSelectedIds] = useState(() => (baseCost.phyrexian?.length||convoking||delving)
     ? (sources || []).filter(s => isUsableManaSource(s, { ...solveCtx, allowTapped: true })).map(s => s.instanceId) : []);
   const [xValue, setXValue] = useState(1);
   const [phyrexianChoices, setPhyrexianChoices] = useState(() => (baseCost.phyrexian || []).map(() => 'auto'));
@@ -70,7 +72,7 @@ export default function ManaPaymentModal({
     !selectedIds.includes(s.instanceId) &&
     Object.values(s.floatingFrom || {}).some(v => v > 0));
   const attempt = solveManaPayment(baseCost, pool,
-    [...selectedSources, ...floatedUnselected], baseCost.x > 0 ? xValue : 0, { ...solveCtx, phyrexianChoices,...(convoking?{convokeIds}:{}) });
+    [...selectedSources, ...floatedUnselected], baseCost.x > 0 ? xValue : 0, { ...solveCtx, phyrexianChoices,...(convoking?{convokeIds}:{}),...(delving?{delveIds}:{}) });
 
   const costText = baseCost.x > 0
     ? `${formatManaCost(baseCost)} (X = ${xValue})`
@@ -109,14 +111,14 @@ export default function ManaPaymentModal({
             <Zap size={18} style={{ color: '#c084fc' }} />
             Pay for {card?.name}
           </h2>
-          <button onClick={onCancel} aria-label="Cancel payment" style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+          <button onClick={onCancel} aria-label="Cancel payment" style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
             <X size={18} />
           </button>
         </div>
 
-        <div style={{ color: '#cbd5e1', fontSize: '0.85rem', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ color: 'var(--text-soft)', fontSize: '0.85rem', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           Cost: <strong>{costText}</strong>
-          {poolTotal > 0 && <span style={{ color: '#64748b' }}>(mana payments use floating mana first)</span>}
+          {poolTotal > 0 && <span style={{ color: 'var(--text-muted)' }}>(mana payments use floating mana first)</span>}
         </div>
 
         {solveCtx.blueAsAnyColor && <p style={{color:'#7dd3fc',fontSize:'0.85rem'}}>You may spend blue mana as any color for this borrowed ability. It cannot pay a colorless symbol.</p>}
@@ -133,7 +135,7 @@ export default function ManaPaymentModal({
         )}
 
         {baseCost.x > 0 && (
-          <div style={{ marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '10px', color: '#cbd5e1', fontSize: '0.85rem' }}>
+          <div style={{ marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-soft)', fontSize: '0.85rem' }}>
             Choose X:
             <input
               type="number" min={0} max={99} value={xValue}
@@ -148,7 +150,7 @@ export default function ManaPaymentModal({
         )}
 
         {!!baseCost.phyrexian?.length && (
-          <fieldset style={{ border: '1px solid #64748b', borderRadius: '8px', margin: '0 0 16px', padding: '12px', color: '#e2e8f0' }}>
+          <fieldset style={{ border: '1px solid #64748b', borderRadius: '8px', margin: '0 0 16px', padding: '12px', color: 'var(--text-primary)' }}>
             <legend style={{ padding: '0 6px', fontSize: '0.85rem' }}>Phyrexian mana</legend>
             {baseCost.phyrexian.map((pip, index) => {
               const color = typeof pip === 'string' ? pip : pip.color;
@@ -156,25 +158,25 @@ export default function ManaPaymentModal({
                 {`Symbol ${index + 1}: {${color}/P}`}
                 <select aria-label={`Phyrexian symbol ${index + 1}`} data-phyrexian-choice={index}
                   value={phyrexianChoices[index]} onChange={event => setPhyrexianChoices(old => old.map((choice, i) => i === index ? event.target.value : choice))}
-                  style={{ padding: '7px', borderRadius: '6px', border: '1px solid #64748b', color: '#f8fafc', background: '#1e293b' }}>
+                  style={{ padding: '7px', borderRadius: '6px', border: '1px solid #64748b', color: 'var(--text-heading)', background: 'var(--bg-card)' }}>
                   <option value="auto">Automatic (prefer mana)</option>
                   <option value="mana">{pip.anyMana ? 'Pay 1 mana of any type' : `Pay {${color}}`}</option>
                   <option value="life">Pay 2 life</option>
                 </select>
               </label>;
             })}
-            <p role="status" style={{ margin: '10px 0 0', color: attempt.ok ? '#e2e8f0' : '#fda4af', fontSize: '0.82rem' }}>
+            <p role="status" style={{ margin: '10px 0 0', color: attempt.ok ? 'var(--text-primary)' : '#fda4af', fontSize: '0.82rem' }}>
               {attempt.ok ? `This payment uses ${attempt.lifePaid || 0} life.` : attempt.reason}
             </p>
           </fieldset>
         )}
 
-        <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
+        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
           Tap mana sources ({selectedSources.length} selected)
         </div>
 
         {manaSources.length === 0 ? (
-          <div style={{ color: '#64748b', fontSize: '0.85rem', padding: '12px 0' }}>
+          <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', padding: '12px 0' }}>
             No untapped mana sources on your battlefield.
           </div>
         ) : (
@@ -202,9 +204,9 @@ export default function ManaPaymentModal({
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                     {shownOptions.map((option, optionIndex) => (
                       <span key={optionIndex} style={{ display: 'inline-flex', alignItems: 'center' }}>
-                        {optionIndex > 0 && <span style={{ color: '#64748b', margin: '0 2px' }}>/</span>}
+                        {optionIndex > 0 && <span style={{ color: 'var(--text-muted)', margin: '0 2px' }}>/</span>}
                         {option.cost > 0 && (
-                          <span title={`Costs {${option.cost}} to activate`} style={{ color: '#94a3b8', fontSize: '0.68rem', marginRight: '2px' }}>
+                          <span title={`Costs {${option.cost}} to activate`} style={{ color: 'var(--text-secondary)', fontSize: '0.68rem', marginRight: '2px' }}>
                             {`{${option.cost}}→`}
                           </span>
                         )}
@@ -214,7 +216,7 @@ export default function ManaPaymentModal({
                         )}
                       </span>
                     ))}
-                    {production.options.length > 5 && <span style={{ color: '#64748b', fontSize: '0.7rem' }}>…</span>}
+                    {production.options.length > 5 && <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>…</span>}
                   </span>
                 </button>
               );
@@ -222,7 +224,22 @@ export default function ManaPaymentModal({
           </div>
         )}
 
-        {convoking&&<fieldset style={{border:'1px solid #64748b',borderRadius:'8px',padding:'12px',margin:'0 0 18px',color:'#e2e8f0'}}>
+        {delving&&<fieldset style={{border:'1px solid var(--ui-border-strong)',borderRadius:8,padding:12,margin:'0 0 18px',color:'var(--text-primary)'}}>
+          <legend>Delve</legend>
+          <p style={{fontSize:'.85rem'}}>Exile a card from your graveyard for each generic mana you want to pay. Colored mana still needs a mana source.</p>
+          <button type="button" className="btn-secondary" onClick={()=>{
+            const suggestion=solveManaPayment(baseCost,pool,sources,baseCost.x>0?xValue:0,{...solveCtx,phyrexianChoices});
+            if(suggestion.ok){setDelveIds((suggestion.delve||[]).map(c=>c.instanceId));setConvokeIds((suggestion.convoke||[]).map(c=>c.instanceId));setSelectedIds(suggestion.tapPlan.filter(c=>!c.convoke).map(c=>c.instanceId));}
+          }}>Suggest payment</button>
+          <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}>{delveCandidates({...solveCtx,spell:card}).map(c=>
+            <button key={c.instanceId} type="button" className="btn-secondary" data-delve-card={c.instanceId} aria-pressed={delveIds.includes(c.instanceId)}
+              onClick={()=>setDelveIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId])}
+              style={{padding:'8px 12px',border:delveIds.includes(c.instanceId)?'2px solid var(--focus-ring)':'1px solid var(--ui-border-strong)',background:'var(--input-bg)'}}>{delveIds.includes(c.instanceId)?'✓ ':''}{c.name}</button>)}</div>
+          <p aria-live="polite">{delveIds.length} card{delveIds.length===1?'':'s'} selected for exile.</p>
+          {!attempt.ok&&<p role="status" style={{color:'var(--status-danger)'}}>{attempt.reason}</p>}
+        </fieldset>}
+
+        {convoking&&<fieldset style={{border:'1px solid #64748b',borderRadius:'8px',padding:'12px',margin:'0 0 18px',color:'var(--text-primary)'}}>
           <legend>Convoke</legend>
           <p style={{fontSize:'.8rem',margin:'0 0 10px'}}>Tap creatures to pay one mana of their color or one generic mana each. Creatures that entered this turn can convoke.</p>
           <button type="button" onClick={()=>{
@@ -233,7 +250,7 @@ export default function ManaPaymentModal({
             const selected=convokeIds.includes(c.instanceId);
             return <button key={c.instanceId} type="button" data-convoke-card={c.instanceId} aria-pressed={selected}
               onClick={()=>{setSelectedIds(old=>old.filter(id=>id!==c.instanceId));setConvokeIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId]);}}
-              style={{padding:'8px 12px',borderRadius:'8px',border:selected?'2px solid #a78bfa':'1px solid #64748b',background:selected?'#312e81':'#1e293b',color:'white',cursor:'pointer'}}>{c.name}{' '}<span aria-label={convokeColors(c).join(' ')||'colorless'}>{convokeColors(c).map(color=><ManaPip key={color} symbol={color}/>)}{!convokeColors(c).length&&<small>colorless</small>}</span></button>;
+              style={{padding:'8px 12px',borderRadius:'8px',border:selected?'2px solid #a78bfa':'1px solid #64748b',background:selected?'#312e81':'var(--bg-card)',color:'white',cursor:'pointer'}}>{c.name}{' '}<span aria-label={convokeColors(c).join(' ')||'colorless'}>{convokeColors(c).map(color=><ManaPip key={color} symbol={color}/>)}{!convokeColors(c).length&&<small>colorless</small>}</span></button>;
           })}</div>
           {!creatures.length&&<p style={{fontSize:'.8rem'}}>No untapped creatures are available.</p>}
           {attempt.ok&&attempt.convoke?.length>0&&<p style={{fontSize:'.8rem',marginBottom:0}}>{attempt.convoke.map(c=>`${c.name}: ${c.color==='generic'?'1 generic':`{${c.color}}`}`).join(' · ')}</p>}

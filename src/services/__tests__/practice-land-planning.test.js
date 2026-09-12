@@ -1,3 +1,4 @@
+import {resolveScriptedItem} from '../../engine/resolution';
 import { describe, it, expect } from 'vitest';
 import { generateDummyActions } from '../dummyAi';
 import { validateAiAction } from '../aiValidation';
@@ -66,7 +67,9 @@ describe('Practice replans from the committed land entry', () => {
   it('does not spend mana from the land a bounce land returned to hand', () => {
     const state = setup('ai', 0, 'Rakdos Carnarium');
     state.aiBattlefield = [preconCard('Swamp', 'ai')];
-    const { afterLand, second } = planAfterLand(state);
+    const { afterLand: pending } = planAfterLand(state);
+    expect(pending.aiBattlefield).toHaveLength(2);expect(pending.stack).toHaveLength(1);
+    const afterLand=resolveScriptedItem(pending,pending.stack[0]).state,second=generateDummyActions(afterLand);
     expect(afterLand.aiBattlefield.map(c => c.name)).toEqual(['Rakdos Carnarium']);
     expect(afterLand.aiHand.map(c => c.name)).toContain('Swamp');
     expect(second.actions).toEqual([{ type: 'PASS_PHASE' }]);

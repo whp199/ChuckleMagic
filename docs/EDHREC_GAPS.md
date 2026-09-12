@@ -1,0 +1,160 @@
+# EDHREC gaps at 0.15.0
+
+The fixed top-1,000 audit has 149 cards with an unserved ability or face-access
+row. A served row is a classifier result, not proof that every interaction works.
+Continue by shared mechanism and keep behavioral checks for false credit.
+
+Etali’s entry and poison effects are the next planned cluster. Player poison
+counters need combat, elimination, display, persistence, and proliferate support.
+
+| Card | Served ability/access rows |
+|---|---:|
+| Chrome Mox | 0/2 |
+| Gemstone Caverns | 1/2 |
+| Rhythm of the Wild | 1/2 |
+| Animate Dead | 2/3 |
+| Mox Diamond | 1/2 |
+| Sylvan Library | 0/1 |
+| Untimely Malfunction | 0/1 |
+| Ragavan, Nimble Pilferer | 0/2 |
+| Reality Shift | 0/1 |
+| Braids, Arisen Nightmare | 0/1 |
+| The Ozolith | 0/2 |
+| Finale of Devastation | 0/1 |
+| Sevinne's Reclamation | 0/2 |
+| Dawn's Truce | 0/2 |
+| Pact of Negation | 1/2 |
+| Arena of Glory | 2/3 |
+| Dauthi Voidwalker | 1/3 |
+| Underworld Breach | 0/2 |
+| Forgotten Ancient | 1/2 |
+| Mystic Forge | 1/3 |
+| Bident of Thassa | 1/2 |
+| Thassa's Oracle | 0/1 |
+| Living Death | 0/1 |
+| Disciple of Freyalise // Garden of Freyalise | 3/4 |
+| Chandra's Ignition | 0/1 |
+| Maskwood Nexus | 1/2 |
+| Birgi, God of Storytelling // Harnfel, Horn of Bounty | 1/4 |
+| Adeline, Resplendent Cathar | 2/3 |
+| Felidar Retreat | 0/1 |
+| Necropotence | 0/3 |
+| Liquimetal Torque | 1/2 |
+| Wishclaw Talisman | 0/2 |
+| Valakut Awakening // Valakut Stoneforge | 3/4 |
+| Terror of the Peaks | 2/3 |
+| Gitaxian Probe | 1/2 |
+| Veil of Summer | 0/1 |
+| Ripples of Undeath | 0/1 |
+| Voice of Victory | 1/2 |
+| Mindbreak Trap | 0/1 |
+| Unbreakable Formation | 1/2 |
+| Conduit of Worlds | 1/2 |
+| Brotherhood Regalia | 2/3 |
+| Nesting Grounds | 1/2 |
+| Opposition Agent | 1/3 |
+| Six | 1/3 |
+| Culling Ritual | 0/1 |
+| Saw in Half | 0/1 |
+| Clever Concealment | 0/1 |
+| Ghostly Flicker | 0/1 |
+| Strionic Resonator | 0/1 |
+| Tibalt's Trickery | 0/1 |
+| Puresteel Paladin | 1/2 |
+| Return the Favor | 0/3 |
+| Deathrite Shaman | 0/3 |
+| Realmwalker | 3/4 |
+| Hydroelectric Specimen // Hydroelectric Laboratory | 4/5 |
+| Mangara, the Diplomat | 2/3 |
+| Torment of Hailfire | 0/1 |
+| Archdruid's Charm | 0/1 |
+| Trouble in Pairs | 0/2 |
+| Banner of Kinship | 1/2 |
+| Ancient Copper Dragon | 1/2 |
+| Caretaker's Talent | 4/5 |
+| Midnight Clock | 3/4 |
+| Krosan Grip | 1/2 |
+| Hexing Squelcher | 1/3 |
+| Windbrisk Heights | 2/4 |
+| Trailblazer's Boots | 1/2 |
+| Changeling Outcast | 1/2 |
+| Sphere of Safety | 0/1 |
+| Purphoros, God of the Forge | 3/4 |
+| Shared Animosity | 0/1 |
+| Innkeeper's Talent | 3/5 |
+| Bridgeworks Battle // Tanglespan Bridgeworks | 3/4 |
+| Gravecrawler | 1/2 |
+| Archivist of Oghma | 1/2 |
+| Muddle the Mixture | 1/2 |
+| Springheart Nantuko | 1/2 |
+| Aggravated Assault | 0/1 |
+| Life from the Loam | 0/2 |
+| Curse of Opulence | 1/2 |
+| Into the Flood Maw | 0/2 |
+| Sundering Eruption // Volcanic Fissure | 3/4 |
+| Forbidden Orchard | 1/2 |
+| Lion's Eye Diamond | 0/1 |
+| Spelunking | 0/2 |
+| Mockingbird | 1/2 |
+| The Earth Crystal | 2/3 |
+| Flare of Fortitude | 0/1 |
+| Isochron Scepter | 0/2 |
+| Elspeth, Storm Slayer | 3/4 |
+| Chimil, the Inner Sun | 1/2 |
+| Dryad Arbor | 0/1 |
+| Collective Resistance | 0/2 |
+| Brash Taunter | 1/3 |
+| Coruscation Mage | 1/2 |
+| Etali, Primal Conqueror // Etali, Primal Sickness | 4/6 |
+| Liliana, Dreadhorde General | 3/4 |
+| Mizzix's Mastery | 0/1 |
+| Urza, Lord High Artificer | 2/3 |
+| The World Tree | 3/4 |
+| Ashaya, Soul of the Wild | 1/2 |
+| Elspeth, Sun's Champion | 2/3 |
+| Aurelia, the Warleader | 1/2 |
+| Terrasymbiosis | 0/1 |
+| Tainted Pact | 0/1 |
+| Boromir, Warden of the Tower | 2/3 |
+| Breach the Multiverse | 0/1 |
+| Tempt with Discovery | 0/1 |
+| Tear Asunder | 0/1 |
+| Tragic Slip | 1/2 |
+| Beseech the Mirror | 0/2 |
+| Demonic Consultation | 0/1 |
+| Throne of Eldraine | 2/3 |
+| Expressive Iteration | 0/1 |
+| Bear Umbra | 1/3 |
+| Field of Ruin | 1/2 |
+| Sword of Hearth and Home | 2/3 |
+| Reconnaissance | 0/1 |
+| Blade of Selves | 1/2 |
+| Archway of Innovation | 2/3 |
+| Vesuva | 0/1 |
+| Buster Sword | 2/3 |
+| Nature's Rhythm | 1/2 |
+| Dusk // Dawn | 1/4 |
+| Kappa Cannoneer | 2/3 |
+| Ripples of Potential | 0/1 |
+| Promise of Loyalty | 0/1 |
+| Chain of Vapor | 0/1 |
+| Eerie Interlude | 0/1 |
+| Agadeem's Awakening // Agadeem, the Undercrypt | 3/4 |
+| Karmic Guide | 2/3 |
+| Desperate Ritual | 1/2 |
+| Mirror Entity | 1/2 |
+| Destiny Spinner | 1/2 |
+| Kodama of the East Tree | 2/3 |
+| Kardur, Doomscourge | 1/2 |
+| Inspiring Statuary | 0/1 |
+| Razorkin Needlehead | 1/2 |
+| Monument to Endurance | 0/4 |
+| Last March of the Ents | 0/1 |
+| Moraug, Fury of Akoum | 0/2 |
+| All Is Dust | 0/1 |
+| Evendo, Waking Haven | 2/4 |
+| Approach of the Second Sun | 0/1 |
+| Blightsteel Colossus | 1/2 |
+| Necromancy | 1/2 |
+| The Soul Stone | 3/4 |
+| Combat Celebrant | 0/1 |

@@ -4,13 +4,21 @@ import {manuallyActivatedAbilities} from './abilities';
 import {validateCosts,payNonManaCosts} from './abilityCosts';
 import {normalizeCounters} from '../services/rules';
 import {counterManaShape,bindCounterManaCosts} from './counterMana';
-import {computeStatics} from './statics';
+import {computeStatics,effectiveStats} from './statics';
+import {effectiveTypeLine} from './replacements';
+import {allocatedManaShape} from './allocatedMana';
 
 export const ALLOCATION_COLORS=['W','U','B','R','G'];
 export const validManaAllocation = (amount,mana) => !!mana &&
   Object.keys(mana).every(c=>ALLOCATION_COLORS.includes(c)) &&
   Object.values(mana).every(n=>Number.isSafeInteger(n)&&n>=0) &&
   Object.values(mana).reduce((n,v)=>n+v,0)===amount;
+
+export const manaAllocationYield = (req,mana) => {
+  const colors=ALLOCATION_COLORS.filter(c=>mana[c]>0),factor=req.manaMultiplier||1;
+  return {colors,scaled:Object.fromEntries(Object.entries(mana).map(([c,n])=>[c,n*factor])),
+    bonus:Object.fromEntries([...ALLOCATION_COLORS,'C'].map(c=>[c,(req.manaBonus?.[c]||0)+(colors.includes(c)?req.manaEchoColors?.[c]||0:0)]))};
+};
 
 export const allocateMana = (state,mana,ctx={}) => {
   const req=state.pendingManaAllocation;
@@ -38,11 +46,28 @@ export const allocateMana = (state,mana,ctx={}) => {
     return seatIsHuman(state,req.controller)?bonus:allocateMana(bonus,{[colors[0]]:rec.manaEcho},ctx);
   }
   if(!req||!validManaAllocation(req.amount,mana)||req.allowedColors&&Object.entries(mana).some(([c,n])=>n>0&&!req.allowedColors.includes(c)))return state;
-  return applyMutations({...state,pendingManaAllocation:null},[{
-    type:'ADD_MANA',controller:req.controller,mana,
+  const {colors,scaled,bonus}=manaAllocationYield(req,mana);
+  const next=applyMutations({...state,pendingManaAllocation:null},[{
+    type:'ADD_MANA',controller:req.controller,mana:scaled,
     ...(req.restriction?{restriction:req.restriction}:{}),
     ...(req.retainThroughTurn!==undefined?{retainThroughTurn:req.retainThroughTurn}:{})
-  }],req.controller,ctx);
+  },...(Object.values(bonus).some(n=>n>0)?[{type:'ADD_MANA',controller:req.controller,mana:bonus}]:[])],req.controller,ctx);
+  if(!(req.manaEcho>0)||!colors.length)return next;
+  const extra={...next,pendingManaAllocation:{controller:req.controller,amount:req.manaEcho,allowedColors:colors,sourceCardName:`${req.sourceCardName} — extra mana`}};
+  return seatIsHuman(state,req.controller)?extra:allocateMana(extra,{[colors[0]]:req.manaEcho},ctx);
+};
+
+/** Called after payment. The immutable request needs no live source to finish. */
+export const requestAllocatedMana = (state,source,ability,controller) => {
+  if(!allocatedManaShape(ability))return state;
+  const statics=computeStatics(state),rec=statics.get(source.instanceId)||{};
+  const amount=Math.max(0,...(state[zoneKey(controller,'Battlefield')]||[])
+    .filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics))).map(c=>effectiveStats(state,c).power));
+  if(!amount)return state;
+  return {...state,pendingManaAllocation:{controller,sourceCardName:source.name,amount,
+    ...(rec.manaMultiplier>1?{manaMultiplier:rec.manaMultiplier}:{}),
+    ...(rec.manaBonus?{manaBonus:rec.manaBonus}:{}),...(rec.manaEchoColors?{manaEchoColors:rec.manaEchoColors}:{}),
+    ...(rec.manaEcho>0?{manaEcho:rec.manaEcho}:{})}};
 };
 
 export const requestCounterMana = (state,source,ability,controller) => {

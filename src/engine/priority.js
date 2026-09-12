@@ -260,6 +260,7 @@ const fieldsOf = (state) => Object.fromEntries(
 const canPay = (state, side, cost, sources, spell = null, ability = null, source = null) => {
   const z = zonesFor(side);
   const payment = solveManaPayment(cost, state[z.pool], sources, 0, {
+    graveyard:state[side+'Graveyard'],
     battlefield: state[z.field] || [],
     ...activationLifePaymentContext(state,side,ability),
     // Availability includes an explicit human payment of the last life.

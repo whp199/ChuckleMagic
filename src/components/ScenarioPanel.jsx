@@ -95,7 +95,7 @@ export default function ScenarioPanel({ onLoad, onCapture }) {
         <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#c084fc', letterSpacing: '0.05em' }}>
           SCENARIO · dev only
         </span>
-        <button onClick={() => setOpen(false)} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}>
+        <button onClick={() => setOpen(false)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
           <X size={14} />
         </button>
       </div>
@@ -107,7 +107,7 @@ export default function ScenarioPanel({ onLoad, onCapture }) {
             onClick={() => loadBundled(n)}
             style={{
               background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
-              color: '#94a3b8', borderRadius: '5px', padding: '3px 6px',
+              color: 'var(--text-secondary)', borderRadius: '5px', padding: '3px 6px',
               fontSize: '0.55rem', cursor: 'pointer', fontFamily: 'Outfit'
             }}
           >
@@ -125,7 +125,7 @@ export default function ScenarioPanel({ onLoad, onCapture }) {
         style={{
           flex: 1, minHeight: '180px', resize: 'vertical',
           background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.08)',
-          borderRadius: '6px', color: '#cbd5e1', fontSize: '0.6rem',
+          borderRadius: '6px', color: 'var(--text-soft)', fontSize: '0.6rem',
           fontFamily: 'ui-monospace, Menlo, monospace', padding: '8px', lineHeight: 1.45
         }}
       />

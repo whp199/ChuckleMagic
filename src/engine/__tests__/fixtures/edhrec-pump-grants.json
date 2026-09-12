@@ -1,0 +1,73 @@
+{
+  "cards": [
+    {
+      "name": "Craterhoof Behemoth",
+      "typeLine": "Creature — Beast",
+      "rulesText": "Haste\nWhen this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.",
+      "manaCost": "{5}{G}{G}{G}",
+      "cmc": 8,
+      "power": "5",
+      "toughness": "5",
+      "keywords": [
+        "Haste"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "8c52bd39-0586-48ca-b263-17210cf9feb6"
+    },
+    {
+      "name": "Kessig Wolf Run",
+      "typeLine": "Land",
+      "rulesText": "{T}: Add {C}.\n{X}{R}{G}, {T}: Target creature gets +X/+0 and gains trample until end of turn.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "oracleId": "c6911265-54ef-4c16-bcf2-1ffb24b7d426"
+    },
+    {
+      "name": "Goreclaw, Terror of Qal Sisma",
+      "typeLine": "Legendary Creature — Bear",
+      "rulesText": "Creature spells you cast with power 4 or greater cost {2} less to cast.\nWhenever Goreclaw attacks, each creature you control with power 4 or greater gets +1/+1 and gains trample until end of turn.",
+      "manaCost": "{3}{G}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "3",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "befb211f-37ca-4083-98d4-9ff1f28be3f2"
+    },
+    {
+      "name": "Tyvar's Stand",
+      "typeLine": "Instant",
+      "rulesText": "Target creature you control gets +X/+X and gains hexproof and indestructible until end of turn. (It can't be the target of spells or abilities your opponents control. Damage and effects that say \"destroy\" don't destroy it.)",
+      "manaCost": "{X}{G}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "4247b667-a0a8-4995-97c7-622d20132f7d"
+    }
+  ]
+}

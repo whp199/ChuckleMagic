@@ -16,11 +16,15 @@ export const temporaryAbilitySurvives = (grant, card, statics) => {
   if (!card || card.phasedOut) return false;
   const loss = statics?.get(card.instanceId);
   return !loss?.losesAbilities || (loss.abilityLossSources?.length > 0 &&
-    loss.abilityLossSources.every(id => grant.afterAbilityLossIds?.includes(id) ||
+    loss.abilityLossSources.every(id => loss.printedAbilityLossSources?.includes(id) || grant.afterAbilityLossIds?.includes(id) ||
       loss.counterAbilityLossSources?.includes(id) && grant.timestamp > loss.counterAbilityLossAt));
 };
 
-export const activeBorrowedAbilities = (card, statics) => (card?.tempActivatedAbilities || [])
+export const activeBorrowedAbilities = (card, statics) => [
+  // Older captured temporary grants are Grell Philosopher grants and predate
+  // the explicit spending permission. Permanent chapter grants never confer it.
+  ...(card?.tempActivatedAbilities || []).map(g => ({...g,duration:'turn',blueAsAnyColor:g.blueAsAnyColor ?? true})),
+  ...(card?.permanentActivatedAbilities || []).map(g => ({...g,duration:'permanent',blueAsAnyColor:false}))]
   .filter(grant => temporaryAbilitySurvives(grant, card, statics))
   .map(grant => {
     const ability = grant.ability;

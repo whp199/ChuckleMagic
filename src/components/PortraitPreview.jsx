@@ -90,7 +90,7 @@ export default function PortraitPreview({ opponent, url, initialPos = null }) {
 
       <div style={{ padding: '11px 14px 13px' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '1.02rem', fontWeight: 900, color: '#f8fafc', letterSpacing: '-0.02em' }}>
+          <span style={{ fontSize: '1.02rem', fontWeight: 900, color: 'var(--text-heading)', letterSpacing: '-0.02em' }}>
             {opponent.name}
           </span>
           <span style={{
@@ -100,7 +100,7 @@ export default function PortraitPreview({ opponent, url, initialPos = null }) {
             {opponent.style}
           </span>
         </div>
-        <div style={{ fontSize: '0.76rem', color: '#94a3b8', marginTop: '3px', lineHeight: 1.4 }}>
+        <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '3px', lineHeight: 1.4 }}>
           {opponent.tagline}
         </div>
       </div>

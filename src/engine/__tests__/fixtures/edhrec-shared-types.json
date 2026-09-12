@@ -1,0 +1,139 @@
+{
+  "cards": [
+    {
+      "name": "Coat of Arms",
+      "typeLine": "Artifact",
+      "rulesText": "Each creature gets +1/+1 for each other creature on the battlefield that shares at least one creature type with it. (For example, if two Goblin Warriors and a Goblin Shaman are on the battlefield, each gets +2/+2.)",
+      "manaCost": "{5}",
+      "cmc": 5,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "5f7f133e-58ea-41ab-b1be-be4b400fac4c"
+    },
+    {
+      "name": "Grizzly Bears",
+      "typeLine": "Creature \u2014 Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+    },
+    {
+      "name": "Roaming Throne",
+      "typeLine": "Artifact Creature \u2014 Golem",
+      "rulesText": "Ward {2}\nAs this creature enters, choose a creature type.\nThis creature is the chosen type in addition to its other types.\nIf a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time.",
+      "manaCost": "{4}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "4",
+      "keywords": [
+        "Ward"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "3640c29b-1534-4952-b297-619ade948431"
+    },
+    {
+      "name": "Changeling Outcast",
+      "typeLine": "Creature \u2014 Shapeshifter",
+      "rulesText": "Changeling (This card is every creature type.)\nThis creature can't block and can't be blocked.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "keywords": [
+        "Changeling"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "a61ef0cc-1da9-49f9-b0dc-01cf9f6205be"
+    },
+    {
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487"
+    },
+    {
+      "name": "Forest",
+      "typeLine": "Basic Land \u2014 Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+    },
+    {
+      "name": "Nature's Claim",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target artifact or enchantment. Its controller gains 4 life.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "6d4e558e-9109-4918-a082-fdcbaffd516b"
+    },
+    {
+      "name": "Elvish Mystic",
+      "typeLine": "Creature \u2014 Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "3f3b2c10-21f8-4e13-be83-4ef3fa36e123"
+    },
+    {
+      "name": "Llanowar Elves",
+      "typeLine": "Creature \u2014 Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "68954295-54e3-4303-a6bc-fc4547a4e3a3"
+    }
+  ]
+}

@@ -31,13 +31,13 @@ export default function LandChoiceModal({
             {request.cardName}
           </span>
           {onDismiss && (
-            <button onClick={onDismiss} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+            <button onClick={onDismiss} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
               <X size={18} />
             </button>
           )}
         </div>
 
-        <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginBottom: '18px', lineHeight: 1.5 }}>
+        <div style={{ fontSize: '0.82rem', color: 'var(--text-soft)', marginBottom: '18px', lineHeight: 1.5 }}>
           {request.prompt}
         </div>
 
@@ -46,6 +46,7 @@ export default function LandChoiceModal({
             {request.options.map(opt => (
               <button
                 key={opt.id}
+                disabled={opt.disabled}
                 onClick={() => onResolve(opt.id)}
                 style={{
                   flex: 1, padding: '12px 8px', borderRadius: '8px', cursor: 'pointer',
@@ -93,7 +94,7 @@ export default function LandChoiceModal({
         {request.type === 'karooBounce' && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'center' }}>
             {playerLands.length === 0 ? (
-              <div style={{ color: '#64748b', fontStyle: 'italic', fontSize: '0.82rem' }}>
+              <div style={{ color: 'var(--text-muted)', fontStyle: 'italic', fontSize: '0.82rem' }}>
                 No other lands to return.
               </div>
             ) : (

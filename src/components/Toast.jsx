@@ -49,7 +49,7 @@ export function ToastHost() {
             padding: '10px 18px', borderRadius: '12px',
             backgroundColor: 'rgba(10, 6, 18, 0.95)', backdropFilter: 'blur(10px)',
             border: `1.5px solid ${style.border}`,
-            color: '#e2e8f0', fontSize: '0.82rem', fontWeight: 600,
+            color: 'var(--text-primary)', fontSize: '0.82rem', fontWeight: 600,
             boxShadow: '0 8px 30px rgba(0,0,0,0.6)',
             maxWidth: 'min(560px, 90vw)',
             animation: 'toastIn 0.25s ease-out'

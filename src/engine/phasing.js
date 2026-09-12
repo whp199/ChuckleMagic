@@ -30,6 +30,7 @@
 
 import { seatsOf, zoneKey, asSeat, labelFor } from './seats';
 import {settleLinkedControl} from './linkedControl';
+import {effectiveStats} from './statics';
 
 const seatFor = (side) => asSeat(side, 'player');
 const fieldKeyFor = (side) => zoneKey(seatFor(side), 'Battlefield');
@@ -89,7 +90,8 @@ export const phaseOutPermanents = (state, ids, { log = true } = {}) => {
   seats.forEach(side => {
     fields[side] = fields[side].filter(c => {
       if (!moving.has(c.instanceId)) return true;
-      held[zoneOf(c)].push({ ...clearCombat(c), phasedOut: true, phasedOutFrom: side });
+      const stats=effectiveStats(state,c);
+      held[zoneOf(c)].push({ ...clearCombat(c), lastKnownPower:stats.power, lastKnownToughness:stats.toughness, phasedOut: true, phasedOutFrom: side });
       phased.push(c.name);
       if (log) {
         logs.push(direct.has(c.instanceId)
@@ -131,6 +133,8 @@ export const phaseInFor = (state, side) => {
     const from = seats.includes(stamped) ? stamped : seatFor(side);
     delete back.phasedOut;
     delete back.phasedOutFrom;
+    delete back.lastKnownPower;
+    delete back.lastKnownToughness;
     fields[from].push(back);
     logs.push(`[Phasing] "${card.name}" phases in.`);
   });

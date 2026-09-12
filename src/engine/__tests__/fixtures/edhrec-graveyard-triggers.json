@@ -1,0 +1,163 @@
+{
+  "cards": [
+    {
+      "name": "The Gitrog Monster",
+      "typeLine": "Legendary Creature \u2014 Frog Horror",
+      "rulesText": "Deathtouch\nAt the beginning of your upkeep, sacrifice The Gitrog Monster unless you sacrifice a land.\nYou may play an additional land on each of your turns.\nWhenever one or more land cards are put into your graveyard from anywhere, draw a card.",
+      "manaCost": "{3}{B}{G}",
+      "cmc": 5,
+      "power": "6",
+      "toughness": "6",
+      "keywords": [
+        "Deathtouch"
+      ],
+      "colors": [
+        "B",
+        "G"
+      ],
+      "colorIdentity": [
+        "B",
+        "G"
+      ],
+      "oracleId": "a5e54d2b-aad8-4ddd-af4b-13668913762b"
+    },
+    {
+      "name": "Bloodchief Ascension",
+      "typeLine": "Enchantment",
+      "rulesText": "At the beginning of each end step, if an opponent lost 2 or more life this turn, you may put a quest counter on this enchantment. (Damage causes loss of life.)\nWhenever a card is put into an opponent's graveyard from anywhere, if this enchantment has three or more quest counters on it, you may have that player lose 2 life. If you do, you gain 2 life.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "d5ea905b-4bb6-48d0-9082-c472703db550"
+    },
+    {
+      "name": "Forest",
+      "typeLine": "Basic Land \u2014 Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+    },
+    {
+      "name": "Swamp",
+      "typeLine": "Basic Land \u2014 Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68"
+    },
+    {
+      "name": "Mountain",
+      "typeLine": "Basic Land \u2014 Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "a3fb7228-e76b-4e96-a40e-20b5fed75685"
+    },
+    {
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487"
+    },
+    {
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "4457ed35-7c10-48c8-9776-456485fdf070"
+    },
+    {
+      "name": "Grizzly Bears",
+      "typeLine": "Creature \u2014 Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+    },
+    {
+      "name": "Mindcrank",
+      "typeLine": "Artifact",
+      "rulesText": "Whenever an opponent loses life, that player mills that many cards. (Damage causes loss of life.)",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "keywords": [
+        "Mill"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "c73c1d91-0163-49c6-832a-b9327e7a2c9b"
+    },
+    {
+      "name": "Mesmeric Orb",
+      "typeLine": "Artifact",
+      "rulesText": "Whenever a permanent becomes untapped, that permanent's controller mills a card.",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "keywords": [
+        "Mill"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "03efb4f3-b8e2-4441-824f-886dc40712c4"
+    },
+    {
+      "name": "Nature's Claim",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target artifact or enchantment. Its controller gains 4 life.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "6d4e558e-9109-4918-a082-fdcbaffd516b"
+    }
+  ]
+}

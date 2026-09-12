@@ -1,0 +1,68 @@
+{
+  "cards": [
+    {
+      "name": "Unnatural Growth",
+      "typeLine": "Enchantment",
+      "rulesText": "At the beginning of each combat, double the power and toughness of each creature you control until end of turn.",
+      "manaCost": "{1}{G}{G}{G}{G}",
+      "cmc": 5,
+      "keywords": [
+        "Double"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "7324abaa-48da-439d-9339-b0ea5eea612e"
+    },
+    {
+      "name": "Tribute to the World Tree",
+      "typeLine": "Enchantment",
+      "rulesText": "Whenever a creature you control enters, draw a card if its power is 3 or greater. Otherwise, put two +1/+1 counters on it.",
+      "manaCost": "{G}{G}{G}",
+      "cmc": 3,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "72deedab-7c17-4505-aeca-4bc8596d80a5"
+    },
+    {
+      "name": "Krenko, Tin Street Kingpin",
+      "typeLine": "Legendary Creature \u2014 Goblin",
+      "rulesText": "Whenever Krenko attacks, put a +1/+1 counter on it, then create a number of 1/1 red Goblin creature tokens equal to Krenko's power.",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "e8065e1d-e937-4b56-8011-78f0d07328a0"
+    },
+    {
+      "name": "Defile",
+      "typeLine": "Instant",
+      "rulesText": "Target creature gets -1/-1 until end of turn for each Swamp you control.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "49dddec0-d958-4810-8c6e-225fc8118c8f"
+    }
+  ]
+}

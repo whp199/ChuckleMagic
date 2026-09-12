@@ -95,7 +95,7 @@ export default function AttachmentFan({
         onClick={(e) => { e.stopPropagation(); onToggle(); }}
         title="Collapse"
         style={{
-          alignSelf: 'flex-start', background: 'rgba(15, 23, 42, 0.9)', color: '#e2e8f0',
+          alignSelf: 'flex-start', background: 'rgba(15, 23, 42, 0.9)', color: 'var(--text-primary)',
           border: '1px solid rgba(148, 163, 184, 0.4)', borderRadius: '6px',
           fontSize: '0.55rem', fontWeight: 800, padding: '2px 6px', cursor: 'pointer'
         }}

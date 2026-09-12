@@ -1,0 +1,53 @@
+{
+  "cards": [
+    {
+      "name": "Grave Pact",
+      "typeLine": "Enchantment",
+      "rulesText": "Whenever a creature you control dies, each other player sacrifices a creature of their choice.",
+      "manaCost": "{1}{B}{B}{B}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "6f4ac4a4-53ec-4bc9-8f5c-d4b801d867b2"
+    },
+    {
+      "name": "Plaguecrafter",
+      "typeLine": "Creature — Human Shaman",
+      "rulesText": "When this creature enters, each player sacrifices a creature or planeswalker of their choice. Each player who can't discards a card.",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "2e3ee458-fa3f-4452-ab95-5a7fb5a0483b"
+    },
+    {
+      "name": "Lotus Field",
+      "typeLine": "Land",
+      "rulesText": "Hexproof\nThis land enters tapped.\nWhen this land enters, sacrifice two lands.\n{T}: Add three mana of any one color.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "keywords": [
+        "Hexproof"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "134d5b82-7940-4b33-a922-7f9d1f403e50"
+    }
+  ]
+}

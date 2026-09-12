@@ -70,7 +70,7 @@ describe('P3 — the validator refuses an Aura cast at nothing', () => {
     const bolt = card('Shock', 'Instant', 'Shock deals 2 damage to any target.',
       { instanceId: 'p3_shock', manaCost: '{R}' });
     const v = validateAiAction(state({ aiHand: [bolt] }),
-      { type: 'CAST_SPELL', cardId: 'p3_shock' });
+      { type: 'CAST_SPELL', cardId: 'p3_shock', targetCardId: 'player' });
     expect(v.ok).toBe(true);
   });
 });

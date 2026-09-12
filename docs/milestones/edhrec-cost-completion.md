@@ -1,0 +1,7 @@
+# EDHREC: casting discounts and complete resolution
+
+Thoughtcast and Vanquish the Horde now treat supported self-discounts as casting properties, allowing their draw and destruction effects to resolve normally after payment. Affinity and explicit permanent counts use current types and exclude phased-out objects. Goblin Anarchomancer reduces a red or green spell once, including spells of both colors. Single-color discounts also work, including The Earth Crystal's green-spell line; its counter-distribution ability remains a separate gap.
+
+Fourteen new cases cover all seats' Thoughtcast payments, battlefield-wide discounts, phased and transformed permanents, color versus color identity, combined discounts, ability loss, and unsupported counting qualifiers. Browser controls verify Thoughtcast for one blue, Vanquish for two white against six opposing creatures, Grizzly Bears for one green with Anarchomancer, and Explore for one green with The Earth Crystal. Full suite: 9,399 passing tests plus one expected failure; lint/build pass with the two standing hook warnings. The browser startup check caught and corrected a duplicate import that the test transform had tolerated.
+
+The fixed top-1000 audit has 862 executable buckets and 1,511/1,764 served effect rows, with 210 cards carrying unserved rows. Eight supported self-discount clauses now count as casting properties instead of resolution effects, explaining the smaller denominator. Continue the remaining mechanism clusters before releasing.

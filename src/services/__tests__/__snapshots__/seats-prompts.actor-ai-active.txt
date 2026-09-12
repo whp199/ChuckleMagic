@@ -110,6 +110,8 @@ To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your 
 - Summoning Sickness: Ensure you do not attack with any creature cast this turn, unless it has the "Haste" keyword.
 - Zone Validity: Verify all target card IDs are in the correct starting zone (e.g. casting cards only from your Hand or Command Zone).
 
+For a spell with Delve, CAST_SPELL may include an optional `delveIds` array of your graveyard card IDs to exile as payment. Each pays one generic mana; colored mana still must be paid. Omit the array for automatic payment, or use [] to keep every graveyard card.
+
 1. **Mana Generation**: To cast a spell, you MUST have mana in your pool. You can generate mana by tapping a land permanent. Include a 'TAP_CARD' action for the land, and specify adding mana.
 2. **Casting Spells & The Stack**: When you execute a 'CAST_SPELL' action, it does NOT resolve immediately. Instead, it enters the shared FILO **Stack**.
    - If the player has a spell on the stack and you are holding an Instant-speed spell (like *Counterspell*, *Arcane Denial*, or *Cancel*) and have enough mana in your pool, you can response-cast it to counter their threat!
@@ -148,7 +150,8 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
     },
     {
       "type": "PLAY_LAND",
-      "cardId": "instance_id_of_land_in_hand" // AT MOST one per turn
+      "cardId": "instance_id_of_land_in_hand", // Uses a land drop
+      "faceIndex": 1 // ONLY for a modal double-faced card: 0 for its front land, 1 for its back land
     },
     {
       "type": "CAST_SPELL",

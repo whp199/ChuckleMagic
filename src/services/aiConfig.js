@@ -4,6 +4,8 @@
 // migrated on first read and then removed.
 
 const CONFIG_KEY = 'ai_config';
+const SEAT_CONFIG_KEY = 'ai_seat_configs_v1';
+const SEAT_IDS = ['player', 'ai', 'ai2', 'ai3'];
 const LEGACY_KEYS = ['gemini_api_key', 'ai_provider', 'ai_base_url', 'ai_model', 'ai_api_key'];
 
 export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
@@ -109,8 +111,8 @@ export const isSessionPracticeMode = () => sessionProvider === 'practice';
  * overwrites the real API key with ''. That is a data-loss path, and reading
  * the saved config closes it structurally rather than by remembering to clear.
  */
-export const getAiConfig = () => {
-  const saved = getSavedAiConfig();
+export const getAiConfig = (seat = null) => {
+  const saved = resolveSeatAiConfig(getSavedAiConfig(), getSeatAiOverrides()[seat]);
   if (sessionProvider === 'practice') {
     // The real key is kept on the object; only the ROUTING changes. Nothing
     // reads apiKey in the practice branches, but dropping it here would make
@@ -129,6 +131,66 @@ export const setAiConfig = (config) => {
 export const clearAiConfig = () => {
   localStorage.removeItem(CONFIG_KEY);
   LEGACY_KEYS.forEach(k => localStorage.removeItem(k));
+};
+
+// Connection credentials stay in local settings, never in game state, prompts,
+// deck exports or captures. A model-only override deliberately inherits future
+// key/endpoint changes from AI setup. An independent connection inherits nothing.
+export const getSeatAiOverrides = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SEAT_CONFIG_KEY) || '{}');
+    return Object.fromEntries(SEAT_IDS.flatMap(seat => {
+      try { const value = normalizeSeatAiOverride(saved?.[seat]); return value ? [[seat, value]] : []; }
+      catch { return []; }
+    }));
+  } catch { return {}; }
+};
+
+export const normalizeSeatAiOverride = (override) => {
+  if (!override || override.mode === 'default') return null;
+  if (override.mode === 'practice') return { mode: 'practice' };
+  if (override.mode === 'model') {
+    const model = String(override.model || '').trim();
+    if (!model) throw new Error('Enter a model ID.');
+    return { mode: 'model', model };
+  }
+  if (override.mode !== 'connection') throw new Error('Choose an AI connection.');
+  const { provider, apiKey = '', baseUrl = '', model = '' } = override.config || {};
+  if (!['gemini', 'openrouter', 'custom'].includes(provider)) throw new Error('Choose an AI provider.');
+  const config = { provider, apiKey: String(apiKey).trim(), model: String(model).trim(), baseUrl: '' };
+  if (!config.model) throw new Error('Enter a model ID.');
+  if (provider !== 'custom' && !config.apiKey) throw new Error('Enter an API key.');
+  if (provider !== 'gemini') {
+    config.baseUrl = provider === 'openrouter' ? OPENROUTER_BASE_URL : String(baseUrl).trim().replace(/\/+$/, '');
+    let url;
+    try { url = new URL(config.baseUrl); } catch { throw new Error('Enter a valid base URL, including http:// or https://.'); }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+      throw new Error('Use an HTTP or HTTPS base URL. Put credentials in the API key field.');
+    }
+  }
+  return { mode: 'connection', config };
+};
+
+export const saveSeatAiOverrides = (overrides) => {
+  const normalized = Object.fromEntries(SEAT_IDS.flatMap(seat => {
+    const value = normalizeSeatAiOverride(overrides[seat]);
+    return value ? [[seat, value]] : [];
+  }));
+  localStorage.setItem(SEAT_CONFIG_KEY, JSON.stringify(normalized));
+  return normalized;
+};
+
+export const resolveSeatAiConfig = (defaults, override) => {
+  if (override?.mode === 'practice') return { provider: 'practice', apiKey: '', baseUrl: '', model: '' };
+  if (override?.mode === 'connection') return { ...override.config };
+  if (override?.mode === 'model' && defaults) return { ...defaults, model: override.model };
+  return defaults;
+};
+
+export const aiModelLabel = (config) => {
+  if (!config) return 'Not configured';
+  if (config.provider === 'practice') return 'Practice AI';
+  return config.model || (config.provider === 'gemini' ? DEFAULT_GEMINI_MODEL : DEFAULT_OPENROUTER_MODEL);
 };
 
 /** Human-readable provider label for the header status chip. */

@@ -1,0 +1,76 @@
+{
+  "cards": [
+    {
+      "name": "Goblin Anarchomancer",
+      "typeLine": "Creature — Goblin Shaman",
+      "rulesText": "Each spell you cast that's red or green costs {1} less to cast.",
+      "manaCost": "{R}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "G",
+        "R"
+      ],
+      "colorIdentity": [
+        "G",
+        "R"
+      ],
+      "oracleId": "e9319f13-1f2b-429c-9d61-e58a3cbec86a"
+    },
+    {
+      "name": "The Earth Crystal",
+      "typeLine": "Legendary Artifact",
+      "rulesText": "Green spells you cast cost {1} less to cast.\nIf one or more +1/+1 counters would be put on a creature you control, twice that many +1/+1 counters are put on that creature instead.\n{4}{G}{G}, {T}: Distribute two +1/+1 counters among one or two target creatures you control.",
+      "manaCost": "{2}{G}{G}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "5e7ef7fe-968b-4ada-9fe4-6fda0541aafc"
+    },
+    {
+      "name": "Vanquish the Horde",
+      "typeLine": "Sorcery",
+      "rulesText": "This spell costs {1} less to cast for each creature on the battlefield.\nDestroy all creatures.",
+      "manaCost": "{6}{W}{W}",
+      "cmc": 8,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "oracleId": "a332e80a-dc51-4dc6-bc85-e114a1c6fdb8"
+    },
+    {
+      "name": "Thoughtcast",
+      "typeLine": "Sorcery",
+      "rulesText": "Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)\nDraw two cards.",
+      "manaCost": "{4}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "keywords": [
+        "Affinity"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "cce9bbff-82dc-4b2f-addd-d6715588de20"
+    }
+  ]
+}

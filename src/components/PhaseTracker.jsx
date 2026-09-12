@@ -41,6 +41,7 @@ const SPEED_TITLES = {
 export default function PhaseTracker({
   currentPhase,
   activePlayer,
+  playerProfile,
   turnNumber,
   onNextPhase,
   onJumpToPhase,
@@ -99,7 +100,7 @@ export default function PhaseTracker({
       };
 
   const canControl = !isAI; // player only steers their own turn
-  const atEnd = currentPhase === 'end';
+  const atEnd = currentPhase === 'end' || currentPhase === 'cleanup';
   const showPassOrder = Array.isArray(passOrder) && passOrder.length > 2;
 
   return (
@@ -118,7 +119,7 @@ export default function PhaseTracker({
         {isAI ? (
           <OpponentPortrait opponent={opponent} size={34} shape="circle" preview />
         ) : (
-          <img src={playerAvatar} alt="You" style={{
+          <img src={playerProfile?.portrait || playerAvatar} alt={playerProfile?.name || 'You'} style={{
             width: '34px', height: '34px', borderRadius: '50%', objectFit: 'cover',
             border: '2px solid rgba(56, 189, 248, 0.7)', boxShadow: '0 0 12px rgba(56, 189, 248, 0.35)'
           }} />
@@ -131,7 +132,7 @@ export default function PhaseTracker({
             {isAI ? <Sparkles size={14} /> : <Swords size={14} />}
             {isAI ? `${opponent.short}'s Turn` : 'Your Turn'}
           </div>
-          <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+          <span style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
             Turn {turnNumber}
           </span>
           {/* 5A — the PASS-ORDER strip (§10.2): who has passed, who holds
@@ -156,7 +157,7 @@ export default function PhaseTracker({
                 ))}
               </div>
               {thinkingLine && (
-                <span data-cm-thinking-line="1" style={{ fontSize: '0.56rem', fontWeight: 700, color: '#94a3b8', fontStyle: 'italic', whiteSpace: 'nowrap', maxWidth: '190px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span data-cm-thinking-line="1" style={{ fontSize: '0.56rem', fontWeight: 700, color: 'var(--text-secondary)', fontStyle: 'italic', whiteSpace: 'nowrap', maxWidth: '190px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {thinkingLine}
                 </span>
               )}
@@ -176,7 +177,7 @@ export default function PhaseTracker({
             .filter(Boolean).join(' ');
           // The combat chip reports which of its five steps we're in, so the
           // strip still says where you are without growing four more chips.
-          const label = isActive && p.key === 'combat' && isCombatStep(currentPhase)
+          const label = isActive && (p.key === 'combat' && isCombatStep(currentPhase) || currentPhase === 'cleanup')
             ? labelOf(currentPhase)
             : p.label;
           return (
@@ -221,7 +222,7 @@ export default function PhaseTracker({
                     borderRadius: '6px', cursor: 'pointer', letterSpacing: '0.03em', textTransform: 'uppercase',
                     background: on ? 'rgba(167, 139, 250, 0.22)' : 'transparent',
                     border: on ? '1px solid rgba(167, 139, 250, 0.55)' : '1px solid transparent',
-                    color: on ? '#c4b5fd' : '#64748b'
+                    color: on ? '#c4b5fd' : 'var(--text-muted)'
                   }}
                 >
                   {SPEED_LABELS[speed] || speed}
@@ -242,7 +243,7 @@ export default function PhaseTracker({
               // every turn, and it is the one that cannot be taken back.
               background: 'transparent',
               border: '1px solid rgba(244, 63, 94, 0.22)',
-              color: '#64748b'
+              color: 'var(--text-muted)'
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.color = '#fb7185';
@@ -270,7 +271,7 @@ export default function PhaseTracker({
               borderRadius: '8px', cursor: 'pointer', letterSpacing: '0.02em',
               background: holdingPriority ? 'rgba(251, 191, 36, 0.16)' : 'rgba(255,255,255,0.04)',
               border: holdingPriority ? '1px solid rgba(251, 191, 36, 0.55)' : '1px solid rgba(255,255,255,0.1)',
-              color: holdingPriority ? '#fbbf24' : '#94a3b8'
+              color: holdingPriority ? '#fbbf24' : 'var(--text-secondary)'
             }}
           >
             {holdingPriority ? '⏸ Holding' : 'Hold'}

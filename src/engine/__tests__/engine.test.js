@@ -260,19 +260,17 @@ describe('phase-trigger matching (N4)', () => {
 });
 
 describe('interactive land entry (N5 via enterBattlefield)', () => {
-  it('a scry land entering under the player emits a scrySurveil request and enters tapped', () => {
+  it('a scry land enters tapped and announces a triggered ability', () => {
     const temple = card('Temple of Enlightenment', {
       typeLine: 'Land',
-      rulesText: 'Temple of Enlightenment enters the battlefield tapped. When Temple of Enlightenment enters, scry 1.'
+      rulesText: 'Temple of Enlightenment enters the battlefield tapped.\nWhen Temple of Enlightenment enters, scry 1.'
     });
     const next = enterBattlefield(baseState(), temple, 'player', {});
     const onField = next.playerBattlefield.find(c => c.name === 'Temple of Enlightenment');
     expect(onField).toBeTruthy();
     expect(onField.tapped).toBe(true);
-    expect((next.pendingLandRequests || [])[0]?.type).toBe('scrySurveil');
-    expect((next.pendingLandRequests || [])[0]?.mode).toBe('scry');
-    // Regression: the entry text must NOT also stack a generic ETB trigger —
-    // the landEntry engine owns this land's entry behavior.
-    expect(next.stack).toHaveLength(0);
+    expect(next.pendingLandRequests?.length||0).toBe(0);
+    expect(next.stack).toHaveLength(1);
+    expect(next.stack[0].card.ability.effects[0].kind).toBe('scry');
   });
 });

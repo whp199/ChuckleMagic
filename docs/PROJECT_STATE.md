@@ -1,5 +1,92 @@
 # ChuckleMagic — Project State
 
+**Release checkpoint 0.15.0 — Planeswalkers at the Table (2026-09-12).**
+See the [release milestone](milestones/planeswalkers-at-the-table-0150.md) and
+[remaining EDHREC gaps](EDHREC_GAPS.md). The latest user instruction authorizes
+commit, push, and release after cluster 45; complete top-1,000 support is no longer
+a prerequisite for this release. Scute Swarm’s release-game fallback is fixed in
+[its follow-up](milestones/pod-scute-swarm.md).
+
+
+Latest Practice validation after the [Scute Swarm follow-up](milestones/pod-scute-swarm.md)
+completed in 125 seconds with zero stalls or validator refusals. Game/chat audits
+passed, and its full 1,872-line log has no unresolved-effect fallbacks. Earlier
+Nath, Wulfgar and Banner failures have focused and browser regressions in their
+linked milestones.
+
+Decree's empty sweep and cycling timing have 20 focused regressions and three
+browser cases. [Counter targets and entry history](milestones/edhrec-counter-targets.md)
+then fix the Rishkar and Oran-Rief false credits exposed by that stricter parser,
+with 18 focused regressions and four browser cases.
+
+**EDHREC completion work in progress, 2026-09-12:** forty-five further clusters cover
+[search completion](milestones/edhrec-search-finish.md),
+[combat pumps and keyword grants](milestones/edhrec-pump-grants.md),
+[ritual mana](milestones/edhrec-ritual-mana.md),
+[mass graveyard returns](milestones/edhrec-mass-return.md),
+[token creation and sacrifice observers](milestones/edhrec-token-sacrifice.md),
+[targeted recursion](milestones/edhrec-targeted-recursion.md),
+[Storm](milestones/edhrec-storm.md),
+[casting discounts](milestones/edhrec-cost-completion.md),
+[counter growth](milestones/edhrec-counter-growth.md),
+[targeted protection](milestones/edhrec-targeted-protection.md),
+[sacrifice choices](milestones/edhrec-sacrifice-choices.md),
+[Graft and Evolve](milestones/edhrec-graft-evolve.md),
+[land activations](milestones/edhrec-land-activations.md),
+[conditional board triggers](milestones/edhrec-board-conditions.md),
+[resolution-time power effects](milestones/edhrec-power-effects.md),
+[power restrictions and trigger doubling](milestones/edhrec-power-statics.md),
+[draw-step and land-play observers](milestones/edhrec-land-play-draw.md),
+[combat prevention](milestones/edhrec-combat-prevention.md),
+[Inkshield](milestones/inkshield.md),
+[draw limits](milestones/edhrec-draw-limits.md),
+[creature-type triggers and prowess](milestones/edhrec-type-triggers.md),
+[exalted](milestones/edhrec-exalted.md),
+[counter replacements](milestones/edhrec-counter-replacements.md),
+[magecraft and spell copies](milestones/edhrec-magecraft.md),
+[shared creature-type bonuses](milestones/edhrec-shared-types.md), and
+[Equipment entry attachments](milestones/edhrec-entry-equipment.md), and
+[graveyard arrivals and upkeep sacrifice](milestones/edhrec-graveyard-triggers.md), and
+[combat damage token creation](milestones/edhrec-damage-tokens.md), and
+[nonlegendary token copies](milestones/edhrec-copy-exceptions.md), and
+[commander returns to hand](milestones/edhrec-command-zone.md), and
+[departure returns](milestones/edhrec-departure-returns.md), and
+[temporary death-return grants](milestones/edhrec-death-grants.md), and
+[modal land faces](milestones/edhrec-modal-lands.md), and
+[bounce-land return triggers](milestones/edhrec-bounce-lands.md), and
+[scry and surveil choices](milestones/edhrec-look-choices.md), and
+[permanent Saga grants](milestones/edhrec-saga-grants.md), and
+[color-restricted interaction](milestones/edhrec-color-interaction.md), and
+[counter targets and entry history](milestones/edhrec-counter-targets.md), and
+[mana from current battlefield characteristics](milestones/edhrec-derived-mana.md), and
+[paid and conditional mana](milestones/edhrec-paid-mana.md), and
+[graveyard token copies and token-cache isolation](milestones/edhrec-eternalize.md), and
+[Selvala and allocated mana](milestones/edhrec-selvala.md), and
+[library selections and Delve](milestones/edhrec-library-selection.md), and
+[transformation](milestones/edhrec-transform.md), and
+[returning transformed](milestones/edhrec-return-transformed.md).
+The audit now includes back-face access and effects. The fixed top-1000 audit has 1,648/1,836 served effect rows, with 149 cards
+still carrying gaps. Current suite: 10,348 passing tests and one expected failure;
+lint/build pass with standing warnings. The latest 125-second Practice pod has a clean full log. The
+[Vengeful Ancestor](milestones/vengeful-ancestor-targets.md) and
+[Nissa's Pilgrimage](milestones/pod-spell-mastery.md) fallbacks have tested fixes.
+The user authorized the 0.15.0 release at this checkpoint; remaining clusters continue afterward.
+
+**Additional development checkpoint 2026-09-12:**
+[per-opponent model selection](milestones/per-seat-ai-models.md). Every AI seat
+can use its own model and connection, with local discovery, optional testing,
+model labels, persistent settings and separate connection health. Browser
+verification covered four models across two HTTP backends and addressed chat.
+Current validation: 9,280 tests pass plus one expected failure; lint/build
+pass with standing warnings. The published release remains 0.14.0.
+
+**Development checkpoint 2026-09-12:** [untap observers, death clauses, themes
+and the human planeswalker profile](milestones/playtest-orb-profile-themes.md).
+The reported Mesmeric Orb and Meathook Massacre interactions have full
+four-seat regressions. Appearance & profile is available from setup and during
+play. Validation: 9,262 tests plus one expected failure; lint/build and a fresh
+65-second Practice pod pass. The published release remains 0.14.0.
+
 **As of 2026-09-11 · release checkpoint 0.14.0 — The Top Thousand**
 
 See [the release milestone](milestones/the-top-thousand-0140.md) for the combined scope and validation:

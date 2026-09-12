@@ -18,6 +18,16 @@ import {validDamageAssignments,lethalAssignment} from './combatDistribution';
 import {combatHasFirstStrike,strikesInCombatStep} from '../services/combat';
 import {registerResumer} from './resumers';
 import {defenderOf} from './attackers';
+import {applyMutations} from './mutations';
+import {toMutations} from './abilities';
+
+registerResumer('combatPreventionOrder',(request,ctx)=>({decide:()=>0,settle:(state,answers)=>{
+  const {options,choice}=request.payload,selected=choice.effects[answers.at(-1)?.answer];
+  if(!selected)return state;
+  const choices=[...(options.damageReplacementChoices||[]).filter(c=>JSON.stringify(c.eventKey)!==JSON.stringify(choice.eventKey)),
+    {eventKey:choice.eventKey,order:[...choice.order,selected.id]}];
+  return resolveCombatDamageStep(state,{...options,damageReplacementChoices:choices},ctx);
+}}));
 
 registerResumer('combatAssignment',(request,ctx)=>({decide:()=>null,settle:(state,answers)=>{
   const {options,cardId}=request.payload;
@@ -68,10 +78,19 @@ const assignmentOptions=(state,options,continuation)=>{
 };
 
 export const applyCombatDamageBatch = (batch, ctx = {}) => {
+  if(batch.preventionRewards?.length){
+    const deferred={...ctx,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
+    // Damage has happened, but lethal creatures remain until the prevention
+    // payoff enters. Token replacements may ask a question before SBAs.
+    const observed=applyCombatDamageBatch({...batch,preventionRewards:[]},deferred);
+    const tokens=batch.preventionRewards.flatMap(reward=>toMutations({effects:[{...reward.token,amount:reward.amount}]},
+      {state:observed,controller:reward.controller,sourceCard:{name:reward.source}}));
+    return applyMutations(observed,[...tokens,{type:'FINISH_COMBAT_PREVENTION'}],observed.activePlayer,deferred);
+  }
   const { tokensData } = ctx;
   const recorded={...batch.state,combatPlayerDamageThisTurn:[...(batch.state.combatPlayerDamageThisTurn||[]),
     ...batch.playerDamageByAttacker.filter(hit=>hit.amount>0).map(({attacker,defenderSeat,amount})=>({sourceId:attacker.instanceId,enteredAt:attacker.enteredAt,defender:defenderSeat,amount}))]};
-  let next = emitDamageEvents(observeGraveyardArrivals(batch.beforeBattlefieldState||batch.state,recorded), batch.damageHits, { tokensData, beforeBattlefieldState:batch.beforeBattlefieldState });
+  let next = emitDamageEvents(observeGraveyardArrivals(batch.beforeBattlefieldState||batch.state,recorded), batch.damageHits, { ...ctx,tokensData, beforeBattlefieldState:batch.beforeBattlefieldState,eventBattlefieldState:batch.beforeBattlefieldState });
   // All damage in this step happens together, causing one life-loss event
   // for each player. Separate first-strike and regular steps stay separate.
   const losses = new Map();
@@ -114,7 +133,7 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     const res = emitEvent(next, {
       type: 'combatDamageToPlayer', controller: attackerSeat, subject: attacker,
       payload: { damage: amount, defender: defenderSeat }
-    }, { tokensData });
+    }, { ...ctx,tokensData,eventBattlefieldState:batch.beforeBattlefieldState });
     next = res.state;
     res.fired.forEach(n => ctx.onTrigger?.(`Combat damage: "${n}" trigger resolves.`));
   });
@@ -129,7 +148,7 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     // The damage event occurs before lethal creatures leave. An observer
     // dying in this same damage step still sees its creatures connect.
     const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat },
-      { tokensData, eventBattlefieldState:batch.beforeBattlefieldState });
+      { ...ctx,tokensData, eventBattlefieldState:batch.beforeBattlefieldState });
     next = res.state;
     res.fired.forEach(n => ctx.onTrigger?.(`Combat damage: "${n}" trigger resolves.`));
   });
@@ -163,7 +182,7 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
   batch.casualties.forEach(({ card: dead, seat, toGraveyard=true }) => {
     // 0.6.6 L2 — through the one departure funnel: a combat casualty left the
     // battlefield as well as died, and both halves have the same six sites.
-    const res = emitPermanentLeft(restoreAttachments(next), dead, seat, { tokensData, beforeBattlefieldState: batch.beforeBattlefieldState || batch.state },{toGraveyard});
+    const res = emitPermanentLeft(restoreAttachments(next), dead, seat, { ...ctx,tokensData, beforeBattlefieldState: batch.beforeBattlefieldState || batch.state },{toGraveyard});
     next = res.state;
     res.fired.forEach(n => ctx.onTrigger?.(`Death trigger: "${n}" resolves.`));
   });
@@ -171,7 +190,8 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
   // 0.7.6 V2 — NOW the board settles: state-based actions (which subsume
   // the aura/equipment sweep and loop to a fixed point) run once the
   // casualties' triggers have seen the board they died on.
-  return runStateBasedActions(orderSimultaneousTriggers(next, batch.beforeBattlefieldState?.stack || batch.state.stack));
+  const ordered=orderSimultaneousTriggers(next, batch.beforeBattlefieldState?.stack || batch.state.stack);
+  return ctx.deferStateBasedActions?ordered:runStateBasedActions(ordered);
 };
 
 export const resolveCombatDamageStep = (state, options = {}, ctx = {}) => {
@@ -186,8 +206,15 @@ export const resolveCombatDamageStep = (state, options = {}, ctx = {}) => {
   // changes made in the priority window between the two damage steps.
   const priorMarked = allOf(state, 'Battlefield').filter(c => c.damageMarked > 0)
     .map(c => ({ instanceId: c.instanceId, total: c.damageMarked, deathtouch: !!c.damageDeathtouch }));
-  const res = resolveCombatDamage(state, { ...options, ...continuation,assignAsUnblocked:assignment.assignAsUnblocked, priorMarked, separateSteps: true, preserveCombat: true });
+  const hasReward=state.combatPreventionEffects?.some(effect=>effect.rewardToken);
+  const res = resolveCombatDamage(state, { ...options, ...continuation,assignAsUnblocked:assignment.assignAsUnblocked, priorMarked, separateSteps: true, preserveCombat: true,deferCasualties:hasReward });
   const batch = res.steps[0];
+  if(batch.replacementChoices?.length){
+    const choice=batch.replacementChoices[0];
+    return {...state,pendingResolutionChoice:{type:'resolutionChoice',kind:'options',controller:choice.controller,who:choice.controller,audience:choice.controller,
+      sourceCardName:choice.sourceName,choiceLabel:`Choose which effect applies next to ${choice.amount} combat damage`,labels:choice.effects.map(e=>e.label),
+      min:1,max:1,resumeKey:'combatPreventionOrder',remainingSeats:[],answers:[],payload:{options,choice}}};
+  }
   const marks = new Map();
   for (const pair of batch.pairs) for (const mark of pair.combat.marked || []) {
     const old = marks.get(mark.instanceId);
@@ -199,7 +226,9 @@ export const resolveCombatDamageStep = (state, options = {}, ctx = {}) => {
       const mark = marks.get(c.instanceId);
       return mark ? { ...c, damageMarked: mark.total, damageDeathtouch: mark.deathtouch } : c;
     });
-  const next = applyCombatDamageBatch({ ...batch, state: markedState }, ctx);
+  const next = applyCombatDamageBatch({ ...batch, state:{...markedState,
+    combatDamageComplete:!res.next,pendingCombatDamage:res.next?{...res.next}:null} }, ctx);
+  if(hasOpenRequest(next))return next;
   return beginStepPriority({ ...next,
     combatDamageComplete: !res.next,
     pendingCombatDamage: res.next ? { ...res.next } : null

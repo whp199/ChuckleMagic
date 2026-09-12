@@ -180,10 +180,8 @@ describe('E9a — Cultivator Colossus resolution', () => {
   });
 
   it('a FORCED-tapped put still fires the land\'s entry ability (surveil land)', () => {
-    // E9a review: overrides.tapped used to skip evaluateLandEntry whole,
-    // and events.js deliberately gives these lands no generic ETB trigger
-    // — the surveil silently vanished. The tapped-ness decisions still
-    // evaporate under the force; the ABILITIES fire.
+    // Forced tapped entry does not suppress the triggered ability. The
+    // Colossus draw finishes before that later trigger can surveil.
     const item = colossusItem('ai');
     const state = baseState({
       aiHand: [card('Raucous Theater', 'Land — Swamp Mountain',
@@ -198,8 +196,12 @@ describe('E9a — Cultivator Colossus resolution', () => {
     const res = resolveScriptedItem(state, item, {});
     expect(res.handled).toBe(true);
     expect(res.state.aiBattlefield.map(c => c.name)).toEqual(['Raucous Theater']);
-    // The AI's surveil policy binned the non-land top card.
-    expect(res.state.logHistory.join('\n')).toMatch(/surveils/i);
+    expect(res.state.aiHand.map(c=>c.name)).toEqual(['Doom Blade']);
+    expect(res.state.aiGraveyard).toEqual([]);
+    expect(res.state.stack).toHaveLength(1);
+    const done=resolveScriptedItem(res.state,res.state.stack[0]).state;
+    expect(done.aiGraveyard.map(c=>c.name)).toEqual(['Mountain']);
+    expect(done.stack).toEqual([]);
   });
 
   it('a targeted pre-atom refuses the whole put-land spell (rule 9)', () => {

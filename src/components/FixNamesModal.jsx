@@ -24,14 +24,14 @@ export default function FixNamesModal({ seatId, persona = null, unresolved, onCh
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
           <Wand2 size={18} style={{ color: '#fbbf24' }} />
-          <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#f8fafc' }}>
+          <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-heading)' }}>
             {unresolved.length} card name{unresolved.length > 1 ? 's' : ''} in {label} didn&apos;t match
           </h2>
-          <button onClick={onCancel} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', display: 'flex' }}>
+          <button onClick={onCancel} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex' }}>
             <X size={18} />
           </button>
         </div>
-        <p style={{ color: '#94a3b8', fontSize: '0.8rem', margin: '0 0 16px 0' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: '0 0 16px 0' }}>
           Pick a suggested spelling, type a correction, or remove the card.
         </p>
 

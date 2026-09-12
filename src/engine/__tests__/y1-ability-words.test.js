@@ -86,9 +86,9 @@ describe('Y1a — a replacement effect still refuses the whole ability', () => {
   // carries a CR 614 "instead" that rewrites a sibling sentence. Emitting the
   // sibling alone is precisely the confident-wrong-answer failure the ladder's
   // governing principle exists to prevent.
-  it('refuses Scute Swarm rather than making the wrong token', () => {
+  it('refuses an unsupported rider on a conditional token replacement', () => {
     const swarm = card('Scute Swarm',
-      "Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that's a copy of this creature instead.");
+      "Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that's a copy of this creature instead with three time counters.");
     const muts = compileAbilities(swarm)
       .filter(a => a.kind === 'triggered')
       .flatMap(a => toMutations(a, { controller: 'player', sourceCard: swarm }));
@@ -97,7 +97,7 @@ describe('Y1a — a replacement effect still refuses the whole ability', () => {
 
   it('marks the refusal unparsed so the enactor rung gets it', () => {
     const swarm = card('Scute Swarm',
-      "Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that's a copy of this creature instead.");
+      "Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that's a copy of this creature instead with three time counters.");
     const trig = compileAbilities(swarm).find(a => a.kind === 'triggered');
     expect(trig.confidence).toBe('unparsed');
   });

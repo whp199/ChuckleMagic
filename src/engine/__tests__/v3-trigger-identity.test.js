@@ -8,7 +8,8 @@
 // reanimations — named in the docs since 0.7.0.
 //
 // registryTextOf has always preferred `card.ability`; the fix is to make the
-// funnel stamp one, and only when it can name exactly one.
+// funnel stamp the matching clause. Multiple abilities each get their own
+// stamped trigger, so neither one can resolve the other's text.
 //
 // Every oracle string below is real Scryfall text.
 
@@ -79,12 +80,19 @@ describe('V3 — the wrapper names the ability that fired', () => {
     expect((out.state?.aiBattlefield || []).some(c => /land/i.test(c.typeLine || ''))).toBe(true);
   });
 
-  it('a card whose event matches TWO abilities stays unstamped (the conservative half)', () => {
+  it('two death abilities become separately stamped triggers and each resolves its own clause', () => {
     const twin = card('Twin Trigger Probe', {
       typeLine: 'Creature — Horror',
       rulesText: 'When this creature dies, draw a card.\nWhen this creature dies, you gain 1 life.'
     });
-    const { item } = wrapperFor(baseState({ aiGraveyard: [twin] }), twin, 'dies');
-    if (item) expect(item.card.ability).toBeUndefined();
+    const { res } = wrapperFor(baseState({ aiGraveyard: [twin], aiLibrary: basics(2) }), twin, 'dies');
+    expect(res.state.stack).toHaveLength(2);
+    expect(res.state.stack.map(item=>item.card.ability.effects[0].kind)).toEqual(['draw','life']);
+    let state=res.state;
+    while(state.stack.length) {
+      const result=resolveScriptedItem(state,state.stack.at(-1));
+      expect(result.handled).toBe(true);state=result.state;
+    }
+    expect(state.aiHand).toHaveLength(1);expect(state.aiLife).toBe(41);
   });
 });

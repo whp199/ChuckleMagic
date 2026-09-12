@@ -33,7 +33,7 @@ const state = (over = {}) => ({
   playerBattlefield: [], aiBattlefield: [], playerHand: [], aiHand: [],
   playerGraveyard: [], aiGraveyard: [], playerLibrary: [{ instanceId: 'zd_l1', owner: 'player', name: 'Island', typeLine: 'Basic Land — Island', rulesText: '' }], aiLibrary: [],
   playerLife: 40, aiLife: 40, stack: [], logHistory: [], turnNumber: 3, activePlayer: 'player',
-  landsPlayedThisTurn: 0, ...over
+  landsPlayedThisTurn: 0, currentPhase:'main1', ...over
 });
 
 describe('ZD — the static: "an additional land on each of your turns"', () => {

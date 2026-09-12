@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {connect,openApp} from './lib/cdp.mjs';
+const fixture=JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/edhrec-saga-grants.json',import.meta.url),'utf8')).cards;
+const base=JSON.parse(await readFile(new URL('../scenarios/tutors-untap.json',import.meta.url),'utf8'));
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat_configs_v1:'{}',player_seat_ai:'0',table_speed:'instant',taunts_enabled:'false',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
+for(const c of fixture)storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
+const SAGA="Urza's Saga",cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;'),empty={library:Array(12).fill('Forest')};
+const source=s=>s.playerBattlefield.find(c=>c.name===SAGA);
+const progress=(condition,label)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.priorityPlayer==='player'&&s.stack.length&&!p&&!s.pendingZoneTarget)window.__chuckle.do.pass();return false;`,20000,label);
+const finish=()=>progress('!s.stack.length&&!p','resolved stack');
+const save=async()=>{const saved=await cdp.evaluate("return window.__chuckle.do.capture('Saga granted abilities');");assert.equal((await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(saved)});`)).ok,true);};
+const nextChapter=n=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.stack.some(i=>i.card.originalCard?.name===${JSON.stringify(SAGA)}&&i.card.ability?.stage.n===${n}))return true;if(s.priorityPlayer==='player'&&!p){if(s.stack.length)window.__chuckle.do.pass();else if(s.activePlayer==='player')window.__chuckle.do.nextStep();else window.__chuckle.do.pass();}return false;`,45000,'next Saga chapter');
+const clean=s=>assert.equal(s.logHistory.some(l=>/could not resolve|enactor|unknown mutation/i.test(l)),false);
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
+ const player={hand:[SAGA],battlefield:['Sol Ring'],library:['Forest','Island','Esper Sentinel','Walking Ballista','Arcane Signet','Ornithopter','Seat of the Synod','Mana Vault',...Array(8).fill('Forest')]};
+ await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,phase:'main1',player,ai:empty,ai2:empty,ai3:empty})});`);
+ await cdp.evaluate(`window.__chuckle.do.playLand(${JSON.stringify(SAGA)});`);await cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.originalCard?.name===${JSON.stringify(SAGA)});`,5000,'chapter I');assert.equal(source(await raw()).permanentActivatedAbilities,undefined);await finish();await save();let s=await raw();assert.equal(source(s).permanentActivatedAbilities.length,1);
+ await cdp.evaluate(`window.__chuckle.do.tap(${JSON.stringify(SAGA)});`);await cdp.until('return window.__chuckle.state.playerManaPool.C===1;',5000,'granted mana');assert.equal(source(await raw()).tapped,true);clean(await raw());
+ console.log('PASS: Playing Saga creates chapter I; only its resolution grants mana, and the grant survives capture and produces actual mana.');
+ await nextChapter(2);assert.equal(source(await raw()).permanentActivatedAbilities.length,1);await finish();await save();s=await raw();assert.equal(source(s).permanentActivatedAbilities.length,2);
+ await cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(SAGA)});`);await cdp.until("return !!document.querySelector('[id^=\"btn-ability-\"]');",5000,'granted abilities');
+ const picker=await cdp.evaluate("return document.querySelector('[role=dialog]').textContent;");assert.equal(/until end of turn|spend blue mana/.test(picker),false);
+ await cdp.evaluate("[...document.querySelectorAll('[id^=\"btn-ability-\"]')].find(b=>b.textContent.includes('Create a 0/0')).click();");
+ await cdp.until("return window.__chuckle.state.stack.some(i=>i.card.isAbility);",5000,'Construct paid');assert.equal(source(await raw()).tapped,true);await finish();s=await raw();assert.equal(s.playerBattlefield.filter(c=>c.isToken&&/Construct/.test(c.name)).length,1);assert.equal(s.playerBattlefield.find(c=>c.name==='Sol Ring').tapped,true);clean(s);
+ console.log('PASS: The next turn adds chapter II; its saved grant pays two mana and taps Saga to create a Construct.');
+ await nextChapter(3);await progress("p?.kind==='librarySearch'",'chapter III search');s=await raw();assert.ok(source(s));
+ const offered=await cdp.evaluate("return [...document.querySelectorAll('[data-search-card]')].map(e=>e.dataset.searchCard);");assert.deepEqual(offered.sort(),['Mana Vault','Ornithopter']);
+ await cdp.evaluate("[...document.querySelectorAll('label')].find(e=>e.textContent.includes('Show Valid Search Targets Only')).querySelector('input').click();");
+ await cdp.until("return !!document.querySelector('[data-search-card=\"Walking Ballista\"]');",5000,'unfiltered library');await cdp.evaluate("document.querySelector('[data-search-card=\"Walking Ballista\"]').click();");
+ assert.ok(await cdp.evaluate("return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Confirm Selection (0 cards)');"));
+ await cdp.evaluate("document.querySelector('[data-search-card=\"Ornithopter\"]').click();");
+ await cdp.until("return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Confirm Selection (1 card)'&&!b.disabled);",5000,'artifact selected');await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Confirm Selection (1 card)').click();");await finish();s=await raw();assert.equal(source(s),undefined);assert.ok(s.playerGraveyard.some(c=>c.name===SAGA));assert.ok(s.playerBattlefield.some(c=>c.name==='Ornithopter'));assert.ok(s.playerLibrary.some(c=>c.name==='Walking Ballista'));assert.ok(s.playerLibrary.some(c=>c.name==='Seat of the Synod'));clean(s);
+ console.log('PASS: Chapter III searches for an eligible zero-cost artifact and sacrifices Saga only after the search resolves; its Construct remains.');
+}finally{cdp.close();}

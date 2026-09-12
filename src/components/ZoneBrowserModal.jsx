@@ -43,7 +43,7 @@ export default function ZoneBrowserModal({
       flexDirection: 'column',
       zIndex: 2200,
       padding: '24px 32px',
-      color: '#f8fafc',
+      color: 'var(--text-heading)',
       fontFamily: 'Outfit, Inter, sans-serif'
     }}>
       {/* Header */}
@@ -63,7 +63,7 @@ export default function ZoneBrowserModal({
           }}>
             {title}
           </span>
-          <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             {cards.length} card{cards.length === 1 ? '' : 's'}
             {pickMode
               ? ` · click a card to return it to ${pickMode.destination === 'hand' ? 'your hand' : 'the battlefield'} with ${pickMode.sourceCardName}`
@@ -113,7 +113,7 @@ export default function ZoneBrowserModal({
         alignItems: cards.length === 0 ? 'center' : 'flex-start'
       }}>
         {cards.length === 0 ? (
-          <div style={{ color: '#475569', fontSize: '0.85rem', fontStyle: 'italic' }}>
+          <div style={{ color: 'var(--text-subtle)', fontSize: '0.85rem', fontStyle: 'italic' }}>
             This zone is empty.
           </div>
         ) : (

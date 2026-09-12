@@ -1,0 +1,140 @@
+{
+  "cards": [
+    {
+      "name": "Fog",
+      "typeLine": "Instant",
+      "rulesText": "Prevent all combat damage that would be dealt this turn.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "27e9db49-7af7-4bef-ad4c-bf5dfb92030d"
+    },
+    {
+      "name": "Maze of Ith",
+      "typeLine": "Land",
+      "rulesText": "{T}: Untap target attacking creature. Prevent all combat damage that would be dealt to and dealt by that creature this turn.",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "38a12bd7-4394-44a8-91a0-6a4ff7fa4f71"
+    },
+    {
+      "name": "Inkshield",
+      "typeLine": "Instant",
+      "rulesText": "Prevent all combat damage that would be dealt to you this turn. For each 1 damage prevented this way, create a 2/1 white and black Inkling creature token with flying.",
+      "manaCost": "{3}{W}{B}",
+      "cmc": 5,
+      "keywords": [],
+      "colors": [
+        "B",
+        "W"
+      ],
+      "colorIdentity": [
+        "B",
+        "W"
+      ],
+      "oracleId": "da93264e-4e04-401a-9809-e4e1056cf604"
+    },
+    {
+      "name": "Llanowar Elves",
+      "typeLine": "Creature \u2014 Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "68954295-54e3-4303-a6bc-fc4547a4e3a3"
+    },
+    {
+      "name": "Elvish Archdruid",
+      "typeLine": "Creature \u2014 Elf Druid",
+      "rulesText": "Other Elf creatures you control get +1/+1.\n{T}: Add {G} for each Elf you control.",
+      "manaCost": "{1}{G}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "6e2c2423-d854-4478-99e6-64f29851f026"
+    },
+    {
+      "name": "Esix, Fractal Bloom",
+      "typeLine": "Legendary Creature \u2014 Fractal",
+      "rulesText": "Flying\nThe first time you would create one or more tokens during each of your turns, you may instead choose a creature other than Esix and create that many tokens that are copies of that creature.",
+      "manaCost": "{4}{G}{U}",
+      "cmc": 6,
+      "power": "4",
+      "toughness": "4",
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "G",
+        "U"
+      ],
+      "colorIdentity": [
+        "G",
+        "U"
+      ],
+      "oracleId": "9d22960b-babc-4cf3-b228-d32e13bc6014"
+    },
+    {
+      "name": "Parallel Lives",
+      "typeLine": "Enchantment",
+      "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.",
+      "manaCost": "{3}{G}",
+      "cmc": 4,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "84dc94b2-95fb-4d53-aaa2-191cb645639f"
+    },
+    {
+      "name": "Gisela, Blade of Goldnight",
+      "typeLine": "Legendary Creature \u2014 Angel",
+      "rulesText": "Flying, first strike\nIf a source would deal damage to an opponent or a permanent an opponent controls, that source deals double that damage to that player or permanent instead.\nIf a source would deal damage to you or a permanent you control, prevent half that damage, rounded up.",
+      "manaCost": "{4}{R}{W}{W}",
+      "cmc": 7,
+      "power": "5",
+      "toughness": "5",
+      "keywords": [
+        "Flying",
+        "First strike",
+        "Double"
+      ],
+      "colors": [
+        "R",
+        "W"
+      ],
+      "colorIdentity": [
+        "R",
+        "W"
+      ],
+      "oracleId": "66f9f325-5e8e-4ebf-b5b3-c6410d80f2c5"
+    }
+  ]
+}

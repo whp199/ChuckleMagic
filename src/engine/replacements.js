@@ -1,4 +1,7 @@
+import {hasSpellTriggerDoubler} from './stackCopies';
+import {creatureTypeNames} from './creatureTypeEffects';
 import { hasDrawReplacement } from './drawReplacements';
+import {combatPreventionReplacements} from './combatPrevention';
 import { lifeGainDoublerOf, lifeLossDoublerOf } from './lifeGainShape';
 import { turnOrdinal } from './phases';
 import {WARLOCK_EXILE_LINE} from './graveyardCollectorShape';
@@ -6,6 +9,8 @@ import { protectionReplacements } from './playerProtection';
 import { protectionFrom, protectionBlocksSource } from './targeting';
 import { cardColors } from './colors';
 import { computeStatics } from './statics';
+import {powerTriggerDoublerOf} from './powerStaticShape';
+import {getStats} from '../services/rules';
 import { zoneKey, asSeat, seatsOf, findPermanent, seatOfPermanent } from './seats';
 // Replacement effects (CR 614). 0.5.0 B1.
 //
@@ -95,7 +100,7 @@ const PLUS_COUNTER_MULTIPLY =
 // Hardened Scales, and the shape it shares with Conclave Mentor / Kalonian Hydra's
 // cousins: "that many plus N".
 const COUNTER_PLUS =
-  /if one or more ([\w+/-]+) counters would be put on an? ([a-z]+) you control, that many plus (one|two|\d+)/i;
+  /if one or more ([\w+/-]+) counters would be put on an? (artifact or creature|[a-z]+) you control, that many plus (one|two|\d+)/i;
 
 const FACTORS = { twice: 2, 'three times': 3, double: 2, triple: 3 };
 const WORDS = { one: 1, two: 2, three: 3 };
@@ -163,11 +168,14 @@ export const collectReplacements = (state) => {
   // that player: one synthetic preventAll entry per protected side, so
   // combat and every CHANGE_LIFE tagged isDamage meet it here, where the
   // printed preventions already live.
-  const out = [...protectionReplacements(state)];
+  const out = [...protectionReplacements(state),...combatPreventionReplacements(state)];
   const statics = computeStatics(state);
   seatsOf(state).forEach(side => {
     (state?.[zoneKey(side, 'Battlefield')] || []).forEach(source => {
+      if(source.phasedOut||statics.get(source.instanceId)?.losesAbilities)return;
       const text = String(source?.rulesText || '');
+      if(!source.phasedOut&&!statics.get(source.instanceId)?.losesAbilities&&/(?:^|\n)damage can['’]?t be prevented\.?$/im.test(text))
+        out.push({id:source.instanceId+':noPrevention',source:source.name,sourceInstanceId:source.instanceId,side,event:'damage',mode:'cannotPrevent',scope:'all'});
       const protection = protectionFrom(source, statics);
       if (protection.length) out.push({ id: `${source.instanceId}:protection`,
         source: source.name, sourceInstanceId: source.instanceId, side,
@@ -318,7 +326,8 @@ const cardById = (state, cardId) => findPermanent(state, cardId)?.card || null;
 
 const matchesFilter = (card, filter, statics = null) => {
   if (!filter || filter === 'permanent') return true;
-  return effectiveTypeLine(card,statics).toLowerCase().includes(filter);
+  const types=effectiveTypeLine(card,statics).toLowerCase();
+  return filter.split(' or ').some(type=>new RegExp(`\\b${type}\\b`,'i').test(types));
 };
 
 const sameCounterType = (want, actual) => {
@@ -395,7 +404,7 @@ export const replaceCounterAmount = (state, affected, targetCard, counterType, b
  * ceil(5/2)=3 then double 2 → 4; double-first → 5), the same precedent the
  * counter family set with additive-before-multiplicative.
  */
-export const replaceDamageAmount = (state, event, replacements = null) => {
+export const replaceDamageAmount = (state, event, replacements = null, choiceContext = {}) => {
   const before = event?.amount || 0;
   // Zero or negative damage is not an event — a prevention has nothing to
   // prevent and a doubling nothing to double.
@@ -411,6 +420,12 @@ export const replaceDamageAmount = (state, event, replacements = null) => {
     if (r.noncombatOnly && event.isCombat) return false;
     if (r.sourceColor && !(event.sourceCard && cardColors(event.sourceCard.originalCard || event.sourceCard).has(r.sourceColor))) return false;
     switch (r.scope) {
+      case 'all': return true;
+      case 'playerOnly': return event.targetKind==='player'&&event.targetSide===r.side;
+      case 'fromOrToObject': {
+        const same=c=>c?.instanceId===r.targetCardId&&(c.enteredAt??null)===r.targetEnteredAt;
+        return same(event.sourceCard)||same(event.targetCard);
+      }
       case 'protectedPermanent':
         return event.targetCard?.instanceId === r.sourceInstanceId &&
           protectionBlocksSource(r.protection, event.sourceCard, {
@@ -441,35 +456,52 @@ export const replaceDamageAmount = (state, event, replacements = null) => {
   };
   const applicable = all.filter(applies);
   if (applicable.length === 0) return { amount: before, notes: [] };
+  const cannotPrevent=applicable.some(r=>r.mode==='cannotPrevent');
 
   // EDHREC — an ADDITIVE damage replacement (Torbran's "plus 2") after the
   // multipliers: the affected player orders these (CR 616.1), and for damage
   // dealt to them multiplying first is the order that favours them (3 dealt
   // under Solphim and Torbran: 3×2+2 = 8, not (3+2)×2 = 10) — the mirror of
   // the counter family's additive-first, where more is what favours them.
-  const ordered = [
-    ...applicable.filter(r => r.mode === 'preventAll'),
-    ...applicable.filter(r => r.mode === 'preventHalf'),
+  let ordered = [
+    ...applicable.filter(r => !cannotPrevent && r.mode === 'preventAll'),
+    ...applicable.filter(r => !cannotPrevent && r.mode === 'preventHalf'),
     ...applicable.filter(r => r.mode === 'multiply'),
     ...applicable.filter(r => r.mode === 'add')
   ];
+  const reward=ordered.some(r=>r.rewardToken);
+  // With a prevention payoff, the affected player chooses each next effect.
+  // The pure combat calculation can be replayed with those choices before
+  // committing any damage. AI seats maximize the payoff of a full shield.
+  const eventKey={step:choiceContext.step||'normal',cardId:event.sourceCard?.instanceId||null,kind:event.targetKind,targetCardId:event.targetCard?.instanceId||null,controller:event.targetSide};
+  const chosen=choiceContext.choices?.find(c=>JSON.stringify(c.eventKey)===JSON.stringify(eventKey))?.order||[];
+  const ask=reward&&choiceContext.humanSeats?.includes(event.targetSide);
+  if(reward&&!ask)ordered=[...ordered.filter(r=>r.mode==='add'),...ordered.filter(r=>r.mode==='multiply'),
+    ...ordered.filter(r=>r.rewardToken),...ordered.filter(r=>!r.rewardToken&&['preventAll','preventHalf'].includes(r.mode))];
   let amount = before;
-  const notes = [];
-  ordered.forEach(r => {
-    if (amount <= 0) return;                 // fully prevented — nothing left
+  const notes = [],preventionRewards=[],applied=[];
+  while(ordered.length&&amount>0){
+    let r=ordered.find(r=>r.id===chosen[applied.length]);
+    if(!r&&ask&&ordered.length>1)return {amount:before,notes:[],choice:{eventKey,controller:event.targetSide,order:applied,
+      sourceName:event.sourceCard?.name||'Combat damage',amount,
+      effects:ordered.map(effect=>({id:effect.id,label:`${effect.source} — ${effect.mode==='preventAll'?
+        `prevent ${amount} damage${effect.rewardToken?` and create ${amount} token${amount===1?'':'s'}`:''}`:
+        effect.mode==='preventHalf'?`prevent ${Math.ceil(amount/2)} damage`:effect.mode==='add'?`add ${effect.amount} damage`:`multiply damage by ${effect.factor||2}`}`}))}};
+    r||=ordered[0];ordered=ordered.filter(effect=>effect!==r);applied.push(r.id);
     const was = amount;
     if (r.mode === 'preventAll') amount = 0;
     else if (r.mode === 'preventHalf') amount = Math.floor(amount / 2);
     else if (r.mode === 'add') amount = amount + (r.amount || 0);
     else amount = amount * (r.factor || 2);
     if (amount !== was) {
+      if(r.rewardToken&&amount<was)preventionRewards.push({controller:r.side,source:r.source,token:r.rewardToken,amount:was-amount});
       notes.push(`[Replacement] "${r.source}": ${was} damage becomes ${amount}${
         r.mode === 'preventHalf' ? ` (${was - amount} prevented)` :
         r.mode === 'preventAll' ? ' (all prevented)' : ''}.`);
     }
-  });
+  }
   if (amount === before) return { amount: before, notes: [] };
-  return { amount, notes };
+  return { amount, notes,...(preventionRewards.length?{preventionRewards}:{}) };
 };
 
 // 0.7.23 ZO — Esix, Fractal Bloom: "The first time you would create one or
@@ -667,6 +699,9 @@ export const replaceTokenRecipes = (state, recipes, replacements = null) => {
 //   creature       — not an artifact's or an enchantment's
 //   you control    — not the opponent's
 //   of the chosen  — the type stamped as the Throne entered (CR 614.12)
+const SHAMAN_WIZARD_TRIGGER_AGAIN = /^if a triggered ability of a Shaman or another Wizard you control triggers, that ability triggers an additional time\.?$/i;
+export const hasTypeTriggerDoubler=card=>String(card?.rulesText||'').split('\n').some(line=>SHAMAN_WIZARD_TRIGGER_AGAIN.test(line.trim()));
+
 const TRIGGER_AGAIN =
   /if a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time/i;
 
@@ -701,7 +736,9 @@ export const causeDoublerOf = (card) => {
 };
 
 const causeApplies = (doubler, event, doublerSide) => {
-  if (!doubler || !event || event.type !== doubler.event) return false;
+  if (!doubler || !event) return false;
+  const cause=event.type==='landfall'?'etb':event.type==='leavesBattlefield'&&event.payload?.departureZone==='graveyard'?'dies':event.type;
+  if(cause!==doubler.event)return false;
   const subject = event.subject;
   if (!subject) return false;
   if (doubler.yours && event.controller !== doublerSide) return false;
@@ -711,12 +748,23 @@ const causeApplies = (doubler, event, doublerSide) => {
 
 export const extraTriggerTimes = (state, listener, side, event = null, statics = null) => {
   if (!listener) return 0;
+  statics ||= computeStatics(state);
   // The cause family first: it has no creature-listener requirement.
   let causeExtra = 0;
   (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).forEach(source => {
     if (source.phasedOut || statics?.get(source.instanceId)?.losesAbilities) return;
+    if(hasTypeTriggerDoubler(source)){
+      const types=creatureTypeNames(listener,statics);
+      if(types.includes('Shaman')||(source.instanceId!==listener.instanceId&&types.includes('Wizard')))causeExtra+=1;
+    }
+    if(hasSpellTriggerDoubler(source)&&['cast','spellCopied'].includes(event?.type)&&event.controller===side&&
+      /\b(?:instant|sorcery)\b/i.test(event.subject?.typeLine||'')&&
+      (state[zoneKey(side,'Battlefield')]||[]).some(c=>c.instanceId===listener.instanceId&&(c.enteredAt??null)===(listener.enteredAt??null)))causeExtra+=1;
     const doubler = causeDoublerOf(source);
     if (doubler && causeApplies(doubler, event, side)) causeExtra += 1;
+    const powerDoubler=String(source.rulesText||'').split('\n').map(line=>powerTriggerDoublerOf(line.trim())).filter(Boolean);
+    if(/\bcreature\b/i.test(effectiveTypeLine(listener,statics)))
+      causeExtra+=powerDoubler.filter(d=>getStats(listener,statics.get(listener.instanceId)).power<=d.maxPower).length;
   });
   return causeExtra + throneExtraTimes(state, listener, side, statics);
 };
@@ -807,10 +855,12 @@ export const hasReplacementEffect = (card) => {
   if (text.split('\n').some(line => ENTRY_COUNTER_GRANT_RE.test(line.trim()))) return true;
   // Deck D — the draw replacements and the life-gain doublers, read by the
   // draw loop and the life writers rather than by this module's layer.
+  if(hasTypeTriggerDoubler(card)||hasSpellTriggerDoubler(card))return true;
   if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;
   if (TOKEN_MULTIPLY_CREATURE.test(text) || TOKEN_ADD_NAMED.test(text) || TOKEN_EXTRA_NAMED.test(text) || TOKEN_ONE_OF_EACH.test(text)) return true;
   return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) ||
-    COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) || ESIX_RE.test(text) ||
+    COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
+    text.split('\n').some(line=>powerTriggerDoublerOf(line.trim())) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) ||
     DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text) ||

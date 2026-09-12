@@ -430,7 +430,7 @@ describe('emitPermanentLeft — leaving the game is not dying (CR 700.4)', () =>
     expect(four.fired).toEqual(['Blood Artist']);
     expect(four.stacked).toEqual(['Outpost Siege']);
     expect(four.state.playerLife).toBe(41);
-    expect(four.state.stack[0].triggerContext.payload).toBeNull();
+    expect(four.state.stack[0].triggerContext.payload).toEqual({departureZone:'graveyard'});
     const two = emitPermanentLeft(
       twoSeatState({ activePlayer: 'ai', aiBattlefield: [siege('ai')], playerBattlefield: [bloodArtist('player')] }),
       bear('ai'), 'ai', {});

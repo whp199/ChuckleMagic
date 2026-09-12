@@ -46,5 +46,5 @@ export const resolveBorrowedAbilities = (state, item, ctx) => {
     /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && creatureTypeNames(c, statics).includes('Horror')).map(c => c.instanceId);
   return {handled:true,state:applyMutations({...popped,
     logHistory:[...state.logHistory,`[Trigger] "${source?.name}" grants ${abilities.length} activated ability instance(s) from "${donor.name}" to ${ids.length} Horror(s) until end of turn.`]},
-    [{type:'GRANT_TEMP',cardIds:ids,activatedAbilities:abilities.map(ability => ({ability,donorName:donor.name,controller}))}],controller,ctx)};
+    [{type:'GRANT_TEMP',cardIds:ids,activatedAbilities:abilities.map(ability => ({ability,donorName:donor.name,controller,blueAsAnyColor:true}))}],controller,ctx)};
 };

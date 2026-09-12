@@ -67,7 +67,7 @@ export default function GameLog({ logHistory, accents = null }) {
       return { color: '#34d399', fontWeight: 500 }; // Green system logs
     }
 
-    return { color: '#94a3b8' }; // Gray default logs
+    return { color: 'var(--text-secondary)' }; // Gray default logs
   };
 
   return (

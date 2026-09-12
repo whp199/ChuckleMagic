@@ -1,0 +1,62 @@
+{
+  "cards": [
+    {
+      "name": "City of Brass",
+      "typeLine": "Land",
+      "rulesText": "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "f25351e3-539b-4bbc-b92d-6480acf4d722"
+    },
+    {
+      "name": "War Room",
+      "typeLine": "Land",
+      "rulesText": "{T}: Add {C}.\n{3}, {T}, Pay life equal to the number of colors in your commanders' color identity: Draw a card.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "71c52bf5-2a5d-488e-8b15-7ef290e4b77d"
+    },
+    {
+      "name": "Castle Locthwain",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped unless you control a Swamp.\n{T}: Add {B}.\n{1}{B}{B}, {T}: Draw a card, then you lose life equal to the number of cards in your hand.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "be811e70-aaaa-41f3-bf9e-5d3f9f719b49"
+    },
+    {
+      "name": "Cephalid Coliseum",
+      "typeLine": "Land",
+      "rulesText": "{T}: Add {U}. This land deals 1 damage to you.\nThreshold — {U}, {T}, Sacrifice this land: Target player draws three cards, then discards three cards. Activate only if there are seven or more cards in your graveyard.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "keywords": [
+        "Threshold"
+      ],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "c733873e-77db-471f-8061-139db24f7e7c"
+    }
+  ]
+}

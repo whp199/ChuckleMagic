@@ -8,16 +8,6 @@ export const convokeCandidates=(field,ctx={})=>(field||[]).filter(c=>!c.tapped&&
  /\bcreature\b/i.test(effectiveTypeLine(c,ctx.staticsMap))&&!(ctx.reservedTapIds||[]).includes(c.instanceId));
 const fail=reason=>({ok:false,reason,tapPlan:[],poolSpend:null,leftover:null});
 const cloneCost=c=>({...c,pips:{...c.pips},hybrid:[...(c.hybrid||[])],phyrexian:[...(c.phyrexian||[])]});
-// Spending permissions change mana payments, never the colors of creatures
-// that may convoke. Keep the actual cost until the convoke assignment is made.
-const manaCost=cost=>{
- const permission=cost.convokeManaPermission;if(!permission)return cost;
- const next=cloneCost(cost),allowed=color=>color!=='C'||permission.anyType;
- for(const color of Object.keys(next.pips))if(allowed(color)){next.generic+=next.pips[color];next.pips[color]=0;}
- next.hybrid=next.hybrid.filter(group=>{if(group.some(allowed)){next.generic++;return false;}return true;});
- next.phyrexian=next.phyrexian.map(p=>({color:typeof p==='string'?p:p.color,anyMana:true}));
- delete next.convokeManaPermission;return next;
-};
 const optionsFor=(cost,card,choices,indices)=>{
  const colors=cardColors(card),options=[];
  for(const [color,word] of Object.entries(COLORS)){
@@ -55,7 +45,7 @@ export const solveConvokePayment=(cost,pool,sources,xValue,ctx,solve)=>{
  optimistic.hybrid=optimistic.hybrid.filter(group=>!group.some(possible));
  const optimisticIndices=indices.filter(i=>choices[i]==='life'||!possible(typeof original.phyrexian[i]==='string'?original.phyrexian[i]:original.phyrexian[i].color));
  optimistic.phyrexian=optimisticIndices.map(i=>original.phyrexian[i]);
- const possiblePayment=solve(manaCost(optimistic),pool,sources,0,{...ctx,skipConvoke:true,phyrexianChoices:optimisticIndices.map(i=>choices[i])});
+ const possiblePayment=solve(optimistic,pool,sources,0,{...ctx,skipConvoke:true,phyrexianChoices:optimisticIndices.map(i=>choices[i])});
  if(!possiblePayment.ok)return fail(explicit?'The selected mana sources and creatures cannot pay this spell’s cost.':'The available mana and creature colors cannot pay this spell’s cost.');
  let manaOnly=true;
  let budget=12000,lastReason='The selected creatures cannot pay this spell’s cost.';
@@ -64,7 +54,7 @@ export const solveConvokePayment=(cost,pool,sources,xValue,ctx,solve)=>{
   if(--budget<0)return null;
   const key=JSON.stringify([index,remaining,selected.map(p=>p.instanceId),phyIndices]);if(memo.has(key))return null;memo.add(key);
   if(!explicit||index===candidates.length){
-   const payment=solve(manaCost(remaining),pool,sources,0,{...ctx,skipConvoke:true,
+   const payment=solve(remaining,pool,sources,0,{...ctx,skipConvoke:true,
     reservedTapIds:[...initialReserved,...selected.map(p=>p.instanceId)],phyrexianChoices:phyIndices.map(i=>manaOnly&&choices[i]==='auto'?'mana':choices[i])});
    if(payment.ok){
     const taps=new Map(payment.tapPlan.map(t=>[t.instanceId,t]));

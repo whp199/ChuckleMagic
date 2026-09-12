@@ -85,15 +85,14 @@ describe('TAP_CARD', () => {
   });
 
   it('mana behind a COST or a sacrifice is not floated for free', () => {
-    // Only an unconditional option counts. 1 stays the answer when we cannot
-    // tell, which is the same rule the rest of this engine uses for "unknown".
+    // An unpaid activation cannot create mana, including the old fallback pip.
     const gated = {
       instanceId: 'ai_gate', owner: 'ai', name: 'Gated Rock', typeLine: 'Artifact',
       rulesText: '{2}, {T}: Add {C}{C}{C}.', tapped: false, counters: {}
     };
     const res = applyAiAction(baseState({ aiBattlefield: [gated] }),
       { type: 'TAP_CARD', cardId: 'ai_gate', addMana: 'C' }, {});
-    expect(res.state.aiManaPool.C).toBe(1);
+    expect(res.state.aiManaPool.C).toBe(0);
   });
 
   it('is a no-op for a card that is not on the AI battlefield', () => {

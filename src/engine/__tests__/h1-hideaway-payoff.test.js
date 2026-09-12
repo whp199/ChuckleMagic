@@ -169,12 +169,11 @@ describe('H4 — a land that merely enters tapped keeps its ETB trigger', () => 
     expect(res.stacked.concat(res.fired || [])).toContain('Jungle Hollow');
   });
 
-  it('still leaves a SCRY land to the landEntry engine — no double scry', () => {
-    // The predicate that owns an effect keeps the gate; only tappedness lost
-    // it. A Temple stacking an ETB trigger on top of landEntry's scry is the
-    // double-fire the original gate was written to stop.
+  it('stacks a single scry-land trigger', () => {
+    // Tapped entry and the later triggered ability have separate owners.
     const temple = land('Temple of Malice', 'This land enters tapped.\nWhen this land enters, scry 1.\n{T}: Add {B} or {R}.');
     const res = emitEvent(fieldWith(temple), { type: 'etb', controller: 'player', subject: temple }, {});
-    expect(res.stacked).not.toContain('Temple of Malice');
+    expect(res.stacked).toEqual(['Temple of Malice']);
+    expect(res.state.stack).toHaveLength(1);
   });
 });

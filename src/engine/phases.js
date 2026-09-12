@@ -59,7 +59,8 @@ export const isMainPhase = (step) => step === 'main1' || step === 'main2';
 
 /**
  * Steps in which a player receives priority (CR 117.5). Untap is the only one
- * that grants none — there is no cleanup step, deliberately.
+ * that grants none. Cleanup is retained as a visible step only when a
+ * choice, state-based action or triggered ability interrupts it.
  *
  * This lives here rather than in engine/priority.js so that gameEngine can ask
  * the question without pulling in the ability compiler, and so the rule has
@@ -137,7 +138,7 @@ export const isAutoAdvanceStep = (step, { hasAttackers = false } = {}) => {
 };
 
 /** Position in STEPS, accepting the legacy name. -1 if unknown. */
-export const stepIndex = (step) => STEPS.indexOf(normalizeStep(step));
+export const stepIndex = (step) => step==='cleanup'?STEPS.length:STEPS.indexOf(normalizeStep(step));
 
 /** The next step, or null at `end` (where the turn wraps to the next player). */
 export const nextStep = (step) => {
@@ -154,6 +155,7 @@ export const isAfter = (to, from) => {
 };
 
 export const STEP_LABEL = {
+  cleanup: 'Cleanup',
   untap: 'Untap',
   upkeep: 'Upkeep',
   draw: 'Draw',
@@ -186,6 +188,7 @@ export const RIBBON_GROUPS = [
 
 /** Which ribbon chip a step belongs under. */
 export const groupOf = (step) => {
+  if(step==='cleanup')return 'end';
   const s = normalizeStep(step);
   const group = RIBBON_GROUPS.find(g => g.steps.includes(s));
   return group ? group.key : null;

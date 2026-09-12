@@ -1,0 +1,62 @@
+{
+  "cards": [
+    {
+      "name": "Mirkwood Bats",
+      "typeLine": "Creature — Bat",
+      "rulesText": "Flying\nWhenever you create or sacrifice a token, each opponent loses 1 life.",
+      "manaCost": "{3}{B}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "3",
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "0636b6c3-0662-420a-b30d-f0a14e7c512d"
+    },
+    {
+      "name": "Mayhem Devil",
+      "typeLine": "Creature — Devil",
+      "rulesText": "Whenever a player sacrifices a permanent, this creature deals 1 damage to any target.",
+      "manaCost": "{1}{B}{R}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "3",
+      "keywords": [],
+      "colors": [
+        "B",
+        "R"
+      ],
+      "colorIdentity": [
+        "B",
+        "R"
+      ],
+      "oracleId": "4709f11c-aef8-45ac-b2bf-e640c568dfac"
+    },
+    {
+      "name": "Tireless Tracker",
+      "typeLine": "Creature — Human Scout",
+      "rulesText": "Landfall — Whenever a land you control enters, investigate. (Create a Clue token. It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")\nWhenever you sacrifice a Clue, put a +1/+1 counter on this creature.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "2",
+      "keywords": [
+        "Investigate",
+        "Landfall"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "e6555cca-e608-4c87-b835-9cd47fd1f543"
+    }
+  ]
+}

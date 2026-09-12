@@ -1,3 +1,4 @@
+import {drawLimitSources} from '../engine/drawLimits';
 import {offerFirstDraw} from '../engine/drawReveals';
 import { activeDrawReplacements, emptyLibraryDrawRequest } from '../engine/drawReplacements';
 import {backgroundPair} from '../engine/commanderPermission';
@@ -375,6 +376,11 @@ export const drawCards = (state, side, n = 1) => {
     // PARKS the replacement instead of decking out; an empty hand under Phial
     // of Galadriel makes this event two cards (once — the hand is no longer
     // empty for the next one).
+    const limit=drawLimitSources(next,seat)[0];
+    if(limit&&(next.drawsThisTurn?.[seat]||0)>=1){
+      next={...next,logHistory:[...next.logHistory,`[Draw limit] "${limit.name}": ${labelFor(seat)} has already drawn a card this turn.`]};
+      break;
+    }
     const replacements = activeDrawReplacements(next, seat);
     if (!next[libKey].length) {
       const rep = replacements.find(r => r.kind === 'emptyLibraryWin') || replacements.find(r => r.kind === 'emptyLibraryReturn');
@@ -472,70 +478,11 @@ const stripResidue = (card) => {
 // per seat (see the 0.7.10 note inside `progressPhase`).
 const REST_ZONES_SWEPT_AT_END_OF_TURN = ['Graveyard', 'Exile', 'Hand', 'Library', 'PhasedOut'];
 
-/**
- * Steps to the next phase in MTG Commander
- */
-export const progressPhase = (state) => {
-  const phaseOrder = STEPS;
-  // A pre-0.4.0 snapshot says `combat`; it resumes at declare attackers.
-  const currentIndex = phaseOrder.indexOf(normalizeStep(state.currentPhase));
-  let nextIndex = currentIndex + 1;
-  let nextActivePlayer = state.activePlayer;
-  let nextTurnNumber = state.turnNumber;
-  let nextHasPlayedLandThisTurn = state.hasPlayedLandThisTurn;
-  const newLogs = [...state.logHistory];
-  // Every seat at the table in turn order — eliminated seats included: their
-  // zones still exist and the sweeps below must keep reaching them.
-  const seats = seatsOf(state);
-
-  let updatedState = { ...state };
-
-  // 0.7.19 — an additional end step (Y'shtola Rhul: "there is an additional
-  // end step after this step"). Consumed FIRST on the way out of the last
-  // step: the turn does NOT wrap, so until-end-of-turn effects, control
-  // reversion and the exile-window sweeps stay live through the extra step
-  // and run when the turn really ends. `endStepOrdinal` re-keys the
-  // once-per-step trigger latch (so beginning-of-end-step triggers fire
-  // again) and answers "is it the first end step of the turn".
-  if (nextIndex >= phaseOrder.length && (state.extraEndSteps || 0) > 0) {
-    const extra = {
-      ...state,
-      currentPhase: 'end',
-      extraEndSteps: state.extraEndSteps - 1,
-      endStepOrdinal: (state.endStepOrdinal || 1) + 1,
-      priorityPlayer: stepGrantsPriority('end') ? activeForPriority(state) : null,
-      passedInSuccession: 0,
-      logHistory: [...state.logHistory,
-        '--- Additional end step ---',
-        `${labelFor(state.activePlayer)} entering END Phase (additional).`]
-    };
-    // CR 500.4 — pools empty at the end of each step, this transition
-    // included; the pre-float tags die with the mana they described.
-    seats.forEach(seat => {
-      extra[zoneKey(seat, 'ManaPool')] = createEmptyManaPool();
-      extra[zoneKey(seat, 'Battlefield')] = mapKeepingIdentity(state[zoneKey(seat, 'Battlefield')], c =>
-        c.floatingFrom !== undefined ? { ...c, floatingFrom: undefined } : c);
-    });
-    return extra;
-  }
-
-  if (nextIndex >= phaseOrder.length) {
-    // End of turn — the turn passes to the next LIVE seat in turn order (2A;
-    // CR 800.4a: a departed seat's turns are simply skipped). At two seats
-    // that is the other player.
-    nextIndex = 0;
-    nextActivePlayer = nextSeatAfter(state, state.activePlayer) || liveSeats(state)[0] || state.activePlayer;
-    nextHasPlayedLandThisTurn = false;
-
-    // `turnNumber` counts ROUNDS: it ticks when the wrap passes index 0 of
-    // the turn order — the next active seat sits at or before the current
-    // one. At two seats: when the player becomes active again. The UI shows
-    // it and `stepTriggerKey` keys on it; the positional `turnOrdinal`
-    // (engine/phases.js) is what orders turns.
-    if (seats.indexOf(nextActivePlayer) <= Math.max(0, seats.indexOf(state.activePlayer))) {
-      nextTurnNumber += 1;
-    }
-
+/** End damage and duration effects before cleanup triggers receive priority. */
+export const clearCleanupEffects = (state) => {
+  const seats=seatsOf(state),nextActivePlayer=nextSeatAfter(state,state.activePlayer)||liveSeats(state)[0]||state.activePlayer;
+  const nextTurnNumber=state.turnNumber+(seats.indexOf(nextActivePlayer)<=Math.max(0,seats.indexOf(state.activePlayer))?1:0);
+  const newLogs=[...state.logHistory];let updatedState={...state};
     // Cleanup temporary end-of-turn buffs (Heroic Intervention, Overwhelming
     // Stampede, etc.). 0.7.8 W8 — this used to be 48 lines of deletes that
     // `freshOnEntry` had a SECOND, shorter copy of; the two drifted for six
@@ -642,6 +589,93 @@ export const progressPhase = (state) => {
       updatedState[libKey] = [...lib, card];
     });
 
+  updatedState.flashThisTurn={};
+  updatedState.castLockThisTurn=[];
+  updatedState.nextSpellUncounterable={};
+  delete updatedState.combatPreventionEffects;
+  delete updatedState.temporaryManaBonuses;
+  seats.forEach(seat=>{
+    updatedState[zoneKey(seat,'ManaPool')]=emptyManaAtBoundary(updatedState[zoneKey(seat,'ManaPool')],turnOrdinal(nextClock));
+    const key=zoneKey(seat,'Battlefield');
+    updatedState[key]=mapKeepingIdentity(updatedState[key],c=>c.floatingFrom?{...c,floatingFrom:undefined}:c);
+  });
+  return {...updatedState,logHistory:newLogs};
+};
+
+/**
+ * Steps to the next phase in MTG Commander
+ */
+export const progressPhase = (state) => {
+  const phaseOrder = STEPS;
+  // A pre-0.4.0 snapshot says `combat`; it resumes at declare attackers.
+  const currentIndex = phaseOrder.indexOf(state.currentPhase==='cleanup'?'end':normalizeStep(state.currentPhase));
+  let nextIndex = currentIndex + 1;
+  let nextActivePlayer = state.activePlayer;
+  let nextTurnNumber = state.turnNumber;
+  let nextHasPlayedLandThisTurn = state.hasPlayedLandThisTurn;
+  const newLogs = [...state.logHistory];
+  // Every seat at the table in turn order — eliminated seats included: their
+  // zones still exist and the sweeps below must keep reaching them.
+  const seats = seatsOf(state);
+
+  let updatedState = { ...state };
+
+  // 0.7.19 — an additional end step (Y'shtola Rhul: "there is an additional
+  // end step after this step"). Consumed FIRST on the way out of the last
+  // step: the turn does NOT wrap, so until-end-of-turn effects, control
+  // reversion and the exile-window sweeps stay live through the extra step
+  // and run when the turn really ends. `endStepOrdinal` re-keys the
+  // once-per-step trigger latch (so beginning-of-end-step triggers fire
+  // again) and answers "is it the first end step of the turn".
+  if (nextIndex >= phaseOrder.length && (state.extraEndSteps || 0) > 0) {
+    const extra = {
+      ...state,
+      currentPhase: 'end',
+      extraEndSteps: state.extraEndSteps - 1,
+      endStepOrdinal: (state.endStepOrdinal || 1) + 1,
+      priorityPlayer: stepGrantsPriority('end') ? activeForPriority(state) : null,
+      passedInSuccession: 0,
+      logHistory: [...state.logHistory,
+        '--- Additional end step ---',
+        `${labelFor(state.activePlayer)} entering END Phase (additional).`]
+    };
+    // CR 500.4 — pools empty at the end of each step, this transition
+    // included; the pre-float tags die with the mana they described.
+    seats.forEach(seat => {
+      extra[zoneKey(seat, 'ManaPool')] = createEmptyManaPool();
+      extra[zoneKey(seat, 'Battlefield')] = mapKeepingIdentity(state[zoneKey(seat, 'Battlefield')], c =>
+        c.floatingFrom !== undefined ? { ...c, floatingFrom: undefined } : c);
+    });
+    return extra;
+  }
+
+  if (nextIndex >= phaseOrder.length) {
+    // End of turn — the turn passes to the next LIVE seat in turn order (2A;
+    // CR 800.4a: a departed seat's turns are simply skipped). At two seats
+    // that is the other player.
+    nextIndex = 0;
+    nextActivePlayer = nextSeatAfter(state, state.activePlayer) || liveSeats(state)[0] || state.activePlayer;
+    nextHasPlayedLandThisTurn = false;
+
+    // `turnNumber` counts ROUNDS: it ticks when the wrap passes index 0 of
+    // the turn order — the next active seat sits at or before the current
+    // one. At two seats: when the player becomes active again. The UI shows
+    // it and `stepTriggerKey` keys on it; the positional `turnOrdinal`
+    // (engine/phases.js) is what orders turns.
+    if (seats.indexOf(nextActivePlayer) <= Math.max(0, seats.indexOf(state.activePlayer))) {
+      nextTurnNumber += 1;
+    }
+
+    const beforeCleanupLog=updatedState.logHistory.length;
+    updatedState=clearCleanupEffects(updatedState);
+    newLogs.push(...updatedState.logHistory.slice(beforeCleanupLog));
+
+    // Entry-turn eligibility ends only when the turn passes, including after
+    // any cleanup priority. Old identical permanents can then group again.
+    seats.forEach(seat=>{updatedState[zoneKey(seat,'Battlefield')]=mapKeepingIdentity(updatedState[zoneKey(seat,'Battlefield')],card=>{
+      if(card.enteredTurn===undefined)return card;const next={...card};delete next.enteredTurn;return next;
+    });});
+
     // Reset lands played counter
     updatedState.landsPlayedThisTurn = 0;
     // 0.7.20 ZD — and this turn's extra drops (Explore), which are the turn's.
@@ -651,6 +685,7 @@ export const progressPhase = (state) => {
     // EDHREC — and so are Borne Upon a Wind's flash permission and Silence's
     // cast lock: both say "this turn".
     updatedState.flashThisTurn = {};
+    delete updatedState.combatPreventionEffects;
     updatedState.castLockThisTurn = [];
     // 0.4.2 Y5 — "their FIRST noncreature spell EACH TURN" (Esper Sentinel).
     // Counted per seat and cleared with the turn, exactly like the land drop.
@@ -660,6 +695,7 @@ export const progressPhase = (state) => {
     // like the two counters above it.
     updatedState.lifeLostThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     delete updatedState.creatureDiedThisTurn;
+    delete updatedState.temporaryManaBonuses;
     updatedState.drawsThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     updatedState.lifeGainedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     // 0.7.19 — cleared beside it, and for the same reason: "this turn" is the
@@ -670,6 +706,7 @@ export const progressPhase = (state) => {
     // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
     updatedState.tokensCreatedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     updatedState.attackedWithThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
+    delete updatedState.attackedCreatureRefsThisTurn;
     // 0.7.19 — defensive reset: nothing about extra end steps may leak into
     // the next turn. (JSON drops the undefined on save.)
     updatedState.extraEndSteps = 0;

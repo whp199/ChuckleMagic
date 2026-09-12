@@ -1,3 +1,7 @@
+import {randomDiscardSpec} from './randomDiscardShape';
+import {entryAttachmentShape} from './entryAttachmentShape';
+import {cycleCounterShape} from './cycleCounterShape';
+import {drawAfterTargetSpec} from './drawAfterShape';
 import {isUnearthAbility} from './unearthShape';
 import {borrowedArtifactSpec} from './borrowedAbilities';
 import {targetRedirectionSpec} from './targetRedirectionSpec';
@@ -18,10 +22,14 @@ import {opponentSequenceTargetSpec} from './opponentSequenceShape';
 import {revealedHandTargetSpec} from './revealedHandShape';
 
 export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
-  ? { ...ability.effects[0], zone:'battlefield', hint:'artifacts and/or enchantments' } : null;
+  ? { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '),beneficialTarget:ability.effects[0].action==='counter' } : null;
 
 export const conditionalRemovalTarget = (ability, sourceCard) => ability?.effects?.length === 1 && ability.effects[0].kind === 'destroyOrExileType'
   ? {...triggerTargetSpec(ability),zone:'battlefield',sourceCard} : null;
+
+export const goadTargetSpec = (ability,sourceCard) => ability?.effects?.length===1 &&
+  ability.effects[0].kind==='goad' && ability.effects[0].target
+  ? {...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true} : null;
 
 export const playerTokenTarget = ability => ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens'
   ? {zone:'players',opponentOnly:ability.effects[0].opponentOnly,hint:ability.effects[0].opponentOnly?'opponent':'player'} : null;
@@ -100,6 +108,10 @@ export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.leng
   }} : null;
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null, triggerContext = null) =>
+  (cycleCounterShape(ability)?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,beneficialTarget:true}:null) ||
+  (entryAttachmentShape(ability)?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,
+    legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))&&(!entryAttachmentShape(ability).legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}:null) ||
+  goadTargetSpec(ability,sourceCard) ||
   targetRedirectionSpec(ability,stackItemId) ||
   (dividedDamageShape(ability)?{zone:'damageTargets',min:0,max:dividedDamageShape(ability).amount,sourceCard,
     dividedDamage:dividedDamageShape(ability).amount,hint:'any targets'}:null) ||
@@ -117,10 +129,10 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||
       creatureTypeNames(card,statics).includes(linkedControlShape(ability).creatureType)}:null) ||
   (ability?.imprintCharacteristics?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
-  playerTokenTarget(ability) ||
+  randomDiscardSpec(ability) || playerTokenTarget(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
-  graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
+  drawAfterTargetSpec(ability) || graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
 
 // Mode choices belong to trigger announcement, before any player responds.
 // They use the same pending announcement channel without recording a target.
@@ -145,8 +157,9 @@ export const announcedTriggerSpec = item => {
 export const zoneTargetCandidates = (state,spec,controller) => {
   if (spec?.zone === 'modes') return spec.modes.map((name,index)=>({instanceId:`mode_${index}`,name,typeLine:'Mode',modeIndex:index}));
   if (spec?.zone === 'battlefield') {
-    const statics=computeStatics(state),source=spec.sourceCard;
-    return liveSeats(state).filter(side=>!spec.opponentOnly||side!==controller).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=> !card.phasedOut &&
+    const statics=computeStatics(state),found=findPermanent(state,spec.sourceCard?.instanceId)?.card;
+    const source=found&&(found.enteredAt??null)===(spec.sourceCard?.enteredAt??null)?found:spec.sourceCard;
+    return liveSeats(state).filter(side=>(!spec.opponentOnly||side!==controller)&&(!spec.ownSideOnly||side===controller)).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=> !card.phasedOut &&
       (spec.types ? spec.types.some(type=>new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(card,statics))) : spec.legal(card,statics,state)) &&
       canTarget(source,controller,card,side,statics)).map(card=>({...card,owner:side})));
   }
@@ -224,12 +237,13 @@ export const announceZoneTargets = state => {
     if (seatIsHuman(state,item.controller)) stack.push({...item,awaitingZoneTarget:true});
     else {
       const ranked=[...candidates].sort((a,b)=>
-        (['stack','damageTargets','battlefield','players'].includes(spec.zone)?Number(a.owner===item.controller)-Number(b.owner===item.controller):0)||(b.cmc||0)-(a.cmc||0));
-      const picks=(spec.min===0 ? ranked.filter(c=>c.owner!==item.controller) : ranked).slice(0,spec.max??1);
+        (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
+      const picks=(spec.min===0 ? ranked.filter(c=>spec.beneficialTarget?c.owner===item.controller:c.owner!==item.controller) : ranked).slice(0,spec.max??1);
       if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,divisionTargets(picks),spec.dividedDamage));continue;}
       const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,picks[0]?.instanceId,item.instanceId):{state};
       state=remembered.state;
       stack.push({...item,targetCardId:picks[0]?.instanceId??null,...(spec.max!=null?{targetCardIds:picks.map(c=>c.instanceId)}:{}),
+        ...(spec.kind==='fixedTargets'?{fixedTargetRefs:picks.map(c=>({cardId:c.instanceId,enteredAt:c.enteredAt??null}))}:{}),
         ...(spec.graveyardIdentity?{targetGraveyardObjectId:remembered.objectId}:{}),
         ...(spec.sameName||spec.entryIdentity?{targetEnteredAt:picks[0]?.enteredAt??null}:{}),zoneTargetAnnounced:true});
     }
@@ -268,6 +282,7 @@ export const chooseZoneTriggerTarget = (state,selection) => {
   }:i),logHistory:[...state.logHistory,`[Mode] ${labelFor(item.controller)} chooses “${target.name}” for "${pending.sourceCardName}".`]});
   return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{
     ...i,targetCardId:id??null,...(spec.max!=null?{targetCardIds:ids}:{}),
+    ...(spec.kind==='fixedTargets'?{fixedTargetRefs:ids.map(cardId=>({cardId,enteredAt:findPermanent(state,cardId)?.card.enteredAt??null}))}:{}),
     ...(spec.graveyardIdentity?{targetGraveyardObjectId:remembered.objectId}:{}),
     ...(spec.sameName||spec.entryIdentity?{targetEnteredAt:target?.enteredAt??null}:{}),zoneTargetAnnounced:true,awaitingZoneTarget:false
   }:i),logHistory:[...state.logHistory,spec.max!=null

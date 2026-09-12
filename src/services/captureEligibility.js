@@ -1,6 +1,25 @@
+import {validLibrarySelectionRequest,validLibrarySelectionEntry} from '../engine/librarySelectionResolution';
+import {randomDiscardShape} from '../engine/randomDiscardShape';
+import {powerTriggerShape} from '../engine/powerTriggerShape';
+import {greatestPowerDrawRecipient} from '../engine/powerTriggerResolution';
+import {splitLandSearchShape,splitLandSearchLimit,splitLandSearchCandidates} from '../engine/splitLandSearchShape';
+import {landReturnShape,landReturnCandidates} from '../engine/landReturnShape';
+import {landEntryLifeCost} from '../engine/landEntry';
+import {commanderHandShape,commanderHandCandidates} from '../engine/commanderHandShape';
+import {graveyardArrivalEffect} from '../engine/graveyardTriggerShape';
+import {upkeepSacrificeShape,upkeepSacrificeCandidates} from '../engine/sacrificeUpkeepShape';
+import {entryAttachmentShape} from '../engine/entryAttachmentShape';
+import {cleanupDiscardCount} from '../engine/handSize';
+import {triggeredLibraryOrder} from '../engine/libraryOrderShape';
+import {activeDrawReplacements} from '../engine/drawReplacements';
+import {counterChoiceShape} from '../engine/counterChoiceShape';
+import {cycleCounterShape} from '../engine/cycleCounterShape';
+import {drawAfterShape} from '../engine/drawAfterShape';
+import {counterGrowthAbility} from '../engine/counterGrowthShape';
 import {sameDrawnCard, MIRACLE_LINE, hasFirstDrawReveal, miracleCost} from '../engine/drawReveals';
 import {blockCostForPlan} from '../engine/blockCosts';
 import {replicateTapCost} from '../engine/replicate';
+import {stormInstances} from '../engine/stackCopies';
 import {frenzyShape} from '../engine/frenzyShape';
 import {frenzyCandidates} from '../engine/frenzyResolution';
 import {blockingContext,blockPlanProblem} from '../engine/blockRequirements';
@@ -69,6 +88,26 @@ const choiceCards = request => Array.isArray(request.cards) && request.cards.eve
 const knownRequest = (state, key, request) => {
   const seats = liveSeats(state), atTable = seat => seats.includes(seat);
   const human = seat => atTable(seat) && seatIsHuman(state, seat);
+  if(key==='pendingLandRequests'&&request.type==='shockChoice'){
+    const land=(state[request.controller+'Battlefield']||[]).find(c=>c.instanceId===request.instanceId);
+    const cost=landEntryLifeCost(land);
+    return human(request.controller)&&!!land&&land.tapped===true&&request.cardName===land.name&&cost!==null&&
+      (request.lifeCost===undefined||request.lifeCost===cost)&&text(request.prompt)&&Array.isArray(request.options)&&
+      request.options.length===2&&request.options[0].id==='pay'&&request.options[1].id==='tapped'&&
+      request.options.every(o=>text(o.label)&&(o.disabled===undefined||typeof o.disabled==='boolean'));
+  }
+  if(key==='pendingKeepSacrifice'){
+    const validShape=shape=>record(shape)&&['creature','permanent','artifact','enchantment','land'].includes(shape.filter||'creature')&&
+      (count(shape.sacrifice)!==count(shape.keep))&&(shape.nontoken===undefined||typeof shape.nontoken==='boolean');
+    if(!human('player')||!text(request.sourceCardName)||!validShape(request)||
+      (request.payload?.resolvingCard!==undefined&&!card(request.payload.resolvingCard)))return false;
+    if(request.resumeKey===undefined)return request.audience===undefined&&request.remainingSeats===undefined&&request.answers===undefined;
+    return request.resumeKey==='keepSacrifice'&&request.audience==='player'&&atTable(request.controller)&&
+      validShape(request.payload?.shape)&&distinct(request.remainingSeats)&&request.remainingSeats.every(s=>atTable(s)&&s!=='player')&&
+      Array.isArray(request.answers)&&request.answers.every(a=>record(a)&&atTable(a.seat)&&a.seat!=='player'&&distinct(a.answer))&&
+      new Set(request.answers.map(a=>a.seat)).size===request.answers.length&&
+      request.answers.every(a=>!request.remainingSeats.includes(a.seat));
+  }
   const stackItem = id => (state.stack || []).find(item => item.instanceId === id);
   const mutationStep = step => record(step) && atTable(step.controller) && Array.isArray(step.mutations) &&
     step.mutations.every(mutation => record(mutation) && text(mutation.type)) &&
@@ -134,7 +173,23 @@ const knownRequest = (state, key, request) => {
       replacement.recipeIndexes.every(index => count(index) && data.recipes[index]?.controller === transaction.controller);
   }
 
+  if(key==='pendingCardPick'&&request.rider?.entryTransaction?.resumeKey==='libraryEntry'){
+    const transaction=request.rider.entryTransaction;
+    return human(transaction.controller)&&validLibrarySelectionEntry(state,transaction)&&request.action==='enterAsCopy'&&
+      request.count===1&&request.min===0&&text(request.pickId)&&distinct(request.candidateIds)&&
+      request.rider.controller===transaction.controller&&card(request.rider.card)&&request.rider.card.instanceId===transaction.answerKey&&
+      record(request.rider.shape)&&refs(transaction.eligibleHosts)&&request.candidateIds.every(id=>transaction.eligibleHosts.some(ref=>ref.cardId===id))&&
+      !request.then&&!request.rest&&!request.resumeKey&&
+      (request.rider.entryContinuations===undefined||Array.isArray(request.rider.entryContinuations)&&request.rider.entryContinuations.every(mutationStep));
+  }
   if (key === 'pendingAsEntersChoice') {
+    if(request.deferredTransaction?.resumeKey==='libraryEntry'&&request.kind==='creatureType'){
+      const transaction=request.deferredTransaction;
+      return human(request.controller)&&request.controller===transaction.controller&&validLibrarySelectionEntry(state,transaction)&&
+        text(request.cardId)&&request.cardName===transaction.payload.assignments.battlefield[0].name&&request.chosen===null&&distinct(request.options)&&request.options.length>0&&
+        !request.deferredEntry&&!request.deferredMutation&&!request.deferredBatch&&(!request.rest||!request.rest.length)&&
+        (request.continuations===undefined||Array.isArray(request.continuations)&&request.continuations.every(mutationStep));
+    }
     if(request.deferredMutation?.mutation?.sacrificeReturn){
       const deferred=request.deferredMutation,mutation=deferred.mutation;
       const choice=request.kind==='auraAttachment'?card(request.choiceCard)&&refs(request.options)&&request.options.length>0&&refs(deferred.eligibleHosts):
@@ -254,6 +309,17 @@ const knownRequest = (state, key, request) => {
         deferred.origin.zoneKey === data.request.libraryOwner + 'Library';
     }
     const entry = request.deferredEntry;
+    if(entry?.overrides?.allAsEntersChoices&&/\bland\b/i.test(entry.card?.typeLine||'')){
+      const choice=asEntersChoice(entry.card);
+      const finish=request.continuations?.find(step=>step.mutations?.some(m=>m.type==='FINISH_LAND_PLAY'));
+      const mutation=finish?.mutations.find(m=>m.type==='FINISH_LAND_PLAY');
+      return !!choice&&request.kind===choice.kind&&human(request.controller)&&entry.controller===request.controller&&
+        text(request.cardId)&&request.cardName===entry.card.name&&card(entry.card)&&request.chosen===null&&
+        distinct(request.options)&&request.options.length>0&&!request.rest?.length&&!request.deferredMutation&&!request.deferredBatch&&!request.deferredTransaction&&
+        (entry.context===undefined||record(entry.context))&&Array.isArray(request.continuations)&&request.continuations.every(mutationStep)&&
+        finish?.controller===request.controller&&card(mutation.card)&&mutation.card.instanceId===entry.card.instanceId&&
+        typeof mutation.fromExile==='boolean'&&distinct(mutation.previousStackIds);
+    }
     return request.kind === 'cardName' && request.nonland === true && human(request.controller) &&
       text(request.cardId) && text(request.cardName) && strings(request.options) && request.options.length > 0 &&
       request.chosen === null && record(entry) && card(entry.card) && entry.controller === request.controller &&
@@ -295,7 +361,67 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingResolutionChoice') {
+    if(request.resumeKey==='librarySelection')return human(request.controller)&&validLibrarySelectionRequest(state,request);
+    if(request.resumeKey==='greatestPowerDraw'){
+      const item=stackItem(request.payload?.itemId);
+      return powerTriggerShape(item?.card.ability)?.kind==='entryGreatestPowerDraw' && human(request.controller) &&
+        greatestPowerDrawRecipient(state,item)===request.controller && request.kind==='options' && request.who===request.controller &&
+        request.audience===request.controller && request.min===1 && request.max===1 &&
+        JSON.stringify(request.labels)===JSON.stringify(['Draw a card','Decline']) && request.remainingSeats?.length===0 && request.answers?.length===0;
+    }
+    if(request.resumeKey==='randomDiscard'){
+      const item=stackItem(request.payload?.itemId),shape=randomDiscardShape(item?.card.ability);
+      return item?.controller===request.controller&&item.zoneTargetAnnounced&&shape?.optional&&atTable(item.targetCardId)&&human(request.controller)&&
+        request.kind==='options'&&request.who===request.controller&&request.audience===request.controller&&request.min===1&&request.max===1&&
+        JSON.stringify(request.labels)===JSON.stringify(['Discard at random','Decline'])&&request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='cycleCounters'){
+      const item=stackItem(request.payload?.itemId);
+      return item?.controller===request.controller&&item.zoneTargetAnnounced&&!!cycleCounterShape(item.card.ability)&&human(request.controller)&&
+        request.kind==='options'&&request.who===request.controller&&request.audience===request.controller&&request.min===1&&request.max===1&&
+        JSON.stringify(request.labels)===JSON.stringify(['Put the counters','Decline'])&&request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='combatPreventionOrder'){
+      const data=request.payload,choice=data?.choice;
+      return human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&request.kind==='options'&&
+        record(data?.options)&&record(choice)&&choice.controller===request.controller&&record(choice.eventKey)&&choice.eventKey.controller===request.controller&&choice.amount>0&&
+        distinct(choice.order)&&Array.isArray(choice.effects)&&choice.effects.length>1&&choice.effects.every(e=>text(e.id)&&text(e.label))&&
+        distinct(choice.effects.map(e=>e.id))&&Array.isArray(request.labels)&&request.labels.length===choice.effects.length&&
+        request.labels.every((label,i)=>label===choice.effects[i].label)&&request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
     const data = request.payload;
+    if(request.resumeKey==='cleanupDiscard'){
+      const cards=state[request.controller+'Hand']||[],needed=cleanupDiscardCount(state,request.controller);
+      return state.currentPhase==='cleanup'&&state.activePlayer===request.controller&&human(request.controller)&&
+        request.type==='resolutionChoice'&&request.kind==='cards'&&request.who===request.controller&&request.audience===request.controller&&
+        state.stack.length===0&&choiceCards(request)&&needed>0&&request.min===needed&&request.max===needed&&
+        request.cards.length===cards.length&&request.cards.every((c,i)=>c.instanceId===cards[i].instanceId)&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='libraryOrder'){
+      const item=data?.item,shape=triggeredLibraryOrder(item?.card?.ability);
+      const cards=shape?(state[request.controller+'Library']||[]).slice(0,shape.count):[];
+      return !!shape&&item.card.isTrigger===true&&state.stack.some(i=>i.instanceId===item.instanceId)&&
+        request.type==='resolutionChoice'&&request.kind==='cards'&&request.orderCards===true&&human(request.controller)&&
+        item.controller===request.controller&&request.who===request.controller&&request.audience===request.controller&&
+        choiceCards(request)&&request.min===cards.length&&request.max===cards.length&&cards.length>0&&
+        request.cards.length===cards.length&&request.cards.every((c,i)=>c.instanceId===cards[i].instanceId)&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='emptyLibraryDraw'){
+      const replacement=activeDrawReplacements(state,request.controller).find(r=>r.kind===data?.kind&&r.source.name===data.sourceName);
+      const grave=state[request.controller+'Graveyard']||[];
+      const candidates=grave.filter(c=>/\bcreature\b/i.test(c.typeLine||''));
+      const base=human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&
+        request.type==='resolutionChoice'&&data?.controller===request.controller&&!!replacement&&
+        !(state[request.controller+'Library']||[]).length&&count(data.remainingDraws)&&
+        Array.isArray(data.continuations)&&data.continuations.every(mutationStep)&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+      if(!base)return false;
+      if(data.kind==='emptyLibraryReturn'&&candidates.length)return request.kind==='cards'&&choiceCards(request)&&request.min===1&&request.max===1&&
+        request.cards.length===candidates.length&&request.cards.every(c=>candidates.some(live=>live.instanceId===c.instanceId));
+      return request.kind==='options'&&request.min===1&&request.max===1&&request.labels?.length===1&&text(request.labels[0]);
+    }
     if (request.resumeKey === 'firstDrawReveal') {
       const c = data?.card;
       return human(request.controller) && request.who === request.controller && request.audience === request.controller &&
@@ -373,15 +499,15 @@ const knownRequest = (state, key, request) => {
     }
     if(request.resumeKey==='stackCopyChoice'){
       const item=data?.item,current=stackItem(item?.instanceId),instruction=item?.card?.copyInstruction,original=data?.original;
-      if(instruction?.kind==='replicate'){
+      if(['replicate','storm'].includes(instruction?.kind)){
         const slots=original&&copyTargetSlots(original);
         return request.type==='resolutionChoice'&&request.kind==='options'&&human(request.who)&&request.who===request.controller&&
           request.audience===request.controller&&request.min===1&&request.max===1&&strings(request.labels)&&
           Array.isArray(request.remainingSeats)&&request.remainingSeats.length===0&&Array.isArray(request.answers)&&request.answers.length===0&&
           current?.controller===request.controller&&item.controller===request.controller&&data.controller===request.controller&&
-          current.card.copyInstruction?.kind==='replicate'&&count(instruction.count)&&instruction.count>0&&
+          current.card.copyInstruction?.kind===instruction.kind&&count(instruction.count)&&instruction.count>0&&
           instruction.count===current.card.copyInstruction.count&&count(data.remainingCopies)&&data.remainingCopies>0&&data.remainingCopies<=instruction.count&&
-          record(original)&&card(original.card)&&!!replicateTapCost(original.card)&&
+          record(original)&&card(original.card)&&(instruction.kind==='storm'?stormInstances(original.card)>0:!!replicateTapCost(original.card))&&
           original.instanceId===instruction.original?.instanceId&&original.instanceId===current.card.copyInstruction.original?.instanceId&&
           data.canCopy===true&&!data.opponentCopy&&!instruction.cost&&data.stage==='target'&&count(data.index)&&data.index<slots.length&&
           strings(data.targetCardIds)&&data.targetCardIds.length===data.index&&Array.isArray(data.choices)&&
@@ -447,6 +573,71 @@ const knownRequest = (state, key, request) => {
         request.kind==='cards'&&choiceCards(request)&&request.min===1&&request.max===1&&request.cards.length===pool.length&&
         request.cards.every(c=>pool.some(live=>live.instanceId===c.instanceId))&&request.remainingSeats?.length===0&&request.answers?.length===0;
     }
+    if(request.resumeKey==='splitLandSearch'){
+      const item=stackItem(data?.itemId),spec=splitLandSearchShape(item?.card),cards=item?splitLandSearchCandidates(state,item.controller):[];
+      if(!spec||!human(request.controller)||item.controller!==request.controller||request.who!==request.controller||request.audience!==request.controller||
+        request.kind!=='cards'||!choiceCards(request)||data.max!==splitLandSearchLimit(state,item.controller,spec)||!record(data.context)||
+        !distinct(data.chosenIds)||request.remainingSeats?.length!==0||request.answers?.length!==0)return false;
+      if(data.stage==='search')return data.chosenIds.length===0&&request.min===0&&request.max===Math.min(data.max,cards.length)&&cards.length>0&&
+        request.cards.length===cards.length&&request.cards.every(c=>cards.some(live=>live.instanceId===c.instanceId));
+      return data.stage==='battlefield'&&data.chosenIds.length>1&&data.chosenIds.length<=data.max&&request.min===1&&request.max===1&&
+        request.cards.length===data.chosenIds.length&&request.cards.every(c=>data.chosenIds.includes(c.instanceId)&&cards.some(live=>live.instanceId===c.instanceId));
+    }
+    if(request.resumeKey==='returnControlledLand'){
+      const item=stackItem(data?.itemId),shape=landReturnShape(item?.card?.ability),cards=item?landReturnCandidates(state,item.controller):[];
+      return !!shape&&item.card.isTrigger&&item.controller===request.controller&&human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&
+        request.kind==='cards'&&choiceCards(request)&&request.min===1&&request.max===1&&cards.length>0&&request.cards.length===cards.length&&
+        request.cards.every(c=>cards.some(live=>live.instanceId===c.instanceId))&&request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='commanderToHand'){
+
+      const item=stackItem(data?.itemId),shape=commanderHandShape(item?.card?.ability),cards=item?commanderHandCandidates(state,item.controller):[];
+      return !!shape&&item.card.isAbility&&item.controller===request.controller&&human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&
+        request.kind==='cards'&&choiceCards(request)&&request.min===1&&request.max===1&&cards.length>1&&request.cards.length===cards.length&&
+        request.cards.every(c=>cards.some(live=>live.instanceId===c.instanceId))&&request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='upkeepSacrifice'){
+      const item=stackItem(data?.itemId),shape=upkeepSacrificeShape(item?.card?.ability),cards=shape?upkeepSacrificeCandidates(state,item):[];
+      return !!shape&&item.controller===request.controller&&item.card.isTrigger&&human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&
+        request.kind==='cards'&&choiceCards(request)&&request.min===(shape.mandatory?1:0)&&request.max===1&&cards.length>0&&request.cards.length===cards.length&&
+        request.cards.every(c=>cards.some(live=>live.instanceId===c.instanceId&&(live.enteredAt??null)===(c.enteredAt??null)))&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='graveyardDrain'){
+      const item=stackItem(data?.itemId),shape=graveyardArrivalEffect(item?.card?.ability);
+      return shape?.kind==='graveyardArrivalDrain'&&item.controller===request.controller&&item.card.isTrigger&&
+        atTable(item.triggerContext?.subjectController)&&item.triggerContext.subjectController!==request.controller&&
+        human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&request.kind==='options'&&
+        request.min===1&&request.max===1&&request.labels?.length===2&&request.labels.every(text)&&request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='entryAttachment'){
+      const item=stackItem(data?.itemId),shape=entryAttachmentShape(item?.card?.ability);
+      return !!shape?.optional&&item.controller===request.controller&&item.card.isTrigger&&item.zoneTargetAnnounced&&text(item.targetCardId)&&
+        human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&request.kind==='options'&&
+        request.min===1&&request.max===1&&request.labels?.length===2&&request.labels.every(text)&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='counterRemoval'||request.resumeKey==='counterChange'){
+      const item=stackItem(data?.itemId);
+      return item?.controller===request.controller&&item.card?.isTrigger&&!!counterChoiceShape(item.card.ability)&&
+        human(request.who)&&request.who===request.controller&&request.audience===request.controller&&request.kind==='options'&&
+        request.min===1&&request.max===1&&request.labels?.length===2&&request.labels.every(text)&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='graft'){
+      const item=stackItem(data?.itemId);
+      return item?.controller===request.controller&&item.card?.isTrigger&&counterGrowthAbility(item.card.ability)==='graft'&&
+        !!item.triggerContext?.subject?.instanceId&&human(request.who)&&request.who===request.controller&&request.audience===request.controller&&
+        request.kind==='options'&&request.min===1&&request.max===1&&request.labels?.length===2&&request.labels.every(text)&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='drawAfterDiscard'){
+      const item=stackItem(data?.itemId),shape=drawAfterShape(item?.card?.ability),hand=state[request.who+'Hand']||[];
+      return item?.controller===request.controller&&shape?.target&&human(request.who)&&item.targetCardId===request.who&&
+        request.audience===request.who&&request.kind==='cards'&&choiceCards(request)&&
+        request.min===Math.min(shape.discard,hand.length)&&request.max===request.min&&request.cards.length===hand.length&&
+        request.cards.every(c=>hand.some(live=>live.instanceId===c.instanceId))&&request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
     if(request.resumeKey==='discardDraw'){
       const item=stackItem(data?.itemId),hand=state[request.controller+'Hand']||[];
       return item?.controller===request.controller&&!!discardDrawShape(item.card?.ability)&&request.kind==='cards'&&
@@ -462,6 +653,24 @@ const knownRequest = (state, key, request) => {
         request.min===0&&request.max===request.cards.length&&request.cards.every(old=>tapAttackCandidates(state,item).some(c=>
           c.instanceId===old.instanceId&&(c.enteredAt??null)===(old.enteredAt??null)))&&
         request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
+    if(request.resumeKey==='lookOrder'){
+      const library=state[request.controller+'Library']||[];
+      if(!human(request.controller)||request.who!==request.controller||request.audience!==request.controller||
+        request.kind!=='cards'||!choiceCards(request)||data?.controller!==request.controller||
+        !['scry','surveil'].includes(data.mode)||!['choose','top','moved'].includes(data.stage)||!text(data.sourceName)||
+        ![data.lookedIds,data.movedIds,data.topOrder,data.movedOrder].every(distinct)||!data.lookedIds.length||
+        !data.lookedIds.every((id,i)=>library[i]?.instanceId===id)||!data.movedIds.every(id=>data.lookedIds.includes(id))||
+        !data.topOrder.every(id=>data.lookedIds.includes(id)&&!data.movedIds.includes(id))||
+        !data.movedOrder.every(id=>data.movedIds.includes(id))||
+        !Array.isArray(data.continuations)||!data.continuations.every(mutationStep)||!Array.isArray(data.previousStack)||
+        request.remainingSeats?.length!==0||request.answers?.length!==0)return false;
+      const ids=data.stage==='choose'?data.lookedIds:data.stage==='top'?data.lookedIds.filter(id=>!data.movedIds.includes(id)):data.movedIds;
+      return request.min===(data.stage==='choose'?0:ids.length)&&request.max===ids.length&&request.orderCards===(data.stage!=='choose')&&
+        request.cards.length===ids.length&&request.cards.every((c,i)=>c.instanceId===ids[i]&&c.name===library.find(l=>l.instanceId===c.instanceId)?.name)&&
+        (data.stage!=='choose'||!data.movedIds.length&&!data.topOrder.length&&!data.movedOrder.length)&&
+        (data.stage!=='top'||!data.topOrder.length&&!data.movedOrder.length)&&
+        (data.stage!=='moved'||data.topOrder.length+data.movedIds.length===data.lookedIds.length&&!data.movedOrder.length);
     }
     if(request.resumeKey==='scryOrder'){
       const item=stackItem(data?.itemId),library=state[item?.controller+'Library']||[];
@@ -541,7 +750,10 @@ const knownRequest = (state, key, request) => {
   if (key === 'pendingManaAllocation') {
     // Klauth's resolved amount/restriction is fully parked in gameState.
     // Counter-removal activations have a separate unpaid-cost continuation.
+    const manaBonus=bonus=>bonus===undefined||record(bonus)&&Object.entries(bonus).every(([c,n])=>['W','U','B','R','G','C'].includes(c)&&count(n));
     return !request.kind && request.controller === 'player' && human(request.controller) && count(request.amount) &&
+      (request.manaMultiplier===undefined||count(request.manaMultiplier)&&request.manaMultiplier>=1) &&
+      (request.manaEcho===undefined||count(request.manaEcho)) && manaBonus(request.manaBonus) && manaBonus(request.manaEchoColors) &&
       text(request.sourceCardName) && (request.restriction === undefined || record(request.restriction)) &&
       (request.retainThroughTurn === undefined || count(request.retainThroughTurn)) &&
       (request.allowedColors === undefined || distinct(request.allowedColors) && request.allowedColors.length > 0 &&

@@ -42,6 +42,7 @@ export default function PlayerNameplate({
   avatarUrl = null,
   accent,         // CSS colour; defaults to the per-side arena tint
   subtitle = '',
+  modelLabel = '',
   thinking = false,
   previewOpponent = null,  // the roster entry behind this badge, when it has one
   // 0.7.16 — { title, detail } while the AI backend is unreachable, else null.
@@ -127,17 +128,17 @@ export default function PlayerNameplate({
         </div>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, maxWidth: '230px' }}>
         <span style={{
           fontSize: isAI ? '0.86rem' : '0.74rem', fontWeight: 900, fontFamily: 'Outfit', color: tint,
-          letterSpacing: '0.01em', lineHeight: 1, whiteSpace: 'nowrap'
+          letterSpacing: '0.01em', lineHeight: 1, whiteSpace: 'nowrap', overflow:'hidden', textOverflow:'ellipsis'
         }}>
           {name}
         </span>
         {subtitle && (
           <span style={{
-            fontSize: '0.58rem', fontWeight: 700, color: '#64748b',
-            textTransform: 'uppercase', letterSpacing: '0.07em', lineHeight: 1.2, whiteSpace: 'nowrap'
+            fontSize: '0.58rem', fontWeight: 700, color: 'var(--text-muted)',
+            textTransform: 'uppercase', letterSpacing: '0.07em', lineHeight: 1.2, whiteSpace: 'nowrap', overflow:'hidden', textOverflow:'ellipsis'
           }}>
             {thinking ? 'thinking…' : subtitle}
           </span>
@@ -197,7 +198,7 @@ export default function PlayerNameplate({
               onMouseEnter={cmdRows && cmdRows.length > 0 ? () => setCmdHover(true) : undefined}
               onMouseLeave={cmdRows && cmdRows.length > 0 ? () => setCmdHover(false) : undefined}
               style={{
-                color: cmdDamage >= 15 ? '#fb7185' : '#94a3b8',
+                color: cmdDamage >= 15 ? '#fb7185' : 'var(--text-secondary)',
                 border: `1px solid ${cmdDamage >= 15 ? 'rgba(244, 63, 94, 0.45)' : 'rgba(255,255,255,0.15)'}`,
                 ...(cmdRows && cmdRows.length > 0 ? { position: 'relative', cursor: 'help' } : {})
               }}>
@@ -213,7 +214,7 @@ export default function PlayerNameplate({
                     boxShadow: '0 8px 24px rgba(0,0,0,0.6)', fontWeight: 700, textTransform: 'none', letterSpacing: 0
                   }}>
                   {cmdRows.map(row => (
-                    <span key={row.commanderId} style={{ color: row.amount >= 15 ? '#fb7185' : '#cbd5e1', fontSize: '0.6rem' }}>
+                    <span key={row.commanderId} style={{ color: row.amount >= 15 ? '#fb7185' : 'var(--text-soft)', fontSize: '0.6rem' }}>
                       {row.name || 'a commander'}{row.ownerShort ? ` (${row.ownerShort})` : ''} · {row.amount}/21
                     </span>
                   ))}
@@ -227,6 +228,8 @@ export default function PlayerNameplate({
               {`{${color}}`}×{count}
             </span>
           ))}
+          {modelLabel && <span className="nameplate-chip" data-cm-playing-model={side} title={modelLabel}
+            style={{color:'var(--text-secondary)',border:'1px solid var(--ui-border-strong)',maxWidth:180,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',textTransform:'none'}}>{modelLabel}</span>}
           {Number.isFinite(handCount) && (
             <span className="nameplate-chip" data-cm-hand-count={handCount} title={`${handCount} card${handCount === 1 ? '' : 's'} in hand`}
               style={{ color: '#c084fc', border: '1px solid rgba(192, 132, 252, 0.35)' }}>
@@ -240,7 +243,7 @@ export default function PlayerNameplate({
             </span>
           )}
           {!subtitle && tax === 0 && cmdDamage === 0 && floating.length === 0 && (
-            <span style={{ fontSize: '0.58rem', color: '#475569', fontWeight: 600 }}>
+            <span style={{ fontSize: '0.58rem', color: 'var(--text-subtle)', fontWeight: 600 }}>
               {isActive ? 'Active turn' : 'Waiting'}
             </span>
           )}

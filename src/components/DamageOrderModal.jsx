@@ -10,10 +10,10 @@ export default function DamageOrderModal({assignments=[],onComplete}){
  const setAmount=(cardId,targetId,value)=>setAnswers(prev=>prev.map(a=>a.cardId!==cardId?a:
   targetId===null?{...a,defenderDamage:value}:{...a,blockers:a.blockers.map(b=>b.cardId===targetId?{...b,amount:value}:b)}));
  return <div role="dialog" aria-modal="true" aria-labelledby="damage-assignment-title" style={{position:'fixed',inset:0,zIndex:2500,
-  padding:24,background:'rgba(7,5,12,.97)',color:'#f8fafc',overflowY:'auto',fontFamily:'Outfit, Inter, sans-serif'}}>
+  padding:24,background:'rgba(7,5,12,.97)',color:'var(--text-heading)',overflowY:'auto',fontFamily:'Outfit, Inter, sans-serif'}}>
   <div style={{maxWidth:900,margin:'0 auto'}}>
    <h2 id="damage-assignment-title" style={{display:'flex',gap:12,alignItems:'center'}}><Swords/>Assign combat damage</h2>
-   <p style={{color:'#cbd5e1'}}>Divide each creature’s damage among its blockers. You may assign zero damage to any blocker.</p>
+   <p style={{color:'var(--text-soft)'}}>Divide each creature’s damage among its blockers. You may assign zero damage to any blocker.</p>
    {assignments.map(row=>{
     const answer=answers.find(a=>a.cardId===row.attacker.instanceId);
     const total=answer.defenderDamage+answer.blockers.reduce((n,b)=>n+b.amount,0);
@@ -21,18 +21,18 @@ export default function DamageOrderModal({assignments=[],onComplete}){
     return <section key={row.attacker.instanceId} style={{padding:20,margin:'20px 0',border:'1px solid #475569',borderRadius:12,background:'#15121e'}}>
      <h3 style={{marginTop:0}}>{row.attacker.name} <span style={{color:total===row.power?'#86efac':'#fca5a5'}}>{total} / {row.power} assigned</span></h3>
      {row.blockers.map(({card,lethal})=><label key={card.instanceId} style={rowStyle}>
-      <span>{card.name}<small style={{display:'block',color:'#94a3b8'}}>{lethal} damage would be lethal for assignment</small></span>
+      <span>{card.name}<small style={{display:'block',color:'var(--text-secondary)'}}>{lethal} damage would be lethal for assignment</small></span>
       <input aria-label={`Damage from ${row.attacker.name} to ${card.name}`} data-damage-source={row.attacker.instanceId} data-damage-target={card.instanceId}
        type="number" min={0} max={row.power} step={1} value={answer.blockers.find(b=>b.cardId===card.instanceId).amount}
        onChange={e=>setAmount(row.attacker.instanceId,card.instanceId,Number(e.target.value))} style={inputStyle}/>
      </label>)}
      {row.trample&&<>
-      <label style={rowStyle}><span>{row.defenderName}<small style={{display:'block',color:'#94a3b8'}}>Trample damage</small></span>
+      <label style={rowStyle}><span>{row.defenderName}<small style={{display:'block',color:'var(--text-secondary)'}}>Trample damage</small></span>
        <input aria-label={`Damage from ${row.attacker.name} to ${row.defenderName}`} data-damage-source={row.attacker.instanceId} data-damage-target="defender"
         type="number" min={0} max={row.power} step={1} value={answer.defenderDamage}
         onChange={e=>setAmount(row.attacker.instanceId,null,Number(e.target.value))} style={inputStyle}/>
       </label>
-      <p style={{color:answer.defenderDamage>0&&!canTrample?'#fca5a5':'#94a3b8',fontSize:14}}>Assign lethal damage to every blocker before assigning trample damage. You can also assign all damage to the blockers.</p>
+      <p style={{color:answer.defenderDamage>0&&!canTrample?'#fca5a5':'var(--text-secondary)',fontSize:14}}>Assign lethal damage to every blocker before assigning trample damage. You can also assign all damage to the blockers.</p>
      </>}
     </section>;
    })}
@@ -45,4 +45,4 @@ export default function DamageOrderModal({assignments=[],onComplete}){
  </div>;
 }
 const rowStyle={display:'flex',alignItems:'center',justifyContent:'space-between',gap:16,padding:'12px 0',borderTop:'1px solid #334155'};
-const inputStyle={width:86,padding:10,fontSize:18,color:'#f8fafc',background:'#0f172a',border:'1px solid #64748b',borderRadius:6};
+const inputStyle={width:86,padding:10,fontSize:18,color:'var(--text-heading)',background:'var(--bg-dark)',border:'1px solid #64748b',borderRadius:6};

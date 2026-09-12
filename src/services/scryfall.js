@@ -1,3 +1,4 @@
+import {keywordsForFace} from '../engine/printedFaceKeywords';
 import { LOCAL_CARD_DATABASE } from './cardDatabase.js';
 
 // Scryfall API Service with local storage caching
@@ -10,6 +11,7 @@ import { LOCAL_CARD_DATABASE } from './cardDatabase.js';
 // rung reads `rulesText`, so the old entries have to go or the bug survives the
 // fix in every existing install.
 const CACHE_PREFIX = 'scryfall_card_v3_';
+const TOKEN_CACHE_PREFIX = 'scryfall_token_v1_';
 const REQUEST_SPACING_MS = 120;
 const COLLECTION_SPACING_MS = 600;
 const MAX_PENDING_REQUESTS = 1024;
@@ -102,19 +104,21 @@ const normalizeName = (name) => {
 /**
  * Retrieve a card from local cache
  */
-const getCachedCard = (name) => {
+const getCachedCard = (name, token = false) => {
   const normalized = normalizeName(name);
+  const prefix=token?TOKEN_CACHE_PREFIX:CACHE_PREFIX;
   let cached;
-  try { cached = localStorage.getItem(CACHE_PREFIX + normalized); } catch { return null; }
+  try { cached = localStorage.getItem(prefix + normalized); } catch { return null; }
   if (cached) {
     try {
       const parsed = JSON.parse(cached);
       // Validate that it is a properly formatted card object from our schema
-      if (parsed && typeof parsed === 'object' && 'name' in parsed && 'imageUrl' in parsed) {
+      if (parsed && typeof parsed === 'object' && 'name' in parsed && 'imageUrl' in parsed &&
+          (token || !/token|emblem/i.test(parsed.layout||'') && !/^(?:Token|Emblem)\b/i.test(parsed.typeLine||''))) {
         return parsed;
       }
     } catch { /* malformed cache entry */ }
-    try { localStorage.removeItem(CACHE_PREFIX + normalized); } catch { /* storage unavailable */ }
+    try { localStorage.removeItem(prefix + normalized); } catch { /* storage unavailable */ }
   }
   return null;
 };
@@ -122,24 +126,25 @@ const getCachedCard = (name) => {
 /**
  * Save card to local cache
  */
-const saveCachedCard = (name, cardData) => {
+const saveCachedCard = (name, cardData, token = false) => {
   const normalized = normalizeName(name);
+  const prefix=token?TOKEN_CACHE_PREFIX:CACHE_PREFIX;
   try {
-    localStorage.setItem(CACHE_PREFIX + normalized, JSON.stringify(cardData));
+    localStorage.setItem(prefix + normalized, JSON.stringify(cardData));
     // Also save under exact scryfall returned name to maximize hits
     if (cardData.name && cardData.name !== name) {
-      localStorage.setItem(CACHE_PREFIX + normalizeName(cardData.name), JSON.stringify(cardData));
+      localStorage.setItem(prefix + normalizeName(cardData.name), JSON.stringify(cardData));
     }
   } catch {
     // If local storage is full, clear old cached cards
     console.warn('LocalStorage full, clearing cached cards...');
     try {
       Object.keys(localStorage).forEach(key => {
-        if (key.startsWith(CACHE_PREFIX)) {
+        if (key.startsWith(CACHE_PREFIX) || key.startsWith(TOKEN_CACHE_PREFIX)) {
           localStorage.removeItem(key);
         }
       });
-      localStorage.setItem(CACHE_PREFIX + normalized, JSON.stringify(cardData));
+      localStorage.setItem(prefix + normalized, JSON.stringify(cardData));
     } catch (retryError) {
       console.error('Failed to save even after clearing cache:', retryError);
     }
@@ -162,16 +167,7 @@ const saveCachedCard = (name, cardData) => {
 // this cannot tell whose it is and the array is still the better answer. That
 // is the narrowing direction — H4's authority is preserved everywhere it can
 // still be trusted.
-const frontFaceKeywords = (scryfallData, isDoubleFaced) => {
-  const all = scryfallData.keywords || [];
-  if (!isDoubleFaced || all.length === 0) return all;
-  const mentions = (text, keyword) =>
-    new RegExp(`\\b${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
-      .test(String(text || ''));
-  const front = scryfallData.card_faces[0]?.oracle_text || '';
-  const back = scryfallData.card_faces[1]?.oracle_text || '';
-  return all.filter(k => !(mentions(back, k) && !mentions(front, k)));
-};
+const frontFaceKeywords = (raw,isDoubleFaced,index=0) => isDoubleFaced ? keywordsForFace(raw,index) : raw.keywords || [];
 
 /**
  * Extracts unified properties from standard and double-faced Scryfall cards.
@@ -243,8 +239,11 @@ export const extractCardProperties = (scryfallData) => {
     id: scryfallData.id,
     name,
     ...(scryfallData.layout ? { layout: scryfallData.layout } : {}),
-    ...(scryfallData.card_faces?.length ? { cardFaces: scryfallData.card_faces.map(face => ({
-      name: face.name, typeLine: face.type_line || ''
+    ...(scryfallData.card_faces?.length ? { cardFaces: scryfallData.card_faces.map((face,index) => ({
+      name: face.name, typeLine: face.type_line || '', rulesText: face.oracle_text || '',
+      keywords:frontFaceKeywords(scryfallData,true,index),
+      manaCost: face.mana_cost || '', power: face.power ?? null, toughness: face.toughness ?? null,
+      loyalty: face.loyalty ?? null, colors: face.colors || [], imageUrl: face.image_uris?.normal || ''
     })) } : {}),
     imageUrl,
     backImageUrl,
@@ -298,25 +297,27 @@ const offlineCardDetails = (cardName) => {
  */
 export const fetchCardDetails = async (cardName) => {
   const cached = getCachedCard(cardName);
-  if (cached) return cached;
+  if (cached && (!needsFaceRefresh(cached)||faceRefreshFailures.has(normalizeName(cardName)))) return cached;
   const key = normalizeName(cardName);
   if (pendingCards.has(key)) return pendingCards.get(key);
-  const pending = fetchUncachedCard(cardName).finally(() => pendingCards.delete(key));
+  const pending = fetchUncachedCard(cardName).then(result=>{
+    if(cached&&result.error){faceRefreshFailures.add(key);return cached;}
+    return result;
+  }).finally(() => pendingCards.delete(key));
   pendingCards.set(key, pending);
   return pending;
 };
 
+const needsFaceRefresh=card=>card?.name?.includes(' // ')&&(!card.layout||!card.cardFaces?.length||
+ card.layout==='modal_dfc'&&card.cardFaces.some(face=>typeof face.rulesText!=='string')&&!card.backRulesText);
+
 // Naming a card can choose either face, independently of which face the game
 // currently represents. Refresh legacy combined-name records that predate the
 // face-name/type metadata; ordinary cached names still require no request.
+const faceRefreshFailures=new Set();
 export const fetchCardNameDetails = async (cardName) => {
-  const cached = getCachedCard(cardName);
-  if (!cached?.name.includes(' // ') || cached.cardFaces?.length) return fetchCardDetails(cardName);
-  const key = normalizeName(cardName);
-  if (pendingCards.has(key)) return pendingCards.get(key);
-  const pending = fetchUncachedCard(cardName).finally(() => pendingCards.delete(key));
-  pendingCards.set(key, pending);
-  return pending;
+  const card=await fetchCardDetails(cardName);
+  return needsFaceRefresh(card)?{...card,error:true}:card;
 };
 
 const fetchUncachedCard = async (cardName) => {
@@ -352,8 +353,7 @@ const fetchUncachedCard = async (cardName) => {
  * not the named endpoint). Returns Scryfall-shaped card data or null.
  */
 export const fetchTokenDetails = async (tokenName) => {
-  const cacheKey = `token_${tokenName}`;
-  const cached = getCachedCard(cacheKey);
+  const cached = getCachedCard(tokenName,true);
   if (cached) return cached;
 
   try {
@@ -364,7 +364,7 @@ export const fetchTokenDetails = async (tokenName) => {
     const raw = (data.data || [])[0];
     if (!raw) return null;
     const card = extractCardProperties(raw);
-    saveCachedCard(cacheKey, card);
+    saveCachedCard(tokenName, card, true);
     return card;
   } catch (error) {
     console.error(`Error fetching token "${tokenName}":`, error);
@@ -403,7 +403,7 @@ export const bulkFetchCards = async (cardNamesList, onProgress = () => {}) => {
   const misses = [];
   uniqueNames.forEach(name => {
     const cached = getCachedCard(name);
-    if (cached) cards[name] = cached;
+    if (cached && !needsFaceRefresh(cached)) cards[name] = cached;
     else misses.push(name);
   });
 

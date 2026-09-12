@@ -74,8 +74,8 @@ describe('3A — every AI delay comes from the table (§10.7, rule 12)', () => {
     const used = new Set([...code.matchAll(/\bdelayFor\('([A-Za-z]+)'[,)]/g)].map(m => m[1]));
     const dynamic = [...code.matchAll(/\bdelayFor\(([^')][^)]*)\)/g)].map(m => m[1]).filter(a => a !== 'kind');
     for (const kind of used) expect(Object.keys(TABLE_DELAYS), `delayFor('${kind}')`).toContain(kind);
-    // the three dynamic reads (the mulligan seat, the blocks window, the pass) pick between named kinds
-    expect(dynamic.length).toBe(3);
+    // the two dynamic reads (the mulligan seat and the pass) pick between named kinds
+    expect(dynamic.length).toBe(2);
     for (const kind of Object.keys(TABLE_DELAYS)) expect(SRC, `TABLE_DELAYS.${kind} unused`).toContain(`'${kind}'`);
     // …and the flag is never left to its default: every call site says whether the human is in the transition.
     expect((code.match(/\bdelayFor\('[A-Za-z]+'\)/g) || []).length).toBe(0);

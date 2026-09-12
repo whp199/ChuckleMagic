@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {connect,openApp} from './lib/cdp.mjs';
+const fixture=async name=>JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/'+name+'.json',import.meta.url),'utf8')).cards;
+const base=JSON.parse(await readFile(new URL('../scenarios/tutors-untap.json',import.meta.url),'utf8'));
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat_configs_v1:'{}',player_seat_ai:'0',table_speed:'instant',taunts_enabled:'false',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
+for(const c of [...await fixture('included-precons'),...await fixture('edhrec-targeted-protection'),...await fixture('edhrec-counter-growth')])storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
+const cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;'),empty={library:Array(12).fill('Forest')},bill='Bristly Bill, Spine Sower';
+const load=(player,extra={})=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,player:{...empty,...player},ai:empty,ai2:empty,ai3:empty,...extra})});`);
+const progress=(condition,label)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.priorityPlayer==='player'&&s.stack.length&&!p)window.__chuckle.do.pass();return false;`,25000,label);
+const finish=()=>progress('!s.stack.length&&!p','resolved stack');
+const target=async(name,side='player')=>cdp.evaluate(`window.__chuckle.do.target(${JSON.stringify(name)},${JSON.stringify(side)});`);
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
+ await load({battlefield:['Plaza of Heroes',bill,'Grizzly Bears'],mana:{C:3}});await cdp.evaluate("window.__chuckle.do.activate('Plaza of Heroes');");
+ await progress("p?.kind==='targeting'",'Plaza target');await target('Grizzly Bears');let s=await raw();assert.equal(s.playerManaPool.C,3);assert.equal(s.playerExile.length,0);
+ await target(bill);await progress('s.stack.length>0','Plaza paid');s=await raw();assert.equal(s.playerExile[0].name,'Plaza of Heroes');assert.equal(s.playerManaPool.C,0);
+ const capture=await cdp.evaluate("return window.__chuckle.do.capture('plaza-protection');");assert.equal((await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(capture)});`)).ok,true);
+ await finish();s=await raw();const protectedCreature=s.playerBattlefield.find(c=>c.name===bill);assert.equal(protectedCreature.hexproof,true);assert.equal(protectedCreature.indestructible,true);
+ console.log('PASS: Plaza rejects nonlegendary targets before costs, exiles itself as payment, and its pending protection survives capture and restore.');
+ await load({battlefield:["Shizo, Death's Storehouse",bill],mana:{B:1}});await cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify("Shizo, Death's Storehouse")});`);
+ await progress("p?.kind==='targeting'",'Shizo target');await target(bill);await progress('s.stack.length>0','Shizo paid');await finish();s=await raw();assert.equal(s.playerBattlefield.find(c=>c.name===bill).fear,true);
+ console.log('PASS: Shizo pays one black and taps to grant fear to its chosen legendary creature.');
+ await load({battlefield:['Access Tunnel',{name:'Grizzly Bears',counters:{'+1/+1':1}}],mana:{C:3}},{ai2:{...empty,battlefield:[{name:'Grizzly Bears',counters:{'+1/+1':2}}]}});
+ await cdp.evaluate("window.__chuckle.do.activate('Access Tunnel');");await progress("p?.kind==='targeting'",'Tunnel target');await target('Grizzly Bears','ai2');assert.equal((await raw()).playerManaPool.C,3);
+ await target('Grizzly Bears');await progress('s.stack.length>0','Tunnel paid');await finish();s=await raw();assert.equal(s.playerBattlefield.find(c=>c.name==='Grizzly Bears').unblockable,true);
+ console.log('PASS: Access Tunnel rejects a four-power creature and makes the selected three-power creature unblockable.');
+ await load({battlefield:['Shadowspear'],mana:{C:1}},{ai2:{...empty,battlefield:['Darksteel Citadel']}});
+ await cdp.evaluate("window.__chuckle.do.activate('Shadowspear');");await progress("p?.kind==='abilityPicker'",'Shadowspear ability');await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>b.id.startsWith('btn-ability-')&&b.innerText.includes('lose hexproof')).click();");
+ await progress('s.stack.length>0','Shadowspear paid');await finish();s=await raw();assert.deepEqual(s.ai2Battlefield[0].tempLostKeywords,['hexproof','indestructible']);
+ console.log('PASS: Shadowspear resolves without targeting and removes indestructible even from an opposing land.');
+}finally{cdp.close();}

@@ -250,29 +250,30 @@ export const aiSucceeded = (health) => {
 };
 
 // ---------------------------------------------------------------------------
-// The live holder. One per session, fed by every backend call, so the two actor
+// The live holders. One per seat per session, so one model recovering cannot
+// clear a different model’s outage. The two actor
 // entry points (`queryGeminiAi` for the turn, `queryAiResponse` for a priority
-// window) and the chat cannot each keep their own idea of whether the AI is up.
+// window) share the health for that seat.
 //
 // The REDUCER above is pure and separately tested; this is only the box it sits
 // in, with an explicit reset so tests are not order-dependent.
 
-let current = freshAiHealth();
+const current = new Map();
 
-export const getAiHealth = () => current;
-export const resetAiHealth = () => { current = freshAiHealth(); };
+export const getAiHealth = (seat = 'ai') => current.get(seat) || freshAiHealth();
+export const resetAiHealth = () => { current.clear(); };
 
 /** Classify, fold, and report. `announce` is non-null only on a transition. */
-export const noteAiFailure = (error, turnNumber = null) => {
+export const noteAiFailure = (error, turnNumber = null, seat = 'ai') => {
   const kind = classifyAiFailure(error);
-  const { health, announce } = aiFailed(current, kind, turnNumber);
-  current = health;
+  const { health, announce } = aiFailed(getAiHealth(seat), kind, turnNumber);
+  current.set(seat, health);
   return { kind, health, announce };
 };
 
 /** Fold a success. `announce` is 'recovered' only on the down -> up edge. */
-export const noteAiSuccess = () => {
-  const { health, announce } = aiSucceeded(current);
-  current = health;
+export const noteAiSuccess = (seat = 'ai') => {
+  const { health, announce } = aiSucceeded(getAiHealth(seat));
+  current.set(seat, health);
   return { health, announce };
 };

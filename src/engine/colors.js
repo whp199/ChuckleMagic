@@ -7,8 +7,10 @@ export const COLOR_WORDS = ['white', 'blue', 'black', 'red', 'green'];
 export const COLOR_LETTERS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
 
 /** The set of colors a card is (lowercase words). */
-export const cardColors = (card) => {
+export const cardColors = (card, statics) => {
   const colors = new Set();
+  const override=typeof statics?.get==='function' ? statics.get(card?.instanceId)?.colorOverride : null;
+  if(Array.isArray(override))return new Set(override);
   if (Array.isArray(card?.tempColors)) {
     card.tempColors.forEach(l=>{const word=COLOR_LETTERS[l];if(word)colors.add(word);});
     return colors;

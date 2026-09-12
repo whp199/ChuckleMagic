@@ -1,3 +1,4 @@
+import {canTransform} from './transform';
 // Token copies (0.7.1 Q1). One place that answers "what does a token copy of
 // this permanent look like?".
 //
@@ -107,6 +108,8 @@ export const tokenCopySpec = (source, { controller, amount = 1, copyingSpell = f
     name: source.name,
     ...(source.cardFaces ? {cardFaces:source.cardFaces} : {}),
     ...(source.layout ? {layout:source.layout} : {}),
+    ...(canTransform(source)?{transformingToken:true,transformFaceIndex:source.transformFaceIndex||0,
+      ...(source.transformFront?{transformFront:source.transformFront}:{})}:{}),
     ...(copyingSpell && source.bestowed ? { bestowed: true, bestowOriginal: { ...source.bestowOriginal } } : {}),
     // A copy of a token is still a token, and must not become "Token Token …".
     typeLine: /^token\b/i.test(printedType) ? printedType : `Token ${printedType}`.trim(),
@@ -114,7 +117,7 @@ export const tokenCopySpec = (source, { controller, amount = 1, copyingSpell = f
     toughness: printedToughness ?? null,
     color: source.color || '',
     ...(source.manaCost !== undefined ? { manaCost: source.manaCost } : {}),
-    ...(source.cmc !== undefined ? { cmc: source.cmc } : {}),
+    ...(source.cmc !== undefined ? { cmc: source.transformFaceIndex===1&&!canTransform(source)?0:source.cmc } : {}),
     ...(Array.isArray(source.colors) ? { colors: [...source.colors] } : {}),
     ...(Array.isArray(source.keywords) ? { keywords: [...source.keywords] } : {}),
     rulesText: source.rulesText || '',
@@ -131,6 +134,16 @@ export const tokenCopySpec = (source, { controller, amount = 1, copyingSpell = f
     amount,
     custom: true
   };
+};
+
+/** Embalm/eternalize exceptions become copiable values of the new token. */
+export const graveyardTokenCopySpec = (source,controller,{eternalize}) => {
+  const copy=tokenCopySpec(source,{controller});
+  if(!copy)return null;
+  const hasZombie=/\bZombie\b/i.test(copy.typeLine.split('—')[1]||'');
+  return {...copy,manaCost:'',cmc:0,colors:[eternalize?'B':'W'],color:eternalize?'black':'white',
+    typeLine:hasZombie?copy.typeLine:copy.typeLine.includes('—')?`${copy.typeLine} Zombie`:`${copy.typeLine} — Zombie`,
+    ...(eternalize?{power:4,toughness:4}:{})};
 };
 
 /**

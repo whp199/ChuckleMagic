@@ -45,8 +45,10 @@ export const buildSelectableCheck = ({
       // 0.6.0 E8c-3 — "not named X" (Burning-Rune Demon). Checked before
       // `any`, which otherwise short-circuits every restriction.
       if (cardFilter.notName && name === String(cardFilter.notName).toLowerCase()) return false;
+      if(cardFilter.manaCosts&&!cardFilter.manaCosts.includes(String(card.manaCost||'').replace(/\s+/g,'').toUpperCase()))return false;
       if (cardFilter.mvMax != null && (!Number.isFinite(cardFilter.mvMax) ||
           Number(card.cmc ?? card.manaValue ?? 0) > cardFilter.mvMax)) return false;
+      if(cardFilter.excludedTypes?.some(t=>type.includes(t)))return false;
       if (cardFilter.any) return true;
       if (cardFilter.basicOnly && !type.includes('basic')) return false;
       if (cardFilter.types?.length && !cardFilter.types.some(t => type.includes(t))) return false;

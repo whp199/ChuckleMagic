@@ -1,3 +1,4 @@
+import {keywordsForFace} from '../../src/engine/printedFaceKeywords.js';
 // Shared deck loading for the diagnostic scripts (0.3.3 U1).
 //
 // deck-report.mjs and coverage-report.mjs both need: parse a decklist, resolve
@@ -330,14 +331,19 @@ export const toEngineCard = (c, index) => {
     // player's, so owner-routed effects land somewhere real.
     owner: 'player',
     name: c.name,
-    typeLine: c.type_line || face?.type_line || '',
+    typeLine: face?.type_line || c.type_line || '',
     rulesText: c.oracle_text ?? face?.oracle_text ?? '',
     manaCost: c.mana_cost ?? face?.mana_cost ?? '',
     cmc: c.cmc ?? 0,
     power: c.power ?? face?.power ?? null,
     toughness: c.toughness ?? face?.toughness ?? null,
     loyalty: c.loyalty ?? face?.loyalty ?? null,
-    keywords: c.keywords || []
+    keywords: keywordsForFace(c),
+    colors: face?.colors || c.colors || [],
+    layout: c.layout,
+    backRulesText:c.card_faces?.[1]?.oracle_text,
+    cardFaces:c.card_faces?.map((f,index)=>({name:f.name,keywords:keywordsForFace(c,index),typeLine:f.type_line,rulesText:f.oracle_text,manaCost:f.mana_cost,
+      colors:f.colors,power:f.power,toughness:f.toughness,loyalty:f.loyalty}))
   };
 };
 
@@ -350,9 +356,12 @@ export const loadEngine = async () => {
     planeswalkers: await server.ssrLoadModule('/src/engine/planeswalkers.js'),
     effects: await server.ssrLoadModule('/src/engine/effects.js'),
     statics: await server.ssrLoadModule('/src/engine/statics.js'),
+    drawLimits: await server.ssrLoadModule('/src/engine/drawLimits.js'),
     replacements: await server.ssrLoadModule('/src/engine/replacements.js'),
     triggers: await server.ssrLoadModule('/src/services/triggers.js'),
     landEntry: await server.ssrLoadModule('/src/engine/landEntry.js'),
+    modalFaces: await server.ssrLoadModule('/src/engine/modalFaces.js'),
+    transform: await server.ssrLoadModule('/src/engine/transform.js'),
     // getManaProduction / hasKeyword are rungs too — coverage-report scores
     // against them so mana rocks and vanilla creatures aren't called "silent".
     rules: await server.ssrLoadModule('/src/services/rules.js'),

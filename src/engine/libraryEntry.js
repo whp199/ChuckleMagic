@@ -4,7 +4,7 @@ import {registerEntryTransaction, parkEntryTransaction, parkEntryCloneTransactio
 import {asSeat, zoneKey, labelFor} from './seats';
 import {shuffle} from '../services/gameEngine';
 import {isAura} from './auras';
-import {cloneShapeOf} from './abilities';
+import {cloneShapeOf,toMutations} from './abilities';
 import {asEntersChoice} from './asEnters';
 
 // A printed non-Aura may copy an Aura as it enters. Keep its library origin
@@ -12,7 +12,7 @@ import {asEntersChoice} from './asEnters';
 export const shouldDeferLibraryEntry = card => isAura(card) || !!cloneShapeOf(card) || asEntersChoice(card)?.kind==='chapter';
 
 const requestFields = ['card', 'newStack', 'mode', 'lookedIds', 'slotConfig', 'sourceCardName',
-  'reveal', 'hideawayOf', 'grantPermission', 'declined'];
+  'bottomOrder','privateSelection','reveal', 'hideawayOf', 'grantPermission', 'declined', 'afterSearchEffects', 'spellController', 'exileOnResolve', 'rebound'];
 
 /** Complete an already selected library search/look without lifting its cards
  * out of the source library until every mandatory entry choice is answered.
@@ -72,7 +72,7 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   for (const destination of ['hand', 'graveyard']) {
     const key = zoneKey(controller, destination === 'hand' ? 'Hand' : 'Graveyard');
     next[key] = [...(next[key] || []), ...(assignments[destination] || [])];
-    for (const card of assignments[destination] || []) next.logHistory.push(`${label} puts "${card.name}" into their ${destination}.`);
+    for (const card of request.privateSelection?[]:assignments[destination] || []) next.logHistory.push(`${label} puts "${card.name}" into their ${destination}.`);
   }
   for (const card of assignments.exile || []) {
     const key = zoneKey(request.grantPermission ? request.libraryOwner : controller, 'Exile');
@@ -85,9 +85,17 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
     next[hand] = [...(next[hand] || []), low];next[grave] = [...(next[grave] || []), high];
   }
   next.logHistory = [...next.logHistory, request.mode === 'lookPick'
-    ? `${labelFor(request.libraryOwner)} puts ${remaining.length} card(s) on the bottom of their library in a random order.`
+    ? `${labelFor(request.libraryOwner)} puts ${Object.values(assignments).flat().length} card(s) into the chosen zone and ${remaining.length} card(s) on the bottom of their library in ${request.bottomOrder==='chosen'?'the chosen':'a random'} order.`
     : request.declined ? `${label} declines to search their library.` : `${label} shuffles their library.`];
-  return applyMutations(next, [], controller, {...ctx, resolvingCard: request.card});
+  return finishSearchSpell(next, request.card, request.spellController || controller, request.afterSearchEffects,
+    {...ctx,...(request.exileOnResolve !== undefined ? {exileOnResolve:request.exileOnResolve} : {}),
+      ...(request.rebound !== undefined ? {rebound:request.rebound} : {})});
 };
 
 registerEntryTransaction('libraryEntry', completeLibraryEntry);
+
+// All tutor finishes share the ordinary spell-disposal path, including copies,
+// flashback and effects that shuffle or exile the resolving spell itself.
+export const finishSearchSpell = (state, card, controller, afterSearchEffects = [], ctx = {}) =>
+  applyMutations(state, toMutations({effects:afterSearchEffects},{controller,sourceCard:card,state}),
+    controller, {...ctx,resolvingCard:card});

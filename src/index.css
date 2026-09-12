@@ -1,4 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap');
+@import './themes.css';
 
 :root {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
@@ -6,7 +7,7 @@
   font-weight: 400;
 
   color-scheme: dark;
-  color: #e2e8f0;
+  color: var(--text-primary);
   background-color: #050308;
 
   font-synthesis: none;
@@ -218,12 +219,12 @@ h1, h2, h3, h4, h5, h6 {
   font-weight: 700;
   font-size: 0.72rem;
   letter-spacing: -0.015em;
-  color: #f1f5f9;
+  color: var(--text-heading);
 }
 
 .card-oracle-text {
   font-size: 0.58rem;
-  color: #cbd5e1;
+  color: var(--text-soft);
   line-height: 1.3;
   margin: 4px 0;
   display: -webkit-box;
@@ -248,7 +249,7 @@ h1, h2, h3, h4, h5, h6 {
   font-size: 0.65rem;
   font-weight: 700;
   font-family: 'Outfit', sans-serif;
-  color: #e2e8f0;
+  color: var(--text-primary);
 }
 
 /* Animations */
@@ -336,7 +337,7 @@ h1, h2, h3, h4, h5, h6 {
 .btn-secondary {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  color: #cbd5e1;
+  color: var(--text-soft);
   padding: 8px 16px;
   border-radius: 8px;
   font-weight: 500;
@@ -531,7 +532,7 @@ h1, h2, h3, h4, h5, h6 {
   position: relative;
   font-size: 0.7rem;
   font-weight: 600;
-  color: #64748b;
+  color: var(--text-muted);
   padding: 5px 12px;
   border-radius: 20px;
   border: 1px solid transparent;
@@ -546,7 +547,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .phase-step.done {
-  color: #475569;
+  color: var(--text-subtle);
 }
 
 .phase-step.clickable {
@@ -554,7 +555,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .phase-step.clickable:hover {
-  color: #cbd5e1;
+  color: var(--text-soft);
   background: rgba(255, 255, 255, 0.05);
 }
 
@@ -878,5 +879,4 @@ h1, h2, h3, h4, h5, h6 {
   80% { outline-color: rgba(253, 230, 138, 0.6); }
   100% { outline-color: rgba(253, 230, 138, 0.35); }
 }
-
 

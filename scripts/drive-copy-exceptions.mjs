@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {connect,openApp} from './lib/cdp.mjs';
+const fixture=JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/edhrec-copy-exceptions.json',import.meta.url),'utf8')).cards;
+const base=JSON.parse(await readFile(new URL('../scenarios/tutors-untap.json',import.meta.url),'utf8'));
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat_configs_v1:'{}',player_seat_ai:'0',table_speed:'instant',taunts_enabled:'false',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
+for(const c of fixture)storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
+const cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;'),empty={library:Array(12).fill('Forest')};
+const load=spec=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,phase:'main1',player:empty,ai:empty,ai2:empty,ai3:empty,...spec})});`);
+const progress=(condition,label,advance=false)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.priorityPlayer==='player'&&(${advance}||s.stack.length)&&!p&&!s.pendingZoneTarget)window.__chuckle.do.pass();return false;`,20000,label);
+const finish=()=>progress('!s.stack.length&&!p','resolve stack');
+const clean=s=>assert.equal(s.logHistory.some(l=>/could not resolve|enactor|unknown mutation/i.test(l)),false);
+const save=async()=>{const saved=await cdp.evaluate("return window.__chuckle.do.capture('Token copy exceptions');");assert.equal((await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(saved)});`)).ok,true);};
+const castCopy=async()=>{await cdp.evaluate("window.__chuckle.do.cast(\"Irenicus's Vile Duplication\");");await cdp.until("return window.__chuckle.do.prompt()?.kind==='targeting';",5000,'Duplication target');};
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
+ await load({player:{...empty,battlefield:[{name:'Lathril, Blade of the Elves',tapped:true}],hand:['Helm of the Host'],mana:{C:9}}});
+ await cdp.evaluate("window.__chuckle.do.cast('Helm of the Host');");await progress("s.stack.some(i=>i.card.name==='Helm of the Host')",'paid Helm');await finish();
+ await cdp.evaluate("window.__chuckle.do.activate('Helm of the Host');");await cdp.until("return !!window.__chuckle.do.prompt();",5000,'equip choice');
+ if((await cdp.evaluate('return window.__chuckle.do.prompt();')).kind==='abilityPicker')await cdp.evaluate("document.querySelector('[id^=btn-ability-]').click();");
+ await cdp.until("return window.__chuckle.do.prompt()?.kind==='targeting';",5000,'equip target');await cdp.evaluate("window.__chuckle.do.target('Lathril, Blade of the Elves','player');");await progress('s.stack.length>0','paid equip');await finish();
+ await progress("s.stack.some(i=>i.card.isTrigger&&i.card.originalCard?.name==='Helm of the Host')",'begin-combat trigger',true);await save();await finish();let s=await raw(),token=s.playerBattlefield.find(c=>c.isToken);assert.ok(token);assert.doesNotMatch(token.typeLine,/legendary/i);assert.ok(token.permanentKeywords.includes('haste'));
+ await progress("s.currentPhase==='declareAttackers'",'attack step',true);await cdp.evaluate("document.getElementById('btn-attack-all').click();");await cdp.until("return !!document.getElementById('btn-attack-target-ai3');",5000,'bulk attack target');await cdp.evaluate("document.getElementById('btn-attack-target-ai3').click();");await cdp.until("return window.__chuckle.state.playerBattlefield.some(c=>c.isToken&&c.attacking);",5000,'new token attacks');clean(await raw());
+ console.log('PASS: Paid Helm and equip create a saved nonlegendary copy that can attack immediately while its original remains tapped.');
+ await load({player:{...empty,battlefield:['Lathril, Blade of the Elves'],hand:["Irenicus's Vile Duplication"],mana:{U:1,C:3}},ai3:{...empty,battlefield:['Grizzly Bears']}});await castCopy();
+ await cdp.evaluate("window.__chuckle.do.target('Grizzly Bears','ai3');");await cdp.until("return window.__chuckle.state.logHistory.some(l=>/choose one of your own/i.test(l));",5000,'illegal target refused');s=await raw();assert.equal(s.stack.length,0);assert.equal(s.playerManaPool.U,1);
+ await cdp.evaluate("window.__chuckle.do.target('Lathril, Blade of the Elves','player');");await progress("s.stack.some(i=>i.card.name===\"Irenicus's Vile Duplication\")",'paid Duplication');await save();await finish();s=await raw();token=s.playerBattlefield.find(c=>c.isToken);assert.ok(token);assert.doesNotMatch(token.typeLine,/legendary/i);assert.match(token.rulesText,/Flying/);clean(s);
+ console.log('PASS: Duplication refuses an opposing target before payment, then its saved legal cast creates a flying nonlegendary copy.');
+ await load({player:{...empty,battlefield:['Lathril, Blade of the Elves','Mountain'],hand:["Irenicus's Vile Duplication",'Lightning Bolt'],mana:{U:1,C:3}}});await castCopy();await cdp.evaluate("window.__chuckle.do.target('Lathril, Blade of the Elves','player');");await progress("s.stack.some(i=>i.card.name===\"Irenicus's Vile Duplication\")",'copy spell waiting');
+ await cdp.evaluate("window.__chuckle.do.cast('Lightning Bolt');");await cdp.until("return window.__chuckle.do.prompt()?.kind==='zoneTarget';",5000,'Bolt response target');await cdp.evaluate("window.__chuckle.do.zoneTarget('Lathril, Blade of the Elves','player');");await progress('s.stack.length===2','Bolt response paid');await finish();s=await raw();assert.equal(s.playerBattlefield.filter(c=>c.isToken).length,0);assert.ok(s.playerGraveyard.some(c=>c.name==='Lathril, Blade of the Elves'));clean(s);
+ console.log('PASS: Killing Duplication’s target with a real response spell makes it fizzle without a token.');
+ await load({phase:'beginCombat',player:{...empty,battlefield:[{name:'Helm of the Host',attachedToName:'Lathril, Blade of the Elves',attachedToSeat:'ai3'}]},ai3:{...empty,battlefield:['Lathril, Blade of the Elves']}});
+ await progress("s.playerBattlefield.some(c=>c.isToken)",'foreign equipped creature copied');s=await raw();assert.equal(s.ai3Battlefield.filter(c=>c.isToken).length,0);assert.ok(s.playerBattlefield.some(c=>c.isToken&&c.name==='Lathril, Blade of the Elves'));clean(s);
+ console.log('PASS: Helm’s controller receives the copy when it equips a creature controlled by the fourth seat.');
+}finally{cdp.close();}

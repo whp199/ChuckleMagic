@@ -1,0 +1,23 @@
+.seat-ai-model { display: flex; align-items: center; gap: 10px; width: 100%; flex-shrink: 0; padding: 10px 12px; border: 1px solid var(--ui-border-strong); border-radius: 10px; background: var(--bg-card); color: var(--text-primary); text-align: left; cursor: pointer; }
+.seat-ai-model > span:nth-child(2) { flex: 1; min-width: 0; }
+.seat-ai-model-caption { display: block; font-size: .6rem; color: var(--text-secondary); margin-bottom: 3px; }
+.seat-ai-model strong { display: block; font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat-ai-model-change { color: var(--accent-purple); font-size: .67rem; }
+.seat-ai-dialog { width: min(620px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); padding: 0; box-sizing: border-box; border: 1px solid var(--ui-border-strong); border-radius: 18px; background: var(--bg-dark); color: var(--text-primary); box-shadow: 0 24px 90px #0009; }
+.seat-ai-dialog::backdrop { background: #000b; backdrop-filter: blur(6px); }
+.seat-ai-dialog header, .seat-ai-dialog footer { padding: 22px; display: flex; align-items: center; gap: 12px; }
+.seat-ai-dialog header { justify-content: space-between; border-bottom: 1px solid var(--ui-border); }
+.seat-ai-dialog header p { color: var(--accent-purple); font-size: .65rem; letter-spacing: .1em; margin-bottom: 6px; }
+.seat-ai-dialog h2 { font-size: 1.25rem; overflow-wrap: anywhere; }
+.seat-ai-fields { display: flex; flex-direction: column; gap: 16px; padding: 22px; }
+.seat-ai-fields p, .seat-ai-dialog footer p { font-size: .76rem; color: var(--text-secondary); line-height: 1.5; margin: 0; }
+.seat-ai-fields label { display: flex; flex-direction: column; gap: 6px; font-size: .8rem; font-weight: 650; }
+.seat-ai-fields input, .seat-ai-fields select { width: 100%; box-sizing: border-box; min-width: 0; padding: 10px; border: 1px solid var(--ui-border-strong); border-radius: 8px; background: var(--input-bg); color: var(--text-primary); font: inherit; font-weight: 400; }
+.seat-ai-key, .seat-ai-actions { display: flex; gap: 8px; }
+.seat-ai-key input { flex: 1; }
+.seat-ai-actions { flex-wrap: wrap; }
+.seat-ai-dialog button { font-size: .75rem; }
+.seat-ai-dialog footer { border-top: 1px solid var(--ui-border); flex-wrap: wrap; justify-content: flex-end; }
+.seat-ai-dialog footer p { flex: 1; min-width: 200px; }
+.seat-ai-fields .seat-ai-error { color: var(--status-danger); }
+@media (max-width: 600px) { .seat-ai-dialog header, .seat-ai-fields, .seat-ai-dialog footer { padding: 18px; } .seat-ai-dialog footer p { flex-basis: 100%; } }

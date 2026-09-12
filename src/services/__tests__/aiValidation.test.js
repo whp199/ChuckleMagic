@@ -106,8 +106,8 @@ describe('validateAiAction', () => {
   });
 
   it('PLAY_LAND requires a land in hand', () => {
-    expect(validateAiAction(state(), { type: 'PLAY_LAND', cardId: 'ai_h2' }).ok).toBe(true);
-    expect(validateAiAction(state(), { type: 'PLAY_LAND', cardId: 'ai_h1' }).ok).toBe(false);
+    expect(validateAiAction({...state(),currentPhase:'main1',activePlayer:'ai',priorityPlayer:'ai'}, { type: 'PLAY_LAND', cardId: 'ai_h2' }).ok).toBe(true);
+    expect(validateAiAction({...state(),currentPhase:'main1',activePlayer:'ai',priorityPlayer:'ai'}, { type: 'PLAY_LAND', cardId: 'ai_h1' }).ok).toBe(false);
   });
 
   it('DECLARE_ATTACK enforces summoning sickness', () => {

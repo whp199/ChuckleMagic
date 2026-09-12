@@ -1,19 +1,8 @@
 // Maximum hand size and the cleanup discard (CR 514.1). 0.4.4 A2.
 //
-// Reported live as simply missing: "there is no keeping track of max hand size
-// and discarding down to hand size when necessary." It was not a bug — nothing
-// in this engine had ever done it, for either side. `phases.js` says so in as
-// many words: "there is no cleanup step, deliberately."
-//
-// WHERE it happens, and why not a real cleanup step: CR 514 puts this in a
-// cleanup step after the end step, during which no player receives priority
-// unless something triggers. Adding a sixth turn step would mean touching the
-// phase ribbon, `progressPhase`, the priority machine and every stop — for a
-// step that, in a two-player game with no cleanup triggers, is only ever
-// "discard down, untap nothing, move on". So it runs on the way OUT of the end
-// step, through the one funnel 0.4.4 A1 built for exactly this kind of
-// turn-based action. If cleanup triggers ever matter, that is when the step
-// earns its own entry in STEPS.
+// The cleanup-step runner uses this calculation for both an automatic discard
+// and a saved human choice. Cleanup triggers open priority in the same turn;
+// once they resolve, another cleanup recalculates the current maximum.
 
 import { zoneKey, asSeat } from './seats';
 

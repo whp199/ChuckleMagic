@@ -39,7 +39,7 @@ describe('the auto-answer reads the engine’s keep-sacrifice policy', () => {
   it('answers through `keepSacrificePolicy`, handed the request itself', () => {
     expect(CODE).toMatch(
       // EDHREC — the pool takes the request's nontoken flag (Accursed Marauder).
-      /const pool = sacrificePool\(s\.playerBattlefield, req\.filter \|\| 'creature', \{ nontoken: !!req\.nontoken \}\);\s*handleCompleteKeepSacrifice\(keepSacrificePolicy\(pool, req\)\);/
+      /const pool = sacrificePool\(s\.playerBattlefield, req\.filter \|\| 'creature', \{ nontoken: !!req\.nontoken, staticsMap:computeStatics\(s\) \}\);\s*handleCompleteKeepSacrifice\(keepSacrificePolicy\(pool, req\)\);/
     );
   });
 

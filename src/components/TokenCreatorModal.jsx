@@ -73,7 +73,7 @@ export default function TokenCreatorModal({ onCreate, onClose, sides = DEFAULT_S
             <Copy size={17} style={{ color: '#c084fc' }} />
             Create Tokens
           </h2>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
             <X size={18} />
           </button>
         </div>
@@ -96,29 +96,29 @@ export default function TokenCreatorModal({ onCreate, onClose, sides = DEFAULT_S
 
         <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: '8px', marginBottom: '10px' }}>
           <div>
-            <label style={{ fontSize: '0.62rem', fontWeight: 700, color: '#94a3b8', display: 'block', marginBottom: '3px' }}>NAME</label>
+            <label style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '3px' }}>NAME</label>
             <input style={{ ...inputStyle, width: '100%' }} value={name}
               onChange={e => { setName(e.target.value); setIsQuickPick(false); }} />
           </div>
           <div>
-            <label style={{ fontSize: '0.62rem', fontWeight: 700, color: '#94a3b8', display: 'block', marginBottom: '3px' }}>POWER</label>
+            <label style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '3px' }}>POWER</label>
             <input style={{ ...inputStyle, width: '100%' }} type="number" min={0} value={power}
               onChange={e => { setPower(e.target.value); setIsQuickPick(false); }} />
           </div>
           <div>
-            <label style={{ fontSize: '0.62rem', fontWeight: 700, color: '#94a3b8', display: 'block', marginBottom: '3px' }}>TOUGH.</label>
+            <label style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '3px' }}>TOUGH.</label>
             <input style={{ ...inputStyle, width: '100%' }} type="number" min={1} value={toughness}
               onChange={e => { setToughness(e.target.value); setIsQuickPick(false); }} />
           </div>
           <div>
-            <label style={{ fontSize: '0.62rem', fontWeight: 700, color: '#94a3b8', display: 'block', marginBottom: '3px' }}>COUNT</label>
+            <label style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '3px' }}>COUNT</label>
             <input style={{ ...inputStyle, width: '100%' }} type="number" min={1} max={20} value={count}
               onChange={e => setCount(e.target.value)} />
           </div>
         </div>
 
         <div style={{ marginBottom: '12px' }}>
-          <label style={{ fontSize: '0.62rem', fontWeight: 700, color: '#94a3b8', display: 'block', marginBottom: '3px' }}>RULES TEXT (keywords like Flying count in combat)</label>
+          <label style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '3px' }}>RULES TEXT (keywords like Flying count in combat)</label>
           <input style={{ ...inputStyle, width: '100%' }} value={rulesText}
             onChange={e => { setRulesText(e.target.value); setIsQuickPick(false); }} placeholder="e.g. Flying, lifelink" />
         </div>

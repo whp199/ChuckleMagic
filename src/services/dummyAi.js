@@ -1,3 +1,5 @@
+import {canTransform,transformFace} from '../engine/transform';
+import {landFaceForPlay} from '../engine/modalFaces';
 import {striveCost, addStriveCost} from '../engine/strive';
 import {archivedCards} from '../engine/sacrificeArchive';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
@@ -9,7 +11,7 @@ import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import { soleChangeTarget, changeTargetSpec } from '../engine/changeTargetSpec';
 import { protectiveChangeTarget } from '../engine/changeTarget';
 import { spellCantBeCountered } from '../engine/uncounterable';
-import { opponentImpulseChoice, playableExiledLands } from '../engine/abilities';
+import { opponentImpulseChoice, playableExiledLands, ghostHandEntries } from '../engine/abilities';
 import { zoneTargetCandidates } from '../engine/zoneTargets';
 import {graveyardReturnShape,graveyardReturnTargetSpec} from '../engine/graveyardReturns';
 import {counterTargetSpec} from '../engine/counterTargets';
@@ -21,6 +23,10 @@ import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 
 import { parseManaCost, solveManaPayment, addCosts, getManaProduction, getCommanderCost, canDeclareAttacker, getStats, totalManaCost, normalizeCounters, manaRestrictionAllows } from './rules';
 import {counterManaShape,bindCounterManaCosts} from '../engine/counterMana';
+import {allocatedManaShape} from '../engine/allocatedMana';
+import {requestAllocatedMana,automaticManaAllocation,manaAllocationYield} from '../engine/manaAllocation';
+import {applyManaTapPlan,payManaPool} from '../engine/manaPool';
+import {manuallyActivatedAbilities,manaAbilityChoices} from '../engine/abilities';
 import { compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
 import { fixedTargetCandidates } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } from '../engine/abilities';
@@ -246,9 +252,13 @@ const heldForResponse = (card) => {
 // included to attach available Equipment to a legal creature; anything
 // it can't read is skipped rather than fired blindly.
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
-const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth']);
+const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection']);
 
 const abilityValue = (ability,state,source) => {
+  if(ability.effects?.length===1&&ability.effects[0].kind==='transformSelf'){
+    const other=canTransform(source)&&transformFace(source,source.transformFaceIndex===1?0:1);
+    return other&&Number(other.power)>Number(source.power||0)?6:0;
+  }
   if(graveyardReturnShape(ability))return zoneTargetCandidates(state,graveyardReturnTargetSpec(ability),'ai').length?6:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='rollArchiveReturn')return state&&archivedCards(state,archiveKey(source)).some(c=>c.owner==='ai')?4:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='artifactReturnEmblem')return 15;
@@ -436,6 +446,44 @@ const counterManaPreparation = (state,candidates) => {
   return null;
 };
 
+// Colored activation costs are paid manually. Plan one paid mana action only
+// when its real payment and production make a previously unaffordable spell
+// payable. The queue replans if tapping causes a trigger before the cast.
+const paidManaPreparation = (state,candidates) => {
+  const battlefield=state.aiBattlefield||[],staticsMap=computeStatics(state);
+  for(const source of battlefield)for(const ability of manuallyActivatedAbilities(source,'battlefield',staticsMap)){
+    const cost=manaCostOf(ability,state,'ai'),allocation=allocatedManaShape(ability);
+    if(ability.kind!=='mana'||!ability.costs.some(c=>c.kind==='tap')||ability.costs.some(c=>!['tap','mana'].includes(c.kind))||
+      !Object.values(cost?.pips||{}).some(n=>n>0)||!validateCosts(ability,source,state,'ai').ok)continue;
+    const payment=solveManaPayment(cost,state.aiManaPool,manaSourcesFor(battlefield,ability,source),0,
+      {battlefield,staticsMap,abilitySource:source,commanderIdentity:commanderIdentity(state.aiCommandZone)});
+    if(!payment.ok)continue;
+    const paid={...state,aiManaPool:payManaPool(state.aiManaPool,payment),aiBattlefield:applyManaTapPlan(battlefield,payment.tapPlan)
+      .map(c=>c.instanceId===source.instanceId?{...c,tapped:true}:c)};
+    for(const intent of candidates){
+      if(!intent.cost||intent.cost.x)continue;
+      const ctx={battlefield,staticsMap,spell:intent.card,commanderIdentity:commanderIdentity(state.aiCommandZone)};
+      if(solveManaPayment(intent.cost,state.aiManaPool,battlefield,0,ctx).ok)continue;
+      let options;
+      if(allocation){
+        const req=requestAllocatedMana(paid,source,ability,'ai').pendingManaAllocation;if(!req)continue;
+        const selected=automaticManaAllocation({...paid,aiHand:[intent.card]},'ai',req.amount),yielded=manaAllocationYield(req,selected);
+        const mana=Object.fromEntries(['W','U','B','R','G','C'].map(c=>[c,(yielded.scaled[c]||0)+(yielded.bonus[c]||0)]));
+        if(req.manaEcho&&yielded.colors.length)mana[yielded.colors[0]]+=req.manaEcho;
+        options=[{mana,selected}];
+      }else options=manaAbilityChoices(ability,{source,state:paid,side:'ai'});
+      for(const option of options){
+        const pool={...paid.aiManaPool};for(const [c,n] of Object.entries(option.mana))pool[c]=(pool[c]||0)+n;
+        if(option.restriction)pool.lots=[...(pool.lots||[]),{id:'paid-mana-policy:'+source.instanceId,mana:option.mana,restriction:option.restriction}];
+        if(!solveManaPayment(intent.cost,pool,paid.aiBattlefield,0,{...ctx,battlefield:paid.aiBattlefield,staticsMap:computeStatics(paid)}).ok)continue;
+        return {action:{type:'ACTIVATE_ABILITY',cardId:source.instanceId,abilityId:ability.id,
+          ...(allocation?{manaAllocation:option.selected}:option.key?{manaColors:option.key}:{})},state:{...paid,aiManaPool:pool}};
+      }
+    }
+  }
+  return null;
+};
+
 export const generateDummyActions = (gameState, { resolutionCardId = null } = {}) => {
   const {
     aiHand = [], aiBattlefield = [],
@@ -455,13 +503,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     // 1. Play a land
     const virtualBattlefield = [...aiBattlefield];
     if (!resolutionCardId && landsPlayedThisTurn < 1) {
-      const land = playableExiledLands(gameState,'ai')[0] || aiHand.find(c => (c.typeLine || '').toLowerCase().includes('land'));
+      const land = [...playableExiledLands(gameState,'ai'),...aiHand,...ghostHandEntries(gameState,'ai').filter(e=>e.landPlay).map(e=>e.card)].map(c=>landFaceForPlay(c)).find(Boolean);
       if (land) {
         // Entry can tap the land, pay life, return another land, or stack a
         // landfall ability. Replan while retaining priority after those real
         // changes commit; a speculative untapped land is not usable mana.
         return { thoughtProcess: `Playing ${land.name} as my land for the turn.`,
-          dialogue: pick(DIALOGUE.land, seed), actions: [{ type: 'PLAY_LAND', cardId: land.instanceId }] };
+          dialogue: pick(DIALOGUE.land, seed), actions: [{ type: 'PLAY_LAND', cardId: land.instanceId, ...(land.modalFaceIndex!==undefined?{faceIndex:land.modalFaceIndex}:{}) }] };
       }
     }
 
@@ -554,6 +602,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const planCost = addlMana ? addCosts(plannedCost, addlMana) : plannedCost;
           const solveCtx = {
             battlefield: virtualBattlefield,
+            graveyard:castState.aiGraveyard,reservedExileIds:castExileSelection(card,castState,'ai',selection.exileIds,selection.additionalCostChoices).ids,
             commanderIdentity: commanderIdentity(aiCommandZone),
             staticsMap: computeStatics(castState),
             allowTokenSelfSac: true, spell: card,
@@ -591,7 +640,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         const fixedTargets = fixedSpellTargetSpec(card, gameState, 'ai');
         if (fixedTargets) {
           const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));
-          const friendly = fixedTargets.action === 'grantAttackToken';
+          const friendly = ['grantAttackToken','counter'].includes(fixedTargets.action);
           const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
             .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,fixedTargets.max).map(c=>c.instanceId);
           if (friendly) {
@@ -791,7 +840,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           thoughts.push(`Casting ${card.name} targeting ${target.name}.`);
           break;
         }
-        if (compiledSpellTargetSpec(card)?.zone==='graveyard') {
+        if(compiledSpellTargetSpec(card)?.zone==='damageTargets'){
+          const candidates=zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai');
+          const target=candidates.find(c=>c.isPlayerTarget&&c.instanceId!=='ai')||candidates.find(c=>c.owner!=='ai');
+          if(!target)continue;
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
+        } else if (compiledSpellTargetSpec(card)?.zone==='graveyard') {
           const target=zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai')[0];
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
@@ -817,11 +871,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     // both pause the queue on the stack, so one per decision cycle.
     if (!actions.some(a => a.type === 'CAST_SPELL')) {
       if(!resolutionCardId){
-        const preparation=counterManaPreparation({...castState,aiBattlefield:virtualBattlefield,
-          landsPlayedThisTurn:actions.some(a=>a.type==='PLAY_LAND')?1:landsPlayedThisTurn},candidates);
+        const preparationState={...castState,aiBattlefield:virtualBattlefield,
+          landsPlayedThisTurn:actions.some(a=>a.type==='PLAY_LAND')?1:landsPlayedThisTurn};
+        const preparation=counterManaPreparation(preparationState,candidates)||paidManaPreparation(preparationState,candidates);
         if(preparation){
           const continuation=generateDummyActions(preparation.state);
-          return {thoughtProcess:`Spending stored counters to fund a Dragon. ${continuation.thoughtProcess}`,dialogue:continuation.dialogue,
+          return {thoughtProcess:`Activating a mana ability to pay for a spell. ${continuation.thoughtProcess}`,dialogue:continuation.dialogue,
             actions:[...actions,preparation.action,...continuation.actions]};
         }
       }

@@ -4,6 +4,7 @@ export const equippedAbilityCopyCost = text => {
  return match?.[1]||null;
 };
 export const hasDemonstrate = card => String(card?.rulesText||'').replace(/\([^)]*\)/g,'').split('\n').some(line=>/^demonstrate\.?$/i.test(line.trim()));
+export const stormInstances = card => String(card?.rulesText||'').replace(/\([^)]*\)/g,'').split('\n').filter(line=>/^storm\.?$/i.test(line.trim())).length;
 
 export const hasOpposingEntryCopy = text => String(text||'').split('\n').some(line=>
  /^(?:[^—.]+ — )?Whenever a creature entering (?:the battlefield )?under an opponent's control causes a triggered ability of that creature to trigger, you may copy that ability\. You may choose new targets for the copy\.?$/i.test(line.trim()));
@@ -26,3 +27,9 @@ export const stackCopy = (original,controller,id,targets={}) => {
 export const rememberCopiedStackItem = (state,original) => ({...state,stack:(state.stack||[]).map(item=>
  item.card?.copyInstruction?.original.instanceId===original.instanceId ? {...item,card:{...item.card,
   copyInstruction:{...item.card.copyInstruction,original}}}:item)});
+
+// A copied spell was never cast. Magecraft explicitly listens to both events.
+export const isMagecraftTrigger = text => /^whenever you cast or copy an instant or sorcery spell$/i.test(String(text||''));
+export const hasSpellTriggerDoubler = card => String(card?.rulesText||'').split('\n').some(line=>
+ /^if you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/i.test(line.trim()));
+export const isInstantSorcerySpell = item => !!item?.card && !(item.isAbility||item.isTrigger||item.card.isAbility||item.card.isTrigger)&&/\b(?:instant|sorcery)\b/i.test(item.card.typeLine||'');

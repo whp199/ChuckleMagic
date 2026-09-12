@@ -1,0 +1,219 @@
+{
+  "cards": [
+    {
+      "name": "Veyran, Voice of Duality",
+      "typeLine": "Legendary Creature \u2014 Efreet Wizard",
+      "rulesText": "Magecraft \u2014 Whenever you cast or copy an instant or sorcery spell, Veyran gets +1/+1 until end of turn.\nIf you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+      "manaCost": "{1}{U}{R}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [
+        "Magecraft"
+      ],
+      "colors": [
+        "R",
+        "U"
+      ],
+      "colorIdentity": [
+        "R",
+        "U"
+      ],
+      "oracleId": "d57a6b19-bd06-4b07-8ee1-0b45612ba9e4"
+    },
+    {
+      "name": "Storm-Kiln Artist",
+      "typeLine": "Creature \u2014 Dwarf Shaman",
+      "rulesText": "This creature gets +1/+0 for each artifact you control.\nMagecraft \u2014 Whenever you cast or copy an instant or sorcery spell, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [
+        "Treasure",
+        "Magecraft"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "a145ff8c-5812-4bcb-bd16-9839dc25121d"
+    },
+    {
+      "name": "Archmage Emeritus",
+      "typeLine": "Creature \u2014 Human Wizard",
+      "rulesText": "Magecraft \u2014 Whenever you cast or copy an instant or sorcery spell, draw a card.",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [
+        "Magecraft"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "8305d576-21d8-4ce7-8eda-a7cd9793aca5"
+    },
+    {
+      "name": "Harmonic Prodigy",
+      "typeLine": "Creature \u2014 Human Wizard",
+      "rulesText": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nIf a triggered ability of a Shaman or another Wizard you control triggers, that ability triggers an additional time.",
+      "manaCost": "{1}{R}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "3",
+      "keywords": [
+        "Prowess"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "2e2ace5b-4018-43af-8e72-ebafec1a7739"
+    },
+    {
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487"
+    },
+    {
+      "name": "Explore",
+      "typeLine": "Sorcery",
+      "rulesText": "You may play an additional land this turn.\nDraw a card.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "b8f566ea-8283-4afa-9ac8-737e26419283"
+    },
+    {
+      "name": "Forest",
+      "typeLine": "Basic Land \u2014 Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+    },
+    {
+      "name": "Grapeshot",
+      "typeLine": "Sorcery",
+      "rulesText": "Grapeshot deals 1 damage to any target.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+      "manaCost": "{1}{R}",
+      "cmc": 2,
+      "keywords": [
+        "Storm"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "ebd2d760-5ad8-4027-b124-171822f3edfe"
+    },
+    {
+      "name": "Brain Freeze",
+      "typeLine": "Instant",
+      "rulesText": "Target player mills three cards.\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "keywords": [
+        "Storm",
+        "Mill"
+      ],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "464c0150-3dbc-403b-9ada-fef25ab1f29d"
+    },
+    {
+      "name": "Doubling Season",
+      "typeLine": "Enchantment",
+      "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "01546b7d-a233-4176-8843-d732074dc5b6"
+    },
+    {
+      "name": "Elvish Visionary",
+      "typeLine": "Creature \u2014 Elf Shaman",
+      "rulesText": "When this creature enters, draw a card.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "c6a3a882-a127-4590-93d7-679ef4313efe"
+    },
+    {
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "4457ed35-7c10-48c8-9776-456485fdf070"
+    },
+    {
+      "name": "Narset's Reversal",
+      "typeLine": "Instant",
+      "rulesText": "Copy target instant or sorcery spell, then return it to its owner's hand. You may choose new targets for the copy.",
+      "manaCost": "{U}{U}",
+      "cmc": 2,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "d55f6c70-321f-4fb4-bd33-0850ae1a7c36"
+    }
+  ]
+}

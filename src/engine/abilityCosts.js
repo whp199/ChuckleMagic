@@ -1,3 +1,4 @@
+import {commanderIdentity} from './commandZone';
 import {activationAbilityExists} from './borrowedAbilities';
 import { hasCityBlessing } from './ascend';
 // Activated-ability cost checking and payment (0.3.0 R2).
@@ -60,12 +61,15 @@ const handKey = (side) => zoneKey(asSeat(side, 'ai'), 'Hand');
 const lifeKey = (side) => zoneKey(asSeat(side, 'ai'), 'Life');
 const label = (side) => labelFor(asSeat(side, 'ai'));
 
+export const activationLifeCost=(atom,state,side)=>atom.amount==='commanderColors'?
+  (commanderIdentity(state?.[zoneKey(side,'CommandZone')])||[]).length:Number(atom.amount);
+
 // Life committed to another activated cost cannot also pay a Phyrexian pip.
 export const activationLifePaymentContext = (state, side, ability) => ({
   life: Math.max(0, (Number(state?.[lifeKey(side)]) || 0) - (ability?.costs || [])
-    .filter(cost => cost.kind === 'life').reduce((total,cost) => total + Math.max(0,Number(cost.amount) || 0),0)),
+    .filter(cost => cost.kind === 'life').reduce((total,cost) => total + Math.max(0,activationLifeCost(cost,state,side) || 0),0)),
   lifeLocked: isLifeLocked(state,side),
-  ...(ability?.borrowedGrant?.controller === side ? {blueAsAnyColor:true} : {})
+  ...(ability?.borrowedGrant?.blueAsAnyColor && ability.borrowedGrant.controller === side ? {blueAsAnyColor:true} : {})
 });
 
 /**
@@ -337,6 +341,8 @@ export const activationConditionHolds = (condition, state, side) => {
     return (state[zoneKey(side,'Battlefield')]||[]).some(c=>!c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c,statics)))
       ? {ok:false,reason:'Activate only if you control no creatures.'} : {ok:true,reason:null};
   }
+  if(condition.kind==='graveyardCount')return (state?.[zoneKey(side,'Graveyard')]||[]).length>=condition.min?{ok:true,reason:null}:
+    {ok:false,reason:`Activate only with ${condition.min} or more cards in your graveyard.`};
   if (condition.kind === 'graveyardCardTypes') {
     const grave = state?.[zoneKey(asSeat(side, 'ai'), 'Graveyard')] || [];
     const types = distinctCardTypes(grave.map(c => c.typeLine));
@@ -354,6 +360,11 @@ export const activationConditionHolds = (condition, state, side) => {
     const has = (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut &&
       new RegExp(`\\b${condition.type}\\b`, 'i').test(effectiveTypeLine(c, statics)));
     return has ? { ok: true, reason: null } : { ok: false, reason: `Activate only if you control ${/^[aeiou]/.test(condition.type) ? 'an' : 'a'} ${condition.type}.` };
+  }
+  if(condition.kind==='controlsAnyType'){
+    const statics=computeStatics(state),has=(state[zoneKey(side,'Battlefield')]||[]).some(c=>!c.phasedOut &&
+      condition.types.some(type=>new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(c,statics))));
+    return has?{ok:true,reason:null}:{ok:false,reason:`Activate only if you control ${condition.types.join(' or ')}.`};
   }
   // EDHREC — Inventors' Fair's "three or more artifacts", by effective type.
   if (condition.kind === 'controlsCount') {
@@ -438,14 +449,15 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         break;
 
       case 'life': {
+        const amount=activationLifeCost(atom,state,side);
         const life = state[lifeKey(side)] || 0;
-        if (life <= atom.amount) {
-          return { ok: false, reason: `Paying ${atom.amount} life would be lethal (you have ${life}).` };
+        if (life <= amount && amount > 0) {
+          return { ok: false, reason: `Paying ${amount} life would be lethal (you have ${life}).` };
         }
         // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
         // a life payment is a change, so it can't be made (ruling).
-        if (atom.amount > 0 && isLifeLocked(state, side)) {
-          return { ok: false, reason: `Your life total can't change this turn, so ${atom.amount} life can't be paid.` };
+        if (amount > 0 && isLifeLocked(state, side)) {
+          return { ok: false, reason: `Your life total can't change this turn, so ${amount} life can't be paid.` };
         }
         break;
       }
@@ -628,12 +640,14 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         logs.push(`[Cost] ${who} untaps "${source.name}".`);
         break;
 
-      case 'life':
+      case 'life': {
+        const amount=activationLifeCost(atom,state,side);
         // The caller applies cost mutations after putting the ability on
         // the stack, so triggers from paying life go above that ability.
-        mutations.push({ type: 'CHANGE_LIFE', target: side, amount: -atom.amount });
-        logs.push(`[Cost] ${who} pays ${atom.amount} life.`);
+        mutations.push({ type: 'CHANGE_LIFE', target: side, amount: -amount });
+        logs.push(`[Cost] ${who} pays ${amount} life.`);
         break;
+      }
 
       // 0.7.0 P7 — crew taps the chosen creatures.
       //

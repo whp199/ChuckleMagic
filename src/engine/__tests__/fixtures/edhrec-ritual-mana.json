@@ -1,0 +1,74 @@
+{
+  "cards": [
+    {
+      "name": "Mana Geyser",
+      "typeLine": "Sorcery",
+      "rulesText": "Add {R} for each tapped land your opponents control.",
+      "manaCost": "{3}{R}{R}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "a8dba58b-2956-492e-ae30-49db2ae68e53"
+    },
+    {
+      "name": "Cabal Ritual",
+      "typeLine": "Instant",
+      "rulesText": "Add {B}{B}{B}.\nThreshold — Add {B}{B}{B}{B}{B} instead if there are seven or more cards in your graveyard.",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "keywords": [
+        "Threshold"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "5b5bf1fa-6502-4790-b66b-f0f8504ebc7c"
+    },
+    {
+      "name": "Rite of Flame",
+      "typeLine": "Sorcery",
+      "rulesText": "Add {R}{R}, then add {R} for each card named Rite of Flame in each graveyard.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "8a2e53f9-8100-488f-8504-b59e9bd1cc29"
+    },
+    {
+      "name": "High Tide",
+      "typeLine": "Instant",
+      "rulesText": "Until end of turn, whenever a player taps an Island for mana, that player adds an additional {U}.",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "dc671205-f2fa-454f-9957-921a6069ad53"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+/* Shared interface colors. Card art, mana colors and opponent identities keep
+   their own colors; readable text, table surfaces and controls use these. */
+:root {
+  --text-primary: #e2e8f0;
+  --text-heading: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #8796ad;
+  --text-subtle: #8091ac;
+  --text-soft: #cbd5e1;
+  --ui-border: rgba(148, 163, 184, .2);
+  --ui-border-strong: rgba(148, 163, 184, .45);
+  --input-bg: #09060d;
+  --focus-ring: #c4b5fd;
+  --status-danger: #fda4af;
+  --table-bg: #07050a;
+  --panel-bg: rgba(12, 8, 18, .94);
+  --body-bg: radial-gradient(ellipse at top, #150d24, #060408 85%);
+  --button-fill: linear-gradient(135deg, #9061f9, #7c3aed);
+  --button-text: #ffffff;
+}
+:root[data-theme="midnight"] {
+  --bg-deep: #030c15;
+  --bg-darker: #07121e;
+  --bg-dark: #0b1b2b;
+  --bg-card: #102337;
+  --border-glass: #29445a;
+  --border-glow: #386481;
+  --accent-purple: #38bdf8;
+  --accent-purple-glow: #38bdf838;
+  --text-primary: #edf6ff;
+  --text-heading: #ffffff;
+  --text-secondary: #b6cada;
+  --text-muted: #a3bdcf;
+  --text-subtle: #9eb3c5;
+  --text-soft: #d0e3f0;
+  --ui-border: #345068;
+  --ui-border-strong: #648299;
+  --input-bg: #07121e;
+  --focus-ring: #7dd3fc;
+  --table-bg: #06121f;
+  --panel-bg: #0b1b2b;
+  --body-bg: radial-gradient(ellipse at top, #16334c, #04101a 85%);
+  --button-fill: #38bdf8;
+  --button-text: #07121e;
+}
+:root[data-theme="high-contrast"] {
+  --bg-deep: #000000;
+  --bg-darker: #000000;
+  --bg-dark: #080808;
+  --bg-card: #0c0c0c;
+  --border-glass: #bfbfbf;
+  --border-glow: #ffe66d;
+  --accent-purple: #ffe66d;
+  --accent-purple-glow: transparent;
+  --accent-cyan: #8be9fd;
+  --accent-cyan-glow: transparent;
+  --text-primary: #ffffff;
+  --text-heading: #ffffff;
+  --text-secondary: #e5e5e5;
+  --text-muted: #dddddd;
+  --text-subtle: #cccccc;
+  --text-soft: #eeeeee;
+  --ui-border: #a8a8a8;
+  --ui-border-strong: #dddddd;
+  --input-bg: #000000;
+  --focus-ring: #ffe66d;
+  --status-danger: #ffb5be;
+  --table-bg: #000000;
+  --panel-bg: #080808;
+  --body-bg: #000000;
+  --button-fill: #ffe66d;
+  --button-text: #000000;
+}
+:root[data-theme] { color: var(--text-primary); background: var(--table-bg); }
+:root[data-theme] body { background: var(--body-bg); }
+:root[data-theme] .glass-panel, :root[data-theme] .glass-panel-purple { background: var(--panel-bg); border-color: var(--ui-border); }
+:root[data-theme] .glass-card { background: var(--bg-card); border-color: var(--ui-border); }
+:root[data-theme] .btn-premium { background: var(--button-fill); color: var(--button-text); }
+:root[data-theme] .btn-secondary { color: var(--text-soft); border-color: var(--ui-border); }
+:root[data-theme] :is(button, input, select, textarea, a, summary, [tabindex]):focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+:root[data-theme] ::placeholder { color: var(--text-muted); opacity: 1; }
+:root[data-theme] select { color-scheme: dark; }
+:root[data-theme] select option { color: var(--text-primary); background: var(--input-bg); }
+.btn-icon { background: transparent; color: var(--text-primary); border: 1px solid var(--ui-border); border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; padding: 8px; cursor: pointer; }
+:root[data-theme="high-contrast"] :is(button, input, select, textarea) { border-color: var(--ui-border-strong) !important; }
+:root[data-theme="high-contrast"] :is(.glass-panel, .glass-panel-purple, .glass-card, .btn-premium, .btn-secondary) { box-shadow: none; backdrop-filter: none; }
+:root[data-theme="high-contrast"] .btn-secondary { background: #080808; }
+:root[data-theme="high-contrast"] :is(button, input, select, textarea):disabled { opacity: .65; border-style: dashed !important; }
+:root[data-theme="high-contrast"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+:root[data-theme="high-contrast"] ::-webkit-scrollbar-thumb { background: #cccccc; border: 2px solid #000; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

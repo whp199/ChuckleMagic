@@ -105,7 +105,9 @@ describe('goad in four-player precons', () => {
     const s = podState(); const ancestor = card('Vengeful Ancestor'); s.ai2Battlefield = [ancestor];
     s.ai3Battlefield = [creature('bear', { owner: 'ai3' })];
     const entered = emitEvent(s, { type: 'etb', controller: 'ai2', subject: ancestor }).state;
-    const item = { ...entered.stack[0], targetCardId: 'bear' };
+    const item = entered.stack[0];
+    expect(item.targetCardId).toBe('bear');
+    expect(item.zoneTargetAnnounced).toBe(true);
     const result = resolveScriptedItem({ ...entered, stack: [item] }, item, {});
     expect(result.handled).toBe(true); expect(goadersOf(result.state, result.state.ai3Battlefield[0])).toEqual(['ai2']);
     const attacks = declareAttackers({ ...result.state, activePlayer: 'ai3', currentPhase: 'declareAttackers' }, 'ai3', []).state;

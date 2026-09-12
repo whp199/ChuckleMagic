@@ -1,0 +1,201 @@
+{
+  "cards": [
+    {
+      "name": "Narset, Parter of Veils",
+      "typeLine": "Legendary Planeswalker \u2014 Narset",
+      "rulesText": "Each opponent can't draw more than one card each turn.\n\u22122: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "ab26fbe2-e808-48b9-8d0d-3fbb6c3d554f",
+      "loyalty": "5"
+    },
+    {
+      "name": "Cut a Deal",
+      "typeLine": "Sorcery",
+      "rulesText": "Each opponent draws a card, then you draw a card for each opponent who drew a card this way.",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "oracleId": "8b5cffd5-5db3-4151-9275-d91387554412"
+    },
+    {
+      "name": "Alhammarret's Archive",
+      "typeLine": "Legendary Artifact",
+      "rulesText": "If you would gain life, you gain twice that much life instead.\nIf you would draw a card except the first one you draw in each of your draw steps, draw two cards instead.",
+      "manaCost": "{5}",
+      "cmc": 5,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "d5c4d36c-54b3-4149-906b-a57a670260fc"
+    },
+    {
+      "name": "Phial of Galadriel",
+      "typeLine": "Legendary Artifact",
+      "rulesText": "If you would draw a card while you have no cards in hand, draw two cards instead.\nIf you would gain life while you have 5 or less life, you gain twice that much life instead.\n{T}: Add one mana of any color.",
+      "manaCost": "{3}",
+      "cmc": 3,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "08f17ebc-c0fd-493f-84b3-e9250694543e"
+    },
+    {
+      "name": "Out of the Tombs",
+      "typeLine": "Enchantment",
+      "rulesText": "At the beginning of your upkeep, put two eon counters on this enchantment, then mill cards equal to the number of eon counters on it.\nIf you would draw a card while your library has no cards in it, instead return a creature card from your graveyard to the battlefield. If you can't, you lose the game.",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "keywords": [
+        "Mill"
+      ],
+      "colors": [
+        "B"
+      ],
+      "colorIdentity": [
+        "B"
+      ],
+      "oracleId": "473a7998-669d-4181-83fe-f178a2e781f0"
+    },
+    {
+      "name": "Laboratory Maniac",
+      "typeLine": "Creature \u2014 Human Wizard",
+      "rulesText": "If you would draw a card while your library has no cards in it, you win the game instead.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "aa286dd5-aa19-446d-9003-684d81eb57ca"
+    },
+    {
+      "name": "Howling Mine",
+      "typeLine": "Artifact",
+      "rulesText": "At the beginning of each player's draw step, if this artifact is untapped, that player draws an additional card.",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "d26b27db-a567-4631-b4b6-7294222fbdd1"
+    },
+    {
+      "name": "Mask of Memory",
+      "typeLine": "Artifact \u2014 Equipment",
+      "rulesText": "Whenever equipped creature deals combat damage to a player, you may draw two cards. If you do, discard a card.\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "keywords": [
+        "Equip"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "d6b2c998-a226-426c-a40d-6e6007041bfe"
+    },
+    {
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487"
+    },
+    {
+      "name": "Grizzly Bears",
+      "typeLine": "Creature \u2014 Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+    },
+    {
+      "name": "Forest",
+      "typeLine": "Basic Land \u2014 Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+    },
+    {
+      "name": "Brainstorm",
+      "typeLine": "Instant",
+      "rulesText": "Draw three cards, then put two cards from your hand on top of your library in any order.",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "36cd2364-d113-47d1-b2c4-b088d9eb88dd"
+    },
+    {
+      "name": "Arcane Signet",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add one mana of any color in your commander's color identity.",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "0bc7f093-bef0-4f1a-852c-4b75ebf54838"
+    },
+    {
+      "name": "Coiling Oracle",
+      "typeLine": "Creature \u2014 Snake Elf Druid",
+      "rulesText": "When this creature enters, reveal the top card of your library. If it's a land card, put it onto the battlefield. Otherwise, put that card into your hand.",
+      "manaCost": "{G}{U}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "keywords": [],
+      "colors": [
+        "G",
+        "U"
+      ],
+      "colorIdentity": [
+        "G",
+        "U"
+      ],
+      "oracleId": "69fd4ddf-9ed8-4c56-bef3-9944daf05e4f"
+    }
+  ]
+}

@@ -4,6 +4,8 @@ import { emitEvent } from './events';
 import {activeDamageGrants} from './grantedTriggers';
 import {computeStatics} from './statics';
 import {allOf} from './seats';
+import {damageTokenGrants} from './damageTokenShape';
+import {effectiveTypeLine} from './replacements';
 
 export const emitDamageEvents = (state, hits, ctx = {}) => {
   let next = state;
@@ -21,11 +23,15 @@ export const emitDamageEvents = (state, hits, ctx = {}) => {
       const before=ctx.beforeBattlefieldState||state;
       const permanent=allOf(before,'Battlefield').find(c=>c.instanceId===hit.source.instanceId&&
         (c.enteredAt??null)===(hit.source.enteredAt??null));
-      const grantedAbilities=hit.source.damageGrantedAbilities??activeDamageGrants(permanent,computeStatics(before));
+      const statics=computeStatics(before);
+      const grantedAbilities=hit.source.damageGrantedAbilities??activeDamageGrants(permanent,statics);
+      const combatTokenGrants=permanent&&!statics.get(permanent.instanceId)?.losesAbilities?allOf(before,'Battlefield')
+        .filter(c=>c.attachedTo===permanent.instanceId&&!c.phasedOut&&!statics.get(c.instanceId)?.losesAbilities)
+        .flatMap(c=>damageTokenGrants(c).map(g=>({...g,sourceName:c.name}))):[];
       next = emitEvent(next, { type: 'damageDealt', controller: hit.sourceSide, subject: hit.source,
         payload: { damage: hit.amount, damageBySource: sourceTotals.get(key), isCombat: !!hit.step,
-          defender: hit.targetSide, targetKind: hit.targetKind,
-          grantedAbilities,
+          defender: hit.targetSide, targetKind: hit.targetKind,targetTypeLine:hit.target?effectiveTypeLine(hit.target,statics):null,
+          grantedAbilities,combatTokenGrants,
           firstForSource: !sources.has(key) } }, ctx).state;
       sources.add(key);
     }

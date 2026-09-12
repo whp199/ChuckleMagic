@@ -1,0 +1,22 @@
+{
+  "name": "orb-meathook",
+  "note": "Four-seat regression table. Cast Dramatic Reversal to untap Sol Ring and two Bears: the opposing Mesmeric Orb mills you three times. Cast The Meathook Massacre at X=2 to kill two of your tokens and one token from each opposing seat: you gain 3 life and each opponent loses 2. Untap-step events also trigger Orb, and wait until upkeep to stack.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": {
+    "battlefield": ["Island", "Island", "Forest", "Forest", "Swamp", "Swamp", {"name":"Sol Ring","tapped":true}, {"name":"Grizzly Bears","isToken":true,"tapped":true}, {"name":"Grizzly Bears","isToken":true,"tapped":true}],
+    "hand": ["Dramatic Reversal", "The Meathook Massacre"],
+    "library": ["Forest", "Mountain", "Swamp", "Plains", "Island", "Forest", "Mountain", "Swamp", "Plains", "Island"]
+  },
+  "ai": {"battlefield":[{"name":"Grizzly Bears","isToken":true}],"library":["Mountain","Mountain","Mountain","Mountain","Mountain"]},
+  "ai2": {"battlefield":[{"name":"Grizzly Bears","isToken":true}],"library":["Forest","Forest","Forest","Forest","Forest"]},
+  "ai3": {"battlefield":["Mesmeric Orb",{"name":"Grizzly Bears","isToken":true}],"library":["Swamp","Swamp","Swamp","Swamp","Swamp"]}
+}

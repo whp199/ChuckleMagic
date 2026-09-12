@@ -63,7 +63,7 @@ export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderC
 
       {s.status === 'loading' ? (
         <div style={{ padding: '6px 0 10px 0' }}>
-          <div style={{ fontSize: '0.74rem', color: '#cbd5e1', marginBottom: '8px' }}>
+          <div style={{ fontSize: '0.74rem', color: 'var(--text-soft)', marginBottom: '8px' }}>
             Looking up cards… <span style={{ color: accent, fontFamily: 'monospace' }}>{s.currentCard}</span>
           </div>
           <div style={{ height: '6px', background: 'rgba(0,0,0,0.6)', borderRadius: '50px', overflow: 'hidden' }}>
@@ -92,19 +92,19 @@ export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderC
               background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(255,255,255,0.07)',
               display: 'flex', alignItems: 'center', justifyContent: 'center'
             }}>
-              <Crown size={15} style={{ color: '#475569' }} />
+              <Crown size={15} style={{ color: 'var(--text-subtle)' }} />
             </div>
           )}
 
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{
-              fontSize: '0.9rem', fontWeight: 800, color: '#f1f5f9', fontFamily: 'Outfit',
+              fontSize: '0.9rem', fontWeight: 800, color: 'var(--text-heading)', fontFamily: 'Outfit',
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
             }}>
               {s.name}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '7px', margin: '3px 0 7px 0' }}>
-              <span style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
+              <span style={{ fontSize: '0.66rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                 {s.deck.length} cards
               </span>
               <span style={{ display: 'flex', gap: '3px' }}>
@@ -127,7 +127,7 @@ export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderC
                 style={{
                   flex: 1, minWidth: 0, background: 'rgba(4, 2, 8, 0.9)',
                   border: `1px solid ${accent}3d`, borderRadius: '7px',
-                  color: '#e2e8f0', fontSize: '0.74rem', fontWeight: 600,
+                  color: 'var(--text-primary)', fontSize: '0.74rem', fontWeight: 600,
                   padding: '5px 8px', outline: 'none', cursor: 'pointer', fontFamily: 'Outfit'
                 }}
               >
@@ -136,14 +136,14 @@ export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderC
                   : s.commanders.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
               </select>
             </label>
-            {chooseBackground(commander) && <label style={{display:'flex',flexDirection:'column',gap:5,marginTop:10,fontSize:'0.72rem',color:'#cbd5e1'}}>
+            {chooseBackground(commander) && <label style={{display:'flex',flexDirection:'column',gap:5,marginTop:10,fontSize:'0.72rem',color:'var(--text-soft)'}}>
               Background
               <select aria-label={`${side} Background`} value={s.backgroundName || ''} onChange={e=>onBackgroundChange(e.target.value)}
-                style={{minWidth:0,width:'100%',background:'#0c0814',color:'#e2e8f0',border:`1px solid ${accent}3d`,borderRadius:7,padding:'6px 8px',font:'inherit'}}>
+                style={{minWidth:0,width:'100%',background:'#0c0814',color:'var(--text-primary)',border:`1px solid ${accent}3d`,borderRadius:7,padding:'6px 8px',font:'inherit'}}>
                 <option value="">No second commander</option>
                 {backgrounds.map(card=><option key={card.name} value={card.name}>{card.name}</option>)}
               </select>
-              <span style={{fontSize:'0.66rem',color:'#94a3b8'}}>Starts in the command zone with its own commander tax.</span>
+              <span style={{fontSize:'0.66rem',color:'var(--text-secondary)'}}>Starts in the command zone with its own commander tax.</span>
             </label>}
           </div>
         </div>
@@ -157,7 +157,7 @@ export function DeckSlot({ side, s, accent, onOpenDeckBox, onRetry, onCommanderC
 // is cleared (typing a new value goes through an empty string).
 export function LifeInput({ value, onChange }) {
   return (
-    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#64748b', fontSize: '0.64rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)', fontSize: '0.64rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
       Life
       <input
         type="number" min="1" max="999"
@@ -165,7 +165,7 @@ export function LifeInput({ value, onChange }) {
         onChange={e => onChange(Math.max(1, parseInt(e.target.value, 10) || 40))}
         style={{
           width: '52px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(148,163,184,0.2)',
-          borderRadius: '6px', padding: '4px 6px', color: '#e2e8f0', fontSize: '0.8rem',
+          borderRadius: '6px', padding: '4px 6px', color: 'var(--text-primary)', fontSize: '0.8rem',
           fontWeight: 800, textAlign: 'center', outline: 'none', fontFamily: 'Outfit'
         }}
       />
@@ -195,13 +195,13 @@ export function SeatAiToggle({
         onClick={onToggle}
         style={{
           display: 'flex', alignItems: 'center', gap: '9px', cursor: 'pointer', textAlign: 'left',
-          background: 'none', border: 'none', padding: 0, color: on ? persona.accent : '#94a3b8'
+          background: 'none', border: 'none', padding: 0, color: on ? persona.accent : 'var(--text-secondary)'
         }}
       >
         <Bot size={14} style={{ flexShrink: 0 }} />
         <span style={{ flex: 1 }}>
           <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800 }}>Let an AI play my seat</span>
-          <span style={{ display: 'block', fontSize: '0.63rem', color: '#64748b', marginTop: '1px' }}>
+          <span style={{ display: 'block', fontSize: '0.63rem', color: 'var(--text-muted)', marginTop: '1px' }}>
             {subtitle}
           </span>
         </span>
@@ -225,7 +225,7 @@ export function SeatAiToggle({
             style={{
               flex: 1, minWidth: 0, background: 'rgba(4, 2, 8, 0.9)',
               border: `1px solid ${persona.accent}3d`, borderRadius: '7px',
-              color: '#e2e8f0', fontSize: '0.74rem', fontWeight: 600,
+              color: 'var(--text-primary)', fontSize: '0.74rem', fontWeight: 600,
               padding: '5px 8px', outline: 'none', cursor: 'pointer', fontFamily: 'Outfit'
             }}
           >
@@ -251,13 +251,13 @@ export function SandboxToggle({ on, onToggle }) {
         padding: '9px 12px', borderRadius: '10px', textAlign: 'left',
         border: `1px solid ${on ? 'rgba(251, 191, 36, 0.4)' : 'rgba(255,255,255,0.06)'}`,
         background: on ? 'rgba(251, 191, 36, 0.09)' : 'rgba(255,255,255,0.02)',
-        color: on ? '#fbbf24' : '#94a3b8'
+        color: on ? '#fbbf24' : 'var(--text-secondary)'
       }}
     >
       <FlaskConical size={14} style={{ flexShrink: 0 }} />
       <span style={{ flex: 1 }}>
         <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 800 }}>Sandbox mode</span>
-        <span style={{ display: 'block', fontSize: '0.63rem', color: '#64748b', marginTop: '1px' }}>
+        <span style={{ display: 'block', fontSize: '0.63rem', color: 'var(--text-muted)', marginTop: '1px' }}>
           Rules enforcement off — move anything anywhere
         </span>
       </span>
@@ -297,7 +297,7 @@ const ORDINAL = ['1st', '2nd', '3rd', '4th'];
  * setup contract requires).
  */
 export default function SeatCard({
-  seatId, variant, index, first, rolling,
+  seatId, variant, index, first, rolling, playerProfile = {}, modelControl = null,
   s, accent, onOpenDeckBox, onRetry, onCommanderChange, onBackgroundChange,
   life, onLifeChange,
   persona, roster, seatedElsewhere, onPersonaChange, onEditPersona, onNewPersona, onRemove,
@@ -334,7 +334,7 @@ export default function SeatCard({
         title="Drag to change the turn order"
         style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'grab', minWidth: 0 }}
       >
-        <GripVertical size={14} style={{ color: '#475569', flexShrink: 0 }} />
+        <GripVertical size={14} style={{ color: 'var(--text-subtle)', flexShrink: 0 }} />
         <span
           data-cm-seat-order={first && !rolling ? 'first' : ORDINAL[index]}
           title={rolling ? 'The table rolls for first' : first ? 'Goes first' : `${ORDINAL[index]} in turn order`}
@@ -342,7 +342,7 @@ export default function SeatCard({
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '3px',
             minWidth: '22px', height: '22px', padding: '0 6px', borderRadius: '50px', flexShrink: 0,
             fontSize: '0.6rem', fontWeight: 900, fontFamily: 'Outfit', letterSpacing: '0.04em',
-            color: first && !rolling ? '#0b0712' : '#94a3b8',
+            color: first && !rolling ? '#0b0712' : 'var(--text-secondary)',
             background: first && !rolling ? tone : 'rgba(255,255,255,0.06)',
             border: `1px solid ${first && !rolling ? tone : 'rgba(255,255,255,0.1)'}`
           }}
@@ -350,7 +350,7 @@ export default function SeatCard({
           {rolling ? <Dices size={11} /> : first ? 'FIRST' : ORDINAL[index]}
         </span>
         {you ? (
-          <img src={playerAvatar} alt="You" style={{
+          <img src={playerProfile.portrait || playerAvatar} alt={playerProfile.name || 'You'} style={{
             width: '34px', height: '34px', borderRadius: '50%', objectFit: 'cover', flexShrink: 0,
             border: '1.5px solid rgba(56, 189, 248, 0.5)', boxShadow: '0 0 14px rgba(56,189,248,0.2)'
           }} />
@@ -358,10 +358,10 @@ export default function SeatCard({
           <Sparkles size={15} style={{ color: accent, flexShrink: 0 }} />
         )}
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: '0.92rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {you ? 'You' : 'Opponent'}
+          <div style={{ fontSize: '0.92rem', fontWeight: 900, color: 'var(--text-heading)', fontFamily: 'Outfit', letterSpacing: '-0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {you ? (playerProfile.name || 'You') : 'Opponent'}
           </div>
-          <div style={{ fontSize: '0.64rem', color: '#64748b', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div style={{ fontSize: '0.64rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {you ? (seatAi ? `${seatPersona.short} plays this seat` : 'the deck you’ll be playing') : 'the planeswalker the AI plays as'}
           </div>
         </div>
@@ -371,7 +371,7 @@ export default function SeatCard({
             data-cm-seat-remove={seatId}
             onClick={onRemove}
             title="Remove this seat"
-            style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', display: 'flex', padding: '2px', flexShrink: 0 }}
+            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', padding: '2px', flexShrink: 0 }}
           >
             <X size={15} />
           </button>
@@ -396,18 +396,18 @@ export default function SeatCard({
             <OpponentPortrait opponent={persona} size={48} shape="circle" />
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: '7px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.98rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.02em' }}>
+                <span style={{ fontSize: '0.98rem', fontWeight: 900, color: 'var(--text-heading)', fontFamily: 'Outfit', letterSpacing: '-0.02em' }}>
                   {persona.name}
                 </span>
                 <span style={{ fontSize: '0.62rem', fontWeight: 700, color: accent, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                   {persona.style}
                 </span>
               </div>
-              <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '2px', lineHeight: 1.35, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '2px', lineHeight: 1.35, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
                 {persona.tagline}
               </div>
             </div>
-            <ChevronDown size={15} style={{ color: '#64748b', flexShrink: 0, transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease' }} />
+            <ChevronDown size={15} style={{ color: 'var(--text-muted)', flexShrink: 0, transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease' }} />
           </button>
 
           {open && (
@@ -438,7 +438,7 @@ export default function SeatCard({
                     <OpponentPortrait opponent={o} size={44} shape="card" dim={!active} fill />
                     <span style={{
                       fontSize: '0.6rem', fontWeight: 800, fontFamily: 'Outfit',
-                      color: active ? o.accent : '#64748b', letterSpacing: '0.01em'
+                      color: active ? o.accent : 'var(--text-muted)', letterSpacing: '0.01em'
                     }}>
                       {o.short}
                     </span>
@@ -449,7 +449,7 @@ export default function SeatCard({
                         onClick={(e) => { e.stopPropagation(); onEditPersona(o); }}
                         style={{
                           position: 'absolute', top: '3px', right: '3px', width: '16px', height: '16px',
-                          borderRadius: '50%', background: 'rgba(0,0,0,0.6)', color: '#cbd5e1',
+                          borderRadius: '50%', background: 'rgba(0,0,0,0.6)', color: 'var(--text-soft)',
                           display: 'flex', alignItems: 'center', justifyContent: 'center'
                         }}
                       >
@@ -465,7 +465,7 @@ export default function SeatCard({
                 style={{
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '5px',
                   padding: '5px 3px', borderRadius: '10px', cursor: 'pointer', minHeight: '78px',
-                  border: '1px dashed rgba(148,163,184,0.3)', background: 'rgba(255,255,255,0.012)', color: '#64748b'
+                  border: '1px dashed rgba(148,163,184,0.3)', background: 'rgba(255,255,255,0.012)', color: 'var(--text-muted)'
                 }}
               >
                 <UserPlus size={16} />
@@ -476,6 +476,7 @@ export default function SeatCard({
         </>
       )}
 
+      {!you && modelControl}
       <DeckSlot
         side={seatId}
         s={s}
@@ -498,6 +499,7 @@ export default function SeatCard({
             subtitle={seatAi ? 'Watch: every seat is an AI' : 'Every seat an AI — watch the table play itself'}
             disabledIds={seatedElsewhere}
           />
+          {modelControl}
           <SandboxToggle on={sandboxMode} onToggle={onToggleSandbox} />
         </div>
       )}

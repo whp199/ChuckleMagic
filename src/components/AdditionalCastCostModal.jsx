@@ -19,14 +19,14 @@ export default function AdditionalCastCostModal({ sourceName, options = [], onCh
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(7, 5, 12, 0.92)',
       backdropFilter: 'blur(12px)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      zIndex: 2450, color: '#f8fafc', fontFamily: 'Outfit, Inter, sans-serif' }}>
+      zIndex: 2450, color: 'var(--text-heading)', fontFamily: 'Outfit, Inter, sans-serif' }}>
       <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="additional-cost-title" onKeyDown={handleKeyDown}
         style={{ width: 'min(500px, 92vw)', maxHeight: '85vh', overflowY: 'auto', boxSizing: 'border-box',
           padding: 24, borderRadius: 14, background: '#100d1b',
           border: '1px solid rgba(167, 139, 250, 0.32)', boxShadow: '0 24px 60px rgba(0,0,0,0.6)' }}>
         <p style={{ margin: '0 0 8px', color: '#c4b5fd', fontSize: '0.75rem', fontWeight: 700 }}>ADDITIONAL COST</p>
         <h2 id="additional-cost-title" style={{ margin: 0, fontSize: '1.4rem' }}>{sourceName}</h2>
-        <p style={{ color: '#cbd5e1', fontSize: '0.88rem', lineHeight: 1.5, margin: '10px 0 20px' }}>
+        <p style={{ color: 'var(--text-soft)', fontSize: '0.88rem', lineHeight: 1.5, margin: '10px 0 20px' }}>
           Choose one cost to pay along with this spell’s mana cost.
         </p>
         <div style={{ display: 'grid', gap: 10 }}>
@@ -37,7 +37,7 @@ export default function AdditionalCastCostModal({ sourceName, options = [], onCh
               style={{ padding: '15px 16px', textAlign: 'left', display: 'flex', alignItems: 'center',
                 justifyContent: 'space-between', gap: 14, borderRadius: 10,
                 border: '1px solid rgba(167, 139, 250, 0.25)', background: 'rgba(139, 92, 246, 0.09)',
-                color: option.available ? '#f8fafc' : '#94a3b8', opacity: option.available ? 1 : 0.65,
+                color: option.available ? 'var(--text-heading)' : 'var(--text-secondary)', opacity: option.available ? 1 : 0.65,
                 cursor: option.available ? 'pointer' : 'not-allowed', font: 'inherit' }}>
               <span>
                 <span style={{ display: 'block', fontWeight: 700, fontSize: '0.95rem' }}>{option.label}</span>

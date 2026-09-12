@@ -12,7 +12,7 @@ export default function AbilityPickerModal({ card, abilities = [], onChoose, onC
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(7, 5, 12, 0.9)', backdropFilter: 'blur(12px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      zIndex: 2400, color: '#f8fafc', fontFamily: 'Outfit, Inter, sans-serif'
+      zIndex: 2400, color: 'var(--text-heading)', fontFamily: 'Outfit, Inter, sans-serif'
     }}>
       <div role="dialog" aria-modal="true" aria-label={`${card.name}: choose an ability`} style={{
         width: 'min(560px, 92vw)', maxHeight: '80vh', overflowY: 'auto',
@@ -30,7 +30,7 @@ export default function AbilityPickerModal({ card, abilities = [], onChoose, onC
           }}>
             {card.name}
           </span>
-          <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
+          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             choose an ability
           </span>
         </div>
@@ -44,7 +44,7 @@ export default function AbilityPickerModal({ card, abilities = [], onChoose, onC
               style={{
                 display: 'flex', alignItems: 'flex-start', gap: '12px', textAlign: 'left',
                 background: 'rgba(167, 139, 250, 0.08)', border: '1px solid rgba(167, 139, 250, 0.28)',
-                borderRadius: '10px', padding: '12px 14px', cursor: 'pointer', color: '#e2e8f0'
+                borderRadius: '10px', padding: '12px 14px', cursor: 'pointer', color: 'var(--text-primary)'
               }}
               onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(167, 139, 250, 0.18)'; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(167, 139, 250, 0.08)'; }}
@@ -57,13 +57,13 @@ export default function AbilityPickerModal({ card, abilities = [], onChoose, onC
                 }}>
                   {describeCost(ability) || 'No cost'}
                 </span>
-                <span style={{ display: 'block', fontSize: '0.78rem', color: '#94a3b8', marginTop: '3px' }}>
+                <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '3px' }}>
                   {/* effectText omits the cost, which the line above already shows */}
                   {ability.effectText || ability.raw}
                 </span>
                 {ability.borrowedGrant && <span style={{display:'block',fontSize:'0.72rem',color:'#7dd3fc',marginTop:'5px'}}>
-                  From {ability.borrowedGrant.donorName} · until end of turn
-                  {ability.borrowedGrant.controller === 'player' && <><br />You may spend blue mana as any color for this ability.</>}
+                  From {ability.borrowedGrant.donorName}{ability.borrowedGrant.duration === 'turn' ? ' · until end of turn' : ''}
+                  {ability.borrowedGrant.blueAsAnyColor && ability.borrowedGrant.controller === 'player' && <><br />You may spend blue mana as any color for this ability.</>}
                 </span>}
                 {ability.timing === 'sorcery' && (
                   <span style={{ display: 'block', fontSize: '0.62rem', color: '#f59e0b', marginTop: '4px', fontWeight: 700 }}>

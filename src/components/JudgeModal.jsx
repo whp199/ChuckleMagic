@@ -97,7 +97,7 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
               <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#fbbf24', letterSpacing: '0.03em' }}>
                 AI COURT: L3 TOURNAMENT JUDGE
               </h3>
-              <span style={{ fontSize: '0.65rem', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <span style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Neutral Rules Arbitrator & Action Auditor
               </span>
             </div>
@@ -107,7 +107,7 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
             style={{
               background: 'none',
               border: 'none',
-              color: '#94a3b8',
+              color: 'var(--text-secondary)',
               cursor: 'pointer',
               padding: '6px',
               borderRadius: '50%',
@@ -151,7 +151,7 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
                 <div key={i} style={{ 
                   fontSize: '0.68rem', 
                   fontFamily: 'monospace', 
-                  color: log.startsWith('System:') ? '#fbbf24' : log.startsWith('Combat:') ? '#f87171' : '#cbd5e1',
+                  color: log.startsWith('System:') ? '#fbbf24' : log.startsWith('Combat:') ? '#f87171' : 'var(--text-soft)',
                   opacity: 0.85
                 }}>
                   {log}
@@ -206,7 +206,7 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
 
           {/* Custom Question Area */}
           <div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '8px' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '8px' }}>
               <MessageSquare size={13} style={{ color: '#fbbf24' }} />
               Custom Inquiry to the AI Judge
             </label>
@@ -235,7 +235,7 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
                 disabled={isAuditing || !playerQuestion.trim()}
                 style={{
                   backgroundColor: isAuditing || !playerQuestion.trim() ? 'rgba(245, 158, 11, 0.15)' : '#fbbf24',
-                  color: isAuditing || !playerQuestion.trim() ? '#94a3b8' : '#0c0812',
+                  color: isAuditing || !playerQuestion.trim() ? 'var(--text-secondary)' : '#0c0812',
                   border: 'none',
                   borderRadius: '8px',
                   padding: '0 16px',
@@ -279,7 +279,7 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
                 <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'white', letterSpacing: '0.02em' }}>
                   Auditing Match History & Game State...
                 </div>
-                <div style={{ fontSize: '0.68rem', color: '#64748b', marginTop: '4px' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: '4px' }}>
                   Consulting Comprehensive Rules (CR) and Magic Tournament Rules (MTR)...
                 </div>
               </div>
@@ -317,7 +317,7 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
               <AlertTriangle size={16} style={{ color: '#f87171', marginTop: '2px', flexShrink: 0 }} />
               <div>
                 <h4 style={{ margin: 0, fontSize: '0.75rem', fontWeight: 700, color: '#f87171' }}>Judge Consultation Error</h4>
-                <p style={{ margin: '2px 0 0 0', fontSize: '0.7rem', color: '#cbd5e1', lineHeight: '1.4' }}>{error}</p>
+                <p style={{ margin: '2px 0 0 0', fontSize: '0.7rem', color: 'var(--text-soft)', lineHeight: '1.4' }}>{error}</p>
               </div>
             </div>
           )}
@@ -381,7 +381,7 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
                 <p style={{
                   margin: 0,
                   fontSize: '0.75rem',
-                  color: '#e2e8f0',
+                  color: 'var(--text-primary)',
                   lineHeight: '1.5',
                   whiteSpace: 'pre-wrap'
                 }}>
@@ -390,12 +390,12 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
                 {rulingResult.explanation && (
                   <div style={{
                     fontSize: '0.68rem',
-                    color: '#94a3b8',
+                    color: 'var(--text-secondary)',
                     borderTop: '1px solid rgba(255,255,255,0.05)',
                     paddingTop: '8px',
                     marginTop: '4px'
                   }}>
-                    <strong style={{ color: '#cbd5e1' }}>Judge's Notes:</strong> {rulingResult.explanation}
+                    <strong style={{ color: 'var(--text-soft)' }}>Judge's Notes:</strong> {rulingResult.explanation}
                   </div>
                 )}
               </div>
@@ -427,7 +427,7 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
                       <h4 style={{ margin: 0, fontSize: '0.75rem', fontWeight: 800, color: '#c084fc' }}>
                         Proposed Game State Rewind
                       </h4>
-                      <p style={{ margin: '2px 0 0 0', fontSize: '0.68rem', color: '#cbd5e1' }}>
+                      <p style={{ margin: '2px 0 0 0', fontSize: '0.68rem', color: 'var(--text-soft)' }}>
                         Rewind the match by <strong style={{ color: '#fbbf24' }}>{rulingResult.undoSteps} step{rulingResult.undoSteps > 1 ? 's' : ''}</strong> of history.
                       </p>
                     </div>
@@ -473,7 +473,7 @@ export default function JudgeModal({ isOpen, onClose, gameState, apiKey, onApply
           justifyContent: 'space-between',
           alignItems: 'center'
         }}>
-          <span style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 500 }}>
+          <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', fontWeight: 500 }}>
             Antigravity Tabletop Rules Arbitrator Engine v1.0
           </span>
           <button 

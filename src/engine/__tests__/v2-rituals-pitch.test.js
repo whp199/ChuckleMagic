@@ -96,10 +96,10 @@ describe('ritual mana', () => {
     expect(muts).toEqual([]);
   });
 
-  it('refuses Cabal Ritual — its threshold rider is unreadable', () => {
+  it('keeps Cabal Ritual’s threshold with the mana instruction it replaces', () => {
     expect(compiledSpellEffects(instant('Cabal Ritual',
-      'Add {B}{B}{B}.\nThreshold — Add {B}{B}{B}{B}{B} instead if there are seven or more cards in your graveyard.')))
-      .toEqual([]);
+      'Add {B}{B}{B}.\nThreshold — Add {B}{B}{B}{B}{B} instead if there are seven or more cards in your graveyard.'))[0].effects)
+      .toEqual([{kind:'mana',produces:'{B}{B}{B}',threshold:{min:7,produces:'{B}{B}{B}{B}{B}'}}]);
   });
 
   it('does not disturb a land\'s mana ability', () => {

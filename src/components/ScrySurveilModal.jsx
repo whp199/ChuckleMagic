@@ -35,7 +35,7 @@ export default function ScrySurveilModal({
             {mode} 1
           </span>
         </div>
-        <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginBottom: '16px' }}>
+        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>
           {sourceCardName ? `from ${sourceCardName} — ` : ''}top card of your library
         </div>
 

@@ -74,7 +74,6 @@ export const DELAYS = Object.freeze({
   mulliganAi: 1500,    // the opponent's mulligan decision
   mulliganSeat: 1200,  // any other AI seat's mulligan decision
   blocks: 600,         // before an AI seat declares its blocks
-  resolveCombat: 900,  // before an all-AI combat resolves its damage
   autoStep: 350,       // an empty combat step ticking past
   autoAnswer: 350      // an AI seat answering a prompt opened for its chair
 });

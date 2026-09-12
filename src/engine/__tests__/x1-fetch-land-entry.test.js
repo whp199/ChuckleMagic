@@ -69,7 +69,7 @@ describe('X1 — the fetch was discarding the whole CHOICE layer, not just tappe
   it('a fetched Underground Mortuary still surveils AND enters tapped', () => {
     const s = enterBattlefield(state(), land('underground mortuary', 'L5'), 'player', {}, { tapped: false });
     expect(placed(s, 'L5').tapped).toBe(true);
-    expect((s.pendingLandRequests || []).map(r => r.type)).toContain('scrySurveil');
+    expect(s.stack.some(i=>i.card.ability?.effects?.some(e=>e.kind==='surveil'))).toBe(true);
   });
 });
 

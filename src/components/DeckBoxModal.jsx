@@ -101,14 +101,14 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
               onKeyDown={e => { if (e.key === 'Enter') commitRename(); if (e.key === 'Escape') setRenaming(null); }}
               onBlur={commitRename}
               style={{
-                width: '100%', background: 'rgba(0,0,0,0.5)', color: '#f8fafc',
+                width: '100%', background: 'rgba(0,0,0,0.5)', color: 'var(--text-heading)',
                 border: '1px solid rgba(139,92,246,0.5)', borderRadius: '6px',
                 padding: '4px 8px', fontSize: '0.82rem', fontFamily: 'Outfit', outline: 'none'
               }}
             />
           ) : (
             <div style={{
-              fontSize: '0.86rem', fontWeight: 700, color: '#f1f5f9',
+              fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-heading)',
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
               display: 'flex', alignItems: 'center', gap: '7px'
             }}>
@@ -128,7 +128,7 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
               </span>
             )}
             <span style={{
-              fontSize: '0.66rem', color: '#64748b', fontWeight: 600,
+              fontSize: '0.66rem', color: 'var(--text-muted)', fontWeight: 600,
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
             }}>
               {countCards(entry.decklistText)} cards
@@ -138,7 +138,7 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
             </span>
           </div>
           {entry.blurb && (
-            <div style={{ fontSize: '0.68rem', color: '#94a3b8', marginTop: '3px', lineHeight: 1.4 }}>
+            <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', marginTop: '3px', lineHeight: 1.4 }}>
               {entry.blurb}
             </div>
           )}
@@ -150,7 +150,7 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
               onClick={() => setRenaming({ id: entry.id, value: entry.name })}
               title="Rename"
               className="btn-secondary"
-              style={{ padding: '5px 8px', color: '#94a3b8' }}
+              style={{ padding: '5px 8px', color: 'var(--text-secondary)' }}
             >
               <Pencil size={12} />
             </button>
@@ -181,7 +181,7 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
     fontWeight: 800, letterSpacing: '0.03em', textTransform: 'uppercase',
     border: `1px solid ${tab === id ? `${accent}66` : 'rgba(255,255,255,0.07)'}`,
     background: tab === id ? `${accent}1f` : 'transparent',
-    color: tab === id ? accent : '#64748b',
+    color: tab === id ? accent : 'var(--text-muted)',
     display: 'flex', alignItems: 'center', gap: '6px'
   });
 
@@ -204,8 +204,8 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
           <Library size={18} style={{ color: accent }} />
-          <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#f8fafc' }}>{heading}</h2>
-          <button onClick={onClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', display: 'flex' }}>
+          <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-heading)' }}>{heading}</h2>
+          <button onClick={onClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex' }}>
             <X size={18} />
           </button>
         </div>
@@ -232,7 +232,7 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
               placeholder="Deck name (optional)"
               style={{
                 background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(139,92,246,0.25)',
-                borderRadius: '9px', padding: '9px 12px', color: '#f8fafc',
+                borderRadius: '9px', padding: '9px 12px', color: 'var(--text-heading)',
                 fontSize: '0.85rem', outline: 'none', fontFamily: 'Outfit'
               }}
             />
@@ -243,12 +243,12 @@ export default function DeckBoxModal({ seatId, persona = null, onClose, onPick }
               style={{
                 height: '240px', resize: 'none',
                 background: 'rgba(4, 2, 7, 0.85)', border: '1px solid rgba(139, 92, 246, 0.18)',
-                borderRadius: '10px', padding: '12px', color: '#e2e8f0',
+                borderRadius: '10px', padding: '12px', color: 'var(--text-primary)',
                 fontFamily: 'monospace', fontSize: '0.78rem', lineHeight: 1.5, outline: 'none'
               }}
             />
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span style={{ fontSize: '0.7rem', color: notice ? '#34d399' : '#64748b', fontWeight: 600, flex: 1 }}>
+              <span style={{ fontSize: '0.7rem', color: notice ? '#34d399' : 'var(--text-muted)', fontWeight: 600, flex: 1 }}>
                 {notice || `${countCards(draft)} cards`}
               </span>
               <button onClick={saveOnly} className="btn-secondary" style={{ padding: '9px 16px', fontSize: '0.78rem' }}>

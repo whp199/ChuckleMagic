@@ -1,0 +1,9 @@
+# EDHREC: Storm and announced damage targets
+
+Flusterstorm, Grapeshot and Brain Freeze now separate their resolving spell effect from Storm. Casting creates an independent trigger with the number of spells previously cast that turn by all players. Copies receive independent targets, do not count as casts, and survive removal of the original. Countering Storm prevents its copies. The shared saved copy-choice flow identifies Storm and resumes partially chosen groups without replaying earlier copies.
+
+Flat damage spells such as Grapeshot and Shock now announce targets before payment and priority. Their resolution retains that target, checks the creature's battlefield identity, and fizzles if it is no longer legal. Counter-unless-pay spells expose their existing instant/sorcery target filters at casting. The coverage probe now supplies a player ID to player-targeted effects, correcting Brain Freeze's former false negative.
+
+Seventeen new tests cover counts, all four seats, countered spells, later responses, zero-count triggers, copied spells, distinct targets, saved choices, object changes, and independently paid Flusterstorm taxes. The browser casts two real setup spells before Grapeshot and Brain Freeze, restores a partially selected group, and responds to the fourth seat's actual Explore cast with Flusterstorm. Full suite: 9,385 passing tests and one expected failure; lint/build pass with two standing hook warnings.
+
+The fixed top-1000 audit has 859 executable card buckets and 211 cards with unserved rows. Its row and card measures still disagree for several older mechanisms; keep behavioral verification as the release gate. The implementation follows the [official Storm clarifications](https://magic.wizards.com/en/news/feature/dominaria-remastered-release-notes), including counting countered spells and copying an original that has left the stack.

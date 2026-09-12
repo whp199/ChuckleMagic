@@ -58,8 +58,8 @@ describe('U4 — each-counter sweeps', () => {
   });
 
   it('a self-reference still lands on the source (the Chasm Skulker guard holds)', () => {
-    const ancient = card('Forgotten Ancient', 'Creature — Elemental',
-      { rulesText: 'Whenever a player casts a spell, you may put a +1/+1 counter on this creature.' });
+    const ancient = card('Chasm Skulker', 'Creature — Squid Horror',
+      { rulesText: 'Whenever you draw a card, put a +1/+1 counter on this creature.' });
     const ab = compileAbilities(ancient).find(a => a.kind === 'triggered');
     const muts = toMutations({ effects: ab.effects },
       { controller: 'ai', sourceCard: ancient, targetId: null, state: { aiBattlefield: [ancient], playerBattlefield: [] } });

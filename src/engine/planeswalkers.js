@@ -12,9 +12,9 @@ import {deathDestination} from './deathDestination';
 // once-per-turn activation limit, and combat damage redirected to a walker
 // instead of its controller.
 //
-// Note on terminology: a planeswalker put into a graveyard does NOT "die" —
-// CR 700.4 reserves that for creatures — so the SBA here moves it without
-// emitting the `dies` event that Blood Artist-class observers watch.
+// The sweep reports its departures to the SBA runner. That runner announces
+// them through the shared event funnel; creature-only observers apply their
+// type restrictions, while permanent departure observers still see walkers.
 
 import { normalizeCounters } from '../services/rules';
 import { ownerOf } from './ownership';
@@ -149,12 +149,13 @@ export const damagePlaneswalker = (card, amount) => {
 export const sweepDeadPlaneswalkers = (state) => {
   let updated = state;
   let changed = false;
+  const departures=[];
 
   seatsOf(state).forEach(side => {
     const fieldKey = zoneKey(side, 'Battlefield');
     const field = updated[fieldKey] || [];
     const dead = field.filter(c =>
-      isPlaneswalker(c) && hasKnownLoyalty(c) && loyaltyOf(c) <= 0);
+      !c.phasedOut && isPlaneswalker(c) && hasKnownLoyalty(c) && loyaltyOf(c) <= 0);
     if (dead.length === 0) return;
 
     changed = true;
@@ -173,7 +174,8 @@ export const sweepDeadPlaneswalkers = (state) => {
       const graveKey = zoneKey(ownerOf(c, side), deathDestination(state,c,side));
       updated = { ...updated, [graveKey]: [...(updated[graveKey] || []), c] };
     });
+    departures.push(...dead.map(card=>({card,side,destination:deathDestination(state,card,side)})));
   });
 
-  return { state: updated, changed };
+  return { state: updated, changed, departures };
 };

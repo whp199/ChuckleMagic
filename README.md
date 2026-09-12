@@ -10,6 +10,22 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
+Version **0.15.0** adds **Appearance & profile** on the home screen
+and beside your battlefield: choose Obsidian, Midnight or High Contrast, and
+give your planeswalker a portrait, name, title and roleplay description.
+Profiles import from SillyTavern JSON/PNG cards and export as JSON; preferences
+save locally. This also fixes Mesmeric Orb and Meathook Massacre interactions
+reported in 0.14.0. See the [checkpoint](docs/milestones/playtest-orb-profile-themes.md)
+for validation and the [0.15.0 release notes](docs/milestones/planeswalkers-at-the-table-0150.md)
+for the full scope.
+
+This release also supports **a different model for every AI seat**.
+Click **Change** on a seat's model row to inherit the table default, choose
+another model on the same connection, use a separate local/hosted connection,
+or run that seat in Practice. Enable **Let an AI play my seat** to watch a
+Gemma-versus-Qwen matchup. Model IDs can be loaded from compatible servers or
+entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai-models.md).
+
 > ChuckleMagic is an unofficial deck-playtesting tool, not a game product. It
 > is not affiliated with, endorsed, sponsored, or approved by Wizards of the
 > Coast. Magic: The Gathering, its card names and card text are property of
@@ -27,12 +43,10 @@ by a fourth AI, and one conversation with four voices.
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.12.0 adds Convoke payments, Background commander pairs, more complete
-card choices and costs, linked exile play, Suspend, copied abilities, and saved
-pending choices. Hour of Reckoning and Chord of Calling now use the shared
-Convoke picker. See the [release notes](docs/milestones/commander-choices-convoke-0120.md).
-Support for the five official included decks is still being completed; see
-the [current support notes](docs/PRECON_SUPPORT.md) for verified behavior and gaps.
+Version 0.15.0 adds per-opponent models, player profiles, themes, and expanded
+Commander rules support. See the [release notes](docs/milestones/planeswalkers-at-the-table-0150.md).
+Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
+and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
 | Your computer | Download | After downloading |
 |---|---|---|

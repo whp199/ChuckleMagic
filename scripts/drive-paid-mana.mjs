@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import{readFile}from'node:fs/promises';
+import{connect,openApp}from'./lib/cdp.mjs';
+const fixture=JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/edhrec-paid-mana.json',import.meta.url),'utf8')).cards;
+const base=JSON.parse(await readFile(new URL('../scenarios/tutors-untap.json',import.meta.url),'utf8'));
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat_configs_v1:'{}',player_seat_ai:'0',table_speed:'instant',taunts_enabled:'false',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
+for(const c of fixture)storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
+const cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;'),empty={library:Array(12).fill('Forest')};
+const load=(player,extra={})=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,phase:'main1',player:{...empty,...player},ai:empty,ai2:empty,ai3:empty,...extra})});`);
+const progress=(condition,label)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.priorityPlayer==='player'&&s.stack.length&&!p)window.__chuckle.do.pass();return false;`,25000,label);
+const finish=()=>progress('!s.stack.length&&!p','resolved stack');
+const clean=s=>assert.equal(s.logHistory.some(l=>/could not resolve|enactor|unknown mutation/i.test(l)),false);
+const save=async()=>{const saved=await cdp.evaluate("return window.__chuckle.do.capture('Paid mana');");assert.equal((await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(saved)});`)).ok,true);};
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
+ await load({battlefield:['Castle Garenbrig',...Array(4).fill('Forest'),{name:'Walking Ballista',counters:{'+1/+1':1}}],hand:['Grizzly Bears']});
+ await cdp.evaluate("window.__chuckle.do.activate('Castle Garenbrig');");await cdp.until("return window.__chuckle.state.playerManaPool.G===6;",5000,'Castle paid mana');let s=await raw();assert.equal(s.stack.length,0);assert.equal(s.playerBattlefield.slice(0,5).every(c=>c.tapped),true);assert.equal(s.playerManaPool.lots[0].restriction.creatureSpellsOrAbilities,true);await save();
+ await cdp.evaluate("window.__chuckle.do.activate('Walking Ballista');");await cdp.until("return !!document.querySelector('[id^=btn-ability-]');",5000,'Ballista abilities');await cdp.evaluate("[...document.querySelectorAll('[id^=btn-ability-]')].find(b=>b.textContent.includes('Put a +1/+1 counter')).click();");await cdp.until("return window.__chuckle.state.stack.length>0;",5000,'creature activation');await finish();s=await raw();assert.equal(s.playerManaPool.G,2);assert.equal(s.playerBattlefield.find(c=>c.name==='Walking Ballista').counters['+1/+1'],2);
+ await cdp.evaluate("window.__chuckle.do.cast('Grizzly Bears');");await cdp.until("return window.__chuckle.state.stack.length>0;",5000,'creature spell');await finish();s=await raw();assert.equal(s.playerManaPool.G,0);assert.equal(s.playerBattlefield.some(c=>c.name==='Grizzly Bears'),true);clean(s);
+ console.log('PASS: Castle pays four lands, captures six restricted mana, and spends it on a real Ballista activation and a creature spell.');
+ await load({battlefield:['Fanatic of Rhonas','Grizzly Bears']});await cdp.evaluate("window.__chuckle.do.tap('Fanatic of Rhonas');");await cdp.until("return window.__chuckle.state.playerManaPool.G===1;",5000,'non-ferocious tap');clean(await raw());
+ console.log('PASS: Fanatic produces one green without ferocious through the ordinary tap control.');
+ await load({battlefield:['Fanatic of Rhonas',{name:'Grizzly Bears',counters:{'+1/+1':2}}]});await cdp.evaluate("window.__chuckle.do.activate('Fanatic of Rhonas');");await cdp.until("return window.__chuckle.state.playerManaPool.G===4;",5000,'ferocious activation');s=await raw();assert.equal(s.stack.length,0);clean(s);
+ console.log('PASS: Fanatic activates for four green when a controlled creature has four current power.');
+ await load({battlefield:['Gruul Signet','Forest']});await cdp.evaluate("window.__chuckle.do.activate('Gruul Signet');");await cdp.until("return window.__chuckle.state.playerManaPool.R===1;",5000,'Signet payment');s=await raw();assert.equal(s.playerManaPool.G,1);assert.equal(s.playerBattlefield.every(c=>c.tapped),true);assert.equal(s.stack.length,0);clean(s);
+ console.log('PASS: The manual Signet control pays one mana and immediately floats both colors.');
+ await load({battlefield:['Tainted Wood']});await cdp.evaluate("window.__chuckle.do.tap('Tainted Wood');");await cdp.until("return window.__chuckle.state.playerManaPool.C===1;",5000,'Tainted colorless');clean(await raw());
+ await load({battlefield:['Tainted Wood','Swamp']});await cdp.evaluate("window.prompt=()=> 'G';window.__chuckle.do.tap('Tainted Wood');");await cdp.until("return window.__chuckle.state.playerManaPool.G===1;",5000,'Tainted green');clean(await raw());
+ console.log('PASS: Tainted Wood offers colorless alone and green with a Swamp through the normal tap control.');
+ await load({battlefield:['Floodfarm Verge','Island']});await cdp.evaluate("window.__chuckle.do.activate('Floodfarm Verge');");await cdp.until("return window.__chuckle.state.playerManaPool.U===1;",5000,'Verge conditional blue');s=await raw();assert.equal(s.stack.length,0);clean(s);
+ console.log('PASS: Floodfarm Verge’s colored activation accepts its second alternative land type, Island.');
+}finally{cdp.close();}

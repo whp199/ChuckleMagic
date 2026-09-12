@@ -1,3 +1,6 @@
+import {delvePaymentMutations} from './delve';
+import {hasLandFace,landFaceForPlay} from './modalFaces';
+import {drawAfterTargetSpec} from './drawAfterShape';
 import {addStriveCost} from './strive';
 import {requiredFlashCost} from './castingTiming';
 import {resolutionCastCost} from './resolutionCastPermission';
@@ -50,13 +53,14 @@ import { createEmptyManaPool, generateInstanceId, moveCardBetweenZones } from '.
 import {
   parseManaCost, formatManaCost, solveManaPayment,
   getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, getMultikickerCost, repeatCost, addCosts,
-  getManaProduction, canActivateSorcerySpeed
+  getManaProduction, canPlayLandNow, canActivateSorcerySpeed
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor } from './mutations';
 import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, manaAbilityRiderMutations, preferredManaColor } from './abilities';
 import {counterManaShape} from './counterMana';
-import {requestCounterMana,allocateMana} from './manaAllocation';
+import {allocatedManaShape} from './allocatedMana';
+import {requestCounterMana,allocateMana,requestAllocatedMana,automaticManaAllocation,validManaAllocation} from './manaAllocation';
 import { replaceMutation } from './replacements';
 import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
@@ -79,7 +83,7 @@ import { bestowCard } from './bestow';
 import { bestowCostOf, castExileSelection } from './abilities';
 import { activationLifePaymentContext, payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices } from './abilityCosts';
 import {activationRestrictionError} from './namedActivations';
-import { markLoyaltyActivated } from './planeswalkers';
+import { canActivateLoyalty, markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
 import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeats, allOf, findPermanent, labelFor } from './seats';
@@ -190,31 +194,27 @@ export const applyAiAction = (state, action, ctx = {}) => {
         });
         const free = (production?.options || []).filter(o =>
           !o.cost && !o.sacrifice && !o.restriction);
-        const amountOf = (color) => {
-          const amounts = free.map(o => o.bundle?.[color] || 0).filter(n => n > 0);
-          return amounts.length > 0 ? Math.max(...amounts) : 1;
-        };
-        const added = action.addMana ? amountOf(action.addMana) : 0;
+        const option=action.addMana&&free.filter(o=>(o.bundle[action.addMana]||0)>0)
+          .sort((a,b)=>(b.bundle[action.addMana]||0)-(a.bundle[action.addMana]||0))[0];
+        const bundle=option?.bundle||null;
         const beforeTap={...updated};
         updated.aiBattlefield = updated.aiBattlefield.map(c =>
           c.instanceId === cardId
             ? {
               ...c,
               tapped: true,
-              floatingFrom: action.addMana
-                ? { ...createEmptyManaPool(), [action.addMana]: added }
+              floatingFrom: bundle
+                ? { ...createEmptyManaPool(), ...bundle }
                 : c.floatingFrom
             }
             : c
         );
         updated=queueTappedTriggers(updated,collectTappedTriggers(beforeTap,updated));
 
-        if (action.addMana) {
-          updated.aiManaPool = {
-            ...updated.aiManaPool,
-            [action.addMana]: (updated.aiManaPool[action.addMana] || 0) + added
-          };
-          logs.push(`AI taps "${land.name}" and floats ${`{${action.addMana}}`.repeat(added)} mana.`);
+        if (bundle) {
+          updated.aiManaPool = Object.fromEntries(MANA_COLORS.map(color=>[color,(updated.aiManaPool[color]||0)+(bundle[color]||0)]));
+          if(beforeTap.aiManaPool.lots)updated.aiManaPool.lots=beforeTap.aiManaPool.lots;
+          logs.push(`AI taps "${land.name}" and floats ${MANA_COLORS.map(color=>`{${color}}`.repeat(bundle[color]||0)).join('')} mana.`);
           // 0.8.1 — a colour only a painful option produces costs the damage now.
           const pain = painForFloatedColor(production?.options, action.addMana);
           if (pain > 0) {
@@ -282,7 +282,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
           }
         }
         const zoneSpec=compiledSpellTargetSpec(card);
-        if(zoneSpec?.zone==='graveyard'&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
+        if(zoneSpec && (!zoneSpec.zone || zoneSpec.zone==='battlefield') && action.targetCardId &&
+            !zoneTargetLegal(updated,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId)) {
+          logs.push(`[Validator] Blocked "${card.name}": choose a legal ${zoneSpec.hint || 'permanent'} target.`); break;
+        }
+        if(['graveyard','damageTargets'].includes(zoneSpec?.zone)&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
         if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(updated,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))break;
         if (!fixedTargetSelection(updated, card, 'ai', action.targetCardIds)) {
           logs.push(`[Validator] Blocked "${card.name}": choose its required number of distinct legal targets.`);
@@ -387,6 +391,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
             : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
+            graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,
+            ...(action.delveIds!==undefined?{delveIds:action.delveIds}:{}),
             opponentBattlefields: opponentBoards(updated),
             // 0.8.2 S14 — so a Phyrexian pip may be paid with life, and never
             // with the last of it.
@@ -470,6 +476,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": ${finalCosts.reason}`);
             break;
           }
+          pendingDiscards.push(...delvePaymentMutations(payment));
           card={...card};delete card.convokedBy;
           if(payment.convoke?.length)card={...card,convokedBy:payment.convoke};
           manaSpent = manaSpentFor(payment, castsFree);
@@ -631,23 +638,25 @@ export const applyAiAction = (state, action, ctx = {}) => {
 
     case 'PLAY_LAND': {
       const cardId = action.cardId;
+      if(!ctx.sandboxMode&&!canPlayLandNow(updated,'ai').ok)break;
       // 0.7.22 ZM — or a land in the AI's graveyard while a permanent grants
       // "you may play lands from your graveyard" (the validator re-derived
       // the grant; it is re-read here at removal all the same).
       const fromGraveyard = !updated.aiHand.some(c => c.instanceId === cardId) &&
         canPlayLandsFromGraveyard(updated.aiBattlefield)
-        ? (updated.aiGraveyard || []).find(c => c.instanceId === cardId && /\bland\b/i.test(String(c.typeLine || '')))
+        ? (updated.aiGraveyard || []).find(c => c.instanceId === cardId && hasLandFace(c))
         : null;
       // 0.8.0 S6 — or the top card of the library, under Oracle of Mul Daya's
       // grant. Only the top card; re-derived at removal like the graveyard one.
       const libraryTop = (updated.aiLibrary || [])[0];
       const fromTop = !updated.aiHand.some(c => c.instanceId === cardId) && !fromGraveyard &&
         canPlayLandsFromTop(updated.aiBattlefield) && libraryTop?.instanceId === cardId &&
-        /\bland\b/i.test(String(libraryTop.typeLine || ''))
+        hasLandFace(libraryTop)
         ? libraryTop : null;
       const fromExile = playableExiledLands(updated,'ai').find(c=>c.instanceId===cardId);
-      if (fromExile && !canActivateSorcerySpeed(updated,'ai').ok) break;
-      const land = updated.aiHand.find(c => c.instanceId === cardId) || fromGraveyard || fromTop || fromExile;
+      if (fromExile && !canPlayLandNow(updated,'ai').ok) break;
+      const candidate = updated.aiHand.find(c => c.instanceId === cardId) || fromGraveyard || fromTop || fromExile;
+      const land=landFaceForPlay(candidate,action.faceIndex);
       if (land) {
         // 0.7.20 ZD — plus this turn's one-shot allowance, the same sum the player's gate reads.
         const maxLands = 1 + getExtraLandAllowance(updated.aiBattlefield) + (updated.extraLandDrops?.ai || 0);
@@ -747,6 +756,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
     // 0.3.0 R3: the AI can finally use its own board. The ability is
     // re-derived from the card here too — the action carries only an id.
     case 'ACTIVATE_ABILITY': {
+      const activationStart={...updated},activationLogs=[...logs];
       const found = activationSource(updated, 'ai', action.cardId);
       const source = found?.card;
       if (!source) break;
@@ -756,6 +766,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
           (!action.abilityId || !/\bClass\b/i.test(source.typeLine||'')) ? abilities[0] : null);
       if (!ability) break;
+      if(!sandboxMode&&ability.kind==='loyalty'&&!canActivateLoyalty(source).ok)break;
       if (!sandboxMode && ability.timing === 'sorcery' && !canActivateSorcerySpeed(updated, 'ai').ok) break;
       if(counterManaShape(ability)){
         const pending=requestCounterMana(updated,source,ability,'ai'),req=pending.pendingManaAllocation;
@@ -779,13 +790,21 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if(reason){logs.push(`[Validator] Blocked AI equip: ${reason}`);break;}
       }
       const optionalSpec=triggerTargetSpec(ability);
+      if(optionalSpec?.ownSideOnly && action.targetCardId &&
+        (!optionalSpec.zone || optionalSpec.zone==='battlefield') && findPermanent(updated,action.targetCardId)?.seat!=='ai')break;
+      if(optionalSpec && (!optionalSpec.zone || optionalSpec.zone==='battlefield') &&
+        (optionalSpec.min!==0 || action.targetCardId) &&
+        !zoneTargetLegal(updated,{...optionalSpec,zone:'battlefield',sourceCard:source},'ai',action.targetCardId))break;
       if(['damageTargets','stack'].includes(optionalSpec?.zone)&&!zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId))break;
       if (optionalSpec?.min===0 && action.targetCardId &&
           !zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId)) break;
       if (!sandboxMode && !validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
       let producedMana = null, producedRestriction = null;
+      const allocation=allocatedManaShape(ability);
       if (ability.kind === 'mana') {
         if (!validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
+        if(allocation)producedMana={};
+        else {
         const choices = manaAbilityChoices(ability,{source,state:updated,side:'ai'});
         const requested = Array.isArray(action.manaColors) ? action.manaColors.join('') : action.manaColors;
         const key = requested ? String(requested).toUpperCase().split('').sort((a, b) => MANA_COLORS.indexOf(a) - MANA_COLORS.indexOf(b)).join('') : null;
@@ -794,11 +813,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (!choice) break;
         producedMana = choice.mana;
         producedRestriction = choice.restriction;
+        }
       }
 
       // Mana, solved for real against untapped sources (the model's
       // claim is ignored), exactly as CAST_SPELL does.
-      const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability)||playerBoardPumpSpec(ability);
+      const zoneSpec=graveyardTargetSpec(ability)||playerMillTargetSpec(ability)||playerBoardPumpSpec(ability)||drawAfterTargetSpec(ability);
       if(zoneSpec&&!zoneTargetLegal(updated,zoneSpec,'ai',action.targetCardId)) break;
       const abilityCost = manaCostOf(ability, updated, 'ai');
       let abilityPayment;
@@ -885,6 +905,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           costPaid: abilityPaid.paid,
           ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(updated,action.targetCardId)?.card.enteredAt??null}:{}),
           targetCardId: action.targetCardId || null,
+          ...(ability.effects?.some(e=>['targetGrant','combatShield'].includes(e.kind)) && action.targetCardId
+            ? {targetEnteredAt:findPermanent(updated,action.targetCardId)?.card.enteredAt??null} : {}),
           ...(optionalSpec?.zone==='damageTargets'?{announcedDamageTarget:true}:{}),
           // 0.8.5 S19 — every target of a sequenced session (Oko's −5), in
           // spec order, as the validator accepted them.
@@ -921,6 +943,14 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const item=updated.stack.findLast(i=>i.card?.originalCard?.instanceId===source.instanceId&&i.card.ability?.id===ability.id&&!i.isCopy);
         updated=applyMutations(emitActivatedAbility({...updated,logHistory:[]},item),[],'ai',{tokensData,deferTriggerAnnouncement:true});
         updated=orderNewControllerTriggers(orderSimultaneousTriggers(updated,state.stack),state.stack);
+        logs.push(...updated.logHistory);updated.logHistory=[];
+      }
+      if(allocation){
+        const pending=requestAllocatedMana(updated,source,ability,'ai'),req=pending.pendingManaAllocation,amount=req?.amount||0;
+        const symbols=action.manaColors===undefined?null:Array.isArray(action.manaColors)?action.manaColors:String(action.manaColors).split('');
+        const mana=action.manaAllocation??(symbols?symbols.reduce((out,c)=>({...out,[c]:(out[c]||0)+1}),{}):automaticManaAllocation(pending,'ai',amount));
+        if(action.manaAllocation!==undefined&&symbols || !validManaAllocation(amount,mana)){updated=activationStart;logs.splice(0,logs.length,...activationLogs);break;}
+        updated=amount?allocateMana(pending,mana,{tokensData}):pending;
         logs.push(...updated.logHistory);updated.logHistory=[];
       }
       break;

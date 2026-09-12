@@ -1,5 +1,5 @@
 import {applyDrawRevealAnswer, drawRevealRequest} from './drawReveals';
-import {applyMutations} from './mutations';
+import {applyMutations,continueEntryInstructions} from './mutations';
 import {consumeDrawEvents, orderSimultaneousTriggers} from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
 import {registerResumer, resumerFor} from './resumers';
@@ -17,7 +17,7 @@ registerResumer('firstDrawReveal', (request, ctx) => ({decide:() => null,
     next = consumeDrawEvents(next, {...ctx, forceStackTriggers:true, deferTriggerAnnouncement:true});
     const steps = [...(data.remainingDraws > 0 ? [{controller:data.controller,
       mutations:[{type:'DRAW_CARDS', controller:data.controller, amount:data.remainingDraws}], context:{deferStateBasedActions:true}}] : []), ...data.continuations];
-    for (const step of steps) next = applyMutations(next, step.mutations, step.controller, {...ctx, ...step.context, forceStackTriggers:true, deferTriggerAnnouncement:true});
+    next=continueEntryInstructions(next,steps,{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true});
     if (!next.pendingResolutionChoice && !data.continuations.at(-1)?.context?.deferStateBasedActions) next = applyMutations(next, [], data.controller, ctx);
     const baseline = data.previousStack || [];
     return next.pendingResolutionChoice ? next : orderNewControllerTriggers(orderSimultaneousTriggers(next, baseline), baseline);
@@ -58,10 +58,7 @@ registerResumer('emptyLibraryDraw', (request, ctx) => ({
     if (data.remainingDraws > 0 && !next.gameOver && !next.pendingResolutionChoice) {
       next = apply(next, [{type:'DRAW_CARDS', controller:seat, amount:data.remainingDraws}], {deferStateBasedActions:true});
     }
-    for (const step of data.continuations || []) {
-      if (next.pendingResolutionChoice) break;
-      next = applyMutations(next, step.mutations, step.controller, {...ctx, ...step.context, forceStackTriggers:true, deferTriggerAnnouncement:true});
-    }
+    next=continueEntryInstructions(next,data.continuations||[],{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true});
     if (!next.pendingResolutionChoice) next = applyMutations(next, [], seat, ctx);
     const baseline = data.previousStack || [];
     return next.pendingResolutionChoice ? next : orderNewControllerTriggers(orderSimultaneousTriggers(next, baseline), baseline);

@@ -4,8 +4,7 @@
 // Two classes of behavior:
 //   AUTO    — evaluated synchronously (generic ETB-tapped, check lands,
 //             reveal lands, and ALL AI decisions) via applyLandEntry.
-//   CHOICE  — player-interactive (shock pay-2-life, karoo bounce, temple
-//             scry, surveil, fetch). applyLandEntry emits these on
+//   CHOICE  — player-interactive (shock life payment and fetch). applyLandEntry emits these on
 //             state.pendingLandRequests; Tabletop services them via modal
 //             and completes through resolveLandChoice.
 //
@@ -77,8 +76,12 @@ export const entersTappedAlways = (card) =>
   !text(card).match(/may pay \d+ life/); // shocks handle their own untap
 
 // Shock land: "as ~ enters, you may pay 2 life. if you don't, it enters tapped"
-export const isShockLand = (card) =>
-  isLand(card) && /you may pay 2 life/.test(text(card));
+export const landEntryLifeCost=card=>{
+  if(!isLand(card))return null;
+  const match=text(card).match(/you may pay (\d+) life\. if you don't, (?:it|this land|[^.]+?) enters(?: the battlefield)? tapped/);
+  const amount=match&&Number(match[1]);return Number.isInteger(amount)&&amount>0?amount:null;
+};
+export const isShockLand = card => landEntryLifeCost(card)!==null;
 
 /**
  * Any conditional-entry land: "enters tapped unless <condition>". Reveal lands
@@ -239,41 +242,30 @@ export const evaluateLandEntry = (state, card, controller, forcedTapped = false)
   const hand = state[handKey] || [];
   const life = state[lifeKey] ?? 40;
 
-  // 0.6.0 E9a review — a FORCED-tapped entry (Cultivator Colossus' put,
-  // search spells) removes the tapped-ness DECISIONS but must not remove
-  // the entry ABILITIES: the karoo's bounce is mandatory and a Temple
-  // still scries however it entered — and nothing else serves them
-  // (events.js deliberately refuses these lands a generic ETB trigger).
-  // The shock choice alone evaporates: paying life to untap a land the
-  // effect forces tapped is not a choice that exists.
-  if (forcedTapped && !(isKarooLand(card) || isScryLand(card) || isSurveilLand(card))) {
-    // Everything except the ability classes: stay tapped, no decisions —
-    // including the DEFAULT branch, whose { tapped: false } would
-    // otherwise flip a forced-tapped basic land back untapped.
-    return { tapped: true };
-  }
-  // karoo/temple/surveil fall through under the force — their branches
-  // already return tapped: true plus the ability behavior.
+  // A forced tapped entry suppresses life-payment choices. Printed entry
+  // triggers are announced separately by the event engine.
+  if(forcedTapped)return {tapped:true};
 
   // Shock land
   if (isShockLand(card)) {
+    const lifeCost=landEntryLifeCost(card);
     if (seatIsAi(state, controller)) {
-      const pay = life > 10;
+      const pay = life > 10 && life>=lifeCost && !isLifeLocked(state,controller);
       return {
         tapped: !pay,
-        lifeDelta: pay ? -2 : 0,
+        lifeDelta: pay ? -lifeCost : 0,
         log: pay
-          ? `${card.name}: ${labelFor(controller)} pays 2 life; it enters untapped.`
-          : `${card.name} enters tapped (${labelFor(controller)} declines to pay 2 life).`
+          ? `${card.name}: ${labelFor(controller)} pays ${lifeCost} life; it enters untapped.`
+          : `${card.name} enters tapped (${labelFor(controller)} declines to pay ${lifeCost} life).`
       };
     }
     return {
-      tapped: true, // enters tapped unless the player pays 2 life
+      tapped: true, // enters tapped unless the player pays its stated life cost
       request: {
-        type: 'shockChoice', controller, cardName: card.name, instanceId: card.instanceId,
-        prompt: `${card.name}: pay 2 life to enter untapped?`,
+        type: 'shockChoice', controller, cardName: card.name, instanceId: card.instanceId, lifeCost,
+        prompt: `${card.name}: pay ${lifeCost} life to enter untapped?`,
         options: [
-          { id: 'pay', label: 'Pay 2 life (untapped)' },
+          { id: 'pay', label: `Pay ${lifeCost} life (untapped)`,disabled:isLifeLocked(state,controller)||life<lifeCost },
           { id: 'tapped', label: 'Enter tapped' }
         ]
       }
@@ -302,41 +294,7 @@ export const evaluateLandEntry = (state, card, controller, forcedTapped = false)
     };
   }
 
-  // Karoo bounce land (always tapped; bounce a land)
-  if (isKarooLand(card)) {
-    if (seatIsAi(state, controller)) {
-      return { tapped: true, aiBounce: true, log: `${card.name} enters tapped; ${labelFor(controller)} returns a land to its hand.` };
-    }
-    return {
-      tapped: true,
-      request: {
-        type: 'karooBounce', controller, cardName: card.name, instanceId: card.instanceId,
-        prompt: `${card.name}: return a land you control to its owner's hand.`
-      }
-    };
-  }
-
-  // Temple (scry 1)
-  if (isScryLand(card)) {
-    if (seatIsAi(state, controller)) {
-      return { tapped: true, aiScry: true, log: `${card.name} enters tapped; ${labelFor(controller)} scries 1.` };
-    }
-    return {
-      tapped: true,
-      request: { type: 'scrySurveil', mode: 'scry', controller, cardName: card.name, instanceId: card.instanceId }
-    };
-  }
-
-  // Surveil land (surveil 1)
-  if (isSurveilLand(card)) {
-    if (seatIsAi(state, controller)) {
-      return { tapped: true, aiSurveil: true, log: `${card.name} enters tapped; ${labelFor(controller)} surveils 1.` };
-    }
-    return {
-      tapped: true,
-      request: { type: 'scrySurveil', mode: 'surveil', controller, cardName: card.name, instanceId: card.instanceId }
-    };
-  }
+  // Bounce, scry and surveil entry abilities use the ordinary trigger stack.
 
   // Generic unconditional ETB-tapped
   if (entersTappedAlways(card)) {
@@ -376,24 +334,24 @@ export const resolveLandChoice = (state, request, answer) => {
   let updated = { ...state, logHistory: [...state.logHistory] };
 
   if (request.type === 'shockChoice') {
-    if (answer === 'pay' && !isLifeLocked(updated, seat) && updated[zoneKey(seat, 'Life')] >= 2) {
-      updated = applyMutations(updated, [{ type: 'CHANGE_LIFE', target: seat, amount: -2 }], seat);
+    if(!(state.pendingLandRequests||[]).includes(request))return state;
+    const land=(updated[fieldKey]||[]).find(c=>c.instanceId===request.instanceId);
+    const lifeCost=landEntryLifeCost(land)??request.lifeCost??2;
+    if (answer === 'pay' && land && !isLifeLocked(updated, seat) && updated[zoneKey(seat, 'Life')] >= lifeCost) {
+      updated = applyMutations(updated, [{ type: 'CHANGE_LIFE', target: seat, amount: -lifeCost }], seat);
       updated[fieldKey] = (updated[fieldKey] || []).map(c =>
         c.instanceId === request.instanceId ? { ...c, tapped: false } : c);
-      updated.logHistory.push(`${WHO} pays 2 life; "${request.cardName}" enters untapped.`);
+      updated.logHistory.push(`${WHO} pays ${lifeCost} life; "${request.cardName}" enters untapped.`);
     } else {
       updated.logHistory.push(`"${request.cardName}" enters tapped.`);
     }
   }
 
   if (request.type === 'karooBounce') {
-    const handKey = zoneKey(seat, 'Hand');
     const target = (updated[fieldKey] || []).find(c =>
-      c.instanceId === answer && (c.typeLine || '').toLowerCase().includes('land') &&
-      c.instanceId !== request.instanceId);
+      c.instanceId === answer && !c.phasedOut && (c.typeLine || '').toLowerCase().includes('land'));
     if (target) {
-      updated[fieldKey] = updated[fieldKey].filter(c => c.instanceId !== target.instanceId);
-      updated[handKey] = [...(updated[handKey] || []), { ...target, tapped: false }];
+      updated=applyMutations(updated,[{type:'MOVE_CARD',cardId:target.instanceId,to:'hand'}],seat,{forceStackTriggers:true});
       updated.logHistory.push(`${WHO} returns "${target.name}" to their hand ("${request.cardName}").`);
     } else {
       updated.logHistory.push(`"${request.cardName}": no other land to return.`);

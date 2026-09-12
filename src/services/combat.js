@@ -132,6 +132,13 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   if (isUnblockableAttacker(attacker, staticsMap)) {
     return `"${attacker.name}" can't be blocked.`;
   }
+  const restrictions=staticsFor(staticsMap,attacker);
+  const attackerPower=getStats(attacker,restrictions).power;
+  const blockerPower=getStats(blocker,staticsFor(staticsMap,blocker)).power;
+  if(Number.isFinite(restrictions.minBlockerPower)&&blockerPower<restrictions.minBlockerPower)
+    return `"${blocker.name}" can't block "${attacker.name}" because its power is less than ${restrictions.minBlockerPower}.`;
+  if(restrictions.powerBlockRestrictions?.some(r=>attackerPower<=r.attackerMax&&blockerPower>=r.blockerMin))
+    return `"${blocker.name}" can't block "${attacker.name}" because of their power.`;
 
   // 0.7.4 T6 — the BLOCKER's own printed restriction. Every branch below
   // reads what the ATTACKER forbids; nothing ever read the blocker's own
@@ -532,8 +539,9 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   // first step's marked damage into the normal step's lethality reads, in
   // the shape `marked` is returned. Both absent: the two steps run back to
   // back exactly as they always have — every existing caller passes neither.
-  stepFilter = null, priorMarked = null, firstStrikeIds = null }) => {
+  stepFilter = null, priorMarked = null, firstStrikeIds = null, replacementChoiceContext = {},deferCasualties=false }) => {
   const events = [];
+  const preventionRewards=[],replacementChoices=[];
   const regenerated = new Map();
   // CR 614.6 (0.7.19) — damage replacements (Gisela's doubling/halving,
   // Gratuitous Violence, Losheel) apply AT DEALING TIME: assignment (the
@@ -553,7 +561,9 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     // correctly keeps applying.
     const live = damageReplacements.filter(r => !dead.has(r.sourceInstanceId));
     if (live.length === 0) return { amount: event.amount, notes: [] };
-    const res = replaceDamageAmount(null, { ...event, isCombat: true }, live);
+    const res = replaceDamageAmount(null, { ...event, isCombat: true }, live,{...replacementChoiceContext,step:stepFilter||'normal'});
+    if(res.choice)replacementChoices.push(res.choice);
+    if(res.preventionRewards)preventionRewards.push(...res.preventionRewards);
     res.notes.forEach(n => events.push(n));
     return res;
   };
@@ -651,15 +661,16 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     // the player. Lifelink still applies; commander damage and "deals combat
     // damage to a PLAYER" triggers do not, because no player was damaged.
     if (attacker.attackingWalkerId) {
+      const walker=defenders.find(c=>c.instanceId===attacker.attackingWalkerId);
       amount = replaceAmt({
         amount, sourceCard: attacker, sourceSide: attackerSide,
         targetKind: 'permanent', targetSide: defenderSide,
-        targetCard: null, targetAttacking: false
+        targetCard: walker, targetAttacking: false
       }).amount;
       if (amount <= 0) return 0;
       walkerDamage.set(attacker.attackingWalkerId,
         (walkerDamage.get(attacker.attackingWalkerId) || 0) + amount);
-      damageHits.push({ source: attacker, sourceSide: attackerSide, targetSide: defenderSide, targetKind: 'permanent', amount, step: damageStep });
+      damageHits.push({ source: attacker, sourceSide: attackerSide, targetSide: defenderSide, targetKind: 'permanent', target:walker, amount, step: damageStep });
       if (kwOf(attacker, 'lifelink')) {
         attackerLifeGain += amount;
         creditLifelink(attacker, amount, true);
@@ -696,6 +707,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   const strikesInStep = (card, step) => strikesInCombatStep(card,step,statics,firstStrikeIds);
 
   const sweepDeaths = (stepName) => {
+    if(deferCasualties)return;
     [...attackers, ...defenders].forEach(card => {
       if (!dead.has(card.instanceId) && isLethallyMarked(card)) {
         if (canRegenerate(card)) {
@@ -824,6 +836,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
 
   return {
     events,
+    ...(preventionRewards.length?{preventionRewards}:{}),...(replacementChoices.length?{replacementChoices}:{}),
     ...(regenerated.size ? {regenerated:[...regenerated.values()]} : {}),
     damageHits,
     damageToDefender: toNumber(damageToDefender),

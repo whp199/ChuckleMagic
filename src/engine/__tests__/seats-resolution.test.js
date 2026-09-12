@@ -347,9 +347,12 @@ describe('1E — the graveyard gate returns from the CONTROLLER\'s graveyard', (
     const res = resolve(state, kroxaFor('ai2'));
     expect(log(res)).toMatch(/AI2 exiles 5 cards/);
     expect(res.state.stack.at(-1).targetCardId).toBe('ai2_avacyn');
-    resolve(res.state,res.state.stack.at(-1));
-    expect(handed()).toContainEqual({ type: 'MOVE_CARD', cardId: 'ai2_avacyn', to: 'battlefield', controller: 'ai2' });
-    expect(res.state.ai2Exile).toHaveLength(5);
+    const returned=resolve(res.state,res.state.stack.at(-1));
+    expect(returned.handled).toBe(true);
+    expect(returned.state.ai2Battlefield.map(c=>c.instanceId)).toEqual(['ai2_avacyn']);
+    expect(returned.state.ai2Graveyard).toEqual([]);
+    expect(returned.state.aiBattlefield).toEqual([]);
+    expect(returned.state.ai2Exile).toHaveLength(5);
   });
 
   it('ai2 with an empty graveyard declines, even though ai\'s graveyard would qualify', () => {

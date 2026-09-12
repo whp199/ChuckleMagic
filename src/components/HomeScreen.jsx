@@ -12,7 +12,8 @@ import PersonaEditor from './PersonaEditor';
 import { resolveDecklist, applyFixes } from '../services/deckImport';
 import { rememberDeck } from '../services/deckLibrary';
 import { PRESETS } from '../services/presetDecks';
-import { describeProvider } from '../services/aiConfig';
+import { describeProvider, getSeatAiOverrides, saveSeatAiOverrides, resolveSeatAiConfig } from '../services/aiConfig';
+import SeatAiModelDialog, { SeatAiModelButton } from './SeatAiModel';
 import { VERSION_LABEL, SOURCE_URL } from '../services/appInfo';
 import { normalizePodConfig, startPayload, podStartPayload, PRESET_KEYS } from '../services/podSetup';
 import { seatsOf, liveSeats, seatIsHuman, seatPersonaId as personaIdOfSeat } from '../engine/seats';
@@ -182,11 +183,16 @@ const shuffled = (arr) => {
 export default function HomeScreen({
   aiConfig, onOpenSetup, onStart,
   savedMatch, onResumeMatch, onDiscardMatch,
-  sandboxMode, onToggleSandbox
+  sandboxMode, onToggleSandbox, playerProfile = {}, onOpenPreferences
 }) {
   // 0.8.0 S3 — the roster is the built-ins plus the persona library, which
   // loads once here (and again after every save/delete in the editor).
   const [roster, setRoster] = useState(() => allOpponents());
+  const [seatModels, setSeatModels] = useState(getSeatAiOverrides);
+  const [modelSeat, setModelSeat] = useState(null);
+  const modelButton = (id, name) => <SeatAiModelButton seat={id} name={name}
+    config={resolveSeatAiConfig(aiConfig, seatModels[id])} override={seatModels[id]}
+    onClick={() => setModelSeat({ id, name })} />;
   const [editing, setEditing] = useState(null);   // null closed, {} new, a persona to edit
   // 0.8.0 S2 — an AI in YOUR seat: the two-AI table. Remembered like the
   // opponent, so a playtesting session can be restarted with one click.
@@ -432,6 +438,9 @@ export default function HomeScreen({
       moved.forEach(([a, b]) => { if (a in o) n[b] = o[a]; });
       return n;
     };
+    // Models follow the remaining opponent when chair IDs compact.
+    try { setSeatModels(saveSeatAiOverrides(rekey(seatModels))); }
+    catch (error) { setStartError(error.message); return; }
     // Every run in flight for a chair that moves or leaves is dropped; a
     // moved chair whose deck was not ready resolves again below.
     [id, ...moved.flatMap(([a, b]) => [a, b])].forEach(x => { runRef.current[x] = (runRef.current[x] || 0) + 1; });
@@ -732,11 +741,11 @@ export default function HomeScreen({
     letterSpacing: '0.02em',
     border: `1px solid ${active ? `${accent}99` : 'rgba(255,255,255,0.08)'}`,
     background: active ? `${accent}1f` : 'rgba(255,255,255,0.02)',
-    color: active ? accent : '#94a3b8',
+    color: active ? accent : 'var(--text-secondary)',
     transition: 'all 0.18s ease'
   });
   const stripLabel = {
-    fontSize: '0.62rem', fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#64748b'
+    fontSize: '0.62rem', fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-muted)'
   };
 
   return (
@@ -753,14 +762,14 @@ export default function HomeScreen({
         }}>
           CHUCKLEMAGIC
         </span>
-        <span style={{ fontSize: '0.6rem', color: '#475569', fontWeight: 700, alignSelf: 'flex-end', marginBottom: '4px' }}>
+        <span style={{ fontSize: '0.6rem', color: 'var(--text-subtle)', fontWeight: 700, alignSelf: 'flex-end', marginBottom: '4px' }}>
           {VERSION_LABEL}
         </span>
         {/* The tagline. "Playtest harness", deliberately — this is a deck
             TESTING tool in the way Moxfield's playtester is, not a game
             product, and no WotC format name belongs in the branding. */}
         <span style={{
-          fontSize: '0.68rem', color: '#7c8aa5', fontWeight: 700,
+          fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 700,
           letterSpacing: '0.06em', textTransform: 'uppercase',
           borderLeft: '1px solid rgba(255,255,255,0.12)', paddingLeft: '12px'
         }}>
@@ -778,6 +787,7 @@ export default function HomeScreen({
             <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'currentColor' }} />
             {describeProvider(aiConfig)}
           </span>
+          <button onClick={onOpenPreferences} className="btn-secondary" style={{ padding: '5px 12px', fontSize: '0.68rem' }}>Appearance &amp; profile</button>
           <button onClick={onOpenSetup} className="btn-secondary" style={{ padding: '5px 12px', fontSize: '0.68rem', gap: '5px' }}>
             <Settings2 size={12} />
             AI setup
@@ -824,9 +834,9 @@ export default function HomeScreen({
             background: 'rgba(139, 92, 246, 0.09)', border: '1px solid rgba(139, 92, 246, 0.28)'
           }}>
             <RotateCcw size={16} style={{ color: '#c084fc', flexShrink: 0 }} />
-            <span style={{ fontSize: '0.8rem', color: '#e2e8f0', flex: 1 }}>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-primary)', flex: 1 }}>
               <strong style={{ fontWeight: 800 }}>Match in progress</strong>
-              <span style={{ color: '#94a3b8' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>
                 {resumeCopy()}
               </span>
             </span>
@@ -897,7 +907,7 @@ export default function HomeScreen({
               >
                 <Dices size={12} /> Roll for first
               </button>
-              <span style={{ fontSize: '0.64rem', color: '#64748b', fontWeight: 600, marginLeft: 'auto' }}>
+              <span style={{ fontSize: '0.64rem', color: 'var(--text-muted)', fontWeight: 600, marginLeft: 'auto' }}>
                 {rollFirst ? 'The table rolls for first' : `${personas[order[0]] ? `${getOpponent(personas[order[0]]).short} goes` : 'You go'} first`} · drag a card to change the turn order
               </span>
             </>
@@ -912,16 +922,16 @@ export default function HomeScreen({
             {/* ------------------------------------------------------ you */}
             <section style={panel}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <img src={playerAvatar} alt="You" style={{
+                <img src={playerProfile.portrait || playerAvatar} alt={playerProfile.name || 'You'} style={{
                   width: '38px', height: '38px', borderRadius: '50%', objectFit: 'cover',
                   border: '1.5px solid rgba(56, 189, 248, 0.5)', boxShadow: '0 0 14px rgba(56,189,248,0.2)'
                 }} />
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.01em' }}>
-                    You
+                  <div style={{ fontSize: '0.95rem', fontWeight: 900, color: 'var(--text-heading)', fontFamily: 'Outfit', letterSpacing: '-0.01em' }}>
+                    {playerProfile.name || 'You'}
                   </div>
-                  <div style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
-                    the deck you&apos;ll be playing
+                  <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                    {playerProfile.title || 'the deck you’ll be playing'}
                   </div>
                 </div>
                 <LifeInput value={life.player} onChange={v => { touched('player'); setLife(prev => ({ ...prev, player: v })); }} />
@@ -948,6 +958,7 @@ export default function HomeScreen({
                   onPersonaChange={setSeatPersonaId}
                   roster={roster}
                 />
+                {seatAi && modelButton('player', seatPersona.name)}
                 <SandboxToggle on={sandboxMode} onToggle={onToggleSandbox} />
               </div>
             </section>
@@ -957,10 +968,10 @@ export default function HomeScreen({
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <Sparkles size={15} style={{ color: opponent.accent }} />
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.01em' }}>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 900, color: 'var(--text-heading)', fontFamily: 'Outfit', letterSpacing: '-0.01em' }}>
                     Your opponent
                   </div>
-                  <div style={{ fontSize: '0.66rem', color: '#64748b', fontWeight: 600 }}>
+                  <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                     the planeswalker the AI plays as
                   </div>
                 </div>
@@ -1003,7 +1014,7 @@ export default function HomeScreen({
                       <OpponentPortrait opponent={o} size={54} shape="card" dim={!active} fill preview />
                       <span style={{
                         fontSize: '0.63rem', fontWeight: 800, fontFamily: 'Outfit',
-                        color: active ? o.accent : '#64748b', letterSpacing: '0.01em'
+                        color: active ? o.accent : 'var(--text-muted)', letterSpacing: '0.01em'
                       }}>
                         {o.short}
                       </span>
@@ -1014,7 +1025,7 @@ export default function HomeScreen({
                           onClick={(e) => { e.stopPropagation(); setEditing(o); }}
                           style={{
                             position: 'absolute', top: '4px', right: '4px', width: '18px', height: '18px',
-                            borderRadius: '50%', background: 'rgba(0,0,0,0.6)', color: '#cbd5e1',
+                            borderRadius: '50%', background: 'rgba(0,0,0,0.6)', color: 'var(--text-soft)',
                             display: 'flex', alignItems: 'center', justifyContent: 'center'
                           }}
                         >
@@ -1031,7 +1042,7 @@ export default function HomeScreen({
                   style={{
                     display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '6px',
                     padding: '6px 4px', borderRadius: '12px', cursor: 'pointer', minHeight: '96px',
-                    border: '1px dashed rgba(148,163,184,0.3)', background: 'rgba(255,255,255,0.012)', color: '#64748b'
+                    border: '1px dashed rgba(148,163,184,0.3)', background: 'rgba(255,255,255,0.012)', color: 'var(--text-muted)'
                   }}
                 >
                   <UserPlus size={18} />
@@ -1049,19 +1060,20 @@ export default function HomeScreen({
                 <OpponentPortrait opponent={opponent} size={72} shape="circle" preview />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '1.02rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit', letterSpacing: '-0.02em' }}>
+                    <span style={{ fontSize: '1.02rem', fontWeight: 900, color: 'var(--text-heading)', fontFamily: 'Outfit', letterSpacing: '-0.02em' }}>
                       {opponent.name}
                     </span>
                     <span style={{ fontSize: '0.66rem', fontWeight: 700, color: opponent.accent, textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                       {opponent.style}
                     </span>
                   </div>
-                  <div style={{ fontSize: '0.76rem', color: '#94a3b8', marginTop: '2px', lineHeight: 1.4 }}>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '2px', lineHeight: 1.4 }}>
                     {opponent.tagline}
                   </div>
                 </div>
               </div>
 
+              {modelButton('ai', opponent.name)}
               <DeckSlot
                 side="ai"
                 s={sides.ai}
@@ -1092,6 +1104,8 @@ export default function HomeScreen({
                   key={id}
                   seatId={id}
                   variant={you ? 'you' : 'opponent'}
+                  playerProfile={playerProfile}
+                  modelControl={(!you || seatAi) ? modelButton(id, you ? seatPersona.name : persona.name) : null}
                   index={i}
                   first={i === 0}
                   rolling={rollFirst}
@@ -1144,7 +1158,7 @@ export default function HomeScreen({
                 style={{
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px',
                   borderRadius: '18px', cursor: 'pointer', minHeight: 0,
-                  border: '1px dashed rgba(148,163,184,0.3)', background: 'rgba(255,255,255,0.012)', color: '#64748b'
+                  border: '1px dashed rgba(148,163,184,0.3)', background: 'rgba(255,255,255,0.012)', color: 'var(--text-muted)'
                 }}
               >
                 <Plus size={18} />
@@ -1162,7 +1176,7 @@ export default function HomeScreen({
         flexShrink: 0, display: 'flex', alignItems: 'center', gap: '16px',
         padding: '12px 24px', borderTop: '1px solid rgba(255,255,255,0.05)'
       }}>
-        <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
+        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
           {ready
             ? order.map((id, i) => (
               // Fragments, never wrappers: at two seats this is today's text
@@ -1200,6 +1214,9 @@ export default function HomeScreen({
           onPick={handlePick}
         />
       )}
+      {modelSeat && <SeatAiModelDialog key={modelSeat.id} seat={modelSeat.id} name={modelSeat.name}
+        defaults={aiConfig} override={seatModels[modelSeat.id]} onClose={() => setModelSeat(null)}
+        onSave={value => setSeatModels(saveSeatAiOverrides({ ...seatModels, [modelSeat.id]: value }))} />}
       {editing && (
         <PersonaEditor
           initial={editing.id ? editing : null}

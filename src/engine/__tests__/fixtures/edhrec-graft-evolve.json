@@ -1,0 +1,44 @@
+{
+  "cards": [
+    {
+      "name": "Gyre Sage",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "Evolve (Whenever a creature you control enters, if that creature has greater power or toughness than this creature, put a +1/+1 counter on this creature.)\n{T}: Add {G} for each +1/+1 counter on this creature.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "2",
+      "keywords": [
+        "Evolve"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "e3aa16cf-079b-4737-9ffd-7bfdffef0cb2"
+    },
+    {
+      "name": "Plaxcaster Frogling",
+      "typeLine": "Creature — Frog Mutant",
+      "rulesText": "Graft 3 (This creature enters with three +1/+1 counters on it. Whenever another creature enters, you may move a +1/+1 counter from this creature onto it.)\n{2}: Target creature with a +1/+1 counter on it gains shroud until end of turn. (It can't be the target of spells or abilities.)",
+      "manaCost": "{1}{G}{U}",
+      "cmc": 3,
+      "power": "0",
+      "toughness": "0",
+      "keywords": [
+        "Graft"
+      ],
+      "colors": [
+        "G",
+        "U"
+      ],
+      "colorIdentity": [
+        "G",
+        "U"
+      ],
+      "oracleId": "8c1ea1a5-5966-4d14-8361-ffc6a8d1bd79"
+    }
+  ]
+}

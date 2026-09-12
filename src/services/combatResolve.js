@@ -53,7 +53,7 @@ import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from '../engine/li
 import { ownerOf } from '../engine/ownership';
 import { damagePlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { isCombatStep } from '../engine/phases';
-import { seatsOf, liveSeats, isEliminated, zoneKey, labelFor } from '../engine/seats';
+import { seatsOf, liveSeats, seatIsHuman, isEliminated, zoneKey, labelFor } from '../engine/seats';
 import { defenderOf, defenderFallbackNote } from '../engine/attackers';
 import {
   resolveCombatSide, combatLifeLine, withCombatLifeLost, withCombatDamageDealt, combatHasFirstStrike
@@ -107,7 +107,7 @@ const lifeOwner = (seat) => LIFE_OWNERS[seat] || `${labelFor(seat)}'s`;
  *   next   — null, or `{ step: 'normal', priorMarked }` when the regular step
  *            is still to be computed after the caller's state-based actions.
  */
-export const resolveCombatDamage = (state, { damageOrder = null, damageAssignments = [], staticsMap = null, step = 'auto', priorMarked = null, separateSteps = false, firstStrikeIds = null, preserveCombat = false,assignAsUnblocked=[] } = {}) => {
+export const resolveCombatDamage = (state, { damageOrder = null, damageAssignments = [], staticsMap = null, step = 'auto', priorMarked = null, separateSteps = false, firstStrikeIds = null, preserveCombat = false,assignAsUnblocked=[],damageReplacementChoices=[],deferCasualties=false } = {}) => {
   const prev = state;
   const seats = seatsOf(prev);
   const fieldKey = (seat) => zoneKey(seat, 'Battlefield');
@@ -184,6 +184,8 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
       defenders: fields[pair.defenderSeat],
       statics: combatStatics,
       attackerSide: pair.attackerSeat, defenderSide: pair.defenderSeat, damageReplacements,
+      replacementChoiceContext:{choices:damageReplacementChoices,humanSeats:liveSeats(prev).filter(side=>seatIsHuman(prev,side))},
+      deferCasualties,
       // Each creature's answer follows it into its defending seat's batch.
       damageOrder,
       damageAssignments,
@@ -328,7 +330,7 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
   seats.forEach(seat => {
     finalFields[seat] = [];
     fields[seat].forEach(c => {
-      if (dead[seat].has(c.instanceId)) buryCasualty(c, seat);
+      if (!deferCasualties&&dead[seat].has(c.instanceId)) buryCasualty(c, seat);
       else {const survivor=regenerated.get(c.instanceId)||c;finalFields[seat].push(final && !preserveCombat ? clearCombatFlags(survivor) : survivor);}
     });
   });
@@ -417,6 +419,8 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
     walkerDamage,
     playerDamageByAttacker,
     damageHits: results.flatMap(r => r.combat.damageHits || []),
+    preventionRewards:results.flatMap(r=>r.combat.preventionRewards||[]),
+    replacementChoices:results.flatMap(r=>r.combat.replacementChoices||[]),
     unblockedAttackers,
     batches,
     commanderDamage,

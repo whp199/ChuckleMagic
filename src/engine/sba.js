@@ -24,7 +24,7 @@
 // Returns a new state. Pure; loops until stable (an SBA death can orphan an
 // aura, which is itself an SBA).
 
-import { isDrawParkKey } from './resumers';
+import { isInstructionParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
 import {settleLinkedControl} from './linkedControl';
 import {observeGraveyardArrivals} from './graveyardArrivals';
@@ -466,7 +466,7 @@ const sbaPass = (state,ctx={}) => {
  * changes, statics sources entering/leaving.
  */
 export const runStateBasedActions = (state,ctx={}) => {
-  if (isDrawParkKey(state.pendingResolutionChoice?.resumeKey)) return state;
+  if (isInstructionParkKey(state.pendingResolutionChoice?.resumeKey)) return state;
   let updated = state;
   // Fixed-point: an SBA death can drop an anthem's power, flipping another
   // creature to lethal. Cap iterations to avoid pathological loops.
@@ -513,10 +513,17 @@ export const runStateBasedActions = (state,ctx={}) => {
         ]
       };
     }
-    // A planeswalker at 0 loyalty goes to the graveyard. No `dies` event:
-    // CR 700.4 reserves "dies" for creatures, so Blood Artist must not see it.
+    // Announce zero-loyalty departures while their attachments and observers
+    // are still known. Creature-only death observers filter the subject type.
+    const beforeWalkers=updated;
     const walkers = sweepDeadPlaneswalkers(updated);
     updated = walkers.state;
+    if(walkers.changed){
+      updated=observeGraveyardArrivals(beforeWalkers,updated,ctx);
+      for(const {card,side,destination} of walkers.departures)updated=emitPermanentLeft(updated,card,side,
+        {...ctx,beforeBattlefieldState:beforeWalkers},{toGraveyard:destination==='Graveyard'}).state;
+      updated=orderSimultaneousTriggers(updated,beforeWalkers.stack);
+    }
     // 0.8.5 S19 / CR 704.5j — the legend rule, before the attachment sweeps
     // so an Aura on a binned legend is orphaned in the same iteration.
     const legends = sweepLegendRule(updated,ctx);
@@ -540,6 +547,7 @@ export const runStateBasedActions = (state,ctx={}) => {
     updated = departed.state;
     // A reverted permanent can orphan an aura in the same way a death can, so
     // it has to keep the fixed point running.
+    if(pass.changed||walkers.changed||legends.changed||sagas.changed||attachmentsChanged||control.changed||departed.changed)ctx.onStateBasedAction?.();
     if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed &&
         !attachmentsChanged && !control.changed && !departed.changed) break;
   }

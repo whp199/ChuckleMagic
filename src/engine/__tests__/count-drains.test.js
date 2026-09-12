@@ -283,10 +283,10 @@ describe('refusal fences', () => {
       'When this creature enters, target opponent loses life equal to the number of card types among cards in all graveyards.'))
       .toEqual(['unparsed']);
     expect(compiledEffectKinds(
-      '{T}: You gain 1 life for each creature your opponents control.'))
+      '{T}: You gain 1 life for each creature your opponents control with flying.'))
       .toEqual(['unparsed']);
     expect(compiledEffectKinds(
-      'When this creature enters, each opponent loses X life, where X is the number of Zombies your opponents control.'))
+      'When this creature enters, each opponent loses X life, where X is the number of Zombies your opponents control with flying.'))
       .toEqual(['unparsed']);
   });
 

@@ -69,7 +69,7 @@ describe('E5 — LOOK_TOP: the player gets the request, the AI resolves by polic
       playerLibrary: [libCard('l1', 'Top', 'Instant'), libCard('l2', 'Under', 'Instant')]
     });
     const next = applyMutations(state, muts.filter(m => m.type === 'LOOK_TOP'), 'player', {});
-    expect(next.pendingLookRequest).toMatchObject({ side: 'player', mode: 'surveil', remaining: 2 });
+    expect(next.pendingResolutionChoice).toMatchObject({ controller:'player',resumeKey:'lookOrder',max:2,payload:{mode:'surveil'} });
     expect(next.playerLibrary).toHaveLength(2); // nothing moves until answers arrive
     expect(abilities).toBeDefined();
   });
@@ -96,8 +96,8 @@ describe('E5 — LOOK_TOP: the player gets the request, the AI resolves by polic
       [{ type: 'LOOK_TOP', mode: 'scry', controller: 'ai', amount: 2 }], 'ai', {});
     // The spell goes to the bottom; the land surfaces and is kept.
     expect(next.aiLibrary[0].name).toBe('Island');
-    expect(next.logHistory.join('\n')).toMatch(/AI bottoms "Blue Sun's Zenith"/);
-    expect(next.logHistory.join('\n')).toMatch(/AI keeps "Island" on top/);
+    expect(next.aiLibrary.map(c=>c.name)).toEqual(["Island", "Blue Sun's Zenith"]);
+    expect(next.logHistory.join('\n')).toMatch(/keeps 1 on top, and puts 1 on the bottom/);
   });
 });
 

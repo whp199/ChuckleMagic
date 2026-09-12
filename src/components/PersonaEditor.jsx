@@ -38,11 +38,11 @@ const shrinkImage = (dataUrl) => new Promise((resolve) => {
 const field = {
   width: '100%', boxSizing: 'border-box', background: 'rgba(255,255,255,0.04)',
   border: '1px solid rgba(148,163,184,0.2)', borderRadius: '8px', padding: '7px 9px',
-  color: '#e2e8f0', fontSize: '0.8rem', outline: 'none', fontFamily: 'Outfit'
+  color: 'var(--text-primary)', fontSize: '0.8rem', outline: 'none', fontFamily: 'Outfit'
 };
 const label = {
   display: 'block', fontSize: '0.62rem', fontWeight: 800, textTransform: 'uppercase',
-  letterSpacing: '0.08em', color: '#64748b', marginBottom: '4px'
+  letterSpacing: '0.08em', color: 'var(--text-muted)', marginBottom: '4px'
 };
 
 export default function PersonaEditor({ initial = null, onSave, onDelete, onClose }) {
@@ -143,13 +143,13 @@ export default function PersonaEditor({ initial = null, onSave, onDelete, onClos
         display: 'flex', flexDirection: 'column', gap: '14px'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{ fontSize: '1.05rem', fontWeight: 900, color: '#f8fafc', fontFamily: 'Outfit' }}>
+          <div style={{ fontSize: '1.05rem', fontWeight: 900, color: 'var(--text-heading)', fontFamily: 'Outfit' }}>
             {draft.id ? 'Edit persona' : 'New persona'}
           </div>
-          <div style={{ fontSize: '0.68rem', color: '#64748b' }}>
+          <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
             a planeswalker the AI can play as — a character card
           </div>
-          <button onClick={onClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+          <button onClick={onClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
             <X size={18} />
           </button>
         </div>
@@ -164,7 +164,7 @@ export default function PersonaEditor({ initial = null, onSave, onDelete, onClos
             }}>
               {draft.portrait
                 ? <img src={draft.portrait} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                : <ImagePlus size={28} style={{ color: '#475569' }} />}
+                : <ImagePlus size={28} style={{ color: 'var(--text-subtle)' }} />}
             </div>
             <button className="btn-secondary" onClick={() => imageInput.current?.click()} style={{ justifyContent: 'center', gap: '6px', fontSize: '0.72rem' }}>
               <ImagePlus size={12} /> Portrait image…
@@ -174,7 +174,7 @@ export default function PersonaEditor({ initial = null, onSave, onDelete, onClos
               <Upload size={12} /> Import character card…
             </button>
             <input ref={cardInput} type="file" accept=".png,.json,image/png,application/json" hidden onChange={e => importCard(e.target.files?.[0])} />
-            <div style={{ fontSize: '0.62rem', color: '#64748b', lineHeight: 1.4 }}>
+            <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
               SillyTavern PNG or JSON cards import their description, greeting and sample dialogue; the PNG becomes the portrait.
             </div>
             <label style={label}>Accent

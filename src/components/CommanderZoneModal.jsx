@@ -28,7 +28,7 @@ export default function CommanderZoneModal({ card, fromZone, onReturn, onLeave }
         <h2 style={{ margin: '0 0 8px 0', fontSize: '1.25rem', fontWeight: 800, color: 'white' }}>
           Commander in the {fromZone === 'exile' ? 'Exile Zone' : 'Graveyard'}
         </h2>
-        <p style={{ color: '#cbd5e1', fontSize: '0.88rem', lineHeight: 1.55, margin: '0 0 24px 0' }}>
+        <p style={{ color: 'var(--text-soft)', fontSize: '0.88rem', lineHeight: 1.55, margin: '0 0 24px 0' }}>
           <strong>{card.name}</strong> {fromZone === 'exile' ? 'was exiled' : 'was put into your graveyard'}. You may return it
           to the command zone. Its commander tax applies when you cast it from there again.
         </p>

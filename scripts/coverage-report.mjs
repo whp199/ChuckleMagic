@@ -100,9 +100,10 @@ const probeStateFor = (ability, baseState, source = null) => {
 };
 const probeTargetFor = (card, ability, engine) => {
   const A = engine.abilities;
-  if (ability && A.triggerTargetSpec?.(ability)) return PROBE_TARGET;
-  if (A.compiledSpellTargetSpec?.(card)) return PROBE_TARGET;
-  return null;
+  const spec=(ability&&A.triggerTargetSpec?.(ability))||A.compiledSpellTargetSpec?.(card);
+  // A player-targeted effect cannot emit against a permanent-shaped probe.
+  // Use a real seat admitted by its spec (Brain Freeze is the regression).
+  return spec?(['players','damageTargets'].includes(spec.zone)?(spec.ownSideOnly?'player':'ai'):PROBE_TARGET):null;
 };
 
 // 0.8.5 S19 — an ability naming TWO targets with different specs (Oko's −5)
@@ -124,9 +125,18 @@ const probeTargetIdsFor = (ability, engine) => {
 // EDHREC — "any type that a land you control could produce" (Reflecting
 // Pool) reads the controller's OTHER lands: the probe hands it one Forest, as
 // probeStateFor hands an effect its board.
-const manaProbeCtx = (text) => /any type that a land you control could produce/i.test(String(text || ''))
-  ? { battlefield: [{ instanceId: 'probe_reflect_l1', name: 'Forest', typeLine: 'Basic Land — Forest', rulesText: '({T}: Add {G}.)' }] }
-  : {};
+const manaProbeSource = card => {
+  const text=String(card.rulesText||''),counter=text.match(/for each ([\w+/-]+) counter on (?:this|it)\b/i);
+  return {...card,...(/of the chosen colou?r/i.test(text)?{chosenColor:card.chosenColor||'green'}:{}),
+    ...(/of the chosen type/i.test(text)?{chosenType:card.chosenType||'Elf'}:{}),
+    ...(counter?{counters:{...(typeof card.counters==='object'?card.counters:{}),[counter[1]]:2}}:{})};
+};
+const manaProbeCtx = (_text,source) => ({battlefield:[
+  ...(source?[source]:[]),
+  {instanceId:'probe_mana_forest',name:'Forest',typeLine:'Basic Land — Forest',rulesText:'({T}: Add {G}.)'},
+  {instanceId:'probe_mana_swamp',name:'Swamp',typeLine:'Basic Land — Swamp',rulesText:'({T}: Add {B}.)'},
+  {instanceId:'probe_mana_elf',name:'Elvish Mystic',typeLine:'Creature — Elf Druid',rulesText:'{T}: Add {G}.',manaCost:'{G}',colors:['G']}
+]});
 
 const probeSourceFor = (card) =>
   /\{X\}/i.test(String(card.manaCost || card.mana_cost || '')) ? { ...card, xValue: 3 } : card;
@@ -268,6 +278,7 @@ const classify = (card, engine) => {
     ['etb', 'landfall', 'upkeep', 'endStep', 'dies', 'cast', 'attack', 'combatDamageToPlayer']
       .some(ev => hasRegisteredTrigger(ev, card));
   if (inRegistry) return { bucket: 'registry', executable: true };
+  if (engine.abilities.soleGraveyardReturnSpell?.(engine.abilities.compiledSpellEffects(card))) return {bucket:'spellExecutes',executable:true};
 
   // --- special lands, owned by landEntry.js --------------------------------
   const landOwned = LE.isLand(card) && (
@@ -307,6 +318,8 @@ const classify = (card, engine) => {
       return false;
     }
   };
+
+  if(String(card.rulesText||'').split('\n').some(line=>engine.drawLimits?.drawLimitOf(line)!=null))return {bucket:'drawLimit',executable:true};
 
   // --- compiled MODAL (0.3.4 V4) -------------------------------------------
   // Same shape as search below: resolves through a request, so `emits` sees
@@ -542,6 +555,7 @@ const classify = (card, engine) => {
     // Fixed target sessions also emit in the resolution rung, after the
     // announced targets have been rechecked (Return to Dust, Hex).
     if (engine.abilities.fixedSpellTargetSpec?.(card, PROBE_STATE, 'player')) return { bucket: 'spellExecutes', executable: true };
+    if(compiled.length===1&&engine.abilities.librarySelectionShape?.(compiled[0]))return {bucket:'spellExecutes',executable:true};
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
     // Parses cleanly but produces nothing the applier can run — a UI-driven
     // effect with no rung to service it. Honest to call this not executable.
@@ -634,7 +648,7 @@ const classify = (card, engine) => {
   // this ABOVE abilityCostOnly: a real mana source carrying one extra
   // enactor-bound ability (Academy Ruins, Rogue's Passage) filed as
   // non-executable while its mana worked every game.
-  if (engine.rules.getManaProduction(/of the chosen colou?r/i.test(card.rulesText || '') ? { ...card, chosenColor: card.chosenColor || 'green' } : card, manaProbeCtx(card.rulesText))) return { bucket: 'mana', executable: true };
+  if (engine.rules.getManaProduction(manaProbeSource(card), manaProbeCtx(card.rulesText,card))) return { bucket: 'mana', executable: true };
   // Cost is known but the effect is not — 0.3.0 rule 5 keeps these activatable,
   // and the cost really is charged, but the EFFECT still needs the enactor.
   if (activated.length > 0) return { bucket: 'abilityCostOnly', executable: false, blockers: unparsedRaws(abilities) };
@@ -706,6 +720,7 @@ const BUCKETS = [
   ['reorderExecutes', 'compiled library reorder (0.4.3)', true],
   ['choiceExecutes', 'triggered ability choice (0.4.3)', true],
   ['replacementExecutes', 'replacement effect (0.5.0)', true],
+  ['drawLimit', 'draw limit', true],
   ['abilityCostOnly', 'ability cost known, effect to enactor', false],
   ['staticPartial', 'static claims a clause it drops (E1)', false],
   ['spellParsedNoEmit', 'spell parses but emits nothing', false],
@@ -781,7 +796,7 @@ const abilitiesOf = (card, engine) => engine.abilities.compileAbilities(card)
  * an entry really does implement the whole card, and narrowing it needs the
  * wrapper question P2 builds.
  */
-export const classifyPerAbility = (card, engine) => {
+const classifyFaceAbilities = (card, engine) => {
   const A = engine.abilities;
   const triggerIsReachable = (c, a) =>
     engine.events?.triggerReachable ? engine.events.triggerReachable(c, a) : true;
@@ -841,7 +856,6 @@ export const classifyPerAbility = (card, engine) => {
     // landEntry.js owns a land's ENTRY clause. isLand reads the TYPE line, so
     // it is asked of the real card; every entry shape is asked of the clause.
     if (LE.isLand(card) && (LE.isShockLand(probe) || LE.isCheckLand(probe) || LE.isRevealLand(probe) ||
-      LE.isKarooLand(probe) || LE.isScryLand(probe) || LE.isSurveilLand(probe) ||
       LE.isFetchLand(probe) || LE.entersTappedAlways(probe))) return 'landEntry';
     if (engine.replacements?.hasReplacementEffect?.(probe)) return 'replacement';
     return null;
@@ -872,7 +886,7 @@ export const classifyPerAbility = (card, engine) => {
   // it is an ability nobody measures. Same for a card that is purely a mana
   // source with no compiled ability (a basic land).
   const extras = [];
-  if (abilities.length === 0 && engine.rules.getManaProduction(card)) {
+  if (abilities.length === 0 && engine.rules.getManaProduction(manaProbeSource(card),manaProbeCtx(card.rulesText,card))) {
     extras.push({ text: 'taps for mana', by: 'mana', served: true });
   }
   if (abilities.length === 0 && engine.statics.hasCostModifier?.(card)) {
@@ -968,8 +982,7 @@ export const classifyPerAbility = (card, engine) => {
     // enters, so the probe wears one — the probeHost rule manaScaleServed
     // already follows — and the row is judged on whether the TEXT can be read.
     if (a.kind === 'mana' ||
-        engine.rules.getManaProduction({ ...clauseCard(a), typeLine: 'Artifact',
-          ...(/of the chosen colou?r/i.test(text) ? { chosenColor: card.chosenColor || 'green' } : {}) }, manaProbeCtx(text))) {
+        engine.rules.getManaProduction({ ...manaProbeSource(clauseCard(a)), typeLine:'Artifact' },manaProbeCtx(text,card))) {
       return { text, served: true, by: 'mana' };
     }
     // 0.7.0 P1 — an as-enters choice (CR 614.12) is run by asEnters.js, and a
@@ -997,6 +1010,7 @@ export const classifyPerAbility = (card, engine) => {
     //    `unblockable` for the bare "Enchanted creature can't be blocked" form
     //    since 0.6.0 E6, while the sentence compiles `spell/unparsed` — so the
     //    engine did the work and the report scored it dead.
+    if(engine.drawLimits?.drawLimitOf(rawOf(a))!=null)return {text,served:true,by:'draw limit'};
     const staticOwned = engine.statics.staticClauseServed
       ? engine.statics.staticClauseServed(card, rawOf(a))
       : (a.kind === 'static');
@@ -1045,6 +1059,8 @@ export const classifyPerAbility = (card, engine) => {
       return { text, served: true, by: 'decision' };
     }
     if (A.decisionServedActivated?.(a)) return { text, served: true, by: 'decision' };
+    if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.librarySelectionShape?.(A.compiledSpellEffects(card)[0]))return {text,served:true,by:'decision'};
+    if (a.kind==='spell' && A.soleGraveyardReturnSpell?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
     if (a.kind === 'spell' && A.soleRevealPiles?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
     // Deck D — the mandatory mill-then-choose spell (Incarnation Technique).
     if (a.kind === 'spell' && A.soleMillThenPick?.(A.compiledSpellEffects(card)?.[0])) return { text, served: true, by: 'decision' };
@@ -1180,6 +1196,30 @@ export const classifyPerAbility = (card, engine) => {
     rows,
     wholeCard: !!wholeCardRung
   };
+};
+
+// A parsed back face is unreachable until the game can choose or transform to it.
+// Include its text and access path in the denominator rather than silently
+// treating the front as the entire physical card.
+export const classifyPerAbility = (card, engine) => {
+  const front=classifyFaceAbilities(card,engine);
+  if(!card.cardFaces?.length)return front;
+  const rows=[...front.rows];
+  for(const [i,face] of card.cardFaces.entries()){
+    if(i===0)continue;
+    const land=engine.modalFaces?.landFaceForPlay(card,i);
+    const transformed=engine.transform?.canTransform(card)&&engine.abilities.compileAbilities(card).some(a=>
+      ['activated','triggered'].includes(a.kind)&&a.effects?.length===1&&
+      (a.effects[0].kind==='transformSelf'||a.effects[0].kind==='returnDepartedSelf'&&a.effects[0].transformed))
+      ?engine.transform.transformFace(card,i):null;
+    const access=!!(land||transformed);
+    rows.push({text:`[${face.name}] Play or reach this face`,served:access,by:land?'modalLand':transformed?'transform':null,face:face.name});
+    const other={...card,...face,name:face.name,cardFaces:undefined,layout:undefined};
+    const measured=classifyFaceAbilities(land||transformed||other,engine);
+    rows.push(...measured.rows.map(row=>({...row,text:`[${face.name}] ${row.text}`,face:face.name,
+      served:access&&row.served,by:access?row.by:null})));
+  }
+  return {total:rows.length,served:rows.filter(r=>r.served).length,rows,wholeCard:front.wholeCard&&rows.every(r=>r.served)};
 };
 
 const analyseCards = (label, rawCards, engine, { ordered = false, cardCount = null, missing = [] } = {}) => {

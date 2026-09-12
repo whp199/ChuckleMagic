@@ -1,0 +1,48 @@
+.preferences-dialog { width: min(860px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; box-sizing: border-box; border: 1px solid var(--ui-border-strong); border-radius: 20px; background: var(--bg-dark); color: var(--text-primary); box-shadow: 0 24px 90px #0009; }
+.preferences-dialog::backdrop { background: #000b; backdrop-filter: blur(6px); }
+.preferences-dialog form { display: flex; flex-direction: column; }
+.preferences-heading, .preferences-footer { display: flex; align-items: center; gap: 16px; padding: 24px 28px; }
+.preferences-heading { justify-content: space-between; border-bottom: 1px solid var(--ui-border); }
+.preferences-heading h2 { font-size: clamp(1.2rem, 3vw, 1.65rem); }
+.preferences-eyebrow { color: var(--accent-purple); font-size: .65rem; letter-spacing: .14em; font-weight: 800; margin: 0 0 6px; }
+.preferences-content { padding: 24px 28px; }
+.theme-picker { border: 0; padding: 0; margin: 0 0 28px; }
+.theme-picker legend, .profile-heading h3 { font-size: 1rem; font-weight: 750; margin-bottom: 12px; }
+.theme-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.theme-option { position: relative; display: flex; flex-direction: column; gap: 7px; border: 2px solid var(--ui-border); border-radius: 12px; padding: 16px; cursor: pointer; background: var(--bg-card); }
+.theme-option[data-selected="true"] { border-color: var(--accent-purple); }
+.theme-option:focus-within { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+.theme-option input { position: absolute; right: 12px; top: 12px; accent-color: var(--accent-purple); }
+.theme-option > span:last-child { color: var(--text-secondary); font-size: .76rem; line-height: 1.5; }
+.theme-swatches { display: flex; padding-right: 20px; }
+.theme-swatches span { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #ffffff80; margin-right: -5px; }
+.profile-editor { border-top: 1px solid var(--ui-border); padding-top: 24px; }
+.profile-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.profile-heading h3 { margin: 0 0 3px; }
+.profile-heading p, .profile-format-hint { color: var(--text-secondary); font-size: .8rem; margin: 0; }
+.profile-import-actions { display: flex; align-items: center; gap: 8px; }
+.profile-import-actions button, .profile-portrait button { font-size: .75rem; padding: 8px 10px; }
+.profile-fields { display: grid; grid-template-columns: 160px 1fr; gap: 24px; }
+.profile-portrait { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.profile-portrait img { width: 100%; aspect-ratio: 4/5; object-fit: cover; object-position: center top; border-radius: 14px; border: 1px solid var(--ui-border-strong); }
+.profile-reset { background: none; border: 0; color: var(--text-secondary); cursor: pointer; text-decoration: underline; }
+.profile-text { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.profile-text label { display: flex; flex-wrap: wrap; gap: 5px; font-size: .8rem; font-weight: 650; }
+.profile-text label span { color: var(--text-secondary); font-weight: 400; }
+.profile-text input, .profile-text textarea { width: 100%; box-sizing: border-box; background: var(--input-bg); color: var(--text-primary); border: 1px solid var(--ui-border-strong); padding: 10px 12px; border-radius: 8px; font: inherit; font-weight: 400; }
+.profile-text textarea { resize: vertical; min-height: 110px; }
+.profile-text p { color: var(--text-secondary); font-size: .73rem; margin: 0; line-height: 1.6; }
+.profile-format-hint { margin-top: 18px; font-size: .73rem; }
+.preferences-footer { border-top: 1px solid var(--ui-border); padding-top: 18px; padding-bottom: 18px; }
+.preferences-footer span { flex: 1; color: var(--text-secondary); font-size: .72rem; }
+.preferences-footer button { font-size: .8rem; padding: 10px 16px; }
+.preferences-error { color: var(--status-danger); }
+@media (max-width: 600px) {
+  .preferences-heading, .preferences-content, .preferences-footer { padding: 18px; }
+  .theme-options { grid-template-columns: 1fr; }
+  .theme-option { padding: 12px; }
+  .profile-fields { grid-template-columns: 1fr; }
+  .profile-portrait { max-width: 160px; }
+  .preferences-footer { flex-wrap: wrap; }
+  .preferences-footer span { flex-basis: 100%; }
+}

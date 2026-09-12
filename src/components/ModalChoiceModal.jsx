@@ -46,7 +46,7 @@ export default function ModalChoiceModal({
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(7, 5, 12, 0.92)', backdropFilter: 'blur(12px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      zIndex: 2450, color: '#f8fafc', fontFamily: 'Outfit, Inter, sans-serif'
+      zIndex: 2450, color: 'var(--text-heading)', fontFamily: 'Outfit, Inter, sans-serif'
     }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-label={sourceCardName} onKeyDown={event => {
         event.stopPropagation();
@@ -76,7 +76,7 @@ export default function ModalChoiceModal({
             {sourceCardName}
           </h2>
         </div>
-        <p style={{ fontSize: '0.78rem', color: '#94a3b8', margin: '0 0 16px 0' }}>
+        <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '0 0 16px 0' }}>
           Choose{' '}<strong style={{ color: '#c084fc' }}>{lo === hi ? lo : `${lo}–${hi}`}</strong>
           {` ${choiceLabel}${hi === 1 ? '' : 's'}`}
         </p>
@@ -86,7 +86,7 @@ export default function ModalChoiceModal({
           type="search" aria-label={`Search ${choiceLabel}s`} placeholder={`Search ${choiceLabel}s`}
           value={query} onChange={e => setQuery(e.target.value)}
           style={{ width: '100%', boxSizing: 'border-box', padding: '10px', marginBottom: '12px',
-            borderRadius: '8px', border: '1px solid #64748b', background: '#0f172a', color: '#f8fafc' }}
+            borderRadius: '8px', border: '1px solid #64748b', background: 'var(--bg-dark)', color: 'var(--text-heading)' }}
         />}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -102,7 +102,7 @@ export default function ModalChoiceModal({
                   textAlign: 'left', padding: '12px 14px', borderRadius: '10px',
                   border: on ? '1px solid rgba(168, 85, 247, 0.75)' : '1px solid rgba(255,255,255,0.09)',
                   background: on ? 'rgba(139, 92, 246, 0.16)' : 'rgba(255,255,255,0.03)',
-                  color: '#e2e8f0', fontSize: '0.84rem', lineHeight: 1.45,
+                  color: 'var(--text-primary)', fontSize: '0.84rem', lineHeight: 1.45,
                   cursor: 'pointer', transition: 'all 0.15s ease',
                   display: 'flex', gap: '10px', alignItems: 'flex-start'
                 }}
@@ -129,7 +129,7 @@ export default function ModalChoiceModal({
             background: ready
               ? 'linear-gradient(135deg, #8b5cf6, #6366f1)' : 'rgba(255,255,255,0.05)',
             border: ready ? 'none' : '1px solid rgba(255,255,255,0.1)',
-            color: ready ? '#fff' : '#64748b',
+            color: ready ? '#fff' : 'var(--text-muted)',
             fontSize: '0.85rem', fontWeight: 700,
             cursor: ready ? 'pointer' : 'not-allowed'
           }}

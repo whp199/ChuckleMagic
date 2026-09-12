@@ -1,5 +1,79 @@
 # Next session — Commander support remains in progress
 
+**Release checkpoint 0.15.0 — Planeswalkers at the Table (2026-09-12).**
+See the [release milestone](milestones/planeswalkers-at-the-table-0150.md) and
+[remaining EDHREC gaps](EDHREC_GAPS.md). The latest user instruction authorizes
+commit, push, and release after cluster 45; complete top-1,000 support is no longer
+a prerequisite for this release. Scute Swarm’s release-game fallback is fixed in
+[its follow-up](milestones/pod-scute-swarm.md).
+
+
+Latest Practice validation after the [Scute Swarm follow-up](milestones/pod-scute-swarm.md)
+completed in 125 seconds with zero stalls or validator refusals. Game/chat audits
+passed, and its full 1,872-line log has no unresolved-effect fallbacks. Earlier
+Nath, Wulfgar and Banner failures have focused and browser regressions in their
+linked milestones.
+
+Decree's empty sweep and cycling timing have 20 focused regressions and three
+browser cases. [Counter targets and entry history](milestones/edhrec-counter-targets.md)
+then fix the Rishkar and Oran-Rief false credits exposed by that stricter parser,
+with 18 focused regressions and four browser cases.
+
+**EDHREC completion checkpoint (2026-09-12):** forty-five shared-mechanism
+clusters now have behavioral tests and real browser drivers. The latest cover
+[creature-type triggers and prowess](milestones/edhrec-type-triggers.md),
+[exalted](milestones/edhrec-exalted.md),
+[Ozolith counter replacements](milestones/edhrec-counter-replacements.md),
+[magecraft and spell copies](milestones/edhrec-magecraft.md),
+[shared creature-type bonuses](milestones/edhrec-shared-types.md), and
+[Equipment entry attachments](milestones/edhrec-entry-equipment.md), and
+[graveyard arrivals and upkeep sacrifice](milestones/edhrec-graveyard-triggers.md), and
+[combat damage token creation](milestones/edhrec-damage-tokens.md), and
+[nonlegendary token copies](milestones/edhrec-copy-exceptions.md), and
+[commander returns to hand](milestones/edhrec-command-zone.md), and
+[departure returns](milestones/edhrec-departure-returns.md), and
+[temporary death-return grants](milestones/edhrec-death-grants.md), and
+[modal land faces](milestones/edhrec-modal-lands.md), and
+[bounce-land return triggers](milestones/edhrec-bounce-lands.md), and
+[scry and surveil choices](milestones/edhrec-look-choices.md), and
+[permanent Saga grants](milestones/edhrec-saga-grants.md), and
+[color-restricted interaction](milestones/edhrec-color-interaction.md), and
+[counter targets and entry history](milestones/edhrec-counter-targets.md), and
+[mana from current battlefield characteristics](milestones/edhrec-derived-mana.md), and
+[paid and conditional mana](milestones/edhrec-paid-mana.md), and
+[graveyard token copies and token-cache isolation](milestones/edhrec-eternalize.md), and
+[Selvala and allocated mana](milestones/edhrec-selvala.md), and
+[library selections and Delve](milestones/edhrec-library-selection.md), and
+[transformation](milestones/edhrec-transform.md), and
+[returning transformed](milestones/edhrec-return-transformed.md).
+The audit now includes back-face access and effects. The fixed audit has 1,648/1,836 served effect rows; 149 cards retain gaps.
+The full suite passes 10,348 tests plus one expected failure across 549 files;
+lint/build pass with standing warnings. The latest 125-second Practice pod has a clean full log. Continue by mechanism, including behavioral audits of
+keyword and mana coverage credit. The user authorized the 0.15.0 release after cluster 45. Continue remaining corpus support afterward.
+
+**Additional checkpoint (2026-09-12): per-opponent model selection.** See
+[the model matchup checkpoint](milestones/per-seat-ai-models.md). Each seat,
+including AI in the human chair, can inherit the default, select another model,
+use an independent connection, or run Practice. Decisions and chat route by
+actual seat; credentials stay in local settings. Four distinct model IDs were
+verified through real gameplay HTTP requests to two isolated test servers,
+including keyless routing, model discovery, reload/resume and addressed chat.
+Current suite: **9,280 passing tests, one expected failure, 490 files**;
+lint/build pass with standing warnings. Release remains 0.14.0.
+
+**Latest working checkpoint (2026-09-12): reported Orb/Meathook fixes, themes,
+and the human planeswalker profile.** See
+[the checkpoint](milestones/playtest-orb-profile-themes.md). Untap observers
+now see every seat and mill the triggering permanent's controller; Meathook's
+separate death clauses correctly count tokens, gain life and drain opponents.
+Appearance & profile adds persistent Obsidian/Midnight/High Contrast palettes,
+a human portrait/name/title/description, and character-card import/profile
+export. 9,262 tests pass plus one expected failure, lint/build pass with the
+standing warnings, and a fresh four-seat deck-D Practice game completes in
+65 seconds with no stalls or validator refusals. These are development changes;
+0.14.0 remains the release. Continue shared-mechanism support below, with played
+interaction regressions even for cards the classifier already calls served.
+
 **Validation and releases run locally.** This project has no GitGud runners.
 Run the local checks, build release artifacts locally, and upload them to
 GitGud when publishing a release. Do not wait for queued GitGud pipelines.

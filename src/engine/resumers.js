@@ -26,6 +26,7 @@ export const RESUMERS = new Map();
  * the table. One list, so the three cannot drift.
  */
 export const isDrawParkKey = (key) => key === 'firstDrawReveal' || key === 'emptyLibraryDraw';
+export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'lookOrder';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

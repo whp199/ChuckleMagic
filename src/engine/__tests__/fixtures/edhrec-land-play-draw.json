@@ -1,0 +1,41 @@
+{
+  "cards": [
+    {
+      "name": "Howling Mine",
+      "typeLine": "Artifact",
+      "rulesText": "At the beginning of each player's draw step, if this artifact is untapped, that player draws an additional card.",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "d26b27db-a567-4631-b4b6-7294222fbdd1"
+    },
+    {
+      "name": "Burgeoning",
+      "typeLine": "Enchantment",
+      "rulesText": "Whenever an opponent plays a land, you may put a land card from your hand onto the battlefield.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "88cf4c1a-5863-45fc-b76d-7ad33b175b2b"
+    },
+    {
+      "name": "Cavern of Souls",
+      "typeLine": "Land",
+      "rulesText": "As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type, and that spell can't be countered.",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "89ca686a-7c72-4d8f-9290-e89635624a83"
+    }
+  ]
+}

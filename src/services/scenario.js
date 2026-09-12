@@ -1,3 +1,4 @@
+import {landFaceForPlay} from '../engine/modalFaces';
 import {sharedExileKey} from '../engine/sharedExileShape';
 import {annihilatorCount,annihilatorDefender} from '../engine/annihilator';
 // Scenarios (0.4.2 Y2a) — author a board state instead of playing to it.
@@ -156,8 +157,9 @@ import {abilityLossKey} from '../engine/grantedTriggers';
 const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities', 'cardFaces', 'layout'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
 const mintCard = (data, owner, mods = {}) => {
+  const faceData=mods.modalFaceIndex!==undefined?landFaceForPlay(data,mods.modalFaceIndex):null;
   const card = {
-    ...data,
+    ...(faceData||data),
     ...(mods.isToken && mods.tokenCopy ? copyCharacteristics(mods.tokenCopy) : {}),
     ...(mods.permanentCopy ? {...copyCharacteristics(mods.permanentCopy),copyOriginal:mods.permanentCopy.copyOriginal,
       cloneOf:mods.permanentCopy.cloneOf,printedName:mods.permanentCopy.printedName} : {}),
@@ -191,6 +193,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.tempGrants) {card.tempGrants=mods.tempGrants;for(const flag of mods.tempGrants)card[flag]=true;}
   if (mods.tempProtection) card.tempProtection=mods.tempProtection;
   if (mods.enteredAt!==undefined) card.enteredAt=mods.enteredAt;
+  if (mods.enteredTurn!==undefined) card.enteredTurn=mods.enteredTurn;
   if (mods.attachedAt!==undefined) card.attachedAt=mods.attachedAt;
   if (mods.combatDamageToPlayers?.length) card.scenarioCombatDamage=mods.combatDamageToPlayers;
   // 0.5.0 B3 — an as-enters choice (CR 614.12) is part of the BOARD, not of
@@ -322,7 +325,7 @@ export const loadScenario = async (spec) => {
     resolved[n] = data;
   }));
 
-  const phase = STEPS.includes(normalizeStep(spec.phase)) ? normalizeStep(spec.phase) : 'main1';
+  const phase = spec.phase==='cleanup'?'cleanup':STEPS.includes(normalizeStep(spec.phase)) ? normalizeStep(spec.phase) : 'main1';
   const activePlayer = sides.includes(spec.activePlayer) ? spec.activePlayer : 'player';
 
   const state = {
@@ -363,6 +366,7 @@ export const loadScenario = async (spec) => {
     // an "activate only if" ability (Idol of Oblivion, Minas Tirith).
     tokensCreatedThisTurn: { ...(spec.tokensCreatedThisTurn || {}) },
     attackedWithThisTurn: { ...(spec.attackedWithThisTurn || {}) },
+    ...(Array.isArray(spec.attackedCreatureRefsThisTurn)?{attackedCreatureRefsThisTurn:spec.attackedCreatureRefsThisTurn}:{}),
     // EDHREC — the turn's flash permission and cast locks, only when a
     // scenario states them (Borne Upon a Wind, Silence); absent otherwise,
     // as on a played board before either resolves.
@@ -677,6 +681,10 @@ export const loadScenario = async (spec) => {
     });
   });
 
+  if(Array.isArray(spec.temporaryManaBonuses))state.temporaryManaBonuses=spec.temporaryManaBonuses.filter(b=>
+    ['island','swamp','forest','mountain','plains','land','permanent'].includes(b.subject)&&Object.keys(b.bonus||{}).length&&
+    Object.entries(b.bonus).every(([c,n])=>['W','U','B','R','G','C'].includes(c)&&Number.isSafeInteger(n)&&n>0))
+    .map(({subject,bonus,sourceName})=>({subject,bonus,sourceName,untilTurn:turnOrdinal(state)}));
   if(Array.isArray(spec.blockTaxes))state.blockTaxes=spec.blockTaxes.filter(t=>Number.isSafeInteger(t.amount)&&t.amount>=0&&sides.includes(t.controller))
     .map(t=>({amount:t.amount,controller:t.controller,sourceName:t.sourceName||'War Cadence',untilTurn:turnOrdinal(state)}));
   if(spec.blockChooser&&sides.includes(spec.blockChooser.controller))state.blockChooser={controller:spec.blockChooser.controller,
@@ -753,10 +761,12 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
     if (card.suspendHaste) mods.suspendHaste={...card.suspendHaste};
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
+    if (card.modalFaceIndex!==undefined)mods.modalFaceIndex=card.modalFaceIndex;
     if (card.tempKeywordGrants) mods.tempKeywordGrants=card.tempKeywordGrants;
     if (card.tempGrants) mods.tempGrants=card.tempGrants;
     if (card.tempProtection) mods.tempProtection=card.tempProtection;
     if (card.enteredAt!==undefined) mods.enteredAt=card.enteredAt;
+    if (card.enteredTurn!==undefined) mods.enteredTurn=card.enteredTurn;
     if (card.attachedAt!==undefined) mods.attachedAt=card.attachedAt;
     for(const field of ['tempTriggeredAbilities','tempActivatedAbilities'])if(card[field])mods[field]=card[field].map(grant=>({...grant,
       afterAbilityLossIds:(grant.afterAbilityLossIds||[]).map(id=>{
@@ -804,7 +814,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     }else if (card.castPermission) mods.castPermission = { ...card.castPermission };
     if (card.goads?.length) mods.goads = card.goads.map(g => ({ ...g }));
     if (card.cantAttackSeats?.length) mods.cantAttackSeats = [...card.cantAttackSeats];
-    return Object.keys(mods).length > 0 ? { name: card.name, ...mods } : card.name;
+    return Object.keys(mods).length > 0 ? { name: card.modalFront?.name||card.name, ...mods } : card.name;
   };
   const side = (key) => ({
     life: state[zoneKey(key, 'Life')],
@@ -840,6 +850,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     name,
     note,
     turn: state.turnNumber,
+    ...((state.temporaryManaBonuses||[]).some(b=>b.untilTurn===turnOrdinal(state))?{temporaryManaBonuses:state.temporaryManaBonuses.filter(b=>b.untilTurn===turnOrdinal(state)).map(({subject,bonus,sourceName})=>({subject,bonus,sourceName}))}:{}),
     ...((state.blockTaxes||[]).some(t=>t.untilTurn===turnOrdinal(state))?{blockTaxes:state.blockTaxes.filter(t=>t.untilTurn===turnOrdinal(state)).map(({amount,controller,sourceName})=>({amount,controller,sourceName}))}:{}),
     ...(state.blockChooser?.untilTurn===turnOrdinal(state)?{blockChooser:{controller:state.blockChooser.controller,sourceName:state.blockChooser.sourceName}}:{}),
     ...(state.entryOrdinal!==undefined?{entryOrdinal:state.entryOrdinal}:{}),

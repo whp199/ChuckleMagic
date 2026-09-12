@@ -82,7 +82,7 @@ describe('3A — the delay table (§10.7)', () => {
     const table = Object.fromEntries(TRANSITION_KINDS.map(kind => [kind, DELAYS[kind]]));
     expect(table).toEqual({
       action: 1200, stagger: 800, step: 800, endStep: 1000, passEmpty: 260, passStack: 700, queueResume: 800,
-      response: 500, passPhase: 1000, mulliganAi: 1500, mulliganSeat: 1200, blocks: 600, resolveCombat: 900,
+      response: 500, passPhase: 1000, mulliganAi: 1500, mulliganSeat: 1200, blocks: 600,
       autoStep: 350, autoAnswer: 350
     });
     for (const [kind, ms] of Object.entries(table)) expect(delayFor(kind, { speed: 'normal' })).toBe(ms);
@@ -441,9 +441,10 @@ describe('3A — the queue’s seat tag (§8.3): a parked queue resumes for the 
     expect(next.playerBattlefield).toEqual([]);
     expect(next.logHistory).toEqual(['AI2 plays land: "Swamp".']);
     // the misroute the tag closes: the same remainder resumed for the DEFAULT
-    // seat plays the real `ai`'s Swamp and leaves ai2's in hand
+    // seat is now also rejected by the land timing guard.
     const wrong = chairUpdate(s, 'ai', 'ai', view => applyAiAction(view, untagAction(remainder[0]), { tokensData: {} }).state);
-    expect(wrong.aiBattlefield.map(c => c.instanceId)).toEqual(['ai_h1']);
+    expect(wrong.aiBattlefield).toEqual([]);
+    expect(wrong.aiHand.map(c => c.instanceId)).toEqual(['ai_h1']);
     expect(wrong.ai2Battlefield).toEqual([]);
     expect(wrong.ai2Hand.map(c => c.instanceId)).toEqual(['ai2_h1']);
   });

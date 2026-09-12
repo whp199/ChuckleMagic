@@ -22,7 +22,7 @@ describe('printed card name lookup', () => {
   it('retains separate printed names and types without joining both rules texts', () => {
     const card = api.extractCardProperties(raw);
     expect(card).toMatchObject({ layout: 'modal_dfc', name: raw.name, typeLine: 'Creature — Wizard', rulesText: '',
-      cardFaces: [{ name: 'Front Name', typeLine: 'Creature — Wizard' }, { name: 'Back Name', typeLine: 'Land' }] });
+      cardFaces: [{ name: 'Front Name', typeLine: 'Creature — Wizard' }, { name: 'Back Name', typeLine: 'Land',rulesText:'{T}: Add {U}.' }] });
     expect(cardNameChoicesForCard(card, { nonland: true })).toEqual(['Front Name']);
     expect(cardNameChoicesForCard(card)).toEqual(['Front Name', 'Back Name']);
   });
@@ -51,6 +51,13 @@ describe('printed card name lookup', () => {
     const first = await finish(api.fetchCardDetails('Front Name'));
     expect(await api.fetchCardNameDetails('Front Name')).toEqual(first);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('upgrades ordinary and bulk imports with incomplete modal metadata', async () => {
+    const old={name:raw.name,layout:'modal_dfc',typeLine:'Creature — Wizard',cardFaces:[{name:'Front Name',typeLine:'Creature — Wizard'},{name:'Back Name',typeLine:'Land'}]};
+    cache.set(key(raw.name),JSON.stringify(old));fetch.mockResolvedValue(reply(raw));
+    expect((await finish(api.fetchCardDetails(raw.name))).cardFaces[1].rulesText).toBe('{T}: Add {U}.');
+    cache.set(key(raw.name),JSON.stringify(old));fetch.mockResolvedValue(reply({data:[raw],not_found:[]}));
+    const result=await finish(api.bulkFetchCards([raw.name]));expect(result.cards[raw.name].cardFaces[1].rulesText).toBe('{T}: Add {U}.');
   });
   it('reports failed metadata refresh without replacing the existing cached card', async () => {
     const old = { name: raw.name, typeLine: 'Creature — Wizard', imageUrl: '' };

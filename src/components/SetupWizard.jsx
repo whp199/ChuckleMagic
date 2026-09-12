@@ -244,7 +244,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
           <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 800, color: 'white', display: 'flex', alignItems: 'center', gap: '10px' }}>
             {step === 'connect' && (
-              <button onClick={() => setStep('choose')} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex' }}>
+              <button onClick={() => setStep('choose')} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex' }}>
                 <ArrowLeft size={18} />
               </button>
             )}
@@ -256,14 +256,14 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
                   ? 'Choose your AI opponent'
                   : PROVIDER_CARDS.find(p => p.id === provider)?.title}
           </h2>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
             <X size={18} />
           </button>
         </div>
 
         {step === 'welcome' && (
           <>
-            <p style={{ color: '#cbd5e1', fontSize: '0.9rem', lineHeight: 1.6, margin: '10px 0 18px 0' }}>
+            <p style={{ color: 'var(--text-soft)', fontSize: '0.9rem', lineHeight: 1.6, margin: '10px 0 18px 0' }}>
               Playtest your deck against an AI opponent that plays lands, casts spells, attacks,
               blocks and talks back. Two minutes of setup and you&apos;re testing.
             </p>
@@ -288,17 +288,17 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
                     {i + 1}
                   </span>
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px', fontWeight: 800, fontSize: '0.85rem', color: '#f1f5f9' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px', fontWeight: 800, fontSize: '0.85rem', color: 'var(--text-heading)' }}>
                       <Icon size={14} style={{ color: '#c084fc' }} />
                       {title}
                     </div>
-                    <div style={{ fontSize: '0.76rem', color: '#94a3b8', lineHeight: 1.5, marginTop: '3px' }}>{body}</div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginTop: '3px' }}>{body}</div>
                   </div>
                 </div>
               ))}
             </div>
 
-            <p style={{ color: '#64748b', fontSize: '0.72rem', lineHeight: 1.5, margin: '0 0 16px 0' }}>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.72rem', lineHeight: 1.5, margin: '0 0 16px 0' }}>
               ChuckleMagic assumes you already know the rules — it enforces them,
               it doesn&apos;t teach them. Your API key is stored only on this computer and is sent
               only to the provider you pick.
@@ -325,14 +325,14 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
               </span>
             </div>
 
-            <p style={{ color: '#cbd5e1', fontSize: '0.85rem', margin: '0 0 12px 0', fontWeight: 600 }}>
+            <p style={{ color: 'var(--text-soft)', fontSize: '0.85rem', margin: '0 0 12px 0', fontWeight: 600 }}>
               What you&apos;ll see next:
             </p>
-            <ul style={{ margin: '0 0 18px 0', paddingLeft: '18px', color: '#94a3b8', fontSize: '0.79rem', lineHeight: 1.75 }}>
-              <li><strong style={{ color: '#e2e8f0' }}>Your deck</strong>, on the left — open the deck box to paste a list or pick a saved one, then choose your commander right there.</li>
-              <li><strong style={{ color: '#e2e8f0' }}>Your opponent</strong>, on the right — pick a planeswalker, and give them a deck the same way.</li>
-              <li><strong style={{ color: '#e2e8f0' }}>Start match</strong>, bottom right, once both decks are loaded.</li>
-              <li>In game: double-click a card in hand to play it, use the phase ribbon to move through your turn, and talk to your opponent in <strong style={{ color: '#e2e8f0' }}>Table Talk</strong>.</li>
+            <ul style={{ margin: '0 0 18px 0', paddingLeft: '18px', color: 'var(--text-secondary)', fontSize: '0.79rem', lineHeight: 1.75 }}>
+              <li><strong style={{ color: 'var(--text-primary)' }}>Your deck</strong>, on the left — open the deck box to paste a list or pick a saved one, then choose your commander right there.</li>
+              <li><strong style={{ color: 'var(--text-primary)' }}>Your opponent</strong>, on the right — pick a planeswalker, and give them a deck the same way.</li>
+              <li><strong style={{ color: 'var(--text-primary)' }}>Start match</strong>, bottom right, once both decks are loaded.</li>
+              <li>In game: double-click a card in hand to play it, use the phase ribbon to move through your turn, and talk to your opponent in <strong style={{ color: 'var(--text-primary)' }}>Table Talk</strong>.</li>
             </ul>
 
             <button onClick={onClose} className="btn-premium" style={{ width: '100%', padding: '12px', fontSize: '0.88rem', justifyContent: 'center', gap: '8px' }}>
@@ -344,7 +344,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
 
         {step === 'choose' && (
           <>
-            <p style={{ color: '#94a3b8', fontSize: '0.85rem', margin: '0 0 20px 0' }}>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 20px 0' }}>
               ChuckleMagic's opponent is powered by an AI model. Pick how you'd like to connect —
               you can change this any time.
             </p>
@@ -373,7 +373,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
                         {card.badge}
                       </span>
                     </span>
-                    <span style={{ fontSize: '0.72rem', color: '#94a3b8', lineHeight: 1.45 }}>{card.blurb}</span>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>{card.blurb}</span>
                   </button>
                 );
               })}
@@ -389,7 +389,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
               borderRadius: '12px', padding: '14px 16px', margin: '14px 0 18px 0'
             }}>
               <div style={{ fontWeight: 800, color: '#c084fc', fontSize: '0.8rem', marginBottom: '8px' }}>{guide.title}</div>
-              <ol style={{ margin: 0, paddingLeft: '18px', color: '#cbd5e1', fontSize: '0.78rem', lineHeight: 1.7 }}>
+              <ol style={{ margin: 0, paddingLeft: '18px', color: 'var(--text-soft)', fontSize: '0.78rem', lineHeight: 1.7 }}>
                 {guide.steps.map((s, i) => (
                   <li key={i}>
                     {s.text}{' '}
@@ -407,7 +407,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {provider === 'custom' && (
                 <div>
-                  <label style={{ fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', display: 'block', marginBottom: '4px' }}>BASE URL</label>
+                  <label style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>BASE URL</label>
                   <input style={inputStyle} value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="http://localhost:11434/v1" />
                   <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
                     <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: '0.65rem' }} onClick={() => { setBaseUrl('http://localhost:11434/v1'); setModel('llama3.2'); }}>Ollama preset</button>
@@ -417,7 +417,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
               )}
 
               <div>
-                <label style={{ fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', display: 'block', marginBottom: '4px' }}>API KEY</label>
+                <label style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>API KEY</label>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <input
                     style={{ ...inputStyle, flex: 1 }}
@@ -434,7 +434,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
 
               {provider === 'openrouter' && (
                 <div>
-                  <label style={{ fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', display: 'block', marginBottom: '4px' }}>MODEL</label>
+                  <label style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>MODEL</label>
                   {!showAllModels ? (
                     <>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -450,7 +450,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
                             }}
                           >
                             <span style={{ fontFamily: 'monospace' }}>{m.id}</span>
-                            <span style={{ color: '#64748b' }}>{m.note}</span>
+                            <span style={{ color: 'var(--text-muted)' }}>{m.note}</span>
                           </button>
                         ))}
                       </div>
@@ -475,7 +475,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
 
               {provider === 'custom' && (
                 <div>
-                  <label style={{ fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', display: 'block', marginBottom: '4px' }}>MODEL NAME</label>
+                  <label style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>MODEL NAME</label>
                   <input style={inputStyle} value={model} onChange={e => setModel(e.target.value)} placeholder="e.g. llama3.2 or qwen2.5:14b" />
                 </div>
               )}
@@ -486,7 +486,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
                   padding: '10px 12px', borderRadius: '8px', fontSize: '0.75rem',
                   backgroundColor: testState.status === 'ok' ? 'rgba(52, 211, 153, 0.08)' : testState.status === 'fail' ? 'rgba(244, 63, 94, 0.08)' : 'rgba(255,255,255,0.04)',
                   border: `1px solid ${testState.status === 'ok' ? 'rgba(52, 211, 153, 0.3)' : testState.status === 'fail' ? 'rgba(244, 63, 94, 0.3)' : 'rgba(255,255,255,0.1)'}`,
-                  color: testState.status === 'ok' ? '#34d399' : testState.status === 'fail' ? '#fda4af' : '#cbd5e1',
+                  color: testState.status === 'ok' ? '#34d399' : testState.status === 'fail' ? '#fda4af' : 'var(--text-soft)',
                   display: 'flex', alignItems: 'center', gap: '8px'
                 }}>
                   {testState.status === 'testing' ? <Loader size={13} className="spin" /> : testState.status === 'ok' ? <Check size={13} /> : <AlertTriangle size={13} />}

@@ -1,0 +1,195 @@
+{
+  "cards": [
+    {
+      "name": "Old Gnawbone",
+      "typeLine": "Legendary Creature \u2014 Dragon",
+      "rulesText": "Flying\nWhenever a creature you control deals combat damage to a player, create that many Treasure tokens.",
+      "manaCost": "{5}{G}{G}",
+      "cmc": 7,
+      "power": "7",
+      "toughness": "7",
+      "keywords": [
+        "Flying",
+        "Treasure"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "dff3f4c7-f792-4ca3-9b0a-0738e70664d9"
+    },
+    {
+      "name": "The Reaver Cleaver",
+      "typeLine": "Legendary Artifact \u2014 Equipment",
+      "rulesText": "Equipped creature gets +1/+1 and has trample and \"Whenever this creature deals combat damage to a player or planeswalker, create that many Treasure tokens.\"\nEquip {3}",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "keywords": [
+        "Treasure",
+        "Equip"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "37a2a31d-51e6-4c07-b4c2-b206ad40eb42"
+    },
+    {
+      "name": "Forest",
+      "typeLine": "Basic Land \u2014 Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"
+    },
+    {
+      "name": "Mountain",
+      "typeLine": "Basic Land \u2014 Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "a3fb7228-e76b-4e96-a40e-20b5fed75685"
+    },
+    {
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "6ad8011d-3471-4369-9d68-b264cc027487"
+    },
+    {
+      "name": "Grizzly Bears",
+      "typeLine": "Creature \u2014 Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+    },
+    {
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "oracleId": "4457ed35-7c10-48c8-9776-456485fdf070"
+    },
+    {
+      "name": "Fog",
+      "typeLine": "Instant",
+      "rulesText": "Prevent all combat damage that would be dealt this turn.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "27e9db49-7af7-4bef-ad4c-bf5dfb92030d"
+    },
+    {
+      "name": "Doubling Season",
+      "typeLine": "Enchantment",
+      "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "oracleId": "01546b7d-a233-4176-8843-d732074dc5b6"
+    },
+    {
+      "name": "Roaming Throne",
+      "typeLine": "Artifact Creature \u2014 Golem",
+      "rulesText": "Ward {2}\nAs this creature enters, choose a creature type.\nThis creature is the chosen type in addition to its other types.\nIf a triggered ability of another creature you control of the chosen type triggers, it triggers an additional time.",
+      "manaCost": "{4}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "4",
+      "keywords": [
+        "Ward"
+      ],
+      "colors": [],
+      "colorIdentity": [],
+      "oracleId": "3640c29b-1534-4952-b297-619ade948431"
+    },
+    {
+      "name": "Gisela, Blade of Goldnight",
+      "typeLine": "Legendary Creature \u2014 Angel",
+      "rulesText": "Flying, first strike\nIf a source would deal damage to an opponent or a permanent an opponent controls, that source deals double that damage to that player or permanent instead.\nIf a source would deal damage to you or a permanent you control, prevent half that damage, rounded up.",
+      "manaCost": "{4}{R}{W}{W}",
+      "cmc": 7,
+      "power": "5",
+      "toughness": "5",
+      "keywords": [
+        "Flying",
+        "First strike",
+        "Double"
+      ],
+      "colors": [
+        "R",
+        "W"
+      ],
+      "colorIdentity": [
+        "R",
+        "W"
+      ],
+      "oracleId": "66f9f325-5e8e-4ebf-b5b3-c6410d80f2c5"
+    },
+    {
+      "name": "Narset, Parter of Veils",
+      "typeLine": "Legendary Planeswalker \u2014 Narset",
+      "rulesText": "Each opponent can't draw more than one card each turn.\n\u22122: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "oracleId": "ab26fbe2-e808-48b9-8d0d-3fbb6c3d554f",
+      "loyalty": "5"
+    }
+  ]
+}
