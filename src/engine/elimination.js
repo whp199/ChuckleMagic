@@ -210,6 +210,7 @@ import { emitPermanentLeft } from './events';
 // other in this graph).
 import { runStateBasedActions } from './sba';
 import { replaceGameLoss } from './gameLossReplacement';
+import {gameResultPrevented,clearPreventedDrawLosses} from './winLossPrevention';
 
 // rules.js's `toNumber`, inlined so this module does not import the module
 // that re-exports it.
@@ -254,6 +255,7 @@ const commanderDetail = (state, commanderId) => {
  */
 export const lossReasonOf = (state, seat) => {
   if (!state || !isSeatId(seat)) return null;
+  if(gameResultPrevented(state,seat,'lose'))return null;
   if (state[zoneKey(seat, 'Life')] <= 0) return { reason: 'life', by: null, detail: null };
   if (state[zoneKey(seat, 'DeckedOut')]) return { reason: 'decking', by: null, detail: null };
   const row = state.commanderDamage?.[seat] || {};
@@ -599,6 +601,8 @@ export const eliminateSeat = (state, seat, reason, by = null, opts = {}) => {
  */
 export const sweepEliminatedSeats = (state, ctx = {}) => {
   if (!state || state.gameOver) return { state, changed: false, departed: [] };
+  const cleared=clearPreventedDrawLosses(state);
+  if(cleared!==state)return {state:cleared,changed:true,departed:[]};
   const replaced = liveSeats(state).reduce((s, seat) =>
     seatLoses(s, seat) ? replaceGameLoss(s, seat, ctx) : s, state);
   if (replaced !== state) return { state: replaced, changed: true, departed: [] };
@@ -768,6 +772,8 @@ export const resolveGameEffect = (state, { type, seat, sourceName }, ctx = {}) =
   if (isEliminated(state, who)) {
     return withLog(state, `[Game] ${source}: ${labelFor(who)} has already left the game — no effect.`);
   }
+  if(gameResultPrevented(state,who,type==='WIN_GAME'?'win':'lose'))return withLog(state,
+    `[Game] ${source}: ${labelFor(who)} can't ${type==='WIN_GAME'?'win':'lose'} the game — no effect.`);
   const others = liveSeats(state).filter(s => s !== who);
   const finalSweep = num(state.eliminationSweeps) + 1;
   if (type === 'WIN_GAME') {

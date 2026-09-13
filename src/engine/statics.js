@@ -1,6 +1,7 @@
 import {commanderEntries, commanderIdentity} from './commandZone';
 import {attachedDamageAbilities} from './attachedDamageAbility';
 import {LANDWALK_KEYWORDS} from './evasion';
+import {winLossRestrictionOf} from './winLossShape';
 import {damageTokenGrant} from './damageTokenShape';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
 // seat's battlefield and derives per-card { powerDelta, toughnessDelta,
@@ -2731,6 +2732,7 @@ export const attackTaxSources = (state, defendingSide) =>
  */
 export const ownsStaticGrant = (card) => {
   if (!card) return false;
+  if(String(card.rulesText||'').split('\n').some(winLossRestrictionOf))return true;
   if(printedLines(card).some(line=>powerBlockRestrictionOf(line)||sharedCreatureTypeAnthemOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;

@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 52
+# EDHREC gaps after cluster 53
 
 The fixed top-1,000 audit has 144 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -11,7 +11,8 @@ fixes infect/wither's existing keyword credit with real damage behavior.
 abilities. [Cluster 50](milestones/edhrec-split-second.md) serves split second.
 [Cluster 51](milestones/edhrec-combat-evasion.md) serves landwalk and combined
 blocking restrictions. [Cluster 52](milestones/edhrec-pact-payments.md) serves
-Pact upkeep payments. Next: continuous win/loss prevention.
+Pact upkeep payments. [Cluster 53](milestones/edhrec-win-loss-prevention.md)
+adds continuous win/loss prevention. Next: fight and damage-received effects.
 
 | Card | Served ability/access rows |
 |---|---:|

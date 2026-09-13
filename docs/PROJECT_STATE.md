@@ -1,18 +1,19 @@
 # ChuckleMagic — Project State
 
-**Development checkpoint after 0.15.0: clusters 46–52.**
+**Development checkpoint after 0.15.0: clusters 46–53.**
 [Etali's entry](milestones/edhrec-etali-entry.md),
 [poison/proliferate](milestones/edhrec-poison.md),
 [infect/wither damage](milestones/edhrec-infect.md),
 [attached tap-damage abilities](milestones/edhrec-attached-damage.md), and
 [split second](milestones/edhrec-split-second.md), and
 [combat evasion](milestones/edhrec-combat-evasion.md), and
-[Pact payments](milestones/edhrec-pact-payments.md) pass engine, browser,
-capture/Resume and complete Practice-pod checks. Full suite: 10,487 passing tests
+[Pact payments](milestones/edhrec-pact-payments.md), and
+[win/loss prevention](milestones/edhrec-win-loss-prevention.md) pass engine, browser,
+capture/Resume and complete Practice-pod checks. Full suite: 10,509 passing tests
 plus one expected failure. Fixed audit: 904 executable card buckets,
-1,654/1,836 served rows and 144 cards with gaps. Next: continuous win/loss
-prevention, including Platinum Angel and the unpaid-Pact regression. The user explicitly authorized pushes of these and future
-validated checkpoints to public GitGud main; continue implementing clusters.
+1,654/1,836 served rows and 144 cards with gaps. Next: fight and damage-received effects. The user explicitly authorized pushes of these and future
+validated checkpoints to public GitGud main. Latest instruction: publish a new
+release after cluster 53, then stop; do not begin cluster 54.
 
 **Release checkpoint 0.15.0 — Planeswalkers at the Table (2026-09-12).**
 See the [release milestone](milestones/planeswalkers-at-the-table-0150.md) and
