@@ -1733,6 +1733,21 @@ const resolveCopySpell = ({ state, item, ability, spellItem, controller, ctx, po
   return { handled: true, state: next };
 };
 
+const resolveEachImpulse = (state, item, shape, ctx) => {
+  const controller = item.controller;
+  const selections = liveSeats(state).map(side => {
+    const library = state[zoneKey(side, 'Library')] || [];
+    const firstNonland = shape.untilNonland ? library.findIndex(c => !/\bland\b/i.test(c.typeLine || '')) : -1;
+    const amount = shape.untilNonland ? (firstNonland < 0 ? library.length : firstNonland + 1) : shape.amount;
+    return { side, cards: library.slice(0, amount) };
+  });
+  const taken = selections.flatMap(selection => selection.cards);
+  const exiled = applyMutations(state,
+    selections.map(({ side, cards }) => ({ type: 'EXILE_TOP', from: side, amount: cards.length })), controller, ctx);
+  const next = beginExiledResolutionCast(exiled, item, taken, { multiple: true });
+  return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
+};
+
 export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(state.pendingZoneTarget||state.pendingManaAllocation)return {handled:true,state};
   const popStack = (fromState) => ({
@@ -1898,6 +1913,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:seatIsAi(state,controller)?allocateMana(next,automaticManaAllocation(next,controller,amount),rawCtx):next};
   }
   const zoneAbility = card.ability || compiledSpellEffects(card)[0];
+  if (card.isTrigger && soleEachImpulse(zoneAbility)) return resolveEachImpulse(state, item, soleEachImpulse(zoneAbility), ctx);
   if(card.isTrigger&&item.triggerContext?.eventType==='cardsExiled'&&zoneAbility?.effects?.length===1){
     const effect=zoneAbility.effects[0],source=card.originalCard;
     if(effect.kind==='counter'&&(effect.target==='this creature'||source?.name?.startsWith(effect.target))){
@@ -4963,11 +4979,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const etAbility = served(soleEachImpulse);
     if (etAbility) {
       const shape = soleEachImpulse(etAbility);
-      const taken = liveSeats(state).flatMap(side => (state[zoneKey(side, 'Library')] || []).slice(0, shape.amount));
-      const exiled = applyMutations(state,
-        liveSeats(state).map(side => ({ type: 'EXILE_TOP', from: side, amount: shape.amount })), controller, ctx);
-      const next = beginExiledResolutionCast(exiled, item, taken, { multiple: true });
-      return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
+      return resolveEachImpulse(state, item, shape, ctx);
     }
 
     // Brainstealer Dragon — EACH opponent's top card, playable for as long as

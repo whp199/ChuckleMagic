@@ -26,7 +26,8 @@ import {blockingContext,blockPlanProblem} from '../engine/blockRequirements';
 import {blockChooserFor} from '../engine/blockingControl';
 import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
-import {compiledSpellEffects,soleTapXPump,soleGraveyardGate} from '../engine/abilities';
+import {compiledSpellEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse} from '../engine/abilities';
+import {matchTriggeredAbilities} from '../engine/abilityTriggers';
 import {tapAttackCandidates} from '../engine/tapAttackResolution';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
 import {copyTargetSlots} from '../engine/copyTargets';
@@ -358,6 +359,22 @@ const knownRequest = (state, key, request) => {
         c.castPermission?.by===request.controller&&c.castPermission?.free===true&&c.castPermission?.resolutionOnly===item.instanceId)&&
       (real?card(request.finishCard)&&request.finishCard.instanceId===item.card.instanceId&&
         request.finishZone===(item.exileOnResolve||effects.some(e=>e.kind==='exileSelfSpell')?'Exile':'Graveyard'):request.finishCard===undefined);
+  }
+  if (key === 'pendingResolutionCast' && request.multiple === true && request.cleanup === 'remainExiled') {
+    const item = stackItem(request.sourceItemId), original = item?.card?.originalCard;
+    const ability = item?.card?.ability || (original && matchTriggeredAbilities(original, item.triggerContext?.eventType, {
+      state, controller: item.controller, subjectController: item.controller, subject: original
+    }).find(soleEachImpulse));
+    if (!human(request.controller) || item?.controller !== request.controller || !item.card.isTrigger ||
+        !soleEachImpulse(ability) || request.sourceZone !== undefined || request.finishCard !== undefined ||
+        request.maxManaValueExclusive !== undefined || !distinct(request.cardIds) || !request.cardIds.length ||
+        !distinct(request.exiledIds) || !request.cardIds.every(id => request.exiledIds.includes(id))) return false;
+    const exiled = liveSeats(state).flatMap(side => state[side + 'Exile'] || []);
+    return request.exiledIds.every(id => exiled.some(c => c.instanceId === id) ||
+      state.stack.some(i => i.card?.instanceId === id && i.controller === request.controller && i.castFrom === 'exile')) &&
+      request.cardIds.every(id => exiled.some(c => c.instanceId === id && !/\bland\b/i.test(c.typeLine || '') &&
+        c.castPermission?.by === request.controller && c.castPermission?.free === true &&
+        c.castPermission?.resolutionOnly === item.instanceId));
   }
 
   if (key === 'pendingResolutionChoice') {

@@ -1,11 +1,12 @@
-# EDHREC gaps at 0.15.0
+# EDHREC gaps after cluster 46
 
 The fixed top-1,000 audit has 149 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
-Etali’s entry and poison effects are the next planned cluster. Player poison
-counters need combat, elimination, display, persistence, and proliferate support.
+Etali’s entry is served in [cluster 46](milestones/edhrec-etali-entry.md). Its
+poison trigger is next: player counters need elimination, display, persistence,
+and proliferate support.
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -105,7 +106,7 @@ counters need combat, elimination, display, persistence, and proliferate support
 | Collective Resistance | 0/2 |
 | Brash Taunter | 1/3 |
 | Coruscation Mage | 1/2 |
-| Etali, Primal Conqueror // Etali, Primal Sickness | 4/6 |
+| Etali, Primal Conqueror // Etali, Primal Sickness | 5/6 |
 | Liliana, Dreadhorde General | 3/4 |
 | Mizzix's Mastery | 0/1 |
 | Urza, Lord High Artificer | 2/3 |

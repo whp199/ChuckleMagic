@@ -1553,6 +1553,14 @@ const EFFECT_TEMPLATES = [
     re: /^exile the top card of each player'?s library, then you may cast any number of spells from among those cards without paying their mana costs\.?$/i,
     build: () => ({ kind: 'impulseEachFree', amount: 1 })
   },
+  {
+    re: /^each player exiles cards from the top of their library until they exile a nonland card\.?$/i,
+    build: () => ({ kind: 'exileEachUntilNonland' })
+  },
+  {
+    re: /^(?:you may )?cast any number of spells from among the nonland cards exiled this way without paying their mana costs\.?$/i,
+    build: () => ({ kind: 'castEachExiledNonlandFree' })
+  },
   // Brainstealer Dragon's opener. The OPPONENTS' libraries, not each player's
   // — a distinct sentence from Etali's above, and the difference is whose card
   // leaves, so they stay separate atoms rather than one with a flag.
@@ -7360,6 +7368,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // generic emitter can reach.
   'lookTopChosenCreature', 'targetingPlayerDamage', 'revealSharedCreatureType', 'kindredSummons', 'damageUnlessSacrifice', 'sacrificeUnlessPay', 'purification', 'windowFreeIfGraveyard', 'handCastMana', 'impulseEachFree', 'opponentNonlandFreeCast', 'sacrificeGainToughness',
   'exileTopOpponents', 'playExiledUnbounded', 'anyColorRider',
+  'exileEachUntilNonland', 'castEachExiledNonlandFree',
   'exileHandOfDamaged', 'digToInstantSorcery', 'castDugFree', 'bottomUncastDug',
   'stealMilled', 'putChosenUnderYourControl', 'grantExiledCast',
   'linkedExilePermission',
@@ -8465,6 +8474,12 @@ export const soleLinkedImpulse = (ability) => {
  */
 export const soleEachImpulse = (ability) => {
   const effects = ability?.effects || [];
+  // Conqueror's two sentences are indivisible: the scan has no independent
+  // emitter, and the permission applies only to this resolution's cards.
+  if (effects.length === 2 && effects[0].kind === 'exileEachUntilNonland' &&
+      !effects[0].optional && effects[1].kind === 'castEachExiledNonlandFree') {
+    return { untilNonland: true };
+  }
   if (effects.length !== 1 || effects[0].kind !== 'impulseEachFree') return null;
   return { amount: Math.max(1, parseInt(effects[0].amount, 10) || 1) };
 };
