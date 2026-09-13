@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {connect,openApp,APP_URL} from './lib/cdp.mjs';
+const read=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
+const base=await read('../scenarios/imprint.json'),fixture=await read('../src/engine/__tests__/fixtures/edhrec-imprint.json');
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat_configs_v1:'{}',player_seat_ai:'0',table_speed:'instant',taunts_enabled:'false',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
+for(const c of fixture.cards)storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
+const cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;');
+const load=(extra={})=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,...extra})});`);
+const progress=(condition,label,advance=false)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.priorityPlayer==='player'&&!p){if(s.stack.length||s.activePlayer!=='player')window.__chuckle.do.pass();else if(${advance})window.__chuckle.do.nextStep();}return false;`,25000,label);
+const finish=()=>progress('!s.stack.length&&!p','resolved stack');
+const clean=s=>assert.equal(s.logHistory.some(l=>/could not resolve|enactor|unknown mutation/i.test(l)),false);
+const choose=async(name,side)=>{await progress("p?.kind==='targeting'||p?.kind==='zoneTarget'",'target choice');await cdp.evaluate(`const p=window.__chuckle.do.prompt();if(p.kind==='zoneTarget')window.__chuckle.do.zoneTarget(${JSON.stringify(name)},${JSON.stringify(side)});else window.__chuckle.do.target(${JSON.stringify(name)},${JSON.stringify(side)});`);};
+const save=async(label,condition)=>{
+ const saved=await cdp.evaluate(`return window.__chuckle.do.capture(${JSON.stringify(label)});`);assert.equal((await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(saved)});`)).ok,true);
+ await cdp.until(`const {loadMatch}=await import('/src/services/matchPersistence.js');const s=await loadMatch();return s&&(${condition});`,10000,'autosaved imprint');
+ await cdp.navigate(APP_URL);await cdp.until("return [...document.querySelectorAll('button')].some(b=>/Resume match/.test(b.textContent));",10000,'Resume');await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>/Resume match/.test(b.textContent)).click();");await cdp.until(`const s=window.__chuckle?.state;return s&&(${condition});`,10000,'imprint resumed');
+};
+const imprintPrompt=()=>progress("p?.kind==='resolutionChoice'&&p.resumeKey==='imprintHand'",'imprint prompt');
+const answerImprint=async name=>{const id=await cdp.evaluate(`return window.__chuckle.state.pendingResolutionChoice.cards.find(c=>c.name===${JSON.stringify(name)}).instanceId;`);await cdp.evaluate(`window.__chuckle.do.resolutionChoice([${JSON.stringify(id)}]);`);await progress('!s.pendingResolutionChoice','imprint answered');};
+const find=(s,seat,name)=>s[seat+'Battlefield'].find(c=>c.name===name);
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
+ await load();await cdp.evaluate("window.__chuckle.do.cast('Chrome Mox');");await imprintPrompt();
+ let p=await cdp.evaluate('return window.__chuckle.do.prompt();');assert.deepEqual(p.cards.map(c=>c.name).sort(),['Lightning Bolt','Lightning Bolt','Naturalize']);
+ await save('Imprint choice pending',"s.pendingResolutionChoice?.resumeKey==='imprintHand'");await answerImprint('Lightning Bolt');await finish();
+ let s=await raw();const mox=find(s,'player','Chrome Mox');assert.deepEqual(mox.imprintedColors,['R']);assert.equal(mox.imprintedName,'Lightning Bolt');assert.equal(s.playerExile.filter(c=>c.name==='Lightning Bolt').length,1);assert.ok(s.playerExile[0].imprintedBy.endsWith(':imprintHand'));assert.equal(s.playerHand.filter(c=>c.name==='Lightning Bolt').length,1);
+ await cdp.evaluate("window.__chuckle.do.cast('Lightning Bolt');");await choose('AI2','ai2');await progress("s.stack.some(i=>i.card.name==='Lightning Bolt')",'Bolt paid');s=await raw();assert.equal(find(s,'player','Chrome Mox').tapped,true);assert.equal(s.playerBattlefield.filter(c=>c.name==='Island'&&c.tapped).length,0);
+ await finish();s=await raw();assert.equal(s.ai2Life,37);clean(s);
+ console.log('PASS: Chrome Mox asks the human which eligible card to imprint, the choice survives capture/Resume, and the Mox then pays for a Lightning Bolt with the imprinted colour.');
+ await load({player:{battlefield:['Island','Island','Island','Island'],hand:['Isochron Scepter','Counterspell','Lightning Bolt'],library:Array(5).fill('Forest')}});
+ await cdp.evaluate("window.__chuckle.do.cast('Isochron Scepter');");await imprintPrompt();p=await cdp.evaluate('return window.__chuckle.do.prompt();');assert.deepEqual(p.cards.map(c=>c.name).sort(),['Counterspell','Lightning Bolt']);
+ await answerImprint('Lightning Bolt');await finish();s=await raw();assert.equal(s.playerExile[0].name,'Lightning Bolt');assert.equal(s.playerBattlefield.filter(c=>c.name==='Island'&&c.tapped).length,2);
+ await cdp.evaluate("window.__chuckle.do.activate('Isochron Scepter');");await progress("s.stack.some(i=>i.card.isAbility)",'Scepter paid');s=await raw();assert.equal(find(s,'player','Isochron Scepter').tapped,true);assert.equal(s.playerBattlefield.filter(c=>c.name==='Island'&&c.tapped).length,4);
+ await progress("p?.kind==='resolutionCast'",'copy window');s=await raw();assert.equal(s.pendingResolutionCast.cardIds.length,1);assert.equal(s.playerExile.filter(c=>c.name==='Lightning Bolt').length,2);
+ await save('Scepter copy window',"s.pendingResolutionCast?.cleanup==='removeCopies'");
+ await cdp.evaluate("window.__chuckle.do.chooseModes(0);");await choose('AI3','ai3');await progress("s.stack.some(i=>i.card.name==='Lightning Bolt'&&i.card.isCopy)",'copy cast');await finish();s=await raw();
+ assert.equal(s.ai3Life,37);assert.equal(s.playerExile.filter(c=>c.name==='Lightning Bolt').length,1);assert.equal(s.playerExile[0].isCopy,undefined);assert.equal(s.playerGraveyard.some(c=>c.name==='Lightning Bolt'),false);assert.equal(s.pendingResolutionCast,null);clean(s);
+ console.log('PASS: Isochron Scepter imprints a chosen instant, its paid activation opens the copy window, the window survives capture/Resume, and the free copy resolves at a chosen target while the original stays imprinted.');
+}catch(error){console.error(await cdp.evaluate('return {prompt:window.__chuckle?.do.prompt(),tail:window.__chuckle?.state.logHistory.slice(-8)};'));throw error;}finally{cdp.close();}

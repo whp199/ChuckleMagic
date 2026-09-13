@@ -167,8 +167,10 @@ import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalize
 import { audienceFor } from './decisions';
 import { matchTriggeredAbilities, compiledTriggerMutations, interveningConditionHolds } from './abilityTriggers';
 // EDHREC — the fight family and the target-power sweep (engine/fight.js).
-import { soleFight, fightSpellShape, targetPowerSweepShape } from './abilities';
+import { soleFight, fightSpellShape, targetPowerSweepShape, soleImprintFromHand, soleImprintCopyCast } from './abilities';
 import { resolveFightAbility, resolveFightSpell, resolveTargetPowerSweep } from './fight';
+// EDHREC — imprint from hand (Chrome Mox, Isochron Scepter; engine/imprintHand.js).
+import { resolveImprintFromHand, beginImprintCopyCast } from './imprintHand';
 import { emitEvent, EVENT_CATALOG, orderSimultaneousTriggers } from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
@@ -2259,6 +2261,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const fightSpells = compiledSpellEffects(card);
     if (fightSpellShape(fightSpells)) return resolveFightSpell({ state, item, card, controller, ctx });
     if (targetPowerSweepShape(fightSpells)) return resolveTargetPowerSweep({ state, item, card, controller, ctx });
+  }
+  // EDHREC — imprint from hand (engine/imprintHand.js): the entry trigger asks
+  // the human for the card (the practice seat answers by policy); the Scepter's
+  // activation mints the copy and opens the resolution-cast window on it.
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const imprintAbility = (card.ability ? [card.ability] : matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
+      controller, subjectController: item.triggerContext.subjectController || controller,
+      subject: item.triggerContext.subject || card.originalCard, state, ...(item.triggerContext.payload || {}) })).find(a => soleImprintFromHand(a));
+    if (imprintAbility) return { handled: true, state: resolveImprintFromHand(state, item, soleImprintFromHand(imprintAbility), ctx) };
+  }
+  if (card.isAbility && card.ability && soleImprintCopyCast(card.ability)) {
+    const opened = beginImprintCopyCast(state, item, ctx);
+    return { handled: true, state: opened.window && seatIsAi(opened.state, controller) ? resolveAutomaticCastChoice(opened.state, ctx) : opened.state };
   }
 
   if (card.isTrigger && card.monarchAction) {

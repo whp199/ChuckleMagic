@@ -28,7 +28,8 @@ import {blockingContext,blockPlanProblem} from '../engine/blockRequirements';
 import {blockChooserFor} from '../engine/blockingControl';
 import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
-import {compiledSpellEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse} from '../engine/abilities';
+import {compiledSpellEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast} from '../engine/abilities';
+import {imprintCandidates} from '../engine/imprintHand';
 import {matchTriggeredAbilities} from '../engine/abilityTriggers';
 import {tapAttackCandidates} from '../engine/tapAttackResolution';
 import {targetRedirectionShape} from '../engine/targetRedirectionSpec';
@@ -353,7 +354,7 @@ const knownRequest = (state, key, request) => {
     const item=stackItem(request.sourceItemId),effects=item&&compiledSpellEffects(item.card).flatMap(a=>a.effects);
     const real=item&&!item.card.isCopy&&!item.card.isAbility&&!item.card.isTrigger;
     return human(request.controller)&&item?.controller===request.controller&&
-      effects?.some(e=>e.kind==='graveyardSpell'&&e.action==='copyCast')&&
+      (effects?.some(e=>e.kind==='graveyardSpell'&&e.action==='copyCast')||(item?.card?.isAbility===true&&!!soleImprintCopyCast(item.card.ability)))&&
       request.sourceZone===undefined&&request.multiple===false&&text(request.sourceCardName)&&
       distinct(request.cardIds)&&request.cardIds.length===1&&distinct(request.exiledIds)&&request.exiledIds.length===1&&
       request.cardIds[0]===request.exiledIds[0]&&
@@ -380,6 +381,18 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingResolutionChoice') {
+    // EDHREC — the imprint-from-hand pick (engine/imprintHand.js): the trigger
+    // is on the stack, the offered cards are exactly the eligible hand cards.
+    if(request.resumeKey==='imprintHand'){
+      const item=stackItem(request.payload?.itemId),original=item?.card?.originalCard;
+      const ability=item?.card?.isTrigger&&original&&item.triggerContext?.eventType
+        ?(item.card.ability?[item.card.ability]:matchTriggeredAbilities(original,item.triggerContext.eventType,{controller:item.controller,
+          subjectController:item.triggerContext.subjectController||item.controller,subject:item.triggerContext.subject||original,state,...(item.triggerContext.payload||{})})).find(a=>soleImprintFromHand(a)):null;
+      const pool=ability?imprintCandidates(state,item.controller,soleImprintFromHand(ability).filter):[];
+      return !!ability&&human(request.controller)&&item.controller===request.controller&&request.kind==='cards'&&request.who===request.controller&&
+        request.audience===request.controller&&request.min===0&&request.max===1&&choiceCards(request)&&request.cards.length===pool.length&&
+        request.cards.every(c=>pool.some(live=>live.instanceId===c.instanceId&&live.name===c.name))&&request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
     if(request.resumeKey==='upkeepPayment'){
       const item=stackItem(request.payload?.itemId),payment=item?.card.upkeepPayment;
       return item?.card.isTrigger&&!item.countered&&item.controller===request.controller&&human(request.controller)&&

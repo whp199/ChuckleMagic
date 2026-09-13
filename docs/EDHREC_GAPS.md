@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 54
+# EDHREC gaps after cluster 55
 
-The fixed top-1,000 audit has 141 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 139 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -15,12 +15,12 @@ Pact upkeep payments. [Cluster 53](milestones/edhrec-win-loss-prevention.md)
 adds continuous win/loss prevention. [Cluster 54](milestones/edhrec-fight.md)
 serves fight, the fight spells, the target-power sweep and "that much"
 damage-received triggers (Brash Taunter, Bridgeworks Battle, Chandra's
-Ignition). Next: the imprint artifacts (Chrome Mox, Isochron Scepter) or Sylvan
-Library's draw-step choice.
+Ignition). [Cluster 55](milestones/edhrec-imprint.md) serves imprint from hand:
+Chrome Mox's imprinted-colour mana and Isochron Scepter's free copy. Next:
+Sylvan Library's draw-step choice or Mox Diamond's entry replacement.
 
 | Card | Served ability/access rows |
 |---|---:|
-| Chrome Mox | 0/2 |
 | Gemstone Caverns | 1/2 |
 | Rhythm of the Wild | 1/2 |
 | Animate Dead | 2/3 |
@@ -103,7 +103,6 @@ Library's draw-step choice.
 | Mockingbird | 1/2 |
 | The Earth Crystal | 2/3 |
 | Flare of Fortitude | 0/1 |
-| Isochron Scepter | 0/2 |
 | Elspeth, Storm Slayer | 3/4 |
 | Chimil, the Inner Sun | 1/2 |
 | Dryad Arbor | 0/1 |

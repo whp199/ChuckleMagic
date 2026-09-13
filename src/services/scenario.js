@@ -151,6 +151,7 @@ const namesIn = (spec, sides) => {
  */
 import { bestowCard } from '../engine/bestow';
 import { imprintKey } from '../engine/imprint';
+import { imprintHandKey } from '../engine/imprint';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {classLevelOf,isClass,migrateClassCard} from '../engine/classLevels';
 import {abilityLossKey} from '../engine/grantedTriggers';
@@ -204,6 +205,9 @@ const mintCard = (data, owner, mods = {}) => {
   // its restricted mana can pay for nothing at all.
   if (mods.chosenType) card.chosenType = mods.chosenType;
   if (mods.chosenColor) card.chosenColor = mods.chosenColor;
+  // EDHREC — the imprinted card's colours and name (Chrome Mox), stamped as it was exiled.
+  if (Array.isArray(mods.imprintedColors)) card.imprintedColors = [...mods.imprintedColors];
+  if (mods.imprintedName) card.imprintedName = mods.imprintedName;
   if (mods.chosenPlayer) card.chosenPlayer = mods.chosenPlayer;
   if (mods.unearthed?.id) card.unearthed={...mods.unearthed};
   if (mods.sagaEnteredTurn) card.sagaEnteredTurn={...mods.sagaEnteredTurn};
@@ -550,7 +554,7 @@ export const loadScenario = async (spec) => {
       if (!link || !sides.includes(link.seat)) continue;
       const source = (state[zoneKey(link.seat, 'Battlefield')] || [])[link.index];
       if (!source || source.name !== link.name || !state[key][index]) continue;
-      state[key][index] = { ...state[key][index], imprintedBy: imprintKey(source), imprintOrdinal: link.ordinal };
+      state[key][index] = { ...state[key][index], imprintedBy: link.kind === 'hand' ? imprintHandKey(source) : imprintKey(source), imprintOrdinal: link.ordinal };
     }
   }
 
@@ -786,8 +790,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       }
     }
     if (card.imprintedBy) for (const seat of seatsOf(state)) {
-      const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy);
-      if (index >= 0) mods.imprintSource = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ordinal: card.imprintOrdinal };
+      const index = (state[zoneKey(seat, 'Battlefield')] || []).findIndex(source => imprintKey(source) === card.imprintedBy || imprintHandKey(source) === card.imprintedBy);
+      if (index >= 0) mods.imprintSource = { seat, index, name: state[zoneKey(seat, 'Battlefield')][index].name, ordinal: card.imprintOrdinal,
+        ...(imprintHandKey(state[zoneKey(seat, 'Battlefield')][index]) === card.imprintedBy ? { kind: 'hand' } : {}) };
     }
     if(card.castCostExile)for(const seat of seatsOf(state)){
       const index=(state[zoneKey(seat,'Battlefield')]||[]).findIndex(source=>source.exileCostLink===card.castCostExile);
@@ -805,6 +810,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.chosenCardName) mods.chosenCardName = card.chosenCardName;
     if (card.chosenMode) mods.chosenMode = card.chosenMode;
     if (card.chosenColor) mods.chosenColor = card.chosenColor;
+    if (Array.isArray(card.imprintedColors)) mods.imprintedColors = [...card.imprintedColors];
+    if (card.imprintedName) mods.imprintedName = card.imprintedName;
     // 0.7.2 R3 — same reasoning, for the impulse stamp: capture a live
     // impulse-window board and the reload must still show its ghosts.
     if(card.castPermission?.sharedSource){

@@ -1143,6 +1143,13 @@ const EFFECT_TEMPLATES = [
     re: /^add ((?:\{[^}]+\}\s*)+)$/i,
     build: (m) => ({ kind: 'mana', produces: m[1].trim() })
   },
+  // EDHREC — "Add one mana of any of the exiled card's colors" (Chrome Mox):
+  // the colours stamped on the artifact when its imprint was exiled
+  // (engine/imprintHand.js); services/rules.js getManaProduction reads them.
+  {
+    re: /^add one mana of any of the exiled card'?s colou?rs\.?$/i,
+    build: () => ({ kind: 'mana', imprintedColors: true })
+  },
   {
     // The trailing qualifier ("…in your commander's color identity", "…that a
     // land an opponent controls could produce") restricts WHICH colour, and
@@ -5168,6 +5175,17 @@ export const parseEffectAtoms = (right) => {
     power:0,toughness:0,secondOptional:!!fightSpell[1],raw:wholeText}];
   if(/^target creature you control deals damage equal to its power to each other creature and each opponent\.?$/i.test(wholeText))
     return [{kind:'targetPowerSweep',target:'creature you control',raw:wholeText}];
+  // EDHREC — imprint from hand (Chrome Mox, Isochron Scepter): "you may exile a
+  // <filter> card from your hand" as a trigger effect, and the Scepter's copy
+  // window. Both rung-only (engine/imprintHand.js); the filter rides the atom.
+  const imprintHand=wholeText.match(/^you may exile (?:a|an) (nonartifact, nonland card|(?:instant|sorcery|creature|artifact|enchantment|planeswalker|land) card(?: with mana value (\d+) or less)?) from your hand\.?$/i);
+  if(imprintHand){
+    const filter=/^nonartifact, nonland/i.test(imprintHand[1])?{excludeTypes:['artifact','land']}
+      :{types:[imprintHand[1].split(' ')[0].toLowerCase()],...(imprintHand[2]?{mvMax:Number(imprintHand[2])}:{})};
+    return [{kind:'imprintFromHand',optional:true,filter,raw:wholeText}];
+  }
+  if(/^you may copy the exiled card\. If you do, you may cast the copy without paying its mana cost\.?$/i.test(wholeText))
+    return [{kind:'imprintCopyCast',raw:wholeText}];
   const destroyUnlessType=wholeText.match(/^destroy target (attacking creature|creature)\. If that creature is an? ([\w-]+), exile it instead\.?$/i);
   if(destroyUnlessType)return [{kind:'destroyOrExileType',target:destroyUnlessType[1].toLowerCase(),exileType:destroyUnlessType[2],raw:wholeText}];
   if(/^destroy target creature\. Its controller loses life equal to its power plus its toughness\.?$/i.test(wholeText))
@@ -7365,6 +7383,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'changeTarget', 'counterUnlessPay',
   // EDHREC — the fight family and the target-power sweep (engine/fight.js).
   'fight', 'fightPump', 'targetPowerSweep',
+  // EDHREC — imprint from hand and the imprinted copy (engine/imprintHand.js).
+  'imprintFromHand', 'imprintCopyCast',
   // EDHREC — the chosen-colour protection grant (Mother of Runes, Sejiri Shelter).
   'chosenColorProtection',
   'choosePerOpponent', 'destroyChosenRandom', 'destroyPerPlayer', 'ownCasualtyCounters',
@@ -8756,6 +8776,8 @@ export const decisionServedActivated = (ability) => {
   // EDHREC — the activated fight (Brash Taunter): engine/fight.js deals both
   // creatures' damage at once from the announced target; nothing emits inline.
   if (soleFight(ability)) return true;
+  // EDHREC — Isochron Scepter's copy window (engine/imprintHand.js).
+  if (soleImprintCopyCast(ability)) return true;
   // EDHREC — Sensei's Divining Top's "{1}: Look at the top three cards of your
   // library, then put them back in any order": the reorder rung now takes an
   // ACTIVATED ability on the same terms as Ponder. Taught here in the same
@@ -9055,6 +9077,19 @@ export const sequencedSpellTargetSpecs = (card) => {
 };
 
 /**
+ * EDHREC — imprint from hand (engine/imprintHand.js): the entry trigger whose
+ * ONE effect is the optional hand exile (Chrome Mox, Isochron Scepter), and
+ * the activated ability whose ONE effect copies the imprinted card and offers
+ * the copy for free (Isochron Scepter). coverage-report asks both.
+ */
+export const soleImprintFromHand = (ability) =>
+  ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'imprintFromHand'
+    ? ability.effects[0] : null;
+export const soleImprintCopyCast = (ability) =>
+  ['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'imprintCopyCast'
+    ? ability.effects[0] : null;
+
+/**
  * 0.8.4 S16 — an ability whose ONE effect copies a spell on the stack, in
  * either form: the targeted "copy target instant or sorcery spell" (Dualcaster
  * Mage's trigger, Twincast, Narset's Reversal) or the subject "copy that
@@ -9089,7 +9124,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!soleImprintFromHand(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -9139,6 +9174,8 @@ export const decisionServedTrigger = (ability) => {
   if (graveyardSpellShape(ability)) return true;
   if (ability?.kind !== 'triggered') return false;
   if (ability.dragonTargeted) return true;
+  // EDHREC — the imprint-from-hand entry trigger (engine/imprintHand.js).
+  if (soleImprintFromHand(ability)) return true;
   if (/^whenever a player mills one or more creature cards$/i.test(ability.trigger || '') &&
       ability.effects?.length === 1 && ability.effects[0].kind === 'token') return true;
   if (counterTargetSpec(ability)) return true;

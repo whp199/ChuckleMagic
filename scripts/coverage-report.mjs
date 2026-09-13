@@ -129,6 +129,8 @@ const manaProbeSource = card => {
   const text=String(card.rulesText||''),counter=text.match(/for each ([\w+/-]+) counter on (?:this|it)\b/i);
   return {...card,...(/of the chosen colou?r/i.test(text)?{chosenColor:card.chosenColor||'green'}:{}),
     ...(/of the chosen type/i.test(text)?{chosenType:card.chosenType||'Elf'}:{}),
+    // EDHREC — the probe wears an imprint (Chrome Mox), as it wears a chosen colour.
+    ...(/exiled card'?s colou?rs/i.test(text)?{imprintedColors:card.imprintedColors||['G']}:{}),
     ...(counter?{counters:{...(typeof card.counters==='object'?card.counters:{}),[counter[1]]:2}}:{})};
 };
 const manaProbeCtx = (_text,source) => ({battlefield:[

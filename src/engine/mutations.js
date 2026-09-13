@@ -51,6 +51,7 @@ import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy 
 import { spellCantBeCountered } from './uncounterable';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { runStateBasedActions } from './sba';
+import { imprintHandKey } from './imprint';
 // 2D — "you win the game" / "loses the game" at a table of N seats (the
 // import is reachable through sba.js already; the cycle is function-body only).
 import { resolveGameEffect } from './elimination';
@@ -540,6 +541,9 @@ const freshOnEntry = (card) => {
     // a blinked Morbid Opportunist is a new one and may trigger again.
     'oncePerTurnFired',
     'activationLimits',
+    // EDHREC — a hand imprint's stamps (Chrome Mox's colours) belong to the object
+    // that exiled the card; a re-entering artifact has nothing imprinted (CR 400.7).
+    'imprintedColors', 'imprintedName',
     // 0.7.23 ZO — Esix's "first time each turn" is this object's.
     'esixUsedTurn',
     // 0.7.19 — `timesKicked` is CONSUMED by this entry and must not outlive
@@ -1850,6 +1854,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           else if (foundZone?.endsWith('Graveyard') && to !== 'graveyard' && foundCard.milledTurn != null) {
             foundCard={...foundCard};delete foundCard.milledTurn;
           }
+          // EDHREC — a hand imprint leaving exile un-imprints its artifact: Chrome
+          // Mox's stamped colours go with the card (engine/imprintHand.js).
+          const departingImprint = foundZone?.endsWith('Exile') && typeof foundCard.imprintedBy === 'string' && foundCard.imprintedBy.endsWith(':imprintHand') ? foundCard.imprintedBy : null;
+          if (departingImprint) for (const key of battlefieldKeys(updated)) updated[key] = (updated[key] || []).map(c => {
+            if (imprintHandKey(c) !== departingImprint) return c;
+            const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; return stripped;
+          });
           if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
           if (foundZone?.endsWith('Graveyard')) {foundCard={...foundCard};delete foundCard.graveyardObjectId;delete foundCard.graveyardArrivalId;}
           if (to !== 'battlefield' && (foundZone === 'stack' || foundZone === 'resolving')) foundCard = endBestow(foundCard);

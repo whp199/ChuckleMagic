@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.15.1: cluster 55 — imprint from hand
+(2026-09-13).** [The imprint milestone](milestones/edhrec-imprint.md) serves
+Chrome Mox and Isochron Scepter through `src/engine/imprintHand.js`: the
+optional hand exile asked of a human or answered by policy, the exiled card
+linked to its artifact, the Mox's imprinted-colour mana through the shared
+mana reader, and the Scepter's free copy through the resolution-cast window.
+10,551 tests pass plus one expected failure across 559 files; lint/build pass
+with standing warnings; the precon audit keeps zero gaps. Fixed audit: 909
+executable buckets, 1,662/1,836 served rows, 139 cards with gaps (from 907,
+1,658 and 141), with no preset or corpus regressions. A fresh four-seat Practice pod finishes in 118 seconds with zero stalls or validator refusals and a clean 1,831-line log. Next:
+Sylvan Library's draw-step choice or Mox Diamond's entry replacement. 0.15.1
+remains the release.
+
 **Development checkpoint after 0.15.1: cluster 54 — fight and damage-received
 effects (2026-09-13).** [The fight milestone](milestones/edhrec-fight.md)
 serves Brash Taunter's announced fight and its "that much" damage-received

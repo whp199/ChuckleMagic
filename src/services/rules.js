@@ -676,6 +676,15 @@ export const getManaProduction = (card, ctx = {}) => {
       pushOption({ ...emptyBundle(), [letter]: amount }, cost, restriction);
       continue;
     }
+    // EDHREC — "Add one mana of any of the exiled card's colors" (Chrome Mox):
+    // the colours of the card imprinted on this permanent, stamped as it was
+    // exiled (engine/imprintHand.js). Nothing imprinted, or a colourless
+    // imprint, adds NOTHING — the over-claim direction nobody notices.
+    if (/any of the exiled card'?s colou?rs/.test(clauseLower)) {
+      const imprinted = (Array.isArray(card.imprintedColors) ? card.imprintedColors : []).filter(c => ALL_FIVE.includes(c));
+      imprinted.forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }, cost, restriction));
+      continue;
+    }
     // "any color", optionally restricted to the commander's color identity
     if (clauseLower.includes('any color') || clauseLower.includes('any one color')) {
       const colors = clauseLower.includes("commander's color identity") && Array.isArray(ctx.commanderIdentity)

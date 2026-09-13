@@ -54,6 +54,7 @@ import { compiledSpellTargetSpec, compiledSpellEffects } from '../engine/abiliti
 import { aiPolicyTargetsFor, aiSingleTargetFor } from '../engine/sequencedTargets';
 // EDHREC — the fight spell and the target-power sweep policies (engine/fight.js).
 import { aiFightSpellTargets, aiPowerSweepTarget } from '../engine/fight';
+import { imprintedCards } from '../engine/imprintHand';
 import { sequencedSpellTargetSpecs, targetPowerSweepShape } from '../engine/abilities';
 import {damagedPlayerWipeTargets} from '../engine/combatHistory';
 import {effectiveTypeLine} from '../engine/replacements';
@@ -263,6 +264,8 @@ const abilityValue = (ability,state,source) => {
     return other&&Number(other.power)>Number(source.power||0)?6:0;
   }
   if(graveyardReturnShape(ability))return zoneTargetCandidates(state,graveyardReturnTargetSpec(ability),'ai').length?6:0;
+  // EDHREC — Isochron Scepter: worth activating only with a card imprinted.
+  if(ability.effects?.length===1&&ability.effects[0].kind==='imprintCopyCast')return imprintedCards(state,source).length?4:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='rollArchiveReturn')return state&&archivedCards(state,archiveKey(source)).some(c=>c.owner==='ai')?4:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='artifactReturnEmblem')return 15;
   if(ability.effects?.length===1&&ability.effects[0].kind==='sacrificeReanimate')return 8;
