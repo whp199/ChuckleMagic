@@ -5,7 +5,8 @@ import { canRegenerate, regenerateCard } from '../engine/regeneration';
 import { getStats, toNumber } from './rules';
 import { hasKeywordWithStatics, staticsFor } from '../engine/statics';
 import { protectionFrom, protectionBlocksSource, cardColors } from '../engine/targeting';
-import { replaceDamageAmount } from '../engine/replacements';
+import { replaceDamageAmount, effectiveTypeLine } from '../engine/replacements';
+import { LANDWALK_KEYWORDS, selfBlockingRestriction, hasSelfBlockingRestriction } from '../engine/evasion';
 import {validDamageAssignments,lethalAssignment} from '../engine/combatDistribution';
 
 /**
@@ -80,7 +81,7 @@ const isCreature = (c) => String(c?.typeLine || '').toLowerCase().includes('crea
 export const isUnblockableAttacker = (attacker, staticsMap = null) => {
   if (!attacker) return false;
   if (hasKeywordWithStatics(attacker, 'unblockable', staticsMap)) return true;
-  return /(?:^|\n)this creature can't be blocked\.?(?:\n|$)/i.test(attacker.rulesText || '');
+  return !staticsFor(staticsMap,attacker).losesAbilities && hasSelfBlockingRestriction(attacker,'unblockable');
 };
 
 // 0.7.1 Q6 — the EVASION family, reported live: the AI blocked a 1/1 Wharf
@@ -102,23 +103,21 @@ export const isUnblockableAttacker = (attacker, staticsMap = null) => {
 
 const colorsOf = cardColors;
 
-const cantBlockLine = /(?:^|\n)this (?:creature|token) can't block\.?(?:\n|$)/i;
 const colorBlockLine = /(?:^|\n)this creature can't be blocked by (white|blue|black|red|green) creatures\.?(?:\n|$)/i;
 export const combatRestrictionClauseServed = card =>
-  /^(?:this (?:creature|token) can't block|this creature can't be blocked by (?:white|blue|black|red|green) creatures)\.?$/i.test((card?.rulesText || '').trim());
+  !!selfBlockingRestriction(card?.rulesText) || /^this creature can't be blocked by (?:white|blue|black|red|green) creatures\.?$/i.test((card?.rulesText || '').trim());
 
 const isArtifactCreature = (c) => /\bartifact\b/i.test(String(c?.typeLine || ''));
 
 /**
  * The landwalk types this attacker has, lowercased ("swamp", "island"…).
  *
- * Read from Scryfall's keywords array, which lists "Swampwalk" as its own
- * keyword — 0.6.3 H4 made that array authoritative precisely because it says
- * what a card HAS and never what it grants.
+ * The shared keyword reader includes printed and granted abilities and respects
+ * ability loss; an Equipment's grant belongs to its host.
  */
-const landwalkTypes = (attacker) => (attacker?.keywords || [])
-  .filter(k => /walk$/i.test(k) && !/^landwalk$/i.test(k))
-  .map(k => k.replace(/walk$/i, '').toLowerCase());
+const landwalkTypes = (attacker,staticsMap) => LANDWALK_KEYWORDS
+  .filter(k => hasKeywordWithStatics(attacker,k,staticsMap))
+  .map(k => k.replace(/walk$/i, ''));
 
 /** Why `blocker` may not block `attacker` on its own merits, or null.
  *
@@ -148,7 +147,7 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // isUnblockableAttacker — reminder text or a restriction printed ABOUT
   // another card must never mark this one. 'token' covers Cybernetica
   // Datasmith's Robots.
-  if (blocker.cantBlock || staticsMap?.get(blocker.instanceId)?.cantBlock || (!(staticsMap && staticsFor(staticsMap,blocker).losesAbilities) && cantBlockLine.test(blocker.rulesText || ''))) {
+  if (blocker.cantBlock || staticsMap?.get(blocker.instanceId)?.cantBlock || (!staticsFor(staticsMap,blocker).losesAbilities && hasSelfBlockingRestriction(blocker,'cantBlock'))) {
     return `"${blocker.name}" can't block.`;
   }
 
@@ -180,13 +179,16 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
     return `"${attacker.name}" has Fear and can be blocked only by artifact creatures and/or black creatures.`;
   }
 
-  // LANDWALK (CR 702.13) — the 0.7.0 P6 follow-up, which needed exactly this
+  // LANDWALK (CR 702.14) — the 0.7.0 P6 follow-up, which needed exactly this
   // parameter. Unenforceable without the defending board, and silent without it.
   if (defendingField) {
-    const walks = landwalkTypes(attacker);
-    const hit = walks.find(type => defendingField.some(c =>
-      new RegExp(`\\b${type}\\b`, 'i').test(String(c?.typeLine || '')) &&
-      /\bland\b/i.test(String(c?.typeLine || ''))));
+    const walks = landwalkTypes(attacker,staticsMap);
+    const hit = walks.find(type => defendingField.some(c => {
+      if(c.phasedOut)return false;
+      const line=effectiveTypeLine(c,staticsMap);
+      return /\bland\b/i.test(line) && (type==='nonbasic land'
+        ? !/\bbasic\b/i.test(line) : new RegExp(`\\b${type}\\b`, 'i').test(line));
+    }));
     if (hit) {
       const pretty = hit[0].toUpperCase() + hit.slice(1);
       return `"${attacker.name}" has ${pretty}walk and can't be blocked — the defending player controls a ${pretty}.`;

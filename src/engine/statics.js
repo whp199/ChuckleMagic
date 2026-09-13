@@ -1,5 +1,6 @@
 import {commanderEntries, commanderIdentity} from './commandZone';
 import {attachedDamageAbilities} from './attachedDamageAbility';
+import {LANDWALK_KEYWORDS} from './evasion';
 import {damageTokenGrant} from './damageTokenShape';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
 // seat's battlefield and derives per-card { powerDelta, toughnessDelta,
@@ -149,19 +150,11 @@ const GRANT_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|artifacts?|e
 const KEYWORD_WORDS = [
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
   'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
-  'reach', 'shroud', 'ward', 'infect', 'wither'
+  'reach', 'shroud', 'ward', 'infect', 'wither', ...LANDWALK_KEYWORDS
 ];
 
-// 0.7.0 P6 — `nonbasic landwalk` was added here and TAKEN BACK OUT, for the
-// same reason `addedTypes` is excluded from `grantsAnything`: nothing would
-// read it. Landwalk is not a property of the attacker alone — "can't be blocked
-// as long as defending player controls a nonbasic land" needs the DEFENDING
-// PLAYER'S LANDS, and `blockPairError` is handed an attacker, a blocker and a
-// statics map, with no board anywhere in its four call sites. Granting the
-// keyword would have made Trailblazer's Boots count as covered while changing
-// nothing about any block. Wiring it means threading the defending field
-// through `blockDeclarationError`, `assignAiBlocks` and both UI paths — a
-// contained change, and a named follow-up rather than a rider on this one.
+// Combat reads these grants against the actual defending battlefield, including
+// current land types, nonbasic status and phasing.
 
 const parseKeywords = (clause) => {
   if (!clause) return [];
@@ -1537,14 +1530,14 @@ const computeStaticsUncached = (state) => {
 
     // ---- Attached auras / equipment on this side ----
     field.forEach(source => {
-      if (!source.attachedTo) return;
+      if (!source.attachedTo || source.phasedOut) return;
       // 0.6.3 — the host is found across BOTH battlefields, not just this one.
       // auras.js:49 picks its host from either side (that is what "Enchant
       // creature" means, and Control Magic-shaped auras depend on it), while
       // this scan only ever searched the aura's own field — so an aura sitting
       // on an OPPONENT's creature granted, and pumped, nothing at all.
       const host = allPermanents.find(c => c.instanceId === source.attachedTo);
-      if (!host || !isCreature(host)) return;
+      if (!host || host.phasedOut || !isCreature(host)) return;
       if(!source.phasedOut&&!host.phasedOut){
         const rec=ensure(host.instanceId),timestamp=effectTimestamp(source);
         if(!rec.losesAbilities||timestamp>rec.abilityLossAt){

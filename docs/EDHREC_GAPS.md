@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 50
+# EDHREC gaps after cluster 51
 
-The fixed top-1,000 audit has 147 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 145 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -9,7 +9,8 @@ Etali is fully served by [cluster 46](milestones/edhrec-etali-entry.md) and
 fixes infect/wither's existing keyword credit with real damage behavior.
 [Cluster 49](milestones/edhrec-attached-damage.md) supplies attached tap-damage
 abilities. [Cluster 50](milestones/edhrec-split-second.md) serves split second.
-Next: landwalk and combined blocking restrictions.
+[Cluster 51](milestones/edhrec-combat-evasion.md) serves landwalk and combined
+blocking restrictions. Next: delayed upkeep payments for the Pact family.
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -79,8 +80,6 @@ Next: landwalk and combined blocking restrictions.
 | Midnight Clock | 3/4 |
 | Hexing Squelcher | 1/3 |
 | Windbrisk Heights | 2/4 |
-| Trailblazer's Boots | 1/2 |
-| Changeling Outcast | 1/2 |
 | Sphere of Safety | 0/1 |
 | Purphoros, God of the Forge | 3/4 |
 | Shared Animosity | 0/1 |

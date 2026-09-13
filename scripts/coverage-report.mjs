@@ -233,7 +233,7 @@ const KEYWORDS = new Set([
   'partner', 'myriad', 'horsemanship', 'banding', 'changeling', 'devoid',
   // 0.8.0 S9 — basic landwalk: enforced at block time by services/combat.js
   // (blockPairError reads the defending field), off Scryfall's keyword list.
-  'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk'
+  'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'nonbasic landwalk'
 ]);
 
 const isKeywordLine = (text) => {

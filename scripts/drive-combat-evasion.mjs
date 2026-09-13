@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {connect,openApp,APP_URL} from './lib/cdp.mjs';
+const read=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
+const base=await read('../scenarios/combat-evasion.json'),fixture=await read('../src/engine/__tests__/fixtures/edhrec-combat-evasion.json');
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat_configs_v1:'{}',player_seat_ai:'0',table_speed:'instant',taunts_enabled:'false',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
+for(const c of fixture.cards)storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
+const cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;');
+const load=(extra={})=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,...extra})});`);
+const progress=(condition,label,advance=false)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.priorityPlayer==='player'&&!p){if(s.stack.length||s.activePlayer!=='player')window.__chuckle.do.pass();else if(${advance})window.__chuckle.do.nextStep();}return false;`,25000,label);
+const finish=()=>progress('!s.stack.length&&!p','resolved stack');
+const clean=s=>assert.equal(s.logHistory.some(l=>/could not resolve|enactor|unknown mutation/i.test(l)),false);
+const attack=async name=>{await progress("s.currentPhase==='declareAttackers'&&s.priorityPlayer==='player'",'attack step',true);await cdp.evaluate(`window.__chuckle.do.attack(${JSON.stringify(name)},'ai3');`);await cdp.evaluate('window.__chuckle.do.confirmAttackers();');await progress("s.combatDamageComplete&&s.priorityPlayer==='player'",'combat complete',true);};
+const save=async()=>{
+ const saved=await cdp.evaluate("return window.__chuckle.do.capture('Landwalk equipment');");assert.equal((await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(saved)});`)).ok,true);
+ await cdp.until("const {loadMatch}=await import('/src/services/matchPersistence.js');const s=await loadMatch();return s?.playerBattlefield.some(c=>c.attachedTo);",10000,'autosaved Boots');
+ await cdp.navigate(APP_URL);await cdp.until("return [...document.querySelectorAll('button')].some(b=>/Resume match/.test(b.textContent));",10000,'Resume');await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>/Resume match/.test(b.textContent)).click();");await cdp.until("return window.__chuckle?.state.playerBattlefield.some(c=>c.attachedTo);",10000,'Boots resumed');
+};
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
+ await load();await cdp.evaluate('window.__chuckle.do.cast("Trailblazer\'s Boots");');await progress("s.stack.some(i=>i.card.name===\"Trailblazer's Boots\")",'Boots paid');await finish();await cdp.evaluate('window.__chuckle.do.activate("Trailblazer\'s Boots");');await progress("p?.kind==='targeting'",'equip target');await cdp.evaluate("window.__chuckle.do.target('Grizzly Bears','player');");await progress('s.stack.length===1','equip paid');await finish();let s=await raw();assert.equal(s.playerBattlefield.filter(c=>c.name==='Forest'&&c.tapped).length,4);await save();await attack('Grizzly Bears');s=await raw();assert.equal(s.ai3Life,18);assert.equal(s.ai3Battlefield.some(c=>c.name==='Grizzly Bears'),true);assert.equal(s.playerBattlefield.some(c=>c.name==='Grizzly Bears'),true);clean(s);
+ console.log('PASS: Paid Boots casting/equip, capture and ordinary Resume preserve nonbasic landwalk; the defending Practice Bear cannot block through it.');
+ await load({player:{battlefield:['Grizzly Bears',{name:"Trailblazer's Boots",attachedToName:'Grizzly Bears'},'Urborg, Tomb of Yawgmoth'],library:Array(8).fill('Forest')},ai3:{life:20,battlefield:['Grizzly Bears','Forest'],library:Array(8).fill('Forest')}});await attack('Grizzly Bears');s=await raw();assert.equal(s.ai3Life,20);assert.equal(s.ai3Graveyard.some(c=>c.name==='Grizzly Bears'),true);assert.equal(s.playerGraveyard.some(c=>c.name==='Grizzly Bears'),true);clean(s);
+ console.log('PASS: An attacker’s own nonbasic land does not prevent a different player with only basic lands from declaring a real block and trading Bears.');
+ await load({player:{battlefield:['Changeling Outcast'],library:Array(8).fill('Forest')},ai3:{battlefield:['Grizzly Bears'],library:Array(8).fill('Forest')}});await attack('Changeling Outcast');s=await raw();assert.equal(s.ai3Life,39);assert.equal(s.playerBattlefield.some(c=>c.name==='Changeling Outcast'),true);clean(s);
+ console.log('PASS: Changeling Outcast’s complete printed restriction prevents a real Practice block and deals combat damage to the defending player.');
+ await load({phase:'declareBlockers',activePlayer:'ai3',priority:'player',player:{battlefield:['Changeling Outcast','Grizzly Bears'],library:Array(8).fill('Forest')},ai3:{battlefield:[{name:'Grizzly Bears',attacking:'player',tapped:true}],library:Array(8).fill('Forest')}});await cdp.evaluate("window.__chuckle.do.block('Changeling Outcast','Grizzly Bears');");s=await raw();assert.equal(!!s.playerBattlefield.find(c=>c.name==='Changeling Outcast').blocking,false);await cdp.evaluate("window.__chuckle.do.block('Grizzly Bears','Grizzly Bears');");await cdp.until("return !!window.__chuckle.state.playerBattlefield.find(c=>c.name==='Grizzly Bears').blocking;",5000,'legal alternate blocker');clean(await raw());
+ console.log('PASS: The human block surface rejects Changeling Outcast as a blocker while accepting an ordinary Bear against the same attacker.');
+}catch(error){console.error(await cdp.evaluate('return {prompt:window.__chuckle?.do.prompt(),tail:window.__chuckle?.state.logHistory.slice(-8)};'));throw error;}finally{cdp.close();}
