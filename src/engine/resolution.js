@@ -1,3 +1,4 @@
+import {combatPoisonShape} from './playerCounters';
 import {selectionShapeForItem,resolveLibrarySelection} from './librarySelectionResolution';
 import {randomDiscardShape} from './randomDiscardShape';
 import {resolveRandomDiscard} from './randomDiscardResolution';
@@ -1913,6 +1914,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:seatIsAi(state,controller)?allocateMana(next,automaticManaAllocation(next,controller,amount),rawCtx):next};
   }
   const zoneAbility = card.ability || compiledSpellEffects(card)[0];
+  if (card.isTrigger && combatPoisonShape(zoneAbility)) {
+    const {damage, defender} = item.triggerContext?.payload || {};
+    const amount = Math.max(0, Number(damage) || 0);
+    return {handled:true, state:applyMutations(popStack(state),
+      liveSeats(state).includes(defender) && amount > 0 ?
+        [{type:'ADD_PLAYER_COUNTER', target:defender, counterType:'poison', amount}] :
+        [{type:'LOG_MESSAGE', message:`"${card.name}": no player remains to receive poison counters.`}],
+      controller, {...ctx, resolvingCard:null})};
+  }
   if (card.isTrigger && soleEachImpulse(zoneAbility)) return resolveEachImpulse(state, item, soleEachImpulse(zoneAbility), ctx);
   if(card.isTrigger&&item.triggerContext?.eventType==='cardsExiled'&&zoneAbility?.effects?.length===1){
     const effect=zoneAbility.effects[0],source=card.originalCard;

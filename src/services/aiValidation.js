@@ -1018,6 +1018,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      may choose new targets" decision (a player ask);
       //                      a model naming it would mint a copy of whatever
       //                      stack id it guessed, with no one asked.
+      // ADD_PLAYER_COUNTER is emitted by combat poison and proliferate; its recipient
+      // and amount come from the resolving effect, not a free-form enactor action.
       //   PROLIFERATE        added by 0.8.1 (Karn's Bastion, Cankerbloom). The
       //   PROLIFERATE_PICKED  compiled atom's own hand-off: the applier asks the
       //                      player or applies the AI's policy; a model naming

@@ -1,12 +1,12 @@
 # Next session — Commander support remains in progress
 
-**Development checkpoint after 0.15.0: cluster 46 — Etali's entry.**
-[Etali's entry casting choices](milestones/edhrec-etali-entry.md) now exile
-through every live player's first nonland and use the shared casting window.
-Casting order, ownership, declined cards, countering, capture and ordinary
-Resume pass focused and browser checks. Full suite: 10,365 passing tests plus
-one expected failure; fixed audit: 1,649/1,836 served rows, 149 cards with gaps.
-Next: Etali's poison trigger, player counters and proliferate.
+**Development checkpoint after 0.15.0: clusters 46–47 — Etali and poison.**
+[Etali's entry casting choices](milestones/edhrec-etali-entry.md) and
+[poison/proliferate](milestones/edhrec-poison.md) now cover both faces, player
+counters, elimination, table display, capture and ordinary Resume. Proliferate
+includes players and correctly pauses later spell instructions. Full suite:
+10,388 passing tests plus one expected failure; fixed audit: 1,650/1,836 served
+rows, 148 cards with gaps. Next: infect/wither combat and noncombat behavior.
 
 **Release checkpoint 0.15.0 — Planeswalkers at the Table (2026-09-12).**
 See the [release milestone](milestones/planeswalkers-at-the-table-0150.md) and

@@ -1,3 +1,4 @@
+import {playerCountersOf} from './playerCounters';
 import {sharedExileLossTriggers} from './sharedExile';
 import {generateInstanceId} from '../services/gameEngine';
 import {commanderEntry} from './commandZone';
@@ -258,6 +259,7 @@ export const lossReasonOf = (state, seat) => {
   const row = state.commanderDamage?.[seat] || {};
   const lethal = Object.entries(row).find(([, total]) => num(total) >= 21);
   if (lethal) return { reason: 'commander', by: lethal[0], detail: commanderDetail(state, lethal[0]) };
+  if ((playerCountersOf(state, seat).poison || 0) >= 10) return {reason:'poison', by:null, detail:null};
   return null;
 };
 
@@ -270,6 +272,7 @@ export const losersOf = (state) => liveSeats(state).filter(seat => seatLoses(sta
 // The parenthetical of the leaves / GAME OVER lines.
 const reasonPhrase = (reason, detail, sourceName = null) => {
   if (reason === 'commander') return detail?.name ? `commander damage from "${detail.name}"` : 'commander damage';
+  if (reason === 'poison') return 'ten or more poison counters';
   if (reason === 'effect') return sourceName ? `effect of "${sourceName}"` : 'effect';
   return String(reason || 'effect');
 };

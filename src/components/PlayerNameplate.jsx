@@ -37,6 +37,7 @@ export default function PlayerNameplate({
   isActive,
   tax = 0,
   cmdDamage = 0,
+  poison = 0,
   floating = [],  // [{ color, count }]
   onLifeChange,   // optional (amt) => void
   avatarUrl = null,
@@ -193,6 +194,13 @@ export default function PlayerNameplate({
               Tax +{tax * 2}
             </span>
           )}
+          {poison > 0 && (
+            <span className="nameplate-chip" data-cm-poison={side}
+              title="Ten or more poison counters loses the game"
+              style={{color:'#bef264',border:'1px solid rgba(163,230,53,0.5)',fontWeight:800}}>
+              Poison {poison}/10
+            </span>
+          )}
           {cmdDamage > 0 && (
             <span className="nameplate-chip" title="Highest combat damage from a single commander (21 loses the game)"
               onMouseEnter={cmdRows && cmdRows.length > 0 ? () => setCmdHover(true) : undefined}
@@ -242,7 +250,7 @@ export default function PlayerNameplate({
               choose{prompt.hotkey ? ` · ${prompt.hotkey}` : ''}
             </span>
           )}
-          {!subtitle && tax === 0 && cmdDamage === 0 && floating.length === 0 && (
+          {!subtitle && tax === 0 && cmdDamage === 0 && poison === 0 && floating.length === 0 && (
             <span style={{ fontSize: '0.58rem', color: 'var(--text-subtle)', fontWeight: 600 }}>
               {isActive ? 'Active turn' : 'Waiting'}
             </span>

@@ -1,3 +1,4 @@
+import {playerCountersOf} from '../engine/playerCounters';
 import {landFaceForPlay} from '../engine/modalFaces';
 import {sharedExileKey} from '../engine/sharedExileShape';
 import {annihilatorCount,annihilatorDefender} from '../engine/annihilator';
@@ -358,6 +359,7 @@ export const loadScenario = async (spec) => {
     // entry to 0 / {}, so seeding changes no answer; it keeps a loaded board
     // the same shape as a played one.
     commanderDamage: {},
+    ...(spec.playerCounters ? {playerCounters:Object.fromEntries(sides.map(side=>[side,playerCountersOf(spec,side)]))} : {}),
     lifeLostThisTurn: {},
     ...(spec.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     damageToPlayersThisTurn: {},
@@ -866,6 +868,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     activePlayer: state.activePlayer,
     ...(state.monarch ? { monarch: state.monarch } : {}),
     ...(state.cityBlessing ? {cityBlessing:{...state.cityBlessing}} : {}),
+    ...(state.playerCounters ? {playerCounters:{...state.playerCounters}} : {}),
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
       const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after,

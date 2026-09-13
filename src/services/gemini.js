@@ -1,3 +1,4 @@
+import {playerCountersOf} from '../engine/playerCounters';
 import {hasLandFace,modalLandFaces} from '../engine/modalFaces';
 import {isDrawRevealed} from '../engine/drawReveals';
 import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers';
@@ -364,7 +365,7 @@ ${legacy
     ? `\nSuggested target this turn: ${suggested} (${suggestionReason}) — the threat policy's advice; you may attack or target whom you like.`
     : ''}
 
--- YOUR MANA POOL (AI) --
+${Object.keys(gameState.playerCounters || {}).length ? '-- PLAYER COUNTERS (ten poison loses the game) --\n' + seatsOf(gameState).map(side => [side, Object.entries(playerCountersOf(gameState, side)).map(([kind, amount]) => amount + ' ' + kind).join(', ')]).filter(([, counters]) => counters).map(([side, counters]) => side + ': ' + counters).join('\n') + '\n\n' : ''}-- YOUR MANA POOL (AI) --
 White: ${aiManaPool.W} | Blue: ${aiManaPool.U} | Black: ${aiManaPool.B} | Red: ${aiManaPool.R} | Green: ${aiManaPool.G} | Colorless: ${aiManaPool.C}
 
 -- YOUR AVAILABLE MANA SOURCES (untapped, AI) --

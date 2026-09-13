@@ -8,6 +8,7 @@ const REASON_TEXT = {
   life: 'life total reduced to 0',
   commander: '21+ combat damage from a single commander',
   decking: 'tried to draw from an empty library',
+  poison: 'ten or more poison counters',
   concede: 'scooped the game',
   // 0.8.4 S18 — a card said so (Mechanized Production, Hellkite Tyrant,
   // Biovisionary); the detail names it.
@@ -22,6 +23,7 @@ const SHORT_REASON = {
   life: 'life',
   commander: 'commander damage',
   decking: 'decked',
+  poison: 'poison',
   concede: 'scooped',
   effect: 'a card'
 };

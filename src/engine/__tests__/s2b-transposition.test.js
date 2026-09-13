@@ -120,6 +120,7 @@ const fourSeatState = () => ({
   extraLandDrops: { ai2: 1 },
   startingLife: { player: 40, ai: 40, ai2: 40, ai3: 40 },
   playerProtection: { ai2: { everything: true, lifeLocked: false, source: 'ai2_tp' } },
+  playerCounters: {ai2:{poison:3},player:{experience:2}},
   stack: [{
     instanceId: 'stack_1', controller: 'ai2', card: card('ai2', 'fp', { typeLine: 'Instant' }), targetCardId: 'player_k', targetCardIds: ['player_k', 'ai3'], modeTargets:[{mode:1,targetId:'ai3'}],
     triggerContext: { eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's'), payload: { affectedPlayer: 'ai3' } },

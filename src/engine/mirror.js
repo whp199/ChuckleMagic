@@ -96,7 +96,7 @@ export const SIDE_KEYED_MAPS = new Set([
   'nextSpellUncounterable', 'flashThisTurn',
   'extraLandDrops', 'seats', 'startingLife', 'cityBlessing',
   // 0.8.4 S18 — a player's protection from everything / locked life total.
-  'playerProtection',
+  'playerProtection', 'playerCounters',
   // wave-0 0B — which attacked seats have declared their blocks (2C/4A write it).
   'blocksDeclaredBy'
 ]);

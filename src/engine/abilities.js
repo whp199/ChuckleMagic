@@ -1,3 +1,4 @@
+import {combatPoisonShape} from './playerCounters';
 import {withTransformCopyExceptions} from './transform';
 import {parseLibrarySelection,librarySelectionShape} from './librarySelectionShape';
 export {librarySelectionShape} from './librarySelectionShape';
@@ -2755,9 +2756,9 @@ const EFFECT_TEMPLATES = [
   // Thrummingbird, Yawgmoth): "choose any number of permanents and/or
   // players, then give each another counter of each kind already there."
   // The choice is the applier's: a card-pick over every permanent with
-  // counters for the player, a policy for the AI. Players' counters (poison)
-  // are not tracked by this engine, so only permanents are offered.
+  // counters and players with counters, with a policy for the AI.
   { re: /^proliferate\.?$/i, build: () => ({ kind: 'proliferate' }) },
+  { re: /^they get that many poison counters\.?$/i, build: () => ({kind:'combatPoison'}) },
 
   // Counterspells (0.3.3 U3). The registry has had an entry since 0.2.x, but
   // it is name-matched against a hard-coded list ('counterspell', 'cancel',
@@ -7368,7 +7369,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // generic emitter can reach.
   'lookTopChosenCreature', 'targetingPlayerDamage', 'revealSharedCreatureType', 'kindredSummons', 'damageUnlessSacrifice', 'sacrificeUnlessPay', 'purification', 'windowFreeIfGraveyard', 'handCastMana', 'impulseEachFree', 'opponentNonlandFreeCast', 'sacrificeGainToughness',
   'exileTopOpponents', 'playExiledUnbounded', 'anyColorRider',
-  'exileEachUntilNonland', 'castEachExiledNonlandFree',
+  'exileEachUntilNonland', 'castEachExiledNonlandFree', 'combatPoison',
   'exileHandOfDamaged', 'digToInstantSorcery', 'castDugFree', 'bottomUncastDug',
   'stealMilled', 'putChosenUnderYourControl', 'grantExiledCast',
   'linkedExilePermission',
@@ -9127,6 +9128,7 @@ export const decisionServedTrigger = (ability) => {
   // it, so a rung taught without a line here measures as zero movement.
   if (soleLinkedImpulse(ability)) return true;
   if (soleEachImpulse(ability)) return true;
+  if (combatPoisonShape(ability)) return true;
   if (handResolutionCastShape([ability])) return true;
   if (soleOpponentImpulse(ability)) return true;
   if (soleThief(ability)) return true;

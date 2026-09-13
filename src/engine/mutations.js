@@ -1,3 +1,5 @@
+import {proliferateCandidates} from './proliferate';
+import {addPlayerCounter,playerCountersOf,playerCounterChoices} from './playerCounters';
 import {transformPermanent,transformFace} from './transform';
 import {clearMovedDepartureLinks} from './departureReturnShape';
 import {restoreModalZoneFaces} from './modalFaces';
@@ -2815,26 +2817,40 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        case 'ADD_PLAYER_COUNTER': {
+          const side = asSeat(mut.target, null), kind = mut.counterType;
+          const next = addPlayerCounter(updated, side, kind, mut.amount ?? 1);
+          if (next !== updated) {
+            updated = next;
+            logs.push(`${labelFor(side)} gets ${mut.amount ?? 1} ${kind} counter(s) (${playerCountersOf(updated, side)[kind]} total).`);
+          }
+          break;
+        }
+
         case 'PROLIFERATE': {
           const who = asSeat(mut.controller || controller, 'ai');
           const name = mut.sourceName || resolvingCard?.name || 'Proliferate';
-          const hasCounters = (c) => Object.values(normalizeCounters(c)).some(n => n > 0);
+          const hasCounters = (c) => !c.phasedOut && Object.values(normalizeCounters(c)).some(n => n > 0);
           const own = (updated[zoneKey(who, 'Battlefield')] || []).filter(hasCounters);
           // wave-3 3E — "their" permanents are EVERY live opponent's, in turn
           // order after the chooser (the one other field at two players).
           const theirs = opponentsOf(updated, who)
             .flatMap(seat => (updated[zoneKey(seat, 'Battlefield')] || []).filter(hasCounters));
           const harmful = (c) => Object.entries(normalizeCounters(c)).every(([k, n]) => n === 0 || /^-\d+\/-\d+$|^(stun|finality|shield-breaking)$/i.test(k));
-          const policy = [...own, ...theirs.filter(harmful)].map(c => c.instanceId);
+          const players = playerCounterChoices(updated);
+          const playerPolicy = players.filter(c => c.owner === who
+            ? !playerCountersOf(updated, who).poison
+            : playerCountersOf(updated, c.owner).poison > 0);
+          const policy = [...own, ...theirs.filter(harmful), ...playerPolicy].map(c => c.instanceId);
           const proliferateIds = (ids) => {
             const inner = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
-              [{ type: 'PROLIFERATE_PICKED', cardIds: ids, sourceName: name }], who, { ...ctx, resolvingCard: null });
+              [{ type: 'PROLIFERATE_PICKED', cardIds: ids, sourceName: name }], who, { ...ctx, resolvingCard: null, deferStateBasedActions:true });
             updated = inner;
             logs.push(...updated.logHistory);
             updated = { ...updated, logHistory: [] };
           };
-          if (own.length + theirs.length === 0) {
-            logs.push(`"${name}": no permanent has counters — proliferate does nothing.`);
+          if (own.length + theirs.length + players.length === 0) {
+            logs.push(`"${name}": no permanent or player has counters — proliferate does nothing.`);
             break;
           }
           if (seatIsAi(updated, who) || updated.pendingCardPick) {
@@ -2842,15 +2858,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             proliferateIds(policy);
             break;
           }
-          const candidates = [...own, ...theirs];
-          updated.pendingCardPick = {
-            type: 'cardPick', zone: zoneKey(who, 'Battlefield'), zones: battlefieldKeys(updated),
-            candidateIds: candidates.map(c => c.instanceId), count: candidates.length, min: 0,
-            action: 'proliferate', pickId: generateInstanceId('prolif'),
-            label: 'proliferate — choose any number of permanents to give another counter of each kind they already have',
-            sourceCardName: name
+          const candidates = proliferateCandidates(updated, who);
+          updated.pendingResolutionChoice = {
+            type:'resolutionChoice', kind:'cards', controller:who, who, audience:who,
+            sourceCardName:name, cards:candidates, min:0, max:candidates.length,
+            prompt:'Choose any number of permanents and players. Each gets another counter of every kind it already has.',
+            resumeKey:'proliferate', remainingSeats:[], answers:[],
+            payload:{controller:who, index:generateInstanceId('proliferate'), candidateIds:candidates.map(c=>c.instanceId), continuations:[], previousStack:state.stack||[]}
           };
-          logs.push(`"${name}": PLAYER chooses what to proliferate.`);
+          logs.push(`"${name}": ${labelFor(who)} chooses what to proliferate.`);
           break;
         }
 
@@ -2868,6 +2884,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               kinds.forEach(counterType => placements.push({type:'ADD_COUNTER',cardId:c.instanceId,counterType,amount:1}));
               grown.push(`"${c.name}" (${kinds.join(', ')})`);
             }
+          }
+          for (const side of liveSeats(updated)) {
+            if (!ids.has(side+'_player_counters')) continue;
+            const kinds = Object.keys(playerCountersOf(updated, side));
+            kinds.forEach(counterType => placements.push({type:'ADD_PLAYER_COUNTER', target:side, counterType, amount:1}));
+            if (kinds.length) grown.push(`${labelFor(side)} (${kinds.join(', ')})`);
           }
           updated=applyMutations({...updated,logHistory:logs.splice(0)},placements,controller,
             {...ctx,resolvingCard:null,deferStateBasedActions:true,deferTriggerAnnouncement:true});
@@ -4979,3 +5001,16 @@ export const painForFloatedColor = (options, color) => {
   if (producing.length === 0 || producing.some(o => !o.pain)) return 0;
   return Math.min(...producing.map(o => o.pain));
 };
+
+
+registerResumer('proliferate', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload;
+  if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
+      ids.some(id=>!data.candidateIds.includes(id))) return {...state,pendingResolutionChoice:request};
+  const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
+  let next = applyMutations(state,[{type:'PROLIFERATE_PICKED',cardIds:ids,sourceName:request.sourceCardName}],request.controller,deferred);
+  next = continueEntryInstructions(next,data.continuations,{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  if (next.pendingResolutionChoice || next.pendingAsEntersChoice || next.pendingCardPick) return next;
+  if (!data.continuations.at(-1)?.context?.deferStateBasedActions) next = applyMutations(next,[],request.controller,ctx);
+  return orderNewControllerTriggers(orderSimultaneousTriggers(next,data.previousStack),data.previousStack);
+}}));

@@ -1,3 +1,4 @@
+import {proliferateCandidates} from '../engine/proliferate';
 import {validLibrarySelectionRequest,validLibrarySelectionEntry} from '../engine/librarySelectionResolution';
 import {randomDiscardShape} from '../engine/randomDiscardShape';
 import {powerTriggerShape} from '../engine/powerTriggerShape';
@@ -378,6 +379,17 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingResolutionChoice') {
+    if (request.resumeKey === 'proliferate') {
+      const pool = proliferateCandidates(state, request.controller), data = request.payload;
+      return human(request.controller) && request.who === request.controller && request.audience === request.controller &&
+        request.kind === 'cards' && request.min === 0 && request.max === pool.length &&
+        request.remainingSeats?.length === 0 && request.answers?.length === 0 && record(data) &&
+        data.controller === request.controller && distinct(data.candidateIds) &&
+        data.candidateIds.length === pool.length && pool.every(c=>data.candidateIds.includes(c.instanceId)) &&
+        choiceCards(request) && request.cards.length === pool.length &&
+        request.cards.every(c=>pool.some(live=>live.instanceId===c.instanceId&&live.name===c.name)) &&
+        Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
+    }
     if(request.resumeKey==='librarySelection')return human(request.controller)&&validLibrarySelectionRequest(state,request);
     if(request.resumeKey==='greatestPowerDraw'){
       const item=stackItem(request.payload?.itemId);

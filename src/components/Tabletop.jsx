@@ -1,3 +1,4 @@
+import {playerCountersOf} from '../engine/playerCounters';
 import {hasDelve,delvePaymentProblem,delvePaymentMutations} from '../engine/delve';
 import {landFaceForPlay} from '../engine/modalFaces';
 import {drawAfterTargetSpec} from '../engine/drawAfterShape';
@@ -2617,7 +2618,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // records (an elimination sweep changes them); the line is `gameOverLine`
   // (2D) — today's three strings at two seats, `AI2 wins` in a pod.
   const seatVitals = gameState
-    ? JSON.stringify(seatsOf(gameState).map(s => [gameState[zoneKey(s, 'Life')], !!gameState[zoneKey(s, 'DeckedOut')]]))
+    ? JSON.stringify(seatsOf(gameState).map(s => [gameState[zoneKey(s, 'Life')], !!gameState[zoneKey(s, 'DeckedOut')], playerCountersOf(gameState,s).poison || 0]))
     : '';
   const awaitingRuleChoice = !!(hasOpenRequest(gameState) || gameState?.isBrainstorming);
   useEffect(() => {
@@ -9045,6 +9046,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       life: gameState[zoneKey(seatId, 'Life')],
       tax: gameState[zoneKey(seatId, 'CommandZone')]?.taxCount || 0,
       cmdDamage: Math.max(0, ...Object.values(cmdRow), 0),
+      poison: playerCountersOf(gameState,seatId).poison || 0,
       cmdRows: cmdRowsOf(seatId),
       hand: (gameState[zoneKey(seatId, 'Hand')] || []).length,
       thinking: (isAiThinking || isAiExecuting) && thinkingSeat === seatId,
@@ -9201,6 +9203,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // touched sees the same props and the memo skips it.
       commandZone: gameState[zoneKey(seatId, 'CommandZone')] || EMPTY_COMMAND_ZONE,
       cmdDamage: view.cmdDamage,
+      poison: view.poison,
       manaPool: gameState[zoneKey(seatId, 'ManaPool')],
       library: gameState[zoneKey(seatId, 'Library')] || EMPTY_LIST,
       graveyard: gameState[zoneKey(seatId, 'Graveyard')] || EMPTY_LIST,
@@ -10164,6 +10167,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             portraitUrl={opponentPortraitUrl}
             life={aiLife}
             protection={gameState.playerProtection?.ai || null}
+            poison={playerCountersOf(gameState,'ai').poison || 0}
             phasedOutCount={(gameState.aiPhasedOut || []).length}
             commandZone={aiCommandZone}
             cmdDamage={Math.max(0, ...Object.values(gameState.commanderDamage?.ai || {}), 0)}
@@ -10898,6 +10902,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             playerProfile={playerPersona ? {name:playerPersona.short,title:playerPersona.title} : playerProfile}
             life={playerLife}
             protection={gameState.playerProtection?.player || null}
+            poison={playerCountersOf(gameState,'player').poison || 0}
             phasedOutCount={(gameState.playerPhasedOut || []).length}
             commandZone={playerCommandZone}
             cmdDamage={Math.max(0, ...Object.values(gameState.commanderDamage?.player || {}), 0)}

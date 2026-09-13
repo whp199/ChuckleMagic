@@ -1,3 +1,4 @@
+import {resumeRequest} from '../requests';
 // 0.8.1 — three live reports from one game (debug capture 2026-09-02):
 //   · a Talisman tapped for a colour dealt no damage (the pain rider);
 //   · Koma, Cosmos Serpent's modal activated ability chose its own mode;
@@ -159,8 +160,8 @@ describe('proliferate — Karn\'s Bastion and Cankerbloom', () => {
     const muts = toMutations(prolif, { controller: 'player', sourceCard: bastion, state: s });
     expect(muts).toEqual([{ type: 'PROLIFERATE', controller: 'player', sourceName: "Karn's Bastion" }]);
     const asked = applyMutations(s, muts, 'player', { tokensData: [] });
-    expect(asked.pendingCardPick).toMatchObject({ action: 'proliferate', min: 0, count: 2, candidateIds: ['p_hydra', 'ai_walker'] });
-    const picked = applyMutations({ ...asked, pendingCardPick: null }, [{ type: 'PROLIFERATE_PICKED', cardIds: ['p_hydra'] }], 'player', { tokensData: [] });
+    expect(asked.pendingResolutionChoice).toMatchObject({ resumeKey: 'proliferate', min: 0, max: 2, payload:{candidateIds: ['p_hydra', 'ai_walker']} });
+    const picked = resumeRequest(asked,asked.pendingResolutionChoice,['p_hydra'],{tokensData:[]}).state;
     expect(picked.playerBattlefield.find(c => c.name === 'Hydra').counters['+1/+1']).toBe(3);
     expect(picked.aiBattlefield.find(c => c.name === 'Jace').counters.loyalty).toBe(3);
   });

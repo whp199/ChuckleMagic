@@ -257,6 +257,7 @@ function SeatLane({
   phasedOutCount = 0,
   commandZone,
   cmdDamage = 0,
+  poison = 0,
   manaPool,
   library,
   graveyard,
@@ -574,6 +575,8 @@ function SeatLane({
             ? <img src={portraitUrl} alt={persona?.short || ''} className={`avatar-badge${thinking ? ' is-thinking' : ''}${hasPriority ? ' is-priority' : ''}`} style={{ width: '36px', height: '36px', '--plate-accent': `${accent}99`, '--plate-glow': `${accent}4d` }} />
             : <div className={`avatar-badge${hasPriority ? ' is-priority' : ''}`} style={{ width: '36px', height: '36px', background: `${accent}44`, color: accent, '--plate-accent': `${accent}99`, '--plate-glow': `${accent}4d` }}>{(persona?.short || '?').slice(0, 1)}</div>}
           <span style={{ fontSize: '0.9rem', fontWeight: 900, fontFamily: 'Outfit', color: life <= 10 ? '#fb7185' : accent, lineHeight: 1 }}>{life}</span>
+          {poison > 0 && <span data-cm-poison={seatId} title="Ten or more poison counters causes a loss."
+            style={{fontSize:'0.52rem',fontWeight:800,color:'#a3e635'}}>Poison {poison}/10</span>}
           <span style={{ fontSize: '0.5rem', fontWeight: 700, color: 'var(--text-muted)' }}>hand {hand.length}</span>
           {prompt && (
             <span className="nameplate-chip" data-cm-choose-seat={seatId}
@@ -705,6 +708,7 @@ function SeatLane({
               phasedOut={phasedOutCount}
               tax={commandZone.additional?.length ? 0 : commandZone.taxCount}
               cmdDamage={cmdDamage}
+              poison={poison}
               floating={floating}
               onLifeChange={(amt) => handlers.lifeChange(seatId, amt)}
               hasPriority={hasPriority}
@@ -881,6 +885,7 @@ function SeatLane({
           phasedOut={phasedOutCount}
           tax={commandZone.additional?.length ? 0 : commandZone.taxCount}
           cmdDamage={cmdDamage}
+          poison={poison}
           floating={floating}
           onLifeChange={(amt) => handlers.lifeChange(seatId, amt)}
           hasPriority={hasPriority}
