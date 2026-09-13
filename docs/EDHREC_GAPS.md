@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 51
+# EDHREC gaps after cluster 52
 
-The fixed top-1,000 audit has 145 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 144 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -10,7 +10,8 @@ fixes infect/wither's existing keyword credit with real damage behavior.
 [Cluster 49](milestones/edhrec-attached-damage.md) supplies attached tap-damage
 abilities. [Cluster 50](milestones/edhrec-split-second.md) serves split second.
 [Cluster 51](milestones/edhrec-combat-evasion.md) serves landwalk and combined
-blocking restrictions. Next: delayed upkeep payments for the Pact family.
+blocking restrictions. [Cluster 52](milestones/edhrec-pact-payments.md) serves
+Pact upkeep payments. Next: continuous win/loss prevention.
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -28,7 +29,6 @@ blocking restrictions. Next: delayed upkeep payments for the Pact family.
 | Finale of Devastation | 0/1 |
 | Sevinne's Reclamation | 0/2 |
 | Dawn's Truce | 0/2 |
-| Pact of Negation | 1/2 |
 | Arena of Glory | 2/3 |
 | Dauthi Voidwalker | 1/3 |
 | Underworld Breach | 0/2 |

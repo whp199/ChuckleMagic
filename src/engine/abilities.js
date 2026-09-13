@@ -45,6 +45,7 @@ import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
 import {splitSecondLine} from './splitSecond';
+import {upkeepPaymentCost} from './upkeepPaymentShape';
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
 import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
@@ -4005,7 +4006,7 @@ export const soleSearchSpec = (abilities) => {
   const all = (abilities || []).flatMap(a => a.effects || []);
   const searches = all.filter(e => e.kind === 'search');
   if (searches.length !== 1) return null;
-  const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell'].includes(e.kind));
+  const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell','scheduleUpkeepPayment'].includes(e.kind));
   if (afterSearchEffects.some(e => all.indexOf(e) < all.indexOf(searches[0]))) return null;
   const others = all.filter(e => e.kind !== 'search' && e.kind !== 'shuffle' && !afterSearchEffects.includes(e));
   if (others.some(e => !SERVICEABLE_SEARCH_RIDERS.has(e.kind))) return null;
@@ -5699,6 +5700,8 @@ const splitTriggerClause = (clause, card) => {
 
 const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  const nextUpkeepCost=/\b(?:instant|sorcery)\b/i.test(card?.typeLine||'')&&upkeepPaymentCost(clause);
+  if(nextUpkeepCost)return {...base,kind:'spell',costs:[],effects:[{kind:'scheduleUpkeepPayment',manaCost:nextUpkeepCost}],confidence:'exact'};
   if(/^melee\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'melee',trigger:'Whenever this creature attacks',
     effectText:'This creature gets +1/+1 until end of turn for each opponent you attacked this combat.',costs:[],effects:[{kind:'meleePump'}],confidence:'exact'};
   if(/^exalted\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'exalted',trigger:'Whenever a creature you control attacks alone',
@@ -10506,6 +10509,9 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'delayedUpkeepDraw':
         out.push({ type: 'SCHEDULE_UPKEEP_DRAW', controller, who: controller, amount: e.amount, sourceName: sourceCard?.name });
+        break;
+      case 'scheduleUpkeepPayment':
+        out.push({type:'SCHEDULE_UPKEEP_PAYMENT',controller,manaCost:e.manaCost,sourceName:sourceCard?.name});
         break;
       case 'xRemovalTargets':
         if (ctx.targetIds?.length) out.push({type:'DESTROY_ALL',filter:{cardIds:ctx.targetIds},exile:e.action === 'exile'});

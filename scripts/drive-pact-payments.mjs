@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {connect,openApp,APP_URL} from './lib/cdp.mjs';
+const read=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
+const base=await read('../scenarios/pact-payments.json'),fixture=await read('../src/engine/__tests__/fixtures/edhrec-pact-payments.json');
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat_configs_v1:'{}',player_seat_ai:'0',table_speed:'instant',taunts_enabled:'false',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
+for(const c of fixture.cards)storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
+const cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;');
+const load=(extra={})=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,...extra})});`);
+const progress=(condition,label,advance=false)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.priorityPlayer==='player'&&!p){if(s.stack.length||s.activePlayer!=='player')window.__chuckle.do.pass();else if(${advance})window.__chuckle.do.nextStep();}return false;`,30000,label);
+const finish=()=>progress('!s.stack.length&&!p','resolved stack');
+const clean=s=>assert.equal(s.logHistory.some(l=>/could not resolve|enactor|unknown mutation/i.test(l)),false);
+const choose=async label=>{await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b)throw Error('Missing choice');b.click();`);await cdp.until("return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Resolve (1 / 1)'&&!b.disabled);",5000,'choice selected');await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Resolve (1 / 1)').click();");};
+const save=async condition=>{
+ const saved=await cdp.evaluate("return window.__chuckle.do.capture('Pact upkeep payment');");assert.equal((await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(saved)});`)).ok,true);
+ await cdp.until(`const {loadMatch}=await import('/src/services/matchPersistence.js');const s=await loadMatch();return s&&(${condition});`,10000,'autosaved Pact');
+ await cdp.navigate(APP_URL);await cdp.until("return [...document.querySelectorAll('button')].some(b=>/Resume match/.test(b.textContent));",10000,'Resume');await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>/Resume match/.test(b.textContent)).click();");await cdp.until(`const s=window.__chuckle?.state;return s&&(${condition});`,10000,'Pact resumed');
+};
+const pact=async()=>{
+ await cdp.evaluate("window.__chuckle.do.cast('Giant Growth');");await progress("p?.kind==='targeting'",'Growth target');await cdp.evaluate("window.__chuckle.do.target('Grizzly Bears','player');");await progress("s.stack.some(i=>i.card.name==='Giant Growth')",'Growth paid');await cdp.evaluate("window.__chuckle.do.cast('Pact of Negation');");await progress("s.stack.some(i=>i.card.name==='Pact of Negation')",'Pact cast');await finish();let s=await raw();assert.equal(s.upkeepPayments.length,1);assert.equal(s.playerGraveyard.some(c=>c.name==='Giant Growth'),true);assert.equal(s.playerBattlefield.filter(c=>c.tapped).length,1);
+};
+const due=()=>progress("s.activePlayer==='player'&&s.stack.some(i=>i.card.upkeepPayment)",'next upkeep trigger',true);
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
+ await load();await pact();await save('s.upkeepPayments?.length===1');await due();await progress("s.pendingResolutionChoice?.resumeKey==='upkeepPayment'",'payment choice');await save("s.pendingResolutionChoice?.resumeKey==='upkeepPayment'");await choose('Pay {3}{U}{U}');await finish();let s=await raw();assert.equal(s.upkeepPayments.length,0);assert.equal(s.playerBattlefield.filter(c=>c.tapped).length,5);assert.equal(!!s.seats.player.eliminated,false);clean(s);
+ console.log('PASS: A real zero-cost Pact counters paid Giant Growth; its debt and payment choice survive capture/Resume, and five lands pay at the next upkeep.');
+ await load();await pact();await due();await progress("s.pendingResolutionChoice?.resumeKey==='upkeepPayment'",'decline choice');await choose('Do not pay — lose the game');await cdp.until('return !!window.__chuckle.state.seats.player.eliminated;',10000,'Pact loss');s=await raw();assert.equal(s.seats.player.eliminated.reason,'effect');assert.equal(s.upkeepPayments.length,0);clean(s);
+ console.log('PASS: Declining an affordable upkeep payment loses the game through the ordinary elimination path.');
+ await load();await pact();await due();await cdp.evaluate("window.__chuckle.do.cast('Stifle');");await progress("s.stack.some(i=>i.card.name==='Stifle')",'Stifle paid');await finish();s=await raw();assert.equal(s.upkeepPayments.length,0);assert.equal(!!s.seats.player.eliminated,false);assert.equal(s.playerBattlefield.filter(c=>c.tapped).length,1);clean(s);
+ console.log('PASS: Paid Stifle counters the delayed trigger, so no upkeep payment is made and the already-consumed debt does not remain.');
+ await load({player:{battlefield:Array(4).fill('Forest'),hand:["Summoner's Pact"],library:['Grizzly Bears','Island',...Array(16).fill('Forest')]}});await cdp.evaluate('window.__chuckle.do.cast("Summoner\'s Pact");');await progress('s.isSearchingLibrary','Pact search');assert.deepEqual(await cdp.evaluate('return [...document.querySelectorAll("[data-search-card]")].map(el=>el.dataset.searchCard);'),['Grizzly Bears']);assert.equal((await raw()).upkeepPayments?.length||0,0);
+ await cdp.evaluate('document.querySelector(\'[data-search-card="Grizzly Bears"]\').click();');await cdp.until("return [...document.querySelectorAll('button')].some(b=>/Confirm Selection/.test(b.textContent)&&!b.disabled);",5000,'search selected');await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>/Confirm Selection/.test(b.textContent)).click();");await finish();s=await raw();assert.equal(s.playerHand.some(c=>c.name==='Grizzly Bears'),true);assert.equal(s.upkeepPayments[0].manaCost,'{2}{G}{G}');await due();await progress("s.pendingResolutionChoice?.resumeKey==='upkeepPayment'",'Summoner payment');await choose('Pay {2}{G}{G}');await finish();s=await raw();assert.equal(s.playerBattlefield.filter(c=>c.tapped).length,4);clean(s);
+ console.log('PASS: Summoner’s Pact offers only the green creature, creates its debt after the search finishes, and charges four lands at the next upkeep.');
+}catch(error){console.error(await cdp.evaluate('return {prompt:window.__chuckle?.do.prompt(),tail:window.__chuckle?.state.logHistory.slice(-12)};'));throw error;}finally{cdp.close();}

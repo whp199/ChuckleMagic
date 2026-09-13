@@ -73,6 +73,7 @@ import { resolveOpponentImpulseChoice } from './impulseChoice';
 import { resolveTectonicGiant } from './tectonicGiant';
 import { resolveWard } from './ward';
 import { resolveDelayedDraw } from './delayedDraw';
+import {resolveUpkeepPayment} from './upkeepPayments';
 import { allocateMana, automaticManaAllocation } from './manaAllocation';
 import { payManaPool, applyManaTapPlan } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
@@ -1825,6 +1826,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     };
   }
 
+  if(card.isTrigger&&card.upkeepPayment)return resolveUpkeepPayment(state,item,ctx);
   if(selectionShapeForItem(item))return resolveLibrarySelection(state,item,ctx);
   if(card.isTrigger&&landReturnShape(card.ability))return resolveLandReturn(state,item,ctx);
   if(splitLandSearchShape(card))return resolveSplitLandSearch(state,item,ctx);

@@ -37,6 +37,7 @@ import { matchesCounterFilter } from './counterTargets';
 import { cardColors } from './colors';
 import { spellManaValue } from './delayedMana';
 import { scheduleUpkeepDraw } from './delayedDraw';
+import {scheduleUpkeepPayment} from './upkeepPayments';
 import { exileForRebound } from './rebound';
 import {hasSuspend,suspendTrigger} from './suspend';
 import {observeGraveyardArrivals} from './graveyardArrivals';
@@ -3825,6 +3826,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         }
 
         // --- Scripted-effect-only mutations (not in the LLM schema) ---
+
+        case 'SCHEDULE_UPKEEP_PAYMENT':
+          updated=scheduleUpkeepPayment(updated,{controller:mut.controller||controller,manaCost:mut.manaCost,sourceName:mut.sourceName});
+          break;
 
         case 'SCHEDULE_UPKEEP_DRAW':
           updated = scheduleUpkeepDraw(updated, { controller: mut.controller || controller,

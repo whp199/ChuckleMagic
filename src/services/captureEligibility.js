@@ -1,4 +1,5 @@
 import {proliferateCandidates} from '../engine/proliferate';
+import {UPKEEP_PAYMENT_COST,upkeepPaymentLabels} from '../engine/upkeepPaymentShape';
 import {validLibrarySelectionRequest,validLibrarySelectionEntry} from '../engine/librarySelectionResolution';
 import {randomDiscardShape} from '../engine/randomDiscardShape';
 import {powerTriggerShape} from '../engine/powerTriggerShape';
@@ -379,6 +380,14 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingResolutionChoice') {
+    if(request.resumeKey==='upkeepPayment'){
+      const item=stackItem(request.payload?.itemId),payment=item?.card.upkeepPayment;
+      return item?.card.isTrigger&&!item.countered&&item.controller===request.controller&&human(request.controller)&&
+        UPKEEP_PAYMENT_COST.test(payment?.manaCost)&&text(payment?.sourceName)&&request.type==='resolutionChoice'&&request.kind==='options'&&
+        request.who===request.controller&&request.audience===request.controller&&request.sourceCardName===payment.sourceName&&
+        request.min===1&&request.max===1&&JSON.stringify(request.labels)===JSON.stringify(upkeepPaymentLabels(payment.manaCost))&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
     if (request.resumeKey === 'proliferate') {
       const pool = proliferateCandidates(state, request.controller), data = request.payload;
       return human(request.controller) && request.who === request.controller && request.audience === request.controller &&

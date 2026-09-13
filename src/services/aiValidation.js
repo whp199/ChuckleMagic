@@ -956,6 +956,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      paid, which no resolution snapshot records
       //   PUT_FROM_HAND      needs card-specific state the model cannot see
       //   SCHEDULE_UPKEEP_DRAW delayed timing and trigger ownership are engine-owned
+      //   SCHEDULE_UPKEEP_PAYMENT delayed timing and loss conditions are engine-owned
       //   COUNTER_STACK_ITEM documented scripted-only
       //   BOUNCE_ALL         a board-wide bounce with no filter the validator
       //                      could bound; DESTROY_ALL's filter has no twin here

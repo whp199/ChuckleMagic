@@ -1,16 +1,17 @@
 # Next session — Commander support remains in progress
 
-**Development checkpoint after 0.15.0: clusters 46–51.**
+**Development checkpoint after 0.15.0: clusters 46–52.**
 [Etali's entry](milestones/edhrec-etali-entry.md),
 [poison/proliferate](milestones/edhrec-poison.md),
 [infect/wither damage](milestones/edhrec-infect.md),
 [attached tap-damage abilities](milestones/edhrec-attached-damage.md), and
 [split second](milestones/edhrec-split-second.md), and
-[combat evasion](milestones/edhrec-combat-evasion.md) pass engine, browser,
-capture/Resume and complete Practice-pod checks. Full suite: 10,464 passing tests
-plus one expected failure. Fixed audit: 903 executable card buckets,
-1,653/1,836 served rows and 145 cards with gaps. Next: delayed upkeep payments
-for the Pact family. The user explicitly authorized pushes of these and future
+[combat evasion](milestones/edhrec-combat-evasion.md), and
+[Pact payments](milestones/edhrec-pact-payments.md) pass engine, browser,
+capture/Resume and complete Practice-pod checks. Full suite: 10,487 passing tests
+plus one expected failure. Fixed audit: 904 executable card buckets,
+1,654/1,836 served rows and 144 cards with gaps. Next: continuous win/loss
+prevention, including Platinum Angel and the unpaid-Pact regression. The user explicitly authorized pushes of these and future
 validated checkpoints to public GitGud main; continue implementing clusters.
 
 **Release checkpoint 0.15.0 — Planeswalkers at the Table (2026-09-12).**
