@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.15.1: cluster 56 — the reanimation Auras
+(2026-09-13).** [The reanimation-Aura milestone](milestones/edhrec-reanimation-auras.md)
+serves Animate Dead's graveyard target, return and attachment, the
+leave-sacrifice both it and Necromancy print (never fired before; the
+compiler now splits it into its own trigger and the bus stacks it for the
+departed Aura), Necromancy's practice-seat attach, and Necromancy's self-flash
+with its cleanup-step sacrifice, all through `src/engine/reanimationAura.js`.
+10,568 tests pass plus one expected failure across 560 files; lint/build pass
+with standing warnings; the precon audit keeps zero gaps. Fixed audit: 909
+executable buckets, 1,666/1,838 served rows, 137 cards with gaps (from 909,
+1,662/1,836 and 139); deck D's corpus 512/586 (from 508/584); no regressions.
+A fresh four-seat Practice pod reached GAME OVER on turn 10 after 74 s with
+zero stalls, zero refusals, all criteria held and a 1,150-line live log with
+zero fallbacks. Next: Mox Diamond's entry replacement or Sylvan Library's
+draw-step choice. 0.15.1 remains the release.
+
 **Development checkpoint after 0.15.1: cluster 55 — imprint from hand
 (2026-09-13).** [The imprint milestone](milestones/edhrec-imprint.md) serves
 Chrome Mox and Isochron Scepter through `src/engine/imprintHand.js`: the

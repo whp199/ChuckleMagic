@@ -86,6 +86,7 @@ import {activationRestrictionError} from './namedActivations';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from './fight';
 import { sequencedSpellTargetSpecs } from './abilities';
+import { graveyardAuraTargetSpec } from './reanimationAura';
 import { canActivateLoyalty, markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
@@ -309,7 +310,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
           }
           card = aura;
         }
-        if(isAura(card)&&enchantScope(card)!=='player'){
+        if(isAura(card)&&enchantScope(card)==='graveyard'){
+          if(!zoneTargetLegal(updated,graveyardAuraTargetSpec(card),'ai',action.targetCardId)){logs.push(`[Validator] Blocked AI casting "${card.name}": choose a creature card in a graveyard.`);break;}
+        } else if(isAura(card)&&enchantScope(card)!=='player'){
           const host=findPermanent(updated,action.targetCardId),statics=computeStatics(updated);
           if(!host||host.card.phasedOut||!canEnchant(card,host.card,statics,{state:updated,auraController:'ai',hostController:host.seat})||
             !canTarget(card,'ai',host.card,host.seat,statics)){

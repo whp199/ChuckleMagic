@@ -23,6 +23,7 @@ import { canTarget } from '../engine/targeting';
 import { compiledSpellTargetSpec } from '../engine/abilities';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
+import { graveyardAuraTargetSpec } from '../engine/reanimationAura';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { validateCosts } from '../engine/abilityCosts';
@@ -382,7 +383,10 @@ export const validateAiAction = (state, action) => {
       // for the rest of the game, granting nothing and impossible to remove.
       // The rule "the AI may only choose, never describe" means the validator
       // has to refuse it rather than pick for it.
-      if (isAura(card) && enchantScope(card) !== 'player') {
+      // EDHREC — a reanimation Aura (Animate Dead) targets a creature card in a graveyard.
+      if (isAura(card) && enchantScope(card) === 'graveyard') {
+        if (!zoneTargetLegal(state, graveyardAuraTargetSpec(card), 'ai', action.targetCardId)) return { ok: false, reason: `CAST_SPELL: "${card.name}" needs a targetCardId naming a creature card in a graveyard.`, action };
+      } else if (isAura(card) && enchantScope(card) !== 'player') {
         const host = action.targetCardId ? findOnBattlefield(state, action.targetCardId) : null;
         if (!host) {
           return { ok: false, reason: `CAST_SPELL: "${card.name}" is an Aura and needs a targetCardId to enchant.`, action };
@@ -1556,4 +1560,5 @@ export const unappliedClauseNotes = (card, accepted) => {
 
 // TRANSFORM requires the announced source incarnation and transformation count; only compiled abilities emit it.
 // ATTACH_EQUIPMENT resolves a paid, announced Equip ability; the enactor cannot attach Equipment directly.
+// ATTACH_AURA is the reanimation registry's own attach (Necromancy); the enactor cannot attach an Aura directly.
 // DISCARD_SELECTED applies choices already validated by the ordered opponent effect; the model cannot choose another player's discard.

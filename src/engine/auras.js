@@ -23,10 +23,28 @@ import { emitPermanentLeft, orderSimultaneousTriggers } from './events';
 import { endBestow } from './bestow';
 import { seatsOf, zoneKey, allOf, findPermanent, opponentsOf, labelFor, isEliminated, liveSeats } from './seats';
 
+/** EDHREC — where a graveyard card sits, or null (the reanimation Auras' target). */
+export const graveyardCardOf = (state, id) => {
+  if (!id) return null;
+  for (const seat of seatsOf(state)) {
+    const card = (state[zoneKey(seat, 'Graveyard')] || []).find(c => c.instanceId === id);
+    if (card) return { card, seat };
+  }
+  return null;
+};
+/** Is a graveyard Aura still legally attached to the graveyard card it awaits? */
+export const awaitingGraveyardCard = (state, aura) =>
+  !!aura?.attachedToGraveyardCardId && !!graveyardCardOf(state, aura.attachedToGraveyardCardId);
+
 const text = (card) => (card?.rulesText || '').toLowerCase();
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
-export const isAura = (card) => /\baura\b/.test(type(card));
+// EDHREC — Necromancy "becomes an Aura with 'enchant creature put onto the
+// battlefield with Necromancy'" as its entry trigger attaches it: while
+// attached, the permanent IS an Aura (the CR 704.5p and 704.5m sweeps, every
+// host-bound reader); in hand and on the stack it is the enchantment printed.
+const BECOMES_AURA = /\bit becomes an aura with ["“]enchant creature put onto the battlefield with\b/;
+export const isAura = (card) => /\baura\b/.test(type(card)) || (!!card?.attachedTo && BECOMES_AURA.test(text(card)));
 
 /** Read only supported enchant clauses. Graveyard Auras and richer printed
  * restrictions need their own rules before they become battlefield choices. */
@@ -34,10 +52,16 @@ export const enchantSpec = card => {
   if (!isAura(card)) return null;
   const clauses=text(card).replace(/\([^)]*\)/g,'').split('\n').map(line=>line.trim().replace(/\.$/,''))
     .filter(line=>/^enchant\b/.test(line));
+  // EDHREC — the granted clause a reanimation enchantment carries in quotes
+  // (Necromancy): once attached it enchants exactly the creature it returned.
+  if (clauses.length===0 && BECOMES_AURA.test(text(card))) return {zone:'graveyard',types:['creature'],controller:null,granted:true};
   if (clauses.length!==1) return null;
   const clause=clauses[0];
   const player=clause.match(/^enchant (player|opponent)$/);
   if (player) return {zone:'players',audience:player[1]};
+  // EDHREC — the reanimation Aura (Animate Dead): its target is a creature
+  // card in ANY graveyard; engine/reanimationAura.js owns the cast and entry.
+  if (/^enchant creature card in a graveyard$/.test(clause)) return {zone:'graveyard',types:['creature'],controller:null};
   const permanent=clause.match(/^enchant (nonland permanent|(?:creature|planeswalker|permanent|land|artifact|enchantment)(?: or (?:creature|planeswalker|permanent|land|artifact|enchantment))?)(?: (you control|an opponent controls))?$/);
   if (!permanent) return null;
   return {zone:'battlefield',types:permanent[1].replace(/^nonland /,'').split(' or '),
@@ -49,7 +73,7 @@ export const enchantSpec = card => {
  * Unknown clauses have no scope, rather than a guessed creature restriction. */
 export const enchantScope = card => {
   const spec=enchantSpec(card);
-  return !spec?null:spec.zone==='players'?'player':spec.types.length>1?'permanent':spec.types[0];
+  return !spec?null:spec.zone==='players'?'player':spec.zone==='graveyard'?'graveyard':spec.types.length>1?'permanent':spec.types[0];
 };
 export const enchantAudience = card => enchantSpec(card)?.audience||null;
 export const enchantControllerRestriction = card => enchantSpec(card)?.controller||null;
@@ -91,6 +115,11 @@ export const canEnchant = (aura, host, statics = null, {state=null,auraControlle
   if(!host||aura?.instanceId&&aura.instanceId===host.instanceId||/\bcreature\b/i.test(effectiveTypeLine(aura,statics)))return false;
   if (hasProtectionFromSource(host, aura, statics)) return false;
   const spec = enchantSpec(aura);
+  // EDHREC — a reanimation Aura's enchant ability becomes "enchant creature
+  // put onto the battlefield with this Aura": legal only on the creature it
+  // attached to, while that creature is one.
+  if (spec?.zone === 'graveyard') return !!aura?.attachedTo && aura.attachedTo === host.instanceId &&
+    /\bcreature\b/i.test(String(effectiveTypeLine(host,statics)));
   if (!spec || spec.zone !== 'battlefield') return false;
   const restriction=spec.controller;
   if(restriction){
@@ -229,6 +258,9 @@ export const sweepOrphanedAuras = (state,ctx={}) => {
     // `isEliminated`, never `liveSeats`, so an unseated id is left alone.
     if (c.attachedToPlayer) return isEliminated(state, c.attachedToPlayer) ? 'the player it enchanted has left the game' : null;
     if (enchantScope(c) === 'player') return null;
+    // EDHREC — a reanimation Aura waiting on its entry trigger is attached to
+    // the graveyard card it named (CR 303.4); gone from the graveyard, it orphans.
+    if (!c.attachedTo && enchantScope(c) === 'graveyard' && c.attachedToGraveyardCardId) return awaitingGraveyardCard(state, c) ? null : 'the creature card it enchanted has left the graveyard';
     if (!c.attachedTo) return 'it is not attached to anything';   // CR 704.5m
     const host = hosts.get(c.attachedTo);
     if (!host) return 'the permanent it enchanted left the battlefield';

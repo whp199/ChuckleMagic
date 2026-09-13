@@ -5186,6 +5186,11 @@ export const parseEffectAtoms = (right) => {
   }
   if(/^you may copy the exiled card\. If you do, you may cast the copy without paying its mana cost\.?$/i.test(wholeText))
     return [{kind:'imprintCopyCast',raw:wholeText}];
+  // EDHREC — the reanimation Aura's entry (Animate Dead) and the shared
+  // leave-sacrifice (Animate Dead, Necromancy); engine/reanimationAura.js.
+  if(/^if it'?s on the battlefield, it loses ["“]enchant creature card in a graveyard["”] and gains ["“]enchant creature put onto the battlefield with this aura\.?["”]\.? return enchanted creature card to the battlefield under your control and attach this aura to it\.?$/i.test(wholeText))
+    return [{kind:'graveyardAuraReturn',raw:wholeText}];
+  if(/^that creature'?s controller sacrifices it\.?$/i.test(wholeText))return [{kind:'sacrificeAttachedCreature',raw:wholeText}];
   const destroyUnlessType=wholeText.match(/^destroy target (attacking creature|creature)\. If that creature is an? ([\w-]+), exile it instead\.?$/i);
   if(destroyUnlessType)return [{kind:'destroyOrExileType',target:destroyUnlessType[1].toLowerCase(),exileType:destroyUnlessType[2],raw:wholeText}];
   if(/^destroy target creature\. Its controller loses life equal to its power plus its toughness\.?$/i.test(wholeText))
@@ -6876,6 +6881,12 @@ const compilePrintedAbilities = (card) => {
     if(/(?:^|,\s*)annihilator \d+(?:,|\.?$)/i.test(clause)&&
       clause.split(/,\s*/).every(part=>/^(?:annihilator \d+|flying|trample|haste|vigilance|reach|menace|deathtouch|lifelink|first strike|double strike|indestructible|protection from [\w ]+)\.?$/i.test(part)))
       return clause.split(/,\s*/);
+    // EDHREC — a reanimation Aura's paragraph carries TWO triggers (Animate
+    // Dead, Necromancy): the entry that returns the card, then "When this
+    // Aura leaves the battlefield, that creature's controller sacrifices it."
+    // Split so the leave clause compiles as its own trigger.
+    const leaveSplit=clause.match(/^(When this (?:Aura|enchantment) enters, .+?)\s+(When this (?:Aura|enchantment) leaves the battlefield, that creature's controller sacrifices it\.?)$/i);
+    if(leaveSplit)return [leaveSplit[1],leaveSplit[2]];
     const chapter=/\bsaga\b/i.test(card.typeLine||'')&&CHAPTER_LINE.exec(clause);
     return chapter&&chapter[1].includes(',')?chapter[1].split(/,\s*/).map(n=>`${n} — ${chapter[2]}`):[clause];
   }));
@@ -7385,6 +7396,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'fight', 'fightPump', 'targetPowerSweep',
   // EDHREC — imprint from hand and the imprinted copy (engine/imprintHand.js).
   'imprintFromHand', 'imprintCopyCast',
+  // EDHREC — the reanimation Aura's entry return (engine/reanimationAura.js).
+  'graveyardAuraReturn',
   // EDHREC — the chosen-colour protection grant (Mother of Runes, Sejiri Shelter).
   'chosenColorProtection',
   'choosePerOpponent', 'destroyChosenRandom', 'destroyPerPlayer', 'ownCasualtyCounters',
@@ -9090,6 +9103,19 @@ export const soleImprintCopyCast = (ability) =>
     ? ability.effects[0] : null;
 
 /**
+ * EDHREC — the reanimation Auras (engine/reanimationAura.js): the entry
+ * trigger whose ONE effect returns the enchanted graveyard card (Animate
+ * Dead) and the leave trigger whose ONE effect sacrifices the creature
+ * (Animate Dead, Necromancy). coverage-report asks both.
+ */
+export const soleGraveyardAuraReturn = (ability) =>
+  ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'graveyardAuraReturn'
+    ? ability.effects[0] : null;
+export const soleSacrificeAttachedCreature = (ability) =>
+  ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'sacrificeAttachedCreature'
+    ? ability.effects[0] : null;
+
+/**
  * 0.8.4 S16 — an ability whose ONE effect copies a spell on the stack, in
  * either form: the targeted "copy target instant or sorcery spell" (Dualcaster
  * Mage's trigger, Twincast, Narset's Reversal) or the subject "copy that
@@ -9124,7 +9150,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!soleImprintFromHand(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -9176,6 +9202,8 @@ export const decisionServedTrigger = (ability) => {
   if (ability.dragonTargeted) return true;
   // EDHREC — the imprint-from-hand entry trigger (engine/imprintHand.js).
   if (soleImprintFromHand(ability)) return true;
+  // EDHREC — the reanimation Aura's return and its leave-sacrifice.
+  if (soleGraveyardAuraReturn(ability) || soleSacrificeAttachedCreature(ability)) return true;
   if (/^whenever a player mills one or more creature cards$/i.test(ability.trigger || '') &&
       ability.effects?.length === 1 && ability.effects[0].kind === 'token') return true;
   if (counterTargetSpec(ability)) return true;
@@ -11163,6 +11191,17 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
+      // EDHREC — "that creature's controller sacrifices it" on a reanimation
+      // Aura's leave trigger (Animate Dead, Necromancy): the host as it was
+      // when the Aura left (CR 608.2h), sacrificed by whoever controls it now.
+      case 'sacrificeAttachedCreature': {
+        const host = attachmentHost(state, ctx.sourceLastKnown || ctx.sourceCard, ctx.attachmentMemory);
+        if (!host || !state) break;
+        const live = allOf(state, 'Battlefield').find(c => c.instanceId === host.instanceId && !c.phasedOut);
+        if (!live) break;
+        out.push({ type: 'MOVE_CARD', cardId: live.instanceId, to: 'graveyard', sacrifice: true });
+        break;
+      }
       // 0.7.3 S3 — a copy of the permanent the SOURCE is attached to.
       // Missing host or missing state emits nothing, matching tokenCopySpec's
       // null contract — an orphaned aura's upkeep makes no token.

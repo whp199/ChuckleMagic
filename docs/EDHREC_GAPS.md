@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 55
+# EDHREC gaps after cluster 56
 
-The fixed top-1,000 audit has 139 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 137 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -16,14 +16,16 @@ adds continuous win/loss prevention. [Cluster 54](milestones/edhrec-fight.md)
 serves fight, the fight spells, the target-power sweep and "that much"
 damage-received triggers (Brash Taunter, Bridgeworks Battle, Chandra's
 Ignition). [Cluster 55](milestones/edhrec-imprint.md) serves imprint from hand:
-Chrome Mox's imprinted-colour mana and Isochron Scepter's free copy. Next:
-Sylvan Library's draw-step choice or Mox Diamond's entry replacement.
+Chrome Mox's imprinted-colour mana and Isochron Scepter's free copy.
+[Cluster 56](milestones/edhrec-reanimation-auras.md) serves the reanimation
+Auras: Animate Dead's graveyard target and return, the leave-sacrifice both it
+and Necromancy print, and Necromancy's self-flash with its cleanup sacrifice.
+Next: Mox Diamond's entry replacement or Sylvan Library's draw-step choice.
 
 | Card | Served ability/access rows |
 |---|---:|
 | Gemstone Caverns | 1/2 |
 | Rhythm of the Wild | 1/2 |
-| Animate Dead | 2/3 |
 | Mox Diamond | 1/2 |
 | Sylvan Library | 0/1 |
 | Untimely Malfunction | 0/1 |
@@ -157,6 +159,5 @@ Sylvan Library's draw-step choice or Mox Diamond's entry replacement.
 | Evendo, Waking Haven | 2/4 |
 | Approach of the Second Sun | 0/1 |
 | Blightsteel Colossus | 1/2 |
-| Necromancy | 1/2 |
 | The Soul Stone | 3/4 |
 | Combat Celebrant | 0/1 |

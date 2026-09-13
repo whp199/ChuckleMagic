@@ -6,7 +6,7 @@ import { endStepKeyOf } from './phases';
 export const departureTriggersFor = (state, event, makeId) => {
   if (event.type !== 'endStep' || !state.delayedDepartures?.length) return { state, items: [] };
   const live = state.delayedDepartures.filter(r => seatsOf(state).includes(r.controller) && !isEliminated(state, r.controller));
-  const due = live.filter(r => !r.after || r.after !== endStepKeyOf(state, r.controller));
+  const due = live.filter(r => r.at !== 'cleanup' && (!r.after || r.after !== endStepKeyOf(state, r.controller)));
   if (!due.length && live.length === state.delayedDepartures.length) return { state, items: [] };
   return {
     state: { ...state, delayedDepartures: live.filter(r => !due.includes(r)) },
@@ -14,5 +14,20 @@ export const departureTriggersFor = (state, event, makeId) => {
       card: { instanceId: makeId('trigger'), name: `${r.sourceName} Delayed ${r.action === 'return'?'Return':r.action === 'exile' ? 'Exile' : 'Sacrifice'}`,
         typeLine: 'Triggered Ability', isTrigger: true, delayedDeparture: r,
         rulesText: r.action==='return'?'Return that card to the battlefield.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId?'that permanent':'the token'}.` } }))
+  };
+};
+
+// EDHREC — "at the beginning of the next cleanup step" (Necromancy cast at
+// instant timing): the same record shape, collected by cleanupStep.js when
+// the cleanup step begins rather than by the end-step event.
+export const cleanupDepartureTriggersFor = (state, makeId) => {
+  const due = (state.delayedDepartures || []).filter(r => r.at === 'cleanup' && seatsOf(state).includes(r.controller) && !isEliminated(state, r.controller));
+  const gone = (state.delayedDepartures || []).filter(r => r.at === 'cleanup' && !due.includes(r));
+  if (!due.length && !gone.length) return { state, items: [] };
+  return {
+    state: { ...state, delayedDepartures: (state.delayedDepartures || []).filter(r => !due.includes(r) && !gone.includes(r)) },
+    items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
+      card: { instanceId: makeId('trigger'), name: `${r.sourceName} Cleanup Sacrifice`, typeLine: 'Triggered Ability', isTrigger: true,
+        delayedDeparture: r, rulesText: 'Its controller sacrifices it.' } }))
   };
 };

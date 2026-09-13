@@ -920,6 +920,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (isKeywordLine(a.raw)) return { text, served: true, by: 'keywords' };
     if (engine.targeting?.protectionClauseServed(clauseCard(a))) return { text, served: true, by: 'protection' };
     if (engine.castingTiming?.flashPermissionClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
+    // EDHREC — Necromancy's self-flash and its cleanup-step sacrifice (engine/castingTiming.js).
+    if (engine.castingTiming?.selfFlashClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
     if (engine.openingHand?.openingHandClauseServed?.(clauseCard(a))) return {text,served:true,by:'opening hand'};
     if (engine.combat?.combatRestrictionClauseServed?.(clauseCard(a))) return {text,served:true,by:'combat restriction'};
     if (engine.mutations.selfEntersTapped?.(clauseCard(a)) &&

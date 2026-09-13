@@ -51,10 +51,19 @@ export const flashPermissionClause = card => {
 const scopeAdmits = (scope, type) => scope === 'spells' || scope.split(' and ').some(word =>
   /^non/.test(word) ? !new RegExp(`\\b${word.slice(3)}\\b`, 'i').test(type) : new RegExp(`\\b${word}\\b`, 'i').test(type));
 
+// EDHREC — Necromancy's "You may cast this spell as though it had flash."
+// The second sentence, when printed, is the cleanup-step sacrifice a cast at
+// a time a sorcery couldn't have been cast owes (castPayment.js stamps the
+// timing, enterBattlefield records the departure, cleanupStep.js collects it).
+export const SELF_FLASH_LINE = /^You may cast this spell as though it had flash\.(\s+If you cast it any time a sorcery couldn'?t have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step\.)?$/i;
+export const selfFlashClause = card => {
+  const line = String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').map(l => l.trim()).find(l => SELF_FLASH_LINE.test(l));
+  return line ? { cleanupSacrifice: /sacrifices it at the beginning of the next cleanup step/i.test(line) } : null;
+};
 export const hasInstantTimingPermission = (card, state, side) => {
   const type = String(card?.typeLine || '');
   if (/\bland\b/i.test(type)) return false;
-  if (/\binstant\b/i.test(type) || hasKeyword(card, 'flash')) return true;
+  if (/\binstant\b/i.test(type) || hasKeyword(card, 'flash') || selfFlashClause(card)) return true;
   // EDHREC — Borne Upon a Wind / Emergence Zone: "You may cast spells this
   // turn as though they had flash." The applier's per-seat flag for the turn.
   if (state?.flashThisTurn?.[side]) return true;

@@ -1,5 +1,6 @@
 import {fixedSpellTargetSpec,compiledSpellEffects,compiledSpellTargetSpec,triggerTargetSpec,sequencedTargetSpecs,modalTargetSpecs,modalAbilityTargetSpecs,soleAnyTargetDamage,soleTargetPlayerDrawLose} from './abilities';
 import {announcedTargetSpec,announcedTriggerSpec,zoneTargetCandidates} from './zoneTargets';
+import {graveyardAuraTargetSpec} from './reanimationAura';
 import {groupedTargetSpecs} from './groupedTargets';
 import {findPermanent,liveSeats,zoneKey} from './seats';
 import {canEnchant,enchantScope,isAura} from './auras';
@@ -33,7 +34,7 @@ export const copyTargetSlots = original => {
  const fixed = !ability && fixedSpellTargetSpec(card);
  if (fixed) return ids.map(id => ({id,distinct:true,spec:{zone:'battlefield',types:fixed.types}}));
  let spec=ability?specFor(ability):compiledSpellEffects(card).map(specFor).find(Boolean)||compiledSpellTargetSpec(card);
- if(!spec&&isAura(card))spec=enchantScope(card)==='player'?{zone:'players'}:{zone:'battlefield',enchantAura:card,legal:c=>canEnchant(card,c)};
+ if(!spec&&isAura(card))spec=enchantScope(card)==='player'?{zone:'players'}:enchantScope(card)==='graveyard'?graveyardAuraTargetSpec(card):{zone:'battlefield',enchantAura:card,legal:c=>canEnchant(card,c)};
  if(!spec){const registry=getEffectTargetSpec(card);if(registry)spec={...registry,zone:'battlefield',ownSideOnly:registry.side==='own'};}
  return ids.map(id=>({spec,id,distinct:ids.length>1}));
 };

@@ -55,6 +55,7 @@ import { aiPolicyTargetsFor, aiSingleTargetFor } from '../engine/sequencedTarget
 // EDHREC — the fight spell and the target-power sweep policies (engine/fight.js).
 import { aiFightSpellTargets, aiPowerSweepTarget } from '../engine/fight';
 import { imprintedCards } from '../engine/imprintHand';
+import { aiGraveyardAuraTarget } from '../engine/reanimationAura';
 import { sequencedSpellTargetSpecs, targetPowerSweepShape } from '../engine/abilities';
 import {damagedPlayerWipeTargets} from '../engine/combatHistory';
 import {effectiveTypeLine} from '../engine/replacements';
@@ -831,6 +832,14 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         // granting nothing, enchanting nothing, and impossible to remove.
         // The player's path has always forced the choice; the AI equips
         // correctly through its own inline branch. Auras had no second chance.
+        // EDHREC — a reanimation Aura (Animate Dead): the best creature card in any graveyard, or hold.
+        if (isAura(card) && enchantScope(card) === 'graveyard') {
+          const target = aiGraveyardAuraTarget(gameState);
+          if (!target) { thoughts.push(`Holding ${card.name} — no creature card in a graveyard.`); continue; }
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: target.instanceId, ...castChoices });
+          thoughts.push(`Casting ${card.name} on ${target.name} in a graveyard.`);
+          break;
+        }
         if (isAura(card) && enchantScope(card) !== 'player') {
           const host = bestAuraHost(gameState, card);
           if (!host) {

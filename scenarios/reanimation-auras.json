@@ -1,0 +1,10 @@
+{
+  "name":"reanimation-auras",
+  "note":"Cast Animate Dead on a creature card in an opponent's graveyard, watch it return attached, and destroy the Aura so the creature is sacrificed. Cast Necromancy at instant timing and see it sacrificed at the next cleanup.",
+  "turn":5,"phase":"main1","activePlayer":"player","priority":"player",
+  "seats":[{"id":"player","kind":"human"},{"id":"ai","kind":"ai","personaId":"chandra"},{"id":"ai2","kind":"ai","personaId":"jace"},{"id":"ai3","kind":"ai","personaId":"liliana"}],
+  "player":{"battlefield":["Swamp","Swamp","Swamp","Forest","Forest"],"hand":["Animate Dead","Naturalize"],"library":["Forest","Forest","Forest","Forest","Forest"]},
+  "ai":{"library":["Forest","Forest","Forest","Forest","Forest"]},
+  "ai2":{"graveyard":["Colossal Dreadmaw"],"library":["Forest","Forest","Forest","Forest","Forest"]},
+  "ai3":{"library":["Forest","Forest","Forest","Forest","Forest"]}
+}

@@ -106,7 +106,13 @@ describe('shared enchant restrictions have explicit supported boundaries',()=>{
   for(const typeLine of ['Land','Land Creature — Forest Dryad','Artifact Land'])expect(canEnchant(aura,creature('host',{typeLine}))).toBe(false);
   expect(canEnchant(aura,creature('host',{typeLine:'Artifact'}))).toBe(true);
  });
- it.each(['Enchant creature card in a graveyard','Enchant creature with flying','Enchant creature you control or creature an opponent controls','Enchant instant spell','Enchant creature\nEnchant artifact',''])('does not guess a host domain for %j',clause=>{
+ it('reads the reanimation Aura\'s graveyard scope as its own zone, never a battlefield host domain',()=>{
+  const aura=synthetic('Enchant creature card in a graveyard'),state=table();
+  expect(enchantSpec(aura)).toMatchObject({zone:'graveyard',types:['creature']});expect(enchantScope(aura)).toBe('graveyard');
+  expect(canEnchant(aura,state.aiBattlefield[0])).toBe(false);
+  expect(auraEntryPlan(state,aura,'player')).toMatchObject({status:'blocked'});
+ });
+ it.each(['Enchant creature with flying','Enchant creature you control or creature an opponent controls','Enchant instant spell','Enchant creature\nEnchant artifact',''])('does not guess a host domain for %j',clause=>{
   const aura=synthetic(clause),state=table();
   expect(enchantSpec(aura)).toBeNull();expect(enchantScope(aura)).toBeNull();
   expect(canEnchant(aura,state.aiBattlefield[0])).toBe(false);

@@ -67,7 +67,7 @@ import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
 import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
-import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf } from './abilities';
+import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
@@ -1408,7 +1408,14 @@ export const EVENT_CATALOG = {
   // never disagree about whether something left.
   leavesBattlefield: {
     mode: 'observed',
-    checkSubject: false,   // the departing permanent is gone; only observers listen
+    // The departing permanent is gone; observers listen. EDHREC — with ONE
+    // exception, narrowed to the printed shape: a reanimation Aura's own
+    // "When this Aura leaves the battlefield, that creature's controller
+    // sacrifices it" (Animate Dead, Necromancy) is the departed card's trigger,
+    // read off its last known information (CR 603.10a).
+    checkSubject: true,
+    selfMatches: (card, event) => matchTriggeredAbilities(card, 'leavesBattlefield', { controller: event?.controller,
+      subjectController: event?.controller, subject: card, ...(event?.payload || {}) }).some(a => !!soleSacrificeAttachedCreature(a)),
     observes: observesLeavesBattlefield,
     patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i],
     idSuffix: '_leaves_trigger',

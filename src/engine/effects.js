@@ -1421,6 +1421,10 @@ export const EFFECT_REGISTRY = [
         { type: 'LOG_MESSAGE', message: `"${source.name}": ${labelFor(controller)} returns "${best.name}" from ${fromFoe ? `${labelFor(fromSeat)}'s` : 'its'} graveyard to the battlefield.` },
         { type: 'MOVE_CARD', cardId: best.instanceId, to: 'battlefield', controller }
       ];
+      // EDHREC — the AI's Necromancy attaches itself too (0.7.7 W3 gave the
+      // human path this; the AI's entered unattached, so its printed
+      // leave-sacrifice could never find the creature).
+      if (attachSource) mutations.push({ type: 'ATTACH_AURA', auraId: source.instanceId, hostId: best.instanceId, sourceName: source.name });
       if (lifePerMv && (best.cmc || 0) > 0) {
         mutations.push({ type: 'CHANGE_LIFE', target: controller, amount: -(best.cmc || 0) });
       }

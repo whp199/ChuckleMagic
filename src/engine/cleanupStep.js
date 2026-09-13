@@ -8,6 +8,8 @@ import {advancePhaseWithDraws} from './drawResolution';
 import {registerResumer} from './resumers';
 import {announceZoneTargets} from './zoneTargets';
 import {orderNewControllerTriggers} from './triggerOrder';
+import {cleanupDepartureTriggersFor} from './delayedDepartures';
+import {generateInstanceId} from '../services/gameEngine';
 
 const finishCleanup=(state,ctx)=>{
  const cleared=clearCleanupEffects(state);let sbaPerformed=false;
@@ -32,6 +34,15 @@ export const runCleanupStep=(state,ctx={})=>{
  const controller=state.activePlayer,count=cleanupDiscardCount(state,controller);
  const next={...state,currentPhase:'cleanup',priorityPlayer:null,passedInSuccession:0,
   logHistory:[...state.logHistory,`[Cleanup] ${labelFor(controller)} begins cleanup${count?` and must discard ${count} card(s)`:''}.`]};
+ // EDHREC — a delayed trigger due "at the beginning of the next cleanup step"
+ // (Necromancy's instant-timing sacrifice) goes on the stack now; CR 514.3a
+ // then gives priority, and a fresh cleanup follows once the stack is empty.
+ const departures=cleanupDepartureTriggersFor(next,generateInstanceId);
+ if(departures.items.length){
+  const stacked=orderNewControllerTriggers(announceZoneTargets({...departures.state,stack:[...(departures.state.stack||[]),...departures.items],
+   logHistory:[...departures.state.logHistory,`[Trigger] ${departures.items.map(i=>`"${i.card.name}"`).join(', ')} go(es) on the Stack at the beginning of cleanup.`]}),[]);
+  return grantPriority(stacked,activeForPriority(stacked));
+ }
  if(count>0&&seatIsHuman(state,controller))return {...next,pendingResolutionChoice:{type:'resolutionChoice',kind:'cards',
   controller,who:controller,audience:controller,sourceCardName:'Cleanup',prompt:`Discard ${count} card(s) to your maximum hand size.`,
   cards:state[zoneKey(controller,'Hand')],min:count,max:count,resumeKey:'cleanupDiscard',remainingSeats:[],answers:[],payload:{}}};

@@ -6,10 +6,20 @@ import { orderNewControllerTriggers } from './triggerOrder';
 import { additionalCostSpellTargetSpec, fixedSpellTargetSpec, sequencedSpellTargetSpecs } from './abilities';
 import { findPermanent } from './seats';
 import {spellManaValue} from './delayedMana';
+import { selfFlashClause } from './castingTiming';
+import { isMainPhase } from './phases';
 
 export const pushPaidSpellToStack = (state, stackItem, {
   costMutations = [], manaTapPlan = [], lifePaid = 0, ...ctx
 } = {}) => {
+  // EDHREC — Necromancy: a cast at a time a sorcery couldn't have been cast
+  // (another player's turn, outside a main phase, or with the stack non-empty)
+  // owes the cleanup-step sacrifice; the fact is read here, before the push,
+  // and rides the card into enterBattlefield.
+  if (selfFlashClause(stackItem.card)?.cleanupSacrifice) {
+    const sorceryTiming = state.activePlayer === stackItem.controller && isMainPhase(state.currentPhase) && !(state.stack || []).length;
+    stackItem = { ...stackItem, card: { ...stackItem.card, instantTimingCast: !sorceryTiming } };
+  }
   // Record the additional sacrifice before any cost removes its object.
   // Resolution must not infer its mana value from a later graveyard card.
   const sacrificed = [...new Set(costMutations.filter(m => m.type === 'SACRIFICE_ALL').flatMap(m => m.filter?.cardIds || []))]

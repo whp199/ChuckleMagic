@@ -171,6 +171,9 @@ import { soleFight, fightSpellShape, targetPowerSweepShape, soleImprintFromHand,
 import { resolveFightAbility, resolveFightSpell, resolveTargetPowerSweep } from './fight';
 // EDHREC — imprint from hand (Chrome Mox, Isochron Scepter; engine/imprintHand.js).
 import { resolveImprintFromHand, beginImprintCopyCast } from './imprintHand';
+// EDHREC — the reanimation Auras (Animate Dead, Necromancy; engine/reanimationAura.js).
+import { resolveGraveyardAuraSpell, resolveGraveyardAuraReturn, graveyardCardOf } from './reanimationAura';
+import { soleGraveyardAuraReturn } from './abilities';
 import { emitEvent, EVENT_CATALOG, orderSimultaneousTriggers } from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
@@ -2079,12 +2082,34 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if(!target)return declineWith(`"${card.name}" cannot find the same card in its owner's graveyard.`);
       return {handled:true,state:applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller}],controller,ctx)};
     }
-    const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut&&(!record.unearthId||c.unearthed?.id===record.unearthId));
-    if (!target || (record.action === 'sacrifice' && !(state[zoneKey(controller, 'Battlefield')] || []).includes(target))) {
+    const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut&&(!record.unearthId||c.unearthed?.id===record.unearthId)&&
+      (record.enteredAt===undefined||(c.enteredAt??null)===record.enteredAt));
+    // EDHREC — Necromancy's cleanup sacrifice names the permanent's CURRENT
+    // controller (the record carries no unearth id); a token record keeps its own.
+    const sacrificer = record.action === 'sacrifice' && record.at === 'cleanup' && target ? seatOfPermanent(state, target.instanceId) : controller;
+    if (!target || (record.action === 'sacrifice' && !(state[zoneKey(sacrificer, 'Battlefield')] || []).includes(target))) {
       return declineWith(`"${card.name}" has no matching permanent its controller can ${record.action}.`);
     }
     return { handled: true, state: applyMutations(popStack(state), [{ type:'MOVE_CARD', cardId:target.instanceId,
-      to:record.action === 'exile' ? 'exile' : 'graveyard' }], controller, ctx) };
+      to:record.action === 'exile' ? 'exile' : 'graveyard', ...(record.action === 'sacrifice' ? { sacrifice: true } : {}) }], sacrificer, ctx) };
+  }
+  // EDHREC — a reanimation Aura (Animate Dead) resolving onto its graveyard
+  // target, and its entry trigger returning that card (engine/reanimationAura.js).
+  if (isRealCard && isAura(card) && enchantScope(card) === 'graveyard') {
+    // A target that left its graveyard fizzles the Aura SPELL — the generic
+    // fizzle disposal, never declineWith, which would enter the permanent.
+    if (!graveyardCardOf(state, item.targetCardId) || !/\bcreature\b/i.test(graveyardCardOf(state, item.targetCardId).card.typeLine || '')) {
+      const popped = popStack(state);
+      return { handled: true, state: { ...popped, ...toGrave(popped),
+        logHistory: [...popped.logHistory, `[Fizzle] "${card.name}" no longer has a creature card in a graveyard to enchant.${graveNote}`] } };
+    }
+    return resolveGraveyardAuraSpell({ state, item, card, controller, ctx });
+  }
+  if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
+    const returnAbility = (card.ability ? [card.ability] : matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
+      controller, subjectController: item.triggerContext.subjectController || controller,
+      subject: item.triggerContext.subject || card.originalCard, state, ...(item.triggerContext.payload || {}) })).find(a => soleGraveyardAuraReturn(a));
+    if (returnAbility) return resolveGraveyardAuraReturn({ state, item, card, controller, ctx });
   }
   const graveyardShape = graveyardSpellShape(zoneAbility);
   if (graveyardShape) {

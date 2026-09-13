@@ -544,6 +544,9 @@ const freshOnEntry = (card) => {
     // EDHREC — a hand imprint's stamps (Chrome Mox's colours) belong to the object
     // that exiled the card; a re-entering artifact has nothing imprinted (CR 400.7).
     'imprintedColors', 'imprintedName',
+    // EDHREC — the cast-timing fact a self-flash permanent carries to its entry
+    // (Necromancy); read there, never a second life's.
+    'instantTimingCast',
     // 0.7.23 ZO — Esix's "first time each turn" is this object's.
     'esixUsedTurn',
     // 0.7.19 — `timesKicked` is CONSUMED by this entry and must not outlive
@@ -1239,6 +1242,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       }
     }
   }
+  // EDHREC — read before the residue scrub: a self-flash permanent cast at
+  // instant timing (Necromancy) records its cleanup-step sacrifice below.
+  const instantTimingCast = card?.instantTimingCast === true;
   const prepared=overrides.copyUntilEndOfTurn
     ?applyCloneOnto(freshOnEntry(card),overrides.copyUntilEndOfTurn.source,overrides.copyUntilEndOfTurn.shape)
     :freshOnEntry(card);
@@ -1339,6 +1345,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   if(overrides.unearthed)updated={...updated,delayedDepartures:[...(updated.delayedDepartures||[]),{
     controller:seat,cardId:cardToInsert.instanceId,unearthId:overrides.unearthed.id,action:'exile',
     sourceName:overrides.unearthed.sourceName,after:endStepKeyOf(state,seat)}]};
+  if(instantTimingCast)updated={...updated,delayedDepartures:[...(updated.delayedDepartures||[]),{
+    controller:seat,cardId:cardToInsert.instanceId,enteredAt:cardToInsert.enteredAt??null,action:'sacrifice',at:'cleanup',sourceName:cardToInsert.name}],
+    logHistory:[...updated.logHistory,`"${cardToInsert.name}" was cast at instant timing — its controller sacrifices it at the beginning of the next cleanup step.`]};
   // 0.9.2 — JOINS whatever is already open rather than replacing it (the
   // 0.6.0 E8c overwrite); `queueAsEntersChoices` documents the queue shape.
   if (stamped.choice) updated = queueAsEntersChoices(updated, [stamped.choice]);
@@ -1732,6 +1741,17 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       replaced.notes.forEach(n => logs.push(n));
 
       switch (mut.type) {
+        // EDHREC — a reanimation Aura attaching itself to the creature it just
+        // returned (the registry's Necromancy arm; the human path stamps the
+        // same two fields): both permanents must be on a battlefield now.
+        case 'ATTACH_AURA': {
+          const host=findPermanent(updated,mut.hostId)?.card,aura=findPermanent(updated,mut.auraId);
+          if(!host||!aura||host.phasedOut){logs.push(`"${mut.sourceName||'The Aura'}" has nothing to attach to.`);break;}
+          const auraKey=zoneKey(aura.seat,'Battlefield');
+          updated[auraKey]=(updated[auraKey]||[]).map(c=>{if(c.instanceId!==mut.auraId)return c;const attached={...c,attachedTo:host.instanceId,attachedToName:host.name};delete attached.attachedToPlayer;delete attached.attachRefused;return attached;});
+          logs.push(`"${aura.card.name}" is attached to "${host.name}".`);
+          break;
+        }
         case 'ATTACH_EQUIPMENT': {
           const result=resolveEquipAttachment(updated,mut.sourceCard,mut.targetId,controller,mut.targetEnteredAt);
           updated=result.state;logs.push(`[Equip] ${result.message}`);break;
@@ -1966,6 +1986,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             else if (to === 'library') destKey = zoneKey(destController, 'Library');
 
             if (destKey) {
+              // EDHREC — a permanent leaving the battlefield sheds its OBJECT
+              // attachment in its new zone (a recast Necromancy must not read as
+              // an Aura attached to its old host); a Curse's player stamp stays,
+              // as the enters-line refusal path expects, and the departure
+              // snapshot `foundCard`, emitted below, keeps everything for its
+              // leave triggers.
+              const placedCard = fromZone?.zone === 'Battlefield' && (foundCard.attachedTo || foundCard.attachedToGraveyardCardId)
+                ? (() => { const bare = { ...foundCard }; delete bare.attachedTo; delete bare.attachedToGraveyardCardId; if (!bare.attachedToPlayer) delete bare.attachedToName; return bare; })()
+                : foundCard;
               // 0.7.19 — a NUMERIC position is a depth: "just beneath the top N
               // cards of that library" (Underdark Rift). Read here rather than
               // in a second mover so the tuck inherits everything this case
@@ -1975,16 +2004,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               if (to === 'library' && Number.isFinite(position)) {
                 const lib = updated[destKey] || [];
                 const at = Math.max(0, Math.min(Math.floor(position), lib.length));
-                updated[destKey] = [...lib.slice(0, at), foundCard, ...lib.slice(at)];
+                updated[destKey] = [...lib.slice(0, at), placedCard, ...lib.slice(at)];
                 logs.push(`"${foundCard.name}" is put into ${labelFor(destController)}'s library beneath the top ${at} card(s).`);
               } else if (to === 'library' && position !== 'bottom') {
-                updated[destKey] = [foundCard, ...(updated[destKey] || [])];
+                updated[destKey] = [placedCard, ...(updated[destKey] || [])];
                 logs.push(`"${foundCard.name}" moves to top of ${labelFor(destController)}'s library.`);
               } else if (to === 'library') {
-                updated[destKey] = [...(updated[destKey] || []), foundCard];
+                updated[destKey] = [...(updated[destKey] || []), placedCard];
                 logs.push(`"${foundCard.name}" moves to bottom of ${labelFor(destController)}'s library.`);
               } else {
-                updated[destKey] = [...(updated[destKey] || []), foundCard];
+                updated[destKey] = [...(updated[destKey] || []), placedCard];
                 logs.push(mut.unrevealed&&fromZone?.zone==='Library'&&to==='hand'
                   ?`${labelFor(destController)} puts a searched card into their hand.`
                   :`"${foundCard.name}" moves to ${labelFor(destController)}'s ${to}.`);

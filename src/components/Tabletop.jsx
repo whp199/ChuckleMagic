@@ -80,6 +80,8 @@ import { isEquipment, equipActivationError } from '../engine/equipment';
 import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, impendingOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs, sequencedSpellTargetSpecs } from '../engine/abilities';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
+// EDHREC — the reanimation Aura's graveyard target (engine/reanimationAura.js).
+import { graveyardAuraTargetSpec } from '../engine/reanimationAura';
 import { castDiscardCandidates, castDiscardSelection, castExileCandidates, castExileSelection } from '../engine/abilities';
 import { parseZoneKey } from '../engine/seats';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
@@ -2843,6 +2845,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // resolution, so a card never gets a target picker from one rung and its
   // resolution from another.
   const getTargetSpec = (card) => {
+    if (isAura(card) && enchantScope(card) === 'graveyard') return graveyardAuraTargetSpec(card);
     if (isAura(card) && enchantScope(card) !== 'player') return {
       hint: `${enchantScope(card)}${enchantControllerRestriction(card) === 'opponent' ? ' an opponent controls'
         : enchantControllerRestriction(card) === 'own' ? ' you control' : ' it can enchant'}`, zone: 'battlefield',
@@ -5539,7 +5542,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const modeSpecs = modalTargetSpecs(card);
       if ((chosenModes || modeSpecs?.some(spec => ['graveyard','players','damageTargets'].includes(spec?.zone) || spec?.counterFilter)) &&
           !modalSelectionLegal(prev, card, 'player', chosenModes, (modeTargets || []).map(t => t.targetId), {xValue,modeTargets})) return prev;
-      if (isAura(card) && enchantScope(card) !== 'player') {
+      if (isAura(card) && enchantScope(card) === 'graveyard') {
+        if (!zoneTargetLegal(prev, graveyardAuraTargetSpec(card), 'player', stackItem.targetCardId)) return prev;
+      } else if (isAura(card) && enchantScope(card) !== 'player') {
         const host = findPermanent(prev, stackItem.targetCardId), statics = computeStatics(prev);
         if (!host || host.card.phasedOut || !canEnchant(card, host.card, statics, { state: prev, auraController: 'player', hostController: host.seat }) || !canTarget(card, 'player', host.card, host.seat, statics)) return prev;
       }
@@ -5823,7 +5828,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
     }
-    if (isAura(card) && enchantScope(card) !== 'player' && explicitTargetId) {
+    if (isAura(card) && enchantScope(card) !== 'player' && enchantScope(card) !== 'graveyard' && explicitTargetId) {
       const host = findPermanent(castState, explicitTargetId), statics = computeStatics(castState);
       if (!host || host.card.phasedOut || !canEnchant(card, host.card, statics, { state: castState, auraController: 'player', hostController: host.seat }) || !canTarget(card, 'player', host.card, host.seat, statics)) {
         toast(`${card.name}: choose a legal ${enchantScope(card)} to enchant.`, 'warning');
@@ -6003,7 +6008,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     // Auras pick their host at cast time (Curses auto-attach to the opponent
     // on resolution, so they skip targeting)
-    if (!explicitTargetId && isAura(card) && enchantScope(card) !== 'player') {
+    if (!explicitTargetId && isAura(card) && enchantScope(card) !== 'player' && enchantScope(card) !== 'graveyard') {
       setTargeting({ card, isKicked });
       toast(`${card.name}: choose what to enchant — click a ${enchantScope(card)} (Esc to cancel).`, 'info');
       return;

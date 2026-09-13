@@ -486,6 +486,16 @@ export const loadScenario = async (spec) => {
         c.name?.toLowerCase() === String(hostName).toLowerCase());
       if (host) state[fieldKey][i] = { ...state[fieldKey][i], attachedTo: host.instanceId, attachedToName: host.name };
     });
+    // EDHREC — a reanimation Aura (Animate Dead) waiting on its entry trigger is
+    // attached to a GRAVEYARD card, named by seat, index and name like the
+    // imprint links; the trigger returns that card when it resolves.
+    entries.forEach((entry, i) => {
+      const link = entryMods(entry).graveyardAttachment;
+      if (!link || !sides.includes(link.seat)) return;
+      const target = (state[zoneKey(link.seat, 'Graveyard')] || [])[link.index];
+      if (!target || target.name !== link.name || !state[fieldKey][i]) return;
+      state[fieldKey][i] = { ...state[fieldKey][i], attachedToGraveyardCardId: target.instanceId, attachedToName: target.name };
+    });
   });
 
   for (const record of spec.delayedDepartures || []) {
@@ -743,6 +753,10 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.attachedTo) {
       const host = findPermanent(state, card.attachedTo);
       if (host) { mods.attachedToName = host.card.name; mods.attachedToSeat = host.seat; }
+    }
+    if (card.attachedToGraveyardCardId) for (const seat of seatsOf(state)) {
+      const index = (state[zoneKey(seat, 'Graveyard')] || []).findIndex(c => c.instanceId === card.attachedToGraveyardCardId);
+      if (index >= 0) mods.graveyardAttachment = { seat, index, name: state[zoneKey(seat, 'Graveyard')][index].name };
     }
     if (card.tapped) mods.tapped = true;
     if (card.counters) mods.counters = card.counters;
