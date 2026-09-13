@@ -1,4 +1,5 @@
 import {commanderIdentity} from './commandZone';
+import {splitSecondProblem} from './splitSecond';
 import {activationAbilityExists} from './borrowedAbilities';
 import { hasCityBlessing } from './ascend';
 // Activated-ability cost checking and payment (0.3.0 R2).
@@ -394,6 +395,7 @@ export const activationConditionHolds = (condition, state, side) => {
 
 export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
+  const split=splitSecondProblem(state,ability);if(split)return {ok:false,reason:split};
   const restriction = !activationAbilityExists(source,ability,computeStatics(state),state)
     ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state));
   if (restriction) return {ok:false,reason:restriction};
@@ -602,6 +604,8 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
  * sacrifice cost must be able to trigger Blood Artist.
  */
 export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
+  const split=splitSecondProblem(state,ability);
+  if(split)return {state,logs:[`[Cost] ${split}`],mutations:[],paid:{sacrificed:[],tapped:[]},ok:false};
   const restriction = !activationAbilityExists(source,ability,computeStatics(state),state)
     ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state));
   if (restriction) return { state, logs: [`[Cost] ${restriction}`], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };

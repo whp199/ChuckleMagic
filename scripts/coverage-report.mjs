@@ -227,7 +227,7 @@ const KEYWORDS = new Set([
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'trample',
   'haste', 'hexproof', 'indestructible', 'vigilance', 'menace', 'reach', 'shroud',
   'defender', 'flash', 'infect', 'wither', 'skulk', 'intimidate', 'fear', 'shadow',
-  'protection', 'ward', 'prowess', 'convoke', 'delve', 'cascade', 'storm',
+  'protection', 'ward', 'prowess', 'convoke', 'delve', 'cascade', 'storm', 'split second',
   // Annihilator is scored by its actual triggered-ability resolver below.
   'persist', 'undying', 'exalted', 'battle cry', 'melee',
   'partner', 'myriad', 'horsemanship', 'banding', 'changeling', 'devoid',

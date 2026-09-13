@@ -5371,6 +5371,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const handlePlayerCastSpell = (card) => {
+    const timing = !sandboxMode && printedCastTimingProblem(card, gameStateRef.current, 'player');
+    if (timing) {
+      setGameState(prev => ({...prev, logHistory:[...prev.logHistory, `[Rules] ${card.name}: ${timing}`]}));
+      return;
+    }
     // The shared target session handles recognized any-number spells.
     // Keep the explicit refusal for variable shapes it cannot execute.
     if (needsVariableTargets(card) && !fixedSpellTargetSpec(card, gameStateRef.current || gameState, 'player')) {

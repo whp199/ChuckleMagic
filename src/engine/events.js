@@ -1,4 +1,5 @@
 import {departureReturnShape,HOST_DEPARTURE_RETURN} from './departureReturnShape';
+import {splitSecondSpell} from './splitSecond';
 import {restoreModalZoneFaces} from './modalFaces';
 import {entryAttachmentShape} from './entryAttachmentShape';
 import {selfTapDamage} from './tappedTriggerShape';
@@ -1825,6 +1826,7 @@ const emitEventCore = (state, event, ctx = {}) => {
   const powerState=ctx.eventBattlefieldState||(['dies','leavesBattlefield','sacrificed'].includes(event.type)&&ctx.beforeBattlefieldState)||state;
   const powerDoublers=allOf(powerState,'Battlefield').filter(c=>!c.phasedOut&&(hasTypeTriggerDoubler(c)||hasSpellTriggerDoubler(c)||String(c.rulesText||'').split('\n').some(line=>powerTriggerDoublerOf(line.trim()))));
   if(powerDoublers.length&&powerDoublers.some(c=>!hasLostAllAbilities(computeStatics(powerState),c)))ctx={...ctx,forceStackTriggers:true};
+  if(splitSecondSpell(state))ctx={...ctx,forceStackTriggers:true};
   if(event.type==='cast'&&allOf(observerState,'Battlefield').some(c=>compileAbilities(c).some(a=>isMagecraftTrigger(a.trigger))))ctx={...ctx,forceStackTriggers:true};
   const copyListeners=opposingEntryCopyListeners(observerState,event);
   if(copyListeners.length)ctx={...ctx,forceStackTriggers:true};

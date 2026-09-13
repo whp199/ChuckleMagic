@@ -1,13 +1,16 @@
 # ChuckleMagic — Project State
 
-**Development checkpoint after 0.15.0: clusters 46–49.**
+**Development checkpoint after 0.15.0: clusters 46–50.**
 [Etali's entry](milestones/edhrec-etali-entry.md),
 [poison/proliferate](milestones/edhrec-poison.md),
-[infect/wither damage](milestones/edhrec-infect.md), and
-[attached tap-damage abilities](milestones/edhrec-attached-damage.md) pass engine,
-browser, capture/Resume and complete Practice-pod checks. Full suite: 10,430
-passing tests plus one expected failure. Fixed audit: 1,650/1,836 served rows,
-148 cards with gaps. Next: split second, exposed by Krosan Grip's browser check.
+[infect/wither damage](milestones/edhrec-infect.md),
+[attached tap-damage abilities](milestones/edhrec-attached-damage.md), and
+[split second](milestones/edhrec-split-second.md) pass engine, browser,
+capture/Resume and complete Practice-pod checks. Full suite: 10,447 passing tests
+plus one expected failure. Fixed audit: 903 executable card buckets,
+1,651/1,836 served rows and 147 cards with gaps. Next: landwalk and combined
+blocking restrictions. The user explicitly authorized pushes of these and future
+validated checkpoints to public GitGud main; continue implementing clusters.
 
 **Release checkpoint 0.15.0 — Planeswalkers at the Table (2026-09-12).**
 See the [release milestone](milestones/planeswalkers-at-the-table-0150.md) and

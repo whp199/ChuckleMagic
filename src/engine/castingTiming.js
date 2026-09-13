@@ -1,4 +1,5 @@
 import { hasKeyword } from '../services/rules';
+import {splitSecondProblem} from './splitSecond';
 import { computeStatics, hasLostAllAbilities, castForbiddenBySource } from './statics';
 import { labelFor } from './seats';
 import { zoneKey } from './seats';
@@ -17,6 +18,7 @@ const castForbiddenReason=({name,controller,why,scope})=>{
 };
 
 export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
+ const split=splitSecondProblem(state);if(split)return split;
  // EDHREC — "Your opponents can't cast spells during your turn." (Kutzil,
  // Malamet Exemplar; Grand Abolisher's spell half), Drannith Magistrate's
  // hand-only rule and the turn's cast locks (Silence): asked of every cast

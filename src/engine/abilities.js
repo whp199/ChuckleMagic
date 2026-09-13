@@ -44,6 +44,7 @@ import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
 import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
+import {splitSecondLine} from './splitSecond';
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
 import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
@@ -5718,6 +5719,7 @@ const classifyClause = (clause, card, index) => {
   if(MIRACLE_LINE.test(clause))return {...base,kind:'property',property:'miracle',costs:[],effects:[],confidence:'exact'};
   if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
+  if(splitSecondLine(clause))return {...base,kind:'static',keyword:'splitSecond',costs:[],effects:[],confidence:'exact'};
   if(selfCostClauseServed(clause))return {...base,kind:'property',property:'selfCostReduction',costs:[],effects:[],confidence:'exact'};
   if(FRENZY_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
@@ -7051,7 +7053,7 @@ const isCastingModifier = (a) =>
   !!escapeCostOf({ rulesText: a.raw }) ||
   /^this creature escapes with \w+ \+1\/\+1 counters? on it\.?$/i.test(String(a.raw || '').trim()) ||
   /^cascade(?:\s*,\s*cascade)*\.?$/i.test(String(a.raw || '').trim()) ||
-  ['demonstrate','storm'].includes(a.keyword) ||
+  ['demonstrate','storm','splitSecond'].includes(a.keyword) ||
   /^(?:retrace|delve)\.?$/i.test(String(a.raw || '').trim()) ||
   /^rebound\.?$/i.test(String(a.raw || '').trim()) ||
   // This ability functions in the graveyard, independently of the spell.

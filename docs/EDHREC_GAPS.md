@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 49
+# EDHREC gaps after cluster 50
 
-The fixed top-1,000 audit has 148 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 147 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -8,7 +8,8 @@ Etali is fully served by [cluster 46](milestones/edhrec-etali-entry.md) and
 [cluster 47](milestones/edhrec-poison.md). [Cluster 48](milestones/edhrec-infect.md)
 fixes infect/wither's existing keyword credit with real damage behavior.
 [Cluster 49](milestones/edhrec-attached-damage.md) supplies attached tap-damage
-abilities. Next: split second, exposed by Krosan Grip's browser check.
+abilities. [Cluster 50](milestones/edhrec-split-second.md) serves split second.
+Next: landwalk and combined blocking restrictions.
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -76,7 +77,6 @@ abilities. Next: split second, exposed by Krosan Grip's browser check.
 | Ancient Copper Dragon | 1/2 |
 | Caretaker's Talent | 4/5 |
 | Midnight Clock | 3/4 |
-| Krosan Grip | 1/2 |
 | Hexing Squelcher | 1/3 |
 | Windbrisk Heights | 2/4 |
 | Trailblazer's Boots | 1/2 |

@@ -1,0 +1,86 @@
+{
+  "name": "split-second",
+  "note": "Krosan Grip stops new spells and nonmana activations while on the stack. Mana abilities and triggered abilities still work.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "battlefield": [
+      "Glistener Elf",
+      {
+        "name": "Viridian Longbow",
+        "attachedToName": "Glistener Elf"
+      },
+      "Sol Ring",
+      "Llanowar Elves",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Island"
+    ],
+    "hand": [
+      "Krosan Grip",
+      "Giant Growth"
+    ],
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai3": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}
