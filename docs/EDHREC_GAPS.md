@@ -1,12 +1,13 @@
-# EDHREC gaps after cluster 47
+# EDHREC gaps after cluster 48
 
 The fixed top-1,000 audit has 148 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
 Etali is fully served by [cluster 46](milestones/edhrec-etali-entry.md) and
-[cluster 47](milestones/edhrec-poison.md). Next: audit infect/wither's existing
-keyword credit against real combat and noncombat damage.
+[cluster 47](milestones/edhrec-poison.md). [Cluster 48](milestones/edhrec-infect.md)
+fixes infect/wither's existing keyword credit with real damage behavior. Next:
+quoted activated-ability grants, exposed by Viridian Longbow's browser check.
 
 | Card | Served ability/access rows |
 |---|---:|

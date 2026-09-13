@@ -69,7 +69,7 @@ describe("Piru's death on a four-seat board", () => {
     expect(hits(muts)).toEqual(['player_b0', 'ai_b1', 'ai2_b2', 'ai3_b3']);
     muts.filter(m => m.type === 'DAMAGE_CREATURE').forEach(m => {
       expect(m).toMatchObject({ amount: 7, sourceSide: 'ai2', sourceName: 'Piru, the Volatile' });
-      expect(m.sourceCard.lastKnownDamageKeywords).toEqual({ lifelink: true, deathtouch: false });
+      expect(m.sourceCard.lastKnownDamageKeywords).toEqual({ lifelink: true, deathtouch: false, infect:false, wither:false });
     });
     const res = resolveScriptedItem(dead, item, {});
     expect(res.handled).toBe(true);

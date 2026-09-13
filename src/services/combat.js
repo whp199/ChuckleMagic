@@ -2,7 +2,7 @@
 // in attacker/defender arrays and applies the returned outcome to state.
 
 import { canRegenerate, regenerateCard } from '../engine/regeneration';
-import { getStats, hasKeyword, toNumber } from './rules';
+import { getStats, toNumber } from './rules';
 import { hasKeywordWithStatics, staticsFor } from '../engine/statics';
 import { protectionFrom, protectionBlocksSource, cardColors } from '../engine/targeting';
 import { replaceDamageAmount } from '../engine/replacements';
@@ -27,7 +27,8 @@ import {validDamageAssignments,lethalAssignment} from '../engine/combatDistribut
  *
  * Returns {
  *   events: [log strings],
- *   damageToDefender: n,                      // life the defending player loses
+ *   damageToDefender: n,                      // actual damage, including infect
+ *   poisonToDefender: n,                      // infect's poison instead of life loss
  *   attackerLifeGain: n, defenderLifeGain: n, // lifelink totals
  *   lifelinkBySource: [{ instanceId, name, amount, isAttacker }], // who gained it
  *   deadAttackers: [ids], deadDefenders: [ids],
@@ -539,7 +540,8 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   // first step's marked damage into the normal step's lethality reads, in
   // the shape `marked` is returned. Both absent: the two steps run back to
   // back exactly as they always have — every existing caller passes neither.
-  stepFilter = null, priorMarked = null, firstStrikeIds = null, replacementChoiceContext = {},deferCasualties=false }) => {
+  stepFilter = null, priorMarked = null, firstStrikeIds = null, replacementChoiceContext = {},deferCasualties=false,
+  counterDamageAmount = (_target,_side,amount) => amount }) => {
   const events = [];
   const preventionRewards=[],replacementChoices=[];
   const regenerated = new Map();
@@ -568,6 +570,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     return res;
   };
   let damageToDefender = 0;
+  let poisonToDefender = 0;
   let attackerLifeGain = 0;
   let defenderLifeGain = 0;
   // 0.7.17 — WHO gained the life, so the log can say so.
@@ -605,21 +608,20 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   const walkerDamage = new Map();
 
   // Statics-aware stat/keyword reads (fall back to raw card when no map)
-  const statsOf = (card) => getStats(card, statics ? statics.get(card.instanceId) : undefined);
-  const kwOf = (card, kw) => {
-    if (statics) {
-      const rec = statics.get(card.instanceId);
-      if (rec && rec.grantedKeywords.some(k => k.toLowerCase() === String(kw).toLowerCase())) return true;
-    }
-    return hasKeyword(card, kw);
+  const counterDamage = new Map(), appliedCounterDamage = new Map();
+  const statsOf = (card) => {
+    const stats = getStats(card, statics ? statics.get(card.instanceId) : undefined);
+    const lost = appliedCounterDamage.get(card.instanceId) || 0;
+    return {...stats,power:stats.power-lost,toughness:stats.toughness-lost};
   };
+  const kwOf = (card, kw) => hasKeywordWithStatics(card,kw,statics);
 
   // damage marked this combat: instanceId -> { total, deathtouch }
   const damageHits = [];
   let damageStep = null;
   const marked = new Map();
   (priorMarked || []).forEach(({ instanceId, total, deathtouch }) => {
-    if (instanceId && total > 0) marked.set(instanceId, { total, deathtouch: !!deathtouch });
+    if (instanceId && (total > 0 || deathtouch)) marked.set(instanceId, { total, deathtouch: !!deathtouch });
   });
   const dead = new Set();
 
@@ -630,20 +632,25 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     // The blocker being damaged belongs to the defender; a striking-back
     // blocker's target is the ATTACKER (which is what Losheel's
     // "attacking … you control" scope needs to know).
-    amount = replaceAmt({
+    const replaced = replaceAmt({
       amount, sourceCard: source,
       sourceSide: sourceIsAttacker ? attackerSide : defenderSide,
       targetKind: 'permanent',
       targetSide: sourceIsAttacker ? defenderSide : attackerSide,
       targetCard: target, targetAttacking: !sourceIsAttacker
-    }).amount;
+    });
+    amount = replaced.amount;
     if (amount <= 0) return 0;
     const entry = marked.get(target.instanceId) || { total: 0, deathtouch: false };
     damageHits.push({ source, sourceSide: sourceIsAttacker ? attackerSide : defenderSide,
       target: { ...target, lifelink: kwOf(target, 'lifelink'), deathtouch: kwOf(target, 'deathtouch') },
       targetPower: statsOf(target).power,
       targetSide: sourceIsAttacker ? defenderSide : attackerSide, targetKind: 'permanent', amount, step: damageStep });
-    entry.total += amount;
+    if (kwOf(source,'infect') || kwOf(source,'wither')) {
+      const counters = counterDamageAmount(target,sourceIsAttacker ? defenderSide : attackerSide,amount,replaced.notes.length>0);
+      counterDamage.set(target.instanceId,(counterDamage.get(target.instanceId)||0)+counters);
+      events.push(`"${target.name}" gets ${counters} -1/-1 counter(s) from damage.`);
+    } else entry.total += amount;
     if (kwOf(source, 'deathtouch')) entry.deathtouch = true;
     marked.set(target.instanceId, entry);
     if (kwOf(source, 'lifelink')) {
@@ -685,6 +692,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     }).amount;
     if (amount <= 0) return 0;
     damageToDefender += amount;
+    if (kwOf(attacker,'infect')) poisonToDefender += amount;
     damageHits.push({ source: attacker, sourceSide: attackerSide, targetSide: defenderSide, targetKind: 'player', amount, step: damageStep });
     playerDamageHits.push({ instanceId: attacker.instanceId, name: attacker.name, amount });
     if (kwOf(attacker, 'lifelink')) {
@@ -700,6 +708,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   const isLethallyMarked = (card) => {
     const entry = marked.get(card.instanceId);
     if (!entry) return false;
+    if (statsOf(card).toughness <= 0) return true;
     if (kwOf(card, 'indestructible')) return false;
     return entry.deathtouch || entry.total >= statsOf(card).toughness;
   };
@@ -710,13 +719,13 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     if(deferCasualties)return;
     [...attackers, ...defenders].forEach(card => {
       if (!dead.has(card.instanceId) && isLethallyMarked(card)) {
-        if (canRegenerate(card)) {
+        if (statsOf(card).toughness > 0 && canRegenerate(card)) {
           regenerated.set(card.instanceId,regenerateCard(card));
           marked.set(card.instanceId,{total:0,deathtouch:false});
           events.push(`"${card.name}" regenerates instead of being destroyed by ${stepName} damage.`);
         } else {
           dead.add(card.instanceId);
-          events.push(`"${card.name}" takes lethal ${stepName} damage and will be destroyed.`);
+          events.push(statsOf(card).toughness <= 0 ? `"${card.name}" has zero or less toughness and dies.` : `"${card.name}" takes lethal ${stepName} damage and will be destroyed.`);
         }
       }
     });
@@ -831,6 +840,9 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
         }
       }
     }
+    // All creatures assign this step's damage before its counters change P/T.
+    // The next damage step uses the reduced stats of the surviving creatures.
+    for(const [id,amount] of counterDamage)appliedCounterDamage.set(id,amount);
     sweepDeaths(step === 'first' ? 'first-strike' : 'combat');
   }
 
@@ -840,6 +852,8 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     ...(regenerated.size ? {regenerated:[...regenerated.values()]} : {}),
     damageHits,
     damageToDefender: toNumber(damageToDefender),
+    ...(poisonToDefender?{poisonToDefender}:{}),
+    ...(counterDamage.size?{counterDamage:[...counterDamage].map(([instanceId,amount])=>({instanceId,amount}))}:{}),
     attackerLifeGain,
     defenderLifeGain,
     lifelinkBySource: [...lifelinkBySource.values()],

@@ -221,7 +221,7 @@ export const collectReplacements = (state) => {
         out.push({
           id: `${source.instanceId}:counter`, source: source.name, side,
           event: 'counter', mode: 'multiply', factor: FACTORS[counterM[1].toLowerCase()] || 2,
-          counterType: null, filter: 'permanent'
+          counterType: null, filter: 'permanent', effectOnly:true
         });
       }
 

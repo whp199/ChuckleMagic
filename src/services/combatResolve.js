@@ -1,4 +1,5 @@
 import {deathDestination} from '../engine/deathDestination';
+import {addPlayerCounter,playerCountersOf} from '../engine/playerCounters';
 // The combat-damage step as one pure function (four-seat series, step 2C;
 // plan §6.5, §0.4 M9, R8).
 //
@@ -46,8 +47,8 @@ import {deathDestination} from '../engine/deathDestination';
 // stays in Tabletop: it toasts, and it runs per batch.
 
 import { computeStatics } from '../engine/statics';
-import { hasKeywordWithStatics } from './rules';
-import { collectReplacements } from '../engine/replacements';
+import { hasKeywordWithStatics,normalizeCounters } from './rules';
+import { collectReplacements,replaceCounterAmount } from '../engine/replacements';
 import { isLifeLocked } from '../engine/playerProtection';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from '../engine/lifeGain';
 import { ownerOf } from '../engine/ownership';
@@ -186,6 +187,13 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
       attackerSide: pair.attackerSeat, defenderSide: pair.defenderSeat, damageReplacements,
       replacementChoiceContext:{choices:damageReplacementChoices,humanSeats:liveSeats(prev).filter(side=>seatIsHuman(prev,side))},
       deferCasualties,
+      counterDamageAmount:(target,side,amount,damageReplaced)=>{
+        // CR 614.16: bare combat is not an effect. Damage replacements make
+        // the resulting counters eligible for an "if an effect" multiplier.
+        const effects=collectReplacements(prev).filter(r=>damageReplaced||!r.effectOnly);
+        const placed=replaceCounterAmount(prev,side,target,'-1/-1',amount,effects);
+        logs.push(...placed.notes);return placed.amount;
+      },
       // Each creature's answer follows it into its defending seat's batch.
       damageOrder,
       damageAssignments,
@@ -200,12 +208,14 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
   // blockers gained through lifelink — the same pairing the inline block's
   // crosswise arithmetic used, kept as one merge so the two cannot drift.
   const damageTaken = {};
+  const poisonTaken = {};
   const gains = {};
   const attackerSources = {};
   const defenderSources = {};
-  seats.forEach(seat => { damageTaken[seat] = 0; gains[seat] = 0; attackerSources[seat] = []; defenderSources[seat] = []; });
+  seats.forEach(seat => { damageTaken[seat] = 0; poisonTaken[seat]=0; gains[seat] = 0; attackerSources[seat] = []; defenderSources[seat] = []; });
   results.forEach(({ attackerSeat, defenderSeat, combat }) => {
     damageTaken[defenderSeat] += combat.damageToDefender;
+    poisonTaken[defenderSeat] += combat.poisonToDefender || 0;
     gains[attackerSeat] += combat.attackerLifeGain;
     gains[defenderSeat] += combat.defenderLifeGain;
     attackerSources[attackerSeat].push(...combat.lifelinkBySource.filter(x => x.isAttacker));
@@ -239,8 +249,9 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
         if (doubled.amount !== gains[seat]) { logs.push(...doubled.lines.map(l => `Combat: ${l}`)); gains[seat] = doubled.amount; }
       }
     }
-    const loss = replaceLifeLoss(prev, seat, damageTaken[seat]);
-    if (loss.amount !== damageTaken[seat]) logs.push(...loss.lines.map(l => `Combat: ${l}`));
+    const lifeDamage=damageTaken[seat]-poisonTaken[seat];
+    const loss = replaceLifeLoss(prev, seat, lifeDamage);
+    if (loss.amount !== lifeDamage) logs.push(...loss.lines.map(l => `Combat: ${l}`));
     lifeLossBySeat[seat] = isLifeLocked(prev, seat) ? 0 : loss.amount;
     let after = Math.max(0, before + gains[seat] - loss.amount);
     // 0.8.4 S18 — "your life total can't change" (Teferi's Protection):
@@ -326,12 +337,17 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
   };
 
   const regenerated = new Map(results.flatMap(r=>r.combat.regenerated||[]).map(c=>[c.instanceId,c]));
+  const damageCounters = new Map();
+  for(const r of results)for(const {instanceId,amount} of r.combat.counterDamage||[])
+    damageCounters.set(instanceId,(damageCounters.get(instanceId)||0)+amount);
   const finalFields = {};
   seats.forEach(seat => {
     finalFields[seat] = [];
     fields[seat].forEach(c => {
+      const amount=damageCounters.get(c.instanceId)||0;
+      if(amount)c={...c,counters:{...normalizeCounters(c),'-1/-1':(normalizeCounters(c)['-1/-1']||0)+amount}};
       if (!deferCasualties&&dead[seat].has(c.instanceId)) buryCasualty(c, seat);
-      else {const survivor=regenerated.get(c.instanceId)||c;finalFields[seat].push(final && !preserveCombat ? clearCombatFlags(survivor) : survivor);}
+      else {const reg=regenerated.get(c.instanceId),survivor=reg?{...reg,counters:c.counters}:c;finalFields[seat].push(final && !preserveCombat ? clearCombatFlags(survivor) : survivor);}
     });
   });
 
@@ -359,6 +375,10 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
     logHistory: logs
   };
   seats.forEach(seat => {
+    if(poisonTaken[seat]>0){
+      next=addPlayerCounter(next,seat,'poison',poisonTaken[seat]);
+      next.logHistory.push(`Combat: ${labelFor(seat)} gets ${poisonTaken[seat]} poison counter(s) instead of life loss (${playerCountersOf(next,seat).poison} total).`);
+    }
     if (Number.isFinite(prev[lifeKey(seat)])) next[lifeKey(seat)] = updatedLife[seat];
     next[fieldKey(seat)] = finalFields[seat];
     next[graveKey(seat)] = graves[seat];

@@ -204,8 +204,8 @@ export const resolveCombatDamageStep = (state, options = {}, ctx = {}) => {
   if(continuation){state={...state};for(const side of seatsOf(state))state[zoneKey(side,'ManaPool')]=emptyManaAtBoundary(state[zoneKey(side,'ManaPool')],turnOrdinal(state));}
   // Damage persists until cleanup, including damage dealt before combat and
   // changes made in the priority window between the two damage steps.
-  const priorMarked = allOf(state, 'Battlefield').filter(c => c.damageMarked > 0)
-    .map(c => ({ instanceId: c.instanceId, total: c.damageMarked, deathtouch: !!c.damageDeathtouch }));
+  const priorMarked = allOf(state, 'Battlefield').filter(c => c.damageMarked > 0 || c.damageDeathtouch)
+    .map(c => ({ instanceId: c.instanceId, total: c.damageMarked||0, deathtouch: !!c.damageDeathtouch }));
   const hasReward=state.combatPreventionEffects?.some(effect=>effect.rewardToken);
   const res = resolveCombatDamage(state, { ...options, ...continuation,assignAsUnblocked:assignment.assignAsUnblocked, priorMarked, separateSteps: true, preserveCombat: true,deferCasualties:hasReward });
   const batch = res.steps[0];

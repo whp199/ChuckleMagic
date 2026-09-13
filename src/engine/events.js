@@ -288,7 +288,8 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     card = { ...card, lastKnownTypeLine: effectiveTypeLine(card, map),
       lastKnownPower: getStats(card, staticsFor(map, card)).power,
       lastKnownToughness: getStats(card, staticsFor(map, card)).toughness,
-      lastKnownDamageKeywords: {lifelink:hasKeywordWithStatics(card,'lifelink',map),deathtouch:hasKeywordWithStatics(card,'deathtouch',map)},
+      lastKnownDamageKeywords: {lifelink:hasKeywordWithStatics(card,'lifelink',map),deathtouch:hasKeywordWithStatics(card,'deathtouch',map),
+        infect:hasKeywordWithStatics(card,'infect',map),wither:hasKeywordWithStatics(card,'wither',map)},
       lastKnownChangeling: hasKeywordWithStatics(card, 'changeling', map) };
   }
   state = rememberTappedSource(rememberAttachmentDeparture(state, card, controller),card);

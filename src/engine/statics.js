@@ -148,7 +148,7 @@ const GRANT_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|artifacts?|e
 const KEYWORD_WORDS = [
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
   'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
-  'reach', 'shroud', 'ward'
+  'reach', 'shroud', 'ward', 'infect', 'wither'
 ];
 
 // 0.7.0 P6 — `nonbasic landwalk` was added here and TAKEN BACK OUT, for the

@@ -1640,6 +1640,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
     if (!live && !original && source.lastKnownDamageKeywords) return {...source,...source.lastKnownDamageKeywords,damageGrantedAbilities:[]};
     const statics = computeStatics(live ? updated : state);
     return { ...source, damageGrantedAbilities:live?activeDamageGrants(live,statics):[], lifelink: hasKeywordWithStatics(source, 'lifelink', statics),
+      infect:hasKeywordWithStatics(source,'infect',statics),wither:hasKeywordWithStatics(source,'wither',statics),
       deathtouch: hasKeywordWithStatics(source, 'deathtouch', statics) };
   };
   const recordDamageHit = hit => {
@@ -2114,6 +2115,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               targetKind:'player',targetSide:side,amount:-amount});
             updated.damageToPlayersThisTurn={...(updated.damageToPlayersThisTurn||Object.fromEntries(seatsOf(updated).map(s=>[s,0]))),
               [side]:(updated.damageToPlayersThisTurn?.[side]||0)-amount};
+            if(mut.sourceCard?.infect){
+              updated=addPlayerCounter(updated,side,'poison',-amount);
+              logs.push(`"${mut.sourceName||mut.sourceCard.name}" deals ${-amount} damage to ${labelFor(side)} as poison (${playerCountersOf(updated,side).poison} total).`);
+              break;
+            }
           }
           if (isLifeLocked(updated, side)) {
             logs.push(`${labelFor(side)}'s life total can't change — ${amount > 0 ? '+' : ''}${amount} life does not happen.`);
@@ -3173,6 +3179,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             targetSide: parseZoneKey(vKey).seat, amount: mut.amount });
           const deathtouch = !!mut.deathtouch || !!mut.sourceCard?.deathtouch;
           logs.push(`"${mut.sourceName || 'An effect'}" deals ${mut.amount} damage to "${victim.name}".`);
+          if(mut.sourceCard?.infect || mut.sourceCard?.wither){
+            const placed=replaceCounterAmount(updated,parseZoneKey(vKey).seat,victim,'-1/-1',mut.amount);
+            updated[vKey]=updated[vKey].map(c=>c.instanceId===victim.instanceId?{...c,
+              counters:{...normalizeCounters(c),'-1/-1':(normalizeCounters(c)['-1/-1']||0)+placed.amount},
+              damageDeathtouch:!!(c.damageDeathtouch||deathtouch)}:c);
+            logs.push(...placed.notes,`"${victim.name}" gets ${placed.amount} -1/-1 counter(s) from damage.`);
+            break;
+          }
           if(ctx.simultaneousDamage){
             updated[vKey]=updated[vKey].map(c=>c.instanceId===victim.instanceId?{
               ...c,damageMarked:marked,damageDeathtouch:!!(victim.damageDeathtouch||deathtouch)

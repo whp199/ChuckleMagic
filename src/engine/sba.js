@@ -405,7 +405,7 @@ const sbaPass = (state,ctx={}) => {
     const staying = [];
     field.forEach(card => {
       const toughness = statsOf(card).toughness;
-      const lethalDamage = card.damageMarked > 0 && (card.damageMarked >= toughness || card.damageDeathtouch) &&
+      const lethalDamage = ((card.damageMarked > 0 && card.damageMarked >= toughness) || card.damageDeathtouch) &&
         !hasKeywordWithStatics(card, 'indestructible', statics);
       if (!card.phasedOut && isCreature(card, statics) && hasPrintedToughness(card) && (toughness <= 0 || lethalDamage)) {
         if (toughness > 0 && lethalDamage && canRegenerate(card)) {
