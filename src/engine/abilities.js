@@ -6847,7 +6847,10 @@ const compilePrintedAbilities = (card) => {
 
 export const compileAbilities = (card, statics) => [
   ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : compilePrintedAbilities(card).map(a => withOwnRansomOnly(a, card))),
-  ...activeBorrowedAbilities(card, statics)
+  ...activeBorrowedAbilities(card, statics),
+  ...(statics?.get(card?.instanceId)?.attachedDamageGrants||[]).flatMap(grant=>
+    compilePrintedAbilities({...card,rulesText:grant.text,keywords:[]}).filter(a=>a.kind==='activated')
+      .map(a=>({...a,id:`${card.instanceId}#attached.${grant.sourceId.replace(/^(?:player|ai\d*)_/, '')}.${grant.sourceEnteredAt}.${grant.index}`,attachmentGrant:grant})))
 ];
 
 /**

@@ -1,4 +1,5 @@
 import {commanderEntries, commanderIdentity} from './commandZone';
+import {attachedDamageAbilities} from './attachedDamageAbility';
 import {damageTokenGrant} from './damageTokenShape';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
 // seat's battlefield and derives per-card { powerDelta, toughnessDelta,
@@ -1544,6 +1545,14 @@ const computeStaticsUncached = (state) => {
       // on an OPPONENT's creature granted, and pumped, nothing at all.
       const host = allPermanents.find(c => c.instanceId === source.attachedTo);
       if (!host || !isCreature(host)) return;
+      if(!source.phasedOut&&!host.phasedOut){
+        const rec=ensure(host.instanceId),timestamp=effectTimestamp(source);
+        if(!rec.losesAbilities||timestamp>rec.abilityLossAt){
+          const grants=attachedDamageAbilities(source).map((grant,index)=>({...grant,index,
+            sourceId:source.instanceId,sourceEnteredAt:source.enteredAt??null,hostEnteredAt:host.enteredAt??null}));
+          if(grants.length)rec.attachedDamageGrants=[...(rec.attachedDamageGrants||[]),...grants];
+        }
+      }
       // 0.7.0 P5 — walked SENTENCE BY SENTENCE through `attachClauses`, not
       // swept globally over the whole card. Global, this loop inherited none
       // of the guards `staticClauses` applies to every other static in the
@@ -2482,7 +2491,8 @@ export const unclaimedStaticRestriction = (card) => {
       // Dragonfire Blade and Power Fist would flip to executable with half of
       // each printed sentence still doing nothing — the Aether Tunnel shape
       // 0.6.0 E1 was written to close, one keyword family over.
-      if (/["“”]/.test(s)&&!String(card.rulesText||'').split('\n').some(line=>damageTokenGrant(line)&&line.trim().startsWith(s))) return s;
+      if (/["“”]/.test(s)&&!attachedDamageAbilities(card).some(g=>g.raw.startsWith(s))&&
+          !String(card.rulesText||'').split('\n').some(line=>damageTokenGrant(line)&&line.trim().startsWith(s))) return s;
       // 0.8.2 S13 / EDHREC — a protection the parameter reader carries (the
       // Swords' colour list, Commander's Plate's outside-the-identity list,
       // "from everything") reaches the host through keywordParams; only a
@@ -2764,6 +2774,7 @@ export const ownsStaticGrant = (card) => {
   // EDHREC — the quoted mana grants (Cryptolith Rite, Rishkar, Jaheira,
   // Goldspan Dragon; The World Tree through the conditionalGrants recursion).
   if (staticClauses(card).some(s => !!manaGrantOf(s))) return true;
+  if (attachedDamageAbilities(card).length) return true;
   // 0.7.22 ZM — the graveyard land play, read by the land-play gates.
   if (staticClauses(card).some(graveyardLandPlayServed)) return true;
   // 0.8.0 S6 — the top-of-library land play and the reveal/look statics
