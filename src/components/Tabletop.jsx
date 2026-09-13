@@ -77,7 +77,9 @@ import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, equipActivationError } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, impendingOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs } from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, impendingOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs, sequencedSpellTargetSpecs } from '../engine/abilities';
+// EDHREC — the fight spell's two announced targets (engine/fight.js).
+import { sequencedSpellSelection } from '../engine/fight';
 import { castDiscardCandidates, castDiscardSelection, castExileCandidates, castExileSelection } from '../engine/abilities';
 import { parseZoneKey } from '../engine/seats';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
@@ -2992,6 +2994,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         notifyRule(`"${targetCard.name}" is already a target — choose a different ${targeting.multi.spec.hint}.`);
         return;
       }
+      // EDHREC — the side a sequenced spec names ("creature you control",
+      // then "creature you don't control") is a rule, enforced at the click.
+      if (targeting.multi.spec.ownSideOnly && targetSide !== 'player') {
+        notifyRule(`${targeting.card.name} targets ${targeting.multi.spec.hint} — choose one of your own.`);
+        return;
+      }
+      if (targeting.multi.spec.opponentOnly && targetSide === 'player') {
+        notifyRule(`${targeting.card.name} targets ${targeting.multi.spec.hint} — choose an opponent's creature.`);
+        return;
+      }
     } else if (targeting.abilityActivation) {
       // 0.6.3 H6 — the ABILITY's spec, not the source permanent's. Reading
       // getTargetSpec(targeting.card) here would ask what the source would
@@ -5519,6 +5531,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       if (compiledSpellTargetSpec(card)?.zone === 'players' && !zoneTargetLegal(prev,compiledSpellTargetSpec(card),'player',stackItem.targetCardId)) return prev;
       if (!fixedTargetSelection(prev, card, 'player', stackItem.targetCardIds)) return prev;
+      if (!sequencedSpellSelection(prev, card, 'player', stackItem.targetCardIds)) return prev;
       if (!groupedTargetSelection(prev,card,'player',stackItem.targetGroups)) return prev;
       const zoneSpec=compiledSpellTargetSpec(card);
       if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(prev,{...zoneSpec,zone:'battlefield',sourceCard:card},'player',stackItem.targetCardId)) return prev;
@@ -5890,6 +5903,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       setZoneTargetChoice({card,spec:groupedSpecs[0],groupIndex:0,targetGroups:[],isKicked,addlChoice,isOverloaded,skipOverload});
       return;
     }
+    // EDHREC — a fight spell (Bridgeworks Battle, Prey Upon): two announced
+    // targets with DIFFERENT specs, gathered one click at a time through the
+    // multi session, the second "up to one" finished with Finish Targets.
+    // Each required spec must have a legal target BEFORE anything is spent
+    // (CR 601.2c); nothing has been charged yet, so Esc still backs out clean.
+    const seqSpell = sequencedSpellTargetSpecs(card);
+    if (seqSpell && !Array.isArray(card.multiTargets)) {
+      const required = seqSpell.filter(spec => spec.min !== 0).length;
+      const short = seqSpell.find((spec, i) => i < required && legalSequencedTargets(castState, spec, card, 'player').length === 0);
+      if (short) { notifyRule(`${card.name}: there is no legal target — it needs ${short.label}.`); return; }
+      setTargeting({card,isKicked,multi:{count:seqSpell.length,min:required,collected:[],spec:seqSpell[0],specs:seqSpell,
+        pendingExecute:{isKicked,addlChoice}}});
+      toast(`${card.name}: choose a target — ${seqSpell[0].label} (1/${seqSpell.length}).`, 'info');
+      return;
+    }
     const fixedTargets = fixedSpellTargetSpec(card, castState, 'player');
     if (fixedTargets && !Array.isArray(card.multiTargets)) {
       const available = fixedTargetCandidates(castState,card,'player');
@@ -5927,7 +5955,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // cannot ask it, so the topmost legal spell is the target — the 0.3.3 U3
     // default counterspells take — and a stack with none refuses the cast
     // rather than binning the spell at resolution.
-    const castSpec = !card.chosenModes && !groupedSpecs && !fixedTargets && !isOverloaded && !explicitTargetId ? getTargetSpec(card) : null;
+    const castSpec = !card.chosenModes && !groupedSpecs && !fixedTargets && !seqSpell && !isOverloaded && !explicitTargetId ? getTargetSpec(card) : null;
     if(castSpec?.zone==='graveyard'){
       const candidates=zoneTargetCandidates(castState,castSpec,'player');
       if(!candidates.length){notifyRule(`${card.name}: no legal graveyard target.`);return;}
@@ -6320,8 +6348,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const m = t.multi;
     const collected = [...m.collected, targetCard.instanceId];
     if (collected.length < m.count) {
-      setTargeting({ ...t, multi: { ...m, collected } });
-      toast(`${t.card.name}: choose a ${m.spec.hint} (${collected.length + 1}/${m.count}).`, 'info');
+      // EDHREC — a sequenced spell session switches to the next spec.
+      const nextSpec = m.specs?.[collected.length] || m.spec;
+      setTargeting({ ...t, multi: { ...m, collected, spec: nextSpec } });
+      toast(`${t.card.name}: choose a ${nextSpec.label || nextSpec.hint} (${collected.length + 1}/${m.count}).`, 'info');
       return;
     }
     setTargeting(null);
@@ -6568,7 +6598,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
 
-    const abilitySpec = triggerTargetSpec(ability);
+    // EDHREC — with the SOURCE, so "another target creature" (Brash Taunter's
+    // fight) never offers or accepts the source itself.
+    const abilitySpec = triggerTargetSpec(ability, card);
     if(abilitySpec?.zone==='damageTargets'&&!targetCardId){
       const spec={...abilitySpec,sourceCard:card};
       if(!zoneTargetCandidates(state,spec,'player').length){notifyRule('There is no legal damage target.');return;}
@@ -6812,7 +6844,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // card and no scan can find it.
         costPaid: paid.paid,
         ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null}:{}),
-        ...(ability.effects?.some(e=>['targetGrant','combatShield'].includes(e.kind)) && targetCardId
+        ...(ability.effects?.some(e=>['targetGrant','combatShield','fight'].includes(e.kind)) && targetCardId
           ? {targetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null} : {}),
         // 0.6.3 H6 — chosen at activation, above, and read back by the compiled
         // ability rung (resolution.js) and by allTargetsInvalid's fizzle check.

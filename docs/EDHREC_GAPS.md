@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 53
+# EDHREC gaps after cluster 54
 
-The fixed top-1,000 audit has 144 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 141 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -12,7 +12,11 @@ abilities. [Cluster 50](milestones/edhrec-split-second.md) serves split second.
 [Cluster 51](milestones/edhrec-combat-evasion.md) serves landwalk and combined
 blocking restrictions. [Cluster 52](milestones/edhrec-pact-payments.md) serves
 Pact upkeep payments. [Cluster 53](milestones/edhrec-win-loss-prevention.md)
-adds continuous win/loss prevention. Next: fight and damage-received effects.
+adds continuous win/loss prevention. [Cluster 54](milestones/edhrec-fight.md)
+serves fight, the fight spells, the target-power sweep and "that much"
+damage-received triggers (Brash Taunter, Bridgeworks Battle, Chandra's
+Ignition). Next: the imprint artifacts (Chrome Mox, Isochron Scepter) or Sylvan
+Library's draw-step choice.
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -39,7 +43,6 @@ adds continuous win/loss prevention. Next: fight and damage-received effects.
 | Thassa's Oracle | 0/1 |
 | Living Death | 0/1 |
 | Disciple of Freyalise // Garden of Freyalise | 3/4 |
-| Chandra's Ignition | 0/1 |
 | Maskwood Nexus | 1/2 |
 | Birgi, God of Storytelling // Harnfel, Horn of Bounty | 1/4 |
 | Adeline, Resplendent Cathar | 2/3 |
@@ -85,7 +88,6 @@ adds continuous win/loss prevention. Next: fight and damage-received effects.
 | Purphoros, God of the Forge | 3/4 |
 | Shared Animosity | 0/1 |
 | Innkeeper's Talent | 3/5 |
-| Bridgeworks Battle // Tanglespan Bridgeworks | 3/4 |
 | Gravecrawler | 1/2 |
 | Archivist of Oghma | 1/2 |
 | Muddle the Mixture | 1/2 |
@@ -106,7 +108,6 @@ adds continuous win/loss prevention. Next: fight and damage-received effects.
 | Chimil, the Inner Sun | 1/2 |
 | Dryad Arbor | 0/1 |
 | Collective Resistance | 0/2 |
-| Brash Taunter | 1/3 |
 | Coruscation Mage | 1/2 |
 | Liliana, Dreadhorde General | 3/4 |
 | Mizzix's Mastery | 0/1 |

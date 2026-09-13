@@ -2125,6 +2125,23 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'damageSubjectPower', ...(m[1].toLowerCase() === 'this creature' ? { sourceSelf: true } : {}),
       ...(m[2].toLowerCase() === 'target player or planeswalker' ? { playersAndWalkers: true } : {}) })
   },
+  // EDHREC — the activated fight (Brash Taunter's "{2}{R}, {T}: This creature
+  // fights another target creature"). Rung-only: engine/fight.js reads the
+  // announced target and deals both creatures' damage at once (CR 701.12).
+  // "another" rides the target phrase so triggerTargetSpec excludes the source.
+  {
+    re: /^(?:this creature|this permanent|it) fights (another )?target (creature(?: [^.]*?)?)\.?$/i,
+    build: (m) => ({ kind: 'fight', target: `${m[1] ? 'another ' : ''}${m[2].trim()}` })
+  },
+  // EDHREC — "it deals that much damage to target opponent" (Brash Taunter's
+  // damage-received trigger): the amount is the EVENT's, nowhere in the
+  // card's text, carried as 'thatMuch' exactly as the life atoms carry it and
+  // refused whole by the pre-scan when no event supplied one. Ahead of the
+  // generic damage template so "that much" can never read as a count.
+  {
+    re: /^(?:it|this creature|this permanent) deals that much damage to (target opponent|target player|each opponent|each player|you)\.?$/i,
+    build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: m[1].toLowerCase() })
+  },
   // 0.6.0 E10a — the villainous choice (CR 701.39): the OPPONENT facing
   // it chooses between the two options. Both options must parse whole or
   // the sentence refuses — Missy's "chaos ensues" keeps her honest.
@@ -5137,6 +5154,20 @@ export const parseEffectAtoms = (right) => {
     const token=parseTokenSpec(`create ${playerTokens[2]}`);
     if(token)return [{kind:'targetPlayerTokens',opponentOnly:playerTokens[1].toLowerCase()==='opponent',token,raw:wholeText}];
   }
+  // EDHREC — the fight spells (Bridgeworks Battle's pump-then-fight, Prey
+  // Upon's bare fight) and the target-power sweep (Chandra's Ignition) are
+  // rung-only shapes served by engine/fight.js: two announced targets with
+  // DIFFERENT specs for the fight (the second "up to one"), one own-side
+  // target whose live power sizes the sweep. Read WHOLE so the pump can never
+  // land without its fight, or the fight without its pump.
+  const fightPump=wholeText.match(/^target creature you control gets \+(\d+)\/\+(\d+) until end of turn\. It fights (up to one )?target creature (you don'?t control|an opponent controls)\.?$/i);
+  if(fightPump)return [{kind:'fightPump',targets:['creature you control',`creature ${fightPump[4].toLowerCase().replace(/’/g,"'")}`],
+    power:Number(fightPump[1]),toughness:Number(fightPump[2]),secondOptional:!!fightPump[3],raw:wholeText}];
+  const fightSpell=wholeText.match(/^target creature you control fights (up to one )?target creature (you don'?t control|an opponent controls)\.?$/i);
+  if(fightSpell)return [{kind:'fightPump',targets:['creature you control',`creature ${fightSpell[2].toLowerCase().replace(/’/g,"'")}`],
+    power:0,toughness:0,secondOptional:!!fightSpell[1],raw:wholeText}];
+  if(/^target creature you control deals damage equal to its power to each other creature and each opponent\.?$/i.test(wholeText))
+    return [{kind:'targetPowerSweep',target:'creature you control',raw:wholeText}];
   const destroyUnlessType=wholeText.match(/^destroy target (attacking creature|creature)\. If that creature is an? ([\w-]+), exile it instead\.?$/i);
   if(destroyUnlessType)return [{kind:'destroyOrExileType',target:destroyUnlessType[1].toLowerCase(),exileType:destroyUnlessType[2],raw:wholeText}];
   if(/^destroy target creature\. Its controller loses life equal to its power plus its toughness\.?$/i.test(wholeText))
@@ -7332,6 +7363,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   'changeTarget', 'counterUnlessPay',
+  // EDHREC — the fight family and the target-power sweep (engine/fight.js).
+  'fight', 'fightPump', 'targetPowerSweep',
   // EDHREC — the chosen-colour protection grant (Mother of Runes, Sejiri Shelter).
   'chosenColorProtection',
   'choosePerOpponent', 'destroyChosenRandom', 'destroyPerPlayer', 'ownCasualtyCounters',
@@ -7574,6 +7607,11 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length === 1 && soleTargetPlayerDrawLose(abilities[0])) return abilities;
   if (abilities.length === 1 && soleAnyTargetDamage(abilities[0]) &&
       Number.isFinite(soleAnyTargetDamage(abilities[0]).amount)) return abilities;
+  // EDHREC — the fight spells (Bridgeworks Battle, Prey Upon) and the
+  // target-power sweep (Chandra's Ignition) are rung-only: engine/fight.js
+  // reads the announced targets and deals the damage, so the spell passes
+  // through whole for that rung — the soleAnyTargetDamage escape one line up.
+  if (abilities.length === 1 && (fightSpellShape(abilities) || targetPowerSweepShape(abilities))) return abilities;
   if (abilities.some(a => (a.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind)))) return [];
 
   // 0.6.0 E9a — putLandFromHand mirrors the pay-gate escape: a spell whose
@@ -7735,6 +7773,10 @@ const TARGETING_KINDS = {
   // 0.8.4 S18 — "up to one target creature phases out" (Talon Gates of
   // Madara). The emitter refuses an unaimed atom, so this is the P4 case.
   phaseOut: specFor,
+  // EDHREC — the activated fight and the target-power sweep: both aimed at
+  // activation/cast time, both served by the fight rung rather than an emitter.
+  fight: specFor,
+  targetPowerSweep: specFor,
   // Flat damage to a permanent can be aimed before casting/activation.
   // DAMAGE_CREATURE handles creature damage and planeswalker loyalty loss.
   // Other phrases need their own player choices, qualifiers, or timing gates.
@@ -8711,6 +8753,9 @@ export const decisionServedActivated = (ability) => {
   if(drawAfterShape(ability))return true;
   if(isUnearthAbility(ability))return true;
   if(graveyardTokenCopyShape(ability))return true;
+  // EDHREC — the activated fight (Brash Taunter): engine/fight.js deals both
+  // creatures' damage at once from the announced target; nothing emits inline.
+  if (soleFight(ability)) return true;
   // EDHREC — Sensei's Divining Top's "{1}: Look at the top three cards of your
   // library, then put them back in any order": the reorder rung now takes an
   // ACTIVATED ability on the same terms as Ponder. Taught here in the same
@@ -8976,6 +9021,37 @@ export const soleAnyTargetDamage = (ability) => {
   // never becomes a number nobody measured.
   if (atom.amountFromCost) return withRiders({ fromCost: atom.amountFromCost });
   return null;
+};
+
+/**
+ * EDHREC — the fight family (engine/fight.js serves all three; coverage-report
+ * asks these same answers):
+ *   soleFight            an activated/loyalty ability whose ONE effect is
+ *                        "fights another target creature" (Brash Taunter);
+ *   fightSpellShape      a spell whose ONE effect is the pump-then-fight
+ *                        (Bridgeworks Battle) or the bare fight (Prey Upon);
+ *   targetPowerSweepShape a spell whose ONE effect is "target creature you
+ *                        control deals damage equal to its power to each other
+ *                        creature and each opponent" (Chandra's Ignition).
+ * sequencedSpellTargetSpecs is the fight spell's two cast-time specs, in
+ * printed order, the second `min: 0` when it says "up to one" — the spell-side
+ * twin of sequencedTargetSpecs (Oko's −5), read by the cast flows, the
+ * validators and the rung alike.
+ */
+export const soleFight = (ability) =>
+  ['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'fight'
+    ? ability.effects[0] : null;
+export const fightSpellShape = (abilities) =>
+  abilities?.length === 1 && abilities[0].kind === 'spell' && abilities[0].effects?.length === 1 &&
+  abilities[0].effects[0].kind === 'fightPump' ? abilities[0].effects[0] : null;
+export const targetPowerSweepShape = (abilities) =>
+  abilities?.length === 1 && abilities[0].kind === 'spell' && abilities[0].effects?.length === 1 &&
+  abilities[0].effects[0].kind === 'targetPowerSweep' ? abilities[0].effects[0] : null;
+export const sequencedSpellTargetSpecs = (card) => {
+  const shape = fightSpellShape(compiledSpellEffects(card));
+  if (!shape) return null;
+  return shape.targets.map((target, i) => ({ ...specFor({ target }), label: target,
+    ...(i > 0 && shape.secondOptional ? { min: 0 } : {}) }));
 };
 
 /**
@@ -10539,7 +10615,7 @@ export const toMutations = (ability, ctx = {}) => {
           sourceName: sourceCard?.name, sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
         break;
       }
-      case 'damage':
+      case 'damage': {
         // 0.6.2 audit — an amount the compiler could not compute is not a
         // number, and must not become a mutation. "X damage, where X is the
         // number of Dragons you control" parses `amount: 'X'`; the emitted
@@ -10549,7 +10625,10 @@ export const toMutations = (ability, ctx = {}) => {
         // board wipes. Refusing here makes the ability emit nothing, which is
         // what the report reads as not executable. Found by sweeping every
         // preset for non-finite mutation amounts.
-        if (!Number.isFinite(Number(e.amount))) break;
+        // EDHREC — "that much damage" (Brash Taunter) is the firing event's
+        // amount; the pre-scan refused the list when no event carried one.
+        const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : Number(e.amount);
+        if (!Number.isFinite(dmgAmount) || (e.amount === 'thatMuch' && !(dmgAmount > 0))) break;
         // 0.6.2 G3 — "deal N damage to ITSELF" (Vrondiss) is damage to the
         // SOURCE PERMANENT, not to its controller. The old line read every
         // target that was not an opponent or a player as "the controller", so
@@ -10558,7 +10637,7 @@ export const toMutations = (ability, ctx = {}) => {
         // made the trigger fire at all.
         if (/^(itself|himself|herself|themselves)$/i.test(String(e.target || '').trim())) {
           if (sourceCard?.instanceId) {
-            out.push({ type: 'DAMAGE_CREATURE', cardId: sourceCard.instanceId, amount: e.amount,
+            out.push({ type: 'DAMAGE_CREATURE', cardId: sourceCard.instanceId, amount: dmgAmount,
               sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
           }
           break;
@@ -10592,7 +10671,7 @@ export const toMutations = (ability, ctx = {}) => {
           // `isDamage` is what lets the CR 614.6 damage-replacement layer
           // tell this apart from plain life loss (abilities.js's "loses N
           // life" emission stays untagged and untouchable).
-          const faceHit = (s) => out.push({ type: 'CHANGE_LIFE', target: s, amount: -e.amount,
+          const faceHit = (s) => out.push({ type: 'CHANGE_LIFE', target: s, amount: -dmgAmount,
             isDamage: true, sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
           // Step 3D — the Pestilence shape (Plague Spitter): "each creature
           // and each player" is a target LIST the parser keeps as one effect,
@@ -10612,7 +10691,7 @@ export const toMutations = (ability, ctx = {}) => {
             if (!faces) break;
             liveSeats(state).forEach(s => (state[zoneKey(s, 'Battlefield')] || []).forEach(c => {
               if (!/creature/i.test(String(c.typeLine || ''))) return;
-              out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: e.amount, sourceName: sourceCard?.name,
+              out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: dmgAmount, sourceName: sourceCard?.name,
                 sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
             }));
             faces.forEach(faceHit);
@@ -10645,10 +10724,11 @@ export const toMutations = (ability, ctx = {}) => {
           // which is how Shivan Hellkite stops burning its own controller, and
           // how Blasphemous Act stops dealing 13 to the player who cast it.
           if (!targetId) break;
-          out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: e.amount, sourceName: sourceCard?.name,
+          out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: dmgAmount, sourceName: sourceCard?.name,
             sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
         }
         break;
+      }
       case 'playerCreatureCounters':
         if(state&&liveSeats(state).includes(targetId))out.push({type:'ADD_COUNTER_TO_PLAYER_CREATURES',
           controller:targetId,counterType:e.counterType,amount:e.amount});

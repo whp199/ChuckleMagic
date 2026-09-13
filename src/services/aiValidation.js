@@ -21,6 +21,8 @@ import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
 import { compiledSpellTargetSpec } from '../engine/abilities';
+// EDHREC — the fight spell's two announced targets (engine/fight.js).
+import { sequencedSpellSelection } from '../engine/fight';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { validateCosts } from '../engine/abilityCosts';
@@ -299,6 +301,7 @@ export const validateAiAction = (state, action) => {
       if(zoneSpec?.zone==='stack'&&zoneSpec.counterFilter&&action.targetCardId&&!zoneTargetLegal(state,{...zoneSpec,sourceCard:card},'ai',action.targetCardId))return {ok:false,action,reason:`CAST_SPELL: "${card.name}" targets ${zoneSpec.hint}, and that object on the stack is not one.`};
       if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(state,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal creature target.'};
       if (!fixedTargetSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:'CAST_SPELL: choose the required number of distinct legal targets.',action};
+      if (!sequencedSpellSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:`CAST_SPELL: "${card.name}" targets your creature, then a creature you don't control to fight — pass targetCardIds in that order (the fight target may be omitted only when printed "up to one").`,action};
       if (action.bestow) {
         if (!bestowCostOf(card) || (fromExile && card.castPermission?.free)) {
           return { ok: false, reason: 'CAST_SPELL: bestow needs its own alternative cost and a legal casting permission.', action };
@@ -619,7 +622,9 @@ export const validateAiAction = (state, action) => {
         return { ok: true, action: { ...action, abilityId: ability.id, targetCardIds: ids } };
       }
 
-      const abilitySpec = triggerTargetSpec(ability);
+      // EDHREC — with the SOURCE, so "another target creature" (Brash Taunter's
+      // fight) refuses the source itself, as the player's picker does.
+      const abilitySpec = triggerTargetSpec(ability, found.card);
       if (abilitySpec?.min===0 && !action.targetCardId) return {ok:true,action:{...action,abilityId:ability.id}};
       if (['graveyard','players','damageTargets','stack'].includes(abilitySpec?.zone)) return zoneTargetLegal(state,{...abilitySpec,sourceCard:found.card},'ai',action.targetCardId)
         ? {ok:true,action:{...action,abilityId:ability.id}} : {ok:false,action,reason:'Choose a legal target in the required zone.'};

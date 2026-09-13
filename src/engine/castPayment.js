@@ -3,7 +3,7 @@
 import { applyMutations, applyTapPlanSacrifices } from './mutations';
 import { pushSpellToStack, orderSimultaneousTriggers } from './events';
 import { orderNewControllerTriggers } from './triggerOrder';
-import { additionalCostSpellTargetSpec, fixedSpellTargetSpec } from './abilities';
+import { additionalCostSpellTargetSpec, fixedSpellTargetSpec, sequencedSpellTargetSpecs } from './abilities';
 import { findPermanent } from './seats';
 import {spellManaValue} from './delayedMana';
 
@@ -23,6 +23,10 @@ export const pushPaidSpellToStack = (state, stackItem, {
   const target=findPermanent(state,stackItem.targetCardId)?.card;
   if (target&&!stackItem.targetCardIds?.length || additionalCostSpellTargetSpec(stackItem.card)) stackItem = { ...stackItem,
     spellTargetEnteredAt: target?.enteredAt ?? null };
+  // EDHREC — a fight spell's two announced targets each follow the object they
+  // named; engine/fight.js re-checks identity per spec at resolution.
+  if (sequencedSpellTargetSpecs(stackItem.card) && stackItem.targetCardIds?.length) stackItem = { ...stackItem,
+    sequencedTargetEnteredAt: stackItem.targetCardIds.map(id => findPermanent(state, id)?.card.enteredAt ?? null) };
   if (!costMutations.length && !manaTapPlan.length && !lifePaid && !state.pendingTappedTriggers?.length && !state.pendingSharedExilePlays?.length) return pushSpellToStack(state, stackItem, ctx);
   const previousStack = state.stack || [];
   const previousIds = new Set(previousStack.map(item => item.instanceId));

@@ -69,6 +69,12 @@ export const atomPolarity = (e) => {
     // belongs on `pump`, below, where the corpus actually puts it.
     case 'targetGrant':
       return POLARITY.GIFT;
+    // EDHREC — a fight is removal aimed at their creature; the power sweep is
+    // aimed at the caster's own creature (its spec already says so).
+    case 'fight':
+      return POLARITY.HARM;
+    case 'targetPowerSweep':
+      return POLARITY.GIFT;
     // Chittering Witch (-2/-2) and Virtue of Persistence (-3/-3) share this
     // kind with Pia Nalaar (+1/+0). The numbers decide, not the name.
     case 'pump':

@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {connect,openApp,APP_URL} from './lib/cdp.mjs';
+const read=async path=>JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
+const base=await read('../scenarios/fight.json'),fixture=await read('../src/engine/__tests__/fixtures/edhrec-fight.json');
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat_configs_v1:'{}',player_seat_ai:'0',table_speed:'instant',taunts_enabled:'false',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
+for(const c of fixture.cards)storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
+const cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;');
+const load=(extra={})=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,...extra})});`);
+const progress=(condition,label,advance=false)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.pendingPlayerChoice)return false;if(s.priorityPlayer==='player'&&!p){if(s.stack.length||s.activePlayer!=='player')window.__chuckle.do.pass();else if(${advance})window.__chuckle.do.nextStep();}return false;`,25000,label);
+const finish=()=>progress('!s.stack.length&&!p&&!s.pendingPlayerChoice','resolved stack');
+const clean=s=>assert.equal(s.logHistory.some(l=>/could not resolve|enactor|unknown mutation/i.test(l)),false);
+const target=async(name,side)=>{await progress("p?.kind==='targeting'",'target choice');await cdp.evaluate(`window.__chuckle.do.target(${JSON.stringify(name)},${JSON.stringify(side)});`);};
+const choose=async seat=>{await progress('!!s.pendingPlayerChoice','choose-a-player prompt');await cdp.evaluate(`window.__chuckle.do.choosePlayer(${JSON.stringify(seat)});`);};
+const save=async condition=>{
+ const saved=await cdp.evaluate("return window.__chuckle.do.capture('Fight on the stack');");assert.equal((await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(saved)});`)).ok,true);
+ await cdp.until(`const {loadMatch}=await import('/src/services/matchPersistence.js');const s=await loadMatch();return s&&(${condition});`,10000,'autosaved fight');
+ await cdp.navigate(APP_URL);await cdp.until("return [...document.querySelectorAll('button')].some(b=>/Resume match/.test(b.textContent));",10000,'Resume');await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>/Resume match/.test(b.textContent)).click();");await cdp.until(`const s=window.__chuckle?.state;return s&&(${condition});`,10000,'fight resumed');
+};
+const find=(s,seat,name)=>s[seat+'Battlefield'].find(c=>c.name===name);
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
+ await load();await cdp.evaluate("window.__chuckle.do.activate('Brash Taunter');");await target('Grizzly Bears','ai2');await progress("s.stack.some(i=>i.card.isAbility&&i.targetCardId)",'fight paid');
+ let s=await raw();assert.equal(s.playerBattlefield.filter(c=>c.name==='Mountain'&&c.tapped).length,3);assert.equal(find(s,'player','Brash Taunter').tapped,true);
+ await save("s.stack.some(i=>i.card.isAbility&&i.targetCardId)");
+ await progress("s.stack.some(i=>i.card.isTrigger)",'fight resolved and the damage trigger stacked');s=await raw();
+ assert.equal(find(s,'ai2','Grizzly Bears').damageMarked,1);assert.equal(find(s,'player','Brash Taunter').damageMarked,2);
+ await choose('ai3');await finish();s=await raw();assert.equal(s.ai3Life,38);assert.equal(s.aiLife,40);assert.equal(s.ai2Life,40);assert.equal(s.playerLife,40);clean(s);
+ console.log('PASS: Paid Brash Taunter activation with an announced opposing target survives capture/Resume on the stack; both creatures deal damage at once and the human chooses which opponent takes the reflected damage.');
+ await load({player:{battlefield:['Grizzly Bears','Forest','Forest','Forest'],hand:['Bridgeworks Battle // Tanglespan Bridgeworks'],library:Array(5).fill('Forest')},ai2:{battlefield:['Glistener Elf'],library:Array(5).fill('Forest')}});
+ await cdp.evaluate("window.__chuckle.do.cast('Bridgeworks Battle // Tanglespan Bridgeworks');");await target('Grizzly Bears','player');await progress("p?.kind==='targeting'&&p.selected===1",'second target');await target('Glistener Elf','ai2');
+ await progress("s.stack.some(i=>i.targetCardIds?.length===2)",'Bridgeworks paid');s=await raw();assert.equal(s.playerBattlefield.filter(c=>c.name==='Forest'&&c.tapped).length,3);
+ await finish();s=await raw();assert.equal(find(s,'ai2','Glistener Elf'),undefined);const bears=find(s,'player','Grizzly Bears');assert.equal(bears.counters['-1/-1'],1);assert.equal(bears.damageMarked||0,0);assert.equal(bears.tempPower,2);clean(s);
+ console.log('PASS: Bridgeworks Battle gathers its own creature and then an opponent’s creature as two announced targets, pumps first, and both creatures deal damage at once.');
+ await load({player:{battlefield:['Grizzly Bears','Forest','Forest','Forest'],hand:['Bridgeworks Battle // Tanglespan Bridgeworks'],library:Array(5).fill('Forest')}});
+ await cdp.evaluate("window.__chuckle.do.cast('Bridgeworks Battle // Tanglespan Bridgeworks');");await target('Grizzly Bears','player');await progress("p?.kind==='targeting'&&p.selected===1",'optional second target');await cdp.evaluate("window.__chuckle.do.finishTargets();");
+ await progress("s.stack.some(i=>i.targetCardIds?.length===1)",'Bridgeworks paid with one target');await finish();s=await raw();assert.equal(find(s,'player','Grizzly Bears').tempPower,2);assert.equal(find(s,'ai','Colossal Dreadmaw').damageMarked||0,0);clean(s);
+ console.log('PASS: Finish Targets casts Bridgeworks Battle with only its pump when the up-to-one fight target is declined.');
+ await load({player:{battlefield:['Vampire Nighthawk','Mountain','Mountain','Mountain','Mountain','Mountain'],hand:["Chandra's Ignition"],library:Array(5).fill('Forest')},ai3:{battlefield:['Brash Taunter'],library:Array(5).fill('Forest')}});
+ await cdp.evaluate("window.__chuckle.do.cast(\"Chandra's Ignition\");");await target('Vampire Nighthawk','player');await progress("s.stack.some(i=>i.card.name===\"Chandra's Ignition\")",'Ignition paid');await finish();s=await raw();
+ assert.equal(find(s,'ai','Colossal Dreadmaw'),undefined);assert.equal(find(s,'ai2','Grizzly Bears'),undefined);assert.equal(find(s,'ai3','Brash Taunter').damageMarked,2);assert.equal(find(s,'player','Vampire Nighthawk').damageMarked||0,0);
+ assert.ok([50,52].includes(s.playerLife),'lifelink gained 2 per hit, minus the AI Taunter’s reflected 2 if it chose the human');assert.ok(s.aiLife<=38&&s.ai2Life<=38&&s.ai3Life===38);clean(s);
+ console.log('PASS: Chandra’s Ignition deals the target’s power with its deathtouch and lifelink to every other creature and each opponent at once, and the AI’s Brash Taunter reflects its damage.');
+}catch(error){console.error(await cdp.evaluate('return {prompt:window.__chuckle?.do.prompt(),pending:!!window.__chuckle?.state.pendingPlayerChoice,tail:window.__chuckle?.state.logHistory.slice(-8)};'));throw error;}finally{cdp.close();}

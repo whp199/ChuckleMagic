@@ -52,6 +52,9 @@ import { compiledSpellTargetSpec, compiledSpellEffects } from '../engine/abiliti
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
 import { aiPolicyTargetsFor, aiSingleTargetFor } from '../engine/sequencedTargets';
+// EDHREC — the fight spell and the target-power sweep policies (engine/fight.js).
+import { aiFightSpellTargets, aiPowerSweepTarget } from '../engine/fight';
+import { sequencedSpellTargetSpecs, targetPowerSweepShape } from '../engine/abilities';
 import {damagedPlayerWipeTargets} from '../engine/combatHistory';
 import {effectiveTypeLine} from '../engine/replacements';
 
@@ -252,7 +255,7 @@ const heldForResponse = (card) => {
 // included to attach available Equipment to a legal creature; anything
 // it can't read is skipped rather than fired blindly.
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
-const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection']);
+const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection','fight']);
 
 const abilityValue = (ability,state,source) => {
   if(ability.effects?.length===1&&ability.effects[0].kind==='transformSelf'){
@@ -652,6 +655,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           thoughts.push(`Casting ${card.name} at ${ids.length} ${friendly ? 'friendly' : 'opposing'} permanents.`);
           break;
         }
+        // EDHREC — a fight spell (Bridgeworks Battle, Prey Upon): both targets by
+        // policy, or hold — a pump with no kill is not worth the card.
+        if (sequencedSpellTargetSpecs(card)) {
+          const fightIds = aiFightSpellTargets(gameState, 'ai', card);
+          if (!fightIds) continue;
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:fightIds,targetCardId:fightIds[0],...castChoices});
+          thoughts.push(`Casting ${card.name} to fight.`);
+          break;
+        }
         if (bestowCostOf(card) && !resolutionCardId && !card.castPermission?.free) {
           const aura = bestowCard(card), statics = computeStatics(gameState);
           const host = virtualBattlefield.find(c => !c.summoningSickness && !c.phasedOut &&
@@ -829,6 +841,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           break;
         }
         const singleSpec=compiledSpellTargetSpec(card);
+        // EDHREC — the target-power sweep (Chandra's Ignition): its own
+        // creature by policy, and only when the sweep kills more than it costs.
+        if(singleSpec&&targetPowerSweepShape(compiledSpellEffects(card))){
+          const sweepId=aiPowerSweepTarget(gameState,'ai',card);
+          if(!sweepId)continue;
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:sweepId,...castChoices});
+          thoughts.push(`Casting ${card.name} to sweep the board.`);
+          break;
+        }
         if(singleSpec&&(!singleSpec.zone||singleSpec.zone==='battlefield')){
           const polarity=aimedPolarity(compiledSpellEffects(card).flatMap(a=>a.effects));
           const target=zoneTargetCandidates(gameState,{...singleSpec,zone:'battlefield',sourceCard:card},'ai')

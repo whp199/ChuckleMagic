@@ -166,6 +166,9 @@ import { matchesFilter } from './abilityCosts';
 import { solveManaPayment, parseManaCost, MANA_COLORS, formatManaCost, normalizeCounters } from '../services/rules';
 import { audienceFor } from './decisions';
 import { matchTriggeredAbilities, compiledTriggerMutations, interveningConditionHolds } from './abilityTriggers';
+// EDHREC — the fight family and the target-power sweep (engine/fight.js).
+import { soleFight, fightSpellShape, targetPowerSweepShape } from './abilities';
+import { resolveFightAbility, resolveFightSpell, resolveTargetPowerSweep } from './fight';
 import { emitEvent, EVENT_CATALOG, orderSimultaneousTriggers } from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { shuffle,generateInstanceId } from '../services/gameEngine';
@@ -1443,7 +1446,7 @@ const allTargetsInvalid = (state, item) => {
     const found = findPermanent(state, id);
     if (!found) return true;
     if (item.spellTargetEnteredAt !== undefined && (found.card.enteredAt ?? null) !== item.spellTargetEnteredAt) return true;
-    if(item.card?.ability?.effects?.some(e=>['targetGrant','combatShield'].includes(e.kind)) && Object.hasOwn(item,'targetEnteredAt') &&
+    if(item.card?.ability?.effects?.some(e=>['targetGrant','combatShield','fight'].includes(e.kind)) && Object.hasOwn(item,'targetEnteredAt') &&
       (found.card.enteredAt??null)!==item.targetEnteredAt)return true;
     if(item.zoneTargetAnnounced&&announcedTriggerSpec(item)?.entryIdentity&&Object.hasOwn(item,'targetEnteredAt')&&
       (found.card.enteredAt??null)!==item.targetEnteredAt)return true;
@@ -2242,6 +2245,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         logHistory: [...popped.logHistory, `[Fizzle] "${card.name}" resolves with no legal targets and does nothing.${graveNote}`]
       }
     };
+  }
+
+  // EDHREC — the fight family and the target-power sweep (engine/fight.js):
+  // the activated fight (Brash Taunter), the fight spell with its two
+  // announced targets (Bridgeworks Battle, Prey Upon) and Chandra's Ignition.
+  // Below the fizzle check above — every target gone is the generic fizzle —
+  // and above every generic rung, which would emit nothing for these kinds.
+  if (card.isAbility && card.ability && soleFight(card.ability)) {
+    return resolveFightAbility({ state, item, card, controller, ctx });
+  }
+  if (isRealCard && !card.isOverloaded) {
+    const fightSpells = compiledSpellEffects(card);
+    if (fightSpellShape(fightSpells)) return resolveFightSpell({ state, item, card, controller, ctx });
+    if (targetPowerSweepShape(fightSpells)) return resolveTargetPowerSweep({ state, item, card, controller, ctx });
   }
 
   if (card.isTrigger && card.monarchAction) {

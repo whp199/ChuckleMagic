@@ -83,6 +83,9 @@ import { bestowCard } from './bestow';
 import { bestowCostOf, castExileSelection } from './abilities';
 import { activationLifePaymentContext, payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices } from './abilityCosts';
 import {activationRestrictionError} from './namedActivations';
+// EDHREC — the fight spell's two announced targets (engine/fight.js).
+import { sequencedSpellSelection } from './fight';
+import { sequencedSpellTargetSpecs } from './abilities';
 import { canActivateLoyalty, markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
@@ -290,6 +293,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(updated,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))break;
         if (!fixedTargetSelection(updated, card, 'ai', action.targetCardIds)) {
           logs.push(`[Validator] Blocked "${card.name}": choose its required number of distinct legal targets.`);
+          break;
+        }
+        if (!sequencedSpellSelection(updated, card, 'ai', action.targetCardIds)) {
+          logs.push(`[Validator] Blocked "${card.name}": choose its fight targets, your creature first, then a legal creature to fight.`);
           break;
         }
         if (action.bestow) {
@@ -584,6 +591,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
           ...(groupedSpellTargets(card)?{targetGroups:action.targetGroups.map(g=>({...g})),targetCardIds:action.targetGroups.map(g=>g.targetId),targetCardId:action.targetGroups[0]?.targetId??null}:{}),
           ...(fixedSpellTargetSpec(card, updated, 'ai') ? {targetCardIds:[...action.targetCardIds],targetCardId:action.targetCardIds[0],
             castDuringOwnMain: updated.activePlayer === 'ai' && ['main1','main2'].includes(updated.currentPhase)} : {}),
+          // EDHREC — a fight spell's targets in spec order, the first also the
+          // item's single target so every identity stamp and fizzle check reads it.
+          ...(sequencedSpellTargetSpecs(card) && Array.isArray(action.targetCardIds) && action.targetCardIds.length
+            ? {targetCardIds:[...action.targetCardIds],targetCardId:action.targetCardIds[0]} : {}),
           countered: false,
           manaSpent,
           // 0.7.19 — the same cast-zone fact the player's path stamps, from the
@@ -789,7 +800,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const reason=equipActivationError(updated,source,'ai',action.targetCardId,{ignoreTiming:sandboxMode});
         if(reason){logs.push(`[Validator] Blocked AI equip: ${reason}`);break;}
       }
-      const optionalSpec=triggerTargetSpec(ability);
+      const optionalSpec=triggerTargetSpec(ability, source);
       if(optionalSpec?.ownSideOnly && action.targetCardId &&
         (!optionalSpec.zone || optionalSpec.zone==='battlefield') && findPermanent(updated,action.targetCardId)?.seat!=='ai')break;
       if(optionalSpec && (!optionalSpec.zone || optionalSpec.zone==='battlefield') &&
@@ -905,7 +916,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           costPaid: abilityPaid.paid,
           ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(updated,action.targetCardId)?.card.enteredAt??null}:{}),
           targetCardId: action.targetCardId || null,
-          ...(ability.effects?.some(e=>['targetGrant','combatShield'].includes(e.kind)) && action.targetCardId
+          ...(ability.effects?.some(e=>['targetGrant','combatShield','fight'].includes(e.kind)) && action.targetCardId
             ? {targetEnteredAt:findPermanent(updated,action.targetCardId)?.card.enteredAt??null} : {}),
           ...(optionalSpec?.zone==='damageTargets'?{announcedDamageTarget:true}:{}),
           // 0.8.5 S19 — every target of a sequenced session (Oko's −5), in

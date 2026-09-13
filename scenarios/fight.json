@@ -1,0 +1,10 @@
+{
+  "name":"fight",
+  "note":"Activate Brash Taunter's fight against an opponent's creature, choose which opponent takes the reflected damage; cast Bridgeworks Battle with its two announced targets or its pump alone; cast Chandra's Ignition on your own creature.",
+  "turn":5,"phase":"main1","activePlayer":"player","priority":"player",
+  "seats":[{"id":"player","kind":"human"},{"id":"ai","kind":"ai","personaId":"chandra"},{"id":"ai2","kind":"ai","personaId":"jace"},{"id":"ai3","kind":"ai","personaId":"liliana"}],
+  "player":{"battlefield":["Brash Taunter","Mountain","Mountain","Mountain"],"hand":[],"library":["Forest","Forest","Forest","Forest","Forest"]},
+  "ai":{"battlefield":["Colossal Dreadmaw"],"library":["Forest","Forest","Forest","Forest","Forest"]},
+  "ai2":{"battlefield":["Grizzly Bears"],"library":["Forest","Forest","Forest","Forest","Forest"]},
+  "ai3":{"library":["Forest","Forest","Forest","Forest","Forest"]}
+}

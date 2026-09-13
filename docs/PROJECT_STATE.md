@@ -1,12 +1,27 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.15.1: cluster 54 — fight and damage-received
+effects (2026-09-13).** [The fight milestone](milestones/edhrec-fight.md)
+serves Brash Taunter's announced fight and its "that much" damage-received
+trigger, the two-target fight spells (Bridgeworks Battle, Prey Upon) with
+Finish Targets for the optional fight target, and Chandra's Ignition's
+target-power sweep, all through `src/engine/fight.js`. 10,531 tests pass plus
+one expected failure across 558 files; lint/build pass with standing warnings;
+the precon audit keeps zero gaps. Fixed audit: 907 executable buckets,
+1,658/1,836 served rows, 141 cards with gaps (from 904, 1,654 and 144), with
+no preset or corpus regressions. A fresh four-seat Practice pod finishes in 97 seconds with zero stalls or validator refusals and a clean 1,591-line log. The user asked on 2026-09-13
+to continue with the next clusters; the standing authorization to push
+validated checkpoints to public GitGud main holds. Next: the imprint artifacts
+(Chrome Mox, Isochron Scepter) or Sylvan Library's draw-step choice. 0.15.1
+remains the release.
+
 **Release checkpoint 0.15.1 — Poison, Pacts, and Protection (2026-09-13).**
 [Release notes](milestones/poison-pacts-protection-0151.md) cover clusters 46–53.
 10,509 tests pass plus one expected failure; the final four-seat Practice game
 passes in 143 seconds with zero stalls or validator refusals and a clean full
 2,191-line log. Fixed audit: 904 executable buckets, 1,654/1,836 served rows,
 144 cards with gaps. The user requested this release and a stop afterward;
-cluster 54 has not begun. Resume remaining support only on a new request.
+cluster 54 followed as a development checkpoint on a new request (above).
 
 
 **Development checkpoint after 0.15.0: clusters 46–53.**

@@ -32,10 +32,10 @@ import { zoneTargetCandidates } from './zoneTargets';
 // an opponent's spell or ability only).
 
 import { findPermanent, opponentsOf, zoneKey } from './seats';
-import { computeStatics, staticsFor } from './statics';
-import { getStats } from '../services/rules';
+import { computeStatics, staticsFor, effectiveStats } from './statics';
+import { getStats, hasKeywordWithStatics } from '../services/rules';
 import { canTarget, wardCost } from './targeting';
-import { sequencedTargetSpecs, triggerTargetSpec } from './abilities';
+import { sequencedTargetSpecs, triggerTargetSpec, soleFight } from './abilities';
 // 0.9.2 fix pass — WHICH SIDE a single-target ability is aimed at, from the
 // one classifier that already answers it for the modal cast path. Imports
 // only `./seats`, so there is no cycle back into this module.
@@ -159,6 +159,43 @@ export const aiSequencedTargets = (state, seat, ability, source, staticsMap = nu
 };
 
 /**
+ * EDHREC — would `mine` fighting `theirs` (with `bonus` power and toughness
+ * from a pump the same spell grants) kill it and live? Deathtouch kills at
+ * any power; indestructible survives anything and is never killed; a
+ * deathtouch opponent with power kills back. Read with the board's statics.
+ */
+export const killsAndSurvives = (state, statics, mine, theirs, bonus = 0) => {
+  const my = effectiveStats(state, mine), their = effectiveStats(state, theirs);
+  const myPower = my.power + bonus, myToughness = my.toughness + bonus;
+  const kills = (hasKeywordWithStatics(mine, 'deathtouch', statics) ? myPower > 0 : myPower >= their.toughness) &&
+    !hasKeywordWithStatics(theirs, 'indestructible', statics);
+  const survives = hasKeywordWithStatics(mine, 'indestructible', statics) ||
+    (their.power < myToughness && !(hasKeywordWithStatics(theirs, 'deathtouch', statics) && their.power > 0));
+  return { kills, survives };
+};
+
+/**
+ * EDHREC — the activated fight's target for an AI seat: an opponent's unwarded
+ * creature the source kills while surviving (the most valuable such), or, for
+ * an indestructible source, the opponents' highest-power creature (Brash
+ * Taunter reflects every point it takes). Null holds the ability.
+ */
+export const aiFightTarget = (state, seat, ability, source) => {
+  const spec = triggerTargetSpec(ability, source);
+  if (!spec || !source) return null;
+  const statics = computeStatics(state);
+  const pool = legalSequencedTargets(state, spec, source, seat, statics)
+    .filter(({ card, seat: at }) => at !== seat && card.instanceId !== source.instanceId && aiMayAim(card, at, seat, statics));
+  if (!pool.length) return null;
+  if (hasKeywordWithStatics(source, 'indestructible', statics)) {
+    return pool.reduce((hi, x) => effectiveStats(state, x.card).power > effectiveStats(state, hi.card).power ? x : hi).card.instanceId;
+  }
+  const good = pool.filter(({ card }) => { const r = killsAndSurvives(state, statics, source, card); return r.kills && r.survives; });
+  if (!good.length) return null;
+  return good.reduce((hi, x) => permanentValue(x.card, statics) > permanentValue(hi.card, statics) ? x : hi).card.instanceId;
+};
+
+/**
  * The AI's targets for an activated ability, by policy: `{ targetCardIds }`
  * for a sequenced ability, `{ targetCardId }` for the +1 shape, `{}` for an
  * ability this policy has no opinion on (the caller keeps its own answer),
@@ -171,6 +208,12 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
   if (specs) {
     const ids = aiSequencedTargets(state, seat, ability, source);
     return ids ? { targetCardIds: ids } : null;
+  }
+  // EDHREC — the activated fight (Brash Taunter): a kill the source survives,
+  // or, indestructible, the opponents' hardest hitter; nothing worth it holds.
+  if (soleFight(ability)) {
+    const id = aiFightTarget(state, seat, ability, source);
+    return id ? { targetCardId: id } : null;
   }
   if (!(ability?.effects || []).some(e => e.kind === 'becomeVanillaCreature')) return {};
   const spec = triggerTargetSpec(ability);
