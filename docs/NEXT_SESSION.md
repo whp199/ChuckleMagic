@@ -1,5 +1,14 @@
 # Next session — Commander support remains in progress
 
+**Release checkpoint 0.15.1 — Poison, Pacts, and Protection (2026-09-13).**
+[Release notes](milestones/poison-pacts-protection-0151.md) cover clusters 46–53.
+10,509 tests pass plus one expected failure; the final four-seat Practice game
+passes in 143 seconds with zero stalls or validator refusals and a clean full
+2,191-line log. Fixed audit: 904 executable buckets, 1,654/1,836 served rows,
+144 cards with gaps. The user requested this release and a stop afterward;
+cluster 54 has not begun. Resume remaining support only on a new request.
+
+
 **Development checkpoint after 0.15.0: clusters 46–53.**
 [Etali's entry](milestones/edhrec-etali-entry.md),
 [poison/proliferate](milestones/edhrec-poison.md),
