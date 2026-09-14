@@ -4207,6 +4207,10 @@ export const overloadCost = (card) =>
 export const evokeCostOf = (card) =>
   compileAbilities(card).find(a => a.kind === 'altCast' && a.evokeCost)?.evokeCost || null;
 
+/** EDHREC cluster 58 — the dash cost, or null. Same shape as `evokeCostOf`. */
+export const dashCostOf = (card) =>
+  compileAbilities(card).find(a => a.kind === 'altCast' && a.dashCost)?.dashCost || null;
+
 /**
  * Deck D — the impending offer `{ count, cost }`, or null. A PURE TEXT reader,
  * deliberately not `compileAbilities`: the statics scan asks this of every
@@ -4980,6 +4984,17 @@ const parseSentence = (sentence, depth = 0) => {
   // replaces the effect before it (Into the Flood Maw's wider bounce), a
   // plain one adds its effects (Dawn's Truce's indestructible). An
   // unreadable tail refuses the whole sentence, the ifYouDo contract.
+  // EDHREC cluster 58 — Ragavan's "create a Treasure token and exile the top
+  // card of that player's library": one sentence, two atoms — the token, and
+  // the damaged player's top card, whose window ("Until end of turn, you may
+  // cast that card") is the next sentence's playExiledWindow. Served whole by
+  // the damaged-player impulse rung (resolution.js).
+  const treasureAndExile = sentence.match(/^(create (?:a|an|one|two|three|\d+) [^.]+? tokens?) and exile the top card of that player'?s library\.?$/i);
+  if (treasureAndExile) {
+    const tokens = parseSentence(treasureAndExile[1], depth + 1);
+    if (tokens.some(a => a.kind !== 'token')) return [{ kind: 'unparsed', raw: sentence }];
+    return [...tokens, { kind: 'exileTopThatPlayer', amount: 1, raw: sentence }];
+  }
   const giftLine = sentence.match(GIFT_RE);
   if (giftLine) return [{ kind: 'gift', gift: giftLine[1].toLowerCase(), raw: sentence }];
   const giftGate = sentence.match(/^if the gift (?:was|has been) promised,\s*(instead\s+)?(.+)$/i);
@@ -5554,6 +5569,9 @@ const ALT_COST_RE = /\brather than pay (?:this spell'?s|its) mana cost\b|\bcast 
 const OVERLOAD_RE = /^overload\s+((?:\{[^}]+\}\s*)+)$/i;
 // 0.7.19 — "Evoke {2}{U}" / "Evoke—{2}{U}". Both printed separators.
 const EVOKE_RE = /^evoke\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
+// EDHREC cluster 58 — "Dash {1}{R}" (Ragavan): an alternative cost whose riders
+// the ENTRY path owns — haste, and a return to hand at the next end step.
+const DASH_RE = /^dash\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 // Deck D — "Impending 5—{1}{B}" (the Overlords). An alternative cost like
 // evoke; what it adds is a rider the ENTRY path and the statics scan own: the
 // permanent enters with N time counters and is not a creature while it has
@@ -5902,6 +5920,14 @@ const classifyClause = (clause, card, index) => {
       ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
       confidence: 'exact', freeCastCondition: null,
       evokeCost: parseManaCost(evoke[1].replace(/\s+/g, ''))
+    };
+  }
+  const dash = clause.match(DASH_RE);
+  if (dash) {
+    return {
+      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
+      confidence: 'exact', freeCastCondition: null,
+      dashCost: parseManaCost(dash[1].replace(/\s+/g, ''))
     };
   }
 
@@ -9178,7 +9204,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!soleDamagedPlayerImpulse(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -9203,8 +9229,28 @@ export const stackedEffectRequired = ability => !!soleImprintFromHand(ability) |
   // with the event's payload in hand; inline it would have nothing to read.
   !!ability?.effects?.some(e => e.kind === 'life' && e.amount === 'thatMuch');
 
+/**
+ * EDHREC cluster 58 — Ragavan: "Whenever ~ deals combat damage to a player,
+ * [create a Treasure token and] exile the top card of that player's library.
+ * Until end of turn, you may cast that card." Token riders first, then the
+ * damaged player's top card with a cast window. Rung-only: the rung reads the
+ * damaged player off the trigger payload, which no inline emitter can see.
+ */
+export const soleDamagedPlayerImpulse = (ability) => {
+  if (ability?.kind !== 'triggered' || !/deals combat damage to a player\b/i.test(ability.trigger || '')) return null;
+  const effects = ability.effects || [];
+  const at = effects.findIndex(e => e.kind === 'exileTopThatPlayer');
+  if (at < 0 || effects.length !== at + 2 || effects[at + 1].kind !== 'playExiledWindow') return null;
+  const tokens = effects.slice(0, at);
+  if (tokens.some(e => e.kind !== 'token')) return null;
+  const window = effects[at + 1];
+  return { tokens, amount: effects[at].amount || 1, verb: window.verb || 'cast', duration: window.duration || 'endOfTurn', free: !!window.free };
+};
+
 export const decisionServedTrigger = (ability) => {
   if(departureReturnShape(ability))return true;
+  // EDHREC cluster 58 — the damaged-player impulse (Ragavan).
+  if (soleDamagedPlayerImpulse(ability)) return true;
   if(ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(ability.effects[0].kind))return true;
   if(selfTapDamage(ability))return true;
   if(ability?.sacrificeReturn)return true;

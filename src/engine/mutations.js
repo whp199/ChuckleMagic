@@ -560,6 +560,10 @@ const freshOnEntry = (card) => {
     // each time it was kicked" is a fact about a CAST, and a permanent that
     // re-enters was not cast at all.
     'timesKicked',
+    // EDHREC cluster 58 — `dashed` is consumed by the entry it rides in on;
+    // `dashHaste` and `dashId` are THIS object's (CR 400.7): a dashed Ragavan
+    // that returned to hand and was cast again normally has neither.
+    'dashed', 'dashHaste', 'dashId',
     // 0.7.19 — `evoked` is a CAST-time fact like squadCount above, but unlike
     // squadCount it must NOT survive the entry that consumes it. Evoke
     // sacrifices the permanent when it enters; if the flag rode along, the
@@ -1287,6 +1291,9 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // Both are facts about the CAST that is entering right now, and neither may
   // survive to a later entry of the same object.
   const evoked = !!card.evoked;
+  // EDHREC cluster 58 — dash is the same kind of cast-time fact: read here,
+  // consumed by this entry (haste and the end-step return), never a later life's.
+  const dashed = !!card.dashed;
   const timesKicked = card.timesKicked;
   // 0.8.4 S16 — an until-end-of-turn copy (Cursed Mirror) is applied onto the
   // SCRUBBED card, so its original* stamps are this entry's own and the
@@ -1337,11 +1344,17 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   }, controller, { asEntersAnswer: overrides.asEntersAnswer, ordinal: state.entryOrdinal });
   let cardToInsert = stamped.card;
   const entryRolled = stamped.rolled;
+  const dashId = dashed ? generateInstanceId('dash') : null;
+  if (dashed) cardToInsert = { ...cardToInsert, dashHaste: true, dashId };
   let updated = {
     ...state,
     entryOrdinal: stamped.entryOrdinal,
     [fieldKey]: [...(state[fieldKey] || []), cardToInsert]
   };
+  if (dashed) updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), {
+    controller: seat, cardId: cardToInsert.instanceId, dashId, enteredAt: cardToInsert.enteredAt ?? null, action: 'hand',
+    sourceName: cardToInsert.name, after: endStepKeyOf(state, seat) }],
+    logHistory: [...updated.logHistory, `[Dash] "${cardToInsert.name}" was cast for its dash cost — it has haste and returns to its owner's hand at the beginning of the next end step.`] };
   if(overrides.unearthed)updated={...updated,delayedDepartures:[...(updated.delayedDepartures||[]),{
     controller:seat,cardId:cardToInsert.instanceId,unearthId:overrides.unearthed.id,action:'exile',
     sourceName:overrides.unearthed.sourceName,after:endStepKeyOf(state,seat)}]};

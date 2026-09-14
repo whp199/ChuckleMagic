@@ -91,6 +91,7 @@ import { canActivateLoyalty, markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
 import { giftOf, giftRecipients } from './gift';
+import { dashCostOf } from './abilities';
 import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeats, allOf, findPermanent, labelFor } from './seats';
 import { chooseOpponent } from './threat';
 import { isAura, enchantScope, canEnchant } from './auras';
@@ -286,6 +287,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked "${card.name}": choose legal modes and targets before payment.`); break;
           }
         }
+        // EDHREC cluster 58 — dash (engine/abilities.js dashCostOf): the stamp
+        // rides the card; the cost chain below charges the dash cost for it.
+        if (action.dashed) {
+          if (!dashCostOf(card) || (fromZone !== 'aiHand' && card.castPermission?.free)) { logs.push(`[Validator] Blocked "${card.name}": it has no dash cost to pay.`); break; }
+          card = { ...card, dashed: true };
+        }
         // EDHREC cluster 57 — the gift promise rides the card (engine/gift.js).
         if (action.giftPromised !== undefined) {
           if (!giftOf(card) || (action.giftPromised !== false && !giftRecipients(updated, 'ai').includes(action.giftPromised))) {
@@ -406,7 +413,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const withAddlMana = base => { const extra = additionalCastManaCost(card, updated, 'ai', action.additionalCostChoices, action); return extra ? addCosts(base, extra) : base; };
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,

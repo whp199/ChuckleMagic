@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 57
+# EDHREC gaps after cluster 58
 
-The fixed top-1,000 audit has 135 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 134 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -23,7 +23,10 @@ and Necromancy print, and Necromancy's self-flash with its cleanup sacrifice.
 [Cluster 57](milestones/edhrec-gift.md) serves gift: the promise made at cast,
 the "If the gift was promised" gates, the gift delivered before the spell's
 other effects, and a player's own hexproof until end of turn.
-Next: Ragavan's dash and Treasure-and-impulse trigger, or Mox Diamond's entry
+[Cluster 58](milestones/edhrec-dash.md) serves dash (haste and the end-step
+return to hand as entry riders) and Ragavan's Treasure-and-impulse trigger
+on the damaged player's library.
+Next: Sneak Attack's hand-to-battlefield put, or Mox Diamond's entry
 replacement.
 
 | Card | Served ability/access rows |
@@ -33,7 +36,6 @@ replacement.
 | Mox Diamond | 1/2 |
 | Sylvan Library | 0/1 |
 | Untimely Malfunction | 0/1 |
-| Ragavan, Nimble Pilferer | 0/2 |
 | Reality Shift | 0/1 |
 | Braids, Arisen Nightmare | 0/1 |
 | The Ozolith | 0/2 |

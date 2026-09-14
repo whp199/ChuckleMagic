@@ -1164,6 +1164,8 @@ const classifyFaceAbilities = (card, engine) => {
       return { text, served: true, by: 'flashback' };
     }
     if (a.kind === 'altCast' && a.bestowCost && A.bestowCostOf?.(card)) return { text, served: true, by: 'bestow' };
+    // EDHREC cluster 58 — dash: the alternative cost the cast asks, the haste and the return the entry path owns.
+    if (a.kind === 'altCast' && a.dashCost && A.dashCostOf?.(card)) return { text, served: true, by: 'dash' };
     if (/^retrace\b/i.test((a.raw || '').trim()) && A.graveyardCastOption?.(card)?.keyword === 'retrace') {
       return { text, served: true, by: 'retrace' };
     }

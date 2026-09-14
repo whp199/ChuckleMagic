@@ -506,6 +506,7 @@ export const loadScenario = async (spec) => {
       controller: record.controller, cardId: candidate?.name === record.card ? candidate.instanceId : null,
       sourceName: record.sourceName, action: record.action, after: record.after,
       ...(record.unearthId?{unearthId:record.unearthId}:{}),
+      ...(record.dashId?{dashId:record.dashId,enteredAt:candidate?.enteredAt??null}:{}),
       ...(record.action==='return'?{graveyardObjectId:record.graveyardObjectId}:{})
     }];
   }
@@ -658,7 +659,8 @@ export const loadScenario = async (spec) => {
     return {
       instanceId: generateInstanceId('stack'),
       card: { ...data, instanceId: generateInstanceId(controller), owner: controller,
-        ...(item.giftPromised === false || sides.includes(item.giftPromised) ? { giftPromised: item.giftPromised } : {}) },
+        ...(item.giftPromised === false || sides.includes(item.giftPromised) ? { giftPromised: item.giftPromised } : {}),
+        ...(item.dashed ? { dashed: true } : {}) },
       controller,
       targetCardId,
       countered: !!item.countered,
@@ -894,7 +896,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
       const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after,
-        ...(r.unearthId?{unearthId:r.unearthId}:{}) };
+        ...(r.unearthId?{unearthId:r.unearthId}:{}), ...(r.dashId?{dashId:r.dashId}:{}) };
       if(r.action==='return'){
         const pile=state[zoneKey(r.controller,'Graveyard')]||[],graveyardIndex=pile.findIndex(c=>c.instanceId===r.cardId&&c.graveyardObjectId===r.graveyardObjectId);
         return {...base,graveyardIndex,card:pile[graveyardIndex]?.name,graveyardObjectId:r.graveyardObjectId};
@@ -929,7 +931,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       ...(i.isAbility || i.card?.isAbility ? { isAbility: true } : {}),
       ...(i.isTrigger || i.card?.isTrigger ? { isTrigger: true } : {}),
       // EDHREC cluster 57 — a gift spell's promise (a seat, or false).
-      ...(i.card?.giftPromised !== undefined ? { giftPromised: i.card.giftPromised } : {})
+      ...(i.card?.giftPromised !== undefined ? { giftPromised: i.card.giftPromised } : {}),
+      // EDHREC cluster 58 — a spell cast for its dash cost.
+      ...(i.card?.dashed ? { dashed: true } : {})
     }))
   };
 };

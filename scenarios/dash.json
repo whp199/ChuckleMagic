@@ -1,0 +1,18 @@
+{
+  "name": "dash",
+  "note": "Dash and the damaged-player impulse (cluster 58): Ragavan cast for its dash cost attacks with haste, its trigger mints a Treasure and exiles the damaged player's top card with a cast window, and the dashed Ragavan returns to hand at the end step — for the human and for the practice seat.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": { "battlefield": ["Mountain", "Mountain", "Mountain"], "hand": ["Ragavan, Nimble Pilferer"], "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "ai": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "ai2": { "library": ["Lightning Bolt", "Island", "Island", "Island"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

@@ -144,7 +144,7 @@ import {
   soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
-  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleSelfImpulse, soleHostDeathImpulse,
+  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
   soleAnyTargetDamage, soleTargetPlayerDrawLose, soleGraveyardCastWindow, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition,
@@ -2084,7 +2084,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return {handled:true,state:applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller}],controller,ctx)};
     }
     const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut&&(!record.unearthId||c.unearthed?.id===record.unearthId)&&
+      (!record.dashId||c.dashId===record.dashId)&&
       (record.enteredAt===undefined||(c.enteredAt??null)===record.enteredAt));
+    // EDHREC cluster 58 — dash: "it's returned from the battlefield to its
+    // owner's hand at the beginning of the next end step." The same object
+    // only (the dash stamp and entry ordinal): a Ragavan that left and came
+    // back is a new object the record no longer names.
+    if (record.action === 'hand') {
+      if (!target) return declineWith(`"${card.name}" has no matching permanent to return — it already left the battlefield.`);
+      return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+        `[Dash] "${target.name}" returns to its owner's hand at the beginning of the end step.`] },
+        [{ type: 'MOVE_CARD', cardId: target.instanceId, to: 'hand' }], controller, ctx) };
+    }
     // EDHREC — Necromancy's cleanup sacrifice names the permanent's CURRENT
     // controller (the record carries no unearth id); a token record keeps its own.
     const sacrificer = record.action === 'sacrifice' && record.at === 'cleanup' && target ? seatOfPermanent(state, target.instanceId) : controller;
@@ -5065,6 +5076,30 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // a chooser and never a walk): one EXILE_TOP per live opponent in turn
     // order after the controller, a departed seat simply absent. The
     // two-seat line names the one opponent as it always did.
+    // EDHREC cluster 58 — Ragavan: the Treasure, then the DAMAGED player's top
+    // card exiled with a cast window for this trigger's controller (E12a's
+    // stamp; `castableFromExile` reads it in the opponent's exile pile). The
+    // damaged player is the trigger payload's defender; a seat that has left
+    // gives up nothing, and the Treasure still lands.
+    const dpiAbility = served(soleDamagedPlayerImpulse);
+    if (dpiAbility) {
+      const shape = soleDamagedPlayerImpulse(dpiAbility);
+      const defender = item.triggerContext.payload?.defender;
+      const riders = shape.tokens.length ? toMutations({ effects: shape.tokens }, { controller, sourceCard: original, state }) : [];
+      const popped = popStack(state);
+      if (!isSeatId(defender) || isEliminated(state, defender)) {
+        return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+          `[Trigger] "${original.name}": the damaged player has left the game — nothing is exiled.`] }, riders, controller, { ...ctx, resolvingCard: card }) };
+      }
+      const exile = { type: 'EXILE_TOP', from: defender, amount: shape.amount, castPermission: {
+        by: controller, maxMv: null, free: shape.free, includeLands: shape.verb === 'play', sourceName: original.name,
+        expiresAfterTurn: windowExpiry(state, controller, shape.duration) } };
+      const next = applyMutations({ ...popped, logHistory: [...popped.logHistory,
+        `[Trigger] "${original.name}": ${labelFor(controller)} exiles the top card of ${labelFor(defender)}'s library and may ${shape.verb} it ${shape.duration === 'endOfTurn' ? 'this turn' : 'until the end of its next turn'}.`] },
+        [...riders, exile], controller, { ...ctx, resolvingCard: card });
+      return { handled: true, state: next };
+    }
+
     const bsAbility = served(soleOpponentImpulse);
     if (bsAbility) {
       const shape = soleOpponentImpulse(bsAbility);

@@ -20,7 +20,7 @@ import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
-import { compiledSpellTargetSpec } from '../engine/abilities';
+import { compiledSpellTargetSpec, dashCostOf } from '../engine/abilities';
 import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
@@ -299,6 +299,12 @@ export const validateAiAction = (state, action) => {
         if (action.giftPromised !== false && !giftRecipients(state, 'ai').includes(action.giftPromised))
           return { ok: false, reason: `CAST_SPELL: a gift can only be promised to a live opponent (${giftRecipients(state, 'ai').join(', ')}).`, action };
         card = { ...card, giftPromised: action.giftPromised };
+      }
+      // EDHREC cluster 58 — dash: only a card that prints it, never over a free
+      // permission; the stamp rides the card so the applier charges the dash cost.
+      if (action.dashed) {
+        if (!dashCostOf(card) || (fromExile && card.castPermission?.free)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no dash cost to pay.`, action };
+        card = { ...card, dashed: true };
       }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);

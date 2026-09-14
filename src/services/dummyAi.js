@@ -33,7 +33,7 @@ import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } fro
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
-import { castableFromExile, castCostUnderPermission } from '../engine/abilities';
+import { castableFromExile, castCostUnderPermission, dashCostOf } from '../engine/abilities';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
@@ -148,7 +148,7 @@ import { attackersAimedAt, attackOptionsFor } from '../engine/attackers';
 // that target when there is one; a promise that ADDS an effect (Dawn's
 // Truce's indestructible) is always made. The recipient is the opponent
 // with the least life — the seat the gift helps least.
-const giftChoiceOf = (card) => card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {};
+const giftChoiceOf = (card) => ({ ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -580,7 +580,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     const candidates = aiHand
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
       .filter(c => resolutionCardId || !heldForResponse(c))
-      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : c.manaCost), gameState, 'ai') }));
+      .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : c.manaCost), gameState, 'ai') }))
+      // EDHREC cluster 58 — dash: on its own precombat main the practice seat
+      // casts a dash card for its dash cost (haste is the point of the
+      // keyword; the return is the price); anywhere else, the printed cost.
+      .map(({ card: c, cost }) => dashCostOf(c) && !resolutionCardId && gameState.activePlayer === 'ai' && gameState.currentPhase === 'main1'
+        ? { card: { ...c, dashed: true }, cost: effectiveCost(c, dashCostOf(c), gameState, 'ai') } : { card: c, cost });
     // 0.6.0 E12a — cards an impulse exile left castable for free. Exile is
     // owner-keyed, so the opponent's pile counts too (that is where
     // Villainous Wealth puts them). A free cast sorts to the front below

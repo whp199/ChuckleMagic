@@ -11,9 +11,10 @@ export const departureTriggersFor = (state, event, makeId) => {
   return {
     state: { ...state, delayedDepartures: live.filter(r => !due.includes(r)) },
     items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
-      card: { instanceId: makeId('trigger'), name: `${r.sourceName} Delayed ${r.action === 'return'?'Return':r.action === 'exile' ? 'Exile' : 'Sacrifice'}`,
+      card: { instanceId: makeId('trigger'), name: `${r.sourceName} Delayed ${r.action === 'return'?'Return':r.action === 'hand' ? 'Return to Hand':r.action === 'exile' ? 'Exile' : 'Sacrifice'}`,
         typeLine: 'Triggered Ability', isTrigger: true, delayedDeparture: r,
-        rulesText: r.action==='return'?'Return that card to the battlefield.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId?'that permanent':'the token'}.` } }))
+        // EDHREC cluster 58 — dash: "it's returned from the battlefield to its owner's hand at the beginning of the next end step."
+        rulesText: r.action==='return'?'Return that card to the battlefield.':r.action==='hand'?"Return it to its owner's hand.":`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId?'that permanent':'the token'}.` } }))
   };
 };
 

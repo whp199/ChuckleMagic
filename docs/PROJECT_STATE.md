@@ -1,5 +1,25 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.15.1: cluster 58 — dash and the
+damaged-player impulse (2026-09-14).** [The dash
+milestone](milestones/edhrec-dash.md) serves Ragavan, Nimble Pilferer: dash as
+an alternative cost the cast asks (the evoke-style prompt; the practice seat
+dashes on its own precombat main), stamped on the entering permanent as haste
+and a delayed-departure record that returns it to its owner's hand at the next
+end step; and the combat-damage trigger that mints the Treasure and exiles the
+damaged player's top card with a cast window for the controller, read off the
+trigger payload at its own rung. 10,625 tests pass plus one expected failure
+across 563 files (16 new); lint/build pass with standing warnings; the precon
+audit keeps zero gaps. Fixed audit: 912 executable buckets, 1,671/1,837 served
+rows, 134 cards with gaps (from 911, 1,670/1,838 and 135; the dash line is an
+alternative cost and no longer a row); deck D's corpus 512/586 (unchanged);
+presets unchanged, no regressions. A fresh four-seat Practice pod reached GAME
+OVER on turn 13 after 120 s with zero stalls, zero refusals and all criteria
+held; its 1,825-line live log has four fallback lines, all Deathrite Shaman's
+graveyard activation (a known gap outside this cluster). Next: Sneak Attack's
+hand-to-battlefield put (the same riders behind a hand pick), or Mox Diamond's
+entry replacement. 0.15.1 remains the release.
+
 **Development checkpoint after 0.15.1: cluster 57 — gift (2026-09-14).** [The
 gift milestone](milestones/edhrec-gift.md) serves Dawn's Truce and Into the
 Flood Maw through `src/engine/gift.js`: the promise asked before targeting (or
