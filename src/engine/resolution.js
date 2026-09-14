@@ -2942,9 +2942,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // the original card, while an observer trigger's excludesSelf needs a
     // subject whose instanceId is never the listener's. Try the original
     // first, the pseudo second — no card in the corpus carries both shapes
-    // on one event.
+    // on one event. The REAL subject sits between them: an attachment's
+    // "enchanted creature deals damage … you may draw" (Curiosity) matches
+    // only when the subject's instanceId is the one the Aura is attached to,
+    // which neither framing above carries — measured in the four-seat
+    // practice game, where the trigger stacked and then fell to the enactor.
     let mgAbility = null;
-    for (const subj of [original, pseudoSubject]) {
+    for (const subj of [original, ...(subject0 ? [subject0] : []), pseudoSubject]) {
       const matched = matchTriggeredAbilities(original, item.triggerContext.eventType, {
         controller,
         // Stamped drawer/actor, same reason as the pay-gate rung above: an

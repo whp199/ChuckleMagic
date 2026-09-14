@@ -1,0 +1,104 @@
+# Commander
+1 Nekusar, the Mindrazer
+# Ramp
+1 Sol Ring
+1 Arcane Signet
+1 Dimir Signet
+1 Izzet Signet
+1 Rakdos Signet
+1 Talisman of Dominance
+1 Talisman of Creativity
+1 Talisman of Indulgence
+1 Fellwar Stone
+1 Dark Ritual
+1 Mana Vault
+# Punishment
+1 Underworld Dreams
+1 Spiteful Visions
+1 Fate Unraveler
+1 Psychosis Crawler
+1 Liliana's Caress
+1 Megrim
+1 Bloodchief Ascension
+1 Sheoldred, the Apocalypse
+1 Orcish Bowmasters
+1 Ob Nixilis, the Hate-Twisted
+# Wheels and draw
+1 Wheel of Fortune
+1 Windfall
+1 Reforge the Soul
+1 Howling Mine
+1 Rhystic Study
+1 Mystic Remora
+# Tutors and protection
+1 Demonic Tutor
+1 Vampiric Tutor
+1 Mystical Tutor
+1 Gamble
+1 Lightning Greaves
+1 Swiftfoot Boots
+# Interaction
+1 Counterspell
+1 Swan Song
+1 An Offer You Can't Refuse
+1 Mana Drain
+1 Force of Will
+1 Fierce Guardianship
+1 Cyclonic Rift
+1 Chaos Warp
+1 Feed the Swarm
+1 Blasphemous Act
+1 Toxic Deluge
+1 Rakdos Charm
+1 Deflecting Swat
+1 Vandalblast
+# Additional engines and finishers
+1 Jace's Archivist
+1 Dragon Mage
+1 Wheel of Fate
+1 Prosperity
+1 Blue Sun's Zenith
+1 Exsanguinate
+1 Fell Specter
+1 Master of the Feast
+1 Dictate of Kruphix
+1 Chasm Skulker
+1 Chrome Mox
+1 Lotus Petal
+1 Phyresis
+1 Niv-Mizzet, Parun
+1 Curiosity
+1 Chandra's Ignition
+# Lands
+1 Command Tower
+1 Exotic Orchard
+1 City of Brass
+1 Mana Confluence
+1 Underground Sea
+1 Volcanic Island
+1 Badlands
+1 Watery Grave
+1 Steam Vents
+1 Blood Crypt
+1 Morphic Pool
+1 Training Center
+1 Luxury Suite
+1 Polluted Delta
+1 Scalding Tarn
+1 Bloodstained Mire
+1 Marsh Flats
+1 Misty Rainforest
+1 Verdant Catacombs
+1 Wooded Foothills
+1 Flooded Strand
+1 Sulfur Falls
+1 Drowned Catacomb
+1 Dragonskull Summit
+1 Sulfurous Springs
+1 Underground River
+1 Shivan Reef
+1 Reflecting Pool
+1 Reliquary Tower
+3 Island
+2 Swamp
+2 Mountain

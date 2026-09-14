@@ -1,0 +1,97 @@
+# Commander
+1 Adrix and Nev, Twincasters
+# Ramp
+1 Sol Ring
+1 Arcane Signet
+1 Simic Signet
+1 Talisman of Curiosity
+1 Nature's Lore
+1 Three Visits
+1 Farseek
+1 Cultivate
+1 Kodama's Reach
+1 Sakura-Tribe Elder
+1 Birds of Paradise
+1 Llanowar Elves
+# Doubling and tokens
+1 Doubling Season
+1 Parallel Lives
+1 Myr Battlesphere
+1 Avenger of Zendikar
+1 Scute Swarm
+1 Deep Forest Hermit
+1 Hornet Queen
+1 Esix, Fractal Bloom
+1 Nyxbloom Ancient
+1 Rampaging Baloths
+1 Koma, Cosmos Serpent
+1 Rite of Replication
+1 Spitting Image
+1 Biovisionary
+1 Fable of Wolf and Owl
+1 Tireless Provisioner
+# Draw and finishers
+1 Skullclamp
+1 Rhystic Study
+1 Mystic Remora
+1 Beast Whisperer
+1 Guardian Project
+1 Garruk's Uprising
+1 Elemental Bond
+1 Shamanic Revelation
+1 Return of the Wildspeaker
+1 Craterhoof Behemoth
+1 Overwhelming Stampede
+1 Beastmaster Ascension
+# Tutors and recursion
+1 Worldly Tutor
+1 Green Sun's Zenith
+1 Eternal Witness
+1 Regrowth
+# Interaction
+1 Counterspell
+1 Swan Song
+1 An Offer You Can't Refuse
+1 Mana Drain
+1 Fierce Guardianship
+1 Cyclonic Rift
+1 Beast Within
+1 Pongify
+1 Rapid Hybridization
+1 Heroic Intervention
+1 Song of the Dryads
+# Additional engines and finishers
+1 Chasm Skulker
+1 Seedborn Muse
+1 Spore Swarm
+1 Overrun
+1 Growing Rites of Itlimoc
+1 Idol of Oblivion
+1 Desolation Twin
+1 Chrome Mox
+1 Mana Vault
+# Lands
+1 Command Tower
+1 Tropical Island
+1 Breeding Pool
+1 Rejuvenating Springs
+1 Yavimaya Coast
+1 Hinterland Harbor
+1 Dreamroot Cascade
+1 Flooded Grove
+1 Misty Rainforest
+1 Windswept Heath
+1 Wooded Foothills
+1 Verdant Catacombs
+1 Flooded Strand
+1 Polluted Delta
+1 Scalding Tarn
+1 Fabled Passage
+1 Gaea's Cradle
+1 Nykthos, Shrine to Nyx
+1 Reliquary Tower
+1 Alchemist's Refuge
+1 Boseiju, Who Endures
+1 Otawara, Soaring City
+7 Forest
+6 Island

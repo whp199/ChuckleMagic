@@ -1,5 +1,23 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.15.1: the /lmg/ showcase pod and the
+attachment may-gate (2026-09-14).** [decks/showcase-lmg](../decks/showcase-lmg/README.md)
+holds four 100-card Commander lists for the per-seat model showcase (Nekusar,
+Selvala, Adrix and Nev, Osgir) with a static audit (`scripts/showcase-audit.mjs`:
+349/349 entries executable, 545/545 rows served, legality and colour identity
+clean) and the practice-pod history that shaped them. The pod exposed one
+engine gap: "enchanted creature deals damage to an opponent, you may draw a
+card" (Curiosity) stacked and fell to the enactor, because the may-gate rung
+re-matched the trigger without the enchanted creature's id; the rung now tries
+the real subject, and the damageDealt matcher reads the damaged party for "to
+a player / an opponent / you" triggers, so the Aura no longer fires on damage
+to a creature (`scripts/drive-attached-may-gate.mjs`). 10,584 tests pass plus
+one expected failure across 561 files (16 new); lint/build pass with standing
+warnings. A fresh four-seat Practice pod with the showcase lists reached GAME
+OVER in round 15 after 118 s with zero stalls, zero refusals, all criteria held
+and a 1,267-line log with zero fallbacks. Next: Mox Diamond's entry
+replacement or Sylvan Library's draw-step choice. 0.15.1 remains the release.
+
 **Development checkpoint after 0.15.1: cluster 56 — the reanimation Auras
 (2026-09-13).** [The reanimation-Aura milestone](milestones/edhrec-reanimation-auras.md)
 serves Animate Dead's graveyard target, return and attachment, the

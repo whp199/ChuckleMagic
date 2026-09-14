@@ -413,6 +413,15 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     const playerOrWalker=/deals combat damage to a player or planeswalker/i.test(ability.trigger);
     if(playerOrWalker&&!(ctx.targetKind==='player'||/\bplaneswalker\b/i.test(ctx.targetTypeLine||'')))return false;
     if (!threshold && !playerOrWalker && !ability.grantedDamageTokens && ctx.firstForSource === false) return false;
+    // "deals damage to a player / an opponent / you" (Curiosity, Keen Sense)
+    // is not a hit on a creature or planeswalker: the generic damageDealt
+    // event carries every hit, so the matcher reads the damaged party off the
+    // payload. Refused only when the payload names what was hit — a payload
+    // without `targetKind` matches as it always did — and "a player or
+    // planeswalker" keeps its own arm above.
+    const toPlayer = String(ability.trigger || '').match(/deals (?:\d+ or more )?(?:combat |noncombat )?damage to (a player|an opponent|you)\b(?! or planeswalker)/i);
+    if (toPlayer && ctx.targetKind && ctx.targetKind !== 'player') return false;
+    if (toPlayer && ctx.defender && controller && (toPlayer[1].toLowerCase() === 'you' ? ctx.defender !== controller : toPlayer[1].toLowerCase() === 'an opponent' && ctx.defender === controller)) return false;
   }
   // EDHREC — an ENTRY qualifier ("a creature you control with flying
   // enters" — Dragon Tempest; "with power 3 or greater"): the event
