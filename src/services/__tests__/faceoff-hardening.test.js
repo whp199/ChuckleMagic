@@ -79,6 +79,42 @@ describe('the reply cut off before its actions', () => {
   });
 });
 
+describe('the request body', () => {
+  it('bounds reasoning on OpenRouter only', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok(ACTIONS));
+    vi.stubGlobal('fetch', fetchMock);
+    setAiConfig({ provider: 'openrouter', apiKey: 'k', model: 'm', baseUrl: 'https://openrouter.ai/api/v1' });
+    await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(bodyOf(fetchMock.mock.calls[0]).reasoning).toEqual({ effort: 'low' });
+    setAiConfig({ provider: 'openrouter', apiKey: '', model: 'gemma', baseUrl: 'http://localhost:1234/v1' });
+    await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(bodyOf(fetchMock.mock.calls[1]).reasoning).toBeUndefined();
+    expect(bodyOf(fetchMock.mock.calls[1]).max_tokens).toBe(4096);
+  });
+  it('asks for battlefield-only taps in the prompt', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok(ACTIONS));
+    vi.stubGlobal('fetch', fetchMock);
+    await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(bodyOf(fetchMock.mock.calls[0]).messages[1].content).toMatch(/a land still in your hand must be played with 'PLAY_LAND' first/);
+  });
+});
+
+describe('a lone action object', () => {
+  it('is read as an actions array of one, and a bare action too', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok('{"thoughtProcess":"x","dialogue":"y","actions":{"type":"PLAY_LAND","cardId":"ai_x"}}'))
+      .mockResolvedValueOnce(ok('{"type":"PASS_PHASE"}'));
+    vi.stubGlobal('fetch', fetchMock);
+    const one = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(one.actions).toEqual([{ type: 'PLAY_LAND', cardId: 'ai_x' }]);
+    expect(one.failure).toBeUndefined();
+    const bare = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(bare.actions).toEqual([{ type: 'PASS_PHASE' }]);
+    expect(bare.failure).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('a faceIndex on a single-faced land', () => {
   it('means "play this land": the front face, whatever the index', () => {
     const forest = { name: 'Forest', typeLine: 'Basic Land — Forest', layout: 'normal', rulesText: '({T}: Add {G}.)' };

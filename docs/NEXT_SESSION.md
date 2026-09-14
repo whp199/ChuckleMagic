@@ -1,5 +1,26 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.16.0: faceoff hardening, second pass
+(2026-09-14).** The second four-model game's capture: Qwen tapped two Forests
+for a three-mana cast the validator then refused, and the taps stood; Glimmer
+lost Command Tower the same way in a response window; Nemotron tapped lands
+still in its hand every main phase, and its reasoning ate whole completions
+(81-second empties); one Qwen reply put a single action object where the array
+goes and the seat was read as unreadable. Now: `pruneUnspentTaps`
+(src/engine/tapPlan.js) dry-runs a fresh action list on the seat's view
+through the same validator and applier and drops the mana taps when nothing
+they paid for went through (one `[Validator] Dropped N mana tap(s)` line; a
+resumed queue is never re-pruned); the TAP_CARD refusal names the hand and the
+way forward (PLAY_LAND first) and the prompt's mana rule says so; OpenRouter
+requests carry `reasoning: { effort: 'low' }` (OpenRouter only — a local
+server may not know the field); a lone action object, or a bare action, is
+read as an actions array of one. 10,641 tests pass plus one expected failure
+across 565 files (8 new); the two actor-prompt snapshots follow the wording. A
+fresh four-seat Practice pod reached GAME OVER on turn 14 after 119 s with
+zero stalls, zero refusals, all criteria held, a 1,812-line live log with zero
+fallbacks and no dropped taps (the practice actor's lists are unaffected).
+0.16.0 remains the release.
+
 **Development checkpoint after 0.16.0: faceoff hardening (2026-09-14).** The
 first four-model showcase game (Gemma 4, Qwen 3.8, Muse Glimmer, Nemotron 3.5
 Lightning over OpenRouter) left two seats without their turn-1 land, and the

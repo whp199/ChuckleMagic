@@ -236,6 +236,11 @@ export const validateAiAction = (state, action) => {
     case 'TAP_CARD': {
       const found = findOnBattlefield(state, action.cardId);
       if (!found || found.side !== 'ai') {
+        // Faceoff 2026-09-14 — Nemotron tapped lands still in its hand, twice a
+        // turn, and the line above told it nothing it could act on. The next
+        // prompt shows this line, so it says what to do instead.
+        const inHand = (state.aiHand || []).find(c => c.instanceId === action.cardId);
+        if (inHand) return { ok: false, reason: `TAP_CARD: "${inHand.name}" is in your HAND, not on the battlefield — it cannot be tapped. ${/\bland\b/i.test(inHand.typeLine || '') ? 'Play it first with PLAY_LAND (one land per turn), then tap it later in the same action list.' : 'Cast it first.'}`, action };
         return { ok: false, reason: `TAP_CARD: card ${action.cardId} is not on the AI battlefield or in its graveyard.`, action };
       }
       if (found.card.tapped) {

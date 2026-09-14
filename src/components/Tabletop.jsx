@@ -98,6 +98,7 @@ import { pushPaidSpellToStack } from '../engine/castPayment';
 import { tokenCopySpec } from '../engine/tokens';
 import { nextAsEntersChoice } from '../engine/asEnters';
 import { giftOf, giftRecipients, giftDescription } from '../engine/gift';
+import { pruneUnspentTaps } from '../engine/tapPlan';
 import AttackTargetModal from './AttackTargetModal';
 import { canTarget, hasProtectionFromSource, hasShroud, hasHexproof } from '../engine/targeting';
 import { observeTargetEvents } from '../engine/targetEvents';
@@ -3759,6 +3760,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // 3A — and every entry is tagged with it (`tagQueue`), so a parked
     // remainder knows its seat; the ref is the tag's fallback.
     aiQueueSeatRef.current = seat;
+    // Faceoff 2026-09-14 — before anything is applied: mana taps that pay for
+    // nothing are dropped (engine/tapPlan.js dry-runs the list on the seat's
+    // view). Only a FRESH list, whose entries carry no seat tag yet: a resumed
+    // run's entries were pruned when they first arrived, and its identity
+    // with the shared queue must not be disturbed.
+    if (actionsList.every(entry => untagAction(entry) === entry)) {
+      const { actions: kept, dropped } = pruneUnspentTaps(liveFor(seat), actionsList, { tokensData, sandboxMode });
+      if (dropped.length > 0) {
+        rawSetGameState(prev => chairUpdate(prev, seat, 'ai', s => ({ ...s,
+          logHistory: [...s.logHistory, `[Validator] Dropped ${dropped.length} mana tap(s) by AI (${dropped.join(', ')}): nothing in the plan could be paid for.`] })));
+        actionsList = kept;
+      }
+    }
     // SECOND fix pass (problem 1) — the list this run OWNS, tagged once and
     // held for the run's whole life: every `parkQueueFor` below gives back
     // exactly these entries and touches nothing else in the shared queue. A

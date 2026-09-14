@@ -556,7 +556,7 @@ To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your 
 
 For a spell with Delve, CAST_SPELL may include an optional \`delveIds\` array of your graveyard card IDs to exile as payment. Each pays one generic mana; colored mana still must be paid. Omit the array for automatic payment, or use [] to keep every graveyard card.
 
-1. **Mana Generation**: To cast a spell, you MUST have mana in your pool. You can generate mana by tapping a land permanent. Include a 'TAP_CARD' action for the land, and specify adding mana.
+1. **Mana Generation**: To cast a spell, you MUST have mana in your pool. You can generate mana by tapping a land permanent. Include a 'TAP_CARD' action for the land, and specify adding mana. Only permanents on YOUR BATTLEFIELD can be tapped — a land still in your hand must be played with 'PLAY_LAND' first (one per turn), and can then be tapped later in the same action list. Never tap a land unless the same action list spends its mana: floating mana is lost, and untapped lands are what let you respond on other players' turns.
 2. **Casting Spells & The Stack**: When you execute a 'CAST_SPELL' action, it does NOT resolve immediately. Instead, it enters the shared FILO **Stack**.
    - If the player has a spell on the stack and you are holding an Instant-speed spell (like *Counterspell*, *Arcane Denial*, or *Cancel*) and have enough mana in your pool, you can response-cast it to counter their threat!
    - When countering a spell, you MUST specify \`targetCardId\` as the instance ID of the card currently on the Stack that you want to counter, e.g.: \`{"type": "CAST_SPELL", "cardId": "your_counterspell_id", "payMana": {"U": 2}, "targetCardId": "player_spell_stack_id"}\`.
@@ -865,6 +865,12 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   headers['HTTP-Referer'] = 'https://chucklemagic.com';
   headers['X-Title'] = 'ChuckleMagic';
 
+  // Faceoff 2026-09-14 — a reasoning model behind OpenRouter (Nemotron 3.5)
+  // spent 81 seconds and the whole output cap on hidden reasoning and returned
+  // no content, twice. OpenRouter's unified `reasoning` parameter bounds it;
+  // sent only to OpenRouter, since a local OpenAI-compatible server may not
+  // know the field.
+  const isOpenRouter = baseUrl === OPENROUTER_BASE_URL.replace(/\/+$/, '');
   const makeBody = (withJsonFormat) => JSON.stringify({
     model,
     messages: [
@@ -873,6 +879,7 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
     ],
     temperature,
     max_tokens: MAX_OUTPUT_TOKENS,
+    ...(isOpenRouter ? { reasoning: { effort: 'low' } } : {}),
     ...(withJsonFormat ? { response_format: { type: 'json_object' } } : {})
   });
 
@@ -1100,6 +1107,14 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
       if (!cutOff(err)) throw err;
       record('ai-retry', { purpose: 'actor', reason: 'reply was not JSON (cut off?)', seat: options.seat ?? null, persona: options.persona ?? personality });
       parsed = await callLlmForJson(apiKey, prompt + CUT_OFF_NUDGE, callOpts);
+    }
+    // Faceoff 2026-09-14 — Qwen put ONE action object where the array goes
+    // (`"actions": {"type": "PLAY_LAND", …}`) and was read as unreadable for
+    // the rest of the game. An object with a `type` is an array of one; so is
+    // a reply that IS a bare action. The schema gate below still judges it.
+    if (parsed && typeof parsed === 'object') {
+      if (!Array.isArray(parsed.actions) && parsed.actions && typeof parsed.actions === 'object' && typeof parsed.actions.type === 'string') parsed = { ...parsed, actions: [parsed.actions] };
+      else if (parsed.actions === undefined && typeof parsed.type === 'string' && KNOWN_ACTION_TYPES.has(parsed.type)) parsed = { thoughtProcess: '', dialogue: '', actions: [parsed] };
     }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed.actions) && typeof parsed.thoughtProcess === 'string') {
       record('ai-retry', { purpose: 'actor', reason: 'reply had no actions array (cut off?)', seat: options.seat ?? null, persona: options.persona ?? personality });
