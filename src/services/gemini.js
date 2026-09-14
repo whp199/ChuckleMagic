@@ -547,7 +547,7 @@ LEGAL ACTIONS & INSTRUCTIONS
 =========================
 You must return a list of actions to perform on your turn. You can run multiple actions in sequence (like tapping lands for mana, then casting a spell).
 
-To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your "thoughtProcess" block before outputting your "actions". Specifically verify:
+To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your "thoughtProcess" block before outputting your "actions" — one short line per check, not an essay. Specifically verify:
 - Land Drop Limit: You are strictly limited to playing AT MOST one land per turn. Look at "Has Played Land This Turn" in the CURRENT GAME STATE section above. If it is YES, you have ALREADY played a land this turn, and you are STRICTLY FORBIDDEN from playing another land. You must NOT include any "PLAY_LAND" action in your action list. Doing so is an illegal move and will be blocked by the engine.
 - Stack-Pausing Spells (e.g. Brainstorm, Library Searches): Casting spells that suspend execution (like Brainstorm or library searches) will immediately halt the action queue and discard any subsequent actions in that list. You must NEVER speculatively plan subsequent plays or cast spells relying on un-drawn or searched cards in the same action list. Wait for the resolution and draw/search first, then execute subsequent actions in a new decision cycle.
 - Mana Math: Verify you tap enough lands to cover the exact colored and generic mana costs of any spells you cast.
@@ -587,7 +587,7 @@ OUTPUT FORMAT (STRICT JSON)
 You must reply with a valid JSON object ONLY. Do not wrap it in markdown code blocks unless it is standard raw JSON format. The JSON must match this structure exactly:
 
 {
-  "thoughtProcess": "Begin with a step-by-step Rules Audit (checking: land drop limit [max 1 per turn], mana math, summoning sickness, card starting zones, and Stack status). Then explain your strategic thinking, card evaluation, and planned moves in detail.",
+  "thoughtProcess": "A SHORT step-by-step Rules Audit (land drop limit [max 1 per turn], mana math, summoning sickness, card starting zones, Stack status), then your plan — under 120 words in total. A long thoughtProcess gets your reply cut off before its actions.",
   "dialogue": "A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.",
   "actions": [
     {
@@ -749,14 +749,28 @@ export const robustJsonParse = (text) => {
  * fetch with a timeout, plus one retry on 429 (respecting Retry-After, capped)
  * and one retry on 5xx / network failure.
  */
-const llmFetch = async (url, options, { timeoutMs = 60_000 } = {}) => {
+// Faceoff 2026-09-14 — a request the table no longer wants. A reply from an
+// abandoned match (the capture showed one 18 minutes old) used to land in the
+// next match as a failure and mark that match's seat offline. The per-match
+// signal Tabletop threads through `options.signal` aborts it instead, and the
+// error is marked `stale` so no caller counts it against the model.
+const staleAbort = (cause) => Object.assign(new Error('AI request abandoned: the match it was asked for is gone.'), { name: 'AbortError', stale: true, cause });
+
+const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null } = {}) => {
   const attempt = async () => {
+    if (signal?.aborted) throw staleAbort();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const onStale = () => controller.abort();
+    signal?.addEventListener('abort', onStale, { once: true });
     try {
       return await fetch(url, { ...options, signal: controller.signal });
+    } catch (err) {
+      if (signal?.aborted) throw staleAbort(err);
+      throw err;
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onStale);
     }
   };
 
@@ -764,6 +778,7 @@ const llmFetch = async (url, options, { timeoutMs = 60_000 } = {}) => {
   try {
     response = await attempt();
   } catch (err) {
+    if (err.stale) throw err;
     if (err.name === 'AbortError') {
       throw new Error(`AI request timed out after ${timeoutMs / 1000}s.`, { cause: err });
     }
@@ -789,7 +804,17 @@ const llmFetch = async (url, options, { timeoutMs = 60_000 } = {}) => {
  * Provider-agnostic "send prompt, get JSON back" used by all three AI roles.
  * Throws on any failure; callers decide their own fallback behavior.
  */
-const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, purpose = 'unknown', config = getAiConfig() } = {}) => {
+// Faceoff 2026-09-14 — the output cap. OpenAI-compatible providers default
+// max_tokens per model, and some default LOW: Nemotron's turn-1 reply was cut
+// off mid-"thoughtProcess" (~600 tokens) before its actions and read as a
+// pass. 4096 is comfortably more than any reply this prompt asks for.
+const MAX_OUTPUT_TOKENS = 4096;
+// The raw text of the last reply, for the capture: a reply that parsed to
+// something useless (Gemma's `{"thoughtProcess":-1,…}`) is unreadable from
+// the parsed object alone.
+let lastRawText = '';
+
+const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, purpose = 'unknown', config = getAiConfig(), signal = null } = {}) => {
   if (!config) throw new Error('No AI provider configured. Open the setup wizard to connect one.');
   const provider = config.provider;
 
@@ -802,9 +827,9 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature }
+          generationConfig: { responseMimeType: 'application/json', temperature, maxOutputTokens: MAX_OUTPUT_TOKENS }
         })
-      });
+      }, { signal });
       if (!response.ok) {
         const errText = await response.text();
         throw new Error(`Gemini API returned status ${response.status}: ${errText.slice(0, 300)}`);
@@ -826,6 +851,7 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
       responseText = await send();
     }
     if (!responseText) throw new Error('Gemini API returned an empty response.');
+    lastRawText = String(responseText);
     return robustJsonParse(responseText);
   }
 
@@ -846,14 +872,15 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
       { role: 'user', content: prompt }
     ],
     temperature,
+    max_tokens: MAX_OUTPUT_TOKENS,
     ...(withJsonFormat ? { response_format: { type: 'json_object' } } : {})
   });
 
   const send = async () => {
-    let r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(true) });
+    let r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(true) }, { signal });
     if (r.status === 400) {
       // Backend may not support strict json_object mode — retry without it
-      r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(false) });
+      r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(false) }, { signal });
     }
     if (!r.ok) {
       const errText = await r.text();
@@ -887,6 +914,7 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
     responseText = await send();
   }
   if (!responseText) throw new Error('OpenAI-Compatible API returned an empty response.');
+  lastRawText = String(responseText);
   return robustJsonParse(responseText);
 };
 
@@ -919,12 +947,17 @@ const callLlmForJson = async (apiKey, prompt, opts = {}) => {
     seat,
     persona
   });
+  lastRawText = '';
   try {
     const parsed = await callLlmRaw(apiKey, prompt, { ...opts, config });
-    record('ai-response', { purpose, ms: Date.now() - startedAt, response: parsed, seat, persona });
+    // Faceoff 2026-09-14 — a reply that parsed but carries no actions array is
+    // the one shape the parsed object cannot explain; the raw head can.
+    const rawHead = ['actor', 'response'].includes(purpose) && !Array.isArray(parsed?.actions) ? { rawHead: lastRawText.slice(0, 400) } : {};
+    record('ai-response', { purpose, ms: Date.now() - startedAt, response: parsed, seat, persona, ...rawHead });
     return parsed;
   } catch (err) {
-    record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message, seat, persona });
+    if (err.stale) { record('ai-abort', { purpose, ms: Date.now() - startedAt, reason: 'the match changed', seat, persona }); throw err; }
+    record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message, seat, persona, ...(lastRawText ? { rawHead: lastRawText.slice(0, 400) } : {}) });
     throw err;
   }
 };
@@ -1048,11 +1081,30 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
 
   const prompt = compileGameStatePrompt(gameState, personality);
   try {
-    const parsed = await callLlmForJson(apiKey, prompt, {
+    const callOpts = {
       systemMessage: 'You are playing Magic: The Gathering Commander tabletop against a human player. Return strictly valid JSON conforming exactly to the requested MtG format instruction.',
       temperature: 0.7, purpose: 'actor', config,
-      seat: options.seat, persona: options.persona ?? personality
-    });
+      seat: options.seat, persona: options.persona ?? personality, signal: options.signal ?? null
+    };
+    // Faceoff 2026-09-14 — a reply CUT OFF before its actions used to become a
+    // pass: as unterminated JSON (a parse error), or as an object holding a
+    // thoughtProcess and nothing else (Nemotron's turn 1, mid-sentence). Either
+    // is asked once more with a brevity nudge; a second miss is the failure the
+    // schema check below reports. A stale abort or a transport error is not a
+    // cut-off reply and is not retried here.
+    const cutOff = (err) => err instanceof SyntaxError || /No JSON found/i.test(err?.message || '');
+    let parsed;
+    try {
+      parsed = await callLlmForJson(apiKey, prompt, callOpts);
+    } catch (err) {
+      if (!cutOff(err)) throw err;
+      record('ai-retry', { purpose: 'actor', reason: 'reply was not JSON (cut off?)', seat: options.seat ?? null, persona: options.persona ?? personality });
+      parsed = await callLlmForJson(apiKey, prompt + CUT_OFF_NUDGE, callOpts);
+    }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed.actions) && typeof parsed.thoughtProcess === 'string') {
+      record('ai-retry', { purpose: 'actor', reason: 'reply had no actions array (cut off?)', seat: options.seat ?? null, persona: options.persona ?? personality });
+      parsed = await callLlmForJson(apiKey, prompt + CUT_OFF_NUDGE, callOpts);
+    }
 
     // Schema check: actions must be an array of known types; unknown ones are dropped
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.actions)) {
@@ -1099,10 +1151,15 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
     // of one event across two layers — the log line would still have to come
     // from the component, which owns the log. The caller gets the transition
     // and says everything.
+    // Faceoff 2026-09-14 — a request the table abandoned is not the model's
+    // failure: no health note, no announcement, just a pass nobody applies.
+    if (error.stale) return { thoughtProcess: 'The match changed before the model answered.', dialogue: '', actions: [{ type: 'PASS_PHASE' }] };
     const { kind, announce } = noteAiFailure(error, gameState?.turnNumber ?? null, seat);
     return getFallbackActionList(error, { kind, announce, seat });
   }
 };
+
+const CUT_OFF_NUDGE = '\n\nIMPORTANT: your previous reply was cut off before its "actions" array. Keep "thoughtProcess" under 60 words this time and return the complete JSON object.';
 
 /**
  * Builds the comprehensive rules and battlefield context prompt for the AI Judge
@@ -1550,7 +1607,7 @@ export const queryAiEnactor = async (apiKey, gameState, stackItem, options = {})
   try {
     const parsed = await callLlmForJson(apiKey, prompt, {
       systemMessage: 'You are a certified Level 3 Magic: The Gathering Tournament Rules Judge officiating a match. Return strictly valid JSON containing game mutations.',
-      temperature: 0.1, purpose: 'enactor',
+      temperature: 0.1, purpose: 'enactor', signal: options.signal ?? null,
       seat: options.seat, persona: options.persona
     });
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.mutations)) {
@@ -1705,7 +1762,7 @@ export const queryAiChat = async (apiKey, gameState, history, playerMessage, per
   try {
     const parsed = await callLlmForJson(apiKey, prompt, {
       systemMessage: 'You are a Magic: The Gathering opponent engaged in playful table banter. Return strictly valid JSON with a "reply" string. You have ZERO authority over the game state.',
-      temperature: 0.9, purpose: 'chat', config,
+      temperature: 0.9, purpose: 'chat', config, signal: options.signal ?? null,
       seat: options.seat, persona: options.persona ?? personality
     });
     if (!parsed || typeof parsed.reply !== 'string') {

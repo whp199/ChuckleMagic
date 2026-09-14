@@ -1,0 +1,120 @@
+// Faceoff 2026-09-14 — what the four-model showcase game exposed on OUR side
+// (the capture: two seats never played their turn-1 land):
+//   · a model's reply cut off before its actions read as a pass → one retry
+//     with a brevity nudge, and an explicit output cap on the request;
+//   · a `faceIndex` on a single-faced land was refused as "not a land";
+//   · a reply from an abandoned match landed in the next one as a failure and
+//     marked that match's seat offline → a per-match abort signal, and a stale
+//     abort is never a model failure.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k), clear: () => store.clear(), get length() { return store.size; }, key: (i) => [...store.keys()][i]
+};
+const { queryGeminiAi } = await import('../gemini');
+const { setAiConfig } = await import('../aiConfig');
+const { getAiHealth, resetAiHealth } = await import('../aiHealth');
+const { landFaceForPlay, hasLandFace } = await import('../../engine/modalFaces');
+
+const ok = (content) => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }), text: async () => '' });
+const bodyOf = (call) => JSON.parse(call[1].body);
+const ACTIONS = JSON.stringify({ thoughtProcess: 'short', dialogue: 'hi', actions: [{ type: 'PLAY_LAND', cardId: 'ai_x' }, { type: 'PASS_PHASE' }] });
+const CUT_OFF = '{"thoughtProcess":"Step-by-step Rules Audit: 1. Land Drop Limit: NO, so I may play a land. 2. Stack empty. Planned moves: play Plains, then TAP_CARD for that Plai';
+const state = {
+  playerBattlefield: [], aiBattlefield: [], playerGraveyard: [], aiGraveyard: [], playerHand: [], aiHand: [],
+  playerLibrary: [], aiLibrary: [], playerExile: [], aiExile: [],
+  playerCommandZone: { commander: null, taxCount: 0, inZone: false }, aiCommandZone: { commander: null, taxCount: 0, inZone: false },
+  playerLife: 40, aiLife: 40, playerManaPool: {}, aiManaPool: {}, stack: [], logHistory: [], currentPhase: 'main1', activePlayer: 'ai', turnNumber: 1
+};
+beforeEach(() => { resetAiHealth(); setAiConfig({ provider: 'openrouter', apiKey: 'k', model: 'm', baseUrl: 'https://example.invalid/api/v1' }); });
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
+
+describe('the reply cut off before its actions', () => {
+  it('is asked once more with a brevity nudge, and the second reply is used', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(ok(CUT_OFF)).mockResolvedValueOnce(ok(ACTIONS));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(res.actions.map(a => a.type)).toEqual(['PLAY_LAND', 'PASS_PHASE']);
+    expect(res.failure).toBeUndefined();
+    const second = bodyOf(fetchMock.mock.calls[1]);
+    expect(second.messages[1].content).toMatch(/IMPORTANT: your previous reply was cut off before its "actions" array/);
+    expect(bodyOf(fetchMock.mock.calls[0]).messages[1].content).not.toMatch(/IMPORTANT: your previous reply/);
+    expect(getAiHealth('ai').down).toBe(false);
+  });
+  it('is a failure when the second reply is cut off too, and every request carries the output cap', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok(CUT_OFF));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(res.actions).toEqual([{ type: 'PASS_PHASE' }]);
+    expect(res.failure?.seat).toBe('ai');
+    for (const call of fetchMock.mock.calls) expect(bodyOf(call).max_tokens).toBe(4096);
+    expect(getAiHealth('ai').down).toBe(true);
+  });
+  it('also retries a complete object that carries a thoughtProcess and no actions', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(ok('{"thoughtProcess":"Rules Audit: fine. Plan: play a land.","dialogue":"hm"}')).mockResolvedValueOnce(ok(ACTIONS));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(res.actions.map(a => a.type)).toEqual(['PLAY_LAND', 'PASS_PHASE']);
+    expect(getAiHealth('ai').down).toBe(false);
+  });
+  it('does not retry a reply that carries no thoughtProcess string (nothing was cut off)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok('{"thoughtProcess":-1,"dialogue":-1,"actions":-1}'));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.actions).toEqual([{ type: 'PASS_PHASE' }]);
+    expect(res.failure?.seat).toBe('ai');
+  });
+  it('asks for a short audit in the prompt', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok(ACTIONS));
+    vi.stubGlobal('fetch', fetchMock);
+    await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    const prompt = bodyOf(fetchMock.mock.calls[0]).messages[1].content;
+    expect(prompt).toMatch(/one short line per check, not an essay/);
+    expect(prompt).toMatch(/under 120 words in total/);
+  });
+});
+
+describe('a faceIndex on a single-faced land', () => {
+  it('means "play this land": the front face, whatever the index', () => {
+    const forest = { name: 'Forest', typeLine: 'Basic Land — Forest', layout: 'normal', rulesText: '({T}: Add {G}.)' };
+    expect(landFaceForPlay(forest, 1)).toBe(forest);
+    expect(landFaceForPlay(forest, 0)).toBe(forest);
+    expect(landFaceForPlay(forest)).toBe(forest);
+    expect(hasLandFace(forest)).toBe(true);
+    const signet = { name: 'Simic Signet', typeLine: 'Artifact', layout: 'normal' };
+    expect(landFaceForPlay(signet, 1)).toBeNull();
+    expect(landFaceForPlay(signet)).toBeNull();
+  });
+});
+
+describe('a request the match abandoned', () => {
+  it('is aborted through the per-match signal, counts as no failure, and is never retried', async () => {
+    const ac = new AbortController();
+    const fetchMock = vi.fn().mockImplementation((url, opts) => new Promise((resolve, reject) => {
+      opts.signal.addEventListener('abort', () => reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })));
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const pending = queryGeminiAi('k', state, 'default', { seat: 'ai', signal: ac.signal });
+    await new Promise(r => setTimeout(r, 20));
+    ac.abort();
+    const res = await pending;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.actions).toEqual([{ type: 'PASS_PHASE' }]);
+    expect(res.failure).toBeUndefined();
+    expect(getAiHealth('ai').down).toBe(false);
+  });
+  it('an already-aborted signal never sends the request', async () => {
+    const ac = new AbortController(); ac.abort();
+    const fetchMock = vi.fn().mockResolvedValue(ok(ACTIONS));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai', signal: ac.signal });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.failure).toBeUndefined();
+    expect(getAiHealth('ai').down).toBe(false);
+  });
+});

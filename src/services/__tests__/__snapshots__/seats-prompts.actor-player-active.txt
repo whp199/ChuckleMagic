@@ -103,7 +103,7 @@ LEGAL ACTIONS & INSTRUCTIONS
 =========================
 You must return a list of actions to perform on your turn. You can run multiple actions in sequence (like tapping lands for mana, then casting a spell).
 
-To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your "thoughtProcess" block before outputting your "actions". Specifically verify:
+To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your "thoughtProcess" block before outputting your "actions" — one short line per check, not an essay. Specifically verify:
 - Land Drop Limit: You are strictly limited to playing AT MOST one land per turn. Look at "Has Played Land This Turn" in the CURRENT GAME STATE section above. If it is YES, you have ALREADY played a land this turn, and you are STRICTLY FORBIDDEN from playing another land. You must NOT include any "PLAY_LAND" action in your action list. Doing so is an illegal move and will be blocked by the engine.
 - Stack-Pausing Spells (e.g. Brainstorm, Library Searches): Casting spells that suspend execution (like Brainstorm or library searches) will immediately halt the action queue and discard any subsequent actions in that list. You must NEVER speculatively plan subsequent plays or cast spells relying on un-drawn or searched cards in the same action list. Wait for the resolution and draw/search first, then execute subsequent actions in a new decision cycle.
 - Mana Math: Verify you tap enough lands to cover the exact colored and generic mana costs of any spells you cast.
@@ -140,7 +140,7 @@ OUTPUT FORMAT (STRICT JSON)
 You must reply with a valid JSON object ONLY. Do not wrap it in markdown code blocks unless it is standard raw JSON format. The JSON must match this structure exactly:
 
 {
-  "thoughtProcess": "Begin with a step-by-step Rules Audit (checking: land drop limit [max 1 per turn], mana math, summoning sickness, card starting zones, and Stack status). Then explain your strategic thinking, card evaluation, and planned moves in detail.",
+  "thoughtProcess": "A SHORT step-by-step Rules Audit (land drop limit [max 1 per turn], mana math, summoning sickness, card starting zones, Stack status), then your plan — under 120 words in total. A long thoughtProcess gets your reply cut off before its actions.",
   "dialogue": "A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.",
   "actions": [
     {

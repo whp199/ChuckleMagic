@@ -229,3 +229,17 @@ For a character showcase, keep each character's deck. For any claim about which
 model plays better, rotate decks and starting seats over several games: this
 lineup intentionally gives the characters different strategic jobs. The selected
 lists have not yet established an even win-rate distribution.
+
+## What the first faceoff exposed
+
+The first four-model game (Gemma 4, Qwen 3.8, Muse Glimmer and Nemotron 3.5
+Lightning through OpenRouter) left two seats without a turn-1 land. Its
+capture split the blame. On the engine's side, since fixed: a reply cut off
+before its actions was read as a pass (verbose models spent their output on
+the rules audit, and no output cap was set), a `faceIndex` on a single-faced
+land was refused as "not a land", and replies from abandoned games landed in
+the next one as failures. On the models' side, refused correctly: Glimmer
+named Simic Signet in its land drop, and both Glimmer and Nemotron tried to
+play a land during the declare-attackers step after their main phase had
+passed. Expect the smaller or slower models to lose an occasional land drop
+to the second kind of miss; the game log's `[Validator]` lines say which.

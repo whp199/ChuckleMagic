@@ -25,7 +25,10 @@ export const modalLandFaces=card=>{
 
 export const landFaceForPlay=(card,index)=>{
  if(!card)return null;
- if(card.layout!=='modal_dfc')return (index===undefined||index===0)&&/\bland\b/i.test(card.typeLine||'')?card:null;
+ // Faceoff 2026-09-14 — a model that attaches `faceIndex` to a single-faced
+ // land (Glimmer's Forest with faceIndex 1) meant "play this land": the index
+ // only means something on a modal double-faced card, so here it is ignored.
+ if(card.layout!=='modal_dfc')return /\bland\b/i.test(card.typeLine||'')?card:null;
  const faces=modalLandFaces(card),face=faces.find(f=>f.index===(index??faces[0]?.index));
  if(!face)return null;
  const front=restoreModalFront(card);

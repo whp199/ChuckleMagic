@@ -1,5 +1,26 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.16.0: faceoff hardening (2026-09-14).** The
+first four-model showcase game (Gemma 4, Qwen 3.8, Muse Glimmer, Nemotron 3.5
+Lightning over OpenRouter) left two seats without their turn-1 land, and the
+capture put three causes on our side: a reply cut off before its actions read
+as a pass (no output cap on OpenAI-compatible requests, and a prompt asking
+for a long audit); a `faceIndex` on a single-faced land was refused as "not a
+land"; and replies from abandoned matches (one 18 minutes old) landed in the
+next match as failures and marked its seat offline. Now: `max_tokens` 4096 on
+every OpenAI-compatible request (and Gemini's `maxOutputTokens`); a cut-off
+actor reply — unterminated JSON, or an object with a thoughtProcess and no
+actions — is asked once more with a brevity nudge before it counts as a
+failure; the prompt asks for a short audit under 120 words; `landFaceForPlay`
+ignores the index on a non-modal card; every model call carries a per-match
+AbortController signal (aborted on a new board and on unmount), and a stale
+abort is recorded as `ai-abort`, never as a health failure; replies that parse
+without actions and parse failures record a 400-character `rawHead` in the
+capture. 8 tests (`faceoff-hardening.test.js`), the two actor-prompt snapshots
+updated for the wording. Model-side misses the engine rightly refused: Glimmer
+named Simic Signet in a PLAY_LAND, and Glimmer and Nemotron tried to play a
+land in the declare-attackers step. 0.16.0 remains the release.
+
 **Release 0.16.0 — Fights, Gifts, and Getaways (2026-09-14).** Tagged v0.16.0
 from this commit with clusters 54–58 (fight, imprint from hand, the
 reanimation Auras, gift, dash) and the /lmg/ showcase pod inside it; the

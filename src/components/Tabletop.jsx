@@ -527,6 +527,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // failure would then read as "still down, same reason", announce nothing, and
   // the badge would never appear for a game that is just as broken.
   useEffect(() => { resetAiHealth(); }, []);
+  // Faceoff 2026-09-14 — every model call of this match carries this signal;
+  // a new board (the generation bump) or this table unmounting aborts what is
+  // still in flight, so a reply from an abandoned match never lands here.
+  const matchAbortRef = useRef(new AbortController());
+  useEffect(() => () => { matchAbortRef.current.abort(); }, []);
   // …and the session practice override, for the same reason: it is a
   // page-lifetime module variable and this component remounts per match, so a
   // match that ended on the fallback must not silently start the next one on
@@ -3451,7 +3456,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!byPolicy) noteLlmCall(seat, 'response');
       const res = byPolicy
         ? generateDummyResponse(live)
-        : await queryAiResponse(apiKey, promptViewOf(live, seat), persona, { seat, persona, responsePolicy });
+        : await queryAiResponse(apiKey, promptViewOf(live, seat), persona, { seat, persona, responsePolicy, signal: matchAbortRef.current.signal });
       if (tableGenRef.current !== gen) return;   // the replacement board owns its own flags
       const actions = (res.actions || []).filter(Boolean);
       announceAiHealth(res.failure);
@@ -4198,7 +4203,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (!canSpeak(live, seat)) return;
       setTyping(seat, true);
       noteLlmCall(seat, 'chat');
-      const options = pod ? { speaker, others: othersFor(live, seat), seat, persona } : { speaker, seat, persona };
+      const options = { ...(pod ? { speaker, others: othersFor(live, seat), seat, persona } : { speaker, seat, persona }), signal: matchAbortRef.current.signal };
       queryAiChat(apiKey, promptViewOf(liveFor(seat), seat), seatChatRef.current[seat] || [], heard, persona, options)
         .then(res => {
           const line = String(res?.reply || '').trim();
@@ -4343,7 +4348,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const persona = personaFor(seat);
       noteLlmCall(seat, 'actor');
       const response = await queryGeminiAi(apiKey, promptViewOf(currentState, seat), persona,
-        { seat, persona, responsePolicy: responsePolicyOf(gameStateRef.current || currentState, seat) });
+        { seat, persona, responsePolicy: responsePolicyOf(gameStateRef.current || currentState, seat), signal: matchAbortRef.current.signal });
       if (tableGenRef.current !== gen) return;
       // 0.7.16 — the outage reaches the GAME LOG, which is the surface a player
       // scrolls back through. The toast raised in gemini.js is gone in 4.2s and
@@ -7621,7 +7626,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       noteLlmCall(asSeat(itemToResolve.controller, 'player'), 'enactor');
       const response = await queryAiEnactor(apiKey, gameStateRef.current || gameState, itemToResolve, {
         seat: itemToResolve.controller,
-        persona: seatPersonaId(gameStateRef.current || gameState, itemToResolve.controller) || null
+        persona: seatPersonaId(gameStateRef.current || gameState, itemToResolve.controller) || null,
+        signal: matchAbortRef.current.signal
       });
       if (tableGenRef.current !== resolutionGeneration) return;
 
@@ -10036,6 +10042,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // it would have cleared are cleared here, so the loaded board is
         // never parked on "AI Deciding…" for a chair that decided nothing.
         tableGenRef.current += 1;
+        matchAbortRef.current.abort(); matchAbortRef.current = new AbortController();
         setIsAiThinking(false); setIsAiExecuting(false); aiRespondingRef.current = false;
         setIsResolvingSpell(false); setResolvingCard(null); setPassUntilEmpty(false);
         undoGroupActive.current = false;
