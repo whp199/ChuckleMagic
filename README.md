@@ -10,10 +10,14 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.15.1** adds Etali’s entry, poison and proliferate, infect/wither,
-attached damage abilities, split second, combat evasion, Pact payments, and
-continuous win/loss protection. See the [release notes](docs/milestones/poison-pacts-protection-0151.md)
+Version **0.16.0** adds fight and damage-received triggers, imprint from hand,
+the reanimation Auras, gift, dash and Ragavan's Treasure-and-impulse trigger,
+plus a four-deck showcase pod. See the [release notes](docs/milestones/fights-gifts-getaways-0160.md)
 for scope and validation.
+
+Version 0.15.1 added Etali’s entry, poison and proliferate, infect/wither,
+attached damage abilities, split second, combat evasion, Pact payments, and
+continuous win/loss protection ([release notes](docs/milestones/poison-pacts-protection-0151.md)).
 
 Version 0.15.0 introduced **Appearance & profile** on the home screen
 and beside your battlefield: choose Obsidian, Midnight or High Contrast, and
@@ -48,8 +52,8 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.15.1 expands Commander rules support with poison, Pacts, split second,
-and win/loss protection. See the [release notes](docs/milestones/poison-pacts-protection-0151.md).
+Version 0.16.0 expands Commander rules support with fight, imprint, reanimation
+Auras, gift and dash. See the [release notes](docs/milestones/fights-gifts-getaways-0160.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

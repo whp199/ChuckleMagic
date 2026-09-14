@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Release 0.16.0 — Fights, Gifts, and Getaways (2026-09-14).** Tagged v0.16.0
+from this commit with clusters 54–58 (fight, imprint from hand, the
+reanimation Auras, gift, dash) and the /lmg/ showcase pod inside it; the
+release notes are
+[milestones/fights-gifts-getaways-0160.md](milestones/fights-gifts-getaways-0160.md).
+Validation at the tag: 10,625 tests plus one expected failure across 563
+files; lint/build with standing warnings; precon audit zero gaps; fixed
+top-1,000 912 buckets and 1,671/1,837 served rows with 134 gap cards; the last
+four-seat Practice pod passed in 120 s with zero stalls or refusals. 0.16.0 is
+the release baseline; clusters continue on main (next: Sneak Attack's
+hand-to-battlefield put, or Mox Diamond's entry replacement).
+
 **Development checkpoint after 0.15.1: cluster 58 — dash and the
 damaged-player impulse (2026-09-14).** [The dash
 milestone](milestones/edhrec-dash.md) serves Ragavan, Nimble Pilferer: dash as
