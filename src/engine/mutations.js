@@ -2291,6 +2291,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // turn" (The One Ring), with Teferi's Protection's "your life total
         // can't change" riding the same stamp. Cleared by the turn advance
         // when that player's next turn begins.
+        // EDHREC cluster 57 — the caster's own hexproof until end of turn
+        // ("You and permanents you control gain hexproof", Dawn's Truce).
+        case 'GRANT_PLAYER_HEXPROOF': {
+          const side = asSeat(mut.side || controller, 'player');
+          updated = stampPlayerProtection(updated, side, { hexproof: true, source: mut.sourceName || null });
+          logs.push(protectionLogLine(side, playerProtectionFor(updated, side)));
+          break;
+        }
         case 'GRANT_PLAYER_PROTECTION': {
           // Any seat's own row — playerProtection.js keys it by seat id (the
           // legacy 'AI' token and the 'player' bias read as they always did).

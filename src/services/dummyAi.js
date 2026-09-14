@@ -138,7 +138,37 @@ import { aimSeats, aimedPolarity, POLARITY } from '../engine/polarity';
 // opponent, and the seat it attacks is the threat policy's answer.
 import { chooseOpponent } from '../engine/threat';
 import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor } from '../engine/seats';
+import { giftOf, giftRecipients } from '../engine/gift';
 import { attackersAimedAt, attackOptionsFor } from '../engine/attackers';
+
+// EDHREC cluster 57 — the practice seat's gift promise (engine/gift.js).
+// A promise that WIDENS the target (Into the Flood Maw's "instead return
+// target nonland permanent") is made only when it unlocks a target the
+// printed form cannot reach, and goes to an opponent who does not control
+// that target when there is one; a promise that ADDS an effect (Dawn's
+// Truce's indestructible) is always made. The recipient is the opponent
+// with the least life — the seat the gift helps least.
+const giftChoiceOf = (card) => card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {};
+export const aiGiftPromise = (state, card) => {
+  const recipients = giftRecipients(state, 'ai');
+  if (!recipients.length) return false;
+  const promised = { ...card, giftPromised: recipients[0] };
+  const lowestLife = seats => [...seats].sort((a, b) => (state[zoneKey(a, 'Life')] || 0) - (state[zoneKey(b, 'Life')] || 0))[0];
+  const candidatesFor = spec => spec && (!spec.zone || spec.zone === 'battlefield')
+    ? zoneTargetCandidates(state, { ...spec, zone: 'battlefield', sourceCard: card }, 'ai').filter(c => c.owner !== 'ai') : [];
+  const baseSpec = compiledSpellTargetSpec(card), promisedSpec = compiledSpellTargetSpec(promised);
+  if (promisedSpec && promisedSpec.hint !== baseSpec?.hint) {
+    const base = candidatesFor(baseSpec);
+    const wider = candidatesFor(promisedSpec).filter(c => !base.some(b => b.instanceId === c.instanceId));
+    if (base.length || !wider.length) return false;
+    const owners = new Set(wider.map(c => c.owner));
+    const others = recipients.filter(seat => !owners.has(seat));
+    return lowestLife(others.length ? others : recipients);
+  }
+  const count = c => compiledSpellEffects(c).reduce((n, a) => n + (a.effects || []).length, 0);
+  return count(promised) > count(card) ? lowestLife(recipients) : false;
+};
+export const withAiGiftPromise = (state, card) => giftOf(card) && card.giftPromised === undefined ? { ...card, giftPromised: aiGiftPromise(state, card) } : card;
 
 // The legacy attack token for the human's chair: every reader of
 // `DECLARE_ATTACK.target` accepts it, and the two-seat list is pinned on it.
@@ -581,7 +611,11 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     }
     candidates.sort((a, b) => totalManaCost(a.cost) - totalManaCost(b.cost));
 
-    for (const { card, cost } of candidates) {
+    for (const candidate of candidates) {
+      const cost = candidate.cost;
+      // EDHREC cluster 57 — a gift spell carries the practice seat's promise
+      // from here on, so every spec and target below reads the promised form.
+      const card = withAiGiftPromise(gameState, candidate.card);
       if(printedCastTimingProblem(card,castState,'ai'))continue;
       if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
       const escalating = escalateTapCost(card);
@@ -629,9 +663,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           if (!proposedPayment.ok) continue;
           const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
           if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
-          return { payment: proposedPayment, xValue: proposedX, castChoices: selection };
+          return { payment: proposedPayment, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card) } };
         }
-        return { payment: null, xValue: 0, castChoices: {} };
+        return { payment: null, xValue: 0, castChoices: giftChoiceOf(card) };
       };
       // One mode pays no escalate cost. This is only an initial mana check;
       // the actual subset and every tap are planned jointly below.

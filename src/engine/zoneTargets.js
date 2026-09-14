@@ -167,12 +167,12 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     const statics = computeStatics(state);
     const live = findPermanent(state,spec.sourceCard?.instanceId)?.card;
     const source = live&&(live.enteredAt??null)===(spec.sourceCard?.enteredAt??null)?live:spec.sourceCard;
-    return [...legalPlayerTargets(state).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
+    return [...legalPlayerTargets(state,controller).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
       ...liveSeats(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut &&
         /\b(?:creature|planeswalker)\b/i.test(effectiveTypeLine(card,statics)) && canTarget(source,controller,card,side,statics))
         .map(card=>({...card,owner:side})))];
   }
-  if (spec?.zone === 'players') return legalPlayerTargets(state)
+  if (spec?.zone === 'players') return legalPlayerTargets(state,controller)
     .filter(side => !spec.excludeIds?.includes(side) && (!spec.opponentOnly || side !== controller) && (!spec.ownSideOnly || side === controller))
     .map(side => ({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true}));
   if (spec?.zone === 'stack') return (state.stack || []).filter(item => item.instanceId !== spec.excludeStackId && spec.legal(item,null,state))

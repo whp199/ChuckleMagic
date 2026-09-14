@@ -1,0 +1,18 @@
+{
+  "name": "gift",
+  "note": "Gift (cluster 57): the human's promise before targeting, Into the Flood Maw's promised bounce of a nonland permanent, Dawn's Truce's hexproof and promised indestructible, and the practice seat's own promise.",
+  "turn": 5,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    { "id": "player", "kind": "human" },
+    { "id": "ai", "kind": "ai", "personaId": "chandra" },
+    { "id": "ai2", "kind": "ai", "personaId": "jace" },
+    { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+  ],
+  "player": { "battlefield": ["Grizzly Bears", "Island", "Island", "Plains", "Plains"], "hand": ["Into the Flood Maw", "Dawn's Truce"], "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "ai": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "ai2": { "battlefield": ["Sol Ring"], "library": ["Forest", "Forest", "Forest", "Forest"] },
+  "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

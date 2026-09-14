@@ -657,7 +657,8 @@ export const loadScenario = async (spec) => {
     }
     return {
       instanceId: generateInstanceId('stack'),
-      card: { ...data, instanceId: generateInstanceId(controller), owner: controller },
+      card: { ...data, instanceId: generateInstanceId(controller), owner: controller,
+        ...(item.giftPromised === false || sides.includes(item.giftPromised) ? { giftPromised: item.giftPromised } : {}) },
       controller,
       targetCardId,
       countered: !!item.countered,
@@ -926,7 +927,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       controller: i.controller,
       ...(i.countered ? { countered: true } : {}),
       ...(i.isAbility || i.card?.isAbility ? { isAbility: true } : {}),
-      ...(i.isTrigger || i.card?.isTrigger ? { isTrigger: true } : {})
+      ...(i.isTrigger || i.card?.isTrigger ? { isTrigger: true } : {}),
+      // EDHREC cluster 57 — a gift spell's promise (a seat, or false).
+      ...(i.card?.giftPromised !== undefined ? { giftPromised: i.card.giftPromised } : {})
     }))
   };
 };

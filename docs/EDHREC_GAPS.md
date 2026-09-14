@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 56
+# EDHREC gaps after cluster 57
 
-The fixed top-1,000 audit has 137 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 135 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -20,7 +20,11 @@ Chrome Mox's imprinted-colour mana and Isochron Scepter's free copy.
 [Cluster 56](milestones/edhrec-reanimation-auras.md) serves the reanimation
 Auras: Animate Dead's graveyard target and return, the leave-sacrifice both it
 and Necromancy print, and Necromancy's self-flash with its cleanup sacrifice.
-Next: Mox Diamond's entry replacement or Sylvan Library's draw-step choice.
+[Cluster 57](milestones/edhrec-gift.md) serves gift: the promise made at cast,
+the "If the gift was promised" gates, the gift delivered before the spell's
+other effects, and a player's own hexproof until end of turn.
+Next: Ragavan's dash and Treasure-and-impulse trigger, or Mox Diamond's entry
+replacement.
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -35,7 +39,6 @@ Next: Mox Diamond's entry replacement or Sylvan Library's draw-step choice.
 | The Ozolith | 0/2 |
 | Finale of Devastation | 0/1 |
 | Sevinne's Reclamation | 0/2 |
-| Dawn's Truce | 0/2 |
 | Arena of Glory | 2/3 |
 | Dauthi Voidwalker | 1/3 |
 | Underworld Breach | 0/2 |
@@ -97,7 +100,6 @@ Next: Mox Diamond's entry replacement or Sylvan Library's draw-step choice.
 | Aggravated Assault | 0/1 |
 | Life from the Loam | 0/2 |
 | Curse of Opulence | 1/2 |
-| Into the Flood Maw | 0/2 |
 | Sundering Eruption // Volcanic Fissure | 3/4 |
 | Forbidden Orchard | 1/2 |
 | Lion's Eye Diamond | 0/1 |

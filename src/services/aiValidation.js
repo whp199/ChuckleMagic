@@ -21,6 +21,7 @@ import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
 import { compiledSpellTargetSpec } from '../engine/abilities';
+import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
 import { graveyardAuraTargetSpec } from '../engine/reanimationAura';
@@ -290,6 +291,15 @@ export const validateAiAction = (state, action) => {
         return { ok: false, reason: `CAST_SPELL: card ${action.cardId} is not in the AI's hand, castable command zone, or exiled with a cast permission.`, action };
       }
       let card = fromHand || fromExile || commandEntry?.commander;
+      // EDHREC cluster 57 — the gift promise: only a gift spell, only to a
+      // live opponent (or false for none); stamped before the target spec is
+      // read, since the promised form may aim elsewhere.
+      if (action.giftPromised !== undefined) {
+        if (!giftOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no gift to promise.`, action };
+        if (action.giftPromised !== false && !giftRecipients(state, 'ai').includes(action.giftPromised))
+          return { ok: false, reason: `CAST_SPELL: a gift can only be promised to a live opponent (${giftRecipients(state, 'ai').join(', ')}).`, action };
+        card = { ...card, giftPromised: action.giftPromised };
+      }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);
       if(zoneSpec && (!zoneSpec.zone || zoneSpec.zone==='battlefield') && action.targetCardId &&
@@ -1089,6 +1099,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      target and all damage, until the player's next
       //                      turn — a model granting it to itself would be
       //                      the cheapest defence on the list.
+      //   GRANT_PLAYER_HEXPROOF  added by EDHREC cluster 57 for Dawn's Truce's
+      //                      "You and permanents you control gain hexproof":
+      //                      the caster's own hexproof until end of turn,
+      //                      emitted only by the compiled mass grant.
       //   PHASE_OUT          added by 0.8.4 S18 (Teferi's Protection, Slip
       //                      Out the Back, Talon Gates of Madara). Removal
       //                      from every scan with a guaranteed return; the

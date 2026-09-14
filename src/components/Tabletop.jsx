@@ -97,6 +97,7 @@ import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCos
 import { pushPaidSpellToStack } from '../engine/castPayment';
 import { tokenCopySpec } from '../engine/tokens';
 import { nextAsEntersChoice } from '../engine/asEnters';
+import { giftOf, giftRecipients, giftDescription } from '../engine/gift';
 import AttackTargetModal from './AttackTargetModal';
 import { canTarget, hasProtectionFromSource, hasShroud, hasHexproof } from '../engine/targeting';
 import { observeTargetEvents } from '../engine/targetEvents';
@@ -458,7 +459,8 @@ const COMPONENT_PROMPTS = Object.freeze([
   { state: 'multikickerPrompt', closed: null },
   { state: 'reanimatePick', closed: null },
   { state: 'overloadChoice', closed: null },
-  { state: 'evokeChoice', closed: null }
+  { state: 'evokeChoice', closed: null },
+  { state: 'giftChoice', closed: null }
 ]);
 /** Is one COMPONENT_PROMPTS entry open, given its current value? */
 const promptIsOpen = (spec, value) => (spec.open ? !!value?.[spec.open] : !!value);
@@ -977,6 +979,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 0.7.19 — evoke vs the full cost. A real decision: evoking buys the ETB and
   // throws the body away.
   const [evokeChoice, setEvokeChoice] = useState(null);
+  // EDHREC cluster 57 — the gift promise, asked before targeting (engine/gift.js).
+  const [giftChoice, setGiftChoice] = useState(null);
 
   // 0.4.2 — "pay X life" as an additional cast cost (Toxic Deluge).
   const [xLifeChoice, setXLifeChoice] = useState(null);
@@ -1011,7 +1015,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     multikickerPrompt: [multikickerPrompt, setMultikickerPrompt],
     reanimatePick: [reanimatePick, setReanimatePick],
     overloadChoice: [overloadChoice, setOverloadChoice],
-    evokeChoice: [evokeChoice, setEvokeChoice]
+    evokeChoice: [evokeChoice, setEvokeChoice],
+    giftChoice: [giftChoice, setGiftChoice]
   };
   /** Is any prompt in `COMPONENT_PROMPTS` open? `only` narrows it (the loop's gates). */
   const anyComponentPrompt = (only = null) => COMPONENT_PROMPTS.some(spec =>
@@ -5816,6 +5821,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
+    // EDHREC cluster 57 — gift (CR 702.174): "You may promise an opponent a
+    // gift as you cast this spell." Asked before targeting, because the
+    // promised form of a spell may aim elsewhere (Into the Flood Maw). The
+    // answer rides the card as `giftPromised` — a seat, or false — and the
+    // compiled spell reads it from there; nothing is asked twice.
+    {
+      const gift = giftOf(card);
+      if (gift && card.giftPromised === undefined) {
+        const recipients = giftRecipients(castState, 'player');
+        if (recipients.length > 0) {
+          setGiftChoice({ card, isKicked, explicitTargetId, addlChoice, gift, recipients });
+          return;
+        }
+      }
+    }
+
     // Bestow is chosen before targets and priced as an Aura spell.
     if (card.bestowChosen === undefined && bestowCostOf(card) &&
         !(castableFromExile(card, castState, 'player') && card.castPermission?.free)) {
@@ -9704,6 +9725,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       finishTargets: () => finishOptionalTargets(),
       chooseModes: (...indices) => {
         if (castCostChoice?.mode === 'alternative') return handleChooseAdditionalCost(indices[0]);
+        // EDHREC cluster 57 — the gift promise: 0 declines, n promises to the nth recipient.
+        if (giftChoice) {
+          const c = giftChoice; setGiftChoice(null);
+          const to = indices[0] > 0 ? (c.recipients[indices[0] - 1] || false) : false;
+          return executeCastSpell({ ...c.card, giftPromised: to }, c.isKicked, c.explicitTargetId, c.addlChoice);
+        }
         if (evokeChoice) {
           const c = evokeChoice; setEvokeChoice(null);
           const chosen = indices[0] === 0;
@@ -9854,6 +9881,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           options: live().pendingAsEntersChoice.options
         };
         if(live()?.pendingResolutionChoice)return {...live().pendingResolutionChoice,kind:'resolutionChoice',choiceKind:live().pendingResolutionChoice.kind};
+        if (giftChoice) return { kind: 'giftChoice', source: giftChoice.card.name, gift: giftChoice.gift.label, recipients: giftChoice.recipients };
         if (evokeChoice) return { kind: evokeChoice.keyword === 'bestow' ? 'bestowChoice' : 'evokeChoice', source: evokeChoice.card.name };
         if (castCostChoice) return { kind: 'castCost', mode: castCostChoice.mode,
           options: castCostChoice.options?.map(({ optionIndex, label, available }) => ({ optionIndex, label, available })),
@@ -12071,6 +12099,52 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {/* Evoke (0.7.19). A real decision like overload above, and in the same
           direction: cheaper, but the permanent is sacrificed the moment it
           enters, so all you keep is the enters-the-battlefield ability. */}
+      {/* EDHREC cluster 57 — the gift promise (engine/gift.js), asked before targeting. */}
+      {giftChoice && (
+        <div style={{
+          position: 'fixed', inset: 0, zIndex: 2500,
+          background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit'
+        }}>
+          <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', maxWidth: '440px', border: '1px solid rgba(56,189,248,0.3)' }}>
+            <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
+              {giftChoice.card.name}
+            </div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
+              <strong style={{ color: '#38bdf8' }}>Gift {giftChoice.gift.label}</strong> — you may promise an opponent a gift as you cast this.
+              If you do, they {giftDescription(giftChoice.gift)} before the spell's other effects, and the spell's promised text applies.
+            </div>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+              {giftChoice.recipients.map(seat => (
+                <button
+                  key={seat}
+                  className="btn-primary"
+                  style={{ fontSize: '0.72rem', padding: '8px 16px' }}
+                  onClick={() => {
+                    const c = giftChoice;
+                    setGiftChoice(null);
+                    executeCastSpell({ ...c.card, giftPromised: seat }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  }}
+                >
+                  Promise to {labelFor(seat)}
+                </button>
+              ))}
+              <button
+                className="btn-secondary"
+                style={{ fontSize: '0.72rem', padding: '8px 16px' }}
+                onClick={() => {
+                  const c = giftChoice;
+                  setGiftChoice(null);
+                  executeCastSpell({ ...c.card, giftPromised: false }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                }}
+              >
+                No gift
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {evokeChoice && (
         <div style={{
           position: 'fixed', inset: 0, zIndex: 2500,

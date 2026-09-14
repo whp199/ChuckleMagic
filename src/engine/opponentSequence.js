@@ -99,7 +99,7 @@ registerResumer(KEY,(request,ctx)=>callbacks(request.payload,ctx));
 // next begins. No state-based actions or triggered abilities resolve between
 // the sacrifice, discard and life-loss instructions.
 export const resolveOpponentSequence=(state,item,shape,ctx={})=>{
- if(shape.targeted&&(item.targetCardId===item.controller||!legalPlayerTargets(state).includes(item.targetCardId)))
+ if(shape.targeted&&(item.targetCardId===item.controller||!legalPlayerTargets(state,item.controller).includes(item.targetCardId)))
   return {handled:true,state:applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),
    logHistory:[...state.logHistory,`[Fizzle] "${item.card.originalCard?.name||item.card.name}" has no legal opponent target.`]},[],
    item.controller,{...ctx,resolvingCard:item.card})};

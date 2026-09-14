@@ -32,7 +32,20 @@ export const sideOf = (who) => asSeat(who, 'player');
 export const playerProtectionFor = (state, side) => state?.playerProtection?.[sideOf(side)] || null;
 
 export const isPlayerProtected = (state, side) => !!playerProtectionFor(state, side)?.everything;
-export const legalPlayerTargets = state => seatsOf(state).filter(side => !isEliminated(state, side) && !isPlayerProtected(state, side));
+// EDHREC cluster 57 — a player's HEXPROOF until end of turn (Dawn's Truce's
+// "You and permanents you control gain hexproof"): CR 702.11b, the player
+// can't be the target of spells or abilities their OPPONENTS control. Their
+// own may still aim at them, and nothing about damage changes. Stored on the
+// same seat row as `hexproof: true`; the end-of-turn teardown clears it.
+export const isPlayerHexproof = (state, side) => !!playerProtectionFor(state, side)?.hexproof;
+/**
+ * The seats a player-target may name. With `controller`, a hexproof seat is
+ * left out for everyone but itself; without one (a caller that does not know
+ * who is asking) hexproof does not narrow the list — protection from
+ * everything always does.
+ */
+export const legalPlayerTargets = (state, controller = null) => seatsOf(state).filter(side => !isEliminated(state, side) && !isPlayerProtected(state, side) &&
+  !(controller && controller !== sideOf(side) && sideOf(controller) !== sideOf(side) && isPlayerHexproof(state, side)));
 
 export const isLifeLocked = (state, side) => !!playerProtectionFor(state, side)?.lifeLocked;
 
@@ -41,7 +54,7 @@ export const isLifeLocked = (state, side) => !!playerProtectionFor(state, side)?
  * Protection grants both at once, The One Ring only the first, and a second
  * grant in the same window widens rather than replaces.
  */
-export const stampPlayerProtection = (state, side, { everything = false, lifeLock = false, source = null } = {}) => {
+export const stampPlayerProtection = (state, side, { everything = false, lifeLock = false, hexproof = false, source = null } = {}) => {
   const key = sideOf(side);
   const prev = playerProtectionFor(state, key) || {};
   return {
@@ -51,11 +64,26 @@ export const stampPlayerProtection = (state, side, { everything = false, lifeLoc
       [key]: {
         everything: !!prev.everything || everything,
         lifeLocked: !!prev.lifeLocked || lifeLock,
+        ...(prev.hexproof || hexproof ? { hexproof: true } : {}),
         source: source || prev.source || null,
-        until: 'nextTurn'
+        // `until` is the next-turn halves' clock; hexproof alone has no
+        // next-turn half to wait for and lapses at the cleanup step.
+        until: prev.until || (everything || lifeLock ? 'nextTurn' : 'endOfTurn')
       }
     }
   };
+};
+
+/** The end-of-turn teardown: every seat's hexproof lapses; a row with nothing else left is removed. */
+export const clearPlayerHexproof = (state) => {
+  const rows = state?.playerProtection;
+  if (!rows || !Object.values(rows).some(row => row?.hexproof)) return state;
+  const next = {};
+  for (const [key, row] of Object.entries(rows)) {
+    if (!row?.hexproof) { next[key] = row; continue; }
+    if (row.everything || row.lifeLocked) { const rest = { ...row }; delete rest.hexproof; next[key] = rest; }
+  }
+  return { ...state, playerProtection: next };
 };
 
 /** The stamp lapses: the player's next turn has begun. Same object when there was nothing to clear. */
@@ -72,6 +100,8 @@ export const protectionLogLine = (side, grant) => {
   const parts = [];
   if (grant.lifeLocked) parts.push("life total can't change");
   if (grant.everything) parts.push('protection from everything');
+  if (grant.hexproof && !grant.everything && !grant.lifeLocked) return `[Protection] ${who} has hexproof until end of turn${grant.source ? ` (${grant.source})` : ''}.`;
+  if (grant.hexproof) parts.push('hexproof');
   // The human is "they"; every AI seat is "it" — the same two strings as
   // always for the two seats.
   return `[Protection] ${who} has ${parts.join(' and ')} until ${who === 'PLAYER' ? 'their' : 'its'} next turn${grant.source ? ` (${grant.source})` : ''}.`;

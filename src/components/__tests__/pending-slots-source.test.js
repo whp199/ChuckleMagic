@@ -101,7 +101,7 @@ describe('4A — the one list of request slots and the one list of component pro
       'xLifeChoice', 'abilityPicker', 'commanderChoice', 'reorderTop',
       'brainstormState', 'librarySearch', 'attackTarget',
       'kickerPrompt', 'squadPrompt', 'multikickerPrompt', 'reanimatePick',
-      'overloadChoice', 'evokeChoice'
+      'overloadChoice', 'evokeChoice', 'giftChoice'
     ]);
     const block = declarationOf(CODE, 'COMPONENT_PROMPTS');
     expect([...block.matchAll(/closed:/g)]).toHaveLength(names.length);
@@ -206,7 +206,7 @@ describe('round 3 — componentPromptOpen and the scenario loader read the one l
     // list would have been the wrong repair.
     const body = declarationOf(CODE, 'answerFor');
     const entries = componentPromptEntries();
-    expect(entries).toHaveLength(24);
+    expect(entries).toHaveLength(25);
     expect(entries.filter(e => e.answerable)).toHaveLength(17);
     for (const { name, answerable } of entries) {
       expect(body.includes(name), answerable
@@ -217,7 +217,7 @@ describe('round 3 — componentPromptOpen and the scenario loader read the one l
     // come back here and say so.
     expect(entries.filter(e => !e.answerable).map(e => e.name)).toEqual([
       'attackTarget', 'kickerPrompt', 'squadPrompt', 'multikickerPrompt',
-      'reanimatePick', 'overloadChoice', 'evokeChoice'
+      'reanimatePick', 'overloadChoice', 'evokeChoice', 'giftChoice'
     ]);
   });
 

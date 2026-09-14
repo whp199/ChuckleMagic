@@ -916,6 +916,8 @@ const classifyFaceAbilities = (card, engine) => {
     // in wholeCardRung. A clause the rung owns is served; its siblings are not.
     const owned = clauseRung(a);
     if (owned) return { text, served: true, by: owned };
+    // EDHREC cluster 57 — the "Gift a …" line: asked at cast, delivered by the spell rung.
+    if ((a.effects || []).length === 1 && a.effects[0].kind === 'gift') return { text, served: true, by: 'gift' };
     // A bare keyword line is an ability, and rules.js hasKeyword runs it.
     if (isKeywordLine(a.raw)) return { text, served: true, by: 'keywords' };
     if (engine.targeting?.protectionClauseServed(clauseCard(a))) return { text, served: true, by: 'protection' };

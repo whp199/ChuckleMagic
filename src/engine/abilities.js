@@ -96,6 +96,7 @@ import { attachmentHost } from './attachmentMemory';
 import { spellManaValue } from './delayedMana';
 import { candidatesFor as costCandidatesFor } from './abilityCosts';
 import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
+import { GIFT_RE, resolveGiftGates } from './gift';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
 import { resolutionCastAllowed } from './resolutionCastPermission';
@@ -3022,8 +3023,14 @@ const EFFECT_TEMPLATES = [
   // GRANT_TEMP already existed for these; what was missing was any way to
   // reach it from oracle text, and an exact cleanup (see mutations.js).
   {
-    re: /^(?!target\b)(?:(.+?)\s+)?(creatures?|permanents?) you control (?:gain|gains|have|has) (.+?) until end of turn\.?$/i,
+    // EDHREC cluster 57 — "You and permanents you control gain hexproof"
+    // (Dawn's Truce): the player half is a hexproof stamp until end of turn
+    // (engine/playerProtection.js); any other keyword means nothing to a
+    // player and is granted to the permanents alone.
+    re: /^(?!target\b)(you and )?(?:(.+?)\s+)?(creatures?|permanents?) you control (?:gain|gains|have|has) (.+?) until end of turn\.?$/i,
     build: (m) => {
+      const alsoYou = !!m[1];
+      m = [m[0], m[2], m[3], m[4]];
       // 0.6.0 E1 — "TARGET creature you control gains …" matched here with
       // filter='target', which matches nothing on any battlefield: a claimed
       // clause that granted nobody anything. A targeted grant is a different
@@ -3034,7 +3041,8 @@ const EFFECT_TEMPLATES = [
       return {
         kind: 'massGrant', keywords: parsed.keywords, protection: parsed.protection,
         filter: (m[1] || '').trim().toLowerCase() || null,
-        scope: /permanent/i.test(m[2]) ? 'permanent' : 'creature'
+        scope: /permanent/i.test(m[2]) ? 'permanent' : 'creature',
+        ...(alsoYou ? { alsoYou: true } : {})
       };
     }
   },
@@ -4964,6 +4972,22 @@ const parseSentence = (sentence, depth = 0) => {
   const tapXOfYours = sentence.match(/^(?:you\s+)?may\s+tap\s+(x)\s+untapped\s+([a-z][\w' -]*?)s?\s+you\s+control\.?$/i);
   if (tapXOfYours) {
     return [{ kind: 'tapXOfYours', amount: 'X', filter: tapXOfYours[2].trim(), optional: true, raw: sentence }];
+  }
+  // EDHREC cluster 57 — gift (engine/gift.js). The keyword line compiles to
+  // its own atom (a casting modifier: compiledSpellEffects sets it aside and
+  // the cast asks the promise); "If the gift was promised, [instead] <effect>"
+  // is a gate the promise stamped on the card resolves — an `instead` gate
+  // replaces the effect before it (Into the Flood Maw's wider bounce), a
+  // plain one adds its effects (Dawn's Truce's indestructible). An
+  // unreadable tail refuses the whole sentence, the ifYouDo contract.
+  const giftLine = sentence.match(GIFT_RE);
+  if (giftLine) return [{ kind: 'gift', gift: giftLine[1].toLowerCase(), raw: sentence }];
+  const giftGate = sentence.match(/^if the gift (?:was|has been) promised,\s*(instead\s+)?(.+)$/i);
+  if (giftGate) {
+    const tail = giftGate[2].trim().replace(/^(.+?)\s+also\s+(gain|gains|have|has|get|gets)\b/i, '$1 $2');
+    const then = parseSentence(deconjugate(tail), depth + 1);
+    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'giftGate', instead: !!giftGate[1], then, raw: sentence }];
   }
   const ifYouDo = sentence.match(/^if you do,\s*(.+)$/i);
   if (ifYouDo) {
@@ -7114,6 +7138,8 @@ export const isGraveyardReturnAbility = ability => {
 };
 const isCastingModifier = (a) =>
   !!escapeCostOf({ rulesText: a.raw }) ||
+  // EDHREC cluster 57 — the "Gift a …" line: the promise is made at cast.
+  ((a.effects || []).length === 1 && a.effects[0].kind === 'gift') ||
   /^this creature escapes with \w+ \+1\/\+1 counters? on it\.?$/i.test(String(a.raw || '').trim()) ||
   /^cascade(?:\s*,\s*cascade)*\.?$/i.test(String(a.raw || '').trim()) ||
   ['demonstrate','storm','splitSecond'].includes(a.keyword) ||
@@ -7522,7 +7548,9 @@ export const compiledSpellEffects = (card) => {
 
   const all = compileAbilities(card);
   if (all.length === 0) return [];
-  const abilities = all.filter(a => !isCastingModifier(a));
+  // EDHREC cluster 57 — the gift gates read the promise stamped at cast; an
+  // unstamped card (the report's probe, a card in hand) reads as unpromised.
+  const abilities = all.filter(a => !isCastingModifier(a)).map(a => resolveGiftGates(a, !!card?.giftPromised));
   if (abilities.length === 0) return [];
   // All-or-nothing: one unreadable clause and the whole card falls through.
   if (!abilities.every(a => isSpellClause(a) && a.confidence !== 'unparsed')) return [];
@@ -10382,6 +10410,9 @@ export const toMutations = (ability, ctx = {}) => {
           ? { type: 'GRANT_TEMP', cardIds: ids, tempPower: power, tempToughness: toughness,
             ...(e.keywords ? { flags: e.keywords, protection: e.protection } : {}) }
           : { type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords, protection: e.protection });
+        // EDHREC cluster 57 — "You and …": the caster's own hexproof.
+        if (e.alsoYou && (e.keywords || []).some(k => String(k).toLowerCase() === 'hexproof'))
+          out.push({ type: 'GRANT_PLAYER_HEXPROOF', side: controller, sourceName: sourceCard?.name });
         break;
       }
 
@@ -11624,7 +11655,7 @@ export const toMutations = (ability, ctx = {}) => {
         }
         break;
       case 'millPlayer': {
-        if (!legalPlayerTargets(state).includes(targetId)) break;
+        if (!legalPlayerTargets(state, controller).includes(targetId)) break;
         // EDHREC — Altar of Dementia's sacrificed-power mill.
         const amount = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : e.amount;
         if (amount === null) break;

@@ -90,6 +90,7 @@ import { graveyardAuraTargetSpec } from './reanimationAura';
 import { canActivateLoyalty, markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
+import { giftOf, giftRecipients } from './gift';
 import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeats, allOf, findPermanent, labelFor } from './seats';
 import { chooseOpponent } from './threat';
 import { isAura, enchantScope, canEnchant } from './auras';
@@ -284,6 +285,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if (!modalSelectionLegal(updated, card, 'ai', action.chosenModes, action.targetCardIds || [], action)) {
             logs.push(`[Validator] Blocked "${card.name}": choose legal modes and targets before payment.`); break;
           }
+        }
+        // EDHREC cluster 57 — the gift promise rides the card (engine/gift.js).
+        if (action.giftPromised !== undefined) {
+          if (!giftOf(card) || (action.giftPromised !== false && !giftRecipients(updated, 'ai').includes(action.giftPromised))) {
+            logs.push(`[Validator] Blocked "${card.name}": a gift can only be promised to a live opponent.`); break;
+          }
+          card = { ...card, giftPromised: action.giftPromised };
         }
         const zoneSpec=compiledSpellTargetSpec(card);
         if(zoneSpec && (!zoneSpec.zone || zoneSpec.zone==='battlefield') && action.targetCardId &&

@@ -19,7 +19,7 @@ import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal
 // module rather than an export on mutations.js, since mutations.js already
 // imports THIS file.
 import { stripUntilEndOfTurn } from '../engine/temporary';
-import { clearPlayerProtection } from '../engine/playerProtection';
+import { clearPlayerProtection, clearPlayerHexproof } from '../engine/playerProtection';
 import { phaseInFor } from '../engine/phasing';
 import { computeStatics, hasLostAllAbilities } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
@@ -513,6 +513,9 @@ export const clearCleanupEffects = (state) => {
     // 2A — every seat's zones, and a pile with nothing to strip keeps its
     // identity. "Until end of turn" effects a departed seat created end here
     // too: CR 800.4a does not end them.
+    // EDHREC cluster 57 — a player's own hexproof ("You and permanents you
+    // control gain hexproof until end of turn") lapses with the same sweep.
+    updatedState = clearPlayerHexproof(updatedState);
     seats.forEach(seat => {
       const fieldKey = zoneKey(seat, 'Battlefield');
       updatedState[fieldKey] = mapKeepingIdentity(state[fieldKey], stripResidue);

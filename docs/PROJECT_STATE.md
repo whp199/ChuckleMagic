@@ -1,5 +1,24 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.15.1: cluster 57 — gift (2026-09-14).** [The
+gift milestone](milestones/edhrec-gift.md) serves Dawn's Truce and Into the
+Flood Maw through `src/engine/gift.js`: the promise asked before targeting (or
+answered by the practice seat's policy) rides the cast card, the compiled
+spell resolves its "If the gift was promised" gates from that stamp — so the
+promised bounce aims at a nonland permanent at cast, in the validator and at
+resolution — the spell rung delivers the gift before the spell's other
+effects, and a player's own hexproof until end of turn (Dawn's Truce's "You
+and permanents you control") narrows the player-target builders for opponents.
+10,608 tests pass plus one expected failure across 562 files (23 new);
+lint/build pass with standing warnings; the precon audit keeps zero gaps.
+Fixed audit: 911 executable buckets, 1,670/1,838 served rows, 135 cards with
+gaps (from 909, 1,666/1,838 and 137); deck D's corpus 512/586 (unchanged);
+presets unchanged, no regressions. A fresh four-seat Practice pod reached GAME
+OVER on turn 12 after 94 s with zero stalls, zero refusals, all criteria held
+and a 1,518-line live log with zero fallbacks. Next: Ragavan's dash and
+Treasure-and-impulse trigger, or Mox Diamond's entry replacement. 0.15.1
+remains the release.
+
 **Development checkpoint after 0.15.1: the /lmg/ showcase pod and the
 attachment may-gate (2026-09-14).** [decks/showcase-lmg](../decks/showcase-lmg/README.md)
 holds four 100-card Commander lists for the per-seat model showcase (Nekusar,

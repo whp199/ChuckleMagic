@@ -118,6 +118,7 @@ import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
 import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive } from './abilities';
+import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
 import { modalRecordLegal } from './modalTargets';
 import { fixedSpellTargetSpec } from './abilities';
@@ -1446,7 +1447,7 @@ const allTargetsInvalid = (state, item) => {
       (s.instanceId === id || s.card?.instanceId === id));
   return ids.every(id => {
     if (onStack(id)) return false; // counterspell targets live on the stack
-    if (compiledSpellTargetSpec(item.card)?.zone === 'players') return !legalPlayerTargets(state).includes(id);
+    if (compiledSpellTargetSpec(item.card)?.zone === 'players') return !legalPlayerTargets(state, item.controller).includes(id);
     // Wave-1 1E — on ANY seat's battlefield, with the seat that holds it.
     const found = findPermanent(state, id);
     if (!found) return true;
@@ -2185,7 +2186,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='playerSequence'){
     const steps=card.ability.effects[0].steps,ids=item.targetCardIds;
     if(!Array.isArray(ids) || ids.length!==steps.length || new Set(ids).size!==ids.length)return declineWith(`[Fizzle] "${card.name}" has invalid player targets.`);
-    const legal=legalPlayerTargets(state),mutations=steps.flatMap((step,i)=>legal.includes(ids[i])
+    const legal=legalPlayerTargets(state,item.controller),mutations=steps.flatMap((step,i)=>legal.includes(ids[i])
       ? toMutations({effects:[step]},{state,controller:ids[i],sourceCard:card.originalCard}) : []);
     if(!ids.some(id=>legal.includes(id)))return declineWith(`[Fizzle] "${card.name}" has no legal player targets.`);
     return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card})};
@@ -2343,7 +2344,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   const pileSpell=soleRevealPiles(compiledSpellEffects(card));
   if (pileSpell) return resolveRevealPiles(state,item,pileSpell.amount,ctx);
   if (soleSacrificeGain(compiledSpellEffects(card))) {
-    if (!legalPlayerTargets(state).includes(item.targetCardId)) return { handled: false };
+    if (!legalPlayerTargets(state, item.controller).includes(item.targetCardId)) return { handled: false };
     return { handled: true, state: resolveSacrificeGain(state, item, ctx) };
   }
   if (soleOpponentNonlandCast(compiledSpellEffects(card))) {
@@ -5974,13 +5975,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       : compiledSpellEffects(card);
     if (spellAbilities.length > 0) {
       const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+      // EDHREC cluster 57 — a promised gift is delivered before the spell's
+      // other effects (engine/gift.js), to the promised opponent if still seated.
+      const gift = giftMutations(state, card, controller);
       // 0.8.1 — every target rides along for the X-target atoms (Curse of
       // the Swine); single-target atoms still read `targetId`.
-      const mutations = spellAbilities.flatMap(ability =>
+      const mutations = [...gift.mutations, ...spellAbilities.flatMap(ability =>
         toMutations(ability, { controller, sourceCard: card, targetId, targetIds: item.targetCardIds || null, state,
-          castBy:card.isCopy&&!item.castFrom?null:item.castBy??controller }));
+          castBy:card.isCopy&&!item.castFrom?null:item.castBy??controller }))];
       if (mutations.length > 0) {
-        const popped = popStack(state);
+        const popped = { ...popStack(state), logHistory: [...state.logHistory, ...gift.logs] };
         const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: card });
         return {
           handled: true,
