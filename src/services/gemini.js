@@ -13,7 +13,8 @@ import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/com
 // Gemini API Interaction Service
 
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
-import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats } from './rules';
+import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics } from './rules';
+import { normalizeStep as stepOf, labelOf as stepLabelOf } from '../engine/phases';
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
@@ -222,6 +223,21 @@ export const compileGameStatePrompt = (gameState, personality) => {
     hasPlayedLandThisTurn
   } = gameState;
 
+  // Faceoff 2026-09-15 — what THIS step allows, said once where the model
+  // reads the phase. One game's eighty-three refusals were mostly timing:
+  // attacks declared in a main phase, lands and sorceries in a response
+  // window on another seat's turn. The engine still refuses; this is so the
+  // model does not have to infer the step's rules from its name.
+  const stepNow = stepOf(currentPhase);
+  const ownTurn = activePlayer === 'ai';
+  const stackEmpty = (stack || []).length === 0;
+  const legalNow = '-- WHAT YOU MAY DO RIGHT NOW --\n' + (
+    ownTurn && stackEmpty && (stepNow === 'main1' || stepNow === 'main2')
+      ? `Your ${stepNow === 'main1' ? 'FIRST' : 'SECOND'} MAIN PHASE with an empty stack: PLAY_LAND (once per turn), CAST_SPELL of any type, ACTIVATE_ABILITY, and TAP_CARD for the mana to pay for them.${stepNow === 'main1' ? ' To attack, include DECLARE_ATTACK actions — the game moves to combat for you.' : ' Combat is OVER this turn: DECLARE_ATTACK will be refused.'}`
+      : ownTurn && stepNow === 'declareAttackers'
+        ? 'Your DECLARE ATTACKERS step: DECLARE_ATTACK with each untapped creature that is not summoning sick, or PASS_PHASE to attack with nothing. No lands and no sorcery-speed spells now.'
+        : `A PRIORITY WINDOW${ownTurn ? ` in your ${stepLabelOf(stepNow) || currentPhase} step` : ` on ${labelFor(activePlayer)}'s turn`}${stackEmpty ? '' : ' with something on the stack'}: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. With nothing worth doing, return "actions": [].`);
+
   // 0.7.12 Z4 — one statics map over EVERY battlefield, so `statNote` can show
   // the P/T an anthem is actually granting. The mana-source block below builds
   // its own AI-only map for a different question (granted haste); this one has
@@ -281,6 +297,9 @@ export const compileGameStatePrompt = (gameState, personality) => {
       if(groups)desc+=` | Cast targets: pass targetGroups: [{group: zero-based category, targetId: your graveyard card ID}]. Categories: ${groups.types.map((type,i)=>`${i}=${type}`).join(', ')}. Each category is optional and occurs at most once; [] chooses none. A multitype card can fill several categories.`;
       if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
+      // Faceoff 2026-09-15 — thirteen refused attacks in one game were creatures
+      // cast that turn; the line now says so where the model reads the creature.
+      if (c.summoningSickness && /\bcreature\b/i.test(c.permanentAddedTypes ? effectiveTypeLine(c, boardStatics) : (c.typeLine || '')) && !hasKeywordWithStatics(c, 'haste', boardStatics)) desc += ' | SUMMONING SICK: cannot attack or use {T} abilities this turn';
       if (c.tapped) desc += ' (TAPPED)';
       if(c.mustBlockThisTurn)desc+=' (MUST BLOCK THIS TURN IF ABLE)';
       desc += counterNote(c);
@@ -352,6 +371,7 @@ CURRENT GAME STATE
 =========================
 Active Player: ${activeLabel}
 Current Phase: ${currentPhase.toUpperCase()}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
+${legalNow}
 Has Played Land This Turn: ${hasPlayedLandThisTurn ? 'YES' : 'NO'}
 
 -- THE ACTIVE STACK (FILO) --
@@ -714,6 +734,10 @@ const stripTrailingCommas = (text) => text.replace(/,\s*([\]}])/g, '$1');
  * every candidate '{'/'[' position (survives prose containing braces before the
  * real JSON) → trailing-comma repair. Exported for unit testing.
  */
+/** A reply of which only an inner block parsed (see robustJsonParse). */
+export const JSON_FRAGMENT = Symbol('json-fragment');
+export const isJsonFragment = (parsed) => !!(parsed && parsed[JSON_FRAGMENT]);
+
 export const robustJsonParse = (text) => {
   const raw = String(text || '').trim();
   const fenceStripped = raw.replace(/^```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/, '').trim();
@@ -730,13 +754,21 @@ export const robustJsonParse = (text) => {
   }
 
   let lastError = null;
-  for (const candidate of candidates) {
+  for (const [index, candidate] of candidates.entries()) {
     if (!candidate) continue;
     for (const variant of [candidate, stripTrailingCommas(candidate)]) {
       try {
         const parsed = JSON.parse(variant);
         // Only accept objects/arrays — a bare number/string is never a valid response
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object') {
+          // Faceoff 2026-09-15 — the WHOLE reply did not parse and an inner
+          // block did: a cut-off reply's fragment (Qwen's reply salvaged as
+          // its one TAP_CARD). Marked, not returned as if it were the reply;
+          // the actor asks again. Non-enumerable, so the capture's record and
+          // every consumer of the object are unchanged.
+          if (index >= 2 && /^\s*[[{]/.test(fenceStripped)) Object.defineProperty(parsed, JSON_FRAGMENT, { value: true, enumerable: false });
+          return parsed;
+        }
       } catch (e) {
         lastError = e;
       }
@@ -809,6 +841,7 @@ const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null } = {}
 // off mid-"thoughtProcess" (~600 tokens) before its actions and read as a
 // pass. 4096 is comfortably more than any reply this prompt asks for.
 const MAX_OUTPUT_TOKENS = 4096;
+const REASONING_BUDGET = 1024;
 // The raw text of the last reply, for the capture: a reply that parsed to
 // something useless (Gemma's `{"thoughtProcess":-1,…}`) is unreadable from
 // the parsed object alone.
@@ -867,9 +900,13 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
 
   // Faceoff 2026-09-14 — a reasoning model behind OpenRouter (Nemotron 3.5)
   // spent 81 seconds and the whole output cap on hidden reasoning and returned
-  // no content, twice. OpenRouter's unified `reasoning` parameter bounds it;
-  // sent only to OpenRouter, since a local OpenAI-compatible server may not
-  // know the field.
+  // no content, twice; with `effort: 'low'` Qwen 3.8 still spent 99 seconds
+  // on nothing, because budget-style models (Qwen, Gemini, Anthropic) read
+  // `reasoning.max_tokens`, and OpenRouter converts a budget to an effort for
+  // the effort-style ones — so the budget is the one field every family
+  // honours (effort and a budget cannot be sent together). The reasoning
+  // text itself is never read, so it is excluded from the reply. Sent only
+  // to OpenRouter: a local OpenAI-compatible server may not know the field.
   const isOpenRouter = baseUrl === OPENROUTER_BASE_URL.replace(/\/+$/, '');
   const makeBody = (withJsonFormat) => JSON.stringify({
     model,
@@ -879,7 +916,7 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
     ],
     temperature,
     max_tokens: MAX_OUTPUT_TOKENS,
-    ...(isOpenRouter ? { reasoning: { effort: 'low' } } : {}),
+    ...(isOpenRouter ? { reasoning: { max_tokens: REASONING_BUDGET, exclude: true } } : {}),
     ...(withJsonFormat ? { response_format: { type: 'json_object' } } : {})
   });
 
@@ -1116,8 +1153,8 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
       if (!Array.isArray(parsed.actions) && parsed.actions && typeof parsed.actions === 'object' && typeof parsed.actions.type === 'string') parsed = { ...parsed, actions: [parsed.actions] };
       else if (parsed.actions === undefined && typeof parsed.type === 'string' && KNOWN_ACTION_TYPES.has(parsed.type)) parsed = { thoughtProcess: '', dialogue: '', actions: [parsed] };
     }
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed.actions) && typeof parsed.thoughtProcess === 'string') {
-      record('ai-retry', { purpose: 'actor', reason: 'reply had no actions array (cut off?)', seat: options.seat ?? null, persona: options.persona ?? personality });
+    if (parsed && typeof parsed === 'object' && ((!Array.isArray(parsed.actions) && typeof parsed.thoughtProcess === 'string') || isJsonFragment(parsed))) {
+      record('ai-retry', { purpose: 'actor', reason: isJsonFragment(parsed) ? 'only a fragment of the reply parsed (cut off?)' : 'reply had no actions array (cut off?)', seat: options.seat ?? null, persona: options.persona ?? personality });
       parsed = await callLlmForJson(apiKey, prompt + CUT_OFF_NUDGE, callOpts);
     }
 

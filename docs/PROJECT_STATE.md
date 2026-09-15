@@ -1,5 +1,30 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.16.0: faceoff hardening, third pass
+(2026-09-15).** A full 14-round, 158-call game (Mistral Small 2603 at the
+Osgir seat, Qwen 3.8, Muse Glimmer; the twins won) had 83 validator refusals
+and no enactor fallback. Thirty-two were DECLARE_ATTACK actions issued in a
+main phase and thirteen were attacks with creatures cast that turn; Qwen
+returned one 99-second empty completion despite `effort: 'low'`, and one
+cut-off Qwen reply was salvaged by the parser as its one TAP_CARD. Now: a
+DECLARE_ATTACK from the seat's own first main phase (or beginning of combat)
+with an empty stack moves the game to combat one step at a time and is
+validated in the declare-attackers step (src/engine/attackTiming.js; a
+beginning-of-combat trigger parks the queue as any stack does; a main-2 or
+off-turn declaration stays refused); the actor prompt carries a "WHAT YOU MAY
+DO RIGHT NOW" block computed from the step (main phase, declare-attackers
+step, or a priority window that refuses lands, attacks and sorcery-speed
+spells) and marks every summoning-sick creature on its battlefield line;
+OpenRouter requests bound reasoning with a token budget (`reasoning: {
+max_tokens: 1024, exclude: true }`), which budget-style models honour and
+effort-style ones convert; a reply of which only an inner block parsed is
+marked a fragment and asked again. 10,644 tests pass plus one expected failure
+across 566 files; the actor-prompt snapshots follow the block. A fresh
+four-seat Practice pod reached GAME OVER on turn 16 after 178 s with zero
+stalls, zero refusals, all criteria held, 23 attack declarations in their own
+step, a 2,491-line live log with zero fallbacks and nothing dropped or moved.
+0.16.0 remains the release.
+
 **Development checkpoint after 0.16.0: faceoff hardening, second pass
 (2026-09-14).** The second four-model game's capture: Qwen tapped two Forests
 for a three-mana cast the validator then refused, and the taps stood; Glimmer

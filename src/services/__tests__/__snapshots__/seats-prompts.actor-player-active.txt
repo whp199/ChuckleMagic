@@ -9,6 +9,8 @@ CURRENT GAME STATE
 =========================
 Active Player: OPPONENT (Player)
 Current Phase: DECLAREBLOCKERS
+-- WHAT YOU MAY DO RIGHT NOW --
+A PRIORITY WINDOW on PLAYER's turn with something on the stack: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. With nothing worth doing, return "actions": [].
 Has Played Land This Turn: YES
 
 -- THE ACTIVE STACK (FILO) --

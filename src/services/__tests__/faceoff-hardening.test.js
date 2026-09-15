@@ -85,7 +85,7 @@ describe('the request body', () => {
     vi.stubGlobal('fetch', fetchMock);
     setAiConfig({ provider: 'openrouter', apiKey: 'k', model: 'm', baseUrl: 'https://openrouter.ai/api/v1' });
     await queryGeminiAi('k', state, 'default', { seat: 'ai' });
-    expect(bodyOf(fetchMock.mock.calls[0]).reasoning).toEqual({ effort: 'low' });
+    expect(bodyOf(fetchMock.mock.calls[0]).reasoning).toEqual({ max_tokens: 1024, exclude: true });
     setAiConfig({ provider: 'openrouter', apiKey: '', model: 'gemma', baseUrl: 'http://localhost:1234/v1' });
     await queryGeminiAi('k', state, 'default', { seat: 'ai' });
     expect(bodyOf(fetchMock.mock.calls[1]).reasoning).toBeUndefined();
@@ -112,6 +112,29 @@ describe('a lone action object', () => {
     expect(bare.actions).toEqual([{ type: 'PASS_PHASE' }]);
     expect(bare.failure).toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('what the prompt says is legal right now', () => {
+  const sick = { instanceId: 'ai_bears', owner: 'ai', name: 'Grizzly Bears', typeLine: 'Creature — Bear', manaCost: '{1}{G}', cmc: 2, power: '2', toughness: '2', summoningSickness: true, counters: {}, keywords: [] };
+  const promptFor = async (over) => {
+    const fetchMock = vi.fn().mockResolvedValue(ok(ACTIONS));
+    vi.stubGlobal('fetch', fetchMock);
+    await queryGeminiAi('k', { ...state, ...over }, 'default', { seat: 'ai' });
+    return bodyOf(fetchMock.mock.calls[0]).messages[1].content;
+  };
+  it('names the main phase, the attack shortcut, the closed combat, the attack step and the priority window', async () => {
+    expect(await promptFor({ activePlayer: 'ai', currentPhase: 'main1' })).toMatch(/FIRST MAIN PHASE .* the game moves to combat for you/);
+    expect(await promptFor({ activePlayer: 'ai', currentPhase: 'main2' })).toMatch(/SECOND MAIN PHASE .* Combat is OVER this turn/);
+    expect(await promptFor({ activePlayer: 'ai', currentPhase: 'declareAttackers' })).toMatch(/DECLARE ATTACKERS step: DECLARE_ATTACK/);
+    expect(await promptFor({ activePlayer: 'player', currentPhase: 'main1' })).toMatch(/PRIORITY WINDOW on PLAYER's turn: .* PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells .* are ILLEGAL now/);
+    expect(await promptFor({ activePlayer: 'ai', currentPhase: 'upkeep' })).toMatch(/PRIORITY WINDOW in your .* step/);
+    expect(await promptFor({ activePlayer: 'ai', currentPhase: 'main1', stack: [{ instanceId: 's', card: { name: 'X', typeLine: 'Instant', rulesText: '' }, controller: 'player' }] })).toMatch(/PRIORITY WINDOW .* with something on the stack/);
+  });
+  it('marks a summoning-sick creature on the battlefield line', async () => {
+    const prompt = await promptFor({ activePlayer: 'ai', currentPhase: 'main1', aiBattlefield: [sick, { ...sick, instanceId: 'ai_old', name: 'Old Bear', summoningSickness: false }] });
+    expect(prompt).toMatch(/"Grizzly Bears"[^\n]*SUMMONING SICK: cannot attack/);
+    expect(prompt).not.toMatch(/"Old Bear"[^\n]*SUMMONING SICK/);
   });
 });
 

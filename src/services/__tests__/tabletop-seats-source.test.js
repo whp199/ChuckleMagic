@@ -185,8 +185,12 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     const run = between('const executeAiActionList = async (actionsList', '  // Anything the opponent says');
     expect(run).not.toMatch(/setAiActionQueue\(/);
     expect((run.match(/parkRunExit\(seat, owned\)/g) || []).length).toBe(4);   // the two completions and the two PASS_PHASE exits
-    expect((run.match(/parkQueueFor\(seat, currentQueue\.slice\([^)]*\), owned\)/g) || []).length).toBe(2);   // the stack park and the shouldPause park
-    expect((run.match(/parkQueueFor\(/g) || []).length).toBe(2);           // …and those two are ALL the direct parks: no park without its owner
+    // Faceoff 2026-09-15 — a THIRD park on a resolution: an attack declared
+    // from the seat's own main phase moves the game to combat one step at a
+    // time, and a beginning-of-combat trigger that stacks parks the
+    // declaration on that resolution, exactly like the stack park.
+    expect((run.match(/parkQueueFor\(seat, currentQueue\.slice\([^)]*\), owned\)/g) || []).length).toBe(3);   // the stack park, the shouldPause park and the move-to-combat park
+    expect((run.match(/parkQueueFor\(/g) || []).length).toBe(3);           // …and those three are ALL the direct parks: no park without its owner
     expect(run).not.toMatch(/setIsAiExecuting\(false\)/);                   // the flag follows what is left parked
     expect(run).toContain('cancelQueueResume();');                          // a run in flight cancels the wake-up armed for the queue
     // The exit helper itself: the park, the flag and the wake-up are one
@@ -236,7 +240,7 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     const run = between('const executeAiActionList = async (actionsList', '  // Anything the opponent says');
     const lines = run.split('\n');
     const guards = lines.filter(l => /^\s*if \(tableGenRef\.current !== gen\) return;\s*$/.test(l));
-    expect(guards.length).toBe(3);                     // the top of runNext and the two awaits
+    expect(guards.length).toBe(4);                     // the top of runNext, the two awaits, and the move-to-combat await (2026-09-15)
     const code_ = (l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && l.trim() !== '';
     const unclassified = [];
     lines.forEach((line, i) => {

@@ -99,6 +99,7 @@ import { tokenCopySpec } from '../engine/tokens';
 import { nextAsEntersChoice } from '../engine/asEnters';
 import { giftOf, giftRecipients, giftDescription } from '../engine/gift';
 import { pruneUnspentTaps } from '../engine/tapPlan';
+import { attackWantsCombat } from '../engine/attackTiming';
 import AttackTargetModal from './AttackTargetModal';
 import { canTarget, hasProtectionFromSource, hasShroud, hasHexproof } from '../engine/targeting';
 import { observeTargetEvents } from '../engine/targetEvents';
@@ -3782,6 +3783,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // so identity removes exactly what it ran.
     const owned = tagQueue(actionsList, seat);
     const gen = tableGenRef.current;
+    // Faceoff 2026-09-15 — how many steps an attack declared early has been
+    // moved forward (engine/attackTiming.js); bounded so a step that will not
+    // advance cannot loop.
+    const combatAdvances = new Map();
     // Wave-5 fix pass (problem 1) — a run is going, so any wake-up armed for
     // the parked queue is CANCELLED: two runs over one queue would execute
     // whatever they share twice. This run's own exit re-arms if it leaves
@@ -3860,6 +3865,32 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // (3A — the entry's seat tag is the queue's bookkeeping, not the model's
       // vocabulary: stripped before the validator reads the action).
       const rawAction = untagAction(currentQueue[index]);
+      // Faceoff 2026-09-15 — a DECLARE_ATTACK from the seat's own main phase
+      // means "go to combat and attack": advance ONE step (a beginning-of-
+      // combat trigger then parks the queue as any stack does) and re-enter
+      // this entry, which validates in the declare-attackers step.
+      if (rawAction?.type === 'DECLARE_ATTACK' && attackWantsCombat(liveFor(seat)) && (combatAdvances.get(index) || 0) < 3) {
+        combatAdvances.set(index, (combatAdvances.get(index) || 0) + 1);
+        setGameState(prev => {
+          if ((prev.stack || []).length > 0 || prev.priorityPlayer !== seat) return prev;
+          const { state, action: passed } = passPriority(prev);
+          if (passed !== PASS_RESULT.ADVANCE_STEP) return state;
+          const next = progressPhase(state);
+          return {
+            ...next,
+            logHistory: [...next.logHistory, `${labelFor(seat)} moves to combat to attack.`]
+          };
+        });
+        await new Promise(resolve => setTimeout(resolve, delayFor('action', transitionInvolvesHuman(gameStateRef.current))));
+        if (tableGenRef.current !== gen) return;
+        if ((gameStateRef.current?.stack || []).length > 0) {
+          // A beginning-of-combat trigger stacked: park ON that resolution.
+          parkQueueFor(seat, currentQueue.slice(index), owned);
+          return;
+        }
+        runNext(index, currentQueue);
+        return;
+      }
       const validation = validateAiAction(liveFor(seat), rawAction);
       if (!validation.ok) {
         noteRejection(validation.reason);
