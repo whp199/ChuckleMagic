@@ -1,5 +1,18 @@
 # Next session — Commander support remains in progress
 
+**Release 0.17.0 — Sneaks and Shamans (2026-09-15).** Tagged v0.17.0 from
+this commit with clusters 59–60 (the hand-to-battlefield puts, the typed
+graveyard exile) and the three faceoff hardening passes inside it; the
+release notes are
+[milestones/sneaks-and-shamans-0170.md](milestones/sneaks-and-shamans-0170.md).
+Validation at the tag: 10,699 tests plus one expected failure across 568
+files; lint/build with standing warnings; precon audit zero gaps; fixed
+top-1,000 914 buckets and 1,674/1,836 served rows with 132 gap cards; the
+last four-seat Practice pod passed in 99 s with zero stalls or refusals and
+no fallback lines. 0.17.0 is the release baseline; clusters continue on main
+(next: Mox Diamond's entry replacement, or Kodama of the East Tree's
+conditional put).
+
 **Development checkpoint after 0.16.0: clusters 59 and 60 — hand-to-battlefield
 puts and the typed graveyard exile (2026-09-15).** [The hand-puts
 milestone](milestones/edhrec-hand-puts.md) serves Sneak Attack, Elvish Piper,
@@ -21,8 +34,8 @@ pass with standing warnings; the precon audit keeps zero gaps. Fixed audit:
 GAME OVER on turn 11 after 99 s with zero stalls, zero refusals and all
 criteria held; its 1,541-line live log has zero fallback lines (the last
 pod's four were all Deathrite Shaman's). Next: Mox Diamond's entry
-replacement, or Kodama of the East Tree's conditional put. 0.16.0 remains
-the release.
+replacement, or Kodama of the East Tree's conditional put. 0.17.0 is tagged from this
+tree.
 
 **Development checkpoint after 0.16.0: faceoff hardening, third pass
 (2026-09-15).** A full 14-round, 158-call game (Mistral Small 2603 at the
