@@ -83,8 +83,42 @@ export const graveyardCopyShape = ability => {
   return effects.length === 1 && effects[0].kind === 'graveyardTokenCopy' ? effects[0] : null;
 };
 
+/**
+ * EDHREC cluster 60 — a typed graveyard exile with riders (Deathrite Shaman's
+ * three abilities, Scavenging Ooze). The first atom is `exileTarget` in the
+ * graveyard zone; every atom after it is a rider the graveyard-exile rung
+ * settles once the card is exiled: a life change, a fixed or any-colour mana
+ * add, or a conditional on the exiled card's type whose consequences are
+ * counters and life. The PLAIN single-atom form ("exile target card from a
+ * graveyard", Soul-Guide Lantern's entry trigger) is not this shape and keeps
+ * its inline emitter. Returns { exile, riders } or null.
+ */
+export const graveyardExileRiderShape = (ability) => {
+  const effects = ability?.effects || [];
+  const exile = effects[0];
+  if (!exile || exile.kind !== 'exileTarget' || exile.zone !== 'graveyard') return null;
+  const riders = effects.slice(1);
+  if (!riders.length && !exile.cardTypes?.length && !exile.audience) return null;
+  // A SPELL with the any-colour rider would raise the colour question for a
+  // real card; no printed spell does, and the chooseOne intake's disposal is
+  // pinned to wrappers (impulse-exile-cluster.test.js), so it refuses here.
+  if (ability.kind === 'spell' && riders.some(e => e.kind === 'mana' && e.anyColor)) return null;
+  const riderOk = (e) => e.kind === 'life' || (e.kind === 'mana' && (e.anyColor || e.produces) && !e.variable && !e.choice) ||
+    (e.kind === 'conditional' && e.condition?.kind === 'exiledCardType' && (e.then || []).length > 0 &&
+      (e.then || []).every(t => (t.kind === 'counter' && /^this (?:creature|permanent|artifact)$/i.test(String(t.target || ''))) || t.kind === 'life'));
+  return riders.every(riderOk) ? { exile, riders } : null;
+};
+
 export const graveyardTargetSpec = (ability,triggerContext=null) => {
   const returning=graveyardReturnTargetSpec(ability,triggerContext);if(returning)return returning;
+  const exileShape=graveyardExileRiderShape(ability);
+  if(exileShape){
+    const {cardTypes=[],audience}=exileShape.exile;
+    const typeWords=cardTypes.length?cardTypes.join(' or ')+' card':'card';
+    return {zone:'graveyard',ownSideOnly:audience==='own',opponentOnly:audience==='opponent',
+      hint:`${typeWords} in ${audience==='own'?'your':audience==='opponent'?"an opponent's":'a'} graveyard`,
+      legal:card=>!cardTypes.length||cardTypes.some(type=>new RegExp(`\\b${type}\\b`,'i').test(card?.typeLine||''))};
+  }
   if(ability?.effects?.length===1&&ability.effects[0].kind==='exileGraveyardCopySelf')return {
     zone:'graveyard',opponentOnly:true,min:0,max:1,graveyardIdentity:true,
     hint:"creature card in an opponent's graveyard",legal:card=>/\bcreature\b/i.test(card?.typeLine||'')};

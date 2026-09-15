@@ -14,7 +14,7 @@ export const departureTriggersFor = (state, event, makeId) => {
       card: { instanceId: makeId('trigger'), name: `${r.sourceName} Delayed ${r.action === 'return'?'Return':r.action === 'hand' ? 'Return to Hand':r.action === 'exile' ? 'Exile' : 'Sacrifice'}`,
         typeLine: 'Triggered Ability', isTrigger: true, delayedDeparture: r,
         // EDHREC cluster 58 — dash: "it's returned from the battlefield to its owner's hand at the beginning of the next end step."
-        rulesText: r.action==='return'?'Return that card to the battlefield.':r.action==='hand'?"Return it to its owner's hand.":`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId?'that permanent':'the token'}.` } }))
+        rulesText: r.action==='return'?'Return that card to the battlefield.':r.action==='hand'?"Return it to its owner's hand.":`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId||r.putId?'that permanent':'the token'}.` } }))
   };
 };
 

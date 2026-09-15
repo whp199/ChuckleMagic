@@ -1,5 +1,29 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.16.0: clusters 59 and 60 — hand-to-battlefield
+puts and the typed graveyard exile (2026-09-15).** [The hand-puts
+milestone](milestones/edhrec-hand-puts.md) serves Sneak Attack, Elvish Piper,
+Quicksilver Amulet and Through the Breach: the put is the put rung's question
+(the human's hand pick, the practice seat's costliest card), and Sneak
+Attack's riders ride the entry as `putHaste` and a delayed-departure record
+keyed to this object for the end-step sacrifice; "Splice onto Arcane" reads as
+a property line, which also serves Desperate Ritual. [The graveyard-exile
+milestone](milestones/edhrec-graveyard-exile.md) serves Deathrite Shaman's
+three abilities and Scavenging Ooze: the typed graveyard target spec every
+surface reads, the exile re-checked at resolution, the life and mana riders
+(the colour asked of the human after the exile, chosen by policy for the
+practice seat), and the Ooze's conditional on the exiled card's type. 10,699
+tests pass plus one expected failure across 568 files (55 new); lint/build
+pass with standing warnings; the precon audit keeps zero gaps. Fixed audit:
+914 executable buckets, 1,674/1,836 served rows, 132 cards with gaps (from
+912, 1,671/1,837 and 134); deck D's corpus 512/586 (unchanged); Golgari Elves
+75/78 → 76/78 cards; no regressions. A fresh four-seat Practice pod reached
+GAME OVER on turn 11 after 99 s with zero stalls, zero refusals and all
+criteria held; its 1,541-line live log has zero fallback lines (the last
+pod's four were all Deathrite Shaman's). Next: Mox Diamond's entry
+replacement, or Kodama of the East Tree's conditional put. 0.16.0 remains
+the release.
+
 **Development checkpoint after 0.16.0: faceoff hardening, third pass
 (2026-09-15).** A full 14-round, 158-call game (Mistral Small 2603 at the
 Osgir seat, Qwen 3.8, Muse Glimmer; the twins won) had 83 validator refusals

@@ -563,6 +563,12 @@ const classify = (card, engine) => {
     // announced targets have been rechecked (Return to Dust, Hex).
     if (engine.abilities.fixedSpellTargetSpec?.(card, PROBE_STATE, 'player')) return { bucket: 'spellExecutes', executable: true };
     if(compiled.length===1&&engine.abilities.librarySelectionShape?.(compiled[0]))return {bucket:'spellExecutes',executable:true};
+    // EDHREC clusters 59/60 — the hand-to-battlefield put (Through the Breach)
+    // and the typed graveyard exile with riders as spells: decision rungs,
+    // asked of the shared shape answers the rungs read.
+    if (compiled.length === 1 && (engine.abilities.solePutFromHandShape?.(compiled[0]) || engine.abilities.graveyardExileRiderShape?.(compiled[0]))) {
+      return { bucket: 'spellExecutes', executable: true };
+    }
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
     // Parses cleanly but produces nothing the applier can run — a UI-driven
     // effect with no rung to service it. Honest to call this not executable.
@@ -1072,6 +1078,7 @@ const classifyFaceAbilities = (card, engine) => {
     if (A.decisionServedActivated?.(a)) return { text, served: true, by: 'decision' };
     if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.librarySelectionShape?.(A.compiledSpellEffects(card)[0]))return {text,served:true,by:'decision'};
     if (a.kind==='spell' && A.soleGraveyardReturnSpell?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
+    if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && (A.solePutFromHandShape?.(A.compiledSpellEffects(card)[0]) || A.graveyardExileRiderShape?.(A.compiledSpellEffects(card)[0]))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleRevealPiles?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
     // Deck D — the mandatory mill-then-choose spell (Incarnation Technique).
     if (a.kind === 'spell' && A.soleMillThenPick?.(A.compiledSpellEffects(card)?.[0])) return { text, served: true, by: 'decision' };

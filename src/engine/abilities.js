@@ -51,7 +51,8 @@ import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
 // the abilities module it already loads.
 export { changeTargetSpec, soleChangeTarget };
-import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
+import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, graveyardExileRiderShape, playerMillTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
+export { graveyardExileRiderShape };
 import {namedActivationProhibitionServed} from './namedActivations';
 import {hasHauntedOneGrant} from './grantedTriggers';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
@@ -1205,6 +1206,18 @@ const EFFECT_TEMPLATES = [
       if (types.length === 0) return { kind: 'unparsed' };
       return { kind: 'putFromHand', types, tapped: !!m[2] };
     }
+  },
+  // EDHREC cluster 59 — the riders on a hand-to-battlefield put (Sneak
+  // Attack, Through the Breach): "That creature gains haste." and "Sacrifice
+  // the creature at the beginning of the next end step." Riders, not effects
+  // of their own: parseEffectAtoms folds each onto the putFromHand directly
+  // before it (haste while THIS object stays; a delayed-departure record for
+  // the end step, the dash shape) and refuses either without that partner,
+  // for the reason the token riders give.
+  { re: /^(?:that|the) creature gains haste\.?$/i, build: () => ({ kind: 'putHasteRider' }) },
+  {
+    re: /^(sacrifice|exile) (?:that|the) creature at the beginning of the next end step\.?$/i,
+    build: (m) => ({ kind: 'putDepartureRider', action: m[1].toLowerCase() })
   },
   // 0.7.1 Q10 — Syphon Mind's payoff, and it must sit ABOVE the generic draw
   // template below. That one is unanchored at the end, so "You draw a card for
@@ -2702,9 +2715,22 @@ const EFFECT_TEMPLATES = [
   // WRONG reading is refused here. But the graveyard form is no longer left to
   // the enactor: the template directly above serves it. Every other zone noun
   // still refuses exactly as before.
+  // EDHREC cluster 60 — and the TYPED form with its audience (Deathrite
+  // Shaman's "target land card from a graveyard", "target creature card from
+  // a graveyard"). The type words and the pile's owner ride the atom; the
+  // graveyard target spec (zoneTargets.js graveyardExileRiderShape) reads
+  // them, so the picker offers only cards of that type in those piles. The
+  // plain form compiles exactly as before. "Instant or sorcery card from
+  // YOUR graveyard" is the linked-exile template's (Izzet Chemister), which
+  // sits above this one.
   {
-    re: /^exile target card from a graveyard\.?$/i,
-    build: () => ({ kind: 'exileTarget', target: 'card', zone: 'graveyard' })
+    re: /^exile target (?:((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) )?card from (a|your|an opponent'?s) graveyard\.?$/i,
+    build: (m) => {
+      const cardTypes = m[1] ? m[1].split(/[,\s]+/).map(w => w.toLowerCase()).filter(w => w && w !== 'or') : [];
+      const audience = /^your$/i.test(m[2]) ? 'own' : /^an opponent/i.test(m[2]) ? 'opponent' : 'any';
+      return { kind: 'exileTarget', target: 'card', zone: 'graveyard',
+        ...(cardTypes.length ? { cardTypes } : {}), ...(audience !== 'any' ? { audience } : {}) };
+    }
   },
   {
     re: /^exile target (.+?)\.?$/i,
@@ -4571,6 +4597,7 @@ export const conditionDescription = (condition) => {
     return `${condition.min}+ cards in ${condition.who === 'opponent' ? "an opponent's" : 'your'} graveyard`;
   }
   if (condition.kind === 'castSelf') return 'it was not cast';
+  if (condition.kind === 'exiledCardType') return `the exiled card was a ${condition.type} card`;
   if (condition.kind === 'countAtLeast') return condition.phrase;
   if (condition.kind === 'selfTapped') return 'it is tapped';
   if (condition.kind === 'lifeLost') return `an opponent lost ${condition.min}+ life this turn`;
@@ -4585,6 +4612,9 @@ const MINT_ATOM_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'token
 
 export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (!condition) return false;
+  // EDHREC cluster 60 — the exiled card is the rung's to know (resolution.js
+  // resolveGraveyardExile); read anywhere else, the condition does not hold.
+  if (condition.kind === 'exiledCardType') return false;
   if (condition.kind === 'controlCommander') {
     return (state?.[zoneKey(controller, 'Battlefield')] || []).some(c => c.isCommander);
   }
@@ -4829,6 +4859,16 @@ const parseSentence = (sentence, depth = 0) => {
   // next turn"): an intervening-if on how the permanent ENTERED, read off
   // the `wasCast` stamp enterBattlefield writes from the stack-resolution
   // entry sites and nowhere else.
+  // EDHREC cluster 60 — "If it was a creature card, put a +1/+1 counter on
+  // this creature and you gain 1 life" (Scavenging Ooze): a condition on the
+  // card the sentence before it exiled. Only the graveyard-exile rung knows
+  // that card, so the rung answers it; evaluateCondition says no.
+  const exiledWas = sentence.match(/^if it was an? ([\w-]+) card,\s*(.+)$/i);
+  if (exiledWas) {
+    const then = parseSentence(deconjugate(exiledWas[2].trim()), depth + 1);
+    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'conditional', condition: { kind: 'exiledCardType', type: exiledWas[1].toLowerCase() }, then, raw: sentence }];
+  }
   const castSelf = sentence.match(/^if you cast it,\s*(.+)$/i);
   if (castSelf) {
     const then = parseSentence(deconjugate(castSelf[1].trim()), depth + 1);
@@ -5382,6 +5422,23 @@ export const parseEffectAtoms = (right) => {
       return j >= 0 && MINT_KINDS.includes(atoms[j].kind) ? a : { kind: 'unparsed', raw: a.raw };
     });
   }
+  // EDHREC cluster 59 — the put riders fold onto the putFromHand directly
+  // before them ("That creature gains haste. Sacrifice the creature at the
+  // beginning of the next end step."), one after the other; a rider with no
+  // put before it re-reads as unparsed, as the token riders do.
+  if (atoms.some(a => a.kind === 'putHasteRider' || a.kind === 'putDepartureRider')) {
+    const folded = [];
+    for (const a of atoms) {
+      const partner = folded.length ? folded[folded.length - 1] : null;
+      if (a.kind === 'putHasteRider' || a.kind === 'putDepartureRider') {
+        if (partner?.kind === 'putFromHand') folded[folded.length - 1] = { ...partner, ...(a.kind === 'putHasteRider' ? { haste: true } : { departure: a.action }) };
+        else folded.push({ kind: 'unparsed', raw: a.raw });
+        continue;
+      }
+      folded.push(a);
+    }
+    atoms = folded;
+  }
 
   // 0.8.4 S16 — "You may choose new targets for the copy" modifies the copy
   // the sentence before it made (Dualcaster Mage, Twincast, Reflections of
@@ -5816,6 +5873,10 @@ const classifyClause = (clause, card, index) => {
   if(STRIVE_LINE.test(clause))return {...base,kind:'property',property:'strive',costs:[],effects:[],confidence:'exact'};
   if(GRAVEYARD_PILE_LINE.test(clause))return {...base,kind:'triggered',graveyardPile:true,trigger:'Self graveyard pile',costs:[],effects:[{kind:'graveyardPile'}],confidence:'exact'};
   if(MIRACLE_LINE.test(clause))return {...base,kind:'property',property:'miracle',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 59 — "Splice onto Arcane {2}{R}{R}" (Through the Breach): a
+  // casting option this engine does not offer, and no effect of the card cast
+  // normally; a property line, like miracle, so the spell's own text stands.
+  if(/^splice onto (?:arcane|instant or sorcery)\b/i.test(clause))return {...base,kind:'property',property:'splice',costs:[],effects:[],confidence:'exact'};
   if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(splitSecondLine(clause))return {...base,kind:'static',keyword:'splitSecond',costs:[],effects:[],confidence:'exact'};
@@ -7171,6 +7232,9 @@ const isCastingModifier = (a) =>
   ['demonstrate','storm','splitSecond'].includes(a.keyword) ||
   /^(?:retrace|delve)\.?$/i.test(String(a.raw || '').trim()) ||
   /^rebound\.?$/i.test(String(a.raw || '').trim()) ||
+  // EDHREC cluster 59 — the splice line (Through the Breach): a casting
+  // option, never a resolution effect of the card cast on its own.
+  (a.kind === 'property' && a.property === 'splice') ||
   // This ability functions in the graveyard, independently of the spell.
   (['triggered', 'activated'].includes(a.kind) && isGraveyardReturnAbility(a)) ||
   (a.kind === 'activated' && CASTING_MODIFIER_KEYWORDS.has(String(a.keyword || '').toLowerCase())) ||
@@ -7662,6 +7726,11 @@ export const compiledSpellEffects = (card) => {
   // escapes for its own rung, which walks every printed seat through the
   // same request the trigger printing has always used.
   if (abilities.length === 1 && soleKeepSacrifice(abilities[0])) return abilities;
+  // EDHREC cluster 59 — the hand-to-battlefield put SPELL (Through the
+  // Breach) escapes for the put rung, which asks or answers which card and
+  // hands the riders to the entry; cluster 60 — a typed graveyard exile with
+  // riders as a spell escapes for the graveyard-exile rung the same way.
+  if (abilities.length === 1 && (solePutFromHandShape(abilities[0]) || graveyardExileRiderShape(abilities[0]))) return abilities;
   // EDHREC — the change-the-target spell escapes for its own rung; a life
   // rider (Imp's Mischief) rides along, anything else refuses whole.
   if (soleChangeTarget(abilities)) return abilities;
@@ -8857,6 +8926,13 @@ export const decisionServedActivated = (ability) => {
   // EDHREC — the edict as a loyalty ability (Liliana, Dreadhorde General's −4).
   if (['activated', 'loyalty'].includes(ability?.kind) && soleKeepSacrifice(ability)) return true;
   if(['activated','loyalty'].includes(ability?.kind)&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;
+  // EDHREC cluster 59 — the hand-to-battlefield put (Sneak Attack, Elvish
+  // Piper): the put rung asks or answers which card.
+  if (['activated', 'loyalty'].includes(ability?.kind) && solePutFromHandShape(ability)) return true;
+  // EDHREC cluster 60 — the typed graveyard exile with its riders (Deathrite
+  // Shaman, Scavenging Ooze): the graveyard-exile rung exiles the announced
+  // target and settles the riders, the colour included.
+  if (['activated', 'loyalty'].includes(ability?.kind) && graveyardExileRiderShape(ability)) return true;
   if(targetRedirectionShape(ability))return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&ability.effects[0].kind==='opponentSequence')return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&['rummageUpTo','sacrificeReanimate','artifactReturnEmblem'].includes(ability.effects[0].kind))return true;
@@ -9204,7 +9280,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!soleDamagedPlayerImpulse(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -9251,6 +9327,9 @@ export const decisionServedTrigger = (ability) => {
   if(departureReturnShape(ability))return true;
   // EDHREC cluster 58 — the damaged-player impulse (Ragavan).
   if (soleDamagedPlayerImpulse(ability)) return true;
+  // EDHREC clusters 59/60 — the triggered forms of the put and the typed
+  // graveyard exile resolve at the same rungs as the activated ones.
+  if (ability?.kind === 'triggered' && (solePutFromHandShape(ability) || graveyardExileRiderShape(ability))) return true;
   if(ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(ability.effects[0].kind))return true;
   if(selfTapDamage(ability))return true;
   if(ability?.sacrificeReturn)return true;
@@ -9628,6 +9707,23 @@ export const activationSource = (state, side, cardId) => {
  * only card with this shape — scoped from a player's real game rather than from
  * reach, which is how 0.6.3 was scoped too.
  */
+/**
+ * EDHREC cluster 59 — a hand-to-battlefield put as an ability's WHOLE effect
+ * (Sneak Attack's "{R}: You may put a creature card from your hand onto the
+ * battlefield. That creature gains haste. Sacrifice the creature at the
+ * beginning of the next end step.", Elvish Piper, Quicksilver Amulet, Through
+ * the Breach as a spell). Which card is the decision, so the atom emits
+ * nothing; the put rung (resolution.js resolvePutFromHand) asks the human
+ * through the hand pick and answers for the practice seat by policy, and the
+ * entry path stamps the riders. Returns the atom — `types`, `tapped`,
+ * `optional`, `haste`, `departure` — or null.
+ */
+export const solePutFromHandShape = (ability) => {
+  const effects = ability?.effects || [];
+  return ['activated', 'spell', 'triggered'].includes(ability?.kind) && effects.length === 1 && effects[0].kind === 'putFromHand'
+    ? effects[0] : null;
+};
+
 export const soleAnyColorMana = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1) return null;
@@ -9796,6 +9892,12 @@ const damageSourceSnapshot = (sourceCard) => sourceCard
   : null;
 
 export const toMutations = (ability, ctx = {}) => {
+  // EDHREC cluster 60 — the typed graveyard exile with riders is RUNG-ONLY
+  // (resolution.js resolveGraveyardExile): emitted inline, the exile would
+  // aim at nothing and the riders would land alone — the H6b half-emission
+  // this table refuses. The rung emits each rider itself, without the exile
+  // in front of it, so this guard never sees those calls.
+  if (graveyardExileRiderShape(ability)) return [];
   const { controller = 'player', sourceCard = null, targetId = null, state = null } = ctx;
   // 0.8.1 — every target of a multi-target spell (Curse of the Swine's X
   // creatures); single-target atoms keep reading `targetId`.

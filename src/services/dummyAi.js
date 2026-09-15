@@ -12,7 +12,9 @@ import { soleChangeTarget, changeTargetSpec } from '../engine/changeTargetSpec';
 import { protectiveChangeTarget } from '../engine/changeTarget';
 import { spellCantBeCountered } from '../engine/uncounterable';
 import { opponentImpulseChoice, playableExiledLands, ghostHandEntries } from '../engine/abilities';
-import { zoneTargetCandidates } from '../engine/zoneTargets';
+import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from '../engine/zoneTargets';
+import { solePutFromHandShape } from '../engine/abilities';
+import { putCandidates, aiPutPick } from '../engine/handPuts';
 import {graveyardReturnShape,graveyardReturnTargetSpec} from '../engine/graveyardReturns';
 import {counterTargetSpec} from '../engine/counterTargets';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
@@ -295,6 +297,31 @@ const abilityValue = (ability,state,source) => {
     return other&&Number(other.power)>Number(source.power||0)?6:0;
   }
   if(graveyardReturnShape(ability))return zoneTargetCandidates(state,graveyardReturnTargetSpec(ability),'ai').length?6:0;
+  // EDHREC cluster 59 — the hand-to-battlefield put: worth its cost for a card
+  // that costs more than the activation (a 4-drop or better; a 3-drop only when
+  // nothing else beckons). Sneak Attack's sacrifice makes the put a one-turn
+  // loan, so it is taken only in the seat's own first main phase, and only for
+  // a creature that hits for four or more.
+  const put = solePutFromHandShape(ability);
+  if (put) {
+    const pick = aiPutPick(putCandidates(state, 'ai', put));
+    if (!pick) return 0;
+    if (put.departure) return state.activePlayer === 'ai' && normalizeStep(state.currentPhase) === 'main1' && getStats(pick).power >= 4 ? 6 : 0;
+    return (pick.cmc || 0) >= 4 ? 6 : (pick.cmc || 0) >= 3 ? 3 : 0;
+  }
+  // EDHREC cluster 60 — the typed graveyard exile: the life riders are value
+  // whenever a legal card sits in any graveyard; the Ooze's conditional wants a
+  // creature card; a mana rider floats mana the seat's plan does not spend, so
+  // the practice seat leaves that ability to the human.
+  const exileShape = graveyardExileRiderShape(ability);
+  if (exileShape) {
+    const candidates = zoneTargetCandidates(state, graveyardTargetSpec(ability), 'ai');
+    if (!candidates.length) return 0;
+    if (exileShape.riders.some(r => r.kind === 'mana')) return 0;
+    const wanted = exileShape.riders.find(r => r.kind === 'conditional')?.condition?.type;
+    if (wanted) return candidates.some(c => new RegExp(`\\b${wanted}\\b`, 'i').test(c.typeLine || '')) ? 3 : 0;
+    return 4;
+  }
   // EDHREC — Isochron Scepter: worth activating only with a card imprinted.
   if(ability.effects?.length===1&&ability.effects[0].kind==='imprintCopyCast')return imprintedCards(state,source).length?4:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='rollArchiveReturn')return state&&archivedCards(state,archiveKey(source)).some(c=>c.owner==='ai')?4:0;

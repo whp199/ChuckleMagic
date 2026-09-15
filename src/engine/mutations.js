@@ -564,6 +564,8 @@ const freshOnEntry = (card) => {
     // `dashHaste` and `dashId` are THIS object's (CR 400.7): a dashed Ragavan
     // that returned to hand and was cast again normally has neither.
     'dashed', 'dashHaste', 'dashId',
+    // EDHREC cluster 59 — the put riders are THIS object's the same way.
+    'putHaste', 'putId',
     // 0.7.19 — `evoked` is a CAST-time fact like squadCount above, but unlike
     // squadCount it must NOT survive the entry that consumes it. Evoke
     // sacrifices the permanent when it enters; if the flag rode along, the
@@ -1346,6 +1348,16 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const entryRolled = stamped.rolled;
   const dashId = dashed ? generateInstanceId('dash') : null;
   if (dashed) cardToInsert = { ...cardToInsert, dashHaste: true, dashId };
+  // EDHREC cluster 59 — a hand-to-battlefield put's riders (Sneak Attack,
+  // Through the Breach): haste while THIS object stays (`putHaste`, read by
+  // hasKeyword like the dash stamp) and a departure at the beginning of the
+  // next end step through the same records dash and unearth use, keyed by
+  // `putId` so a creature that left and came back (a new object, CR 400.7)
+  // is not the one the record names. Elvish Piper's put carries neither.
+  const putRiders = overrides.putRiders || null;
+  const putId = putRiders?.departure ? generateInstanceId('put') : null;
+  if (putRiders?.haste) cardToInsert = { ...cardToInsert, putHaste: true };
+  if (putId) cardToInsert = { ...cardToInsert, putId };
   let updated = {
     ...state,
     entryOrdinal: stamped.entryOrdinal,
@@ -1358,6 +1370,11 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   if(overrides.unearthed)updated={...updated,delayedDepartures:[...(updated.delayedDepartures||[]),{
     controller:seat,cardId:cardToInsert.instanceId,unearthId:overrides.unearthed.id,action:'exile',
     sourceName:overrides.unearthed.sourceName,after:endStepKeyOf(state,seat)}]};
+  if (putId) updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), {
+    controller: seat, cardId: cardToInsert.instanceId, putId, enteredAt: cardToInsert.enteredAt ?? null, action: putRiders.departure,
+    sourceName: putRiders.sourceName || cardToInsert.name, after: endStepKeyOf(state, seat) }],
+    logHistory: [...updated.logHistory, `[Put] "${cardToInsert.name}" was put onto the battlefield by "${putRiders.sourceName || cardToInsert.name}" — ${putRiders.haste ? 'it has haste and ' : ''}its controller ${putRiders.departure === 'exile' ? 'exiles' : 'sacrifices'} it at the beginning of the next end step.`] };
+  else if (putRiders?.haste) updated = { ...updated, logHistory: [...updated.logHistory, `[Put] "${cardToInsert.name}" was put onto the battlefield by "${putRiders.sourceName || cardToInsert.name}" — it has haste.`] };
   if(instantTimingCast)updated={...updated,delayedDepartures:[...(updated.delayedDepartures||[]),{
     controller:seat,cardId:cardToInsert.instanceId,enteredAt:cardToInsert.enteredAt??null,action:'sacrifice',at:'cleanup',sourceName:cardToInsert.name}],
     logHistory:[...updated.logHistory,`"${cardToInsert.name}" was cast at instant timing — its controller sacrifices it at the beginning of the next cleanup step.`]};
@@ -1848,6 +1865,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             ? (override || ownerOf(foundCard, ownerHint))
             : ownerOf(foundCard, ownerHint);
           let entryOverrides={tapped,summoningSickness,...(mut.entryCounters?{entryCounters:mut.entryCounters}:{}),
+            // EDHREC cluster 59 — the human's put pick arrives as a MOVE_CARD
+            // carrying the put riders (Sneak Attack's haste and end-step sacrifice).
+            ...(mut.putRiders?{putRiders:mut.putRiders}:{}),
             ...(mut.entryAddedTypes?{entryAddedTypes:mut.entryAddedTypes}:{}),...(mut.unearthed?{unearthed:mut.unearthed}:{})};
           if(to==='battlefield'){
             const resolving=foundZone==='stack'||foundZone==='resolving';
@@ -3488,7 +3508,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(`${labelFor(side)} has nothing matching to put onto the battlefield.`);
             break;
           }
-          const pick = mut.entrySources?legal.find(c=>c.instanceId===mut.entrySources[0]?.cardId):
+          // EDHREC cluster 59 — a NAMED card (the put rung's pick, the human's
+          // or the policy's) and the riders the entry stamps (haste, the
+          // end-step departure); the villainous choice keeps its policy pick.
+          const pick = mut.cardId ? legal.find(c => c.instanceId === mut.cardId) :
+            mut.entrySources?legal.find(c=>c.instanceId===mut.entrySources[0]?.cardId):
             [...legal].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
           if(!pick)break;
           const prep=preflightMutationEntries(updated,[{card:pick,controller:side,origin:entryOriginOf(updated,pick,handKey)}],mut,controller,ctx);
@@ -3497,7 +3521,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           updated[handKey] = hand.filter(c => c.instanceId !== pick.instanceId);
           const currentLogs = logs.splice(0, logs.length);
           updated = enterBattlefield({ ...updated, logHistory: currentLogs }, prep.ready[0].card, side, ctx,
-            { ...prep.ready[0].overrides,...(mut.tapped ? { tapped: true } : {}), summoningSickness: true });
+            { ...prep.ready[0].overrides,...(mut.tapped ? { tapped: true } : {}), summoningSickness: true,
+              ...(mut.putRiders ? { putRiders: mut.putRiders } : {}) });
           logs.push(...updated.logHistory);
           updated.logHistory = [];
           logs.push(`"${pick.name}" enters the Battlefield under ${labelFor(side)}'s control.`);

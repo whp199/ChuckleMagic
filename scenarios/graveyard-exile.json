@@ -1,0 +1,18 @@
+{
+ "name": "graveyard-exile",
+ "note": "The typed graveyard exile with riders (cluster 60): the human's Deathrite Shaman exiles an instant from Jace's graveyard and each opponent loses 2, exiles a land and asks the colour, Scavenging Ooze grows on a creature card; the practice seat's Shaman drains on its own turn.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "battlefield": ["Deathrite Shaman", "Swamp", "Forest"], "graveyard": ["Forest"], "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai2": { "graveyard": ["Lightning Bolt", "Grizzly Bears", "Swamp"], "library": ["Island", "Island", "Island", "Island"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

@@ -76,7 +76,9 @@ import { resolveDelayedDraw } from './delayedDraw';
 import {resolveUpkeepPayment} from './upkeepPayments';
 import { allocateMana, automaticManaAllocation } from './manaAllocation';
 import { payManaPool, applyManaTapPlan } from './manaPool';
-import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
+import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, graveyardExileRiderShape, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
+import { solePutFromHandShape } from './abilities';
+import { putCandidates, putRidersOf, aiPutPick } from './handPuts';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
 import {graveyardTokenCopyShape} from './graveyardTokenCopy';
 import { resolveHandRenewal } from './handRenewal';
@@ -2076,6 +2078,95 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     copy.delayedDeparture = { action: graveyardCopy.delayedAction, sourceName: card.originalCard?.name || card.name };
     return { handled: true, state: applyMutations(popStack(state), [copy], controller, { ...ctx, resolvingCard: card }) };
   }
+  // EDHREC cluster 60 — the typed graveyard exile with riders (Deathrite
+  // Shaman's three abilities, Scavenging Ooze). The announced target is
+  // re-checked against the typed spec (CR 608.2b), the card leaves for exile,
+  // and the riders settle on THIS resolution: a life change, a fixed mana add,
+  // a conditional on the exiled card's type (the counter lands only while the
+  // source is still the same object), and "add one mana of any color" — the
+  // colour is the controller's question, asked of the human through the
+  // chooseOne channel with the exile already applied, answered for a practice
+  // seat by the colour its own cards want most.
+  const graveyardExile = graveyardExileRiderShape(zoneAbility);
+  if (graveyardExile && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
+    const spec = graveyardTargetSpec(zoneAbility);
+    const original = card.originalCard || card;
+    if (!zoneTargetLegal(state, spec, controller, item.targetCardId)) {
+      return declineWith(`[Fizzle] "${original.name}" no longer has a legal ${spec.hint} to exile.${graveNote}`);
+    }
+    const victim = zoneTargetCandidates(state, spec, controller).find(c => c.instanceId === item.targetCardId);
+    const victimSeat = seatsOf(state).find(side => (state[zoneKey(side, 'Graveyard')] || []).some(c => c.instanceId === victim.instanceId)) || controller;
+    const snapshot = item.triggerContext?.sourceLastKnown || card.originalCard || card;
+    const live = (card.isAbility || card.isTrigger) ? findPermanent(state, snapshot?.instanceId)?.card : null;
+    const sameObject = !!live && (live.enteredAt ?? null) === (snapshot?.enteredAt ?? null);
+    const mctx = { controller, sourceCard: sameObject ? live : snapshot, state, targetId: null };
+    const muts = [{ type: 'MOVE_CARD', cardId: victim.instanceId, to: 'exile' }];
+    const lines = [`[Resolve] "${original.name}": ${labelFor(controller)} exiles "${victim.name}" from ${possessive(victimSeat)} graveyard.`];
+    let anyColor = 0;
+    for (const rider of graveyardExile.riders) {
+      if (rider.kind === 'mana' && rider.anyColor) { anyColor += Number(rider.anyColor) || 1; continue; }
+      if (rider.kind === 'conditional') {
+        const holds = new RegExp(`\\b${rider.condition.type}\\b`, 'i').test(victim.typeLine || '');
+        if (!holds) { lines.push(`[Resolve] "${original.name}": "${victim.name}" was not a ${rider.condition.type} card — nothing more happens.`); continue; }
+        const thenEffects = sameObject || !(card.isAbility || card.isTrigger) ? rider.then : rider.then.filter(t => t.kind !== 'counter');
+        muts.push(...toMutations({ effects: thenEffects }, mctx));
+        continue;
+      }
+      muts.push(...toMutations({ effects: [rider] }, mctx));
+    }
+    if (anyColor > 0) {
+      const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+      const options = Object.entries(COLOR_NAMES).map(([sym, name]) => ({
+        label: `Add ${anyColor}×{${sym}} (${name})`, muts: [{ type: 'ADD_MANA', controller, mana: { [sym]: anyColor } }] }));
+      if (seatIsHuman(state, controller)) {
+        // chooseOne raised only from a trigger rung or an ability wrapper,
+        // never for a real card: the shape refuses the any-colour rider on a
+        // spell (zoneTargets.js graveyardExileRiderShape), so the intake's
+        // disposal question never arises here.
+        return { handled: true, requests: [{
+          type: 'chooseOne', who: 'player', sourceCardName: original.name,
+          labels: options.map(o => o.label), min: 1, max: 1, optionMutations: options.map(o => o.muts),
+          preMutations: [{ type: 'LOG_MESSAGE', message: lines[0] }, ...muts]
+        }] };
+      }
+      const pick = preferredManaColor(state, controller);
+      muts.push({ type: 'ADD_MANA', controller, mana: { [pick]: anyColor } });
+      lines.push(`[Resolve] "${original.name}": ${labelFor(controller)} adds ${anyColor}×{${pick}}.`);
+    }
+    const popped = popStack(state);
+    return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory, ...lines] }, muts, controller,
+      { ...ctx, resolvingCard: isRealCard ? card : null }) };
+  }
+  // EDHREC cluster 59 — the hand-to-battlefield put (Sneak Attack, Elvish
+  // Piper, Quicksilver Amulet; Through the Breach as a spell). WHICH card is
+  // the decision: the human picks through the hand pick (declining is an
+  // answer when the text says "may"), the practice seat takes the costliest
+  // card. The put is the applier's PUT_FROM_HAND with the pick named and the
+  // riders (haste, the end-step departure) handed to the entry path.
+  const putShape = solePutFromHandShape(zoneAbility);
+  if (putShape && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
+    const original = card.originalCard || card;
+    const handKey = zoneKey(controller, 'Hand');
+    const types = (putShape.types || []).map(t => String(t).toLowerCase());
+    const legal = putCandidates(state, controller, putShape);
+    const riders = putRidersOf(putShape, original.name);
+    const typeWords = types.join(' or ');
+    if (legal.length === 0) return declineWith(`[Resolve] "${original.name}": no ${typeWords} card in hand to put onto the battlefield.${graveNote}`);
+    if (seatIsHuman(state, controller)) {
+      return { handled: true, requests: [{
+        type: 'cardPick', zone: handKey, filterTypes: types, count: 1, min: putShape.optional ? 0 : 1,
+        action: 'putToBattlefield', tapped: !!putShape.tapped, ...(riders ? { riders } : {}),
+        label: `put a ${typeWords} card from your hand onto the battlefield${putShape.tapped ? ' tapped' : ''}${putShape.haste ? ' with haste' : ''}${putShape.departure ? ` — ${putShape.departure} it at the beginning of the next end step` : ''}`,
+        sourceCardName: original.name
+      }] };
+    }
+    const pick = aiPutPick(legal);
+    const popped = popStack(state);
+    return { handled: true, state: applyMutations(
+      { ...popped, logHistory: [...popped.logHistory, `[Resolve] "${original.name}": ${labelFor(controller)} puts "${pick.name}" from hand onto the battlefield.`] },
+      [{ type: 'PUT_FROM_HAND', controller, cardId: pick.instanceId, types, ...(putShape.tapped ? { tapped: true } : {}), ...(riders ? { putRiders: riders } : {}) }],
+      controller, { ...ctx, resolvingCard: isRealCard ? card : null }) };
+  }
   if (card.isTrigger && card.delayedDeparture) {
     const record = card.delayedDeparture;
     if(record.action==='return'){
@@ -2084,7 +2175,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return {handled:true,state:applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller}],controller,ctx)};
     }
     const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut&&(!record.unearthId||c.unearthed?.id===record.unearthId)&&
-      (!record.dashId||c.dashId===record.dashId)&&
+      (!record.dashId||c.dashId===record.dashId)&&(!record.putId||c.putId===record.putId)&&
       (record.enteredAt===undefined||(c.enteredAt??null)===record.enteredAt));
     // EDHREC cluster 58 — dash: "it's returned from the battlefield to its
     // owner's hand at the beginning of the next end step." The same object
@@ -2102,7 +2193,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (!target || (record.action === 'sacrifice' && !(state[zoneKey(sacrificer, 'Battlefield')] || []).includes(target))) {
       return declineWith(`"${card.name}" has no matching permanent its controller can ${record.action}.`);
     }
-    return { handled: true, state: applyMutations(popStack(state), [{ type:'MOVE_CARD', cardId:target.instanceId,
+    // EDHREC cluster 59 — a put rider's departure (Sneak Attack) says so in
+    // the log, as the dash return does; a token's sweep stays as it was.
+    const popped = record.putId ? { ...popStack(state), logHistory: [...state.logHistory,
+      `[Put] "${target.name}" is ${record.action === 'exile' ? 'exiled' : 'sacrificed'} at the beginning of the end step — "${record.sourceName}" put it onto the battlefield.`] } : popStack(state);
+    return { handled: true, state: applyMutations(popped, [{ type:'MOVE_CARD', cardId:target.instanceId,
       to:record.action === 'exile' ? 'exile' : 'graveyard', ...(record.action === 'sacrifice' ? { sacrifice: true } : {}) }], sacrificer, ctx) };
   }
   // EDHREC — a reanimation Aura (Animate Dead) resolving onto its graveyard

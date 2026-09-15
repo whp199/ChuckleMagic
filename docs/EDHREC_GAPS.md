@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 58
+# EDHREC gaps after cluster 60
 
-The fixed top-1,000 audit has 134 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 132 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -26,8 +26,15 @@ other effects, and a player's own hexproof until end of turn.
 [Cluster 58](milestones/edhrec-dash.md) serves dash (haste and the end-step
 return to hand as entry riders) and Ragavan's Treasure-and-impulse trigger
 on the damaged player's library.
-Next: Sneak Attack's hand-to-battlefield put, or Mox Diamond's entry
-replacement.
+[Cluster 59](milestones/edhrec-hand-puts.md) serves the hand-to-battlefield
+puts: Sneak Attack's pick with its haste and end-step sacrifice riders,
+Elvish Piper, Quicksilver Amulet and Through the Breach (its splice line is a
+property, which also serves Desperate Ritual).
+[Cluster 60](milestones/edhrec-graveyard-exile.md) serves the typed graveyard
+exile with riders: Deathrite Shaman's three abilities (the life drains and
+the any-colour mana) and Scavenging Ooze's conditional counter and life.
+Next: Mox Diamond's entry replacement, or Kodama of the East Tree's
+conditional put.
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -78,7 +85,6 @@ replacement.
 | Tibalt's Trickery | 0/1 |
 | Puresteel Paladin | 1/2 |
 | Return the Favor | 0/3 |
-| Deathrite Shaman | 0/3 |
 | Realmwalker | 3/4 |
 | Hydroelectric Specimen // Hydroelectric Laboratory | 4/5 |
 | Mangara, the Diplomat | 2/3 |
@@ -149,7 +155,6 @@ replacement.
 | Eerie Interlude | 0/1 |
 | Agadeem's Awakening // Agadeem, the Undercrypt | 3/4 |
 | Karmic Guide | 2/3 |
-| Desperate Ritual | 1/2 |
 | Mirror Entity | 1/2 |
 | Destiny Spinner | 1/2 |
 | Kodama of the East Tree | 2/3 |

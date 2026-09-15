@@ -1,5 +1,5 @@
 import {canAttachEquipment} from './equipment';
-import { zoneTargetCandidates } from './zoneTargets';
+import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from './zoneTargets';
 // 0.8.5 S19 — an ability whose targets have DIFFERENT specs, in printed
 // order (Oko, Thief of Crowns' −5: "target artifact or creature you control"
 // and then "target creature an opponent controls with power 3 or less"), and
@@ -214,6 +214,18 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
   if (soleFight(ability)) {
     const id = aiFightTarget(state, seat, ability, source);
     return id ? { targetCardId: id } : null;
+  }
+  // EDHREC cluster 60 — the typed graveyard exile (Deathrite Shaman,
+  // Scavenging Ooze): the card the conditional wants first (a creature card
+  // for the Ooze's counter), an opponent's card before its own (graveyard
+  // hate is the point), the costliest of those; nothing legal holds it.
+  const exileShape = graveyardExileRiderShape(ability);
+  if (exileShape) {
+    const wanted = exileShape.riders.find(r => r.kind === 'conditional')?.condition?.type;
+    const wants = c => wanted ? Number(new RegExp(`\\b${wanted}\\b`, 'i').test(c.typeLine || '')) : 0;
+    const ranked = [...zoneTargetCandidates(state, graveyardTargetSpec(ability), seat)].sort((a, b) =>
+      (wants(b) - wants(a)) || (Number(b.owner !== seat) - Number(a.owner !== seat)) || ((b.cmc || 0) - (a.cmc || 0)));
+    return ranked[0] ? { targetCardId: ranked[0].instanceId } : null;
   }
   if (!(ability?.effects || []).some(e => e.kind === 'becomeVanillaCreature')) return {};
   const spec = triggerTargetSpec(ability);

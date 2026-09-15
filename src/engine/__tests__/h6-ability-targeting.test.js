@@ -166,11 +166,16 @@ describe('0.6.3 H6b — an unparsed sibling refuses the whole ability', () => {
       '{G}, {T}: Exile target creature card from a graveyard. You gain 2 life.']
   ];
 
+  // EDHREC cluster 60 — both Deathrite abilities now compile WHOLE (the typed
+  // graveyard exile with its life rider) and are served by the graveyard-exile
+  // rung alone; the inline table still emits nothing for them, which is the
+  // same invariant this block has always pinned: never half of the card.
   HALF.forEach(([name, typeLine, rulesText]) => {
     it(`${name} emits nothing rather than half of itself`, () => {
       const source = card(name, typeLine, rulesText, { power: 2, toughness: 2 });
       const ability = activatableAbilities(source)[0];
-      expect((ability.effects || []).some(e => e.kind === 'unparsed')).toBe(true);
+      expect((ability.effects || []).some(e => e.kind === 'unparsed')).toBe(false);
+      expect(ability.effects.map(e => e.kind)).toEqual(['exileTarget', 'life']);
       expect(toMutations(ability, {
         controller: 'player', sourceCard: source, targetId: 'anything'
       })).toEqual([]);

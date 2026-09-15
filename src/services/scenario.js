@@ -210,6 +210,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.imprintedName) card.imprintedName = mods.imprintedName;
   if (mods.chosenPlayer) card.chosenPlayer = mods.chosenPlayer;
   if (mods.unearthed?.id) card.unearthed={...mods.unearthed};
+  if (mods.putHaste) card.putHaste=true;
+  if (typeof mods.putId==='string') card.putId=mods.putId;
   if (mods.sagaEnteredTurn) card.sagaEnteredTurn={...mods.sagaEnteredTurn};
   if (mods.chosenCardName) card.chosenCardName = mods.chosenCardName;
   if (mods.chosenMode) card.chosenMode = mods.chosenMode;   // 0.6.5 K2
@@ -507,6 +509,7 @@ export const loadScenario = async (spec) => {
       sourceName: record.sourceName, action: record.action, after: record.after,
       ...(record.unearthId?{unearthId:record.unearthId}:{}),
       ...(record.dashId?{dashId:record.dashId,enteredAt:candidate?.enteredAt??null}:{}),
+      ...(record.putId?{putId:record.putId,enteredAt:candidate?.enteredAt??null}:{}),
       ...(record.action==='return'?{graveyardObjectId:record.graveyardObjectId}:{})
     }];
   }
@@ -823,6 +826,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.chosenType) mods.chosenType = card.chosenType;
     if (card.chosenPlayer) mods.chosenPlayer = card.chosenPlayer;
     if (card.unearthed) mods.unearthed={...card.unearthed};
+    // EDHREC cluster 59 — the put riders' stamps (Sneak Attack).
+    if (card.putHaste) mods.putHaste=true;
+    if (card.putId) mods.putId=card.putId;
     if (card.sagaEnteredTurn) mods.sagaEnteredTurn={...card.sagaEnteredTurn};
     if (card.chosenCardName) mods.chosenCardName = card.chosenCardName;
     if (card.chosenMode) mods.chosenMode = card.chosenMode;
@@ -896,7 +902,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
       const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after,
-        ...(r.unearthId?{unearthId:r.unearthId}:{}), ...(r.dashId?{dashId:r.dashId}:{}) };
+        ...(r.unearthId?{unearthId:r.unearthId}:{}), ...(r.dashId?{dashId:r.dashId}:{}), ...(r.putId?{putId:r.putId}:{}) };
       if(r.action==='return'){
         const pile=state[zoneKey(r.controller,'Graveyard')]||[],graveyardIndex=pile.findIndex(c=>c.instanceId===r.cardId&&c.graveyardObjectId===r.graveyardObjectId);
         return {...base,graveyardIndex,card:pile[graveyardIndex]?.name,graveyardObjectId:r.graveyardObjectId};

@@ -5009,9 +5009,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // undefined so the land's own entry rules still evaluate.
         picked.forEach(c => muts.push({
           type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: 'player',
-          ...(req.tapped ? { tapped: true } : {})
+          ...(req.tapped ? { tapped: true } : {}),
+          // EDHREC cluster 59 — Sneak Attack's riders ride the entry.
+          ...(req.riders ? { putRiders: req.riders } : {})
         }));
-        notes.push(`onto the battlefield${req.tapped ? ' tapped' : ''}`);
+        notes.push(`onto the battlefield${req.tapped ? ' tapped' : ''}${req.riders?.haste ? ' with haste' : ''}`);
         if (req.action === 'putLandRepeat') {
           muts.push({ type: 'DRAW_CARDS', controller: 'player', amount: 1 });
           notes.push('draws a card');
@@ -7182,6 +7184,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               candidateIds: r.candidateIds || null,
               filterTypes: r.filterTypes || null,
               rider: r.rider || null,
+              // EDHREC cluster 59 — the put riders (haste, the end-step departure).
+              riders: r.riders || null,
               label: r.label || null,
               autoPick: r.autoPick || null,
               thenRequiresPick: !!r.thenRequiresPick,
