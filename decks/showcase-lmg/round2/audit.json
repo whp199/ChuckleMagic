@@ -1,0 +1,3522 @@
+{
+ "date": "2026-09-15",
+ "scope": "Static engine classification and deck construction checks. Not full printed-behavior or model-pilot certification.",
+ "legalitySource": "Scryfall card metadata and Wizards Commander ban list",
+ "totals": {
+  "deckCardEntries": 400,
+  "uniqueEntriesSummed": 358,
+  "executableEntriesSummed": 358,
+  "abilityServed": 581,
+  "abilityTotal": 581
+ },
+ "decks": [
+  {
+   "file": "m3chan-atraxa.txt",
+   "sha256": "0ebde49bf457524ef903cf175770798e134d9e09c8e83c83cc265d29cbdbf5f4",
+   "commander": "Atraxa, Praetors' Voice",
+   "count": 100,
+   "startingLands": 35,
+   "uniqueResolved": 97,
+   "executable": 97,
+   "abilityServed": 158,
+   "abilityTotal": 158,
+   "legalityIssues": [],
+   "nonbasicDuplicates": [],
+   "appParserAgrees": true,
+   "cards": [
+    {
+     "name": "Atraxa, Praetors' Voice",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Sol Ring",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Arcane Signet",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Fellwar Stone",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Chromatic Lantern",
+     "bucket": "statics",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "mana"
+     ]
+    },
+    {
+     "name": "Talisman of Progress",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Talisman of Resilience",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Talisman of Curiosity",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Talisman of Dominance",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Birds of Paradise",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "mana"
+     ]
+    },
+    {
+     "name": "Llanowar Elves",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Farseek",
+     "bucket": "searchExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "search"
+     ]
+    },
+    {
+     "name": "Three Visits",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Cultivate",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Evolution Sage",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Contagion Clasp",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Thrummingbird",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Throne of Geth",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Pollenbright Druid",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "modal"
+     ]
+    },
+    {
+     "name": "Flux Channeler",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Viral Drake",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Core Prowler",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Yawgmoth, Thran Physician",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Inexorable Tide",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Sword of Truth and Justice",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "statics",
+      "emits",
+      "equipment"
+     ]
+    },
+    {
+     "name": "Tezzeret's Gambit",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Hardened Scales",
+     "bucket": "replacementExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "replacement"
+     ]
+    },
+    {
+     "name": "Branching Evolution",
+     "bucket": "replacementExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "replacement"
+     ]
+    },
+    {
+     "name": "Doubling Season",
+     "bucket": "replacementExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "replacement",
+      "replacement"
+     ]
+    },
+    {
+     "name": "Corpsejack Menace",
+     "bucket": "replacementExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "replacement"
+     ]
+    },
+    {
+     "name": "Kalonian Hydra",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "entersWith",
+      "decision"
+     ]
+    },
+    {
+     "name": "Managorger Hydra",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Walking Ballista",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "entersWith",
+      "emits",
+      "decision"
+     ]
+    },
+    {
+     "name": "Hangarback Walker",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "entersWith",
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Champion of Lambholt",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "emits"
+     ]
+    },
+    {
+     "name": "Armorcraft Judge",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Cathars' Crusade",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Juniper Order Ranger",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Mikaeus, the Lunarch",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "entersWith",
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Rishkar, Peema Renegade",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "decision",
+      "statics"
+     ]
+    },
+    {
+     "name": "Inspiring Call",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Glistener Elf",
+     "bucket": "keywords",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "keywords"
+     ]
+    },
+    {
+     "name": "Ichorclaw Myr",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Plague Myr",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "mana"
+     ]
+    },
+    {
+     "name": "Viridian Corrupter",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Phyrexian Swarmlord",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Phyresis",
+     "bucket": "statics",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "auras",
+      "statics"
+     ]
+    },
+    {
+     "name": "Swords to Plowshares",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Path to Exile",
+     "bucket": "searchExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "search"
+     ]
+    },
+    {
+     "name": "Counterspell",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Arcane Denial",
+     "bucket": "spellExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Swan Song",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Beast Within",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Assassin's Trophy",
+     "bucket": "searchExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "search"
+     ]
+    },
+    {
+     "name": "Anguished Unmaking",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Toxic Deluge",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Cyclonic Rift",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Rhystic Study",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Phyrexian Arena",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Guardian Project",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Fact or Fiction",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Tireless Tracker",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Eternal Witness",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Skullclamp",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "statics",
+      "decision",
+      "equipment"
+     ]
+    },
+    {
+     "name": "Lightning Greaves",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "equipment"
+     ]
+    },
+    {
+     "name": "Command Tower",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Exotic Orchard",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Reflecting Pool",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Opal Palace",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Path of Ancestry",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Karn's Bastion",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "emits"
+     ]
+    },
+    {
+     "name": "Breeding Pool",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "landEntry"
+     ]
+    },
+    {
+     "name": "Overgrown Tomb",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "landEntry"
+     ]
+    },
+    {
+     "name": "Temple Garden",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "landEntry"
+     ]
+    },
+    {
+     "name": "Hallowed Fountain",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "landEntry"
+     ]
+    },
+    {
+     "name": "Godless Shrine",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "landEntry"
+     ]
+    },
+    {
+     "name": "Watery Grave",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "landEntry"
+     ]
+    },
+    {
+     "name": "Hinterland Harbor",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Woodland Cemetery",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Sunpetal Grove",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Glacial Fortress",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Isolated Chapel",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Drowned Catacomb",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Yavimaya Coast",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Llanowar Wastes",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Brushland",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Adarkar Wastes",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Caves of Koilos",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Underground River",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Evolving Wilds",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Terramorphic Expanse",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Fabled Passage",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Krosan Verge",
+     "bucket": "registry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "registry",
+      "registry",
+      "registry"
+     ]
+    },
+    {
+     "name": "Forest",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Island",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Swamp",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Plains",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "dipsy-aesi.txt",
+   "sha256": "c35f84fe48ffd81bc00901ae96a90d8cb29547c624617d665934e622e9c27209",
+   "commander": "Aesi, Tyrant of Gyre Strait",
+   "count": 100,
+   "startingLands": 36,
+   "uniqueResolved": 89,
+   "executable": 89,
+   "abilityServed": 146,
+   "abilityTotal": 146,
+   "legalityIssues": [],
+   "nonbasicDuplicates": [],
+   "appParserAgrees": true,
+   "cards": [
+    {
+     "name": "Aesi, Tyrant of Gyre Strait",
+     "bucket": "registry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "registry",
+      "registry"
+     ]
+    },
+    {
+     "name": "Sol Ring",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Arcane Signet",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Simic Signet",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Talisman of Curiosity",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Fellwar Stone",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Birds of Paradise",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "mana"
+     ]
+    },
+    {
+     "name": "Llanowar Elves",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Lotus Cobra",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Sakura-Tribe Elder",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Coiling Oracle",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Growth Spiral",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Rampant Growth",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Three Visits",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Nature's Lore",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Farseek",
+     "bucket": "searchExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "search"
+     ]
+    },
+    {
+     "name": "Cultivate",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Kodama's Reach",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Exploration",
+     "bucket": "statics",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "statics"
+     ]
+    },
+    {
+     "name": "Burgeoning",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Azusa, Lost but Seeking",
+     "bucket": "statics",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "statics"
+     ]
+    },
+    {
+     "name": "Oracle of Mul Daya",
+     "bucket": "statics",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "statics",
+      "statics",
+      "statics"
+     ]
+    },
+    {
+     "name": "Dryad of the Ilysian Grove",
+     "bucket": "statics",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "statics"
+     ]
+    },
+    {
+     "name": "Ramunap Excavator",
+     "bucket": "statics",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "statics"
+     ]
+    },
+    {
+     "name": "Crucible of Worlds",
+     "bucket": "statics",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "statics"
+     ]
+    },
+    {
+     "name": "Tatyova, Benthic Druid",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Rampaging Baloths",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Avenger of Zendikar",
+     "bucket": "registry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "registry",
+      "registry"
+     ]
+    },
+    {
+     "name": "Roil Elemental",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Zendikar's Roil",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Retreat to Kazandu",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "modal"
+     ]
+    },
+    {
+     "name": "Tireless Tracker",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Courser of Kruphix",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "statics",
+      "statics",
+      "emits"
+     ]
+    },
+    {
+     "name": "Springbloom Druid",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Ancient Greenwarden",
+     "bucket": "replacementExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "statics",
+      "replacement"
+     ]
+    },
+    {
+     "name": "Kiora, Behemoth Beckoner",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Inkwell Leviathan",
+     "bucket": "keywords",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "keywords",
+      "keywords"
+     ]
+    },
+    {
+     "name": "Simic Sky Swallower",
+     "bucket": "keywords",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "keywords"
+     ]
+    },
+    {
+     "name": "Whelming Wave",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Ulvenwald Hydra",
+     "bucket": "registry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "statics",
+      "registry"
+     ]
+    },
+    {
+     "name": "Gigantosaurus",
+     "bucket": "keywords",
+     "served": 0,
+     "total": 0,
+     "by": []
+    },
+    {
+     "name": "Zendikar Resurgent",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "emits"
+     ]
+    },
+    {
+     "name": "Rishkar's Expertise",
+     "bucket": "choiceExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "decision",
+      "decision"
+     ]
+    },
+    {
+     "name": "Return of the Wildspeaker",
+     "bucket": "modalExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "modal"
+     ]
+    },
+    {
+     "name": "Counterspell",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Arcane Denial",
+     "bucket": "spellExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Swan Song",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Beast Within",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Rapid Hybridization",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Pongify",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Cyclonic Rift",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Song of the Dryads",
+     "bucket": "statics",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "auras",
+      "statics"
+     ]
+    },
+    {
+     "name": "Acidic Slime",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Reclamation Sage",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Rhystic Study",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Fact or Fiction",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Harmonize",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Mulldrifter",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Prime Speaker Zegana",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "entersWith",
+      "emits"
+     ]
+    },
+    {
+     "name": "Eternal Witness",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Solemn Simulacrum",
+     "bucket": "registry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "registry",
+      "decision"
+     ]
+    },
+    {
+     "name": "Skullclamp",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "statics",
+      "decision",
+      "equipment"
+     ]
+    },
+    {
+     "name": "Lightning Greaves",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "equipment"
+     ]
+    },
+    {
+     "name": "Swiftfoot Boots",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "equipment"
+     ]
+    },
+    {
+     "name": "Command Tower",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Exotic Orchard",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Reflecting Pool",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Breeding Pool",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "landEntry"
+     ]
+    },
+    {
+     "name": "Hinterland Harbor",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Yavimaya Coast",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Temple of Mystery",
+     "bucket": "landEntry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "landEntry",
+      "decision",
+      "mana"
+     ]
+    },
+    {
+     "name": "Simic Growth Chamber",
+     "bucket": "landEntry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "landEntry",
+      "decision",
+      "mana"
+     ]
+    },
+    {
+     "name": "Thornwood Falls",
+     "bucket": "landEntry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "landEntry",
+      "emits",
+      "mana"
+     ]
+    },
+    {
+     "name": "Lumbering Falls",
+     "bucket": "landEntry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "landEntry",
+      "mana",
+      "emits"
+     ]
+    },
+    {
+     "name": "Alchemist's Refuge",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "emits"
+     ]
+    },
+    {
+     "name": "Halimar Depths",
+     "bucket": "landEntry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "landEntry",
+      "decision",
+      "mana"
+     ]
+    },
+    {
+     "name": "Evolving Wilds",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Terramorphic Expanse",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Fabled Passage",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Krosan Verge",
+     "bucket": "registry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "registry",
+      "registry",
+      "registry"
+     ]
+    },
+    {
+     "name": "Myriad Landscape",
+     "bucket": "landEntry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "landEntry",
+      "mana",
+      "landEntry"
+     ]
+    },
+    {
+     "name": "Blighted Woodland",
+     "bucket": "registry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "registry"
+     ]
+    },
+    {
+     "name": "Thespian's Stage",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "emits"
+     ]
+    },
+    {
+     "name": "Ghost Quarter",
+     "bucket": "searchExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "search"
+     ]
+    },
+    {
+     "name": "Field of the Dead",
+     "bucket": "landEntry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "landEntry",
+      "mana",
+      "decision"
+     ]
+    },
+    {
+     "name": "Castle Garenbrig",
+     "bucket": "landEntry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "landEntry",
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Reliquary Tower",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "handSize",
+      "mana"
+     ]
+    },
+    {
+     "name": "Forest",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Island",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "kimi-klauth.txt",
+   "sha256": "bca9fc270f378255a479cbb8fa0f8b78eb42bcb191ad35cc910ffcaa7e8d194a",
+   "commander": "Klauth, Unrivaled Ancient",
+   "count": 100,
+   "startingLands": 35,
+   "uniqueResolved": 83,
+   "executable": 83,
+   "abilityServed": 143,
+   "abilityTotal": 143,
+   "legalityIssues": [],
+   "nonbasicDuplicates": [],
+   "appParserAgrees": true,
+   "cards": [
+    {
+     "name": "Klauth, Unrivaled Ancient",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "decision"
+     ]
+    },
+    {
+     "name": "Sol Ring",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Arcane Signet",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Fellwar Stone",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Gruul Signet",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Talisman of Impulse",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Thought Vessel",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "handSize",
+      "mana"
+     ]
+    },
+    {
+     "name": "Thran Dynamo",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Gilded Lotus",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Dragon's Hoard",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "emits",
+      "emits",
+      "mana"
+     ]
+    },
+    {
+     "name": "Birds of Paradise",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "mana"
+     ]
+    },
+    {
+     "name": "Llanowar Elves",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Sakura-Tribe Elder",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Rampant Growth",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Three Visits",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Nature's Lore",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Farseek",
+     "bucket": "searchExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "search"
+     ]
+    },
+    {
+     "name": "Cultivate",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Kodama's Reach",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Solemn Simulacrum",
+     "bucket": "registry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "registry",
+      "decision"
+     ]
+    },
+    {
+     "name": "Dragonspeaker Shaman",
+     "bucket": "statics",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "statics"
+     ]
+    },
+    {
+     "name": "Dragonlord's Servant",
+     "bucket": "statics",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "statics"
+     ]
+    },
+    {
+     "name": "Urza's Incubator",
+     "bucket": "statics",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "asEnters",
+      "statics"
+     ]
+    },
+    {
+     "name": "Herald's Horn",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "asEnters",
+      "statics",
+      "decision"
+     ]
+    },
+    {
+     "name": "Goreclaw, Terror of Qal Sisma",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "decision"
+     ]
+    },
+    {
+     "name": "Dragon Tempest",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "decision"
+     ]
+    },
+    {
+     "name": "Warstorm Surge",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Where Ancients Tread",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Garruk's Uprising",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "emits",
+      "statics",
+      "emits"
+     ]
+    },
+    {
+     "name": "Guardian Project",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Zendikar Resurgent",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "emits"
+     ]
+    },
+    {
+     "name": "Dragonmaster Outcast",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Thunderbreak Regent",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "decision"
+     ]
+    },
+    {
+     "name": "Volcanic Dragon",
+     "bucket": "keywords",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "keywords"
+     ]
+    },
+    {
+     "name": "Scourge of Valkas",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "decision",
+      "emits"
+     ]
+    },
+    {
+     "name": "Demanding Dragon",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "decision"
+     ]
+    },
+    {
+     "name": "Goldspan Dragon",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "emits",
+      "statics"
+     ]
+    },
+    {
+     "name": "Rapacious Dragon",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Hellkite Igniter",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Dream Pillager",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "decision"
+     ]
+    },
+    {
+     "name": "Savage Ventmaw",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "decision"
+     ]
+    },
+    {
+     "name": "Ryusei, the Falling Star",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "decision"
+     ]
+    },
+    {
+     "name": "Shivan Dragon",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Steel Hellkite",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "emits",
+      "decision"
+     ]
+    },
+    {
+     "name": "Hellkite Tyrant",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "decision",
+      "decision"
+     ]
+    },
+    {
+     "name": "Dragon Broodmother",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Atarka, World Render",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Old Gnawbone",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "decision"
+     ]
+    },
+    {
+     "name": "Dragon Mage",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "decision"
+     ]
+    },
+    {
+     "name": "Skyline Despot",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Bogardan Hellkite",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "keywords",
+      "keywords",
+      "decision"
+     ]
+    },
+    {
+     "name": "Utvara Hellkite",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Lightning Bolt",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Chaos Warp",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Beast Within",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Bathe in Dragonfire",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Blasphemous Act",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Song of the Dryads",
+     "bucket": "statics",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "auras",
+      "statics"
+     ]
+    },
+    {
+     "name": "Acidic Slime",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Rishkar's Expertise",
+     "bucket": "choiceExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "decision",
+      "decision"
+     ]
+    },
+    {
+     "name": "Return of the Wildspeaker",
+     "bucket": "modalExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "modal"
+     ]
+    },
+    {
+     "name": "Eternal Witness",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Skullclamp",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "statics",
+      "decision",
+      "equipment"
+     ]
+    },
+    {
+     "name": "Lightning Greaves",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "equipment"
+     ]
+    },
+    {
+     "name": "Swiftfoot Boots",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "statics",
+      "equipment"
+     ]
+    },
+    {
+     "name": "Command Tower",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Exotic Orchard",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Reflecting Pool",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Path of Ancestry",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Stomping Ground",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "landEntry"
+     ]
+    },
+    {
+     "name": "Rootbound Crag",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Karplusan Forest",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Temple of Abandon",
+     "bucket": "landEntry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "landEntry",
+      "decision",
+      "mana"
+     ]
+    },
+    {
+     "name": "Kessig Wolf Run",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "emits"
+     ]
+    },
+    {
+     "name": "Haven of the Spirit Dragon",
+     "bucket": "registry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "mana",
+      "mana",
+      "registry"
+     ]
+    },
+    {
+     "name": "Rogue's Passage",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "emits"
+     ]
+    },
+    {
+     "name": "Evolving Wilds",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Terramorphic Expanse",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Fabled Passage",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Krosan Verge",
+     "bucket": "registry",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "registry",
+      "registry",
+      "registry"
+     ]
+    },
+    {
+     "name": "Reliquary Tower",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "handSize",
+      "mana"
+     ]
+    },
+    {
+     "name": "Forest",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Mountain",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    }
+   ]
+  },
+  {
+   "file": "../glimmer-adrix-nev.txt",
+   "sha256": "1d55892a451bcd30393703965f8bd03018a7afa104e481c8e28ff4854ae03181",
+   "commander": "Adrix and Nev, Twincasters",
+   "count": 100,
+   "startingLands": 35,
+   "uniqueResolved": 89,
+   "executable": 89,
+   "abilityServed": 134,
+   "abilityTotal": 134,
+   "legalityIssues": [],
+   "nonbasicDuplicates": [],
+   "appParserAgrees": true,
+   "cards": [
+    {
+     "name": "Adrix and Nev, Twincasters",
+     "bucket": "replacementExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "replacement"
+     ]
+    },
+    {
+     "name": "Sol Ring",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Arcane Signet",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Simic Signet",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Talisman of Curiosity",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Nature's Lore",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Three Visits",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Farseek",
+     "bucket": "searchExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "search"
+     ]
+    },
+    {
+     "name": "Cultivate",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Kodama's Reach",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Sakura-Tribe Elder",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Birds of Paradise",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "mana"
+     ]
+    },
+    {
+     "name": "Llanowar Elves",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Doubling Season",
+     "bucket": "replacementExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "replacement",
+      "replacement"
+     ]
+    },
+    {
+     "name": "Parallel Lives",
+     "bucket": "replacementExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "replacement"
+     ]
+    },
+    {
+     "name": "Myr Battlesphere",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "decision"
+     ]
+    },
+    {
+     "name": "Avenger of Zendikar",
+     "bucket": "registry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "registry",
+      "registry"
+     ]
+    },
+    {
+     "name": "Scute Swarm",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Deep Forest Hermit",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "vanishing",
+      "emits",
+      "statics"
+     ]
+    },
+    {
+     "name": "Hornet Queen",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Esix, Fractal Bloom",
+     "bucket": "replacementExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "replacement"
+     ]
+    },
+    {
+     "name": "Nyxbloom Ancient",
+     "bucket": "statics",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "statics"
+     ]
+    },
+    {
+     "name": "Rampaging Baloths",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "emits"
+     ]
+    },
+    {
+     "name": "Koma, Cosmos Serpent",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "modal"
+     ]
+    },
+    {
+     "name": "Rite of Replication",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Spitting Image",
+     "bucket": "spellExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "retrace"
+     ]
+    },
+    {
+     "name": "Biovisionary",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Fable of Wolf and Owl",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "decision",
+      "decision"
+     ]
+    },
+    {
+     "name": "Tireless Provisioner",
+     "bucket": "choiceExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "choice"
+     ]
+    },
+    {
+     "name": "Skullclamp",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "statics",
+      "decision",
+      "equipment"
+     ]
+    },
+    {
+     "name": "Rhystic Study",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Mystic Remora",
+     "bucket": "registry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "registry",
+      "registry"
+     ]
+    },
+    {
+     "name": "Beast Whisperer",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Guardian Project",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "decision"
+     ]
+    },
+    {
+     "name": "Garruk's Uprising",
+     "bucket": "abilityExecutes",
+     "served": 3,
+     "total": 3,
+     "by": [
+      "emits",
+      "statics",
+      "emits"
+     ]
+    },
+    {
+     "name": "Elemental Bond",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Shamanic Revelation",
+     "bucket": "spellExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Return of the Wildspeaker",
+     "bucket": "modalExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "modal"
+     ]
+    },
+    {
+     "name": "Craterhoof Behemoth",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "keywords",
+      "decision"
+     ]
+    },
+    {
+     "name": "Overwhelming Stampede",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Beastmaster Ascension",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "decision",
+      "statics"
+     ]
+    },
+    {
+     "name": "Worldly Tutor",
+     "bucket": "searchExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "search"
+     ]
+    },
+    {
+     "name": "Green Sun's Zenith",
+     "bucket": "searchExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "search"
+     ]
+    },
+    {
+     "name": "Eternal Witness",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Regrowth",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Counterspell",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Swan Song",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "An Offer You Can't Refuse",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Mana Drain",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Fierce Guardianship",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Cyclonic Rift",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Beast Within",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Pongify",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Rapid Hybridization",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Heroic Intervention",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Song of the Dryads",
+     "bucket": "statics",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "auras",
+      "statics"
+     ]
+    },
+    {
+     "name": "Chasm Skulker",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Seedborn Muse",
+     "bucket": "statics",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "statics"
+     ]
+    },
+    {
+     "name": "Spore Swarm",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Overrun",
+     "bucket": "spellExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Growing Rites of Itlimoc // Itlimoc, Cradle of the Sun",
+     "bucket": "abilityExecutes",
+     "served": 5,
+     "total": 5,
+     "by": [
+      "decision",
+      "decision",
+      "transform",
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Idol of Oblivion",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "emits",
+      "emits"
+     ]
+    },
+    {
+     "name": "Desolation Twin",
+     "bucket": "abilityExecutes",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "emits"
+     ]
+    },
+    {
+     "name": "Chrome Mox",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "decision",
+      "mana"
+     ]
+    },
+    {
+     "name": "Mana Vault",
+     "bucket": "abilityExecutes",
+     "served": 4,
+     "total": 4,
+     "by": [
+      "statics",
+      "decision",
+      "emits",
+      "mana"
+     ]
+    },
+    {
+     "name": "Command Tower",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Tropical Island",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Breeding Pool",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "landEntry"
+     ]
+    },
+    {
+     "name": "Rejuvenating Springs",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Yavimaya Coast",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Hinterland Harbor",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Dreamroot Cascade",
+     "bucket": "landEntry",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "landEntry",
+      "mana"
+     ]
+    },
+    {
+     "name": "Flooded Grove",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Misty Rainforest",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Windswept Heath",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Wooded Foothills",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Verdant Catacombs",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Flooded Strand",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Polluted Delta",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Scalding Tarn",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Fabled Passage",
+     "bucket": "registry",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "registry"
+     ]
+    },
+    {
+     "name": "Gaea's Cradle",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Nykthos, Shrine to Nyx",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "mana"
+     ]
+    },
+    {
+     "name": "Reliquary Tower",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "handSize",
+      "mana"
+     ]
+    },
+    {
+     "name": "Alchemist's Refuge",
+     "bucket": "abilityExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "emits"
+     ]
+    },
+    {
+     "name": "Boseiju, Who Endures",
+     "bucket": "searchExecutes",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "search"
+     ]
+    },
+    {
+     "name": "Otawara, Soaring City",
+     "bucket": "mana",
+     "served": 2,
+     "total": 2,
+     "by": [
+      "mana",
+      "emits"
+     ]
+    },
+    {
+     "name": "Forest",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    },
+    {
+     "name": "Island",
+     "bucket": "mana",
+     "served": 1,
+     "total": 1,
+     "by": [
+      "mana"
+     ]
+    }
+   ]
+  }
+ ]
+}

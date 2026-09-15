@@ -1,0 +1,105 @@
+# Commander
+1 Atraxa, Praetors' Voice
+# Ramp
+1 Sol Ring
+1 Arcane Signet
+1 Fellwar Stone
+1 Chromatic Lantern
+1 Talisman of Progress
+1 Talisman of Resilience
+1 Talisman of Curiosity
+1 Talisman of Dominance
+1 Birds of Paradise
+1 Llanowar Elves
+1 Farseek
+1 Three Visits
+1 Cultivate
+# Proliferate engines
+1 Evolution Sage
+1 Contagion Clasp
+1 Thrummingbird
+1 Throne of Geth
+1 Pollenbright Druid
+1 Flux Channeler
+1 Viral Drake
+1 Core Prowler
+1 Yawgmoth, Thran Physician
+1 Inexorable Tide
+1 Sword of Truth and Justice
+1 Tezzeret's Gambit
+# Counter payoffs
+1 Hardened Scales
+1 Branching Evolution
+1 Doubling Season
+1 Corpsejack Menace
+1 Kalonian Hydra
+1 Managorger Hydra
+1 Walking Ballista
+1 Hangarback Walker
+1 Champion of Lambholt
+1 Armorcraft Judge
+1 Cathars' Crusade
+1 Juniper Order Ranger
+1 Mikaeus, the Lunarch
+1 Rishkar, Peema Renegade
+1 Inspiring Call
+# Poison
+1 Glistener Elf
+1 Ichorclaw Myr
+1 Plague Myr
+1 Viridian Corrupter
+1 Phyrexian Swarmlord
+1 Phyresis
+# Interaction
+1 Swords to Plowshares
+1 Path to Exile
+1 Counterspell
+1 Arcane Denial
+1 Swan Song
+1 Beast Within
+1 Assassin's Trophy
+1 Anguished Unmaking
+1 Toxic Deluge
+1 Cyclonic Rift
+# Draw and utility
+1 Rhystic Study
+1 Phyrexian Arena
+1 Guardian Project
+1 Fact or Fiction
+1 Tireless Tracker
+1 Eternal Witness
+1 Skullclamp
+1 Lightning Greaves
+# Lands
+1 Command Tower
+1 Exotic Orchard
+1 Reflecting Pool
+1 Opal Palace
+1 Path of Ancestry
+1 Karn's Bastion
+1 Breeding Pool
+1 Overgrown Tomb
+1 Temple Garden
+1 Hallowed Fountain
+1 Godless Shrine
+1 Watery Grave
+1 Hinterland Harbor
+1 Woodland Cemetery
+1 Sunpetal Grove
+1 Glacial Fortress
+1 Isolated Chapel
+1 Drowned Catacomb
+1 Yavimaya Coast
+1 Llanowar Wastes
+1 Brushland
+1 Adarkar Wastes
+1 Caves of Koilos
+1 Underground River
+1 Evolving Wilds
+1 Terramorphic Expanse
+1 Fabled Passage
+1 Krosan Verge
+3 Forest
+2 Island
+1 Swamp
+1 Plains

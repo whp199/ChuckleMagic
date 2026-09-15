@@ -1,19 +1,26 @@
 #!/usr/bin/env node
 // showcase-audit.mjs — decks/showcase-lmg/audit.json from the four lists.
 //   node scripts/showcase-audit.mjs [--out decks/showcase-lmg/audit.json]
+//   node scripts/showcase-audit.mjs --dir decks/showcase-lmg/round2 --files a.txt,b.txt,../glimmer-adrix-nev.txt
+// `--dir` names the folder the lists (and, by default, audit.json) live in;
+// `--files` names the lists inside it, comma-separated (a `../` entry reaches
+// a list kept in the parent folder, as the round-2 set keeps the champions').
 // Runs coverage-report over the lists, then adds the construction checks:
 // count, singleton, colour identity, Scryfall Commander legality, and
 // whether the app's own decklist parser reads the same cards.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { resolve, join } from 'node:path';
+import { resolve, join, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fetchCards, parseDecklist } from './lib/deck-source.mjs';
 
 const ROOT = resolve(new URL('..', import.meta.url).pathname);
-const DIR = join(ROOT, 'decks', 'showcase-lmg');
-const FILES = ['capybara-selvala.txt', 'gemma-nekusar.txt', 'glimmer-adrix-nev.txt', 'nemotron-osgir.txt'];
+const dirFlag = process.argv.indexOf('--dir');
+const DIR = dirFlag > -1 ? resolve(process.argv[dirFlag + 1]) : join(ROOT, 'decks', 'showcase-lmg');
+const filesFlag = process.argv.indexOf('--files');
+const FILES = filesFlag > -1 ? process.argv[filesFlag + 1].split(',').map(f => f.trim()).filter(Boolean)
+  : ['capybara-selvala.txt', 'gemma-nekusar.txt', 'glimmer-adrix-nev.txt', 'nemotron-osgir.txt'];
 const outFlag = process.argv.indexOf('--out');
 const OUT = outFlag > -1 ? resolve(process.argv[outFlag + 1]) : join(DIR, 'audit.json');
 const BASIC = /^Basic Land\b/;
@@ -56,7 +63,7 @@ for (const file of FILES) {
   const app = appParse(text);
   const mine = entries.flatMap(e => Array(e.count).fill(e.name));
   const appParserAgrees = app.length === mine.length && [...app].sort().join('\n') === [...mine].sort().join('\n');
-  const cov = coverage.find(d => d.deck === file);
+  const cov = coverage.find(d => basename(d.deck) === basename(file));
   if (!cov) throw new Error(`coverage-report wrote no entry for ${file}`);
   decks.push({
     file, sha256: createHash('sha256').update(text).digest('hex'), commander: commander?.name || commanderName,

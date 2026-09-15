@@ -1,5 +1,22 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.17.0: the /lmg/ round-2 showcase pod
+(2026-09-15).** [decks/showcase-lmg/round2/](../decks/showcase-lmg/round2/README.md):
+the champions keep round 1's Adrix and Nev list (re-audited 89/89, 134/134 on
+0.17.0) and three challengers get new lists — M3-chan's Atraxa, Praetors'
+Voice (counters, proliferate, poison; 97/97, 158/158), Dipsy's Aesi, Tyrant
+of Gyre Strait (extra land drops, landfall, leviathans; 89/89, 146/146) and
+Kimi's Klauth, Unrivaled Ancient (ramp into dragons, attack mana; 83/83,
+143/143), 358/358 card entries and 581/581 rows summed, every list passing
+count, singleton, colour-identity and Commander-legality checks.
+`scripts/showcase-audit.mjs` takes `--dir` and `--files` now. Four rotated
+practice pods reached GAME OVER (rounds 15/11/13/12, 171/88/104/92 s) with
+zero stalls; game 1's two fallback lines were Grateful Apparition's
+combat-damage proliferate (credited by the audit, unserved by the combat
+trigger path — a false credit to fix; Throne of Geth took its slot), and game
+4's one refusal was the practice actor's own Otawara channel without the
+blue mana (a practice-actor accounting miss). 0.17.0 remains the release.
+
 **Release 0.17.0 — Sneaks and Shamans (2026-09-15).** Tagged v0.17.0 from
 this commit with clusters 59–60 (the hand-to-battlefield puts, the typed
 graveyard exile) and the three faceoff hardening passes inside it; the
