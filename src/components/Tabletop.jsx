@@ -1625,6 +1625,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // finds the generation moved when its await returns and stops, instead of
   // validating the old board's actions against the new one.
   const tableGenRef = useRef(0);
+  // Faceoff 2026-09-16 — DEV only: the `holdAi` verb's hold on seat decisions.
+  const holdAiDecisionsRef = useRef(false);
   const tableLoadRequestRef = useRef(0);
   const scheduleStackResolution = React.useCallback((options, delay = 0, shouldResolve = () => true) => {
     const generation = tableGenRef.current;
@@ -1946,7 +1948,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // window where the answer could not be legal anyway.
       if (playablePhases.includes(normalizeStep(currentPhase)) && !awaitingBlockers &&
           seatState.priorityPlayer === 'ai' && (seatState.stack || []).length === 0 &&
-          !isAiThinkingRef.current && !isAiExecutingRef.current && aiActionQueueRef.current?.length === 0) {
+          !isAiThinkingRef.current && !isAiExecutingRef.current && aiActionQueueRef.current?.length === 0 &&
+          !holdAiDecisionsRef.current) {
         // 0.3.0 R3: equipping is no longer a free side-effect here. Equip is
         // an ordinary ACTIVATE_ABILITY the AI must choose and pay for, so it
         // goes through the decision loop with every other ability.
@@ -3747,8 +3750,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // through here; the two exits that park ON A RESOLUTION (the busy-stack
   // guard and `shouldPause`) do not, because the resolution they are waiting
   // for is their wake-up and `resumeAiQueueIfIdle` is where it comes from.
-  const parkRunExit = (seat, owned) => {
-    const next = parkQueueFor(seat, [], owned);
+  const parkRunExit = (seat, owned, rest = []) => {
+    const next = parkQueueFor(seat, rest, owned);
     setIsAiExecuting(next.length > 0);
     if (next.length > 0) armQueueResume(); else cancelQueueResume();
     return next;
@@ -3786,7 +3789,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Faceoff 2026-09-15 — how many steps an attack declared early has been
     // moved forward (engine/attackTiming.js); bounded so a step that will not
     // advance cannot loop.
-    const combatAdvances = new Map();
     // Wave-5 fix pass (problem 1) — a run is going, so any wake-up armed for
     // the parked queue is CANCELLED: two runs over one queue would execute
     // whatever they share twice. This run's own exit re-arms if it leaves
@@ -3866,29 +3868,35 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // vocabulary: stripped before the validator reads the action).
       const rawAction = untagAction(currentQueue[index]);
       // Faceoff 2026-09-15 — a DECLARE_ATTACK from the seat's own main phase
-      // means "go to combat and attack": advance ONE step (a beginning-of-
-      // combat trigger then parks the queue as any stack does) and re-enter
-      // this entry, which validates in the declare-attackers step.
-      if (rawAction?.type === 'DECLARE_ATTACK' && attackWantsCombat(liveFor(seat)) && (combatAdvances.get(index) || 0) < 3) {
-        combatAdvances.set(index, (combatAdvances.get(index) || 0) + 1);
+      // means "go to combat and attack".
+      //
+      // Faceoff 2026-09-16 — AT A POD, THE WALK IS THE TABLE'S, NOT THIS
+      // RUN'S. The first cut passed priority once and re-entered here after
+      // a beat, which advances the step at two seats (one pass ends the
+      // step) and does nothing of the kind at four: a pass hands priority to
+      // the next seat, the priority loop's auto-passes carry the table to
+      // the next step, and by then this run had spent its three re-entries
+      // and validated the declaration in Begin Combat — nine refusals in
+      // round 2, every attack the models declared from a main phase. So the
+      // seat passes priority from its own window (the other seats get the
+      // main-phase windows a PASS_PHASE gives them, CR 505.5), parks the
+      // declaration and everything after it, and lets the resume timer bring
+      // the run back: each wake-up lands here again while the table is
+      // still walking (the pass is then a no-op — priority is elsewhere)
+      // and parks again, until the declare-attackers step, where
+      // `attackWantsCombat` is false and the declaration validates where it
+      // belongs. A beginning-of-combat trigger parks on its resolution
+      // through the busy-stack guard above like any stack. If the turn has
+      // moved past combat the validator says so, as before.
+      if (rawAction?.type === 'DECLARE_ATTACK' && attackWantsCombat(liveFor(seat))) {
         setGameState(prev => {
-          if ((prev.stack || []).length > 0 || prev.priorityPlayer !== seat) return prev;
-          const { state, action: passed } = passPriority(prev);
-          if (passed !== PASS_RESULT.ADVANCE_STEP) return state;
-          const next = progressPhase(state);
-          return {
-            ...next,
-            logHistory: [...next.logHistory, `${labelFor(seat)} moves to combat to attack.`]
-          };
+          if ((prev.stack || []).length > 0 || prev.priorityPlayer !== seat || prev.activePlayer !== seat) return prev;
+          const { state } = passPriority(prev);
+          return normalizeStep(prev.currentPhase) === 'main1'
+            ? { ...state, logHistory: [...state.logHistory, `${labelFor(seat)} moves to combat to attack.`] }
+            : state;
         });
-        await new Promise(resolve => setTimeout(resolve, delayFor('action', transitionInvolvesHuman(gameStateRef.current))));
-        if (tableGenRef.current !== gen) return;
-        if ((gameStateRef.current?.stack || []).length > 0) {
-          // A beginning-of-combat trigger stacked: park ON that resolution.
-          parkQueueFor(seat, currentQueue.slice(index), owned);
-          return;
-        }
-        runNext(index, currentQueue);
+        parkRunExit(seat, owned, currentQueue.slice(index));
         return;
       }
       const validation = validateAiAction(liveFor(seat), rawAction);
@@ -9713,6 +9721,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       suspend: (name) => handlePlayerSuspend(find(name,'playerHand')),
       // — the board —
       activate: (name, zone = 'battlefield') => handlePlayerActivateAbility(find(name, zone === 'graveyard' ? 'playerGraveyard' : 'playerBattlefield')),
+      // Faceoff 2026-09-16 — run an AI seat's action list as if a model had
+      // replied it (the seat's own vocabulary: `ai` ids and seat targets), so a
+      // drive can put the queue in front of a shape only a model produces —
+      // the attack declared from a main phase at a four-seat table.
+      aiActions: (seat, actions) => {
+        // The seat's own decision may be pending its stagger; a new table
+        // generation retires it (the guard every decision and resume checks),
+        // so the fed list is the only one that runs.
+        tableGenRef.current += 1;
+        setIsAiThinking(false);
+        return executeAiActionList(actions, { seat });
+      },
+      // …and the hold a drive sets around a load so no seat decides before
+      // the list is fed: the decision effect asks nothing while it is on.
+      holdAi: (on) => { holdAiDecisionsRef.current = !!on; },
       openZone: (zone = 'graveyard', seat = 'player') => openZoneBrowser(seat, zone),
       tap: (name) => handleCardTapToggle(find(name, 'playerBattlefield').instanceId, 'player'),
       // 0.7.20 ZC — `attack` declares the named creatures as ONE declaration

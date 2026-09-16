@@ -1,0 +1,76 @@
+{
+ "name": "attack-walk",
+ "note": "Faceoff 2026-09-16: an AI seat at a four-seat table declares an attack from its own first main phase; the queue passes priority, the table walks to the declare-attackers step, and the declaration validates there.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "ai",
+ "priority": "ai",
+ "seats": [
+  {
+   "id": "player",
+   "kind": "ai",
+   "personaId": "chandra"
+  },
+  {
+   "id": "ai",
+   "kind": "ai",
+   "personaId": "jace"
+  },
+  {
+   "id": "ai2",
+   "kind": "ai",
+   "personaId": "liliana"
+  },
+  {
+   "id": "ai3",
+   "kind": "ai",
+   "personaId": "nissa"
+  }
+ ],
+ "player": {
+  "battlefield": [
+   "Forest"
+  ],
+  "library": [
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest"
+  ]
+ },
+ "ai": {
+  "battlefield": [
+   "Grizzly Bears",
+   "Forest",
+   "Forest"
+  ],
+  "library": [
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest"
+  ]
+ },
+ "ai2": {
+  "battlefield": [
+   "Island"
+  ],
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai3": {
+  "battlefield": [
+   "Mountain"
+  ],
+  "library": [
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest"
+  ]
+ }
+}

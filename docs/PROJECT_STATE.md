@@ -1,5 +1,34 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.17.0: faceoff hardening, fourth pass
+(2026-09-16).** Round 2's capture (MiniMax M3, DeepSeek v4.1-flash, Kimi K3,
+Muse Glimmer; Dipsy won in round 13): M3 returned an empty completion on 17
+of its 42 actor calls and DeepSeek on 3 of 40, each after ~30 s of hidden
+reasoning that spent the 4,096-token cap and left no content — twice per
+turn, then an offline turn; DeepSeek wrote its reasoning INTO the content and
+was cut off before the JSON five times; nine DECLARE_ATTACK actions from a
+main phase were refused "not Begin Combat", because the 2026-09-15 walk
+passed priority once and re-entered after a beat, which ends the step at
+two seats and only hands priority along at four; a chat reply's text sat on
+an actor error's raw head; and Glimmer channeled Boseiju with no target. Now:
+a contentless or cut-off first reply is asked again with four times the
+output room (16,384 tokens) and 180 s to fill it, the reasoning INCLUDED, and
+a reply whose content is empty again but whose reasoning ends in the JSON
+object is read from there (src/services/gemini.js); every capture entry
+carries the reply's finish reason, usage and reasoning length, and the raw
+head is the call's own; the combat walk passes priority from the seat's own
+main-phase window and PARKS the declaration, the table's priority loop walks
+to the declare-attackers step, and the parked declaration validates there
+(Tabletop `parkRunExit(seat, owned, rest)`; `scripts/drive-attack-walk.mjs`
+proves it at a four-seat table through the new DEV verbs `aiActions` and
+`holdAi`); the prompt says a targeting channel needs `targetCardId`. Kimi K3
+answered all 58 actor calls in 2.6 s median; the Goldspan Dragon attack
+trigger went to the enactor four times (Gemini answered it correctly). 10,707
+tests pass plus one expected failure across 568 files; lint/build with
+standing warnings; a fresh four-seat Practice pod reached GAME OVER on turn 9
+after 93 s with zero stalls, refusals or fallbacks over a 1,594-line log.
+0.17.0 remains the release.
+
 **Development checkpoint after 0.17.0: the /lmg/ round-2 showcase pod
 (2026-09-15).** [decks/showcase-lmg/round2/](../decks/showcase-lmg/round2/README.md):
 the champions keep round 1's Adrix and Nev list (re-audited 89/89, 134/134 on

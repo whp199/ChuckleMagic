@@ -16,8 +16,13 @@ const { queryGeminiAi } = await import('../gemini');
 const { setAiConfig } = await import('../aiConfig');
 const { getAiHealth, resetAiHealth } = await import('../aiHealth');
 const { landFaceForPlay, hasLandFace } = await import('../../engine/modalFaces');
+const { setDebugCapture, snapshot } = await import('../debugLog');
 
 const ok = (content) => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }), text: async () => '' });
+// Faceoff 2026-09-16 — a reply with the shape a reasoning model returns: the
+// content, the reasoning beside it, the finish reason and the usage.
+const shaped = ({ content = '', reasoning = null, finish = 'stop', usage = null } = {}) => ({ ok: true, status: 200, text: async () => '',
+  json: async () => ({ choices: [{ finish_reason: finish, message: { content, ...(reasoning !== null ? { reasoning } : {}) } }], ...(usage ? { usage } : {}) }) });
 const bodyOf = (call) => JSON.parse(call[1].body);
 const ACTIONS = JSON.stringify({ thoughtProcess: 'short', dialogue: 'hi', actions: [{ type: 'PLAY_LAND', cardId: 'ai_x' }, { type: 'PASS_PHASE' }] });
 const CUT_OFF = '{"thoughtProcess":"Step-by-step Rules Audit: 1. Land Drop Limit: NO, so I may play a land. 2. Stack empty. Planned moves: play Plains, then TAP_CARD for that Plai';
@@ -50,7 +55,9 @@ describe('the reply cut off before its actions', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(res.actions).toEqual([{ type: 'PASS_PHASE' }]);
     expect(res.failure?.seat).toBe('ai');
-    for (const call of fetchMock.mock.calls) expect(bodyOf(call).max_tokens).toBe(4096);
+    // 2026-09-16 — the first request carries the cap; the cut-off retry carries the room to finish.
+    expect(bodyOf(fetchMock.mock.calls[0]).max_tokens).toBe(4096);
+    expect(bodyOf(fetchMock.mock.calls[1]).max_tokens).toBe(16384);
     expect(getAiHealth('ai').down).toBe(true);
   });
   it('also retries a complete object that carries a thoughtProcess and no actions', async () => {
@@ -177,3 +184,76 @@ describe('a request the match abandoned', () => {
     expect(getAiHealth('ai').down).toBe(false);
   });
 });
+
+// Faceoff 2026-09-16 — round 2's capture: MiniMax M3 returned an empty
+// completion on 17 of 42 actor calls and DeepSeek on 3 of 40 (the reasoning
+// spent the whole output cap), DeepSeek wrote its reasoning into the content
+// and was cut off before the JSON five times, and a chat reply's text sat on
+// an actor error's raw head.
+describe('an empty completion', () => {
+  it('is asked again with four times the output room, the reasoning included, and the second reply is used', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(shaped({ content: '', finish: 'length', usage: { completion_tokens: 4096 } })).mockResolvedValueOnce(shaped({ content: ACTIONS }));
+    vi.stubGlobal('fetch', fetchMock);
+    setDebugCapture(true);
+    setAiConfig({ provider: 'openrouter', apiKey: 'k', model: 'm', baseUrl: 'https://openrouter.ai/api/v1' });
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(res.actions.map(a => a.type)).toEqual(['PLAY_LAND', 'PASS_PHASE']);
+    expect(res.failure).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const first = bodyOf(fetchMock.mock.calls[0]), second = bodyOf(fetchMock.mock.calls[1]);
+    expect(first.max_tokens).toBe(4096);
+    expect(first.reasoning).toEqual({ max_tokens: 1024, exclude: true });
+    expect(second.max_tokens).toBe(16384);
+    expect(second.reasoning).toEqual({ max_tokens: 1024, exclude: false });
+    expect(second.messages[1].content).toBe(first.messages[1].content);
+    // The capture says why: the retry carries the first reply's finish reason and usage.
+    const entries = snapshot().entries;
+    const retry = entries.find(e => e.kind === 'ai-retry' && e.reason === 'empty content');
+    expect(retry).toMatchObject({ seat: 'ai', finishReason: 'length', usage: { completion_tokens: 4096 } });
+    expect(entries.find(e => e.kind === 'ai-response')).toMatchObject({ finishReason: 'stop' });
+    setDebugCapture(false);
+  });
+  it('reads the JSON from the reasoning when the content is empty twice', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(shaped({ content: '' })).mockResolvedValueOnce(shaped({ content: '', reasoning: 'Let me think. The land drop is free. Final answer:\n' + ACTIONS }));
+    vi.stubGlobal('fetch', fetchMock);
+    setDebugCapture(true);
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(res.actions.map(a => a.type)).toEqual(['PLAY_LAND', 'PASS_PHASE']);
+    expect(res.failure).toBeUndefined();
+    expect(getAiHealth('ai').down).toBe(false);
+    expect(snapshot().entries.some(e => e.kind === 'ai-retry' && /read from the reasoning/.test(e.reason))).toBe(true);
+    setDebugCapture(false);
+  });
+  it('is a failure when the content is empty twice and the reasoning holds no object', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(shaped({ content: '', reasoning: 'still thinking about lands', finish: 'length' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(res.actions).toEqual([{ type: 'PASS_PHASE' }]);
+    expect(res.failure?.seat).toBe('ai');
+    expect(getAiHealth('ai').down).toBe(true);
+  });
+  it('a cut-off reply is asked again with the same room', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(ok('We need answer JSON only. Need plan. We have 9 mana. Hand includes')).mockResolvedValueOnce(ok(ACTIONS));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(res.actions.map(a => a.type)).toEqual(['PLAY_LAND', 'PASS_PHASE']);
+    expect(bodyOf(fetchMock.mock.calls[0]).max_tokens).toBe(4096);
+    expect(bodyOf(fetchMock.mock.calls[1]).max_tokens).toBe(16384);
+  });
+  it("the raw head on an actor error is that call's own text, never another call's", async () => {
+    const { queryAiChat } = await import('../gemini');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok('{"reply":"*flips hair* Saving bullets?"}'))
+      .mockResolvedValue(shaped({ content: '' }));
+    vi.stubGlobal('fetch', fetchMock);
+    setDebugCapture(true);
+    await queryAiChat('k', { ...state, logHistory: ['hi'] }, [], 'hi', 'default', { seat: 'ai2', persona: 'default' }).catch(() => null);
+    await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    const errors = snapshot().entries.filter(e => e.kind === 'ai-error' && e.purpose === 'actor');
+    expect(errors.length).toBeGreaterThan(0);
+    for (const e of errors) expect(e.rawHead).toBeUndefined();
+    setDebugCapture(false);
+  });
+});
+

@@ -482,7 +482,8 @@ ${(() => {
   if (rows.length === 0) return '';
   return `\n-- CARDS YOU CAN CYCLE (AI) --\n${rows.join('\n')}
 Use CYCLE_CARD with the card's ID. Cycling DISCARDS that card and pays its cycling cost — it does not cast it.
-It is instant-speed, and it is a good use of a card you cannot cast or do not need. Mana is still checked against your untapped sources.`;
+It is instant-speed, and it is a good use of a card you cannot cast or do not need. Mana is still checked against your untapped sources.
+A channel ability that TARGETS something ("destroy target artifact, enchantment, or nonbasic land an opponent controls") needs "targetCardId" on the CYCLE_CARD action as well; without it the action is refused.`;
 })()}
 ${(() => {
  const rows=(aiHand||[]).filter(card=>!suspendActionError(gameState,card,'ai')).map(card=>{
@@ -842,49 +843,73 @@ const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null } = {}
 // pass. 4096 is comfortably more than any reply this prompt asks for.
 const MAX_OUTPUT_TOKENS = 4096;
 const REASONING_BUDGET = 1024;
-// The raw text of the last reply, for the capture: a reply that parsed to
-// something useless (Gemma's `{"thoughtProcess":-1,…}`) is unreadable from
-// the parsed object alone.
-let lastRawText = '';
+// Faceoff 2026-09-16 — THE SECOND ATTEMPT IS THE ROOMY ONE. Round 2's capture:
+// MiniMax M3 returned an empty completion on 17 of 42 actor calls and
+// DeepSeek on 3 of 40, each after ~30 s of hidden reasoning that spent the
+// whole 4,096-token cap and left nothing for the content, twice per turn;
+// DeepSeek also wrote its reasoning INTO the content five times and was cut
+// off before the JSON. Neither model honoured the 1,024-token reasoning
+// budget. So a contentless or cut-off first reply is asked again with four
+// times the output room and the time to fill it, with the reasoning INCLUDED
+// this time: a reply whose content is still empty but whose reasoning ends in
+// the JSON object is read from there. The first request stays as it was —
+// most calls answer in a few seconds and the cap is what keeps them short.
+const RETRY_OUTPUT_TOKENS = 16384;
+const TIMEOUT_MS = 60_000;
+const RETRY_TIMEOUT_MS = 180_000;
 
-const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, purpose = 'unknown', config = getAiConfig(), signal = null } = {}) => {
+/** The reply's shape beyond its text, for the capture: a reasoning-only reply is unreadable from the parsed object alone. */
+const replyMeta = (raw) => ({
+  ...(raw?.finishReason ? { finishReason: raw.finishReason } : {}),
+  ...(raw?.usage ? { usage: raw.usage } : {}),
+  ...(raw?.reasoningChars ? { reasoningChars: raw.reasoningChars } : {})
+});
+
+const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, purpose = 'unknown', config = getAiConfig(), signal = null,
+  outputTokens = MAX_OUTPUT_TOKENS, timeoutMs = TIMEOUT_MS, includeReasoning = false, raw = {}, seat = null, persona = null } = {}) => {
   if (!config) throw new Error('No AI provider configured. Open the setup wizard to connect one.');
   const provider = config.provider;
+  // `raw` is THIS call's: the text and the reply's shape, read by the
+  // capture through the caller (a module-wide "last raw text" once put a
+  // chat reply's text on an actor error's raw head).
+  const note = (fields) => Object.assign(raw, fields);
 
   if (provider === 'gemini') {
     const key = config.apiKey ?? apiKey;
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${config.model || DEFAULT_GEMINI_MODEL}:generateContent?key=${key}`;
-    const send = async () => {
+    const send = async (tokens, wait) => {
       const response = await llmFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature, maxOutputTokens: MAX_OUTPUT_TOKENS }
+          generationConfig: { responseMimeType: 'application/json', temperature, maxOutputTokens: tokens }
         })
-      }, { signal });
+      }, { signal, timeoutMs: wait });
       if (!response.ok) {
         const errText = await response.text();
         throw new Error(`Gemini API returned status ${response.status}: ${errText.slice(0, 300)}`);
       }
       const result = await response.json();
-      return result.candidates?.[0]?.content?.parts?.[0]?.text;
+      const candidate = result.candidates?.[0];
+      note({ finishReason: candidate?.finishReason || null, usage: result.usageMetadata || null });
+      return candidate?.content?.parts?.[0]?.text;
     };
     // 0.7.12 Z6 — one retry on a contentless 200; see the note on the
     // OpenAI-compatible branch below. Same hole, and this is the provider the
     // setup wizard recommends, so it gets the same answer.
-    let responseText = await send();
+    let responseText = await send(outputTokens, timeoutMs);
     if (!responseText) {
       // 0.7.13 — 0.7.12 Z6's retry sits INSIDE callLlmRaw, below the
       // record() wrapper, so a retry left no trace in the debug capture but a
       // doubled `ms`. The first live log after the fix therefore could not
       // answer whether it had ever fired — which makes the capture anecdote
       // rather than evidence. One line, and the next log can answer it.
-      record('ai-retry', { purpose, reason: 'empty content' });
-      responseText = await send();
+      record('ai-retry', { purpose, reason: 'empty content', seat, persona, ...replyMeta(raw) });
+      responseText = await send(RETRY_OUTPUT_TOKENS, RETRY_TIMEOUT_MS);
     }
     if (!responseText) throw new Error('Gemini API returned an empty response.');
-    lastRawText = String(responseText);
+    note({ text: String(responseText) });
     return robustJsonParse(responseText);
   }
 
@@ -908,30 +933,38 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   // text itself is never read, so it is excluded from the reply. Sent only
   // to OpenRouter: a local OpenAI-compatible server may not know the field.
   const isOpenRouter = baseUrl === OPENROUTER_BASE_URL.replace(/\/+$/, '');
-  const makeBody = (withJsonFormat) => JSON.stringify({
+  const makeBody = (withJsonFormat, tokens, withReasoning) => JSON.stringify({
     model,
     messages: [
       { role: 'system', content: systemMessage || 'You are playing Magic: The Gathering Commander against a human. Return strictly valid JSON conforming exactly to the requested format.' },
       { role: 'user', content: prompt }
     ],
     temperature,
-    max_tokens: MAX_OUTPUT_TOKENS,
-    ...(isOpenRouter ? { reasoning: { max_tokens: REASONING_BUDGET, exclude: true } } : {}),
+    max_tokens: tokens,
+    ...(isOpenRouter ? { reasoning: { max_tokens: REASONING_BUDGET, exclude: !withReasoning } } : {}),
     ...(withJsonFormat ? { response_format: { type: 'json_object' } } : {})
   });
 
-  const send = async () => {
-    let r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(true) }, { signal });
+  // One attempt: the content, and — when asked for — the reasoning text the
+  // provider returns beside it (OpenRouter's `reasoning`; some servers name
+  // it `reasoning_content`). The reply's finish reason and usage go to the
+  // capture either way: they are what says "the cap ate it".
+  const send = async (tokens, wait, withReasoning) => {
+    let r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(true, tokens, withReasoning) }, { signal, timeoutMs: wait });
     if (r.status === 400) {
       // Backend may not support strict json_object mode — retry without it
-      r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(false) }, { signal });
+      r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(false, tokens, withReasoning) }, { signal, timeoutMs: wait });
     }
     if (!r.ok) {
       const errText = await r.text();
       throw new Error(`OpenAI-Compatible API returned status ${r.status}: ${errText.slice(0, 300)}`);
     }
     const result = await r.json();
-    return result.choices?.[0]?.message?.content;
+    const choice = result.choices?.[0];
+    const reasoning = choice?.message?.reasoning ?? choice?.message?.reasoning_content ?? null;
+    note({ finishReason: choice?.finish_reason || null, usage: result.usage || null,
+      reasoningChars: typeof reasoning === 'string' ? reasoning.length : 0 });
+    return { content: choice?.message?.content, reasoning: typeof reasoning === 'string' ? reasoning : null };
   };
 
   // 0.7.12 Z6 — a 200 whose content is empty was the ONE failure llmFetch does
@@ -947,18 +980,32 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   // silently lost the effect. The prompt was the second SMALLEST of the 18 and
   // came back in half the median time, so this is not truncation — it is a
   // contentless reply, and asking once more is free of side effects.
-  let responseText = await send();
+  let { content: responseText } = await send(outputTokens, timeoutMs, includeReasoning);
   if (!responseText) {
     // 0.7.13 — 0.7.12 Z6's retry sits INSIDE callLlmRaw, below the
     // record() wrapper, so a retry left no trace in the debug capture but a
     // doubled `ms`. The first live log after the fix therefore could not
     // answer whether it had ever fired — which makes the capture anecdote
     // rather than evidence. One line, and the next log can answer it.
-    record('ai-retry', { purpose, reason: 'empty content' });
-    responseText = await send();
+    record('ai-retry', { purpose, reason: 'empty content', seat, persona, ...replyMeta(raw) });
+    // Faceoff 2026-09-16 — the roomy attempt, reasoning included (see
+    // RETRY_OUTPUT_TOKENS): a reply whose content is empty again but whose
+    // reasoning carries the JSON object is read from the reasoning.
+    const second = await send(RETRY_OUTPUT_TOKENS, RETRY_TIMEOUT_MS, true);
+    responseText = second.content;
+    if (!responseText && second.reasoning && /[{[]/.test(second.reasoning)) {
+      try {
+        const salvaged = robustJsonParse(second.reasoning);
+        if (salvaged && typeof salvaged === 'object') {
+          record('ai-retry', { purpose, reason: 'content empty again — the JSON was read from the reasoning', seat, persona, ...replyMeta(raw) });
+          note({ text: String(second.reasoning) });
+          return salvaged;
+        }
+      } catch { /* no object in the reasoning either: the empty-reply failure below says so */ }
+    }
   }
   if (!responseText) throw new Error('OpenAI-Compatible API returned an empty response.');
-  lastRawText = String(responseText);
+  note({ text: String(responseText) });
   return robustJsonParse(responseText);
 };
 
@@ -991,17 +1038,20 @@ const callLlmForJson = async (apiKey, prompt, opts = {}) => {
     seat,
     persona
   });
-  lastRawText = '';
+  // Faceoff 2026-09-16 — THIS call's raw text and reply shape, never another
+  // call's: the module-wide "last raw text" the capture used to read put a
+  // chat reply on an actor error's raw head in round 2's capture.
+  const raw = { text: '' };
   try {
-    const parsed = await callLlmRaw(apiKey, prompt, { ...opts, config });
+    const parsed = await callLlmRaw(apiKey, prompt, { ...opts, config, raw, seat, persona });
     // Faceoff 2026-09-14 — a reply that parsed but carries no actions array is
     // the one shape the parsed object cannot explain; the raw head can.
-    const rawHead = ['actor', 'response'].includes(purpose) && !Array.isArray(parsed?.actions) ? { rawHead: lastRawText.slice(0, 400) } : {};
-    record('ai-response', { purpose, ms: Date.now() - startedAt, response: parsed, seat, persona, ...rawHead });
+    const rawHead = ['actor', 'response'].includes(purpose) && !Array.isArray(parsed?.actions) ? { rawHead: raw.text.slice(0, 400) } : {};
+    record('ai-response', { purpose, ms: Date.now() - startedAt, response: parsed, seat, persona, ...rawHead, ...replyMeta(raw) });
     return parsed;
   } catch (err) {
     if (err.stale) { record('ai-abort', { purpose, ms: Date.now() - startedAt, reason: 'the match changed', seat, persona }); throw err; }
-    record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message, seat, persona, ...(lastRawText ? { rawHead: lastRawText.slice(0, 400) } : {}) });
+    record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message, seat, persona, ...(raw.text ? { rawHead: raw.text.slice(0, 400) } : {}), ...replyMeta(raw) });
     throw err;
   }
 };
@@ -1137,13 +1187,17 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
     // schema check below reports. A stale abort or a transport error is not a
     // cut-off reply and is not retried here.
     const cutOff = (err) => err instanceof SyntaxError || /No JSON found/i.test(err?.message || '');
+    // Faceoff 2026-09-16 — a cut-off reply is asked again with the room to
+    // finish (DeepSeek wrote its reasoning into the content and hit the cap
+    // before the JSON five times in round 2), and the time to use it.
+    const roomyOpts = { ...callOpts, outputTokens: RETRY_OUTPUT_TOKENS, timeoutMs: RETRY_TIMEOUT_MS };
     let parsed;
     try {
       parsed = await callLlmForJson(apiKey, prompt, callOpts);
     } catch (err) {
       if (!cutOff(err)) throw err;
       record('ai-retry', { purpose: 'actor', reason: 'reply was not JSON (cut off?)', seat: options.seat ?? null, persona: options.persona ?? personality });
-      parsed = await callLlmForJson(apiKey, prompt + CUT_OFF_NUDGE, callOpts);
+      parsed = await callLlmForJson(apiKey, prompt + CUT_OFF_NUDGE, roomyOpts);
     }
     // Faceoff 2026-09-14 — Qwen put ONE action object where the array goes
     // (`"actions": {"type": "PLAY_LAND", …}`) and was read as unreadable for
@@ -1155,7 +1209,7 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
     }
     if (parsed && typeof parsed === 'object' && ((!Array.isArray(parsed.actions) && typeof parsed.thoughtProcess === 'string') || isJsonFragment(parsed))) {
       record('ai-retry', { purpose: 'actor', reason: isJsonFragment(parsed) ? 'only a fragment of the reply parsed (cut off?)' : 'reply had no actions array (cut off?)', seat: options.seat ?? null, persona: options.persona ?? personality });
-      parsed = await callLlmForJson(apiKey, prompt + CUT_OFF_NUDGE, callOpts);
+      parsed = await callLlmForJson(apiKey, prompt + CUT_OFF_NUDGE, roomyOpts);
     }
 
     // Schema check: actions must be an array of known types; unknown ones are dropped
