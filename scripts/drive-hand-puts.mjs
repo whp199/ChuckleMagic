@@ -33,7 +33,6 @@ const progress = (condition, label, timeout = 30000) => cdp.until(`const s=windo
   if(b){b.click();return false;}
   if(s.priorityPlayer==='player'){ if(s.stack.length) window.__chuckle.do.pass(); else window.__chuckle.do.nextStep(); }
   return false;`, timeout, label);
-const prompt = (kind, extra = 'true') => cdp.until(`const p=window.__chuckle.do.prompt();return !!p&&p.kind===${JSON.stringify(kind)}&&(${extra});`, 15000, kind);
 const settle = () => progress('!s.stack.length&&!p', 'the stack to empty', 60000);
 const maw = (s, seat) => s[seat + 'Battlefield'].find(c => c.name === MAW);
 

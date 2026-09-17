@@ -7,8 +7,13 @@ import { liveSeats, zoneKey, findPermanent } from './seats';
 export const fixedTargetLegal = (state, card, controller, id, spec = fixedSpellTargetSpec(card, state, controller)) => {
   const host = findPermanent(state, id);
   if (!spec || !host || host.card.phasedOut) return false;
+  // EDHREC cluster 62 — "you control" and "other" (the multi-target blink and
+  // phase-out), and the "nonland permanent" / "permanent" type words.
+  if (spec.ownSideOnly && host.seat !== controller) return false;
+  if (spec.excludeSelf && card?.instanceId && host.card.instanceId === card.instanceId) return false;
   const statics = computeStatics(state), type = effectiveTypeLine(host.card, statics).toLowerCase();
-  return spec.types.some(t => new RegExp(`\\b${t}\\b`).test(type)) && canTarget(card, controller, host.card, host.seat, statics);
+  const admits = (t) => t === 'permanent' ? true : t === 'nonland permanent' ? !/\bland\b/.test(type) : new RegExp(`\\b${t}\\b`).test(type);
+  return spec.types.some(admits) && canTarget(card, controller, host.card, host.seat, statics);
 };
 export const fixedTargetCandidates = (state, card, controller) => liveSeats(state).flatMap(side =>
   (state[zoneKey(side,'Battlefield')] || []).filter(c => fixedTargetLegal(state,card,controller,c.instanceId)));

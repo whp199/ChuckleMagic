@@ -2174,6 +2174,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if(!target)return declineWith(`"${card.name}" cannot find the same card in its owner's graveyard.`);
       return {handled:true,state:applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller}],controller,ctx)};
     }
+    // EDHREC cluster 62 — Eerie Interlude's return: the card still in exile
+    // (any seat's pile; a card that left exile in between is a new object
+    // the record no longer names) comes back under its owner's control.
+    if(record.action==='returnFromExile'){
+      const seat=seatsOf(state).find(s=>(state[zoneKey(s,'Exile')]||[]).some(c=>c.instanceId===record.cardId));
+      const target=seat?(state[zoneKey(seat,'Exile')]||[]).find(c=>c.instanceId===record.cardId):null;
+      if(!target)return declineWith(`"${card.name}" cannot find that card in exile — it already left.`);
+      const owner=record.owner||ownerOf(target,seat);
+      return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+        `[Blink] "${target.name}" returns to the battlefield under ${labelFor(owner)}'s control at the beginning of the end step ("${record.sourceName}").`]},
+        [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner}],owner,ctx)};
+    }
     const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut&&(!record.unearthId||c.unearthed?.id===record.unearthId)&&
       (!record.dashId||c.dashId===record.dashId)&&(!record.putId||c.putId===record.putId)&&
       (record.enteredAt===undefined||(c.enteredAt??null)===record.enteredAt));
@@ -2352,6 +2364,35 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const ids = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets) &&
       (!item.fixedTargetRefs || item.fixedTargetRefs.some(ref => ref.cardId === id && (findPermanent(state,id)?.card.enteredAt ?? null) === ref.enteredAt)));
     if (!ids.length && (chosenIds.length || fixedTargets.min > 0)) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
+    // EDHREC cluster 62 — the multi-target blink: every target leaves, then
+    // every one returns (under the caster for Ghostly Flicker, its owner for
+    // Displace and Brago), each a new object whose entry triggers fire; the
+    // end-step form (Eerie Interlude) exiles them and records one delayed
+    // return per card, keyed to the object in exile; the phase-out (Clever
+    // Concealment, Guardian of Faith) phases them out together.
+    if (['blink', 'blinkEndStep', 'phaseOut'].includes(fixedTargets.action)) {
+      const sourceName = card.originalCard?.name || card.name;
+      const popped = popStack(state);
+      const named = ids.map(id => ({ id, card: findPermanent(state, id)?.card, seat: seatOfPermanent(state, id) }));
+      const ownerFor = (t) => ownerOf(t.card, t.seat || controller);
+      const list = named.map(t => `"${t.card?.name}"`).join(', ');
+      if (fixedTargets.action === 'phaseOut') return { handled: true, state: applyMutations(popped,
+        ids.length ? [{ type: 'PHASE_OUT', cardIds: ids, sourceName }] : [{ type: 'LOG_MESSAGE', message: `"${sourceName}" resolves with nothing to phase out.` }],
+        controller, { ...ctx, resolvingCard: card }) };
+      if (fixedTargets.action === 'blink') return { handled: true, state: applyMutations(popped, ids.length ? [
+        { type: 'LOG_MESSAGE', message: `"${sourceName}" blinks ${list} — they leave and return.` },
+        ...named.map(t => ({ type: 'MOVE_CARD', cardId: t.id, to: 'exile', controller: ownerFor(t) })),
+        ...named.map(t => ({ type: 'MOVE_CARD', cardId: t.id, to: 'battlefield', controller: fixedTargets.returnControl === 'you' ? controller : ownerFor(t), summoningSickness: true }))
+      ] : [{ type: 'LOG_MESSAGE', message: `"${sourceName}" resolves with nothing to blink.` }], controller, { ...ctx, resolvingCard: card }) };
+      const records = named.map(t => ({ controller, cardId: t.id, owner: ownerFor(t), action: 'returnFromExile', sourceName, after: endStepKeyOf(state, controller) }));
+      return { handled: true, state: applyMutations(
+        { ...popped, delayedDepartures: [...(popped.delayedDepartures || []), ...records] },
+        ids.length ? [
+          { type: 'LOG_MESSAGE', message: `"${sourceName}" exiles ${list} — they return at the beginning of the next end step.` },
+          ...named.map(t => ({ type: 'MOVE_CARD', cardId: t.id, to: 'exile', controller: ownerFor(t) }))
+        ] : [{ type: 'LOG_MESSAGE', message: `"${sourceName}" resolves with nothing to exile.` }],
+        controller, { ...ctx, resolvingCard: card }) };
+    }
     return { handled: true, state: applyMutations(popStack(state), ids.length ? fixedTargets.action==='counter'
       ? ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount,counterType:fixedTargets.counterType}))
       : fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}] : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],

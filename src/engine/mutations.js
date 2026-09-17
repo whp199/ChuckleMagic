@@ -528,6 +528,8 @@ const freshOnEntry = (card) => {
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
     // the id when it clears `attacking`.
     'attacking', 'blocking', 'blockedBy', 'attackingWalkerId', 'attackingWalkerEnteredAt',
+    // EDHREC cluster 62 — the defender a blinked attacker was declared against (CR 400.7).
+    'attackingPlayer', 'proposedDefender',
     // Borrowed control, and mana provenance.
     'controlSourceId', 'controlUntilEndOfTurn', 'controlEffects', 'floatingFrom',
     // Per-turn locks. Both are cleared by a LATER step than end of turn —

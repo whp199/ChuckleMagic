@@ -1008,6 +1008,18 @@ const EFFECT_TEMPLATES = [
   {re:/^destroy each nonland permanent with mana value x whose controller was dealt combat damage by this creature this turn\.?$/i,
     build:()=>({kind:'damagedPlayerWipe'})},
   {re:/^activate only once each turn\.?$/i,build:()=>({kind:'activationLimit',limit:1})},
+  // EDHREC cluster 62 — the multi-target blink and the mass phase-out on the
+  // fixed-target session: "Exile two target artifacts, creatures, and/or
+  // lands you control, then return those cards to the battlefield under your
+  // control" (Ghostly Flicker), "up to two … under their owner's control"
+  // (Displace), "any number of target nonland permanents you control, then
+  // return …" (Brago's trigger); "Any number of target nonland permanents you
+  // control phase out" (Clever Concealment; Guardian of Faith's "other target
+  // creatures"). A type word outside the closed list refuses the sentence.
+  { re: /^exile (two|three|four|up to two|up to three|up to four|any number of) target ([a-z/ ,]+?) you control, then return (?:those cards|them|each of them) to the battlefield under (your|their owner['’]s|its owner['’]s) control\.?$/i,
+    build: m => { const types = multiTargetTypes(m[2]); return types ? { kind: 'fixedTargets', action: 'blink', ...multiTargetRange(m[1]), types, ownSideOnly: true, returnControl: /^your$/i.test(m[3]) ? 'you' : 'owner' } : { kind: 'unparsed' }; } },
+  { re: /^(two|three|four|up to two|up to three|up to four|any number of) (other )?target ([a-z/ ,]+?) you control phase out\.?$/i,
+    build: m => { const types = multiTargetTypes(m[3]); return types ? { kind: 'fixedTargets', action: 'phaseOut', ...multiTargetRange(m[1]), types, ownSideOnly: true, ...(m[2] ? { excludeSelf: true } : {}) } : { kind: 'unparsed' }; } },
   { re: /^(exile|destroy) up to (one|two|three|four|\d+) target artifacts and\/or enchantments\.?$/i,
     build: m => ({kind:'fixedTargets',action:m[1].toLowerCase(),types:['artifact','enchantment'],min:0,max:toCount(m[2])}) },
   { re: /^creatures target player controls get ([+-]\d+)\/([+-]\d+) until end of turn\.?$/i,
@@ -5196,6 +5208,22 @@ const parseSentence = (sentence, depth = 0) => {
  * template are preserved as { kind: 'unparsed' } so the enactor can still be
  * handed the original wording.
  */
+// EDHREC cluster 62 — the count words and the type lists of the multi-target
+// blink and phase-out sentences. "any number of" may be zero (CR 601.2c).
+const multiTargetRange = (words) => {
+  const w = String(words || '').toLowerCase().trim();
+  if (w === 'any number of') return { min: 0, max: Number.MAX_SAFE_INTEGER };
+  const n = toCount(w.replace(/^up to /, ''));
+  return { min: /^up to /.test(w) ? 0 : n, max: n };
+};
+const MULTI_TARGET_TYPES = { artifacts: 'artifact', creatures: 'creature', enchantments: 'enchantment', lands: 'land',
+  planeswalkers: 'planeswalker', permanents: 'permanent', 'nonland permanents': 'nonland permanent' };
+const multiTargetTypes = (list) => {
+  const words = String(list || '').toLowerCase().split(/\s*,\s*(?:and\/or\s+|and\s+|or\s+)?|\s+and\/or\s+|\s+and\s+|\s+or\s+/).map(w => w.trim()).filter(Boolean);
+  const types = words.map(w => MULTI_TARGET_TYPES[w] || null);
+  return words.length && types.every(Boolean) ? types : null;
+};
+
 export const parseEffectAtoms = (right) => {
   // A tutor can put its destination in the next sentence. Keep the search
   // and that destination together; disposal remains a separate effect.
@@ -5213,6 +5241,15 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  // EDHREC cluster 62 — "Exile any number of target creatures you control.
+  // Return those cards to the battlefield under their owner's control at the
+  // beginning of the next end step." (Eerie Interlude): two sentences, one
+  // fixed-target atom whose return is a delayed-departure record.
+  const blinkLater = wholeText.match(/^exile (two|three|four|up to two|up to three|up to four|any number of) target ([a-z/ ,]+?) you control\. return those cards to the battlefield under their owner['’]s control at the beginning of the next end step\.?$/i);
+  if (blinkLater) {
+    const types = multiTargetTypes(blinkLater[2]);
+    if (types) return [{ kind: 'fixedTargets', action: 'blinkEndStep', ...multiTargetRange(blinkLater[1]), types, ownSideOnly: true, raw: wholeText }];
+  }
   const landCopy=wholeText.match(/^(create .+? token)\. If you control (one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more lands, create a token that's a copy of (.+?) instead\.?$/i);
   if(landCopy){
     const token=parseTokenSpec(landCopy[1]);

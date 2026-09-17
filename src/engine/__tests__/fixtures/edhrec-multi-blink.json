@@ -1,0 +1,21 @@
+{
+  "note": "EDHREC cluster 62 — the multi-target blink and the mass phase-out. Every rulesText is real Scryfall oracle text.",
+  "cards": [
+    { "name": "Ghostly Flicker", "typeLine": "Instant", "manaCost": "{2}{U}", "cmc": 3, "keywords": [],
+      "rulesText": "Exile two target artifacts, creatures, and/or lands you control, then return those cards to the battlefield under your control." },
+    { "name": "Eerie Interlude", "typeLine": "Instant", "manaCost": "{2}{W}", "cmc": 3, "keywords": [],
+      "rulesText": "Exile any number of target creatures you control. Return those cards to the battlefield under their owner's control at the beginning of the next end step." },
+    { "name": "Clever Concealment", "typeLine": "Instant", "manaCost": "{2}{W}{W}", "cmc": 4, "keywords": ["Convoke"],
+      "rulesText": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nAny number of target nonland permanents you control phase out. (Treat them and anything attached to them as though they don't exist until your next turn.)" },
+    { "name": "Displace", "typeLine": "Instant", "manaCost": "{2}{U}", "cmc": 3, "keywords": [],
+      "rulesText": "Exile up to two target creatures you control, then return those cards to the battlefield under their owner's control." },
+    { "name": "Brago, King Eternal", "typeLine": "Legendary Creature — Spirit Noble", "manaCost": "{2}{W}{U}", "cmc": 4, "power": "2", "toughness": "4", "keywords": ["Flying"],
+      "rulesText": "Flying\nWhenever Brago deals combat damage to a player, exile any number of target nonland permanents you control, then return those cards to the battlefield under their owner's control." },
+    { "name": "Guardian of Faith", "typeLine": "Creature — Spirit Knight", "manaCost": "{1}{W}{W}", "cmc": 3, "power": "3", "toughness": "2", "keywords": ["Flash", "Vigilance"],
+      "rulesText": "Flash\nVigilance\nWhen this creature enters, any number of other target creatures you control phase out. (Treat them and anything attached to them as though they don't exist until their controller's next turn.)" },
+    { "name": "Wall of Omens", "typeLine": "Creature — Wall", "manaCost": "{1}{W}", "cmc": 2, "power": "0", "toughness": "4", "keywords": ["Defender"],
+      "rulesText": "Defender\nWhen this creature enters, draw a card." },
+    { "name": "Sol Ring", "typeLine": "Artifact", "manaCost": "{1}", "cmc": 1, "keywords": [],
+      "rulesText": "{T}: Add {C}{C}." }
+  ]
+}

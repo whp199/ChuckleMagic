@@ -1,5 +1,32 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.17.0: cluster 62 — the multi-target blink
+and the mass phase-out (2026-09-16).** [The multi-blink
+milestone](milestones/edhrec-multi-blink.md) serves Ghostly Flicker, Eerie
+Interlude and Clever Concealment, and with them Displace, Brago's
+combat-damage trigger and Guardian of Faith's entry: the five sentences
+compile to the fixed-target atom Curse of the Swine's session opened — the
+count words ("two", "up to two", "any number of"), a closed type list that
+now includes "nonland permanent" and "permanent", "you control" as an
+own-side spec and "other" as the source's exclusion — so the human's click
+session, the validator, the LLM validator, the practice seat's aim on a
+trigger and the rung all read one spec. The rung re-checks every target,
+blinks them all (under the caster or the owner as printed, each a new object
+whose entry trigger fires again; the declared defender is scrubbed on entry
+now beside the attack flag), or exiles them and records one delayed return
+per card that the next end step's trigger brings back under its owner, or
+phases them out together; the records survive save, capture and the seat
+transposition. 10,756 tests pass plus one expected failure across 571 files
+(15 new); lint/build with standing warnings; the precon audit keeps zero
+gaps. Fixed audit: 921 executable buckets, 1,682/1,836 served rows, 125
+cards with gaps (from 918, 1,679/1,836 and 128); deck D's corpus 513/586
+and the presets unchanged; no regressions. A fresh four-seat Practice pod
+reached GAME OVER on turn 14 after 143 s with zero stalls, zero refusals and
+zero fallback lines over a 2,135-line log, and `scripts/drive-multi-blink.mjs`
+plays the human's three casts through the real table, convoke's payment
+picker included. Next: Mox Diamond's entry replacement, or Kodama of the
+East Tree's conditional put. 0.17.0 remains the release.
+
 **Development checkpoint after 0.17.0: the Goldspan Dragon trigger and
 cluster 61 — the additional combat phase (2026-09-16).** Goldspan Dragon's
 "Whenever this creature attacks or becomes the target of a spell" was

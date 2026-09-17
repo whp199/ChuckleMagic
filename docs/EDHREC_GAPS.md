@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 61
+# EDHREC gaps after cluster 62
 
-The fixed top-1,000 audit has 128 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 125 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -38,6 +38,10 @@ phase: Aggravated Assault, Aurelia, Moraug, Combat Celebrant's exert, and the
 family that prints the same sentences (Relentless Assault, Seize the Day,
 World at War, Port Razer, Godo, Scourge of the Throne with dethrone, Hellkite
 Charger, Karlach, Najeela).
+[Cluster 62](milestones/edhrec-multi-blink.md) serves the multi-target blink
+and the mass phase-out on the fixed-target session: Ghostly Flicker, Eerie
+Interlude's end-step return, Clever Concealment, Displace, Brago's trigger and
+Guardian of Faith's entry.
 Next: Mox Diamond's entry replacement, or Kodama of the East Tree's
 conditional put.
 
@@ -84,8 +88,6 @@ conditional put.
 | Six | 1/3 |
 | Culling Ritual | 0/1 |
 | Saw in Half | 0/1 |
-| Clever Concealment | 0/1 |
-| Ghostly Flicker | 0/1 |
 | Strionic Resonator | 0/1 |
 | Tibalt's Trickery | 0/1 |
 | Puresteel Paladin | 1/2 |
@@ -155,7 +157,6 @@ conditional put.
 | Ripples of Potential | 0/1 |
 | Promise of Loyalty | 0/1 |
 | Chain of Vapor | 0/1 |
-| Eerie Interlude | 0/1 |
 | Agadeem's Awakening // Agadeem, the Undercrypt | 3/4 |
 | Karmic Guide | 2/3 |
 | Mirror Entity | 1/2 |

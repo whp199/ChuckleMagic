@@ -22,7 +22,9 @@ import {opponentSequenceTargetSpec} from './opponentSequenceShape';
 import {revealedHandTargetSpec} from './revealedHandShape';
 
 export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
-  ? { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '),beneficialTarget:ability.effects[0].action==='counter' } : null;
+  // EDHREC cluster 62 — a blink or a phase-out of one's own permanents is a
+  // benefit, so the practice seat picks its own (Brago, Guardian of Faith).
+  ? { ...ability.effects[0], zone:'battlefield', hint:ability.effects[0].types.join(' or '),beneficialTarget:['counter','blink','blinkEndStep','phaseOut'].includes(ability.effects[0].action) } : null;
 
 export const conditionalRemovalTarget = (ability, sourceCard) => ability?.effects?.length === 1 && ability.effects[0].kind === 'destroyOrExileType'
   ? {...triggerTargetSpec(ability),zone:'battlefield',sourceCard} : null;
@@ -193,8 +195,12 @@ export const zoneTargetCandidates = (state,spec,controller) => {
   if (spec?.zone === 'battlefield') {
     const statics=computeStatics(state),found=findPermanent(state,spec.sourceCard?.instanceId)?.card;
     const source=found&&(found.enteredAt??null)===(spec.sourceCard?.enteredAt??null)?found:spec.sourceCard;
+    // EDHREC cluster 62 — "nonland permanent" / "permanent" type words and
+    // "other" (the multi-target blink and phase-out on a trigger).
+    const admitsType=(card,type)=>type==='permanent'?true:type==='nonland permanent'?!/\bland\b/i.test(effectiveTypeLine(card,statics)):new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(card,statics));
     return liveSeats(state).filter(side=>(!spec.opponentOnly||side!==controller)&&(!spec.ownSideOnly||side===controller)).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=> !card.phasedOut &&
-      (spec.types ? spec.types.some(type=>new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(card,statics))) : spec.legal(card,statics,state)) &&
+      !(spec.excludeSelf&&spec.sourceCard?.instanceId&&card.instanceId===spec.sourceCard.instanceId) &&
+      (spec.types ? spec.types.some(type=>admitsType(card,type)) : spec.legal(card,statics,state)) &&
       canTarget(source,controller,card,side,statics)).map(card=>({...card,owner:side})));
   }
   if (spec?.zone === 'damageTargets') {

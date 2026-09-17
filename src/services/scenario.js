@@ -513,7 +513,9 @@ export const loadScenario = async (spec) => {
 
   for (const record of spec.delayedDepartures || []) {
     if (!sides.includes(record.controller)) continue;
+    // EDHREC cluster 62 — Eerie Interlude's card waits in an exile pile.
     const candidate = record.action==='return'?(state[zoneKey(record.controller,'Graveyard')]||[])[record.graveyardIndex]:
+      record.action==='returnFromExile'?(state[zoneKey(record.exileSeat, 'Exile')] || [])[record.exileIndex]:
       (state[zoneKey(record.battlefieldSeat, 'Battlefield')] || [])[record.battlefieldIndex];
     state.delayedDepartures = [...(state.delayedDepartures || []), {
       controller: record.controller, cardId: candidate?.name === record.card ? candidate.instanceId : null,
@@ -521,7 +523,8 @@ export const loadScenario = async (spec) => {
       ...(record.unearthId?{unearthId:record.unearthId}:{}),
       ...(record.dashId?{dashId:record.dashId,enteredAt:candidate?.enteredAt??null}:{}),
       ...(record.putId?{putId:record.putId,enteredAt:candidate?.enteredAt??null}:{}),
-      ...(record.action==='return'?{graveyardObjectId:record.graveyardObjectId}:{})
+      ...(record.action==='return'?{graveyardObjectId:record.graveyardObjectId}:{}),
+      ...(record.action==='returnFromExile'&&record.owner?{owner:record.owner}:{})
     }];
   }
 
@@ -927,6 +930,13 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       if(r.action==='return'){
         const pile=state[zoneKey(r.controller,'Graveyard')]||[],graveyardIndex=pile.findIndex(c=>c.instanceId===r.cardId&&c.graveyardObjectId===r.graveyardObjectId);
         return {...base,graveyardIndex,card:pile[graveyardIndex]?.name,graveyardObjectId:r.graveyardObjectId};
+      }
+      if(r.action==='returnFromExile'){
+        for (const exileSeat of seatIds) {
+          const pile = state[zoneKey(exileSeat, 'Exile')] || [], exileIndex = pile.findIndex(c => c.instanceId === r.cardId);
+          if (exileIndex >= 0) return { ...base, exileSeat, exileIndex, card: pile[exileIndex].name, ...(r.owner ? { owner: r.owner } : {}) };
+        }
+        return base;
       }
       for (const battlefieldSeat of seatIds) {
         const pile = state[zoneKey(battlefieldSeat, 'Battlefield')] || [];
