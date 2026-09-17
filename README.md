@@ -10,17 +10,19 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.17.0** adds hand-to-battlefield puts (Sneak Attack, Elvish Piper,
-Quicksilver Amulet, Through the Breach) and the typed graveyard exile
-(Deathrite Shaman, Scavenging Ooze), and makes the model-played seats read the
-table better: a main-phase attack is walked to combat, the prompt says what
-each step allows, and reasoning is bounded. See the
-[release notes](docs/milestones/sneaks-and-shamans-0170.md) for scope and
+Version **0.18.0** adds the additional combat phase (Aggravated Assault,
+Aurelia, Moraug, Combat Celebrant's exert and their family) and the
+multi-target blink and mass phase-out (Ghostly Flicker, Eerie Interlude,
+Clever Concealment, Brago), serves Goldspan Dragon's attack trigger, gives a
+reasoning model room to answer, and walks a four-seat pod to combat properly;
+it ships a round-3 showcase pod of three new lists. See the
+[release notes](docs/milestones/encore-and-interlude-0180.md) for scope and
 validation.
 
-Version 0.16.0 added fight and damage-received triggers, imprint from hand,
-the reanimation Auras, gift, dash and Ragavan's Treasure-and-impulse trigger,
-plus a four-deck showcase pod ([release notes](docs/milestones/fights-gifts-getaways-0160.md)).
+Version 0.17.0 added hand-to-battlefield puts and the typed graveyard exile
+and three faceoff hardening passes ([release notes](docs/milestones/sneaks-and-shamans-0170.md));
+0.16.0 added fight, imprint, the reanimation Auras, gift and dash
+([release notes](docs/milestones/fights-gifts-getaways-0160.md)).
 
 Version 0.15.1 added Etali’s entry, poison and proliferate, infect/wither,
 attached damage abilities, split second, combat evasion, Pact payments, and
@@ -59,8 +61,8 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.17.0 expands Commander rules support with hand-to-battlefield puts
-and the typed graveyard exile. See the [release notes](docs/milestones/sneaks-and-shamans-0170.md).
+Version 0.18.0 expands Commander rules support with the additional combat
+phase and the multi-target blink. See the [release notes](docs/milestones/encore-and-interlude-0180.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

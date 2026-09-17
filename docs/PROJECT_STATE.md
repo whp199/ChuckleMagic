@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Release 0.18.0 — Encore and Interlude (2026-09-16).** Tagged v0.18.0 from
+this commit with the Goldspan Dragon fix, clusters 61–62 (the additional
+combat phase, the multi-target blink and mass phase-out), the fourth faceoff
+hardening pass and the round-3 showcase pod inside it; the release notes are
+[milestones/encore-and-interlude-0180.md](milestones/encore-and-interlude-0180.md).
+Validation at the tag: 10,758 tests plus one expected failure across 571
+files; lint/build with standing warnings; precon audit zero gaps; fixed
+top-1,000 921 buckets and 1,682/1,836 served rows with 125 gap cards; the
+last four-seat Practice pod passed in 105 s on turn 14 with zero stalls or refusals and no fallback lines over a 1,692-line log. 0.18.0 is the release baseline;
+clusters continue on main (next: Mox Diamond's entry replacement, or Kodama
+of the East Tree's conditional put; Smothering Tithe's intervention should
+be routed past the enactor).
+
 **Development checkpoint after 0.17.0: the /lmg/ round-3 showcase pod, and
 what its pods found (2026-09-16).** [decks/showcase-lmg/round3/](../decks/showcase-lmg/round3/README.md):
 the champion keeps round 2's Aesi list (re-audited 89/89, 146/146 on this
