@@ -1,5 +1,33 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.17.0: the /lmg/ round-3 showcase pod, and
+what its pods found (2026-09-16).** [decks/showcase-lmg/round3/](../decks/showcase-lmg/round3/README.md):
+the champion keeps round 2's Aesi list (re-audited 89/89, 146/146 on this
+checkout) and three challengers get new lists built on clusters 61 and 62 —
+Fable's Brago, King Eternal (WU blink: Ghostly Flicker, Eerie Interlude,
+Displace, Clever Concealment and the entry-value creatures; 88/88, 141/141),
+Astra's Aurelia, the Warleader (RW additional combats: Aggravated Assault,
+Relentless Assault, Seize the Day, World at War, Combat Celebrant, Moraug,
+Port Razer, Scourge of the Throne, Hellkite Charger, Karlach, Godo, Goldspan
+Dragon; 86/86, 145/145) and the third challenger's Teysa Karlov (WB doubled
+death triggers; 87/87, 137/137) — 350/350 card entries and 569/569 rows
+summed, every list passing count, singleton, colour-identity and
+Commander-legality checks. Six rotated practice pods: four reached GAME OVER
+(Teysa on turn 19 after 203 s, Teysa on turn 14 after 128 s, Dipsy on turn 12 after 115 s, Astra on turn 15 after 136 s, Aurelia again on turn 14 after 161 s — the last two with zero fallback lines, six additional combats and five blinks in the last) with zero stalls and zero refusals; the pods themselves found
+three things, all fixed here: Smothering Tithe's draw trigger was routed to
+the enactor before the intervention rule resolved it (swapped out of both
+lists — the misroute stands as a follow-up), Aurelia's attack trigger on her
+second attack of a turn reached the stack unstamped for the enactor (a
+gated self attack trigger that does not fire now reaches the stack neither
+stamped nor unstamped — `gatedAttackTriggerOff` in src/engine/events.js,
+pinned), and the practice actor's response rung aimed Return to Dust at the
+biggest attacker without the fixed-target session's list and re-proposed it
+on every pass for a thousand refusals (the rung aims fixed-target removal
+through the session now, and the table bounds the practice actor to three
+asks per response window). Port Razer's attack restriction is owned by the
+statics module so the audit credits it. 10,758 tests pass plus one expected failure across 571 files (one new); lint/build with
+standing warnings. 0.17.0 remains the release.
+
 **Development checkpoint after 0.17.0: cluster 62 — the multi-target blink
 and the mass phase-out (2026-09-16).** [The multi-blink
 milestone](milestones/edhrec-multi-blink.md) serves Ghostly Flicker, Eerie

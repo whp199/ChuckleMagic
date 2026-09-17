@@ -179,6 +179,25 @@ describe('the attack triggers', () => {
     expect(again.extraCombats).toEqual([]);
     expect(again[`${side}Battlefield`].find(c => c.instanceId === tappedBear.instanceId).tapped).toBe(true);
   });
+  it('a gated self attack trigger that does not fire reaches the stack neither stamped nor unstamped, even when the bus is forced to the stack', () => {
+    const aurelia = card('Aurelia, the Warleader', 'ai2', { attacking: true, attackingPlayer: 'ai3' });
+    let s = fourSeatState({ currentPhase: 'declareAttackers', ai2Battlefield: [aurelia, bear('ai2', 'h', { tapped: true })] });
+    // The additional combat: Aurelia's second attack of the turn.
+    const second = emitEvent(s, { type: 'attack', controller: 'ai2', subject: aurelia, defender: 'ai3', payload: { firstAttackThisTurn: false, defender: 'ai3' } }, { forceStackTriggers: true });
+    expect(second.state.stack).toHaveLength(0);
+    expect(second.state.extraCombats || []).toEqual([]);
+    const first = emitEvent(s, { type: 'attack', controller: 'ai2', subject: aurelia, defender: 'ai3', payload: { firstAttackThisTurn: true, defender: 'ai3' } }, { forceStackTriggers: true });
+    expect(first.state.stack).toHaveLength(1);
+    expect(first.state.stack[0].card.ability?.effects?.map(e => e.kind)).toEqual(['untapAll', 'extraCombat']);
+    // Dethrone at a player who does not have the most life: nothing, not a wrapper for the enactor.
+    const scourge = card('Scourge of the Throne', 'ai2', { attacking: true, attackingPlayer: 'player' });
+    let t = fourSeatState({ currentPhase: 'declareAttackers', ai2Battlefield: [scourge], ai3Life: 40, aiLife: 25, ai2Life: 25, playerLife: 30 });
+    const low = emitEvent(t, { type: 'attack', controller: 'ai2', subject: scourge, defender: 'player', payload: { firstAttackThisTurn: true, defender: 'player' } }, { forceStackTriggers: true });
+    expect(low.state.stack).toHaveLength(0);
+    const high = emitEvent({ ...t, ai3Life: 20 }, { type: 'attack', controller: 'ai2', subject: scourge, defender: 'player', payload: { firstAttackThisTurn: true, defender: 'player' } }, { forceStackTriggers: true });
+    expect(high.state.stack.map(i => i.card.name).sort()).toEqual(['Scourge of the Throne Attack Trigger', 'Scourge of the Throne Attack Trigger']);
+    expect(high.state.stack.every(i => !!i.card.ability)).toBe(true);
+  });
   it('Godo untaps itself and its Samurai, not a Bear', () => {
     const godo = card('Godo, Bandit Warlord');
     const samurai = card("Konda's Hatamoto", 'ai2', { tapped: true });

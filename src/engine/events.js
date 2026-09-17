@@ -65,7 +65,7 @@ import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf } from './abilityTriggers';
+import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
@@ -988,6 +988,27 @@ const hasEndStepTrigger = (card) => {
   return (normalizeCounters(card)[counted[1]] || 0) > 0;
 };
 
+// EDHREC cluster 61 — a SELF attack trigger whose gate does not hold for this
+// declaration (Aurelia's, Godo's and Scourge's "for the first time each
+// turn" on a second attack; dethrone at a player without the most life; an
+// exerted Combat Celebrant) fires nothing — and must not reach the stack
+// UNSTAMPED for the enactor, which is what the self-verb anchor below did
+// in the round-3 pods (Aurelia's second attack of the turn). When every
+// compiled self attack trigger of the card is a gated one, the compiled
+// match with the declaration's payload is the answer; a card that also
+// prints an ungated attack trigger keeps the anchors.
+const gatedAttackTriggerOff = (card, event, state) => {
+  if (!event) return false;
+  const attackTriggers = compileAbilities(card).filter(a => a.kind === 'triggered' && a.confidence !== 'unparsed' &&
+    /\battacks\b/i.test(a.trigger || '') && triggerEventsOf(a.trigger || '').includes('attack') && triggerScopeOf(a.trigger, card) === 'self');
+  if (!attackTriggers.length) return false;
+  const gated = attackTriggers.filter(a => /\battacks for the first time each turn\b/i.test(a.trigger || '') ||
+    a.interveningIf?.kind === 'attackingMostLife' || !!a.exertGate);
+  if (gated.length !== attackTriggers.length) return false;
+  return matchTriggeredAbilities(card, 'attack', { controller: event.controller, subjectController: event.controller,
+    subject: card, state, ...(event.payload || {}) }).length === 0;
+};
+
 export const EVENT_CATALOG = {
   exploited: {
     mode:'observed',checkSubject:true,forceStack:true,
@@ -1503,11 +1524,11 @@ export const EVENT_CATALOG = {
     // 0.6.0 E11a — "Whenever Kroxa and Kunoros enters or attacks": the
     // self-noun sits next to "enters", so the plain verb anchor missed
     // the attack half entirely (no stack, no enactor, no log).
-    selfMatches: (card,event,state) => hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
+    selfMatches: (card,event,state) => !gatedAttackTriggerOff(card,event,state) && (hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
       (compileAbilities(card).some(a=>a.keyword==='exalted')&&event?.payload?.attackingAlone) ||
       compileAbilities(card).some(a=>['annihilator','melee','dethrone'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
       hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
-      tribalAttackWatches(card, 'player', { controller: 'player', subject: card }),
+      tribalAttackWatches(card, 'player', { controller: 'player', subject: card })),
     observes: observesAttack,
     idSuffix: '_attack_trigger',
     stackName: (card) => `${card.name} Attack Trigger`,

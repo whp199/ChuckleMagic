@@ -1627,6 +1627,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const tableGenRef = useRef(0);
   // Faceoff 2026-09-16 — DEV only: the `holdAi` verb's hold on seat decisions.
   const holdAiDecisionsRef = useRef(false);
+  // Round-3 pods (2026-09-16) — how many times the practice actor has been
+  // asked in the SAME response window (seat, turn, step, stack). A response
+  // the validator refuses leaves the window as it was, so the actor was asked
+  // again and answered the same way — a thousand refusals in one turn from
+  // one fixed-target instant. The fourth ask of a window is a pass.
+  const practiceResponseAsksRef = useRef({});
   const tableLoadRequestRef = useRef(0);
   const scheduleStackResolution = React.useCallback((options, delay = 0, shouldResolve = () => true) => {
     const generation = tableGenRef.current;
@@ -3459,6 +3465,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const responsePolicy = responsePolicyOf(real, seat);
       const byPolicy = responsePolicy === 'practice-for-responses' && real?.activePlayer !== seat;
       if (!byPolicy) noteLlmCall(seat, 'response');
+      const windowKey = `${seat}:${real?.turnNumber}:${real?.currentPhase}:${(real?.stack || []).map(i => i.instanceId).join(',')}`;
+      const asks = (practiceResponseAsksRef.current[windowKey] || 0) + 1;
+      practiceResponseAsksRef.current[windowKey] = asks;
+      if (byPolicy && asks > 3) {
+        addLog(`${labelFor(seat)} passes priority (the practice actor's response to this window was refused ${asks - 1} times).`);
+        setIsAiThinking(false);
+        passPriorityFor(seat);
+        return;
+      }
       const res = byPolicy
         ? generateDummyResponse(live)
         : await queryAiResponse(apiKey, promptViewOf(live, seat), persona, { seat, persona, responsePolicy, signal: matchAbortRef.current.signal });

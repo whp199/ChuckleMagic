@@ -1,0 +1,94 @@
+# Commander
+1 Aurelia, the Warleader
+# Additional combats
+1 Aggravated Assault
+1 Relentless Assault
+1 Seize the Day
+1 World at War
+1 Combat Celebrant
+1 Moraug, Fury of Akoum
+1 Port Razer
+1 Scourge of the Throne
+1 Hellkite Charger
+1 Karlach, Fury of Avernus
+1 Godo, Bandit Warlord
+# Attackers
+1 Goldspan Dragon
+1 Etali, Primal Storm
+1 Gisela, Blade of Goldnight
+1 Lyra Dawnbringer
+1 Adorned Pouncer
+1 Krenko, Tin Street Kingpin
+1 Tectonic Giant
+1 Sram, Senior Edificer
+1 Stoneforge Mystic
+1 Mentor of the Meek
+1 Anger
+# Equipment and pump
+1 Sword of Feast and Famine
+1 Blackblade Reforged
+1 Loxodon Warhammer
+1 Basilisk Collar
+1 Swiftfoot Boots
+1 Lightning Greaves
+1 Cathars' Crusade
+1 Glorious Anthem
+1 Spear of Heliod
+1 Steelshaper's Gift
+1 Open the Armory
+1 Enlightened Tutor
+# Interaction
+1 Swords to Plowshares
+1 Path to Exile
+1 Chaos Warp
+1 Lightning Bolt
+1 Boros Charm
+1 Blasphemous Act
+1 Wrath of God
+1 Vandalblast
+1 Return to Dust
+1 Generous Gift
+# Card advantage
+1 Skullclamp
+1 Wheel of Fortune
+1 Faithless Looting
+1 Idol of Oblivion
+1 Mind's Eye
+1 Coldsteel Heart
+1 Land Tax
+# Mana
+1 Sol Ring
+1 Arcane Signet
+1 Boros Signet
+1 Talisman of Conviction
+1 Fellwar Stone
+1 Mind Stone
+1 Thought Vessel
+1 Wayfarer's Bauble
+1 Burnished Hart
+1 Solemn Simulacrum
+1 Worn Powerstone
+1 Thran Dynamo
+1 Gilded Lotus
+1 Commander's Sphere
+# Lands
+1 Command Tower
+1 Sacred Foundry
+1 Clifftop Retreat
+1 Battlefield Forge
+1 Rugged Prairie
+1 Inspiring Vantage
+1 Needle Spires
+1 Sunbaked Canyon
+1 Wind-Scarred Crag
+1 Temple of Triumph
+1 Boros Garrison
+1 Rogue's Passage
+1 Exotic Orchard
+1 Path of Ancestry
+1 Myriad Landscape
+1 Evolving Wilds
+1 Terramorphic Expanse
+1 Reliquary Tower
+8 Mountain
+8 Plains

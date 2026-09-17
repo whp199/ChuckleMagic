@@ -30,7 +30,7 @@ import {requestAllocatedMana,automaticManaAllocation,manaAllocationYield} from '
 import {applyManaTapPlan,payManaPool} from '../engine/manaPool';
 import {manuallyActivatedAbilities,manaAbilityChoices} from '../engine/abilities';
 import { compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
-import { fixedTargetCandidates } from '../engine/fixedTargets';
+import { fixedTargetLegal, fixedTargetCandidates } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } from '../engine/abilities';
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
@@ -1269,6 +1269,23 @@ export const generateDummyResponse = (gameState) => {
     const removal = options.spells.find(({ card }) =>
       /destroy target|exile target/.test(text(card)));
     if (removal) {
+      // Round-3 pods (2026-09-16) — a FIXED-TARGET removal (Return to Dust:
+      // "Exile target artifact or enchantment. If you cast this spell during
+      // your main phase, you may exile up to one other …") was aimed at the
+      // biggest attacker as a bare targetCardId, the validator refused the
+      // selection, and the practice seat re-proposed it on every pass for a
+      // thousand refusals. Its targets are the fixed-target session's: the
+      // attacker must be a legal one, and the cast carries `targetCardIds`.
+      const fixed = fixedSpellTargetSpec(removal.card, gameState, 'ai');
+      if (fixed) {
+        const aimable = attackers.find(a => fixedTargetLegal(gameState, removal.card, 'ai', a.card.instanceId, fixed))?.card;
+        if (!aimable || fixed.min > 1) return pass('Holding my instants for a better moment.');
+        return {
+          thoughtProcess: `Removing "${aimable.name}" before damage.`,
+          dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
+          actions: [{ type: 'CAST_SPELL', cardId: removal.card.instanceId, targetCardIds: [aimable.instanceId], targetCardId: aimable.instanceId }]
+        };
+      }
       // 0.5.2 — a MODAL removal spell (Casualties of War) must choose its
       // creature mode and aim that mode; the bare single-target shape would
       // feed resolution a target with no mode attached.

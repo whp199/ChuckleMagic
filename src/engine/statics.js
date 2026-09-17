@@ -79,6 +79,9 @@ const LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you
 // seat's creatures instead of the source's own field.
 // EDHREC cluster 61 — Moraug, Fury of Akoum's anthem, sized per creature by
 // its own attack declarations this turn.
+// EDHREC cluster 61 — Port Razer's restriction, read where attack legality is
+// decided (attackers.js canAttackSeat); owned here so the audit credits it.
+const CANT_REATTACK_RE = /^this creature can['’]t attack a player it has already attacked this turn\.?$/i;
 const PER_ATTACK_ANTHEM_RE = /^each creature you control gets ([+-]\d+)\/([+-]\d+) for each time it has attacked this turn\.?$/i;
 const OPP_LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+your opponents control(?:\s+of the chosen (type|color))? get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
 
@@ -2754,6 +2757,7 @@ export const ownsStaticGrant = (card) => {
   if(printedLines(card).some(line=>powerBlockRestrictionOf(line)||sharedCreatureTypeAnthemOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;
+  if (printedLines(card).some(line => CANT_REATTACK_RE.test(line.trim()))) return true;
   // Deck D — "Your opponents can't gain life." (Archfiend of Despair) and
   // its siblings, read by every life-gain writer through lifeGain.js.
   if (staticClauses(card).some(s => !!lifeGainProhibitionOf(s))) return true;
