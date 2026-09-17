@@ -178,6 +178,13 @@ export const triggerEventsOf = (condition) => {
   if(/^whenever you create or sacrifice a token$/i.test(text))return ['tokenCreated','sacrificed'];
   if (/^when (?:this creature|.+?) enters(?: the battlefield)? and at the beginning of your upkeep$/i.test(text)) return ['etb', 'upkeep'];
   if (/^whenever this creature attacks or becomes the target of a spell an opponent controls$/i.test(text)) return ['attack', 'becameTarget'];
+  // EDHREC — Goldspan Dragon: "Whenever this creature attacks or becomes the
+  // target of a spell" is one trigger on two events. First-match order read
+  // it as becameTarget only, so the ATTACK half reached the stack unstamped
+  // (the attack event's self-verb anchor found it) and fell to the enactor
+  // four times in the round-2 showcase pod while the target half was served.
+  // The subject is left to the scope gate, as "enters or attacks" is.
+  if (/^whenever .+? attacks or becomes the target of a spell(?: or ability)?$/i.test(text)) return ['attack', 'becameTarget'];
   if (/\benters(?: the battlefield)? or (?:dies|is put into a graveyard from the battlefield)\b/i.test(text)) return ['etb', 'dies'];
   // 0.6.0 E11a — Kroxa and Kunoros: "enters or attacks" is one trigger on
   // two events; first-match order classified it attack-only, so the etb
@@ -481,6 +488,12 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return true;
   }
 
+  // EDHREC — "becomes the target of A SPELL" (Goldspan Dragon) is not
+  // "a spell or ability": the target event says which kind of stack object
+  // aimed at the subject, and an ability targeting it is refused. A payload
+  // that never said (an older fixture) matches as it always did.
+  if (eventType === 'becameTarget' && ctx.isSpell === false &&
+      /\bbecomes the target of a spell\b(?!\s+or\s+ability)/i.test(ability.trigger || '')) return false;
   if (scope === 'self') {
     return !!subject && subject.instanceId === card.instanceId;
   }
