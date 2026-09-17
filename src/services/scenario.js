@@ -212,6 +212,12 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.unearthed?.id) card.unearthed={...mods.unearthed};
   if (mods.putHaste) card.putHaste=true;
   if (typeof mods.putId==='string') card.putId=mods.putId;
+  // EDHREC cluster 61 — the turn's attack tally and attacked seats (Moraug,
+  // Port Razer) and the exert stamps (Combat Celebrant).
+  if (mods.attacksThisTurn) card.attacksThisTurn = mods.attacksThisTurn;
+  if (Array.isArray(mods.attackedSeatsThisTurn)) card.attackedSeatsThisTurn = [...mods.attackedSeatsThisTurn];
+  if (mods.exertedThisTurn) card.exertedThisTurn = true;
+  if (mods.skipNextUntap) card.skipNextUntap = true;
   if (mods.sagaEnteredTurn) card.sagaEnteredTurn={...mods.sagaEnteredTurn};
   if (mods.chosenCardName) card.chosenCardName = mods.chosenCardName;
   if (mods.chosenMode) card.chosenMode = mods.chosenMode;   // 0.6.5 K2
@@ -375,6 +381,11 @@ export const loadScenario = async (spec) => {
     tokensCreatedThisTurn: { ...(spec.tokensCreatedThisTurn || {}) },
     attackedWithThisTurn: { ...(spec.attackedWithThisTurn || {}) },
     ...(Array.isArray(spec.attackedCreatureRefsThisTurn)?{attackedCreatureRefsThisTurn:spec.attackedCreatureRefsThisTurn}:{}),
+    // EDHREC cluster 61 — the additional combat phase's turn records.
+    ...(spec.extraCombats?.length ? { extraCombats: spec.extraCombats.map(r => ({ ...r })) } : {}),
+    ...(spec.phaseQueue?.length ? { phaseQueue: [...spec.phaseQueue] } : {}),
+    ...(spec.combatOrdinal ? { combatOrdinal: spec.combatOrdinal } : {}),
+    ...(spec.pendingCombatUntap ? { pendingCombatUntap: { ...spec.pendingCombatUntap } } : {}),
     // EDHREC — the turn's flash permission and cast locks, only when a
     // scenario states them (Borne Upon a Wind, Silence); absent otherwise,
     // as on a played board before either resolves.
@@ -829,6 +840,11 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     // EDHREC cluster 59 — the put riders' stamps (Sneak Attack).
     if (card.putHaste) mods.putHaste=true;
     if (card.putId) mods.putId=card.putId;
+    // EDHREC cluster 61 — the turn's attack stamps and the exert stamps.
+    if (card.attacksThisTurn) mods.attacksThisTurn = card.attacksThisTurn;
+    if (card.attackedSeatsThisTurn?.length) mods.attackedSeatsThisTurn = [...card.attackedSeatsThisTurn];
+    if (card.exertedThisTurn) mods.exertedThisTurn = true;
+    if (card.skipNextUntap) mods.skipNextUntap = true;
     if (card.sagaEnteredTurn) mods.sagaEnteredTurn={...card.sagaEnteredTurn};
     if (card.chosenCardName) mods.chosenCardName = card.chosenCardName;
     if (card.chosenMode) mods.chosenMode = card.chosenMode;
@@ -894,6 +910,11 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(Object.values(state.lifeLostThisTurn||{}).some(n=>n>0)?{lifeLostThisTurn:{...state.lifeLostThisTurn}}:{}),
     ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),
     ...(state.pendingUntapTriggers?.length ? {pendingUntapTriggers:state.pendingUntapTriggers} : {}),
+    // EDHREC cluster 61 — the additional combat phase's turn records.
+    ...(state.extraCombats?.length ? { extraCombats: state.extraCombats.map(r => ({ ...r })) } : {}),
+    ...(state.phaseQueue?.length ? { phaseQueue: [...state.phaseQueue] } : {}),
+    ...(state.combatOrdinal ? { combatOrdinal: state.combatOrdinal } : {}),
+    ...(state.pendingCombatUntap ? { pendingCombatUntap: { ...state.pendingCombatUntap } } : {}),
     ...(state.emblems?.length ? {emblems:state.emblems.map(e=>({...e}))} : {}),
     activePlayer: state.activePlayer,
     ...(state.monarch ? { monarch: state.monarch } : {}),

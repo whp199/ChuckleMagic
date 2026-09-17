@@ -3030,6 +3030,35 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
   }
 
+  // EDHREC cluster 61 — Combat Celebrant's exert: the attack trigger whose
+  // cost is the exert. The human is asked as a may (the Tabletop's mayGate
+  // answer applies the exert atom and the payoff together); the practice
+  // seat exerts when another creature of its is attacking — the untap is the
+  // payoff — and an already-exerted object never reached the stack.
+  if (card.isTrigger && card.ability?.exertGate) {
+    const original = card.originalCard || card;
+    const live = findPermanent(state, original.instanceId);
+    const effectText = card.ability.effectText || card.ability.raw || '';
+    const popped = popStack(state);
+    if (!live || live.card.phasedOut || (live.card.enteredAt ?? null) !== (original.enteredAt ?? null)) {
+      return { handled: true, state: { ...popped, logHistory: [...popped.logHistory, `[Exert] "${original.name}" is no longer on the battlefield — nothing to exert.`] } };
+    }
+    const mayEffects = [{ kind: 'exertSelf', raw: 'exert it' }, ...(card.ability.effects || [])];
+    if (seatIsHuman(state, controller)) {
+      return { handled: true, requests: [{ type: 'mayGate', sourceCardName: original.name, sourceCard: live.card,
+        effectText: `Exert it: ${effectText}`, preMutations: [], mayEffects, subject: null }] };
+    }
+    const othersAttacking = (state[zoneKey(controller, 'Battlefield')] || [])
+      .filter(c => c.instanceId !== original.instanceId && !c.phasedOut && c.attacking);
+    if (othersAttacking.length === 0) {
+      return { handled: true, state: { ...popped, logHistory: [...popped.logHistory, `[Exert] ${labelFor(controller)} doesn't exert "${original.name}" — no other creature is attacking.`] } };
+    }
+    const mctx = { controller, sourceCard: live.card, targetId: null, state: popped };
+    return { handled: true, state: applyMutations(
+      { ...popped, logHistory: [...popped.logHistory, `[Exert] ${labelFor(controller)} exerts "${original.name}" — ${effectText}`] },
+      toMutations({ effects: mayEffects }, mctx), controller, { ...ctx, resolvingCard: card }) };
+  }
+
   // 0.7.3 S7 — the may-gate ("you may <effect>", no payment), the payGate's
   // free sibling, for stacked TRIGGERS. The funnel refuses optional atoms
   // inline, so every compiled may arrives here; the player gets a real

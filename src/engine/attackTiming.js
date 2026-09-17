@@ -16,5 +16,10 @@ import { normalizeStep } from './phases';
 export const attackWantsCombat = (view) => {
   if (!view || view.activePlayer !== 'ai') return false;
   if ((view.stack || []).length > 0) return false;
-  return ['main1', 'beginCombat'].includes(normalizeStep(view.currentPhase));
+  const step = normalizeStep(view.currentPhase);
+  if (['main1', 'beginCombat'].includes(step)) return true;
+  // EDHREC cluster 61 — a second main phase with an additional combat phase
+  // granted after it (Aggravated Assault, Relentless Assault): the walk goes
+  // to THAT combat, which is the next step.
+  return step === 'main2' && (view.extraCombats || []).some(g => g.after === 'main2');
 };

@@ -232,7 +232,10 @@ export const phaseTriggerEventFor = (step) => {
 
 export const phaseTriggerKey = state =>
   `${state?.turnNumber}:${state?.activePlayer}:${normalizeStep(state?.currentPhase)}${
-    normalizeStep(state?.currentPhase) === 'end' && (state?.endStepOrdinal || 1) > 1 ? `:${state.endStepOrdinal}` : ''}`;
+    normalizeStep(state?.currentPhase) === 'end' && (state?.endStepOrdinal || 1) > 1 ? `:${state.endStepOrdinal}` : ''}${
+    // EDHREC cluster 61 — an additional combat phase (and the main phase that
+    // follows it) is a new step: its beginning-of-combat triggers fire again.
+    (COMBAT_STEPS.includes(normalizeStep(state?.currentPhase)) || normalizeStep(state?.currentPhase) === 'main2') && (state?.combatOrdinal || 1) > 1 ? `:c${state.combatOrdinal}` : ''}`;
 
 // ---------------------------------------------------------------------------
 // 0.6.2 G1 — turn windows for impulse exile.

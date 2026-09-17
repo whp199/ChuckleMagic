@@ -1,0 +1,33 @@
+{
+  "note": "EDHREC cluster 61 — the additional combat phase. Every rulesText is real Scryfall oracle text.",
+  "cards": [
+    { "name": "Aggravated Assault", "typeLine": "Enchantment", "manaCost": "{2}{R}", "cmc": 3, "keywords": [],
+      "rulesText": "{3}{R}{R}: Untap all creatures you control. After this main phase, there is an additional combat phase followed by an additional main phase. Activate only as a sorcery." },
+    { "name": "Combat Celebrant", "typeLine": "Creature — Human Warrior", "manaCost": "{2}{R}", "cmc": 3, "power": "4", "toughness": "1", "keywords": [],
+      "rulesText": "If this creature hasn't been exerted this turn, you may exert it as it attacks. When you do, untap all other creatures you control and after this phase, there is an additional combat phase. (An exerted creature won't untap during your next untap step.)" },
+    { "name": "Moraug, Fury of Akoum", "typeLine": "Legendary Creature — Minotaur Warrior", "manaCost": "{4}{R}{R}", "cmc": 6, "power": "6", "toughness": "6", "keywords": [],
+      "rulesText": "Each creature you control gets +1/+0 for each time it has attacked this turn.\nLandfall — Whenever a land you control enters, if it's your main phase, there's an additional combat phase after this phase. At the beginning of that combat, untap all creatures you control." },
+    { "name": "Aurelia, the Warleader", "typeLine": "Legendary Creature — Angel", "manaCost": "{2}{R}{R}{W}{W}", "cmc": 6, "power": "3", "toughness": "4", "keywords": ["Flying", "Vigilance", "Haste"],
+      "rulesText": "Flying, vigilance, haste\nWhenever Aurelia attacks for the first time each turn, untap all creatures you control. After this phase, there is an additional combat phase." },
+    { "name": "Relentless Assault", "typeLine": "Sorcery", "manaCost": "{2}{R}{R}", "cmc": 4, "keywords": [],
+      "rulesText": "Untap all creatures that attacked this turn. After this main phase, there is an additional combat phase followed by an additional main phase." },
+    { "name": "Seize the Day", "typeLine": "Sorcery", "manaCost": "{3}{R}", "cmc": 4, "keywords": ["Flashback"],
+      "rulesText": "Untap target creature. After this main phase, there is an additional combat phase followed by an additional main phase.\nFlashback {2}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)" },
+    { "name": "World at War", "typeLine": "Sorcery", "manaCost": "{3}{R}{R}", "cmc": 5, "keywords": ["Rebound"],
+      "rulesText": "After the second main phase this turn, there's an additional combat phase followed by an additional main phase. At the beginning of that combat, untap all creatures that attacked this turn.\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)" },
+    { "name": "Port Razer", "typeLine": "Creature — Orc Pirate", "manaCost": "{3}{R}{R}", "cmc": 5, "power": "4", "toughness": "4", "keywords": [],
+      "rulesText": "Whenever this creature deals combat damage to a player, untap each creature you control. After this phase, there is an additional combat phase.\nThis creature can't attack a player it has already attacked this turn." },
+    { "name": "Scourge of the Throne", "typeLine": "Creature — Dragon", "manaCost": "{4}{R}{R}", "cmc": 6, "power": "5", "toughness": "5", "keywords": ["Flying", "Dethrone"],
+      "rulesText": "Flying\nDethrone (Whenever this creature attacks the player with the most life or tied for most life, put a +1/+1 counter on it.)\nWhenever this creature attacks for the first time each turn, if it's attacking the player with the most life or tied for most life, untap all attacking creatures. After this phase, there is an additional combat phase." },
+    { "name": "Hellkite Charger", "typeLine": "Creature — Dragon", "manaCost": "{4}{R}{R}", "cmc": 6, "power": "5", "toughness": "5", "keywords": ["Flying", "Haste"],
+      "rulesText": "Flying, haste\nWhenever this creature attacks, you may pay {5}{R}{R}. If you do, untap all attacking creatures and after this phase, there is an additional combat phase." },
+    { "name": "Karlach, Fury of Avernus", "typeLine": "Legendary Creature — Tiefling Barbarian", "manaCost": "{4}{R}", "cmc": 5, "power": "5", "toughness": "4", "keywords": [],
+      "rulesText": "Whenever you attack, if it's the first combat phase of the turn, untap all attacking creatures. They gain first strike until end of turn. After this phase, there is an additional combat phase.\nChoose a Background (You can have a Background as a second commander.)" },
+    { "name": "Najeela, the Blade-Blossom", "typeLine": "Legendary Creature — Human Warrior", "manaCost": "{2}{R}", "cmc": 3, "power": "3", "toughness": "2", "keywords": [],
+      "rulesText": "Whenever a Warrior attacks, you may have its controller create a 1/1 white Warrior creature token that's tapped and attacking.\n{W}{U}{B}{R}{G}: Untap all attacking creatures. They gain trample, lifelink, and haste until end of turn. After this phase, there is an additional combat phase. Activate only during combat." },
+    { "name": "Godo, Bandit Warlord", "typeLine": "Legendary Creature — Human Barbarian", "manaCost": "{5}{R}", "cmc": 6, "power": "3", "toughness": "3", "keywords": [],
+      "rulesText": "When Godo enters, you may search your library for an Equipment card, put it onto the battlefield, then shuffle.\nWhenever Godo attacks for the first time each turn, untap it and all Samurai you control. After this phase, there is an additional combat phase." },
+    { "name": "Konda's Hatamoto", "typeLine": "Creature — Human Samurai", "manaCost": "{W}", "cmc": 1, "power": "1", "toughness": "2", "keywords": ["Bushido"],
+      "rulesText": "Bushido 1 (Whenever this creature blocks or becomes blocked, it gets +1/+1 until end of turn.)\nAs long as you control a legendary Samurai, this creature gets +1/+2 and has vigilance." }
+  ]
+}

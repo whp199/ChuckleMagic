@@ -1007,6 +1007,14 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      Y'shtola's named registry entry emits it); a
       //                      model minting extra steps would let one bad
       //                      resolution rewrite the turn
+      //   ADD_COMBAT_PHASE   EDHREC cluster 61: the additional combat phase is
+      //                      the compiled atom's emission (Aggravated Assault,
+      //                      Aurelia, Moraug …), withheld on ADD_END_STEP's
+      //                      reasoning — turn structure is the engine's alone.
+      //   EXERT_CARD         EDHREC cluster 61: Combat Celebrant's exert is the
+      //                      resolution rung's answer to its own may; a model
+      //                      exerting on its own would lock an untap step it
+      //                      never paid for.
       //   EXILE_UNTIL        added by 0.7.19 for Chaos Wand, and withheld on
       //                      GRANT_HIDEAWAY_CAST's exact reasoning: it grants
       //                      permission to CAST an exiled card for free, which

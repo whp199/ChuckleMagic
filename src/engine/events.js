@@ -1041,6 +1041,19 @@ export const EVENT_CATALOG = {
     fallbackRules: card => card.rulesText,
     stackLog: names => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack for a player being attacked.`
   },
+  // EDHREC cluster 61 — "Whenever you attack" (Karlach): once per declaration,
+  // by the attacking seat; declareAttackers emits it after the per-creature
+  // attack events and before the per-defender playerAttack ones.
+  attackDeclared: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'attackDeclared', {
+      state, controller: side, subjectController: event.controller, ...event.payload
+    }).length > 0,
+    idSuffix: '_attack_declared_trigger',
+    stackName: card => `${card.name} Attack Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} attacks — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
   lifeLost: {
     mode: 'observed', forceStack: true,
     observes: (card, side, event) => matchTriggeredAbilities(card, 'lifeLost', {
@@ -1492,7 +1505,7 @@ export const EVENT_CATALOG = {
     // the attack half entirely (no stack, no enactor, no log).
     selfMatches: (card,event,state) => hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
       (compileAbilities(card).some(a=>a.keyword==='exalted')&&event?.payload?.attackingAlone) ||
-      compileAbilities(card).some(a=>['annihilator','melee'].includes(a.keyword)) ||
+      compileAbilities(card).some(a=>['annihilator','melee','dethrone'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
       hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card }),
     observes: observesAttack,

@@ -109,6 +109,8 @@ export const SIDE_VALUE_KEYS = new Set([
   'activePlayer', 'priorityPlayer', 'target', 'tokensFor', 'from', 'duringTurnOf', 'who',
   'thenController', 'affected', 'castBy', 'enchantedPlayer', 'defender', 'attacker',
   'chosenPlayer','playerOptions','replacedControllers',
+  // EDHREC cluster 61 — whom a creature attacked this turn (Port Razer).
+  'attackedSeatsThisTurn',
   // EDHREC cluster 57 — the gift promise stamped on a cast spell.
   'giftPromised',
   // 0.8.4 S18 — which battlefield a phased-out permanent returns to; who won.

@@ -84,6 +84,9 @@ export const DECLARE_FIRST_RULE =
 export const canAttackSeat = (card, seat, statics = null) => {
   if (!card || !isSeatId(seat)) return false;
   if (card.cantAttackSeats?.includes(seat)) return false;
+  // EDHREC cluster 61 — Port Razer: "This creature can't attack a player it
+  // has already attacked this turn." The declaration stamps whom it attacked.
+  if (card.attackedSeatsThisTurn?.includes(seat) && /can['’]t attack a player it has already attacked this turn/i.test(card.rulesText || '')) return false;
   const rec = statics && typeof statics.get === 'function' ? statics.get(card.instanceId) : null;
   if (Array.isArray(rec?.cantAttackSeats) && rec.cantAttackSeats.includes(seat)) return false;
   return true;
@@ -485,7 +488,12 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         blockedBy: [],
         proposedAttack: false,
         proposedWalkerId: undefined,
-        proposedDefender: undefined
+        proposedDefender: undefined,
+        // EDHREC cluster 61 — this object's declarations this turn (Moraug's
+        // anthem) and whom it attacked (Port Razer's restriction); the turn
+        // wrap and CR 400.7 clear both.
+        attacksThisTurn: (c.attacksThisTurn || 0) + 1,
+        attackedSeatsThisTurn: [...new Set([...(c.attackedSeatsThisTurn || []), defender])]
       }
       : c);
     working=queueTappedTriggers(working,collectTappedTriggers(beforeAttackTap,{...beforeAttackTap,[fieldKey]:field}));
@@ -504,6 +512,10 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   const newlyAttacked=declared.filter(d=>!previousAttackers.some(r=>r.controller===side&&
     r.cardId===d.card.instanceId&&r.enteredAt===(d.card.enteredAt??null)))
     .map(d=>({controller:side,cardId:d.card.instanceId,enteredAt:d.card.enteredAt??null}));
+  // EDHREC cluster 61 — "attacks for the first time each turn" (Aurelia,
+  // Godo, Scourge of the Throne) is a fact of THIS declaration, stamped on
+  // each attack event below.
+  const firstTimeIds = new Set(newlyAttacked.map(r => r.cardId));
   let next = {
     ...working,
     ...(newlyAttacked.length?{attackedCreatureRefsThisTurn:[...previousAttackers,...newlyAttacked]}:{}),
@@ -538,7 +550,8 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         type: 'attack', controller: side, subject: attacker,
         defender, walkerId: attacker.attackingWalkerId || null,
         payload: { wasGoaded: goadersOf(next, attacker, statics).length > 0,
-          opponentsAttacked:new Set(declared.filter(d=>!d.walker).map(d=>d.defender)).size },
+          opponentsAttacked:new Set(declared.filter(d=>!d.walker).map(d=>d.defender)).size,
+          firstAttackThisTurn: firstTimeIds.has(attacker.instanceId), defender },
         batchIndex: i, batchSize: declared.length, batchSubjects: declared.map(d=>d.card)
       },
       triggerCtx);
@@ -546,6 +559,12 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     fired.push(...res.fired);
   });
 
+  // EDHREC cluster 61 — one "whenever you attack" event per declaration.
+  if (declared.length > 0) {
+    const res = emitEvent(next, { type: 'attackDeclared', controller: side,
+      payload: { attackers: declared.map(d => d.card.instanceId), defenders: [...new Set(declared.map(d => d.defender))] } }, triggerCtx);
+    next = res.state; fired.push(...res.fired);
+  }
   for (const defender of new Set(declared.filter(d => !d.walker).map(d => d.defender))) {
     const res = emitEvent(next, { type: 'playerAttack', controller: side, payload: { defender } }, triggerCtx);
     next = res.state; fired.push(...res.fired);

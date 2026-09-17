@@ -44,7 +44,7 @@ import { effectiveCost, computeStatics } from '../engine/statics';
 import { effectiveStats } from '../engine/statics';
 import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
 import { isLifeLocked } from '../engine/playerProtection';
-import { normalizeStep } from '../engine/phases';
+import { normalizeStep, COMBAT_STEPS } from '../engine/phases';
 import { respondableOptions } from '../engine/priority';
 import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
@@ -292,6 +292,21 @@ const heldForResponse = (card) => {
 const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection','fight']);
 
 const abilityValue = (ability,state,source) => {
+  // EDHREC cluster 61 — an additional combat phase (Aggravated Assault,
+  // Najeela): worth it in the seat's own second main phase, with a creature
+  // that attacked this turn still standing to attack again; a combat-time
+  // grant wants two or more attackers on the board now. Never on another
+  // seat's turn, and never in the first main phase, where a second combat
+  // before the first has untapped nothing.
+  const combatGrant = (ability.effects || []).find(e => e.kind === 'extraCombat');
+  if (combatGrant) {
+    if (!state || state.activePlayer !== 'ai') return 0;
+    const step = normalizeStep(state.currentPhase);
+    const field = state.aiBattlefield || [];
+    if (combatGrant.after === 'phase' && COMBAT_STEPS.includes(step)) return field.filter(c => c.attacking).length >= 2 ? 7 : 0;
+    const attacked = state.attackedCreatureRefsThisTurn || [];
+    return step === 'main2' && field.some(c => !c.phasedOut && attacked.some(r => r.controller === 'ai' && r.cardId === c.instanceId && r.enteredAt === (c.enteredAt ?? null))) ? 8 : 0;
+  }
   if(ability.effects?.length===1&&ability.effects[0].kind==='transformSelf'){
     const other=canTransform(source)&&transformFace(source,source.transformFaceIndex===1?0:1);
     return other&&Number(other.power)>Number(source.power||0)?6:0;

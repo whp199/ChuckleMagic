@@ -77,6 +77,9 @@ const LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you
 // EDHREC — the OPPONENTS' anthem (Elesh Norn, Grand Cenobite: "Creatures your
 // opponents control get -2/-2"): the same groups, applied to every other live
 // seat's creatures instead of the source's own field.
+// EDHREC cluster 61 — Moraug, Fury of Akoum's anthem, sized per creature by
+// its own attack declarations this turn.
+const PER_ATTACK_ANTHEM_RE = /^each creature you control gets ([+-]\d+)\/([+-]\d+) for each time it has attacked this turn\.?$/i;
 const OPP_LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+your opponents control(?:\s+of the chosen (type|color))? get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
 
 // "Equipped creature gets +X/+Y" / "Enchanted creature gets +X/+Y"
@@ -792,7 +795,8 @@ export const staticClauses = (card) => {
       if (NOT_A_STATIC.test(sentence)) return;
       // Every "for each" but the ones this file can compute (see the constant,
       // and 0.8.0 S5's count-scaled self-boost).
-      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !selfCountBoostOf(sentence)) return;
+      // EDHREC cluster 61 — and Moraug's per-attack anthem, which the scan reads.
+      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !selfCountBoostOf(sentence) && !PER_ATTACK_ANTHEM_RE.test(sentence)) return;
       out.push(sentence);
     });
   });
@@ -1384,6 +1388,20 @@ const computeStaticsUncached = (state) => {
           return;
         }
 
+        // EDHREC cluster 61 — Moraug: "Each creature you control gets +1/+0
+        // for each time it has attacked this turn." The count is the
+        // creature's own declaration tally (attackers.js stamps
+        // `attacksThisTurn`; the turn wrap and CR 400.7 clear it).
+        const perAttack = sentence.match(PER_ATTACK_ANTHEM_RE);
+        if (perAttack) {
+          field.forEach(target => {
+            if (!isCreature(target) || !(target.attacksThisTurn > 0)) return;
+            const rec = ensure(target.instanceId);
+            rec.powerDelta += toNumber(perAttack[1]) * target.attacksThisTurn;
+            rec.toughnessDelta += toNumber(perAttack[2]) * target.attacksThisTurn;
+          });
+          return;
+        }
         const own = sentence.match(LORD_RE);
         const m = own || sentence.match(OPP_LORD_RE);
         if (m) {
@@ -2804,6 +2822,8 @@ export const ownsStaticGrant = (card) => {
     // the SENTENCE is expressible, not whether it happens to be nonzero on
     // some board — the same distinction `probeHost` exists to preserve.
     if (selfCountBoostServed(sentence)) return true;
+    // EDHREC cluster 61 — the per-attack anthem the scan above reads.
+    if (PER_ATTACK_ANTHEM_RE.test(sentence)) return true;
     const m = sentence.match(LORD_RE) || sentence.match(OPP_LORD_RE);
     if (m) {
       const headNoun = m[3] || '';

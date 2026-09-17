@@ -20,7 +20,7 @@ import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
 import { zoneKey, asSeat, labelFor } from './seats';
-import { normalizeStep, labelOf,turnOrdinal } from './phases';
+import { normalizeStep, labelOf,turnOrdinal, COMBAT_STEPS } from './phases';
 import { activationRestrictionError } from './namedActivations';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 
@@ -412,6 +412,10 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
   if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};
   if (state.pendingResolutionCast && ability.kind === 'activated') {
     return { ok: false, reason: 'Finish resolving the current spell or ability before activating this ability.' };
+  }
+  // EDHREC cluster 61 — "Activate only during combat" (Najeela).
+  if (ability.activationPhase === 'combat' && !COMBAT_STEPS.includes(normalizeStep(state.currentPhase))) {
+    return { ok: false, reason: 'Activate only during combat.' };
   }
   if (ability.activationStep && normalizeStep(state.currentPhase) !== ability.activationStep) {
     return { ok: false, reason: `Activate only during ${labelOf(ability.activationStep)}.` };

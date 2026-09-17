@@ -2952,9 +2952,35 @@ const EFFECT_TEMPLATES = [
   // "Untap all creatures you control", "Untap all artifacts you control": the
   // controller's tapped permanents of that class, one TAP_UNTAP_CARD each.
   {
-    re: /^(?:you )?untap all (creatures|artifacts|nonland permanents|permanents) you control\.?$/i,
-    build: (m) => ({ kind: 'untapAll', filter: m[1].toLowerCase() })
+    re: /^(?:you )?untap (?:all|each) (creatures?|artifacts?|nonland permanents?|permanents?) you control\.?$/i,
+    build: (m) => { const f = m[1].toLowerCase(); return { kind: 'untapAll', filter: f.endsWith('s') ? f : `${f}s` }; }
   },
+  // EDHREC cluster 61 — the additional combat phase's untap vocabulary:
+  // "Untap all attacking creatures" (Najeela, Scourge of the Throne, Hellkite
+  // Charger, Karlach), "Untap all creatures that attacked this turn"
+  // (Relentless Assault), "untap all other creatures you control" (Combat
+  // Celebrant) and "untap it and all Samurai you control" (Godo).
+  { re: /^(?:you )?untap all attacking creatures\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacking' }) },
+  { re: /^(?:you )?untap all creatures that attacked this turn\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacked' }) },
+  { re: /^(?:you )?untap all other creatures you control\.?$/i, build: () => ({ kind: 'untapAll', filter: 'creatures', excludeSelf: true }) },
+  { re: /^(?:you )?untap it and all ([A-Z][\w-]*) you control\.?$/i, build: (m) => ({ kind: 'untapAll', filter: 'subtype', subtype: m[1], includeSelf: true }) },
+  // EDHREC cluster 61 — the additional combat phase (Aggravated Assault,
+  // Relentless Assault, Seize the Day, Aurelia, Godo, Port Razer, Moraug,
+  // World at War, Hellkite Charger, Karlach, Najeela, Combat Celebrant).
+  // WHEN it comes is the sentence's "after this …"; the ADD_COMBAT_PHASE
+  // applier resolves that against the phase it is granted in, and
+  // progressPhase lays the rest of the turn out as a queue of steps.
+  { re: /^after this main phase, there(?:'s|’s| is) an additional combat phase followed by an additional main phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'mainPhase', main: true }) },
+  { re: /^after this phase, there(?:'s|’s| is) an additional combat phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'phase', main: false }) },
+  { re: /^there(?:'s|’s| is) an additional combat phase after this phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'phase', main: false }) },
+  { re: /^after the second main phase this turn, there(?:'s|’s| is) an additional combat phase followed by an additional main phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'secondMain', main: true }) },
+  // "At the beginning of that combat, untap all creatures you control /
+  // that attacked this turn" (Moraug, World at War) rides the grant.
+  { re: /^at the beginning of that combat, untap all (creatures you control|creatures that attacked this turn)\.?$/i, build: (m) => ({ kind: 'combatUntapRider', filter: /attacked/i.test(m[1]) ? 'attacked' : 'creatures' }) },
+  // "They gain trample, lifelink, and haste until end of turn" after "Untap
+  // all attacking creatures" (Najeela; Karlach's first strike): the pronoun
+  // is the attacking creatures, so the atom folds onto that untap's set.
+  { re: /^they gain (.+?) until end of turn\.?$/i, build: (m) => ({ kind: 'theyGainRider', keywords: m[1].split(/\s*,\s*(?:and\s+)?|\s+and\s+/).map(k => k.trim().toLowerCase()).filter(Boolean) }) },
   // 0.8.0 S7 — "Untap this artifact" (Basalt Monolith's {3}, Grim Monolith's
   // {4}, Mana Vault's upkeep "If you do, untap this artifact").
   { re: /^transform (.+?)\.?$/i, build: m => ({kind:'transformSelf',subjectName:m[1]}) },
@@ -3442,6 +3468,12 @@ const EFFECT_TEMPLATES = [
   {
     re: /^activate only during the end of combat step\.?$/i,
     build: () => ({ kind: 'activationTiming', step: 'endCombat' })
+  },
+  // EDHREC cluster 61 — "Activate only during combat" (Najeela): any combat
+  // step of any turn; abilityCosts.js validateCosts enforces it.
+  {
+    re: /^activate only during combat\.?$/i,
+    build: () => ({ kind: 'activationTiming', timing: 'combat' })
   },
   // 0.7.20 ZE — "This ability triggers only once each turn." (Morbid
   // Opportunist, Elvish Warmaster, Losheel). A fact about the ABILITY, not an
@@ -5044,6 +5076,14 @@ const parseSentence = (sentence, depth = 0) => {
     if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
     return [{ kind: 'giftGate', instead: !!giftGate[1], then, raw: sentence }];
   }
+  // EDHREC cluster 61 — "untap all attacking creatures and after this phase,
+  // there is an additional combat phase" (Hellkite Charger's payoff, Combat
+  // Celebrant's exert payoff): one sentence, two atoms.
+  const untapThenCombat = sentence.match(/^(untap all (?:attacking creatures|other creatures you control)) and (after this phase, there is an additional combat phase)\.?$/i);
+  if (untapThenCombat) {
+    const both = [...parseSentence(untapThenCombat[1], depth + 1), ...parseSentence(untapThenCombat[2], depth + 1)];
+    if (!both.some(a => a.kind === 'unparsed')) return both;
+  }
   const ifYouDo = sentence.match(/^if you do,\s*(.+)$/i);
   if (ifYouDo) {
     const then = parseSentence(deconjugate(ifYouDo[1].trim()), depth + 1);
@@ -5432,6 +5472,29 @@ export const parseEffectAtoms = (right) => {
       const partner = folded.length ? folded[folded.length - 1] : null;
       if (a.kind === 'putHasteRider' || a.kind === 'putDepartureRider') {
         if (partner?.kind === 'putFromHand') folded[folded.length - 1] = { ...partner, ...(a.kind === 'putHasteRider' ? { haste: true } : { departure: a.action }) };
+        else folded.push({ kind: 'unparsed', raw: a.raw });
+        continue;
+      }
+      folded.push(a);
+    }
+    atoms = folded;
+  }
+
+  // EDHREC cluster 61 — "At the beginning of that combat, untap all …" rides
+  // the extraCombat before it (Moraug, World at War); "They gain … until end
+  // of turn" rides an "untap all attacking creatures" (Najeela, Karlach) as
+  // the attacking-creature grant. Either with no partner re-reads unparsed.
+  if (atoms.some(a => a.kind === 'combatUntapRider' || a.kind === 'theyGainRider')) {
+    const folded = [];
+    for (const a of atoms) {
+      const partner = folded.length ? folded[folded.length - 1] : null;
+      if (a.kind === 'combatUntapRider') {
+        if (partner?.kind === 'extraCombat') folded[folded.length - 1] = { ...partner, untapAtCombat: a.filter };
+        else folded.push({ kind: 'unparsed', raw: a.raw });
+        continue;
+      }
+      if (a.kind === 'theyGainRider') {
+        if (partner?.kind === 'untapAll' && partner.filter === 'attacking' && a.keywords.length) folded.push({ kind: 'grantAttacking', keywords: a.keywords, raw: a.raw });
         else folded.push({ kind: 'unparsed', raw: a.raw });
         continue;
       }
@@ -5855,6 +5918,12 @@ const classifyClause = (clause, card, index) => {
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
   const nextUpkeepCost=/\b(?:instant|sorcery)\b/i.test(card?.typeLine||'')&&upkeepPaymentCost(clause);
   if(nextUpkeepCost)return {...base,kind:'spell',costs:[],effects:[{kind:'scheduleUpkeepPayment',manaCost:nextUpkeepCost}],confidence:'exact'};
+  // EDHREC cluster 61 — dethrone (Scourge of the Throne): an attack trigger
+  // gated on the defender's life, the intervening-if Scourge's own trigger
+  // reads; its payoff is the plain self counter.
+  if(/^dethrone\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'dethrone',trigger:'Whenever this creature attacks',
+    effectText:'put a +1/+1 counter on it',costs:[],effects:[{kind:'counter',amount:1,counterType:'+1/+1',target:'it',raw:'put a +1/+1 counter on it'}],
+    interveningIf:{kind:'attackingMostLife'},confidence:'exact'};
   if(/^melee\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'melee',trigger:'Whenever this creature attacks',
     effectText:'This creature gets +1/+1 until end of turn for each opponent you attacked this combat.',costs:[],effects:[{kind:'meleePump'}],confidence:'exact'};
   if(/^exalted\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'exalted',trigger:'Whenever a creature you control attacks alone',
@@ -6136,6 +6205,19 @@ const classifyClause = (clause, card, index) => {
   // battlefield" (Phyrexian Metamorph, Spark Double, Mockingbird, Clone):
   // served by the entry funnel (mutations.js), which asks the player or
   // picks for the AI before the permanent arrives.
+  // EDHREC cluster 61 — Combat Celebrant's exert: "If this creature hasn't
+  // been exerted this turn, you may exert it as it attacks. When you do,
+  // untap all other creatures you control and after this phase, there is an
+  // additional combat phase." Read as an optional attack trigger whose cost
+  // is the exert and whose reflexive "when you do" is the payoff: the
+  // resolution rung asks the human and answers for the practice seat, and
+  // the once-a-turn gate is the object's `exertedThisTurn` stamp.
+  const exert = String(clause || '').replace(/\s*\([^)]*\)/g, '').trim().match(/^if this creature hasn['’]t been exerted this turn, you may exert it as it attacks\.\s*when you do,\s*(.+?)\.?$/i);
+  if (exert) {
+    const effects = parseEffectAtoms(exert[1]);
+    return { ...base, kind: 'triggered', costs: [], timing: 'triggered', trigger: 'Whenever this creature attacks', effectText: exert[1], effects,
+      exertGate: true, targetSpec: null, confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'unparsed' };
+  }
   if (cloneShapeOf({ rulesText: clause, name: name(card) })) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
@@ -6187,7 +6269,15 @@ const classifyClause = (clause, card, index) => {
     // EDHREC — Boromir: "if no mana was spent to cast it" is an intervening
     // if read off the cast event (abilityTriggers.js interveningConditionHolds).
     const noManaSpent = effectText.match(/^if no mana was spent to cast it,\s*(.+)$/i);
-    let triggeredEffects = parseEffectAtoms(boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1] : effectText);
+    // EDHREC cluster 61 — the additional-combat gates: Moraug's "if it's your
+    // main phase", Karlach's "if it's the first combat phase of the turn" and
+    // Scourge of the Throne's "if it's attacking the player with the most
+    // life or tied for most life" (abilityTriggers.js interveningConditionHolds).
+    const mainPhaseCondition = effectText.match(/^if it['’]s your main phase,\s*(.+)$/i);
+    const firstCombatCondition = effectText.match(/^if it['’]s the first combat phase of the turn,\s*(.+)$/i);
+    const mostLifeCondition = effectText.match(/^if it['’]s attacking the player with the most life or tied for most life,\s*(.+)$/i);
+    let triggeredEffects = parseEffectAtoms(boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
+      : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : effectText);
     const namedPump=/^(.+?) gets \+(\d+)\/\+(\d+) until end of turn\.?$/i.exec(effectText);
     if(namedPump&&namesCard(namedPump[1],card))triggeredEffects=[{kind:'selfPump',power:Number(namedPump[2]),toughness:Number(namedPump[3]),raw:effectText}];
     const castSubtypes = castSubtypesOf(split?.trigger);
@@ -6258,6 +6348,9 @@ const classifyClause = (clause, card, index) => {
       ...(landComparison ? { interveningIf: { kind: 'subjectHasMoreLands' } } : {}),
       ...(monarchCondition ? { interveningIf: { kind: 'isMonarch' } } : {}),
       ...(noManaSpent ? { interveningIf: { kind: 'noManaSpent' } } : {}),
+      ...(mainPhaseCondition ? { interveningIf: { kind: 'yourMainPhase' } } : {}),
+      ...(firstCombatCondition ? { interveningIf: { kind: 'firstCombatOfTurn' } } : {}),
+      ...(mostLifeCondition ? { interveningIf: { kind: 'attackingMostLife' } } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
       // list (not card types, so subjectTypeOf cannot see them) and Ledger
       // Shredder's ordinal.
@@ -6613,6 +6706,7 @@ const classifyClause = (clause, card, index) => {
         // as a sorcery to add its ability") rather than on each level line, so
         // the rider test below can never see it.
         ...(timingAtom?.step ? { activationStep: timingAtom.step } : {}),
+        ...(timingAtom?.timing === 'combat' ? { activationPhase: 'combat' } : {}),
         ...(timingAtom?.timing==='ownTurn' || conditionAtom?.ownTurn || /\bactivate\b[^.]*\bonly during your turn\b/i.test(clause) ? {activationTurn:'own'} : {}),
         timing: (timingAtom?.timing === 'sorcery' || conditionAtom?.sorcery || effects.some(e => e.kind === 'levelUp')) ? 'sorcery'
           : /activate (?:this ability )?only any time you could cast a sorcery/i.test(clause)
@@ -6687,6 +6781,13 @@ const classifyClause = (clause, card, index) => {
   // 0.8.0 S7 — the untap-step statics (Mana Vault, the Monoliths, Bender's
   // Waterskin), claimed where gameEngine's untap step reads them.
   if (staysTappedServed(clause) || untapsOnOthersServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+  // EDHREC cluster 61 — Moraug's per-attack anthem (statics.js's scan reads
+  // it) and Port Razer's "can't attack a player it has already attacked this
+  // turn" (attackers.js canAttackSeat reads it).
+  if (/^each creature you control gets [+-]\d+\/[+-]\d+ for each time it has attacked this turn\.?$/i.test(clause) ||
+      /^this creature can['’]t attack a player it has already attacked this turn\.?$/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // 0.8.0 S11 — "attacks each combat if able", claimed where the attack
@@ -9287,7 +9388,7 @@ export const stackedEffectRequired = ability => !!soleDamagedPlayerImpulse(abili
   // EDHREC — any-target damage with amass riders (Orcish Bowmasters): the
   // riders alone would apply inline and skip the damage question; the rung
   // asks it and takes the riders along.
-  !!soleAnyTargetDamage(ability)?.riders?.length || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted ||
+  !!soleAnyTargetDamage(ability)?.riders?.length || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted || ability?.exertGate ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['opponentSequence','dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -9353,6 +9454,8 @@ export const decisionServedTrigger = (ability) => {
   if (graveyardSpellShape(ability)) return true;
   if (ability?.kind !== 'triggered') return false;
   if (ability.dragonTargeted) return true;
+  // EDHREC cluster 61 — Combat Celebrant's exert is the rung's question.
+  if (ability.exertGate) return true;
   // EDHREC — the imprint-from-hand entry trigger (engine/imprintHand.js).
   if (soleImprintFromHand(ability)) return true;
   // EDHREC — the reanimation Aura's return and its leave-sacrifice.
@@ -10514,6 +10617,15 @@ export const toMutations = (ability, ctx = {}) => {
       case 'grantAttacking':
         out.push({type:'GRANT_ATTACKING',flags:e.keywords});
         break;
+      // EDHREC cluster 61 — the additional combat phase, granted where it is
+      // resolved (the applier reads the phase); and Combat Celebrant's exert.
+      case 'extraCombat':
+        out.push({ type: 'ADD_COMBAT_PHASE', after: e.after, main: !!e.main, untapAtCombat: e.untapAtCombat || null,
+          sourceName: sourceCard?.name || null, controller: asSeat(controller, 'ai') });
+        break;
+      case 'exertSelf':
+        if (sourceCard?.instanceId) out.push({ type: 'EXERT_CARD', cardId: sourceCard.instanceId });
+        break;
       case 'massGrant':
       case 'massPump': {
         if (!state) break;
@@ -11623,10 +11735,19 @@ export const toMutations = (ability, ctx = {}) => {
         if (!state) break;
         const staticsMap = computeStatics(state);
         const field = state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
+        // EDHREC cluster 61 — the attacking set, the turn's attackers (the
+        // declaration's refs, this object's entry), a subtype with the
+        // source itself, and "other" without it.
+        const attackedRefs = state.attackedCreatureRefsThisTurn || [];
         const admits = (c) => {
+          if (e.excludeSelf && sourceCard && c.instanceId === sourceCard.instanceId) return false;
+          if (e.includeSelf && sourceCard && c.instanceId === sourceCard.instanceId) return true;
           const tl = effectiveTypeLine(c, staticsMap);
           if (e.filter === 'permanents') return true;
           if (e.filter === 'nonland permanents') return !/\bland\b/i.test(tl);
+          if (e.filter === 'attacking') return !!c.attacking;
+          if (e.filter === 'attacked') return attackedRefs.some(r => r.cardId === c.instanceId && r.enteredAt === (c.enteredAt ?? null));
+          if (e.filter === 'subtype') return creatureTypeNames(c, staticsMap).includes(e.subtype);
           return new RegExp(`\\b${e.filter.slice(0, -1)}\\b`, 'i').test(tl);
         };
         const chosen = field.filter(c => c.tapped && !c.phasedOut && admits(c));

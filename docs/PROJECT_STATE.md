@@ -1,5 +1,46 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.17.0: the Goldspan Dragon trigger and
+cluster 61 — the additional combat phase (2026-09-16).** Goldspan Dragon's
+"Whenever this creature attacks or becomes the target of a spell" was
+classified as a became-target trigger only, so its attack half reached the
+stack unstamped and fell to the enactor four times in the round-2 pod while
+the audit credited the card; it is one ability on both events now, and a
+"becomes the target of a spell" trigger refuses an ability aimed at the
+subject (src/engine/abilityTriggers.js; a corpus sweep found no other
+one-event compound). [The extra-combat milestone](milestones/edhrec-extra-combat.md)
+serves Aggravated Assault, Aurelia, Moraug and Combat Celebrant's exert, and
+the family that prints the same sentences (Relentless Assault, Seize the
+Day, World at War, Port Razer, Godo, Scourge of the Throne with dethrone,
+Hellkite Charger, Karlach, Najeela): the four grant sentences compile to one
+`extraCombat` atom, the `ADD_COMBAT_PHASE` applier keys the grant to the
+phase group it follows, and `progressPhase` lays the rest of the turn out
+as a queue of steps as that group ends (combat, its additional main phase,
+then what the turn owed), with a combat ordinal, the step trigger latch
+re-keyed by it, the "at the beginning of that combat" untap, and every
+record cleared by the turn wrap and carried through save, capture and the
+seat transposition. Beside it: "untap all attacking creatures / creatures
+that attacked this turn / other creatures / it and all Samurai", the
+declaration's per-object attack tally and attacked seats (Moraug's anthem,
+Port Razer's restriction), "attacks for the first time each turn", the
+`attackDeclared` event for "whenever you attack" (which also served
+Hollowmurk Siege's Abzan mode), three intervening-ifs, "Activate only
+during combat", and the exert as an optional attack trigger the rung asks
+the human and answers for the practice seat. The practice seat activates an
+additional combat in its own second main phase with an attacker still
+standing; a main-2 DECLARE_ATTACK with a grant pending walks to that
+combat, and the actor prompt says so. 10,741 tests pass plus one expected
+failure across 570 files (33 new); lint/build with standing warnings; the
+precon audit keeps zero gaps. Fixed audit: 918 executable buckets,
+1,679/1,836 served rows, 128 cards with gaps (from 914, 1,674/1,836 and
+132); deck D's corpus 512/586 → 513/586; presets unchanged; no regressions.
+A fresh four-seat Practice pod reached GAME OVER on turn 13 after 113 s
+with zero stalls, zero refusals and zero fallback lines over an 1,827-line
+log, and `scripts/drive-extra-combat.mjs` plays the seat's second combat of
+a turn live. Next: multi-target blink and mass phase-out (Ghostly Flicker,
+Eerie Interlude, Clever Concealment) on the fixed-target session. 0.17.0
+remains the release.
+
 **Development checkpoint after 0.17.0: faceoff hardening, fourth pass
 (2026-09-16).** Round 2's capture (MiniMax M3, DeepSeek v4.1-flash, Kimi K3,
 Muse Glimmer; Dipsy won in round 13): M3 returned an empty completion on 17

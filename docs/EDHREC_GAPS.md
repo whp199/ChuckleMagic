@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 60
+# EDHREC gaps after cluster 61
 
-The fixed top-1,000 audit has 132 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 128 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -33,6 +33,11 @@ property, which also serves Desperate Ritual).
 [Cluster 60](milestones/edhrec-graveyard-exile.md) serves the typed graveyard
 exile with riders: Deathrite Shaman's three abilities (the life drains and
 the any-colour mana) and Scavenging Ooze's conditional counter and life.
+[Cluster 61](milestones/edhrec-extra-combat.md) serves the additional combat
+phase: Aggravated Assault, Aurelia, Moraug, Combat Celebrant's exert, and the
+family that prints the same sentences (Relentless Assault, Seize the Day,
+World at War, Port Razer, Godo, Scourge of the Throne with dethrone, Hellkite
+Charger, Karlach, Najeela).
 Next: Mox Diamond's entry replacement, or Kodama of the East Tree's
 conditional put.
 
@@ -105,7 +110,6 @@ conditional put.
 | Archivist of Oghma | 1/2 |
 | Muddle the Mixture | 1/2 |
 | Springheart Nantuko | 1/2 |
-| Aggravated Assault | 0/1 |
 | Life from the Loam | 0/2 |
 | Curse of Opulence | 1/2 |
 | Sundering Eruption // Volcanic Fissure | 3/4 |
@@ -126,7 +130,6 @@ conditional put.
 | The World Tree | 3/4 |
 | Ashaya, Soul of the Wild | 1/2 |
 | Elspeth, Sun's Champion | 2/3 |
-| Aurelia, the Warleader | 1/2 |
 | Terrasymbiosis | 0/1 |
 | Tainted Pact | 0/1 |
 | Boromir, Warden of the Tower | 2/3 |
@@ -163,10 +166,8 @@ conditional put.
 | Razorkin Needlehead | 1/2 |
 | Monument to Endurance | 0/4 |
 | Last March of the Ents | 0/1 |
-| Moraug, Fury of Akoum | 0/2 |
 | All Is Dust | 0/1 |
 | Evendo, Waking Haven | 2/4 |
 | Approach of the Second Sun | 0/1 |
 | Blightsteel Colossus | 1/2 |
 | The Soul Stone | 3/4 |
-| Combat Celebrant | 0/1 |

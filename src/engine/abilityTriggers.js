@@ -19,7 +19,7 @@ import {chapterReached} from './sagaShape';
 // to the enactor exactly as before. Silence is the safe answer.
 
 import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition} from './abilities';
-import { zoneKey, asSeat, opponentsOf, findPermanent } from './seats';
+import { zoneKey, asSeat, opponentsOf, findPermanent, liveSeats } from './seats';
 import { goadersOf } from './goad';
 import { computeStatics, effectiveStats } from './statics';
 import {linkedCastCard} from './linkedCastExile';
@@ -27,7 +27,7 @@ import { effectiveTypeLine } from './replacements';
 import { hasKeyword } from '../services/rules';
 import { creatureTypeNames } from './creatureTypeEffects';
 // 2A — the positional turn clock the once-per-turn latch is keyed by.
-import { turnOrdinal, hasSeating } from './phases';
+import { turnOrdinal, hasSeating, normalizeStep } from './phases';
 // 3D — the 'compiledAudience' resumer (plan §9.3): a parked CHOOSE_PLAYER
 // answers through it. `applyMutations` is reached ONLY when a parked choice
 // is answered — never at load — so the import closes a cycle (mutations →
@@ -151,6 +151,8 @@ const EVENT_PATTERNS = [
   // reachable, counted, and wrong.
   [/attacks and isn'?t blocked/i, 'attackUnblocked'],
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
+  // EDHREC cluster 61 — "Whenever you attack" (Karlach): once per declaration.
+  [/^whenever you attack$/i, 'attackDeclared'],
   [/^whenever you attack a player$|^whenever an opponent attacks another one of your opponents$/i, 'playerAttack'],
   [/\battacks\b/i, 'attack'],
   [/\benters?\b/i, 'etb']
@@ -315,6 +317,20 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   // it, manaPool.js manaSpentFor); a cast that never said — a bare push, or
   // sandbox mode — reads as unknown, and unknown refuses.
   if (ability.interveningIf.kind === 'noManaSpent') return (ctx.manaSpent ?? ctx.payload?.manaSpent) === false;
+  // EDHREC cluster 61 — the additional-combat gates. Moraug's "if it's your
+  // main phase" is the listener's controller's own main phase; Karlach's
+  // "first combat phase of the turn" reads the combat ordinal progressPhase
+  // keeps; Scourge of the Throne's "attacking the player with the most life
+  // or tied for most life" reads the declaration's defender.
+  if (ability.interveningIf.kind === 'yourMainPhase') return !!ctx.state && !!ctx.controller && ctx.state.activePlayer === ctx.controller &&
+    ['main1', 'main2'].includes(normalizeStep(ctx.state.currentPhase));
+  if (ability.interveningIf.kind === 'firstCombatOfTurn') return (ctx.state?.combatOrdinal || 1) === 1;
+  if (ability.interveningIf.kind === 'attackingMostLife') {
+    const defender = ctx.defender ?? ctx.payload?.defender;
+    if (!ctx.state || !defender) return false;
+    const most = Math.max(...liveSeats(ctx.state).map(s => ctx.state[zoneKey(s, 'Life')] ?? 0));
+    return (ctx.state[zoneKey(defender, 'Life')] ?? 0) >= most;
+  }
   if (ability.interveningIf.kind === 'subjectHasMoreLands') {
     if (!ctx.state || !ctx.controller || !ctx.subjectController) return false;
     const lands = side => (ctx.state[zoneKey(side, 'Battlefield')] || [])
@@ -329,6 +345,11 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (!ability || ability.kind !== 'triggered') return false;
   if (!(ability.grantedDamageTokens?eventType==='damageDealt':triggerEventsOf(ability.trigger).includes(eventType))) return false;
   if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
+  // EDHREC cluster 61 — "attacks for the first time each turn" (Aurelia, Godo,
+  // Scourge of the Throne) reads the declaration's stamp; an exert trigger
+  // (Combat Celebrant) is spent once the object has been exerted this turn.
+  if (eventType === 'attack' && /\battacks for the first time each turn$/i.test(ability.trigger || '') && ctx.firstAttackThisTurn === false) return false;
+  if (ability.exertGate && card?.exertedThisTurn) return false;
 
   const { controller, subjectController, subject } = ctx;
   const attachment=entryAttachmentShape(ability);

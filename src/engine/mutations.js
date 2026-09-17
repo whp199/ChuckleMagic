@@ -106,7 +106,7 @@ import {nextEffectTimestamp} from './effectTimestamps';
 import { becomeMonarch } from './monarch';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
 // engine has of "put there from their library this turn" (Captain N'ghathrod).
-import { turnOrdinal, windowExpiry, endStepKeyOf, phaseTriggerEventFor, phaseTriggerKey } from './phases';
+import { turnOrdinal, windowExpiry, endStepKeyOf, phaseTriggerEventFor, phaseTriggerKey, normalizeStep, COMBAT_STEPS } from './phases';
 // 0.7.19 — the entry-time roll (Neverwinter Hydra) is a roll like any other and
 // must go through the one roll function, so a dice replacement on the same
 // battlefield applies to it. engine/dice imports only services/gameEngine.
@@ -522,7 +522,7 @@ const freshOnEntry = (card) => {
   //
   // Everything below must SURVIVE end of turn and must NOT survive a zone
   // change, which is exactly why it is here and not in the shared list.
-  ['counters', 'escaped', 'permanentActivatedAbilities',
+  ['attacksThisTurn', 'attackedSeatsThisTurn', 'exertedThisTurn', 'counters', 'escaped', 'permanentActivatedAbilities',
     // Combat. `attackingWalkerId` travels with `attacking` — without it a
     // reanimated creature comes back still pointing at a planeswalker, and
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
@@ -2156,6 +2156,50 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const scope = ['noncreature', 'creature'].includes(mut.scope) ? mut.scope : 'spells';
           updated.castLockThisTurn = [...(updated.castLockThisTurn || []), { seat, scope, source: mut.sourceName || null }];
           logs.push(`${labelFor(seat)}'s opponents can't cast ${scope === 'spells' ? '' : `${scope} `}spells this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
+
+        case 'ADD_COMBAT_PHASE': {
+          // EDHREC cluster 61 — "after this phase / this main phase / the
+          // second main phase this turn, there is an additional combat phase
+          // (followed by an additional main phase)". A grant on state keyed
+          // to the phase GROUP it follows; progressPhase consumes it as that
+          // group ends. Granted outside a main or combat phase there is no
+          // "this phase" the sentence can mean, and it is refused with a
+          // line; and a turn holds at most eight combats, so a trigger that
+          // grants one every combat (Port Razer connecting each time) ends.
+          const step = normalizeStep(updated.currentPhase);
+          const group = step === 'main1' ? 'main1' : step === 'main2' ? 'main2' : COMBAT_STEPS.includes(step) ? 'combat' : null;
+          const after = mut.after === 'secondMain' ? 'main2'
+            : mut.after === 'mainPhase' ? (group === 'main1' || group === 'main2' ? group : null)
+              : group;
+          const who = mut.sourceName ? `"${mut.sourceName}"` : 'An effect';
+          if (!after) { logs.push(`[Turn] ${who}: no additional combat phase — this is not a main or combat phase.`); break; }
+          if ((updated.combatOrdinal || 0) + (updated.extraCombats || []).length >= 8) {
+            logs.push(`[Turn] ${who}: no further additional combat phase this turn (the table's limit).`);
+            break;
+          }
+          updated.extraCombats = [...(updated.extraCombats || []), {
+            after, main: !!mut.main, untapAtCombat: mut.untapAtCombat || null,
+            source: mut.sourceName || null, controller: asSeat(mut.controller || controller, 'ai')
+          }];
+          logs.push(`[Turn] An additional combat phase${mut.main ? ' followed by an additional main phase' : ''} is created after this ${after === 'combat' ? 'combat phase' : 'main phase'}${mut.sourceName ? ` (${who})` : ''}.`);
+          break;
+        }
+
+        case 'EXERT_CARD': {
+          // EDHREC cluster 61 — exert (Combat Celebrant): the object skips its
+          // controller's next untap step and is spent for the turn.
+          if (!mut.cardId) break;
+          let exerted = '';
+          for (const zone of battlefieldKeys(updated)) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (c.instanceId !== mut.cardId) return c;
+              exerted = c.name;
+              return { ...c, skipNextUntap: true, exertedThisTurn: true };
+            });
+          }
+          if (exerted) logs.push(`[Exert] "${exerted}" is exerted — it won't untap during its controller's next untap step.`);
           break;
         }
 

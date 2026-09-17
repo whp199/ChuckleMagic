@@ -12,7 +12,7 @@ import { ownerOf, revertControlWhere } from '../engine/ownership';
 import {settleLinkedControl} from '../engine/linkedControl';
 // 0.4.0 W1: the turn structure lives in one place now. engine/phases imports
 // only the seats leaf, so this cannot cycle either.
-import { STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal } from '../engine/phases';
+import { STEPS, COMBAT_STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal } from '../engine/phases';
 // 0.7.8 W8: the shared "what is until-end-of-turn residue?" answer, so the
 // end-of-turn sweep and freshOnEntry cannot drift again. engine/temporary has
 // no imports of its own either — which is the whole reason it is a new leaf
@@ -623,6 +623,36 @@ export const progressPhase = (state) => {
 
   let updatedState = { ...state };
 
+  // EDHREC cluster 61 — the additional combat phase. A grant (the
+  // ADD_COMBAT_PHASE applier) names the phase GROUP it follows; as that group
+  // ends here, the rest of the turn is laid out as a QUEUE of steps — the
+  // combat, its additional main phase when the grant carries one, then
+  // whatever the turn still owed — and this function takes the queue's head
+  // until it drains. "end" is always the queue's last entry, so the wrap
+  // below runs only once the queue is empty; the additional end step keeps
+  // its own count. A grant inside an additional combat queues behind it.
+  {
+    const leaving = normalizeStep(state.currentPhase === 'cleanup' ? 'end' : state.currentPhase);
+    const leavingGroup = leaving === 'main1' ? 'main1' : leaving === 'endCombat' ? 'combat' : leaving === 'main2' ? 'main2' : null;
+    let phaseQueue = [...(state.phaseQueue || [])];
+    const extraCombats = [...(state.extraCombats || [])];
+    const grantIndex = leavingGroup ? extraCombats.findIndex(g => g.after === leavingGroup) : -1;
+    if (grantIndex >= 0) {
+      const [grant] = extraCombats.splice(grantIndex, 1);
+      const owed = phaseQueue.length ? phaseQueue : phaseOrder.slice(currentIndex + 1);
+      phaseQueue = [...COMBAT_STEPS, ...(grant.main ? ['main2'] : []), ...owed];
+      updatedState.pendingCombatUntap = grant.untapAtCombat
+        ? { filter: grant.untapAtCombat, controller: grant.controller, source: grant.source } : null;
+      newLogs.push(`--- Additional combat phase${grant.main ? ' and main phase' : ''}${grant.source ? ` ("${grant.source}")` : ''} ---`);
+    }
+    if (phaseQueue.length) {
+      nextIndex = phaseOrder.indexOf(phaseQueue[0]);
+      phaseQueue = phaseQueue.slice(1);
+    }
+    updatedState.phaseQueue = phaseQueue;
+    updatedState.extraCombats = extraCombats;
+  }
+
   // 0.7.19 — an additional end step (Y'shtola Rhul: "there is an additional
   // end step after this step"). Consumed FIRST on the way out of the last
   // step: the turn does NOT wrap, so until-end-of-turn effects, control
@@ -675,8 +705,11 @@ export const progressPhase = (state) => {
 
     // Entry-turn eligibility ends only when the turn passes, including after
     // any cleanup priority. Old identical permanents can then group again.
+    // EDHREC cluster 61 — the turn's per-object attack tally, attacked seats
+    // and exert stamp end with it too.
     seats.forEach(seat=>{updatedState[zoneKey(seat,'Battlefield')]=mapKeepingIdentity(updatedState[zoneKey(seat,'Battlefield')],card=>{
-      if(card.enteredTurn===undefined)return card;const next={...card};delete next.enteredTurn;return next;
+      if(card.enteredTurn===undefined&&card.attacksThisTurn===undefined&&card.attackedSeatsThisTurn===undefined&&card.exertedThisTurn===undefined)return card;
+      const next={...card};delete next.enteredTurn;delete next.attacksThisTurn;delete next.attackedSeatsThisTurn;delete next.exertedThisTurn;return next;
     });});
 
     // Reset lands played counter
@@ -714,6 +747,11 @@ export const progressPhase = (state) => {
     // the next turn. (JSON drops the undefined on save.)
     updatedState.extraEndSteps = 0;
     updatedState.endStepOrdinal = undefined;
+    // EDHREC cluster 61 — and nothing about additional combat phases.
+    updatedState.extraCombats = [];
+    updatedState.phaseQueue = [];
+    updatedState.combatOrdinal = 0;
+    updatedState.pendingCombatUntap = null;
     // 2A / §0.4 M11 — the human's opponent-spell stops are counted per turn
     // (the table increments `spellStopsThisTurn`, engine/stops.js reads it
     // with `|| 0`). Reset where the counter EXISTS — a pod seeds it, the
@@ -777,6 +815,26 @@ export const progressPhase = (state) => {
     });
   }
   if (nextPhaseName === 'beginCombat') {
+    // EDHREC cluster 61 — which combat of the turn this is (Karlach's "first
+    // combat phase of the turn"; the once-per-step trigger latch), and the
+    // untap an additional combat's grant asked for "at the beginning of that
+    // combat" (Moraug, World at War), landed before the step's triggers.
+    updatedState.combatOrdinal = (updatedState.combatOrdinal || 0) + 1;
+    const pendingUntap = updatedState.pendingCombatUntap;
+    if (pendingUntap) {
+      const seat = pendingUntap.controller;
+      const key = zoneKey(seat, 'Battlefield');
+      const attackedRefs = updatedState.attackedCreatureRefsThisTurn || [];
+      const untapped = [];
+      updatedState[key] = mapKeepingIdentity(updatedState[key] || [], c => {
+        if (!c.tapped || c.phasedOut || !/\bcreature\b/i.test(c.typeLine || '')) return c;
+        if (pendingUntap.filter === 'attacked' && !attackedRefs.some(r => r.cardId === c.instanceId && r.enteredAt === (c.enteredAt ?? null))) return c;
+        untapped.push(c.name);
+        return { ...c, tapped: false };
+      });
+      if (untapped.length) newLogs.push(`[Combat] ${labelFor(seat)} untaps ${untapped.map(n => `"${n}"`).join(', ')} at the beginning of the additional combat${pendingUntap.source ? ` ("${pendingUntap.source}")` : ''}.`);
+      updatedState.pendingCombatUntap = null;
+    }
     updatedState.combatDamageComplete = false;
     updatedState.blockTriggersFired = false;
     updatedState.pendingCombatDamage = null;
