@@ -1,12 +1,20 @@
 import {spellManaValue} from './delayedMana';
-import {isEliminated,seatIsHuman,zoneKey,liveSeats} from './seats';
+import {isEliminated,seatIsHuman,zoneKey,liveSeats,labelFor} from './seats';
 import {applyMutations} from './mutations';
 import {registerResumer} from './resumers';
+import {rankForAi} from './cardPick';
 
 // Targets are mandatory at announcement even when returning the card is
 // optional. Celestine's changing limit is read at both rules checkpoints.
 export const graveyardReturnShape=ability=>{
- if(!['spell','triggered','activated','loyalty'].includes(ability?.kind)||ability.effects?.length!==1)return null;
+ if(!['spell','triggered','activated','loyalty'].includes(ability?.kind))return null;
+ // EDHREC cluster 67 — Sevinne's Reclamation: "If this spell was cast from a
+ // graveyard, you may copy this spell and may choose a new target for the
+ // copy" rides the return it follows; the copy step below serves it.
+ const paired=ability.effects||[];
+ if(ability.kind==='spell'&&paired.length===2&&paired[0].kind==='graveyardReturn'&&paired[1].kind==='selfCopyRider')
+  return {...paired[0],destination:paired[0].destination||'battlefield',selfCopy:paired[1]};
+ if(ability.effects?.length!==1)return null;
  const atom=ability.effects[0];
  if(atom.kind==='graveyardReturn')return {...atom,destination:atom.destination||'battlefield'};
  if(ability.kind==='spell')return null;
@@ -42,14 +50,63 @@ const targetFor=(state,item,ability=item.card.ability)=>{
   card.instanceId===item.targetCardId&&!!item.targetGraveyardObjectId&&card.graveyardObjectId===item.targetGraveyardObjectId&&
   spec.legal(card,null,state,item.controller));
 };
-const finish=(state,item,accept,ctx,ability=item.card.ability)=>{
+// EDHREC cluster 67 — Sevinne's Reclamation's copy: the other legal cards in
+// the caster's graveyard are the copy's targets (the returned card is leaving
+// it, and a copy aimed there would fizzle). A human is asked, none declining;
+// a practice seat copies at the most expensive. The copy is minted while the
+// original is still on the stack (COPY_SPELL reads it there) and lands
+// above it; the return follows, its entry triggers above the copy; then the
+// original is disposed of. A copy was never cast, so it never copies again.
+const COPY_KEY='graveyardReturnCopy';
+const copyCandidates=(state,item,ability,target)=>{
+ const spec=graveyardReturnTargetSpec(ability,item.triggerContext);
+ return (state[zoneKey(item.controller,'Graveyard')]||[]).filter(c=>c.instanceId!==target.instanceId&&spec.legal(c,null,state,item.controller));
+};
+const copyRequest=(state,item,candidates,ability)=>({type:'resolutionChoice',kind:'cards',controller:item.controller,who:item.controller,audience:item.controller,
+ sourceCardName:item.card.originalCard?.name||item.card.name,cards:candidates,selectableIds:candidates.map(c=>c.instanceId),min:0,max:1,
+ prompt:`Cast from a graveyard: you may copy "${item.card.name}" — choose the copy's target, or none to decline.`,
+ resumeKey:COPY_KEY,remainingSeats:[],answers:[],payload:{itemId:item.instanceId,ability}});
+export const validGraveyardReturnCopyRequest=(state,request)=>{
+ const item=state.stack?.find(i=>i.instanceId===request.payload?.itemId),ability=request.payload?.ability,shape=graveyardReturnShape(ability);
+ if(!item||!shape?.selfCopy||item.controller!==request.controller||item.castFrom!=='graveyard')return false;
+ const target=targetFor(state,item,ability);if(!target)return false;
+ const expected=copyRequest(state,item,copyCandidates(state,item,ability,target),ability);
+ return ['type','kind','who','audience','min','max','selectableIds','prompt','sourceCardName'].every(k=>JSON.stringify(request[k])===JSON.stringify(expected[k]))&&
+  request.cards?.length===expected.cards.length&&request.cards.every((c,i)=>c.instanceId===expected.cards[i].instanceId&&c.name===expected.cards[i].name)&&
+  request.remainingSeats?.length===0&&request.answers?.length===0;
+};
+const stampGraveyardObject=(state,id,tag)=>{
+ const key=zoneKey(id.split('_')[0],'Graveyard');
+ for(const side of liveSeats(state)){
+  const k=zoneKey(side,'Graveyard'),card=state[k]?.find(c=>c.instanceId===id);
+  if(!card)continue;
+  const objectId=card.graveyardObjectId||`${tag}:graveyard`;
+  return {state:card.graveyardObjectId?state:{...state,[k]:state[k].map(c=>c===card?{...c,graveyardObjectId:objectId}:c)},objectId,key:k};
+ }
+ return {state,objectId:null,key};
+};
+const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=>{
  // A stale answer cannot repeat a resolved trigger or operate on a new item.
  const current=state.stack?.find(i=>i.instanceId===item.instanceId);
  if(!current)return state;
  const target=targetFor(state,current,ability),source=current.card.originalCard?.name||current.card.name;
- const destination=graveyardReturnShape(ability).destination;
+ const shape=graveyardReturnShape(ability),destination=shape.destination;
+ const copyable=!!shape.selfCopy&&accept&&!!target&&current.castFrom==='graveyard'&&!current.card.isCopy;
+ const candidates=copyable?copyCandidates(state,current,ability,target):[];
+ if(copyable&&candidates.length&&copyId===undefined){
+  if(seatIsHuman(state,current.controller))return {...state,pendingResolutionChoice:copyRequest(state,current,candidates,ability)};
+  copyId=rankForAi(candidates)[0].instanceId;
+ }
+ let pre=state;
+ if(copyable&&copyId&&candidates.some(c=>c.instanceId===copyId)){
+  const stamped=stampGraveyardObject(state,copyId,`${current.instanceId}_copy`);
+  pre=applyMutations(stamped.state,[{type:'COPY_SPELL',stackItemId:current.instanceId,controller:current.controller,newTargetId:copyId,
+   newTargetZone:'graveyard',newTargetGraveyardObjectId:stamped.objectId,sourceName:source}],current.controller,{...ctx,deferStateBasedActions:true});
+ }else if(copyable&&candidates.length){
+  pre={...state,logHistory:[...state.logHistory,`[Copy] ${labelFor(current.controller)} does not copy "${source}".`]};
+ }
  const label=destination==='hand'?'hand':destination==='library'?"the top of its owner's library":'the battlefield';
- const next={...state,stack:state.stack.filter(i=>i!==current),logHistory:[...state.logHistory,
+ const next={...pre,stack:pre.stack.filter(i=>i.instanceId!==current.instanceId),logHistory:[...pre.logHistory,
   !target?`[Fizzle] "${source}" no longer has its targeted card in the graveyard.`:
    accept?`[Resolve] "${source}" returns "${target.name}" to ${label} if possible.`:`[Trigger] "${source}": return declined.`]};
  return applyMutations(next,accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination,controller:current.controller,
@@ -58,6 +115,11 @@ const finish=(state,item,accept,ctx,ability=item.card.ability)=>{
 };
 registerResumer('graveyardReturn', (request,ctx)=>({decide:()=>null,settle:(state,answers)=>
  finish(state,request.payload.item,answers.at(-1)?.answer===0,ctx)}));
+registerResumer(COPY_KEY,(request,ctx)=>({decide:()=>null,settle:(state,answers)=>{
+ const item=state.stack?.find(i=>i.instanceId===request.payload?.itemId);if(!item)return state;
+ const ids=answers.at(-1)?.answer;
+ return finish(state,item,true,ctx,request.payload.ability,Array.isArray(ids)&&ids.length?ids[0]:null);
+}}));
 
 export const resolveGraveyardReturn=(state,item,ctx={},ability=item.card.ability)=>{
  const target=targetFor(state,item,ability),shape=graveyardReturnShape(ability);

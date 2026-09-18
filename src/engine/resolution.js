@@ -2,6 +2,8 @@ import {combatPoisonShape} from './playerCounters';
 import {selectionShapeForItem,resolveLibrarySelection} from './librarySelectionResolution';
 // EDHREC cluster 66 — the card-selection spells (Valakut Awakening's hand choice, Gitaxian Probe's look).
 import {handBottomDrawForItem,resolveHandBottomDraw,lookHandRequest,finishLookHand} from './cardSelectionResolution';
+// EDHREC cluster 67 — Chain of Vapor's chain (engine/copyRiders.js).
+import {chainForItem,resolveChainCopySpell} from './copyRiders';
 import {randomDiscardShape} from './randomDiscardShape';
 import {resolveRandomDiscard} from './randomDiscardResolution';
 import {splitLandSearchShape} from './splitLandSearchShape';
@@ -1852,6 +1854,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isTrigger&&card.upkeepPayment)return resolveUpkeepPayment(state,item,ctx);
   if(selectionShapeForItem(item))return resolveLibrarySelection(state,item,ctx);
   if(handBottomDrawForItem(item))return resolveHandBottomDraw(state,item,ctx);
+  if(chainForItem(item))return resolveChainCopySpell(state,item,ctx);
   if(card.isTrigger&&landReturnShape(card.ability))return resolveLandReturn(state,item,ctx);
   if(splitLandSearchShape(card))return resolveSplitLandSearch(state,item,ctx);
   const departureReturn=resolveDepartureReturn(state,item,ctx);
@@ -2261,6 +2264,25 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   const graveyardShape = graveyardSpellShape(zoneAbility);
   if (graveyardShape) {
     const spec=graveyardTargetSpec(zoneAbility);
+    // EDHREC cluster 67 — Mizzix's Mastery overloaded: "each" instant or
+    // sorcery card in the caster's graveyard is exiled and copied, every copy
+    // offered in one cast window; the spell exiles itself either way.
+    if (graveyardShape.action==='copyCast' && card.isOverloaded && overloadEffects(card)?.[0]?.effects?.[0]?.each) {
+      const exileSelf=!!graveyardShape.exileSelf||compiledSpellEffects(card).some(a=>a.effects?.some(e=>e.kind==='exileSelfSpell'));
+      const targets=zoneTargetCandidates(state,spec,controller);
+      if(!targets.length){
+        const popped=popStack(state);
+        return {handled:true,state:applyMutations({...popped,logHistory:[...popped.logHistory,`[Spell] "${card.name}" (overloaded): no instant or sorcery card in ${labelFor(controller)}'s graveyard — nothing to copy.`]},[],controller,
+          {...ctx,resolvingCard:card,exileOnResolve:ctx.exileOnResolve||exileSelf})};
+      }
+      let next=applyMutations(state,targets.map(t=>({type:'MOVE_CARD',cardId:t.instanceId,to:'exile'})),controller,
+        {...ctx,deferStateBasedActions:true,deferTriggerAnnouncement:true});
+      const copies=targets.map(t=>{const c={...t,instanceId:generateInstanceId('card_copy'),owner:controller,isCopy:true};delete c.graveyardObjectId;delete c.castPermission;return c;});
+      next={...next,[zoneKey(controller,'Exile')]:[...(next[zoneKey(controller,'Exile')]||[]),...copies],
+        logHistory:[...next.logHistory,`[Spell] "${card.name}" (overloaded): ${labelFor(controller)} exiles ${targets.length} card(s) from their graveyard and may cast the copies without paying their mana costs.`]};
+      next=beginExiledResolutionCast(next,{...item,exileOnResolve:item.exileOnResolve||exileSelf},copies,{multiple:true,cleanup:'removeCopies'});
+      return {handled:true,state:seatIsAi(next,controller)?resolveAutomaticCastChoice(next,ctx):next};
+    }
     if (!zoneTargetLegal(state,spec,controller,item.targetCardId)) return declineWith(`"${card.name}" has no legal graveyard target and does not resolve.`);
     const target=zoneTargetCandidates(state,spec,controller).find(c=>c.instanceId===item.targetCardId);
     if(spec.graveyardIdentity&&target.graveyardObjectId!==item.targetGraveyardObjectId)return declineWith(`[Fizzle] "${card.name}" cannot find the same card in the graveyard.`);
@@ -2270,7 +2292,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const copy={...target,instanceId:generateInstanceId('card_copy'),owner:controller,isCopy:true};
       delete copy.graveyardObjectId;delete copy.castPermission;
       next={...next,[zoneKey(controller,'Exile')]:[...(next[zoneKey(controller,'Exile')]||[]),copy]};
-      const exileSelf=compiledSpellEffects(card).some(a=>a.effects?.some(e=>e.kind==='exileSelfSpell'));
+      // EDHREC cluster 67 — Mizzix's Mastery's self-exile rides its own atom.
+      const exileSelf=!!graveyardShape.exileSelf||compiledSpellEffects(card).some(a=>a.effects?.some(e=>e.kind==='exileSelfSpell'));
       next=beginExiledResolutionCast(next,{...item,exileOnResolve:item.exileOnResolve||exileSelf},[copy],{cleanup:'removeCopies'});
       return {handled:true,state:seatIsAi(next,controller)?resolveAutomaticCastChoice(next,ctx):next};
     }

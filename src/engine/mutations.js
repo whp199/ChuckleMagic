@@ -4136,6 +4136,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             (!Array.isArray(src.targetCardIds) || src.targetCardIds.length <= 1);
           let newTarget = mut.newTargetId && singleTarget
             ? everywhere.find(c => c.instanceId === mut.newTargetId) || null : null;
+          // EDHREC cluster 67 — a new target in a GRAVEYARD (Sevinne's
+          // Reclamation's copy): the card's graveyard identity rides the copy
+          // so the return rung follows that exact visit to the zone.
+          const graveyardTarget = mut.newTargetId && singleTarget && mut.newTargetZone === 'graveyard'
+            ? seatsOf(updated).flatMap(s => updated[zoneKey(s, 'Graveyard')] || []).find(c => c.instanceId === mut.newTargetId) || null : null;
           if(newTarget&&isAura(copyCard)){
             const hostController=findPermanent(updated,newTarget.instanceId)?.seat,statics=computeStatics(updated);
             if(newTarget.phasedOut||!canEnchant(copyCard,newTarget,statics,{state:updated,auraController:copier,hostController})||
@@ -4148,14 +4153,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             controller: copier,
             countered: false,
             isCopy: true,
-            targetCardId: newTarget ? newTarget.instanceId : (src.targetCardId ?? null),
-            ...(newTarget && Array.isArray(src.targetCardIds) ? { targetCardIds: [newTarget.instanceId] } : {})
+            targetCardId: newTarget ? newTarget.instanceId : graveyardTarget ? graveyardTarget.instanceId : (src.targetCardId ?? null),
+            ...(newTarget && Array.isArray(src.targetCardIds) ? { targetCardIds: [newTarget.instanceId] } : {}),
+            ...(graveyardTarget ? { targetGraveyardObjectId: mut.newTargetGraveyardObjectId ?? graveyardTarget.graveyardObjectId ?? null } : {})
           };
           ['exileOnResolve', 'castFrom', 'castBy', 'evoked', 'isCommander', 'copyNewTargetId', 'observedTargets']
             .forEach(k => { delete copy[k]; });
           let nextStack = [...stack, copy];
           logs.push(`[Copy] ${labelFor(copier)} copies "${src.card.name}"${mut.sourceName ? ` with "${mut.sourceName}"` : ''}` +
-            `${newTarget ? ` — the copy targets "${newTarget.name}"` : ''}. The copy is on top of the Stack.`);
+            `${newTarget || graveyardTarget ? ` — the copy targets "${(newTarget || graveyardTarget).name}"` : ''}. The copy is on top of the Stack.`);
           if (mut.returnToHand) {
             nextStack = nextStack.filter(s => s.instanceId !== src.instanceId);
             if (src.isCopy) {

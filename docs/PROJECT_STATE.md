@@ -1,5 +1,42 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.19.0: cluster 67 — the self-copy riders
+(2026-09-18).** [The copy-riders milestone](milestones/edhrec-copy-riders.md)
+serves Sevinne's Reclamation, Chain of Vapor and Mizzix's Mastery: "If this
+spell was cast from a graveyard, you may copy this spell and may choose a
+new target for the copy" rides Sevinne's graveyard return — a flashback cast
+carries its origin on the stack item, the other legal cards in the caster's
+graveyard are the copy's targets (a human chooses one or none, a practice
+seat copies at the most expensive), the copy is minted while the original
+is still on the stack and lands above it, the return follows with its entry
+triggers above the copy, the original is exiled by its flashback, and a
+copy never copies again; the spell-copy applier now follows a graveyard
+target by its object identity. Chain of Vapor's line is read whole (its
+"may sacrifice" sentence would otherwise reach the generic may-handler
+first): the bounce, then the bounced permanent's controller decides — a
+human answers a land picker (none declines) and then the copy's target, a
+practice seat gives up a land, a tapped one first, when it controls four or
+more and an opposing nonland permanent worth three or more is there — and
+the copy, under the copier's control at the new target, runs the same rung
+when it resolves, so the chain goes on until a controller declines or has
+no land. Mizzix's Mastery is the copy-cast the graveyard-spell rung already
+ran for the any-graveyard printing, read from the caster's own pile with
+the self-exile on the same line; overloaded, every instant and sorcery card
+in that graveyard is exiled and copied into one cast window. 10,861 tests
+pass plus one expected failure across 579 files (21 new); lint with
+standing warnings. Fixed audit: 937 executable buckets, 1,697/1,834 served
+rows, 109 cards with gaps (from 934, 1,693/1,834 and 112; the report now
+credits the graveyard copy-cast at the card level); deck D's corpus
+513/586 and the presets unchanged; no regressions. A fresh four-seat
+Practice pod reached GAME OVER on turn 13 after 132 s with zero
+stalls, zero refusals and zero fallback lines over a 126-line log. The
+chain was driven in the browser from a loaded scenario: the practice seat
+cast Chain of Vapor at the human's dragon, the human paid a land and sent
+the copy at a rival's Sol Ring, and the next controller, landless, ended
+it. Next: the consultation tutors (Tainted Pact, Demonic Consultation) or
+the copy-an-ability family (Strionic Resonator, Return the Favor). 0.19.0
+remains the release.
+
 **Development checkpoint after 0.19.0: cluster 66 — the card-selection
 spells (2026-09-18).** [The card-selection
 milestone](milestones/edhrec-card-selection.md) serves Gitaxian Probe,

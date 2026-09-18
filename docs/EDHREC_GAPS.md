@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 66
+# EDHREC gaps after cluster 67
 
-The fixed top-1,000 audit has 112 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 109 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -60,8 +60,12 @@ spells: Gitaxian Probe's look at a player's hand, Expressive Iteration's
 hand-bottom-exile split with the exiled card's play window, Valakut
 Awakening's any-number hand-to-bottom choice, and Sea Gate Restoration's
 sized draw with its no-maximum-hand-size flag.
-Next: the self-copy riders (Sevinne's Reclamation, Chain of Vapor, Mizzix's
-Mastery), or the consultation tutors (Tainted Pact, Demonic Consultation).
+[Cluster 67](milestones/edhrec-copy-riders.md) serves the self-copy riders:
+Sevinne's Reclamation's copy when cast from a graveyard, Chain of Vapor's
+chain through each bounced permanent's controller, and Mizzix's Mastery's
+copy-cast from the caster's own graveyard with its self-exile and overload.
+Next: the consultation tutors (Tainted Pact, Demonic Consultation), or the
+copy-an-ability family (Strionic Resonator, Return the Favor).
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -74,7 +78,6 @@ Mastery), or the consultation tutors (Tainted Pact, Demonic Consultation).
 | Braids, Arisen Nightmare | 0/1 |
 | The Ozolith | 0/2 |
 | Finale of Devastation | 0/1 |
-| Sevinne's Reclamation | 0/2 |
 | Arena of Glory | 2/3 |
 | Dauthi Voidwalker | 1/3 |
 | Underworld Breach | 0/2 |
@@ -137,7 +140,6 @@ Mastery), or the consultation tutors (Tainted Pact, Demonic Consultation).
 | Collective Resistance | 0/2 |
 | Coruscation Mage | 1/2 |
 | Liliana, Dreadhorde General | 3/4 |
-| Mizzix's Mastery | 0/1 |
 | Urza, Lord High Artificer | 2/3 |
 | The World Tree | 3/4 |
 | Ashaya, Soul of the Wild | 1/2 |
@@ -163,7 +165,6 @@ Mastery), or the consultation tutors (Tainted Pact, Demonic Consultation).
 | Kappa Cannoneer | 2/3 |
 | Ripples of Potential | 0/1 |
 | Promise of Loyalty | 0/1 |
-| Chain of Vapor | 0/1 |
 | Agadeem's Awakening // Agadeem, the Undercrypt | 3/4 |
 | Karmic Guide | 2/3 |
 | Mirror Entity | 1/2 |

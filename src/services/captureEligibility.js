@@ -3,6 +3,9 @@ import {UPKEEP_PAYMENT_COST,upkeepPaymentLabels} from '../engine/upkeepPaymentSh
 import {validLibrarySelectionRequest,validLibrarySelectionEntry} from '../engine/librarySelectionResolution';
 // EDHREC cluster 66 — the card-selection spells' parked requests.
 import {validHandBottomDrawRequest,validLookHandRequest,HAND_BOTTOM_KEY,LOOK_HAND_KEY} from '../engine/cardSelectionResolution';
+// EDHREC cluster 67 — the self-copy riders' parked requests.
+import {validChainRequest,CHAIN_SACRIFICE_KEY,CHAIN_TARGET_KEY} from '../engine/copyRiders';
+import {validGraveyardReturnCopyRequest} from '../engine/graveyardReturns';
 import {randomDiscardShape} from '../engine/randomDiscardShape';
 import {powerTriggerShape} from '../engine/powerTriggerShape';
 import {greatestPowerDrawRecipient} from '../engine/powerTriggerResolution';
@@ -417,6 +420,8 @@ const knownRequest = (state, key, request) => {
     if(request.resumeKey==='librarySelection')return human(request.controller)&&validLibrarySelectionRequest(state,request);
     if(request.resumeKey===HAND_BOTTOM_KEY)return human(request.controller)&&validHandBottomDrawRequest(state,request);
     if(request.resumeKey===LOOK_HAND_KEY)return human(request.controller)&&validLookHandRequest(state,request);
+    if(request.resumeKey===CHAIN_SACRIFICE_KEY||request.resumeKey===CHAIN_TARGET_KEY)return human(request.payload?.payer)&&validChainRequest(state,request);
+    if(request.resumeKey==='graveyardReturnCopy')return human(request.controller)&&validGraveyardReturnCopyRequest(state,request);
     if(request.resumeKey==='greatestPowerDraw'){
       const item=stackItem(request.payload?.itemId);
       return powerTriggerShape(item?.card.ability)?.kind==='entryGreatestPowerDraw' && human(request.controller) &&

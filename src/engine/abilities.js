@@ -5,6 +5,11 @@ export {librarySelectionShape} from './librarySelectionShape';
 // EDHREC cluster 66 — the card-selection spells' shapes (a leaf).
 import { soleHandBottomDraw, lookHandSpellShape } from './cardSelectionShape';
 export { soleHandBottomDraw, lookHandSpellShape } from './cardSelectionShape';
+// EDHREC cluster 67 — Chain of Vapor's shape (a leaf), and the graveyard
+// copy-cast shape the coverage report asks of the card (Mizzix's Mastery).
+import { chainCopySpellShape } from './copyRiderShape';
+export { chainCopySpellShape } from './copyRiderShape';
+export { graveyardSpellShape } from './zoneTargets';
 import {randomDiscardShape} from './randomDiscardShape';
 import {splitLandSearchShape} from './splitLandSearchShape';
 import {landReturnShape} from './landReturnShape';
@@ -1333,6 +1338,10 @@ const EFFECT_TEMPLATES = [
   // the rung in engine/cardSelectionResolution.js asks a human and answers
   // by policy for a practice seat.
   { re: /^put any number of cards from your hand on the bottom of your library, then draw that many cards plus one\.?$/i, build: () => ({ kind: 'handBottomDraw', plus: 1 }) },
+  // EDHREC cluster 67 — Sevinne's Reclamation's rider rides its graveyard
+  // return (engine/graveyardReturns.js reads the pair). Never emits: the copy
+  // is the caster's decision. Chain of Vapor's line is read whole below.
+  { re: /^if this spell was cast from a graveyard, you may copy this spell and may choose a new target for the copy\.?$/i, build: () => ({ kind: 'selfCopyRider', when: 'castFromGraveyard', mayRetarget: true, optional: true }) },
   { re: /^draw cards equal to the number of cards in your hand plus one\.?$/i, build: () => ({ kind: 'draw', who: 'you', variable: 'handPlusOne' }) },
   { re: /^you have no maximum hand size for the rest of the game\.?$/i, build: () => ({ kind: 'noMaxHandSize' }) },
   // EDHREC — "Draw cards equal to <size>" (Greater Good's sacrificed power,
@@ -4402,6 +4411,9 @@ export const overloadEffects = (card) => {
         if (!wipe) return null;
         effects.push(wipe);
       }
+      // EDHREC cluster 67 — Mizzix's Mastery overloaded: every instant or
+      // sorcery card in the caster's graveyard, read by the graveyard rung.
+      else if (e.kind === 'graveyardSpell' && e.action === 'copyCast') effects.push({ ...e, each: true });
       else return null;                       // no known mass form — refuse
     }
     converted.push({ ...ability, effects });
@@ -5477,6 +5489,17 @@ export const parseEffectAtoms = (right) => {
   if(combinedMana)return [{kind:'mana',anyCombination:toCount(combinedMana[1]),raw:wholeText}];
   if (/^exile target artifact or enchantment\. If you cast this spell during your main phase, you may exile up to one other target artifact or enchantment\.?$/i.test(wholeText)) return [{kind:'fixedTargets',action:'exile',types:['artifact','enchantment'],min:1,max:2,ownMainBonus:true,raw:wholeText}];
   if (/^exile target instant or sorcery card from a graveyard and copy it\. You may cast the copy without paying its mana cost\.?$/i.test(wholeText)) return [{kind:'graveyardSpell',action:'copyCast',audience:'any',raw:wholeText}];
+  // EDHREC cluster 67 — Mizzix's Mastery: the same copy-cast from the caster's
+  // OWN graveyard, its self-exile printed in the same line (`exileSelf`), and
+  // an overload that makes "target" "each" (overloadEffects).
+  const mizzix = wholeText.match(/^exile target card that'?s an instant or sorcery from your graveyard\. for each card exiled this way, copy it,? and you may cast the copy without paying its mana cost\.(?: exile ([^.]+)\.)?$/i);
+  if (mizzix) return [{kind:'graveyardSpell',action:'copyCast',audience:'own',...(mizzix[1]?{exileSelf:true}:{}),raw:wholeText}];
+  // EDHREC cluster 67 — Chain of Vapor, read whole: the "may sacrifice"
+  // sentence would otherwise reach the generic may-handler first. Three atoms,
+  // the trio engine/copyRiders.js reads (chainCopySpellShape).
+  const chain = wholeText.match(/^return target (nonland permanent) to its owner'?s hand\. then that permanent'?s controller may sacrifice a land of their choice\. if the player does, they may copy this spell and may choose a new target for that copy\.?$/i);
+  if (chain) return [{kind:'bounce',target:chain[1].toLowerCase(),raw:`Return target ${chain[1]} to its owner's hand`},
+    {kind:'chainSacrifice',who:'targetController',what:'land',raw:wholeText},{kind:'chainCopy',mayRetarget:true,raw:wholeText}];
   if (/^exile target instant or sorcery card from an opponent'?s graveyard\. you may cast it this turn, and mana of any type can be spent to cast that spell\. if that spell would be put into a graveyard, exile it instead\.?$/i.test(wholeText)) return [{kind:'graveyardSpell',action:'borrowExile',audience:'opponent',raw:wholeText}];
   if (/^return all artifact cards from your graveyard to the battlefield\. They gain haste until end of turn\.?$/i.test(wholeText)) return [{kind:'returnAllArtifacts',haste:true,raw:wholeText}];
   // EDHREC cluster 64 — the symmetric mass reanimation. "Each player returns
@@ -7813,6 +7836,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'lookTargetHand', 'pickFromHand', 'discardChosen',
   // EDHREC cluster 66 — Valakut Awakening's count is the controller's decision.
   'handBottomDraw',
+  // EDHREC cluster 67 — the self-copy riders are decisions of the seat the text names.
+  'selfCopyRider', 'chainSacrifice', 'chainCopy',
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   'changeTarget', 'counterUnlessPay',
@@ -8010,6 +8035,8 @@ export const compiledSpellEffects = (card) => {
   if (soleHandBottomDraw(abilities) || lookHandSpellShape(abilities)) return abilities;
   if (soleRevealPiles(abilities)) return abilities;
   if (soleGraveyardReturnSpell(abilities)) return abilities;
+  // EDHREC cluster 67 — Chain of Vapor's bounce-sacrifice-copy trio.
+  if (chainCopySpellShape(abilities)) return abilities;
   if (groupedGraveyardReturnShape(abilities)) return abilities;
   if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
   // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
