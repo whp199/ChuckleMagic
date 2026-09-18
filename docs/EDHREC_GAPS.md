@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 63
+# EDHREC gaps after cluster 64
 
-The fixed top-1,000 audit has 122 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 121 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -47,9 +47,13 @@ Adeline's per-opponent attacking tokens, Hero of Bladehold's battle cry and
 Soldiers, Goblin Rabblemaster's compelled Goblins and attacking-count pump,
 Legion Warboss's mentor and haste-and-must-attack token, Shared Animosity and
 Reconnaissance.
-Next: the symmetric mass reanimation (Living Death, Twilight's Call, Rally
-the Ancestors), then the free-spell payoffs (Flare of Fortitude, Veil of
-Summer, Unbreakable Formation's addendum).
+[Cluster 64](milestones/edhrec-mass-reanimation.md) serves the symmetric
+mass reanimation: Living Death's swap, Twilight's Call and Balthor's
+"each player returns", Rally the Ancestors' X cap with its upkeep exile, and
+Thrilling Encore's died-this-turn pile.
+Next: the conditional spells (Flare of Fortitude's turn-long life lock,
+Unbreakable Formation's addendum, Tragic Slip's morbid, Culling Ritual, All
+Is Dust, Approach of the Second Sun).
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -70,7 +74,6 @@ Summer, Unbreakable Formation's addendum).
 | Mystic Forge | 1/3 |
 | Bident of Thassa | 1/2 |
 | Thassa's Oracle | 0/1 |
-| Living Death | 0/1 |
 | Disciple of Freyalise // Garden of Freyalise | 3/4 |
 | Maskwood Nexus | 1/2 |
 | Birgi, God of Storytelling // Harnfel, Horn of Bounty | 1/4 |

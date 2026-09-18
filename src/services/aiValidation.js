@@ -1590,6 +1590,8 @@ export const unappliedClauseNotes = (card, accepted) => {
 // REVEAL_CREATURE_TYPES requires the scripted choice or the dead creature's recorded types; the enactor cannot supply either.
 // GRANT_ATTACKING follows a scripted token-entry continuation and reads the completed attacking-creature set; the enactor cannot bypass that choice.
 // REMOVE_FROM_COMBAT is emitted only by a parsed "remove target attacking creature from combat" ability (Reconnaissance); leaving combat is not an enactor action.
+// LIVING_DEATH is the compiled three-step swap of Living Death; the enactor sacrifices and returns through MOVE_CARD, one object at a time.
+// LIVING_DEATH_RETURN is the swap's own return step, parked and resumed by the entry questions; nothing but LIVING_DEATH emits it.
 // ADD_TEMPORARY_MANA_BONUS is emitted by the compiled turn-wide mana trigger; its duration and mana calculation are engine-owned.
 
 // TRANSFORM requires the announced source incarnation and transformation count; only compiled abilities emit it.

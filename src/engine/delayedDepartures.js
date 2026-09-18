@@ -1,12 +1,12 @@
 import { seatsOf, isEliminated } from './seats';
-import { endStepKeyOf } from './phases';
+import { endStepKeyOf, turnOrdinal } from './phases';
 
 // These abilities belong to the effect's controller, independently of the
 // source and token. Consume the record when it triggers, even if countered.
 export const departureTriggersFor = (state, event, makeId) => {
   if (event.type !== 'endStep' || !state.delayedDepartures?.length) return { state, items: [] };
   const live = state.delayedDepartures.filter(r => seatsOf(state).includes(r.controller) && !isEliminated(state, r.controller));
-  const due = live.filter(r => r.at !== 'cleanup' && (!r.after || r.after !== endStepKeyOf(state, r.controller)));
+  const due = live.filter(r => r.at !== 'cleanup' && r.at !== 'upkeep' && (!r.after || r.after !== endStepKeyOf(state, r.controller)));
   if (!due.length && live.length === state.delayedDepartures.length) return { state, items: [] };
   return {
     state: { ...state, delayedDepartures: live.filter(r => !due.includes(r)) },
@@ -16,6 +16,21 @@ export const departureTriggersFor = (state, event, makeId) => {
         // EDHREC cluster 58 — dash: "it's returned from the battlefield to its owner's hand at the beginning of the next end step."
         // EDHREC cluster 62 — Eerie Interlude: "Return those cards to the battlefield under their owner's control at the beginning of the next end step."
         rulesText: r.action==='return'?'Return that card to the battlefield.':r.action==='returnFromExile'?"Return that card to the battlefield under its owner's control.":r.action==='hand'?"Return it to its owner's hand.":`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId||r.putId?'that permanent':'the token'}.` } }))
+  };
+};
+
+// EDHREC cluster 64 — "Exile those creatures at the beginning of your next
+// upkeep" (Rally the Ancestors): the record names the turn it was written,
+// so a spell resolved during its caster's own upkeep waits for the next one.
+export const upkeepDepartureTriggersFor = (state, event, makeId) => {
+  if (event.type !== 'upkeep' || !state.delayedDepartures?.length) return { state, items: [] };
+  const due = state.delayedDepartures.filter(r => r.at === 'upkeep' && r.controller === event.controller && !isEliminated(state, r.controller) && turnOrdinal(state) > (r.since ?? -1));
+  if (!due.length) return { state, items: [] };
+  return {
+    state: { ...state, delayedDepartures: state.delayedDepartures.filter(r => !due.includes(r)) },
+    items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
+      card: { instanceId: makeId('trigger'), name: `${r.sourceName} Delayed ${r.action === 'exile' ? 'Exile' : 'Sacrifice'}`, typeLine: 'Triggered Ability', isTrigger: true,
+        delayedDeparture: r, rulesText: `${r.action === 'exile' ? 'Exile' : 'Sacrifice'} that creature.` } }))
   };
 };
 

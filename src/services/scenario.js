@@ -187,6 +187,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
   if(Number.isSafeInteger(mods.mustBlockThisTurn)&&mods.mustBlockThisTurn>0)card.mustBlockThisTurn=mods.mustBlockThisTurn;
   if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
+  if (Number.isSafeInteger(mods.graveyardFromBattlefieldTurn)) card.graveyardFromBattlefieldTurn=mods.graveyardFromBattlefieldTurn;
   if (isSeatId(mods.suspendHaste?.controller)) card.suspendHaste={controller:mods.suspendHaste.controller};
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
   if (mods.tempTriggeredAbilities) card.tempTriggeredAbilities=mods.tempTriggeredAbilities;
@@ -524,6 +525,9 @@ export const loadScenario = async (spec) => {
       ...(record.unearthId?{unearthId:record.unearthId}:{}),
       ...(record.dashId?{dashId:record.dashId,enteredAt:candidate?.enteredAt??null}:{}),
       ...(record.putId?{putId:record.putId,enteredAt:candidate?.enteredAt??null}:{}),
+      // EDHREC cluster 64 — the upkeep exile keeps its step, its turn and the object's entry.
+      ...(record.at?{at:record.at}:{}), ...(Number.isSafeInteger(record.since)?{since:record.since}:{}),
+      ...(record.at==='upkeep'?{enteredAt:candidate?.enteredAt??null}:{}),
       ...(record.action==='return'?{graveyardObjectId:record.graveyardObjectId}:{}),
       ...(record.action==='returnFromExile'&&record.owner?{owner:record.owner}:{})
     }];
@@ -800,6 +804,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
     if(card.mustBlockThisTurn)mods.mustBlockThisTurn=card.mustBlockThisTurn;
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
+    if (Number.isSafeInteger(card.graveyardFromBattlefieldTurn)) mods.graveyardFromBattlefieldTurn=card.graveyardFromBattlefieldTurn;
     if (card.suspendHaste) mods.suspendHaste={...card.suspendHaste};
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
     if (card.modalFaceIndex!==undefined)mods.modalFaceIndex=card.modalFaceIndex;
@@ -928,7 +933,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
       const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after,
-        ...(r.unearthId?{unearthId:r.unearthId}:{}), ...(r.dashId?{dashId:r.dashId}:{}), ...(r.putId?{putId:r.putId}:{}) };
+        ...(r.unearthId?{unearthId:r.unearthId}:{}), ...(r.dashId?{dashId:r.dashId}:{}), ...(r.putId?{putId:r.putId}:{}),
+        ...(r.at?{at:r.at}:{}), ...(Number.isSafeInteger(r.since)?{since:r.since}:{}) };
       if(r.action==='return'){
         const pile=state[zoneKey(r.controller,'Graveyard')]||[],graveyardIndex=pile.findIndex(c=>c.instanceId===r.cardId&&c.graveyardObjectId===r.graveyardObjectId);
         return {...base,graveyardIndex,card:pile[graveyardIndex]?.name,graveyardObjectId:r.graveyardObjectId};

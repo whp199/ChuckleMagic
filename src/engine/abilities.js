@@ -626,7 +626,10 @@ const parseCostSegment = (segment, card) => {
   // recognized exile cost alone does not establish support for the effect.
   m = seg.match(/^exile (this (?:land|artifact|creature|permanent|enchantment)|~)$/i);
   if (m) return [{ kind: 'exileSelf' }];
-  if (name(card) && seg.toLowerCase() === `exile ${name(card).toLowerCase()}`) {
+  // EDHREC cluster 64 — a legendary permanent's short name ("Exile Balthor"
+  // on Balthor the Defiled): the part before the comma or the "the".
+  const short = /\blegendary\b/i.test(card?.typeLine || '') ? name(card).split(',')[0].split(/\s+the\s+/i)[0].trim() : '';
+  if (name(card) && (seg.toLowerCase() === `exile ${name(card).toLowerCase()}` || (short && seg.toLowerCase() === `exile ${short.toLowerCase()}`))) {
     return [{ kind: 'exileSelf' }];
   }
 
@@ -982,6 +985,11 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 63 — Legion Warboss's token rider, ahead of the generic
   // "gains … until end of turn" reader that would otherwise take the sentence.
   { re: /^that token gains haste until end of turn and attacks this combat if able\.?$/i, build: () => ({ kind: 'tokenHasteAttackRider' }) },
+  // EDHREC cluster 64 — Rally the Ancestors: the X-capped mass return and
+  // the upkeep exile that rides it (folded onto the return by the sentence
+  // reader; alone it re-reads unparsed).
+  { re: /^return each creature card with mana value X or less from your graveyard to the battlefield\.?$/i, build: () => ({ kind: 'returnAllGraveyard', cardType: 'creature', maxManaValue: 'X', xFrom: { kind: 'costX' } }) },
+  { re: /^exile those creatures at the beginning of your next upkeep\.?$/i, build: () => ({ kind: 'returnedDepartureRider', action: 'exile', at: 'upkeep' }) },
   {re:/^(.+?) gains "(.+)"\.?$/i,whole:true,build:(m)=>{
     const body=m[2].replace(/'([^']+)'/g,'"$1"');
     const abilities=compileAbilities({name:'Granted ability',rulesText:body,typeLine:''});
@@ -5421,6 +5429,23 @@ export const parseEffectAtoms = (right) => {
   if (/^exile target instant or sorcery card from a graveyard and copy it\. You may cast the copy without paying its mana cost\.?$/i.test(wholeText)) return [{kind:'graveyardSpell',action:'copyCast',audience:'any',raw:wholeText}];
   if (/^exile target instant or sorcery card from an opponent'?s graveyard\. you may cast it this turn, and mana of any type can be spent to cast that spell\. if that spell would be put into a graveyard, exile it instead\.?$/i.test(wholeText)) return [{kind:'graveyardSpell',action:'borrowExile',audience:'opponent',raw:wholeText}];
   if (/^return all artifact cards from your graveyard to the battlefield\. They gain haste until end of turn\.?$/i.test(wholeText)) return [{kind:'returnAllArtifacts',haste:true,raw:wholeText}];
+  // EDHREC cluster 64 — the symmetric mass reanimation. "Each player returns
+  // all creature cards from their graveyard" (Twilight's Call; Balthor with a
+  // colour pair) is every seat's own pile under its own control; "each
+  // creature card with mana value X or less" (Rally the Ancestors) caps the
+  // pile by the spell's X and its next sentence exiles the returned objects
+  // at the caster's next upkeep; Thrilling Encore takes only the creatures
+  // that reached a graveyard from the battlefield this turn; Living Death is
+  // the three-step swap, one applier.
+  if(/^each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield\.?$/i.test(wholeText))
+    return [{kind:'livingDeath',raw:wholeText}];
+  if(/^each player returns all creature cards from their graveyard to the battlefield\.?$/i.test(wholeText))
+    return [{kind:'returnAllGraveyard',cardType:'creature',each:true,raw:wholeText}];
+  const eachColored=wholeText.match(/^each player returns all (white|blue|black|red|green) and all (white|blue|black|red|green) creature cards from their graveyard to the battlefield\.?$/i);
+  if(eachColored){const letter={white:'W',blue:'U',black:'B',red:'R',green:'G'};
+    return [{kind:'returnAllGraveyard',cardType:'creature',each:true,colors:[letter[eachColored[1].toLowerCase()],letter[eachColored[2].toLowerCase()]],raw:wholeText}];}
+  if(/^put onto the battlefield under your control all creature cards in all graveyards that were put there from the battlefield this turn\.?$/i.test(wholeText))
+    return [{kind:'returnAllGraveyard',cardType:'creature',from:'all',diedThisTurn:true,raw:wholeText}];
   const returnAll=wholeText.match(/^return all (land|creature|artifact) cards from your graveyard to the battlefield( tapped)?\.?$/i);
   if(returnAll)return [{kind:'returnAllGraveyard',cardType:returnAll[1].toLowerCase(),tapped:!!returnAll[2],raw:wholeText}];
   const takeGraves=wholeText.match(/^put all (creature|artifact) cards from all graveyards onto the battlefield under your control\.?$/i);
@@ -5542,6 +5567,22 @@ export const parseEffectAtoms = (right) => {
   // the extraCombat before it (Moraug, World at War); "They gain … until end
   // of turn" rides an "untap all attacking creatures" (Najeela, Karlach) as
   // the attacking-creature grant. Either with no partner re-reads unparsed.
+  // EDHREC cluster 64 — "Exile those creatures at the beginning of your next
+  // upkeep" rides the mass return before it (Rally the Ancestors); alone it
+  // has nothing to name and re-reads unparsed.
+  if (atoms.some(a => a.kind === 'returnedDepartureRider')) {
+    const folded = [];
+    for (const a of atoms) {
+      const partner = folded.length ? folded[folded.length - 1] : null;
+      if (a.kind === 'returnedDepartureRider') {
+        if (partner?.kind === 'returnAllGraveyard') folded[folded.length - 1] = { ...partner, departure: { action: a.action, at: a.at } };
+        else folded.push({ kind: 'unparsed', raw: a.raw });
+        continue;
+      }
+      folded.push(a);
+    }
+    atoms = folded;
+  }
   // EDHREC cluster 63 — Legion Warboss's token rider folds onto the token
   // before it: haste until end of turn, and the token attacks this combat.
   if (atoms.some(a => a.kind === 'tokenHasteAttackRider')) {
@@ -10525,8 +10566,17 @@ export const toMutations = (ability, ctx = {}) => {
       case 'returnAllArtifacts':
         out.push({ type: 'RETURN_ALL_GRAVEYARD', controller, cardType: 'artifact', haste: !!e.haste });
         break;
-      case 'returnAllGraveyard':
-        out.push({type:'RETURN_ALL_GRAVEYARD',controller,cardType:e.cardType,from:e.from,tapped:!!e.tapped});
+      case 'returnAllGraveyard': {
+        // EDHREC cluster 64 — the X cap is the spell's X as it was cast.
+        const cap = e.maxManaValue === 'X' ? Math.max(0, Number(ctx.xValue ?? sourceCard?.xValue) || 0) : e.maxManaValue;
+        out.push({type:'RETURN_ALL_GRAVEYARD',controller,cardType:e.cardType,from:e.from,tapped:!!e.tapped,
+          ...(e.each ? { each: true } : {}), ...(e.colors ? { colors: e.colors } : {}),
+          ...(Number.isFinite(cap) ? { maxManaValue: cap } : {}), ...(e.diedThisTurn ? { diedThisTurn: true } : {}),
+          ...(e.departure ? { departure: e.departure } : {}), sourceName: sourceCard?.name || null});
+        break;
+      }
+      case 'livingDeath':
+        out.push({ type: 'LIVING_DEATH', controller, sourceName: sourceCard?.name || null });
         break;
       case 'opponentKeywordLoss':
       case 'opponentIndestructibleLoss': {

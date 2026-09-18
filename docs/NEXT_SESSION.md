@@ -1,5 +1,33 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.18.0: cluster 64 — the symmetric mass
+reanimation (2026-09-18).** [The mass-reanimation
+milestone](milestones/edhrec-mass-reanimation.md) serves Living Death,
+Twilight's Call, Rally the Ancestors, Thrilling Encore and Balthor the
+Defiled's activation: Living Death is one applier that exiles every seat's
+creature cards, sacrifices every creature as one simultaneous batch through
+the wipe applier (tokens cease to exist, the look-back lets a creature see
+the others die beside it) and returns the exiled cards under their owners
+as new objects, the return its own step so an entry question parks only
+that step; "each player returns all creature cards from their graveyard"
+extends the mass-return applier to every live seat's own pile (Balthor's
+colour pair behind an "Exile Balthor" cost the short-name reader now
+accepts on a legendary permanent); Rally's X cap records one delayed exile
+per returned object at the caster's next upkeep (a spell resolved during
+its own upkeep waits for the next one; an object that left and came back is
+not the one the record names); Thrilling Encore reads the turn a card
+reached its graveyard from the battlefield, stamped by the move and the
+wipe appliers and scrubbed when it leaves. 10,817 tests pass plus one
+expected failure across 575 files (13 new); lint with standing warnings.
+Fixed audit: 924 executable buckets, 1,686/1,836 served rows, 121 cards
+with gaps (from 923, 1,685/1,836 and 122); deck D's corpus 513/586 and the
+presets unchanged; no regressions. A fresh four-seat Practice pod reached
+GAME OVER on turn 13 after 118 s with zero stalls, zero refusals and zero
+fallback lines. Next: the conditional spells (Flare of Fortitude's turn-long
+life lock, Unbreakable Formation's addendum, Tragic Slip's morbid, Culling
+Ritual, All Is Dust, Approach of the Second Sun). 0.18.0 remains the
+release.
+
 **Development checkpoint after 0.18.0: cluster 63 — the attack payoffs
 (2026-09-17).** [The attack-payoffs
 milestone](milestones/edhrec-attack-payoffs.md) serves Adeline, Resplendent

@@ -58,7 +58,7 @@ import {orderSimultaneousTriggers} from './simultaneousTriggers';
 export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import {upkeepPaymentTriggersFor} from './upkeepPayments';
-import { departureTriggersFor } from './delayedDepartures';
+import { departureTriggersFor, upkeepDepartureTriggersFor } from './delayedDepartures';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
 import {equippedAbilityCopyCost,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
@@ -1879,7 +1879,8 @@ const emitEventCore = (state, event, ctx = {}) => {
   const payments=upkeepPaymentTriggersFor(suspend.state,event,generateInstanceId);
   const draws = upkeepDrawTriggersFor(payments.state, event, generateInstanceId);
   const departures = departureTriggersFor(draws.state, event, generateInstanceId);
-  const emblems = artifactEmblemTriggersFor(departures.state,event,generateInstanceId);
+  const upkeepDepartures = upkeepDepartureTriggersFor(departures.state, event, generateInstanceId);
+  const emblems = artifactEmblemTriggersFor(upkeepDepartures.state,event,generateInstanceId);
   const undying=undyingTriggersFor(emblems.state,event,ctx,generateInstanceId);
   let result = insertMonarchTrigger(state, emitCardEvent(undying.state, event, ctx), inherent);
   if(ctx.forceStackTriggers){
@@ -1904,7 +1905,7 @@ const emitEventCore = (state, event, ctx = {}) => {
       Array.from({length:1+extraTriggerTimes(powerState,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.dies,stackName:c=>`${c.name} — ${grant.sourceName}`},event.subject,event.controller,event,deathReturnGrantAbility(grant,index)))):[];
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
-  const extra = [...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

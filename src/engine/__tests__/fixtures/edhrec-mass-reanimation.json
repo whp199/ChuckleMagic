@@ -1,0 +1,15 @@
+{
+  "note": "EDHREC cluster 64 — the symmetric mass reanimation. Every rulesText is real Scryfall oracle text.",
+  "cards": [
+    { "name": "Living Death", "typeLine": "Sorcery", "manaCost": "{3}{B}{B}", "cmc": 5, "keywords": [],
+      "rulesText": "Each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield." },
+    { "name": "Twilight's Call", "typeLine": "Sorcery", "manaCost": "{4}{B}{B}", "cmc": 6, "keywords": [],
+      "rulesText": "You may cast this spell as though it had flash if you pay {2} more to cast it. (You may cast it any time you could cast an instant.)\nEach player returns all creature cards from their graveyard to the battlefield." },
+    { "name": "Rally the Ancestors", "typeLine": "Instant", "manaCost": "{X}{W}{W}", "cmc": 2, "keywords": [],
+      "rulesText": "Return each creature card with mana value X or less from your graveyard to the battlefield. Exile those creatures at the beginning of your next upkeep. Exile Rally the Ancestors." },
+    { "name": "Thrilling Encore", "typeLine": "Instant", "manaCost": "{3}{B}{B}", "cmc": 5, "keywords": [],
+      "rulesText": "Put onto the battlefield under your control all creature cards in all graveyards that were put there from the battlefield this turn." },
+    { "name": "Balthor the Defiled", "typeLine": "Legendary Creature — Zombie Dwarf", "manaCost": "{2}{B}{B}", "cmc": 4, "power": "2", "toughness": "2", "keywords": [],
+      "rulesText": "Minion creatures get +1/+1.\n{B}{B}{B}, Exile Balthor: Each player returns all black and all red creature cards from their graveyard to the battlefield." }
+  ]
+}

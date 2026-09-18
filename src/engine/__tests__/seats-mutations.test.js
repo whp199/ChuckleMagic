@@ -49,6 +49,7 @@
 // Every oracle string below is real Scryfall text.
 
 import { describe, it, expect, vi } from 'vitest';
+import { turnOrdinal } from '../phases';
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield } from '../mutations';
 import { runStateBasedActions } from '../sba';
 import { emitPermanentLeft } from '../events';
@@ -599,8 +600,9 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
       ...state,
       playerBattlefield: [],
       aiBattlefield: [rock],
-      playerGraveyard: [Object.fromEntries(Object.entries(bear).filter(([key]) => key !== 'counters'))],
-      aiGraveyard: [Object.fromEntries(Object.entries(titan).filter(([key]) => key !== 'counters'))],
+      // EDHREC cluster 64 — a casualty carries the turn it reached the graveyard (Thrilling Encore).
+      playerGraveyard: [{ ...Object.fromEntries(Object.entries(bear).filter(([key]) => key !== 'counters')), graveyardFromBattlefieldTurn: turnOrdinal(state) }],
+      aiGraveyard: [{ ...Object.fromEntries(Object.entries(titan).filter(([key]) => key !== 'counters')), graveyardFromBattlefieldTurn: turnOrdinal(state) }],
       creatureDiedThisTurn: true,
       logHistory: [
         '"Grizzly Bears" is destroyed and moves to PLAYER\'s Graveyard.',

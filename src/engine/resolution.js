@@ -2228,7 +2228,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // EDHREC cluster 59 — a put rider's departure (Sneak Attack) says so in
     // the log, as the dash return does; a token's sweep stays as it was.
     const popped = record.putId ? { ...popStack(state), logHistory: [...state.logHistory,
-      `[Put] "${target.name}" is ${record.action === 'exile' ? 'exiled' : 'sacrificed'} at the beginning of the end step — "${record.sourceName}" put it onto the battlefield.`] } : popStack(state);
+      `[Put] "${target.name}" is ${record.action === 'exile' ? 'exiled' : 'sacrificed'} at the beginning of the end step — "${record.sourceName}" put it onto the battlefield.`] }
+      // EDHREC cluster 64 — Rally the Ancestors' upkeep exile says so.
+      : record.at === 'upkeep' ? { ...popStack(state), logHistory: [...state.logHistory,
+      `[Return] "${target.name}" is ${record.action === 'exile' ? 'exiled' : 'sacrificed'} at the beginning of the upkeep — "${record.sourceName}" returned it.`] } : popStack(state);
     return { handled: true, state: applyMutations(popped, [{ type:'MOVE_CARD', cardId:target.instanceId,
       to:record.action === 'exile' ? 'exile' : 'graveyard', ...(record.action === 'sacrifice' ? { sacrifice: true } : {}) }], sacrificer, ctx) };
   }

@@ -34,7 +34,7 @@ import {classLevelOf,isClass,migrateClassLevels} from './classLevels';
 
 import { drawCards, shuffle, generateInstanceId } from '../services/gameEngine';
 import { matchesCounterFilter } from './counterTargets';
-import { cardColors } from './colors';
+import { cardColors, COLOR_LETTERS } from './colors';
 import { spellManaValue } from './delayedMana';
 import { scheduleUpkeepDraw } from './delayedDraw';
 import {scheduleUpkeepPayment} from './upkeepPayments';
@@ -66,7 +66,7 @@ import { ownerOf } from './ownership';
 // replaced read anything that was not 'player' as the AI's), `seatIsAi` /
 // `seatIsHuman` for "who decides" (PROJECT_STATE §2aj rule 1 — never
 // `=== 'player'`), `labelFor` for the log token (the same string).
-import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated, liveSeats, staleAnswerReason } from './seats';
+import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated, liveSeats, staleAnswerReason, apnapOrder } from './seats';
 // Wave-3 3E (§9.3, §0.4 M18) — "the opponent" here is a SET (`opponentsOf`:
 // proliferate's "their" permanents, a wipe's `'opponents'`) or a CHOICE:
 // `chooseOpponent` for an AI seat, a `choosePlayer` request parked in
@@ -593,7 +593,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn'
+    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -1921,8 +1921,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             if (imprintHandKey(c) !== departingImprint) return c;
             const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; return stripped;
           });
-          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
-          if (foundZone?.endsWith('Graveyard')) {foundCard={...foundCard};delete foundCard.graveyardObjectId;delete foundCard.graveyardArrivalId;}
+          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
+          if (foundZone?.endsWith('Graveyard')) {foundCard={...foundCard};delete foundCard.graveyardObjectId;delete foundCard.graveyardArrivalId;delete foundCard.graveyardFromBattlefieldTurn;}
           if (to !== 'battlefield' && (foundZone === 'stack' || foundZone === 'resolving')) foundCard = endBestow(foundCard);
           if (foundZone?.endsWith('Exile') && foundCard.reboundId) {
             foundCard = { ...foundCard }; delete foundCard.reboundId;
@@ -2078,6 +2078,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           {
             updated=observeGraveyardArrivals(beforeGraveyard,updated,ctx);
             const fromBattlefield = fromZone?.zone === 'Battlefield';
+            // EDHREC cluster 64 — Thrilling Encore reads "put there from the
+            // battlefield this turn" off the card: the turn it arrived,
+            // scrubbed when it leaves the graveyard.
+            if (fromBattlefield && to === 'graveyard') {
+              const arrivedTurn = turnOrdinal(updated);
+              for (const seat of seatsOf(updated)) { const key = zoneKey(seat, 'Graveyard');
+                if ((updated[key] || []).some(c => c.instanceId === cardId)) updated[key] = updated[key].map(c => c.instanceId === cardId ? { ...c, graveyardFromBattlefieldTurn: arrivedTurn } : c); }
+            }
             // 0.6.6 L2 — this is the ONE departure site whose destination is not
             // always a graveyard, so it is the one that made `leavesBattlefield`
             // a different question from `dies`. Exiled, bounced and shuffled-away
@@ -4371,23 +4379,106 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
         case 'RETURN_ALL_GRAVEYARD': {
           const side = asSeat(mut.controller, controller);
-          const keys=(mut.from==='all'?liveSeats(updated):[side]).map(owner=>zoneKey(owner,'Graveyard'));
-          const cards = keys.flatMap(key=>(updated[key] || []).filter(c => String(c.typeLine || '').toLowerCase().includes(mut.cardType || 'artifact')));
-          const prep=preflightMutationEntries(updated,cards.map(card=>({card,controller:side,origin:entryOriginOf(updated,card),
-            overrides:{tapped:!!mut.tapped}})),mut,controller,ctx);
+          // EDHREC cluster 64 — "each player returns …" is every live seat's
+          // own pile under its own control (Twilight's Call, Balthor); a
+          // colour list, a mana-value cap (Rally the Ancestors' X) and "put
+          // there from the battlefield this turn" (Thrilling Encore) narrow
+          // the pile; a departure rider records one delayed exile per
+          // returned object at the controller's next upkeep.
+          const owners = mut.each ? apnapOrder(updated).filter(s => !isEliminated(updated, s)) : [side];
+          const piles = mut.from === 'all' ? liveSeats(updated) : owners;
+          const now = turnOrdinal(updated);
+          const wanted = c => String(c.typeLine || '').toLowerCase().includes(mut.cardType || 'artifact')
+            && (!mut.colors || mut.colors.some(letter => cardColors(c).has(COLOR_LETTERS[letter] || letter)))
+            && (mut.maxManaValue === undefined || spellManaValue({ ...c, xValue: 0 }) <= mut.maxManaValue)
+            && (!mut.diedThisTurn || c.graveyardFromBattlefieldTurn === now);
+          const keys = piles.map(owner => zoneKey(owner, 'Graveyard'));
+          const entries = piles.flatMap(owner => (updated[zoneKey(owner, 'Graveyard')] || []).filter(wanted)
+            .map(card => ({ card, controller: mut.each ? owner : side, origin: entryOriginOf(updated, card), overrides: { tapped: !!mut.tapped } })));
+          const prep=preflightMutationEntries(updated,entries,mut,controller,ctx);
           if(prep.pending){updated=prep.state;break;}
-          const entering=prep.ready.map(entry=>entry.card),ids = new Set(entering.map(c => c.instanceId));
+          const ids = new Set(prep.ready.map(entry => entry.card.instanceId));
           for(const key of keys)updated[key] = (updated[key] || []).filter(c => !ids.has(c.instanceId));
-          const currentLogs = logs.splice(0, logs.length);
-          updated = enterBattlefieldBatch({ ...updated, logHistory: currentLogs }, entering, side,
-            { ...ctx, resolvingCard: null }, {preparedEntries:prep.ready});
-          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
-          if (mut.haste && entering.length) {
-            updated = applyMutations(updated, [{type:'GRANT_TEMP',cardIds:[...ids],flags:['haste']}], side, { ...ctx, resolvingCard: null });
-            logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          const groups = mut.each ? owners.map(owner => [owner, prep.ready.filter(entry => entry.controller === owner)]) : [[side, prep.ready]];
+          for (const [owner, group] of groups) {
+            const entering = group.map(entry => entry.card), groupIds = entering.map(c => c.instanceId);
+            if (entering.length) {
+              const currentLogs = logs.splice(0, logs.length);
+              updated = enterBattlefieldBatch({ ...updated, logHistory: currentLogs }, entering, owner,
+                { ...ctx, resolvingCard: null }, {preparedEntries:group});
+              logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+            }
+            if (mut.haste && entering.length) {
+              updated = applyMutations(updated, [{type:'GRANT_TEMP',cardIds:groupIds,flags:['haste']}], owner, { ...ctx, resolvingCard: null });
+              logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+            }
+            if (mut.departure && entering.length) {
+              const field = updated[zoneKey(owner, 'Battlefield')] || [];
+              const records = groupIds.map(id => field.find(c => c.instanceId === id)).filter(Boolean).map(c => ({
+                controller: owner, cardId: c.instanceId, enteredAt: c.enteredAt ?? null, action: mut.departure.action, at: mut.departure.at,
+                since: now, sourceName: mut.sourceName || 'the spell' }));
+              updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), ...records] };
+              if (records.length) logs.push(`[Return] ${records.length} creature(s) will be ${mut.departure.action === 'exile' ? 'exiled' : 'sacrificed'} at the beginning of ${labelFor(owner)}'s next upkeep ("${mut.sourceName}").`);
+            }
+            if (mut.each || !mut.from) logs.push(`${labelFor(owner)} returns ${entering.length} ${mut.cardType||'artifact'} card(s) from the graveyard${mut.haste ? ' with haste until end of turn' : ''}.`);
+            else logs.push(`${labelFor(owner)} returns ${entering.length} ${mut.cardType||'artifact'} card(s) from the graveyard${mut.haste ? ' with haste until end of turn' : ''}.`);
           }
           for(const entry of prep.blocked)logs.push(`[Aura] "${entry.card.name}" remains in the graveyard — it cannot enter attached.`);
-          logs.push(`${labelFor(side)} returns ${entering.length} ${mut.cardType||'artifact'} card(s) from the graveyard${mut.haste ? ' with haste until end of turn' : ''}.`);
+          break;
+        }
+        // EDHREC cluster 64 — Living Death: every seat exiles the creature cards
+        // in its graveyard, then every creature on the battlefield is
+        // sacrificed by its controller (tokens cease to exist), then the exiled
+        // cards return under their owners' control, each a new object. The
+        // return is its own applier so an entry question parks only that step.
+        case 'LIVING_DEATH': {
+          const order = apnapOrder(updated).filter(s => !isEliminated(updated, s));
+          const stamp = generateInstanceId('living_death');
+          for (const seat of order) {
+            const creatures = (updated[zoneKey(seat, 'Graveyard')] || []).filter(c => /\bcreature\b/i.test(c.typeLine || ''));
+            if (!creatures.length) continue;
+            const currentLogs = logs.splice(0, logs.length);
+            updated = applyMutations({ ...updated, logHistory: currentLogs }, creatures.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' })), seat,
+              { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true });
+            logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+            const exileKey = zoneKey(seat, 'Exile'), exiledIds = new Set(creatures.map(c => c.instanceId));
+            updated[exileKey] = (updated[exileKey] || []).map(c => exiledIds.has(c.instanceId) ? { ...c, livingDeathExile: stamp } : c);
+            logs.push(`${labelFor(seat)} exiles ${creatures.length} creature card(s) from the graveyard ("${mut.sourceName}").`);
+          }
+          // One simultaneous sacrifice across the table (the wipe applier's
+          // look-back lets a creature see the others die beside it).
+          const map = computeStatics(updated);
+          const doomed = order.reduce((n, seat) => n + (updated[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, map))).length, 0);
+          if (doomed) {
+            const currentLogs = logs.splice(0, logs.length);
+            updated = applyMutations({ ...updated, logHistory: currentLogs }, [{ type: 'SACRIFICE_ALL', filter: { side: 'all', types: ['creature'] } }], controller,
+              { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+            logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+            logs.push(`"${mut.sourceName}": ${doomed} creature(s) are sacrificed.`);
+          }
+          const currentLogs = logs.splice(0, logs.length);
+          updated = applyMutations({ ...updated, logHistory: currentLogs }, [{ type: 'LIVING_DEATH_RETURN', stamp, sourceName: mut.sourceName }], controller,
+            { ...ctx, resolvingCard: null, deferStateBasedActions: true });
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
+        case 'LIVING_DEATH_RETURN': {
+          const order = apnapOrder(updated).filter(s => !isEliminated(updated, s));
+          const entries = order.flatMap(seat => (updated[zoneKey(seat, 'Exile')] || []).filter(c => c.livingDeathExile === mut.stamp)
+            .map(card => ({ card, controller: seat, origin: entryOriginOf(updated, card), overrides: {} })));
+          const prep = preflightMutationEntries(updated, entries, mut, controller, ctx);
+          if (prep.pending) { updated = prep.state; break; }
+          const ids = new Set(prep.ready.map(entry => entry.card.instanceId));
+          for (const seat of order) { const key = zoneKey(seat, 'Exile'); updated[key] = (updated[key] || []).filter(c => !ids.has(c.instanceId)); }
+          for (const seat of order) {
+            const group = prep.ready.filter(entry => entry.controller === seat);
+            if (!group.length) continue;
+            const currentLogs = logs.splice(0, logs.length);
+            updated = enterBattlefieldBatch({ ...updated, logHistory: currentLogs }, group.map(entry => entry.card), seat, { ...ctx, resolvingCard: null }, { preparedEntries: group });
+            logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+            logs.push(`${labelFor(seat)} puts ${group.length} exiled creature card(s) onto the battlefield ("${mut.sourceName}").`);
+          }
+          if (!prep.ready.length) logs.push(`"${mut.sourceName}": no exiled creature cards return.`);
           break;
         }
         case 'REMOVE_KEYWORDS_TEMP': {
@@ -4714,7 +4805,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 // 0.3.4 V4: `exile` sends it to exile instead — Farewell.
                 const owner = ownerOf(c, side);
                 const destKey = zoneKey(owner, exiling ? 'Exile' : 'Graveyard');
-                updated[destKey] = [...(updated[destKey] || []), c];
+                // EDHREC cluster 64 — the turn it reached the graveyard from the battlefield (Thrilling Encore).
+                updated[destKey] = [...(updated[destKey] || []), exiling ? c : { ...c, graveyardFromBattlefieldTurn: turnOrdinal(beforeWipe) }];
                 logs.push(`"${c.name}" is ${exiling ? 'exiled' : sacrificing?'sacrificed and moves':'destroyed and moves'} to ${labelFor(owner)}'s ${exiling ? 'Exile' : 'Graveyard'}.`);
               }
               casualties.push({ card: c, side, exiling });
