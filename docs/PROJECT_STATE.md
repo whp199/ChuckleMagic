@@ -1,5 +1,33 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.18.0: faceoff hardening, fifth pass — the
+refusal (2026-09-17).** The round-3 game's capture
+(`debug-2026-09-18T02-52-32-272Z.json`: Claude Fable 5.1 behind OpenRouter,
+GPT-6 Astra, GLM 5.3, DeepSeek): not a connection issue. Every one of the
+Fable seat's twelve actor calls came back in two to four seconds with
+`finish_reason: "content_filter"` and no content, while its five chat calls
+with the same persona went through — Claude Fable 5.1's safety classifier
+declining the request (an HTTP 200 refusal). The service read it as an
+empty completion, paid for the roomy retry (another 17k-token prompt,
+refused again) three times a turn, told the table "the model returned an
+empty completion, a reasoning-only reply does this", and the seat passed
+every turn. Now: a `content_filter` / `native_finish_reason: "refusal"`
+reply fails at once as a named refusal (src/services/gemini.js), never
+retried; the capture carries the provider's reason, the refusal text, its
+`stop_details` and the reply's head, so the next capture names the
+category; the health notice has a REFUSAL class ("The model declined to
+play the turn … a different model for that seat fixes it",
+src/services/aiHealth.js). The likeliest trigger — inferred, not
+confirmed — is the actor prompt's "run a step-by-step Rules Audit inside
+your thoughtProcess block", which reads as an attempt to extract the
+model's reasoning; the actor and enactor prompts now ask for a SHORT rules
+checklist "a summary for the table rather than your private reasoning"
+(snapshots follow). If the next capture still refuses, `stopDetails.category`
+says which classifier, and the persona line ("the personification of Claude
+Fable … the elite among LLMs") is the next suspect. 10,760 tests pass plus
+one expected failure across 571 files (three new); lint with standing
+warnings. 0.18.0 remains the release.
+
 **Release 0.18.0 — Encore and Interlude (2026-09-16).** Tagged v0.18.0 from
 this commit with the Goldspan Dragon fix, clusters 61–62 (the additional
 combat phase, the multi-target blink and mass phase-out), the fourth faceoff

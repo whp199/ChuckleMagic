@@ -65,6 +65,9 @@ describe('ZO — the measured classes', () => {
 
   it('knows the three shapes gemini.js throws by hand', () => {
     expect(classifyAiFailure(new Error('OpenAI-Compatible API returned an empty response.'))).toBe(AI_FAILURE.EMPTY);
+    // Faceoff 2026-09-17 — a refusal comes back without content too, and is its own class.
+    expect(classifyAiFailure(new Error('The model declined the request (content filter, refusal: I can\'t help with that.).'))).toBe(AI_FAILURE.REFUSAL);
+    expect(describeAiFailure(AI_FAILURE.REFUSAL, { provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' }).title).toMatch(/declined/);
     expect(classifyAiFailure(new Error('Model response missing a valid "actions" array.'))).toBe(AI_FAILURE.MALFORMED);
     expect(classifyAiFailure(new Error('No AI provider configured. Open the setup wizard to connect one.'))).toBe(AI_FAILURE.UNCONFIGURED);
   });

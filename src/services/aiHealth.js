@@ -33,6 +33,8 @@ export const AI_FAILURE = Object.freeze({
   RATE_LIMIT: 'rateLimit',
   SERVER: 'server',
   EMPTY: 'empty',
+  // Faceoff 2026-09-17 — the model's own safety classifier declined the request.
+  REFUSAL: 'refusal',
   MALFORMED: 'malformed',
   UNCONFIGURED: 'unconfigured',
   UNKNOWN: 'unknown',
@@ -80,6 +82,8 @@ export const classifyAiFailure = (error) => {
   if (/failed to fetch|networkerror|load failed/i.test(message) ||
       (name === 'TypeError' && /fetch/i.test(message))) return AI_FAILURE.UNREACHABLE;
 
+  // Before EMPTY: a refusal also comes back without content.
+  if (/declined the request|content filter/i.test(message)) return AI_FAILURE.REFUSAL;
   if (/empty response/i.test(message)) return AI_FAILURE.EMPTY;
   // V8 words a JSON failure at least five ways depending on where it gave up,
   // and `robustJsonParse` lets them through verbatim. Matching only
@@ -151,6 +155,8 @@ export const describeAiFailure = (kind, config) => {
       return { title: 'The AI backend returned an error', detail: 'The provider failed on its side. Retrying may work.' };
     case AI_FAILURE.EMPTY:
       return { title: 'The AI backend replied with nothing', detail: 'The model returned an empty completion. A reasoning-only reply does this; a different model usually fixes it.' };
+    case AI_FAILURE.REFUSAL:
+      return { title: 'The model declined to play the turn', detail: 'Its safety classifier refused the request outright (an answer, not an outage), so retrying will not help. The debug capture records the provider\'s reason. A different model for that seat fixes it.' };
     case AI_FAILURE.MALFORMED:
       return { title: "The AI's reply could not be read", detail: 'The model did not return the JSON this game needs. A stronger model usually fixes it.' };
     case AI_FAILURE.UNCONFIGURED:

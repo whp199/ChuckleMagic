@@ -167,7 +167,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
 Conforming to this exact schema:
 
 {
-  "thoughtProcess": "Meticulous step-by-step rules analysis explaining how the card's text applies to the targets and battlefield under MTG rules.",
+  "thoughtProcess": "A concise rules analysis of how the card's text applies to the targets and battlefield under MTG rules — a summary for the table, not your private reasoning.",
   "dialogue": "A short, flavorful announcements of the resolution from the Judge, e.g. 'Whelming Wave crashes down! The battlefield is swept clean of all but the ancient beasts of the deep.'",
   "mutations": [
     // List of mutation objects in order of execution

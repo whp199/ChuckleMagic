@@ -14,7 +14,7 @@ globalThis.localStorage = {
 };
 const { queryGeminiAi } = await import('../gemini');
 const { setAiConfig } = await import('../aiConfig');
-const { getAiHealth, resetAiHealth } = await import('../aiHealth');
+const { getAiHealth, resetAiHealth, AI_FAILURE } = await import('../aiHealth');
 const { landFaceForPlay, hasLandFace } = await import('../../engine/modalFaces');
 const { setDebugCapture, snapshot } = await import('../debugLog');
 
@@ -81,7 +81,7 @@ describe('the reply cut off before its actions', () => {
     vi.stubGlobal('fetch', fetchMock);
     await queryGeminiAi('k', state, 'default', { seat: 'ai' });
     const prompt = bodyOf(fetchMock.mock.calls[0]).messages[1].content;
-    expect(prompt).toMatch(/one short line per check, not an essay/);
+    expect(prompt).toMatch(/one short line per check, a summary for the table rather than your private reasoning, not an essay/);
     expect(prompt).toMatch(/under 120 words in total/);
   });
 });
@@ -190,6 +190,43 @@ describe('a request the match abandoned', () => {
 // spent the whole output cap), DeepSeek wrote its reasoning into the content
 // and was cut off before the JSON five times, and a chat reply's text sat on
 // an actor error's raw head.
+// Faceoff 2026-09-17 — the round-3 game: Claude Fable 5.1 behind OpenRouter
+// returned `finish_reason: "content_filter"` and no content on twelve of
+// twelve actor calls, in two to four seconds each, while its chat calls went
+// through. That is the model's safety classifier declining the request (an
+// HTTP 200 refusal), not an empty completion: the roomy retry paid for
+// another full prompt and came back refused again, the seat was told the
+// model "returned an empty completion", and it passed every turn.
+describe('a refusal', () => {
+  const refusedReply = (extra = {}) => ({ ok: true, status: 200, text: async () => '',
+    json: async () => ({ choices: [{ finish_reason: 'content_filter', native_finish_reason: 'refusal', message: { content: '', ...extra.message },
+      ...(extra.stop_details ? { stop_details: extra.stop_details } : {}) }], usage: { prompt_tokens: 4000, completion_tokens: 0 } }) });
+  it('is not asked again, fails as a refusal, and the capture carries the provider\'s reason', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(refusedReply({ message: { refusal: 'I can\'t help with that.' }, stop_details: { type: 'refusal', category: 'reasoning_extraction' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    setDebugCapture(true);
+    setAiConfig({ provider: 'openrouter', apiKey: 'k', model: 'anthropic/claude-fable-5.1', baseUrl: 'https://openrouter.ai/api/v1' });
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.actions).toEqual([{ type: 'PASS_PHASE' }]);
+    expect(res.failure?.seat).toBe('ai');
+    expect(res.failure?.kind).toBe(AI_FAILURE.REFUSAL);
+    const err = snapshot().entries.find(e => e.kind === 'ai-error');
+    expect(err).toMatchObject({ seat: 'ai', finishReason: 'content_filter', nativeFinishReason: 'refusal', refusal: 'I can\'t help with that.', stopDetails: { category: 'reasoning_extraction' } });
+    expect(typeof err.bodyHead).toBe('string');
+    expect(snapshot().entries.some(e => e.kind === 'ai-retry')).toBe(false);
+    setDebugCapture(false);
+  });
+  it('a refusal without a text or details still fails at once and is named', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(refusedReply());
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.failure?.kind).toBe(AI_FAILURE.REFUSAL);
+    expect(getAiHealth('ai').down).toBe(true);
+  });
+});
+
 describe('an empty completion', () => {
   it('is asked again with four times the output room, the reasoning included, and the second reply is used', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(shaped({ content: '', finish: 'length', usage: { completion_tokens: 4096 } })).mockResolvedValueOnce(shaped({ content: ACTIONS }));

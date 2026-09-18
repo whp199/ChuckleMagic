@@ -568,7 +568,7 @@ LEGAL ACTIONS & INSTRUCTIONS
 =========================
 You must return a list of actions to perform on your turn. You can run multiple actions in sequence (like tapping lands for mana, then casting a spell).
 
-To ensure 100% legal moves, you MUST run a step-by-step Rules Audit inside your "thoughtProcess" block before outputting your "actions" — one short line per check, not an essay. Specifically verify:
+To ensure 100% legal moves, fill the "thoughtProcess" field with a SHORT rules checklist before your "actions" — one short line per check, a summary for the table rather than your private reasoning, not an essay. Specifically verify:
 - Land Drop Limit: You are strictly limited to playing AT MOST one land per turn. Look at "Has Played Land This Turn" in the CURRENT GAME STATE section above. If it is YES, you have ALREADY played a land this turn, and you are STRICTLY FORBIDDEN from playing another land. You must NOT include any "PLAY_LAND" action in your action list. Doing so is an illegal move and will be blocked by the engine.
 - Stack-Pausing Spells (e.g. Brainstorm, Library Searches): Casting spells that suspend execution (like Brainstorm or library searches) will immediately halt the action queue and discard any subsequent actions in that list. You must NEVER speculatively plan subsequent plays or cast spells relying on un-drawn or searched cards in the same action list. Wait for the resolution and draw/search first, then execute subsequent actions in a new decision cycle.
 - Mana Math: Verify you tap enough lands to cover the exact colored and generic mana costs of any spells you cast.
@@ -608,7 +608,7 @@ OUTPUT FORMAT (STRICT JSON)
 You must reply with a valid JSON object ONLY. Do not wrap it in markdown code blocks unless it is standard raw JSON format. The JSON must match this structure exactly:
 
 {
-  "thoughtProcess": "A SHORT step-by-step Rules Audit (land drop limit [max 1 per turn], mana math, summoning sickness, card starting zones, Stack status), then your plan — under 120 words in total. A long thoughtProcess gets your reply cut off before its actions.",
+  "thoughtProcess": "A SHORT rules checklist (land drop limit [max 1 per turn], mana math, summoning sickness, card starting zones, Stack status), then your plan — under 120 words in total, a summary for the table rather than your private reasoning. A long thoughtProcess gets your reply cut off before its actions.",
   "dialogue": "A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.",
   "actions": [
     {
@@ -862,7 +862,14 @@ const RETRY_TIMEOUT_MS = 180_000;
 const replyMeta = (raw) => ({
   ...(raw?.finishReason ? { finishReason: raw.finishReason } : {}),
   ...(raw?.usage ? { usage: raw.usage } : {}),
-  ...(raw?.reasoningChars ? { reasoningChars: raw.reasoningChars } : {})
+  ...(raw?.reasoningChars ? { reasoningChars: raw.reasoningChars } : {}),
+  // Faceoff 2026-09-17 — a refusal's provider-side reason, its text, the
+  // provider's stop details and the reply's head: the category is the only
+  // thing that says WHY.
+  ...(raw?.nativeFinishReason ? { nativeFinishReason: raw.nativeFinishReason } : {}),
+  ...(raw?.refusal ? { refusal: raw.refusal } : {}),
+  ...(raw?.stopDetails ? { stopDetails: raw.stopDetails } : {}),
+  ...(raw?.bodyHead ? { bodyHead: raw.bodyHead } : {})
 });
 
 const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, purpose = 'unknown', config = getAiConfig(), signal = null,
@@ -962,9 +969,21 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
     const result = await r.json();
     const choice = result.choices?.[0];
     const reasoning = choice?.message?.reasoning ?? choice?.message?.reasoning_content ?? null;
+    // Faceoff 2026-09-17 — a REFUSAL: Claude Fable 5.1's safety classifiers
+    // decline a request with HTTP 200, `finish_reason: "content_filter"` and
+    // no content (twelve of twelve actor calls in the round-3 game, in two to
+    // four seconds each, while the chat calls with the same persona went
+    // through). OpenRouter keeps the provider's own reason as
+    // `native_finish_reason`, sometimes a `refusal` text, sometimes the
+    // provider's `stop_details`; all of it goes to the capture, with the
+    // reply's head, because the category is the only thing that says why.
+    const refused = choice?.finish_reason === 'content_filter' || choice?.native_finish_reason === 'refusal';
     note({ finishReason: choice?.finish_reason || null, usage: result.usage || null,
-      reasoningChars: typeof reasoning === 'string' ? reasoning.length : 0 });
-    return { content: choice?.message?.content, reasoning: typeof reasoning === 'string' ? reasoning : null };
+      reasoningChars: typeof reasoning === 'string' ? reasoning.length : 0,
+      ...(choice?.native_finish_reason ? { nativeFinishReason: String(choice.native_finish_reason) } : {}),
+      ...(choice?.message?.refusal ? { refusal: String(choice.message.refusal).slice(0, 400) } : {}),
+      ...(refused ? { stopDetails: choice?.stop_details ?? result.stop_details ?? null, bodyHead: JSON.stringify(result).slice(0, 800) } : {}) });
+    return { content: choice?.message?.content, reasoning: typeof reasoning === 'string' ? reasoning : null, refused };
   };
 
   // 0.7.12 Z6 — a 200 whose content is empty was the ONE failure llmFetch does
@@ -980,7 +999,15 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   // silently lost the effect. The prompt was the second SMALLEST of the 18 and
   // came back in half the median time, so this is not truncation — it is a
   // contentless reply, and asking once more is free of side effects.
-  let { content: responseText } = await send(outputTokens, timeoutMs, includeReasoning);
+  const first = await send(outputTokens, timeoutMs, includeReasoning);
+  let responseText = first.content;
+  // Faceoff 2026-09-17 — a refusal is not a cap: asking again with four
+  // times the room costs another full prompt and comes back refused again
+  // (the round-3 game paid for that thirty-six times). It fails at once,
+  // named, and the health notice says what it is.
+  if (!responseText && first.refused) {
+    throw new Error(`The model declined the request (content filter${raw.nativeFinishReason ? `, ${raw.nativeFinishReason}` : ''}${raw.refusal ? `: ${raw.refusal.slice(0, 160)}` : ''}).`);
+  }
   if (!responseText) {
     // 0.7.13 — 0.7.12 Z6's retry sits INSIDE callLlmRaw, below the
     // record() wrapper, so a retry left no trace in the debug capture but a
@@ -1691,7 +1718,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
 Conforming to this exact schema:
 
 {
-  "thoughtProcess": "Meticulous step-by-step rules analysis explaining how the card's text applies to the targets and battlefield under MTG rules.",
+  "thoughtProcess": "A concise rules analysis of how the card's text applies to the targets and battlefield under MTG rules — a summary for the table, not your private reasoning.",
   "dialogue": "A short, flavorful announcements of the resolution from the Judge, e.g. 'Whelming Wave crashes down! The battlefield is swept clean of all but the ancient beasts of the deep.'",
   "mutations": [
     // List of mutation objects in order of execution
