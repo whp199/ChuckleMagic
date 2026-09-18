@@ -28,7 +28,9 @@ what lets the lift land first); the same 1280×720 display now gets a
 1280×720 window, 1366×768 gets 1366×768, and a 1920×1080 display keeps the
 1512×900 design size, with `window-geometry.test.js` pinning the rules.
 Neither fix is in a published build: 0.19.0 remains the release, and the
-reporter needs the next one to see them. 10,814 tests pass plus one expected
+reporter needs the next one to see them. Both items are answered on the
+tracker and stay open on purpose; the next release closes them, with a note
+naming the version, as its last step after the anonymous verify. 10,814 tests pass plus one expected
 failure across 577 files (8 new); lint with standing warnings. (A git-ignored
 scratch test under tmp/ from an earlier session reads a /tmp fixture that no
 longer exists and fails to load; it is not part of the suite.)
