@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Release 0.20.0 — Chain and Iteration (2026-09-18).** Tagged
+v0.20.0 from this commit with clusters 66–67 (the card-selection spells;
+the self-copy riders) and the tracker's first two bug fixes (the mulligan
+zoom's layer; the window fitted to a short display) inside it; the release
+notes are
+[milestones/chain-and-iteration-0200.md](milestones/chain-and-iteration-0200.md).
+Validation at the tag: 10,861 tests plus one expected failure across 579
+files; lint/build with standing warnings; precon audit zero gaps; fixed
+top-1,000 937 buckets and 1,697/1,834 served rows with 109 gap cards; the
+last four-seat Practice pod passed in 132 s on turn 13 with zero stalls or
+refusals and no fallback lines over a 126-line log. 0.20.0 is the release
+baseline; clusters continue on main (next: the consultation tutors or the
+copy-an-ability family).
+
 **Development checkpoint after 0.19.0: cluster 67 — the self-copy riders
 (2026-09-18).** [The copy-riders milestone](milestones/edhrec-copy-riders.md)
 serves Sevinne's Reclamation, Chain of Vapor and Mizzix's Mastery: "If this
