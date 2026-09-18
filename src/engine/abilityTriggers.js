@@ -748,6 +748,9 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // passes it in ctx; without it a conditional emits nothing, which is the
       // safe answer rather than a guess.
       state: ctx.state || null,
+      // Round-3 game (2026-09-18) — the seat a model seat named when it cast
+      // the permanent, answering the entry trigger's "target player".
+      ...(ctx.entryTargetHint ? { entryTargetHint: ctx.entryTargetHint } : {}),
       // 0.7.1 Q7b — the EVENT's own facts, for a clause sized by what just
       // happened rather than by what the card says. Captain N'ghathrod mills
       // "that many cards", and neither the number nor the victim is anywhere in

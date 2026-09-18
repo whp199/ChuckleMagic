@@ -231,6 +231,14 @@ export const threatScores = (state, seat, { purpose = 'damage', candidates, atta
  * after `seat` (the first row).
  */
 export const chooseOpponent = (state, seat, options = {}) => {
+  // Round-3 game (2026-09-18) — a graveyard exile (Bojuka Bog, Angel of
+  // Finality's entry) aims where the cards are: the threat ranking sent it
+  // at an empty graveyard, and the log said "No cards in any graveyard".
+  if (options.purpose === 'exileGraveyard') {
+    const among = Array.isArray(options.candidates) && options.candidates.length ? options.candidates : opponentsOf(state, seat);
+    const fullest = among.map(s => ({ s, n: (state?.[zoneKey(s, 'Graveyard')] || []).length })).sort((a, b) => b.n - a.n)[0];
+    if (fullest && fullest.n > 0) return fullest.s;
+  }
   const rows = threatScores(state, seat, options);
   let best = null;
   for (const row of rows) {

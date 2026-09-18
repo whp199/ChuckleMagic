@@ -2712,7 +2712,9 @@ const EFFECT_TEMPLATES = [
   // "exile" keep falling to the refusal below, because EXILE_ZONE serves the
   // graveyard and nothing else.
   {
-    re: /^exile target (?:player|opponent)['’]s graveyard\.?$/i,
+    // Round-3 game (2026-09-18) — and Angel of Finality's "exile all cards
+    // from target player's graveyard", the same zone in more words.
+    re: /^exile (?:all (?:the )?cards (?:from|in) )?target (?:player|opponent)['’]s graveyard\.?$/i,
     build: () => ({ kind: 'exileZone', zone: 'graveyard', side: 'opponent', scope: 'target' })
   },
   // 0.6.0 E8c-2 review — the captured noun must be a PERMANENT. "Exile
@@ -9696,6 +9698,11 @@ export const compiledSpellTargetSpec = (card) => {
     const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
     const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
     const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
+    // Round-3 game (2026-09-18) — "Target player draws two cards and loses 2
+    // life" (Sign in Blood) aims at a PLAYER: without this arm the seat id a
+    // model seat named was checked as a permanent, found nowhere, and the
+    // spell fizzled; the rung then always drew for the caster anyway.
+    if (soleTargetPlayerDrawLose(ability)) return { zone: 'players', hint: 'player', legal: () => false, playerDrawLose: true };
     const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
     for (const e of ability.effects || []) {
       const build = TARGETING_KINDS[e.kind];
@@ -10064,9 +10071,14 @@ export const toMutations = (ability, ctx = {}) => {
       purpose: /defending/i.test(String(meta.purpose || '')) ? 'defender' : purpose,
       candidates: among
     }));
+  // Round-3 game (2026-09-18) — the seat a model seat named when it cast the
+  // permanent (the executor's entry hint, riding the etb payload) answers the
+  // entry trigger's "target player" when it is a live, unprotected seat.
+  const hintedSeat = ctx.entryTargetHint && liveSeats(state || {}).includes(ctx.entryTargetHint) && !(state && isPlayerProtected(state, ctx.entryTargetHint))
+    ? ctx.entryTargetHint : null;
   const audienceOf = (spec, purpose) => audiencesFor(spec, {
     controller, state,
-    chosenSeat: ctx.chosenSeat ?? null,
+    chosenSeat: ctx.chosenSeat ?? hintedSeat ?? null,
     // A parked "defending player" choice comes back as `chosenSeat` too; the
     // stamped defender, when the event carried one, is what it names.
     defender: ctx.defender ?? ctx.chosenSeat ?? null,

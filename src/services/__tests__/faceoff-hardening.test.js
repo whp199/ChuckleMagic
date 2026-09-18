@@ -197,6 +197,22 @@ describe('a request the match abandoned', () => {
 // HTTP 200 refusal), not an empty completion: the roomy retry paid for
 // another full prompt and came back refused again, the seat was told the
 // model "returned an empty completion", and it passed every turn.
+// Round-3 game (2026-09-18) — Claude Fable 5.1 counts its thinking against
+// max_tokens and ignores the reasoning budget: three of eight first attempts
+// hit the 4,096 cap with no content and paid for the roomy retry.
+describe('an Anthropic model’s first attempt', () => {
+  it('gets twice the room; another model keeps the cap', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(shaped({ content: ACTIONS }));
+    vi.stubGlobal('fetch', fetchMock);
+    setAiConfig({ provider: 'openrouter', apiKey: 'k', model: 'anthropic/claude-fable-5.1', baseUrl: 'https://openrouter.ai/api/v1' });
+    await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(bodyOf(fetchMock.mock.calls[0]).max_tokens).toBe(8192);
+    setAiConfig({ provider: 'openrouter', apiKey: 'k', model: 'openai/gpt-6-astra', baseUrl: 'https://openrouter.ai/api/v1' });
+    await queryGeminiAi('k', state, 'default', { seat: 'ai' });
+    expect(bodyOf(fetchMock.mock.calls[1]).max_tokens).toBe(4096);
+  });
+});
+
 describe('a refusal', () => {
   const refusedReply = (extra = {}) => ({ ok: true, status: 200, text: async () => '',
     json: async () => ({ choices: [{ finish_reason: 'content_filter', native_finish_reason: 'refusal', message: { content: '', ...extra.message },

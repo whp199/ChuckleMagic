@@ -150,11 +150,15 @@ describe('CAST_SPELL', () => {
     expect(res.state.stack[0].isCommander).toBe(true);
   });
 
-  it('carries a chosen target onto the stack item', () => {
+  it('a target on a permanent spell that has no cast-time target is kept as its entry hint, not carried as a target', () => {
+    // Round-3 game (2026-09-18) — carried as a target, a stray id fizzled
+    // Angel of Finality itself into the graveyard; the id a model seat names
+    // on such a cast is the ENTRY trigger's, and rides the card as a hint.
     const state = baseState({ aiHand: [bear()] });
     const res = applyAiAction(state,
       { type: 'CAST_SPELL', cardId: 'ai_bear_1', targetCardId: 'player_x' }, { sandboxMode: true });
-    expect(res.state.stack[0].targetCardId).toBe('player_x');
+    expect(res.state.stack[0].targetCardId).toBeNull();
+    expect(res.state.stack[0].card.entryTargetHint).toBe('player_x');
   });
 });
 

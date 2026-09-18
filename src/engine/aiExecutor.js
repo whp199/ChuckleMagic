@@ -56,7 +56,7 @@ import {
   getManaProduction, canPlayLandNow, canActivateSorcerySpeed
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
-import { applyMutations, applyTapPlanSacrifices, painForFloatedColor } from './mutations';
+import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, isPermanentCard } from './mutations';
 import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, manaAbilityRiderMutations, preferredManaColor } from './abilities';
 import {counterManaShape} from './counterMana';
 import {allocatedManaShape} from './allocatedMana';
@@ -582,10 +582,21 @@ export const applyAiAction = (state, action, ctx = {}) => {
         }
 
         const isModalCast = Array.isArray(action.chosenModes) && action.chosenModes.length > 0;
+        // Round-3 game (2026-09-18) — a model seat cast Angel of Finality with
+        // `targetCardId: "ai3"`, the player whose graveyard its ENTRY trigger
+        // exiles; stamped on the creature spell, the id made the spell itself
+        // fizzle into the graveyard. A permanent spell with no cast-time target
+        // of its own keeps such an id as a hint the entry trigger's target
+        // choice prefers when it is legal, and casts untargeted.
+        const strayEntryTarget = !isModalCast && !!action.targetCardId && !Array.isArray(action.targetCardIds) && isPermanentCard(card) && !isAura(card) &&
+          !compiledSpellTargetSpec(card) && !fixedSpellTargetSpec(card, updated, 'ai') && !sequencedSpellTargetSpecs(card) &&
+          !compileAbilities(card).some(a => a.keyword === 'exploit');
+        if (strayEntryTarget) logs.push(`[Validator] "${card.name}" is cast without a target — "${action.targetCardId}" is kept for its entry trigger.`);
         // 0.6.0 E12a — X rides the stack item the way the player's does
         // (resolution reads `card.xValue`), and the exile permission is
         // SPENT by this cast, so it does not travel on to the graveyard.
-        const castCard = { ...card, ...(xValue > 0 || /\{X\}/i.test(card.manaCost || '') ? { xValue } : {}), ...(squadCount > 0 ? { squadCount } : {}), ...(timesKicked > 0 ? { timesKicked } : {}) };
+        const castCard = { ...card, ...(xValue > 0 || /\{X\}/i.test(card.manaCost || '') ? { xValue } : {}), ...(squadCount > 0 ? { squadCount } : {}), ...(timesKicked > 0 ? { timesKicked } : {}),
+          ...(strayEntryTarget ? { entryTargetHint: action.targetCardId } : {}) };
         delete castCard.castCostExile;
         delete castCard.exileCostLink;
         if(exileCostLink)castCard.exileCostLink=exileCostLink;
@@ -604,7 +615,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // response would fizzle the whole board wipe.
           targetCardId: isModalCast
             ? (modalFields.targetCardIds?.[0] ?? null)
-            : compileAbilities(card).some(a=>a.keyword==='exploit') ? null : (action.targetCardId || null),
+            : compileAbilities(card).some(a=>a.keyword==='exploit') || strayEntryTarget ? null : (action.targetCardId || null),
           ...modalFields,
           ...(groupedSpellTargets(card)?{targetGroups:action.targetGroups.map(g=>({...g})),targetCardIds:action.targetGroups.map(g=>g.targetId),targetCardId:action.targetGroups[0]?.targetId??null}:{}),
           ...(fixedSpellTargetSpec(card, updated, 'ai') ? {targetCardIds:[...action.targetCardIds],targetCardId:action.targetCardIds[0],

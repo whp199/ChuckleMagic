@@ -842,6 +842,12 @@ const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null } = {}
 // off mid-"thoughtProcess" (~600 tokens) before its actions and read as a
 // pass. 4096 is comfortably more than any reply this prompt asks for.
 const MAX_OUTPUT_TOKENS = 4096;
+// Round-3 game (2026-09-18) — Claude Fable 5.1 behind OpenRouter counts its
+// thinking against `max_tokens` and ignores the reasoning budget, so three of
+// eight first attempts hit the 4,096 cap with no content and paid for the
+// roomy retry (another full prompt, ~100 s). An Anthropic model's first
+// attempt gets twice the room; every successful reply of that game fit in it.
+const ANTHROPIC_OUTPUT_TOKENS = 8192;
 const REASONING_BUDGET = 1024;
 // Faceoff 2026-09-16 — THE SECOND ATTEMPT IS THE ROOMY ONE. Round 2's capture:
 // MiniMax M3 returned an empty completion on 17 of 42 actor calls and
@@ -999,7 +1005,8 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   // silently lost the effect. The prompt was the second SMALLEST of the 18 and
   // came back in half the median time, so this is not truncation — it is a
   // contentless reply, and asking once more is free of side effects.
-  const first = await send(outputTokens, timeoutMs, includeReasoning);
+  const firstCap = outputTokens === MAX_OUTPUT_TOKENS && /^anthropic\//i.test(String(model || '')) ? ANTHROPIC_OUTPUT_TOKENS : outputTokens;
+  const first = await send(firstCap, timeoutMs, includeReasoning);
   let responseText = first.content;
   // Faceoff 2026-09-17 — a refusal is not a cap: asking again with four
   // times the room costs another full prompt and comes back refused again

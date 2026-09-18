@@ -1444,6 +1444,14 @@ const allTargetsInvalid = (state, item) => {
     ? item.targetCardIds
     : (item.targetCardId ? [item.targetCardId] : []);
   if (ids.length === 0) return isAura(item.card) && !item.card.isAbility && !item.card.isTrigger && enchantScope(item.card) !== 'player';
+  // Round-3 game (2026-09-18) — a PERMANENT spell with no cast-time target of
+  // its own (Angel of Finality: "When this creature enters, exile all cards
+  // from target player's graveyard") carrying an id a model seat meant for its
+  // entry trigger: the creature itself fizzled into the graveyard. The
+  // executor keeps such an id as an entry hint now; a stray one that still
+  // arrives here never fizzles the permanent.
+  if (!item.card?.isAbility && !item.card?.isTrigger && isPermanentCard(item.card) && !isAura(item.card) &&
+      !compiledSpellTargetSpec(item.card) && !fixedSpellTargetSpec(item.card, state, item.controller)) return false;
   const onStack = (id) =>
     (state.stack || []).some(s => s.instanceId !== item.instanceId &&
       (s.instanceId === id || s.card?.instanceId === id));
@@ -2843,10 +2851,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           }]
         };
       }
+      // Round-3 game (2026-09-18) — the seat the caster NAMED (a model seat
+      // aims Sign in Blood at a rival), when it is a legal player target now;
+      // the practice policy's own answer — itself — otherwise.
+      const named = item.targetCardId && legalPlayerTargets(state, controller).includes(item.targetCardId) ? item.targetCardId : controller;
       const popped = popStack(state);
       const next = applyMutations(
-        { ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}": ${labelFor(controller)} targets itself.`] },
-        drawLoseFor(controller), controller, { ...ctx, resolvingCard: card });
+        { ...popped, logHistory: [...popped.logHistory, named === controller
+          ? `[Stack Resolve] "${card.name}": ${labelFor(controller)} targets itself.`
+          : `[Stack Resolve] "${card.name}": ${labelFor(controller)} targets ${labelFor(named)} — ${labelFor(named)} draws ${drawLose.draw} and loses ${drawLose.lose} life.`] },
+        drawLoseFor(named), controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
   }

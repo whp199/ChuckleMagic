@@ -278,7 +278,13 @@ export const announceZoneTargets = state => {
     else {
       const ranked=[...candidates].sort((a,b)=>
         (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
-      const picks=(spec.min===0 ? ranked.filter(c=>spec.beneficialTarget?c.owner===item.controller:c.owner!==item.controller) : ranked).slice(0,spec.max??1);
+      // Round-3 game (2026-09-18) — the target a model seat named at cast
+      // time for this entry trigger (the executor's entry hint) comes first
+      // when it is a legal candidate; the policy's ranking decides the rest.
+      const hint=item.triggerContext?.payload?.entryTargetHint;
+      const hinted=hint?ranked.find(c=>c.instanceId===hint):null;
+      const ordered=hinted?[hinted,...ranked.filter(c=>c!==hinted)]:ranked;
+      const picks=(spec.min===0 ? ordered.filter(c=>c===hinted||(spec.beneficialTarget?c.owner===item.controller:c.owner!==item.controller)) : ordered).slice(0,spec.max??1);
       if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,divisionTargets(picks),spec.dividedDamage));continue;}
       const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,picks[0]?.instanceId,item.instanceId):{state};
       state=remembered.state;

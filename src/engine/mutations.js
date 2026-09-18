@@ -176,7 +176,8 @@ const atTable = (state, seat) => seatsOf(state).includes(seat);
 // Flayer of the Hatebound's "enters from your graveyard" reads it.
 export const fireEtb = (state, card, controller, ctx = {}) =>
   emitEvent(state, { type: 'etb', controller, subject: card,
-    payload: { from: ctx?.enteredFrom?.cardId === card?.instanceId ? { zone: ctx.enteredFrom.zone, seat: ctx.enteredFrom.seat ?? null } : null } }, ctx).state;
+    payload: { from: ctx?.enteredFrom?.cardId === card?.instanceId ? { zone: ctx.enteredFrom.zone, seat: ctx.enteredFrom.seat ?? null } : null,
+      ...(ctx?.entryTargetHint ? { entryTargetHint: ctx.entryTargetHint } : {}) } }, ctx).state;
 
 /**
  * 0.7.6 V1 — one or more cards were put into EXILE from `side`'s library or
@@ -522,7 +523,7 @@ const freshOnEntry = (card) => {
   //
   // Everything below must SURVIVE end of turn and must NOT survive a zone
   // change, which is exactly why it is here and not in the shared list.
-  ['attacksThisTurn', 'attackedSeatsThisTurn', 'exertedThisTurn', 'counters', 'escaped', 'permanentActivatedAbilities',
+  ['attacksThisTurn', 'attackedSeatsThisTurn', 'exertedThisTurn', 'entryTargetHint', 'counters', 'escaped', 'permanentActivatedAbilities',
     // Combat. `attackingWalkerId` travels with `attacking` — without it a
     // reanimated creature comes back still pointing at a planeswalker, and
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
@@ -1195,6 +1196,10 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
 
 export const enterBattlefield = (state, card, controller, ctx = {}, overrides = {}) => {
   if(card?.layout==='modal_dfc'&&!card.modalFront&&!isPermanentCard(card))return state;
+  // Round-3 game (2026-09-18) — a cast-time target the executor set aside for
+  // the entry trigger rides the etb event's payload (read before the entry
+  // scrub takes it off the object).
+  if (card?.entryTargetHint && !ctx.entryTargetHint) ctx = { ...ctx, entryTargetHint: card.entryTargetHint };
   // Resolving a non-Aura spell as a copy of an Aura still chooses a host.
   // Record the original spell shape before the clone branch changes it.
   ctx={...ctx,auraSpellEntry:overrides.auraSpellEntry??ctx.auraSpellEntry??(!!ctx.castEntry&&isAura(card)),

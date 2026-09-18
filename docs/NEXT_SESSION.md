@@ -1,5 +1,34 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.18.0: faceoff hardening, sixth pass — the
+round-3 game's two misresolutions (2026-09-17).** The first full round-3
+game on the refusal build (`debug-2026-09-18T04-14-24-310Z.json`: Claude
+Fable 5.1, GPT-6 Astra, GLM 5.3, DeepSeek; Astra's Aurelia won by commander
+damage on turn 8 with 104 lifelink life) had no refusals, no enactor lines
+and seven validator refusals, all model-side (a sorcery played as a land, a
+loyalty ability twice, a stale Swan Song id, taps of tapped lands). Two
+resolutions were the engine's: GLM cast Sign in Blood "targeting spell ID:
+ai" — a seat — and it fizzled "with no legal targets", because the compiler
+had no cast-time target spec for "target player draws two cards and loses 2
+life" (the seat id was checked as a permanent) and the spell rung drew for
+the caster regardless; and Fable cast Angel of Finality with the target its
+ENTRY trigger wants (`targetCardId: "ai3"`), stamped on the creature spell,
+which fizzled the creature itself into the graveyard. Now: the draw-lose
+spell is a player-target spell whose rung honours the seat the caster named
+(a seat that left the game fizzles it, CR 608.2b); a permanent spell with no
+cast-time target of its own casts untargeted and keeps such an id as an
+entry hint (`entryTargetHint` on the cast card, riding the etb event's
+payload, forwarded by the compiled-trigger emitter, answering the entry
+trigger's "target player" through the audience resolver when it is a live
+unprotected seat, scrubbed on entry), a stray id that still reaches the
+fizzle check never fizzles a permanent, Angel of Finality's "exile all cards
+from target player's graveyard" joins the Bojuka Bog template, and a
+graveyard exile aimed by the practice policy goes where the cards are (the
+threat ranking had sent it at an empty graveyard). Fable's three "empty
+content" retries were the 4,096-token first cap eaten by its thinking (an
+Anthropic model's first attempt gets 8,192 now; every reply of the game fit).
+10,769 tests pass plus one expected failure across 572 files (nine new); lint with standing warnings. 0.18.0 remains the release.
+
 **Development checkpoint after 0.18.0: faceoff hardening, fifth pass — the
 refusal (2026-09-17).** The round-3 game's capture
 (`debug-2026-09-18T02-52-32-272Z.json`: Claude Fable 5.1 behind OpenRouter,
