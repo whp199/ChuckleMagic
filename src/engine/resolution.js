@@ -1863,6 +1863,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:applyMutations(popStack(state),live&&amount?[{type:'GRANT_TEMP',cardIds:[live.instanceId],tempPower:amount,tempToughness:amount}]:[
       {type:'LOG_MESSAGE',message:`[${melee?'Melee':'Exalted'}] "${card.originalCard?.name}": ${live?'no opponents were attacked':'the original attacker is gone'}.`}],controller,{...ctx,resolvingCard:null})};
   }
+  // EDHREC cluster 63 — battle cry and the attacking-count pumps (Goblin
+  // Rabblemaster, Shared Animosity) resolve against the board as it stands:
+  // the other attackers are counted on resolution, and a pump whose subject
+  // has left combat or the battlefield has nothing to grow.
+  if(card.isTrigger&&card.ability?.effects?.length===1&&['battleCryPump','attackingCountPump'].includes(card.ability.effects[0].kind)){
+    const subject=item.triggerContext?.subject,found=findPermanent(state,subject?.instanceId)?.card;
+    const live=found&&!found.phasedOut&&(found.enteredAt??null)===(subject?.enteredAt??null)?found:null;
+    const counting=card.ability.effects[0].kind==='attackingCountPump';
+    const muts=counting&&!(live?.attacking)?[{type:'LOG_MESSAGE',message:`[Trigger] "${card.originalCard?.name}": "${subject?.name||'the attacker'}" is no longer attacking.`}]
+      :toMutations(card.ability,{state,controller,sourceCard:card.originalCard,subject:live||subject});
+    return {handled:true,state:applyMutations(popStack(state),muts.length?muts:[{type:'LOG_MESSAGE',message:`[Trigger] "${card.originalCard?.name}": no other attacking creature to pump.`}],controller,{...ctx,resolvingCard:null})};
+  }
   if(card.isTrigger&&selfTapDamage(card.ability))return {handled:true,state:applyMutations(popStack(state),
     toMutations(card.ability,{state,controller,sourceCard:card.originalCard}),controller,{...ctx,resolvingCard:null})};
   if((card.isAbility||card.isTrigger)&&drawAfterShape(card.ability))return resolveDrawAfter(state,item,ctx);

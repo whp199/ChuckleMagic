@@ -217,6 +217,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.attacksThisTurn) card.attacksThisTurn = mods.attacksThisTurn;
   if (Array.isArray(mods.attackedSeatsThisTurn)) card.attackedSeatsThisTurn = [...mods.attackedSeatsThisTurn];
   if (mods.exertedThisTurn) card.exertedThisTurn = true;
+  if (mods.mustAttackThisTurn) card.mustAttackThisTurn = true;
   if (mods.skipNextUntap) card.skipNextUntap = true;
   if (mods.sagaEnteredTurn) card.sagaEnteredTurn={...mods.sagaEnteredTurn};
   if (mods.chosenCardName) card.chosenCardName = mods.chosenCardName;
@@ -847,6 +848,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.attacksThisTurn) mods.attacksThisTurn = card.attacksThisTurn;
     if (card.attackedSeatsThisTurn?.length) mods.attackedSeatsThisTurn = [...card.attackedSeatsThisTurn];
     if (card.exertedThisTurn) mods.exertedThisTurn = true;
+    if (card.mustAttackThisTurn) mods.mustAttackThisTurn = true;
     if (card.skipNextUntap) mods.skipNextUntap = true;
     if (card.sagaEnteredTurn) mods.sagaEnteredTurn={...card.sagaEnteredTurn};
     if (card.chosenCardName) mods.chosenCardName = card.chosenCardName;

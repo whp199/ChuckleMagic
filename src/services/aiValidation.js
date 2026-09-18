@@ -1589,6 +1589,7 @@ export const unappliedClauseNotes = (card, accepted) => {
 // DISCARD_HANDS is built from the collected APNAP choices of a scripted hand-redraw ability; the enactor cannot choose those answers.
 // REVEAL_CREATURE_TYPES requires the scripted choice or the dead creature's recorded types; the enactor cannot supply either.
 // GRANT_ATTACKING follows a scripted token-entry continuation and reads the completed attacking-creature set; the enactor cannot bypass that choice.
+// REMOVE_FROM_COMBAT is emitted only by a parsed "remove target attacking creature from combat" ability (Reconnaissance); leaving combat is not an enactor action.
 // ADD_TEMPORARY_MANA_BONUS is emitted by the compiled turn-wide mana trigger; its duration and mana calculation are engine-owned.
 
 // TRANSFORM requires the announced source incarnation and transformation count; only compiled abilities emit it.

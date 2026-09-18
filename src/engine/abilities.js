@@ -979,6 +979,9 @@ const buildBecomeCopy = (phrase, untilEndOfTurn, keepOwnAbility) => {
 const EXCHANGE_FILTER_RE = /^(?:artifact or creature|creature or artifact|creature|artifact|permanent|nonland permanent)(?: you control| an opponent controls| you don't control)?(?: with power \d+ or (?:less|greater))?$/i;
 
 const EFFECT_TEMPLATES = [
+  // EDHREC cluster 63 — Legion Warboss's token rider, ahead of the generic
+  // "gains … until end of turn" reader that would otherwise take the sentence.
+  { re: /^that token gains haste until end of turn and attacks this combat if able\.?$/i, build: () => ({ kind: 'tokenHasteAttackRider' }) },
   {re:/^(.+?) gains "(.+)"\.?$/i,whole:true,build:(m)=>{
     const body=m[2].replace(/'([^']+)'/g,'"$1"');
     const abilities=compileAbilities({name:'Granted ability',rulesText:body,typeLine:''});
@@ -2974,6 +2977,15 @@ const EFFECT_TEMPLATES = [
   // Charger, Karlach), "Untap all creatures that attacked this turn"
   // (Relentless Assault), "untap all other creatures you control" (Combat
   // Celebrant) and "untap it and all Samurai you control" (Godo).
+  // EDHREC cluster 63 — the attack payoffs: "it gets +1/+0 until end of turn
+  // for each other attacking Goblin" (Goblin Rabblemaster), "… for each other
+  // attacking creature that shares a creature type with it" (Shared
+  // Animosity); Reconnaissance's removal from combat; Legion Warboss's token
+  // rider ("That token gains haste until end of turn and attacks this combat
+  // if able"), which folds onto the token before it.
+  { re: /^(?:it|this creature) gets \+(\d+)\/\+(\d+) until end of turn for each other attacking (creature that shares a creature type with it|[A-Z][\w-]*)\.?$/i,
+    build: (m) => ({ kind: 'attackingCountPump', power: Number(m[1]), toughness: Number(m[2]), ...(/shares a creature type/i.test(m[3]) ? { shared: true } : { subtype: m[3] }) }) },
+  { re: /^remove target attacking creature you control from combat and untap it\.?$/i, build: () => ({ kind: 'removeFromCombat', target: 'attacking creature you control', untap: true }) },
   { re: /^(?:you )?untap all attacking creatures\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacking' }) },
   { re: /^(?:you )?untap all creatures that attacked this turn\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacked' }) },
   { re: /^(?:you )?untap all other creatures you control\.?$/i, build: () => ({ kind: 'untapAll', filter: 'creatures', excludeSelf: true }) },
@@ -5275,6 +5287,13 @@ export const parseEffectAtoms = (right) => {
     return [{kind:'opponentSequence',audience:'all',sacrificeType:'creature or planeswalker',discard:1,discardIfUnable:true,lifeLoss:0,raw:wholeText}];
   const opponentSequence=wholeText.match(/^each opponent sacrifices an? (creature|artifact|enchantment|land|permanent)(?: of their choice)?, discards (a|one|two|three|\d+) cards?, and loses (\d+) life\.?$/i);
   if(opponentSequence)return [{kind:'opponentSequence',sacrificeType:opponentSequence[1].toLowerCase(),discard:toCount(opponentSequence[2]),lifeLoss:Number(opponentSequence[3]),raw:wholeText}];
+  // EDHREC cluster 63 — attacking tokens: Adeline's one per opponent, each
+  // attacking that opponent; Hero of Bladehold's "that are tapped and
+  // attacking" (the trigger's own defender, through the emitter's context).
+  const perOpponentAttacking=wholeText.match(/^for each opponent, (create .+? token) that(?:'s| is) tapped and attacking that player or a planeswalker they control\.?$/i);
+  if(perOpponentAttacking){const token=parseTokenSpec(perOpponentAttacking[1]);if(token)return [{...token,attacking:true,tapped:true,perOpponent:true,raw:wholeText}];}
+  const plainAttacking=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) tapped and attacking\.?$/i);
+  if(plainAttacking){const token=parseTokenSpec(plainAttacking[1]);if(token)return [{...token,attacking:true,tapped:true,raw:wholeText}];}
   const attackingGrant=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) (tapped and )?attacking\. Then attacking creatures gain menace until end of turn\.?$/i);
   if(attackingGrant){
     const token=parseTokenSpec(attackingGrant[1]);
@@ -5523,6 +5542,21 @@ export const parseEffectAtoms = (right) => {
   // the extraCombat before it (Moraug, World at War); "They gain … until end
   // of turn" rides an "untap all attacking creatures" (Najeela, Karlach) as
   // the attacking-creature grant. Either with no partner re-reads unparsed.
+  // EDHREC cluster 63 — Legion Warboss's token rider folds onto the token
+  // before it: haste until end of turn, and the token attacks this combat.
+  if (atoms.some(a => a.kind === 'tokenHasteAttackRider')) {
+    const folded = [];
+    for (const a of atoms) {
+      const partner = folded.length ? folded[folded.length - 1] : null;
+      if (a.kind === 'tokenHasteAttackRider') {
+        if (partner?.kind === 'token') folded[folded.length - 1] = { ...partner, grantedKeywords: [...(partner.grantedKeywords || []), 'haste'], temporaryKeywords: [...(partner.temporaryKeywords || []), 'haste'], mustAttackThisCombat: true };
+        else folded.push({ kind: 'unparsed', raw: a.raw });
+        continue;
+      }
+      folded.push(a);
+    }
+    atoms = folded;
+  }
   if (atoms.some(a => a.kind === 'combatUntapRider' || a.kind === 'theyGainRider')) {
     const folded = [];
     for (const a of atoms) {
@@ -5963,6 +5997,14 @@ const classifyClause = (clause, card, index) => {
   if(/^dethrone\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'dethrone',trigger:'Whenever this creature attacks',
     effectText:'put a +1/+1 counter on it',costs:[],effects:[{kind:'counter',amount:1,counterType:'+1/+1',target:'it',raw:'put a +1/+1 counter on it'}],
     interveningIf:{kind:'attackingMostLife'},confidence:'exact'};
+  // EDHREC cluster 63 — battle cry (Hero of Bladehold): each OTHER attacking
+  // creature gets +1/+0; mentor (Legion Warboss): a counter on target
+  // attacking creature with lesser power, the target the trigger's own.
+  if(/^battle cry\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'battle cry',trigger:'Whenever this creature attacks',
+    effectText:'Each other attacking creature gets +1/+0 until end of turn.',costs:[],effects:[{kind:'battleCryPump'}],confidence:'exact'};
+  if(/^mentor\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'mentor',trigger:'Whenever this creature attacks',
+    effectText:'Put a +1/+1 counter on target attacking creature with lesser power.',costs:[],mentor:true,
+    effects:[{kind:'counter',amount:1,counterType:'+1/+1',target:'target attacking creature with lesser power',raw:'put a +1/+1 counter on target attacking creature with lesser power'}],confidence:'exact'};
   if(/^melee\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'melee',trigger:'Whenever this creature attacks',
     effectText:'This creature gets +1/+1 until end of turn for each opponent you attacked this combat.',costs:[],effects:[{kind:'meleePump'}],confidence:'exact'};
   if(/^exalted\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'exalted',trigger:'Whenever a creature you control attacks alone',
@@ -8003,6 +8045,8 @@ const TARGETING_KINDS = {
   bounce: specFor,
   tapTarget: specFor,
   combatShield:e=>e.target?specFor(e):null,
+  // EDHREC cluster 63 — Reconnaissance's "target attacking creature you control".
+  removeFromCombat: specFor,
   pump: specFor,
   // 0.7.19 — the cost-sized shrink exists ONLY for its "Target creature"
   // printing, and its emitter (unlike generic `pump`, which has none) serves
@@ -8125,7 +8169,10 @@ const legalForFilter = (filter) => {
   // qualifier chain and must satisfy ALL of them.
   const types = TYPES.filter(t => new RegExp(`\\b${t}s?\\b`).test(scan));
   const anyOf = /\bor\b/.test(scan);
+  // EDHREC cluster 63 — "attacking creature" (Reconnaissance, mentor).
+  const attacking = /\battacking\b/.test(want), blocking = /\bblocking\b/.test(want);
   return (c, staticsMap = null) => {
+    if ((attacking || blocking) && !((attacking && c?.attacking) || (blocking && c?.blocking))) return false;
     const tl = effectiveTypeLine(c, staticsMap).toLowerCase();
     if(color){
       const colors=cardColors(c,staticsMap),quality=color[2];
@@ -9443,7 +9490,10 @@ export const stackedEffectRequired = ability => !!soleDamagedPlayerImpulse(abili
   !!soleMillThenPick(ability) ||
   // EDHREC — an event-sized life change ("that much") resolves at the rung
   // with the event's payload in hand; inline it would have nothing to read.
-  !!ability?.effects?.some(e => e.kind === 'life' && e.amount === 'thatMuch');
+  !!ability?.effects?.some(e => e.kind === 'life' && e.amount === 'thatMuch') ||
+  // EDHREC cluster 63 — mentor aims at an attacking creature with lesser
+  // power: a target the announcement chooses, never the source itself.
+  !!ability?.mentor;
 
 /**
  * EDHREC cluster 58 — Ragavan: "Whenever ~ deals combat damage to a player,
@@ -10666,6 +10716,37 @@ export const toMutations = (ability, ctx = {}) => {
       case 'grantAttacking':
         out.push({type:'GRANT_ATTACKING',flags:e.keywords});
         break;
+      // EDHREC cluster 63 — battle cry: each OTHER attacking creature of the
+      // controller's gets +1/+0 until end of turn.
+      case 'battleCryPump': {
+        if (!state) break;
+        const ids = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
+          .filter(c => c.attacking && !c.phasedOut && c.instanceId !== sourceCard?.instanceId).map(c => c.instanceId);
+        if (ids.length) out.push({ type: 'GRANT_TEMP', cardIds: ids, tempPower: 1, tempToughness: 0 });
+        break;
+      }
+      // EDHREC cluster 63 — "it gets +N/+M until end of turn for each other
+      // attacking <Type>" / "… that shares a creature type with it": the
+      // subject is the attacking creature the event named (the source's own
+      // attack, or the creature Shared Animosity watched).
+      case 'attackingCountPump': {
+        if (!state) break;
+        const subject = ctx.subject || sourceCard;
+        if (!subject) break;
+        const staticsMap = computeStatics(state);
+        const own = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => c.attacking && !c.phasedOut && c.instanceId !== subject.instanceId);
+        const subjectTypes = creatureTypeNames(subject, staticsMap);
+        const count = own.filter(c => e.shared ? creatureTypeNames(c, staticsMap).some(t => subjectTypes.includes(t)) : creatureTypeNames(c, staticsMap).includes(e.subtype)).length;
+        if (count > 0) out.push({ type: 'GRANT_TEMP', cardIds: [subject.instanceId], tempPower: e.power * count, tempToughness: e.toughness * count });
+        else out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The trigger'}": no other attacking ${e.shared ? 'creature shares a type with' : e.subtype + ' beside'} "${subject.name}".` });
+        break;
+      }
+      // EDHREC cluster 63 — Reconnaissance.
+      case 'removeFromCombat':
+        if (!targetId) break;
+        out.push({ type: 'REMOVE_FROM_COMBAT', cardId: targetId });
+        if (e.untap) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: false });
+        break;
       // EDHREC cluster 61 — the additional combat phase, granted where it is
       // resolved (the applier reads the phase); and Combat Celebrant's exert.
       case 'extraCombat':
@@ -11268,7 +11349,12 @@ export const toMutations = (ability, ctx = {}) => {
         }
         out.push({
           type: 'CREATE_TOKEN', controller: tokenSide,
-          ...(e.attacking ? {attacking:true} : {}),
+          // EDHREC cluster 63 — an attacking token's defender. The trigger's
+          // own is only the DEFAULT (Hero of Bladehold's Soldiers may attack
+          // anyone; a human controller is still asked); a per-opponent recipe
+          // names each token's defender outright (Adeline).
+          ...(e.attacking ? { attacking: true, ...(typeof ctx.defender === 'string' && liveSeats(state || {}).includes(ctx.defender) ? { defaultDefender: ctx.defender } : {}) } : {}),
+          ...(e.mustAttackThisCombat ? { mustAttackThisCombat: true } : {}),
           ...(e.tapped ? { tapped: true } : {}),
           // A printed token name ("… token named Koma's Coil") wins over the
           // generic "<Subtype> Token" label.
@@ -11290,6 +11376,12 @@ export const toMutations = (ability, ctx = {}) => {
             `${power}/${toughness} ${e.color || ''} ${e.subtype} creature token${e.keywords ? ` with ${e.keywords}` : ''}.`.replace(/\s+/g, ' '),
           custom: true
         });
+        // EDHREC cluster 63 — Adeline: one token per live opponent, each
+        // attacking that opponent.
+        if (e.perOpponent && state) {
+          const minted = out.pop();
+          opponentsOf(state, asSeat(controller, 'ai')).forEach(seat => out.push({ ...minted, amount: 1, defender: seat }));
+        }
         break;
       }
       case 'tokenCopyOfExiledCost': {

@@ -708,8 +708,8 @@ export const progressPhase = (state) => {
     // EDHREC cluster 61 — the turn's per-object attack tally, attacked seats
     // and exert stamp end with it too.
     seats.forEach(seat=>{updatedState[zoneKey(seat,'Battlefield')]=mapKeepingIdentity(updatedState[zoneKey(seat,'Battlefield')],card=>{
-      if(card.enteredTurn===undefined&&card.attacksThisTurn===undefined&&card.attackedSeatsThisTurn===undefined&&card.exertedThisTurn===undefined)return card;
-      const next={...card};delete next.enteredTurn;delete next.attacksThisTurn;delete next.attackedSeatsThisTurn;delete next.exertedThisTurn;return next;
+      if(card.enteredTurn===undefined&&card.attacksThisTurn===undefined&&card.attackedSeatsThisTurn===undefined&&card.exertedThisTurn===undefined&&card.mustAttackThisTurn===undefined)return card;
+      const next={...card};delete next.enteredTurn;delete next.attacksThisTurn;delete next.attackedSeatsThisTurn;delete next.exertedThisTurn;delete next.mustAttackThisTurn;return next;
     });});
 
     // Reset lands played counter

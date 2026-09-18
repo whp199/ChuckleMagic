@@ -1,5 +1,29 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.18.0: cluster 63 — the attack payoffs
+(2026-09-17).** [The attack-payoffs
+milestone](milestones/edhrec-attack-payoffs.md) serves Adeline, Resplendent
+Cathar, Hero of Bladehold, Goblin Rabblemaster, Legion Warboss, Shared
+Animosity and Reconnaissance: one attacking token per opponent with its
+defender named, tokens "tapped and attacking" whose defender defaults to the
+trigger's own for a practice seat while a human controller still chooses,
+"Other Goblin creatures you control attack each combat if able" as a static
+the declaration compels, the attacking-count pumps ("for each other attacking
+Goblin", "that shares a creature type with it") counted on resolution, the
+haste-and-must-attack token rider, battle cry and mentor as keyword triggers
+(mentor's target chosen at announcement against effective power, never the
+source), "attacking creature" as a target filter that keeps Eiganjo's
+blockers, and a REMOVE_FROM_COMBAT applier the enactor cannot use. 10,804
+tests pass plus one expected failure across 574 files (11 new); lint with
+standing warnings. Fixed audit: 923 executable buckets, 1,685/1,836 served
+rows, 122 cards with gaps (from 921, 1,682/1,836 and 125); deck D's corpus
+513/586 and the presets unchanged; no regressions. A fresh four-seat Practice
+pod reached GAME OVER on turn 9 after 88 s with zero stalls, zero refusals
+and zero fallback lines. Next: the symmetric mass reanimation (Living Death,
+Twilight's Call, Rally the Ancestors), then the free-spell payoffs (Flare of
+Fortitude, Veil of Summer, Unbreakable Formation's addendum). 0.18.0 remains
+the release.
+
 **Development checkpoint after 0.18.0: faceoff hardening, sixth pass — the
 round-3 game's two misresolutions (2026-09-17).** The first full round-3
 game on the refusal build (`debug-2026-09-18T04-14-24-310Z.json`: Claude

@@ -41,7 +41,7 @@ import { payManaPool, applyManaTapPlan } from './manaPool';
 // Pure: reads `state`, returns a new one. React and the AI queue stay outside.
 
 import { computeStatics, attackTaxFor, attackTaxSources, hasLostAllAbilities } from './statics';
-import { mustAttackEachCombat } from '../services/triggers';
+import { mustAttackEachCombat, othersMustAttackTypeOf } from '../services/triggers';
 import {
   canDeclareAttacker, hasKeywordWithStatics, parseManaCost, solveManaPayment
 } from '../services/rules';
@@ -50,6 +50,7 @@ import { emitEvent,stackPendingTappedTriggers } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { isPlaneswalker } from './planeswalkers';
 import { turnOrdinal } from './phases';
+import { creatureTypeNames } from './creatureTypeEffects';
 import { chooseOpponent } from './threat';
 import { goadersOf } from './goad';
 import {
@@ -318,9 +319,14 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   // with that text is part of the declaration whether or not it was named,
   // for either seat. Not in sandbox, and not once it has lost its abilities.
   // Requirements are obeyed as a whole: it attacks a seat it CAN attack.
+  // EDHREC cluster 63 — a creature another permanent compels ("Other Goblin
+  // creatures you control attack each combat if able", Goblin Rabblemaster)
+  // and a token minted to attack this combat (Legion Warboss's stamp).
+  const othersCompel = (c) => (state[fieldKey] || []).some(src => src.instanceId !== c.instanceId && !src.phasedOut &&
+    !hasLostAllAbilities(statics, src) && othersMustAttackTypeOf(src) && creatureTypeNames(c, statics).includes(othersMustAttackTypeOf(src)));
   const compelled = sandbox ? [] : (state[fieldKey] || []).filter(c =>
     !c.attacking && !seen.has(c.instanceId) &&
-    ((mustAttackEachCombat(c) && !hasLostAllAbilities(statics, c)) || goadersOf(state, c, statics).length > 0) &&
+    ((mustAttackEachCombat(c) && !hasLostAllAbilities(statics, c)) || !!c.mustAttackThisTurn || othersCompel(c) || goadersOf(state, c, statics).length > 0) &&
     canDeclareAttacker(c, statics).ok);
   compelled.forEach(c => {
     seen.add(c.instanceId);

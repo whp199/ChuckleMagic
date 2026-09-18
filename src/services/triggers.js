@@ -390,7 +390,12 @@ export const untapsDuringOthersUntap = (card) => UNTAPS_ON_OTHERS_RE.test(String
  * the "this creature" form are both printed.
  */
 const MUST_ATTACK_RE = /\b(?:this creature|[A-Z][\w' ,-]*?) attacks each combat if able\b/;
-export const mustAttackServed = (sentence) => MUST_ATTACK_RE.test(String(sentence || ''));
+// EDHREC cluster 63 — "Other Goblin creatures you control attack each combat
+// if able" (Goblin Rabblemaster): a static about the OTHER creatures of a
+// type, read by the same declaration.
+const OTHERS_MUST_ATTACK_RE = /\bother ([A-Z][\w-]*) creatures you control attack each combat if able\b/i;
+export const mustAttackServed = (sentence) => MUST_ATTACK_RE.test(String(sentence || '')) || OTHERS_MUST_ATTACK_RE.test(String(sentence || ''));
+export const othersMustAttackTypeOf = (card) => { const m = String(card?.rulesText || '').replace(/\([^()]*\)/g, '').match(OTHERS_MUST_ATTACK_RE); return m ? m[1] : null; };
 export const mustAttackEachCombat = (card) => MUST_ATTACK_RE.test(String(card?.rulesText || '').replace(/\([^()]*\)/g, ''));
 
 /** Whether a card has a registry-known trigger for the given event. */

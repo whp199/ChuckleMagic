@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 62
+# EDHREC gaps after cluster 63
 
-The fixed top-1,000 audit has 125 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 122 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -42,8 +42,14 @@ Charger, Karlach, Najeela).
 and the mass phase-out on the fixed-target session: Ghostly Flicker, Eerie
 Interlude's end-step return, Clever Concealment, Displace, Brago's trigger and
 Guardian of Faith's entry.
-Next: Mox Diamond's entry replacement, or Kodama of the East Tree's
-conditional put.
+[Cluster 63](milestones/edhrec-attack-payoffs.md) serves the attack payoffs:
+Adeline's per-opponent attacking tokens, Hero of Bladehold's battle cry and
+Soldiers, Goblin Rabblemaster's compelled Goblins and attacking-count pump,
+Legion Warboss's mentor and haste-and-must-attack token, Shared Animosity and
+Reconnaissance.
+Next: the symmetric mass reanimation (Living Death, Twilight's Call, Rally
+the Ancestors), then the free-spell payoffs (Flare of Fortitude, Veil of
+Summer, Unbreakable Formation's addendum).
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -68,7 +74,6 @@ conditional put.
 | Disciple of Freyalise // Garden of Freyalise | 3/4 |
 | Maskwood Nexus | 1/2 |
 | Birgi, God of Storytelling // Harnfel, Horn of Bounty | 1/4 |
-| Adeline, Resplendent Cathar | 2/3 |
 | Felidar Retreat | 0/1 |
 | Necropotence | 0/3 |
 | Liquimetal Torque | 1/2 |
@@ -106,7 +111,6 @@ conditional put.
 | Windbrisk Heights | 2/4 |
 | Sphere of Safety | 0/1 |
 | Purphoros, God of the Forge | 3/4 |
-| Shared Animosity | 0/1 |
 | Innkeeper's Talent | 3/5 |
 | Gravecrawler | 1/2 |
 | Archivist of Oghma | 1/2 |
@@ -146,7 +150,6 @@ conditional put.
 | Bear Umbra | 1/3 |
 | Field of Ruin | 1/2 |
 | Sword of Hearth and Home | 2/3 |
-| Reconnaissance | 0/1 |
 | Blade of Selves | 1/2 |
 | Archway of Innovation | 2/3 |
 | Vesuva | 0/1 |

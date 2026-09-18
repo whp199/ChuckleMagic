@@ -1,0 +1,17 @@
+{
+  "note": "EDHREC cluster 63 — the attack payoffs. Every rulesText is real Scryfall oracle text.",
+  "cards": [
+    { "name": "Adeline, Resplendent Cathar", "typeLine": "Legendary Creature — Human Knight", "manaCost": "{1}{W}{W}", "cmc": 3, "power": "*", "toughness": "4", "keywords": ["Vigilance"],
+      "rulesText": "Vigilance\nAdeline's power is equal to the number of creatures you control.\nWhenever you attack, for each opponent, create a 1/1 white Human creature token that's tapped and attacking that player or a planeswalker they control." },
+    { "name": "Hero of Bladehold", "typeLine": "Creature — Human Knight", "manaCost": "{2}{W}{W}", "cmc": 4, "power": "3", "toughness": "4", "keywords": ["Battle cry"],
+      "rulesText": "Battle cry (Whenever this creature attacks, each other attacking creature gets +1/+0 until end of turn.)\nWhenever this creature attacks, create two 1/1 white Soldier creature tokens that are tapped and attacking." },
+    { "name": "Goblin Rabblemaster", "typeLine": "Creature — Goblin Warrior", "manaCost": "{2}{R}", "cmc": 3, "power": "2", "toughness": "2", "keywords": [],
+      "rulesText": "Other Goblin creatures you control attack each combat if able.\nAt the beginning of combat on your turn, create a 1/1 red Goblin creature token with haste.\nWhenever this creature attacks, it gets +1/+0 until end of turn for each other attacking Goblin." },
+    { "name": "Legion Warboss", "typeLine": "Creature — Goblin Soldier", "manaCost": "{2}{R}", "cmc": 3, "power": "2", "toughness": "2", "keywords": ["Mentor"],
+      "rulesText": "Mentor (Whenever this creature attacks, put a +1/+1 counter on target attacking creature with lesser power.)\nAt the beginning of combat on your turn, create a 1/1 red Goblin creature token. That token gains haste until end of turn and attacks this combat if able." },
+    { "name": "Shared Animosity", "typeLine": "Enchantment", "manaCost": "{2}{R}", "cmc": 3, "keywords": [],
+      "rulesText": "Whenever a creature you control attacks, it gets +1/+0 until end of turn for each other attacking creature that shares a creature type with it." },
+    { "name": "Reconnaissance", "typeLine": "Enchantment", "manaCost": "{W}", "cmc": 1, "keywords": [],
+      "rulesText": "{0}: Remove target attacking creature you control from combat and untap it. (If you activate during end of combat, the creature will untap after it deals combat damage.)" }
+  ]
+}

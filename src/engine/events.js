@@ -1526,7 +1526,7 @@ export const EVENT_CATALOG = {
     // the attack half entirely (no stack, no enactor, no log).
     selfMatches: (card,event,state) => !gatedAttackTriggerOff(card,event,state) && (hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
       (compileAbilities(card).some(a=>a.keyword==='exalted')&&event?.payload?.attackingAlone) ||
-      compileAbilities(card).some(a=>['annihilator','melee','dethrone'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
+      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
       hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card })),
     observes: observesAttack,

@@ -523,7 +523,7 @@ const freshOnEntry = (card) => {
   //
   // Everything below must SURVIVE end of turn and must NOT survive a zone
   // change, which is exactly why it is here and not in the shared list.
-  ['attacksThisTurn', 'attackedSeatsThisTurn', 'exertedThisTurn', 'entryTargetHint', 'counters', 'escaped', 'permanentActivatedAbilities',
+  ['attacksThisTurn', 'attackedSeatsThisTurn', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'counters', 'escaped', 'permanentActivatedAbilities',
     // Combat. `attackingWalkerId` travels with `attacking` — without it a
     // reanimated creature comes back still pointing at a planeswalker, and
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
@@ -2191,6 +2191,24 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             source: mut.sourceName || null, controller: asSeat(mut.controller || controller, 'ai')
           }];
           logs.push(`[Turn] An additional combat phase${mut.main ? ' followed by an additional main phase' : ''} is created after this ${after === 'combat' ? 'combat phase' : 'main phase'}${mut.sourceName ? ` (${who})` : ''}.`);
+          break;
+        }
+
+        case 'REMOVE_FROM_COMBAT': {
+          // EDHREC cluster 63 — Reconnaissance: the creature is no longer
+          // attacking (CR 506.4); blockers that were blocking it stay blocking.
+          if (!mut.cardId) break;
+          let removed = '';
+          for (const zone of battlefieldKeys(updated)) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (c.instanceId !== mut.cardId || !c.attacking) return c;
+              removed = c.name;
+              const next = { ...c, attacking: false, blockedBy: [] };
+              delete next.attackingPlayer; delete next.attackingWalkerId; delete next.attackingWalkerEnteredAt;
+              return next;
+            });
+          }
+          if (removed) logs.push(`"${removed}" is removed from combat.`);
           break;
         }
 

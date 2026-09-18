@@ -8,7 +8,7 @@ import {targetRedirectionSpec} from './targetRedirectionSpec';
 import { liveSeats, opponentsOf, seatIsHuman, zoneKey, labelFor, findPermanent } from './seats';
 import { counterTargetSpec } from './counterTargets';
 import { legalPlayerTargets } from './playerProtection';
-import { computeStatics } from './statics';
+import { effectiveStats, computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
@@ -20,6 +20,18 @@ import {graveyardReturnTargetSpec} from './graveyardReturns';
 import {millDamageTargetSpec} from './punisherShape';
 import {opponentSequenceTargetSpec} from './opponentSequenceShape';
 import {revealedHandTargetSpec} from './revealedHandShape';
+
+// EDHREC cluster 63 — mentor (Legion Warboss): "put a +1/+1 counter on target
+// attacking creature with lesser power", the power compared as it stands.
+export const mentorTargetSpec = (ability, sourceCard) => {
+  if (!ability?.mentor) return null;
+  return { zone: 'battlefield', sourceCard, hint: 'attacking creature with lesser power',
+    legal: (card, statics, state) => {
+      if (!card?.attacking || card.phasedOut || !state) return false;
+      const source = findPermanent(state, sourceCard?.instanceId)?.card || sourceCard;
+      return Number(effectiveStats(state, card).power) < Number(effectiveStats(state, source).power);
+    } };
+};
 
 export const fixedAbilityTargets = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'fixedTargets'
   // EDHREC cluster 62 — a blink or a phase-out of one's own permanents is a
@@ -157,6 +169,8 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   sameNameTargetSpec(ability,sourceCard) ||
   triggeredFlatDamageTargetSpec(ability,sourceCard) ||
   damageScryTargetSpec(ability,sourceCard) ||
+  // EDHREC cluster 63 — mentor: an attacking creature with lesser power than the source, now.
+  (ability?.mentor ? mentorTargetSpec(ability, sourceCard) : null) ||
   millDamageTargetSpec(ability) ||
   opponentSequenceTargetSpec(ability) ||
   revealedHandTargetSpec(ability) ||

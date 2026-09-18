@@ -125,10 +125,16 @@ export const completeTokenCreation=(state,data,ctx={})=>{
   for(const entry of plan.entries){
    const defenders=recipe.attacking&&/\bcreature\b/i.test(entry.card.typeLine||'')?attackingDefenders(board,controller):[];
    let defender=attackingAnswer(data.attackingAnswers,entry.sourceId);
+   // EDHREC cluster 63 — a recipe that names the defender outright (Adeline's
+   // "attacking that player") skips the question; one that only carries the
+   // trigger's own defender (Hero of Bladehold's Soldiers) leaves a human
+   // controller the choice and hands a practice seat that defender.
+   const seatOpen=seat=>!!seat&&defenders.some(d=>!d.cardId&&d.controller===seat);
+   if(defenders.length&&seatOpen(recipe.defender))defender={controller:recipe.defender,cardId:null};
    if(defenders.length&&!validAttackingDefender(state,controller,defender)){
     if(seatIsHuman(state,controller))return parkEntryTransaction(state,{cardId:generateInstanceId('attacking_entry'),
      cardName:entry.card.name,controller,kind:'attackingDefender',defenderOptions:defenders},transaction(data,controller,entry.sourceId,ctx));
-    defender=defaultAttackingDefender(state,controller);
+    defender=seatOpen(recipe.defaultDefender)?{controller:recipe.defaultDefender,cardId:null}:defaultAttackingDefender(state,controller);
    }
    entries.push({...entry,recipe,controller,defender});
   }
@@ -150,6 +156,8 @@ export const completeTokenCreation=(state,data,ctx={})=>{
   const recipe=arrival.recipe,field=zoneKey(arrival.controller,'Battlefield');
   let card=arrival.card;
   if(recipe.attacking)card=withAttackingDefender(next,card,arrival.controller,arrival.defender);
+  // EDHREC cluster 63 — "attacks this combat if able" (Legion Warboss's token).
+  if(recipe.mustAttackThisCombat)card={...card,mustAttackThisTurn:true};
   card={...card,counters:Object.keys(card.counters||{}).length?card.counters:0,
    ...Object.fromEntries((recipe.grantedKeywords||[]).map(k=>[k,true])),
    ...(recipe.temporaryKeywords?.length?{tempGrants:[...recipe.temporaryKeywords]}:{}),
