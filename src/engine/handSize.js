@@ -42,6 +42,10 @@ const handFor = (state, side) => state?.[zoneKey(asSeat(side, 'ai'), 'Hand')] ||
  * remove your opponent's maximum.
  */
 export const maxHandSizeFor = (state, side) => {
+  // EDHREC cluster 66 — the duration effect the comment above asked for:
+  // "You have no maximum hand size for the rest of the game" (Sea Gate
+  // Restoration) is a seat flag SET_NO_MAX_HAND_SIZE writes.
+  if (state?.noMaximumHandSize?.[asSeat(side, 'ai')]) return Infinity;
   const field = fieldFor(state, side);
   if (field.some(c => NO_MAXIMUM.test(c?.rulesText || ''))) return Infinity;
 

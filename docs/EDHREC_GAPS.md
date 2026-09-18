@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 65
+# EDHREC gaps after cluster 66
 
-The fixed top-1,000 audit has 115 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 112 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -55,9 +55,13 @@ Thrilling Encore's died-this-turn pile.
 spells: Flare of Fortitude's turn-long life lock, Unbreakable Formation's
 addendum, Tragic Slip's morbid, Culling Ritual's capped sweep and mana, All
 Is Dust's sacrifice by colour, and Approach of the Second Sun's second cast.
-Next: the card-selection spells (Gitaxian Probe's look, Expressive
-Iteration, Valakut Awakening, Sea Gate Restoration), or the self-copy riders
-(Sevinne's Reclamation, Chain of Vapor).
+[Cluster 66](milestones/edhrec-card-selection.md) serves the card-selection
+spells: Gitaxian Probe's look at a player's hand, Expressive Iteration's
+hand-bottom-exile split with the exiled card's play window, Valakut
+Awakening's any-number hand-to-bottom choice, and Sea Gate Restoration's
+sized draw with its no-maximum-hand-size flag.
+Next: the self-copy riders (Sevinne's Reclamation, Chain of Vapor, Mizzix's
+Mastery), or the consultation tutors (Tainted Pact, Demonic Consultation).
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -85,9 +89,7 @@ Iteration, Valakut Awakening, Sea Gate Restoration), or the self-copy riders
 | Necropotence | 0/3 |
 | Liquimetal Torque | 1/2 |
 | Wishclaw Talisman | 0/2 |
-| Valakut Awakening // Valakut Stoneforge | 3/4 |
 | Terror of the Peaks | 2/3 |
-| Gitaxian Probe | 1/2 |
 | Veil of Summer | 0/1 |
 | Ripples of Undeath | 0/1 |
 | Voice of Victory | 1/2 |
@@ -149,7 +151,6 @@ Iteration, Valakut Awakening, Sea Gate Restoration), or the self-copy riders
 | Beseech the Mirror | 0/2 |
 | Demonic Consultation | 0/1 |
 | Throne of Eldraine | 2/3 |
-| Expressive Iteration | 0/1 |
 | Bear Umbra | 1/3 |
 | Field of Ruin | 1/2 |
 | Sword of Hearth and Home | 2/3 |

@@ -2779,6 +2779,19 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // active side's allowance for the rest of the turn; both land-play
         // gates (Tabletop's handlePlayerPlayLand, the executor's PLAY_LAND)
         // add it to 1 + getExtraLandAllowance. Cleared with the turn.
+        // EDHREC cluster 66 — "You have no maximum hand size for the rest of
+        // the game" (Sea Gate Restoration): a seat flag, keyed lazily (the
+        // key-set pins forbid seeding it at game start), read by
+        // engine/handSize.js beside its battlefield scan, mirrored
+        // (SIDE_KEYED_MAPS) and saved with a scenario.
+        case 'SET_NO_MAX_HAND_SIZE': {
+          const who = mut.controller || controller;
+          if (updated.noMaximumHandSize?.[who]) break;
+          updated.noMaximumHandSize = { ...(updated.noMaximumHandSize || {}), [who]: true };
+          logs.push(`${labelFor(who)} has no maximum hand size for the rest of the game.`);
+          break;
+        }
+
         case 'EXTRA_LAND_DROP': {
           const who = mut.controller || controller;
           const amount = Math.max(0, Number(mut.amount) || 0);

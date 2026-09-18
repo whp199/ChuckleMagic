@@ -1,6 +1,8 @@
 import {proliferateCandidates} from '../engine/proliferate';
 import {UPKEEP_PAYMENT_COST,upkeepPaymentLabels} from '../engine/upkeepPaymentShape';
 import {validLibrarySelectionRequest,validLibrarySelectionEntry} from '../engine/librarySelectionResolution';
+// EDHREC cluster 66 — the card-selection spells' parked requests.
+import {validHandBottomDrawRequest,validLookHandRequest,HAND_BOTTOM_KEY,LOOK_HAND_KEY} from '../engine/cardSelectionResolution';
 import {randomDiscardShape} from '../engine/randomDiscardShape';
 import {powerTriggerShape} from '../engine/powerTriggerShape';
 import {greatestPowerDrawRecipient} from '../engine/powerTriggerResolution';
@@ -413,6 +415,8 @@ const knownRequest = (state, key, request) => {
         Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
     }
     if(request.resumeKey==='librarySelection')return human(request.controller)&&validLibrarySelectionRequest(state,request);
+    if(request.resumeKey===HAND_BOTTOM_KEY)return human(request.controller)&&validHandBottomDrawRequest(state,request);
+    if(request.resumeKey===LOOK_HAND_KEY)return human(request.controller)&&validLookHandRequest(state,request);
     if(request.resumeKey==='greatestPowerDraw'){
       const item=stackItem(request.payload?.itemId);
       return powerTriggerShape(item?.card.ability)?.kind==='entryGreatestPowerDraw' && human(request.controller) &&

@@ -380,6 +380,8 @@ export const loadScenario = async (spec) => {
     spellsCastThisTurn: {},
     // EDHREC cluster 65 — the seats' casts by name this game (Approach of the Second Sun).
     ...(spec.spellsCastThisGame && typeof spec.spellsCastThisGame === 'object' ? { spellsCastThisGame: JSON.parse(JSON.stringify(spec.spellsCastThisGame)) } : {}),
+    // EDHREC cluster 66 — the seats with no maximum hand size for the rest of the game (Sea Gate Restoration).
+    ...(spec.noMaximumHandSize && typeof spec.noMaximumHandSize === 'object' ? { noMaximumHandSize: Object.fromEntries(Object.entries(spec.noMaximumHandSize).filter(([, v]) => v === true)) } : {}),
     // EDHREC — the turn's tokens and attackers, stated by a scenario about
     // an "activate only if" ability (Idol of Oblivion, Minas Tirith).
     tokensCreatedThisTurn: { ...(spec.tokensCreatedThisTurn || {}) },
@@ -924,6 +926,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     ...(Object.values(state.lifeLostThisTurn||{}).some(n=>n>0)?{lifeLostThisTurn:{...state.lifeLostThisTurn}}:{}),
     ...(Object.keys(state.spellsCastThisGame||{}).length?{spellsCastThisGame:JSON.parse(JSON.stringify(state.spellsCastThisGame))}:{}),
+    ...(Object.values(state.noMaximumHandSize||{}).some(Boolean)?{noMaximumHandSize:Object.fromEntries(Object.entries(state.noMaximumHandSize).filter(([,v])=>v===true))}:{}),
     ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),
     ...(state.pendingUntapTriggers?.length ? {pendingUntapTriggers:state.pendingUntapTriggers} : {}),
     // EDHREC cluster 61 — the additional combat phase's turn records.

@@ -1,5 +1,36 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.19.0: cluster 66 — the card-selection
+spells (2026-09-18).** [The card-selection
+milestone](milestones/edhrec-card-selection.md) serves Gitaxian Probe,
+Expressive Iteration, Valakut Awakening and Sea Gate Restoration: "Look at
+target player's hand" is a player-target spell whose cast names the seat
+(as Sign in Blood's does) — a human caster sees the chosen hand in the card
+picker with nothing to pick and confirms into the draw, a practice seat
+looks by policy, and the log records the look by count alone so an
+opposing hand is never spelled out; "put one of them into your hand, put
+one on the bottom, and exile one … you may play the exiled card this turn"
+is the library-selection rung's third form, the hand pick then the exile
+pick then the last card under, the exiled card stamped with the impulse
+rungs' play permission (lands included) until the turn ends; "put any
+number of cards from your hand on the bottom … then draw that many plus
+one" is the controller's count, any subset for a human (none is the printed
+minimum, the chosen cards go under in that order unrevealed) and a
+board-sized policy for a practice seat; "draw cards equal to the number of
+cards in your hand plus one" is sized at resolution, and "you have no
+maximum hand size for the rest of the game" is the seat flag the hand-size
+reader asked for — set once, honoured by the cleanup discard, mirrored,
+captured, saved, never seeded at game start. 10,839 tests pass plus one
+expected failure across 578 files (26 new); lint with standing warnings.
+Fixed audit: 934 executable buckets, 1,693/1,834 served rows, 112 cards
+with gaps (from 930, 1,690/1,834 and 115); deck D's corpus 513/586 and the
+presets unchanged; no regressions. A fresh four-seat Practice pod reached
+GAME OVER on turn 18 after 149 s with zero stalls, zero refusals and zero
+fallback lines over a 143-line log. The three human pickers were driven in
+the browser from a loaded scenario (the Probe's look, Valakut's any-number
+choice, Iteration's two stages). Next: the self-copy riders (Sevinne's
+Reclamation, Chain of Vapor, Mizzix's Mastery). 0.19.0 remains the release.
+
 **Development checkpoint after 0.19.0: the tracker's first two bug reports
 (2026-09-18).** Two work items filed on the project's issue tracker on
 2026-09-12 against 0.14.0, both fixed on main. #1 "UI overlay during

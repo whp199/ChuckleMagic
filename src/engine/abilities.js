@@ -2,6 +2,9 @@ import {combatPoisonShape} from './playerCounters';
 import {withTransformCopyExceptions} from './transform';
 import {parseLibrarySelection,librarySelectionShape} from './librarySelectionShape';
 export {librarySelectionShape} from './librarySelectionShape';
+// EDHREC cluster 66 — the card-selection spells' shapes (a leaf).
+import { soleHandBottomDraw, lookHandSpellShape } from './cardSelectionShape';
+export { soleHandBottomDraw, lookHandSpellShape } from './cardSelectionShape';
 import {randomDiscardShape} from './randomDiscardShape';
 import {splitLandSearchShape} from './splitLandSearchShape';
 import {landReturnShape} from './landReturnShape';
@@ -1318,6 +1321,20 @@ const EFFECT_TEMPLATES = [
       return xFrom ? { kind: 'draw', who: 'you', amount: 'X', xFrom } : { kind: 'unparsed' };
     }
   },
+  // EDHREC cluster 66 — Sea Gate Restoration. "Draw cards equal to the
+  // number of cards in your hand plus one" is a hand read the emitter sizes
+  // at resolution (the spell is on the stack by then, not in the hand); "You
+  // have no maximum hand size for the rest of the game" is a seat flag the
+  // cleanup step's hand-size reader honours beside its battlefield scan
+  // (engine/handSize.js), mirrored and saved like the other seat maps.
+  // EDHREC cluster 66 — Valakut Awakening: "Put any number of cards from
+  // your hand on the bottom of your library, then draw that many cards plus
+  // one." How many is the controller's decision, so the atom never emits;
+  // the rung in engine/cardSelectionResolution.js asks a human and answers
+  // by policy for a practice seat.
+  { re: /^put any number of cards from your hand on the bottom of your library, then draw that many cards plus one\.?$/i, build: () => ({ kind: 'handBottomDraw', plus: 1 }) },
+  { re: /^draw cards equal to the number of cards in your hand plus one\.?$/i, build: () => ({ kind: 'draw', who: 'you', variable: 'handPlusOne' }) },
+  { re: /^you have no maximum hand size for the rest of the game\.?$/i, build: () => ({ kind: 'noMaxHandSize' }) },
   // EDHREC — "Draw cards equal to <size>" (Greater Good's sacrificed power,
   // Last March of the Ents' greatest toughness): the same sized draw.
   // A CLOSED capture, not $-anchored: the template loop parses the tail
@@ -7794,6 +7811,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'castFromHandFree',
   'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence', 'revealEntrySelfDamage', 'damagedPlayerWipe','activationLimit','linkedControlLock','rummageUpTo','sacrificeReanimate','artifactReturnEmblem',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
+  // EDHREC cluster 66 — Valakut Awakening's count is the controller's decision.
+  'handBottomDraw',
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   'changeTarget', 'counterUnlessPay',
@@ -7987,6 +8006,8 @@ export const compiledSpellEffects = (card) => {
   // damage member is a trigger's, and letting it through here would land
   // it on the generic spell rung, which emits nothing and reports success.
   if(abilities.length===1&&librarySelectionShape(abilities[0]))return abilities;
+  // EDHREC cluster 66 — the card-selection spells' two decision shapes.
+  if (soleHandBottomDraw(abilities) || lookHandSpellShape(abilities)) return abilities;
   if (soleRevealPiles(abilities)) return abilities;
   if (soleGraveyardReturnSpell(abilities)) return abilities;
   if (groupedGraveyardReturnShape(abilities)) return abilities;
@@ -9860,6 +9881,9 @@ export const compiledSpellTargetSpec = (card) => {
     // model seat named was checked as a permanent, found nowhere, and the
     // spell fizzled; the rung then always drew for the caster anyway.
     if (soleTargetPlayerDrawLose(ability)) return { zone: 'players', hint: 'player', legal: () => false, playerDrawLose: true };
+    // EDHREC cluster 66 — "Look at target player's hand" (Gitaxian Probe)
+    // aims at a player the same way.
+    if (lookHandSpellShape(compiledSpellEffects(card))) return { zone: 'players', hint: 'player', legal: () => false, lookHand: true };
     const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
     for (const e of ability.effects || []) {
       const build = TARGETING_KINDS[e.kind];
@@ -10548,8 +10572,21 @@ export const toMutations = (ability, ctx = {}) => {
           {type:'DRAW_FOR_OPPONENTS_WHO_DREW',controller,subjects});
         break;
       }
+      // EDHREC cluster 66 — Sea Gate Restoration's flag (engine/handSize.js).
+      case 'noMaxHandSize': {
+        out.push({ type: 'SET_NO_MAX_HAND_SIZE', controller });
+        break;
+      }
       case 'draw': {
         if(e.optional&&Number.isFinite(e.amount)&&!canChooseDraw(state,controller,e.amount))break;
+        // EDHREC cluster 66 — "the number of cards in your hand plus one"
+        // (Sea Gate Restoration): the controller's hand as it stands when the
+        // spell resolves, which no longer holds the spell.
+        if (e.variable === 'handPlusOne') {
+          if (!state) break;
+          out.push({ type: 'DRAW_CARDS', controller, amount: (state[zoneKey(asSeat(controller, 'ai'), 'Hand')] || []).length + 1 });
+          break;
+        }
         // 0.6.0 E3 — "the greatest mana value among artifacts you control"
         // (One with the Machine), the mana-value sibling of greatestPower.
         if (e.variable === 'greatestArtifactMv') {

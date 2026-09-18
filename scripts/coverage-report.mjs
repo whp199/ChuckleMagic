@@ -563,6 +563,9 @@ const classify = (card, engine) => {
     // announced targets have been rechecked (Return to Dust, Hex).
     if (engine.abilities.fixedSpellTargetSpec?.(card, PROBE_STATE, 'player')) return { bucket: 'spellExecutes', executable: true };
     if(compiled.length===1&&engine.abilities.librarySelectionShape?.(compiled[0]))return {bucket:'spellExecutes',executable:true};
+    // EDHREC cluster 66 — the card-selection spells' decision rungs (Valakut
+    // Awakening's hand choice, Gitaxian Probe's look), asked of the shared shapes.
+    if (engine.abilities.soleHandBottomDraw?.(compiled) || engine.abilities.lookHandSpellShape?.(compiled)) return { bucket: 'spellExecutes', executable: true };
     // EDHREC clusters 59/60 — the hand-to-battlefield put (Through the Breach)
     // and the typed graveyard exile with riders as spells: decision rungs,
     // asked of the shared shape answers the rungs read.
@@ -1077,6 +1080,8 @@ const classifyFaceAbilities = (card, engine) => {
     }
     if (A.decisionServedActivated?.(a)) return { text, served: true, by: 'decision' };
     if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.librarySelectionShape?.(A.compiledSpellEffects(card)[0]))return {text,served:true,by:'decision'};
+    // EDHREC cluster 66 — Valakut Awakening's hand choice and Gitaxian Probe's look row (its draw row emits).
+    if (a.kind === 'spell' && (A.soleHandBottomDraw?.(A.compiledSpellEffects(card)) || (a.effects?.[0]?.kind === 'lookTargetHand' && A.lookHandSpellShape?.(A.compiledSpellEffects(card))))) return { text, served: true, by: 'decision' };
     if (a.kind==='spell' && A.soleGraveyardReturnSpell?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && (A.solePutFromHandShape?.(A.compiledSpellEffects(card)[0]) || A.graveyardExileRiderShape?.(A.compiledSpellEffects(card)[0]))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleRevealPiles?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};

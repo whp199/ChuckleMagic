@@ -112,6 +112,8 @@ const fourSeatState = () => ({
   spellsCastThisTurn: { player: { all: 1, noncreature: 0 }, ai: { all: 0, noncreature: 0 }, ai2: { all: 0, noncreature: 0 }, ai3: { all: 0, noncreature: 0 } },
   // EDHREC cluster 65 — the seats' casts by name this game (Approach of the Second Sun).
   spellsCastThisGame: { player: { 'Approach of the Second Sun': 1 }, ai: {}, ai2: { 'Lightning Bolt': 2 }, ai3: {} },
+  // EDHREC cluster 66 — the seats with no maximum hand size for the rest of the game (Sea Gate Restoration).
+  noMaximumHandSize: { ai2: true },
   // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
   tokensCreatedThisTurn: { player: 0, ai: 1, ai2: 0, ai3: 0 },
   attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },

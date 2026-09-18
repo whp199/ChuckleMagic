@@ -1,5 +1,7 @@
 import {combatPoisonShape} from './playerCounters';
 import {selectionShapeForItem,resolveLibrarySelection} from './librarySelectionResolution';
+// EDHREC cluster 66 — the card-selection spells (Valakut Awakening's hand choice, Gitaxian Probe's look).
+import {handBottomDrawForItem,resolveHandBottomDraw,lookHandRequest,finishLookHand} from './cardSelectionResolution';
 import {randomDiscardShape} from './randomDiscardShape';
 import {resolveRandomDiscard} from './randomDiscardResolution';
 import {splitLandSearchShape} from './splitLandSearchShape';
@@ -163,6 +165,8 @@ import {
   // 0.8.4 S16 — the copy-a-spell shapes and the spell spec the retarget ask
   // is validated against.
   soleCopySpell, soleCopyThatSpell, compiledSpellTargetSpec,
+  // EDHREC cluster 66 — Gitaxian Probe's look (engine/cardSelectionShape.js).
+  lookHandSpellShape,
   // 0.8.5 S19 — an ability naming two targets with different specs (Oko's −5).
   sequencedTargetSpecs } from './abilities';
 import { matchesFilter } from './abilityCosts';
@@ -1847,6 +1851,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
 
   if(card.isTrigger&&card.upkeepPayment)return resolveUpkeepPayment(state,item,ctx);
   if(selectionShapeForItem(item))return resolveLibrarySelection(state,item,ctx);
+  if(handBottomDrawForItem(item))return resolveHandBottomDraw(state,item,ctx);
   if(card.isTrigger&&landReturnShape(card.ability))return resolveLandReturn(state,item,ctx);
   if(splitLandSearchShape(card))return resolveSplitLandSearch(state,item,ctx);
   const departureReturn=resolveDepartureReturn(state,item,ctx);
@@ -2877,6 +2882,31 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           : `[Stack Resolve] "${card.name}": ${labelFor(controller)} targets ${labelFor(named)} — ${labelFor(named)} draws ${drawLose.draw} and loses ${drawLose.lose} life.`] },
         drawLoseFor(named), controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
+    }
+    // EDHREC cluster 66 — "Look at target player's hand. Draw a card."
+    // (Gitaxian Probe). The player is the same choice Sign in Blood makes
+    // above and Oildeep Gearhulk's trigger makes: the seat a practice or
+    // model seat NAMED when it is a legal player target now, else the
+    // fullest opposing hand by policy; a human chooses among the live
+    // opponents. Then the look: a human sees that hand in the picker with
+    // nothing to pick and confirms into the draw; the log records the look
+    // by COUNT, so an opposing hand is never spelled out to the table.
+    // A stamped seat that has left the game is an illegal target and the
+    // spell does nothing (CR 608.2b).
+    const lookHand = spells.length ? lookHandSpellShape(spells) : null;
+    if (lookHand) {
+      const named = item.targetCardId && legalPlayerTargets(state, controller).includes(item.targetCardId) ? item.targetCardId : null;
+      const peek = named ? { seat: named } : chosenSeatFor(state, item, controller, {
+        purpose: 'handPeek', among: opponentsOf(state, controller), sourceCardName: card.name,
+        prompt: `"${card.name}" — choose a player whose hand to look at`
+      });
+      if (peek.state) return { handled: true, state: peek.state };
+      if (peek.refused) return declineWith(`[Stack Resolve] "${card.name}": ${peek.refused} — no legal target, nothing happens.`);
+      const theirs = state[zoneKey(peek.seat, 'Hand')] || [];
+      if (seatIsHuman(state, controller) && theirs.length) {
+        return { handled: true, state: { ...state, pendingResolutionChoice: lookHandRequest(state, item, peek.seat) } };
+      }
+      return { handled: true, state: finishLookHand(state, item, peek.seat, ctx) };
     }
   }
 

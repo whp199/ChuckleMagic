@@ -90,6 +90,8 @@ export const SIDE_KEYED_MAPS = new Set([
   'commanderDamage', 'lifeLostThisTurn', 'lifeGainedThisTurn', 'drawsThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn',
   // EDHREC cluster 65 — the seat's casts by name this game (Approach of the Second Sun).
   'spellsCastThisGame',
+  // EDHREC cluster 66 — the seat's "no maximum hand size for the rest of the game" (Sea Gate Restoration).
+  'noMaximumHandSize',
   // EDHREC — tokens created / attackers declared this turn (Idol of Oblivion, Minas Tirith).
   'tokensCreatedThisTurn', 'attackedWithThisTurn',
   // EDHREC — the seat's next-spell shield (Mistrise Village) and the turn's

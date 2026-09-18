@@ -1007,6 +1007,11 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      Y'shtola's named registry entry emits it); a
       //                      model minting extra steps would let one bad
       //                      resolution rewrite the turn
+      //   SET_NO_MAX_HAND_SIZE
+      //                      EDHREC cluster 66: Sea Gate Restoration's "no
+      //                      maximum hand size for the rest of the game" is
+      //                      the compiled atom's emission; a model granting
+      //                      itself one would skip every cleanup discard.
       //   ADD_COMBAT_PHASE   EDHREC cluster 61: the additional combat phase is
       //                      the compiled atom's emission (Aggravated Assault,
       //                      Aurelia, Moraug …), withheld on ADD_END_STEP's

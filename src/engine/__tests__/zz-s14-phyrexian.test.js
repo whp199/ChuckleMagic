@@ -58,8 +58,10 @@ describe('S14 — the solver', () => {
   it('the AI casts Gitaxian Probe off an Island for 2 life', () => {
     const probe = card('ai_probe', 'Gitaxian Probe', 'Sorcery', "({U/P} can be paid with either {U} or 2 life.)\nLook at target player's hand.\nDraw a card.", { manaCost: '{U/P}', cmc: 1 });
     const s = base({ aiBattlefield: [card('ai_mtn', 'Mountain', 'Basic Land — Mountain', '')], aiHand: [probe] });
-    const { state: after } = applyAiAction(s, { type: 'CAST_SPELL', cardId: 'ai_probe' }, { tokensData: [] });
+    // EDHREC cluster 66 — the Probe targets a player now, so the cast names one.
+    const { state: after } = applyAiAction(s, { type: 'CAST_SPELL', cardId: 'ai_probe', targetCardId: 'player' }, { tokensData: [] });
     expect(after.stack.map(i => i.card.name)).toEqual(['Gitaxian Probe']);
+    expect(after.stack[0].targetCardId).toBe('player');
     expect(after.aiLife).toBe(38);
   });
   it('the reminder sentence is a property the solver serves', () => {
