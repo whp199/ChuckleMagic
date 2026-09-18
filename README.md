@@ -10,18 +10,21 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.18.0** adds the additional combat phase (Aggravated Assault,
-Aurelia, Moraug, Combat Celebrant's exert and their family) and the
-multi-target blink and mass phase-out (Ghostly Flicker, Eerie Interlude,
-Clever Concealment, Brago), serves Goldspan Dragon's attack trigger, gives a
-reasoning model room to answer, and walks a four-seat pod to combat properly;
-it ships a round-3 showcase pod of three new lists. See the
-[release notes](docs/milestones/encore-and-interlude-0180.md) for scope and
+Version **0.19.0** adds the attack payoffs (Adeline, Hero of Bladehold,
+Goblin Rabblemaster, Legion Warboss, Shared Animosity, Reconnaissance), the
+symmetric mass reanimation (Living Death, Twilight's Call, Rally the
+Ancestors, Thrilling Encore) and the conditional spells (Flare of Fortitude,
+Unbreakable Formation, Tragic Slip, Culling Ritual, All Is Dust, Approach of
+the Second Sun), and names a model seat's refusal for what it is. See the
+[release notes](docs/milestones/rally-and-ruin-0190.md) for scope and
 validation.
 
-Version 0.17.0 added hand-to-battlefield puts and the typed graveyard exile
-and three faceoff hardening passes ([release notes](docs/milestones/sneaks-and-shamans-0170.md));
-0.16.0 added fight, imprint, the reanimation Auras, gift and dash
+Version 0.18.0 added the additional combat phase, the multi-target blink and
+mass phase-out, Goldspan Dragon's trigger and the round-3 showcase pod
+([release notes](docs/milestones/encore-and-interlude-0180.md)); 0.17.0
+added hand-to-battlefield puts and the typed graveyard exile
+([release notes](docs/milestones/sneaks-and-shamans-0170.md)); 0.16.0 added
+fight, imprint, the reanimation Auras, gift and dash
 ([release notes](docs/milestones/fights-gifts-getaways-0160.md)).
 
 Version 0.15.1 added Etali’s entry, poison and proliferate, infect/wither,
@@ -61,8 +64,8 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.18.0 expands Commander rules support with the additional combat
-phase and the multi-target blink. See the [release notes](docs/milestones/encore-and-interlude-0180.md).
+Version 0.19.0 expands Commander rules support with the attack payoffs, the
+symmetric mass reanimation and the conditional spells. See the [release notes](docs/milestones/rally-and-ruin-0190.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Release 0.19.0 — Rally and Ruin (2026-09-18).** Tagged v0.19.0 from
+this commit with clusters 63–65 (the attack payoffs; the symmetric mass
+reanimation; the conditional spells) and the fifth and sixth faceoff
+hardening passes (the refusal named; the round-3 game's two misresolutions)
+inside it; the release notes are
+[milestones/rally-and-ruin-0190.md](milestones/rally-and-ruin-0190.md).
+Validation at the tag: 10,830 tests plus one expected failure across 576
+files; lint/build with standing warnings; precon audit zero gaps; fixed
+top-1,000 930 buckets and 1,690/1,834 served rows with 115 gap cards; the
+last four-seat Practice pod passed in 133 s on turn 14 with zero stalls or
+refusals and no fallback lines over a 136-line log. 0.19.0 is the release
+baseline; clusters continue on main (next: the card-selection spells or the
+self-copy riders).
+
 **Development checkpoint after 0.18.0: cluster 65 — the conditional spells
 (2026-09-18).** [The conditional-spells
 milestone](milestones/edhrec-conditional-spells.md) serves Flare of
