@@ -378,6 +378,8 @@ export const loadScenario = async (spec) => {
     ...(spec.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     damageToPlayersThisTurn: {},
     spellsCastThisTurn: {},
+    // EDHREC cluster 65 — the seats' casts by name this game (Approach of the Second Sun).
+    ...(spec.spellsCastThisGame && typeof spec.spellsCastThisGame === 'object' ? { spellsCastThisGame: JSON.parse(JSON.stringify(spec.spellsCastThisGame)) } : {}),
     // EDHREC — the turn's tokens and attackers, stated by a scenario about
     // an "activate only if" ability (Idol of Oblivion, Minas Tirith).
     tokensCreatedThisTurn: { ...(spec.tokensCreatedThisTurn || {}) },
@@ -682,6 +684,9 @@ export const loadScenario = async (spec) => {
       instanceId: generateInstanceId('stack'),
       card: { ...data, instanceId: generateInstanceId(controller), owner: controller,
         ...(item.giftPromised === false || sides.includes(item.giftPromised) ? { giftPromised: item.giftPromised } : {}),
+        // EDHREC cluster 65 — the cast facts a conditional spell reads at resolution.
+        ...(item.castDuringOwnMain ? { castDuringOwnMain: true } : {}),
+        ...(['exile', 'graveyard', 'command'].includes(item.castFrom) ? { castFrom: item.castFrom } : {}),
         ...(item.dashed ? { dashed: true } : {}) },
       controller,
       targetCardId,
@@ -918,6 +923,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.blocksDeclaredBy?{blocksDeclaredBy:{...state.blocksDeclaredBy}}:{}),
     ...(state.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     ...(Object.values(state.lifeLostThisTurn||{}).some(n=>n>0)?{lifeLostThisTurn:{...state.lifeLostThisTurn}}:{}),
+    ...(Object.keys(state.spellsCastThisGame||{}).length?{spellsCastThisGame:JSON.parse(JSON.stringify(state.spellsCastThisGame))}:{}),
     ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),
     ...(state.pendingUntapTriggers?.length ? {pendingUntapTriggers:state.pendingUntapTriggers} : {}),
     // EDHREC cluster 61 — the additional combat phase's turn records.
@@ -977,6 +983,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       ...(i.isTrigger || i.card?.isTrigger ? { isTrigger: true } : {}),
       // EDHREC cluster 57 — a gift spell's promise (a seat, or false).
       ...(i.card?.giftPromised !== undefined ? { giftPromised: i.card.giftPromised } : {}),
+      ...(i.castDuringOwnMain ? { castDuringOwnMain: true } : {}),
+      ...(['exile', 'graveyard', 'command'].includes(i.castFrom) ? { castFrom: i.castFrom } : {}),
       // EDHREC cluster 58 — a spell cast for its dash cost.
       ...(i.card?.dashed ? { dashed: true } : {})
     }))

@@ -1,5 +1,38 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.18.0: cluster 65 — the conditional spells
+(2026-09-18).** [The conditional-spells
+milestone](milestones/edhrec-conditional-spells.md) serves Flare of
+Fortitude, Unbreakable Formation, Tragic Slip, Culling Ritual, All Is Dust
+and Approach of the Second Sun: the life lock Teferi's Protection stamps now
+carries a clock of its own (a turn-long row lapses at the cleanup step's
+teardown, a next-turn row keeps its other halves, and the lock alone grants
+no protection from everything); a rider printed as its own clause of an
+instant or sorcery folds onto the clause before it across the card's
+clauses — "Morbid — … instead if a creature died this turn" onto the pump,
+read off the turn's death flag, and "Addendum — If you cast this spell
+during your main phase …" onto the mass grant, read off a fact every cast
+now records on its stack item and a capture carries; "destroy each …" is
+the wipe reader's other verb and "with mana value N or less" its cap;
+"Add {B} or {G} for each permanent destroyed this way" rides the sweep as
+Deadly Tempest's life loss does, one colour added outright and a choice
+parked as the mana allocation the table asks; "each player sacrifices all
+permanents … that are one or more colors" is a sacrifice sweep by colour;
+Approach reads "cast from your hand" as a cast with no other origin stamped
+and "another spell named … this game" off the seat's casts by name this
+game, a map the cast bookkeeping keeps, mirrors and captures — the second
+such cast wins, any other tucks the card seventh from the top and gains the
+life. 10,830 tests pass plus one expected failure across 576 files (13
+new); lint with standing warnings. Fixed audit: 930 executable buckets,
+1,690/1,834 served rows, 115 cards with gaps (from 924, 1,686/1,836 and
+121; two cards now compile as one ability rather than two); deck D's corpus
+513/586 and the presets unchanged; no regressions. A fresh four-seat
+Practice pod reached GAME OVER on turn 14 after 133 s with zero stalls,
+zero refusals and zero fallback lines. Next: the card-selection spells
+(Gitaxian Probe's look, Expressive Iteration, Valakut Awakening, Sea Gate
+Restoration), or the self-copy riders (Sevinne's Reclamation, Chain of
+Vapor). 0.18.0 remains the release.
+
 **Development checkpoint after 0.18.0: cluster 64 — the symmetric mass
 reanimation (2026-09-18).** [The mass-reanimation
 milestone](milestones/edhrec-mass-reanimation.md) serves Living Death,

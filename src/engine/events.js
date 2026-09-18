@@ -2522,8 +2522,13 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   // `{ player, ai }` in that order at two seats, as before.
   const counts = withSpell.spellsCastThisTurn
     || Object.fromEntries(seatsOf(withSpell).map(seat => [seat, { all: 0, noncreature: 0 }]));
+  // EDHREC cluster 65 — the seat's casts of each NAME this game (Approach of
+  // the Second Sun's "you've cast another spell named … this game").
+  const spellName = stackItem.card?.name || '';
+  const gameCounts = withSpell.spellsCastThisGame || {};
   const counted = {
     ...withSpell,
+    ...(spellName ? { spellsCastThisGame: { ...gameCounts, [side]: { ...(gameCounts[side] || {}), [spellName]: (Number(gameCounts[side]?.[spellName]) || 0) + 1 } } } : {}),
     spellsCastThisTurn: {
       ...counts,
       [side]: {

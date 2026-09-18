@@ -5589,7 +5589,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       } : {}),
       ...(multiTargets ? { targetCardIds: multiTargets } : {}),
       ...(targetGroups ? {targetGroups, targetCardIds:targetGroups.map(g=>g.targetId), targetCardId:targetGroups[0]?.targetId??null} : {}),
-      ...(fixedSpellTargetSpec(card, gameStateRef.current, 'player') ? {castDuringOwnMain: gameStateRef.current.activePlayer==='player' && ['main1','main2'].includes(gameStateRef.current.currentPhase)} : {}),
+      // EDHREC cluster 65 — every cast records whether it happened in its
+      // controller's main phase (an addendum reads it at resolution).
+      castDuringOwnMain: gameStateRef.current.activePlayer==='player' && ['main1','main2'].includes(gameStateRef.current.currentPhase),
       countered: false,
       // EDHREC — whether this cast moved any mana (Boromir's "if no mana was
       // spent to cast it"); null in sandbox mode, where nothing is paid and

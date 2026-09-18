@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 64
+# EDHREC gaps after cluster 65
 
-The fixed top-1,000 audit has 121 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 115 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -51,9 +51,13 @@ Reconnaissance.
 mass reanimation: Living Death's swap, Twilight's Call and Balthor's
 "each player returns", Rally the Ancestors' X cap with its upkeep exile, and
 Thrilling Encore's died-this-turn pile.
-Next: the conditional spells (Flare of Fortitude's turn-long life lock,
-Unbreakable Formation's addendum, Tragic Slip's morbid, Culling Ritual, All
-Is Dust, Approach of the Second Sun).
+[Cluster 65](milestones/edhrec-conditional-spells.md) serves the conditional
+spells: Flare of Fortitude's turn-long life lock, Unbreakable Formation's
+addendum, Tragic Slip's morbid, Culling Ritual's capped sweep and mana, All
+Is Dust's sacrifice by colour, and Approach of the Second Sun's second cast.
+Next: the card-selection spells (Gitaxian Probe's look, Expressive
+Iteration, Valakut Awakening, Sea Gate Restoration), or the self-copy riders
+(Sevinne's Reclamation, Chain of Vapor).
 
 | Card | Served ability/access rows |
 |---|---:|
@@ -88,13 +92,11 @@ Is Dust, Approach of the Second Sun).
 | Ripples of Undeath | 0/1 |
 | Voice of Victory | 1/2 |
 | Mindbreak Trap | 0/1 |
-| Unbreakable Formation | 1/2 |
 | Conduit of Worlds | 1/2 |
 | Brotherhood Regalia | 2/3 |
 | Nesting Grounds | 1/2 |
 | Opposition Agent | 1/3 |
 | Six | 1/3 |
-| Culling Ritual | 0/1 |
 | Saw in Half | 0/1 |
 | Strionic Resonator | 0/1 |
 | Tibalt's Trickery | 0/1 |
@@ -127,7 +129,6 @@ Is Dust, Approach of the Second Sun).
 | Spelunking | 0/2 |
 | Mockingbird | 1/2 |
 | The Earth Crystal | 2/3 |
-| Flare of Fortitude | 0/1 |
 | Elspeth, Storm Slayer | 3/4 |
 | Chimil, the Inner Sun | 1/2 |
 | Dryad Arbor | 0/1 |
@@ -145,7 +146,6 @@ Is Dust, Approach of the Second Sun).
 | Breach the Multiverse | 0/1 |
 | Tempt with Discovery | 0/1 |
 | Tear Asunder | 0/1 |
-| Tragic Slip | 1/2 |
 | Beseech the Mirror | 0/2 |
 | Demonic Consultation | 0/1 |
 | Throne of Eldraine | 2/3 |
@@ -173,8 +173,6 @@ Is Dust, Approach of the Second Sun).
 | Razorkin Needlehead | 1/2 |
 | Monument to Endurance | 0/4 |
 | Last March of the Ents | 0/1 |
-| All Is Dust | 0/1 |
 | Evendo, Waking Haven | 2/4 |
-| Approach of the Second Sun | 0/1 |
 | Blightsteel Colossus | 1/2 |
 | The Soul Stone | 3/4 |

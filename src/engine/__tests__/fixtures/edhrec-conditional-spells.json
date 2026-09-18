@@ -1,0 +1,17 @@
+{
+  "note": "EDHREC cluster 65 — the conditional spells. Every rulesText is real Scryfall oracle text.",
+  "cards": [
+    { "name": "Flare of Fortitude", "typeLine": "Instant", "manaCost": "{2}{W}{W}", "cmc": 4, "keywords": [],
+      "rulesText": "You may sacrifice a nontoken white creature rather than pay this spell's mana cost.\nUntil end of turn, your life total can't change, and permanents you control gain hexproof and indestructible." },
+    { "name": "Unbreakable Formation", "typeLine": "Instant", "manaCost": "{2}{W}", "cmc": 3, "keywords": [],
+      "rulesText": "Creatures you control gain indestructible until end of turn.\nAddendum — If you cast this spell during your main phase, put a +1/+1 counter on each of those creatures and they gain vigilance until end of turn." },
+    { "name": "Tragic Slip", "typeLine": "Instant", "manaCost": "{B}", "cmc": 1, "keywords": [],
+      "rulesText": "Target creature gets -1/-1 until end of turn.\nMorbid — That creature gets -13/-13 until end of turn instead if a creature died this turn." },
+    { "name": "Culling Ritual", "typeLine": "Sorcery", "manaCost": "{2}{B}{G}", "cmc": 4, "keywords": [],
+      "rulesText": "Destroy each nonland permanent with mana value 2 or less. Add {B} or {G} for each permanent destroyed this way." },
+    { "name": "All Is Dust", "typeLine": "Kindred Sorcery — Eldrazi", "manaCost": "{7}", "cmc": 7, "keywords": [],
+      "rulesText": "Each player sacrifices all permanents they control that are one or more colors." },
+    { "name": "Approach of the Second Sun", "typeLine": "Sorcery", "manaCost": "{6}{W}", "cmc": 7, "keywords": [],
+      "rulesText": "If this spell was cast from your hand and you've cast another spell named Approach of the Second Sun this game, you win the game. Otherwise, put Approach of the Second Sun into its owner's library seventh from the top and you gain 7 life." }
+  ]
+}

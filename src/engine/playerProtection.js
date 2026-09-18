@@ -54,9 +54,12 @@ export const isLifeLocked = (state, side) => !!playerProtectionFor(state, side)?
  * Protection grants both at once, The One Ring only the first, and a second
  * grant in the same window widens rather than replaces.
  */
-export const stampPlayerProtection = (state, side, { everything = false, lifeLock = false, hexproof = false, source = null } = {}) => {
+export const stampPlayerProtection = (state, side, { everything = false, lifeLock = false, hexproof = false, until = null, source = null } = {}) => {
   const key = sideOf(side);
   const prev = playerProtectionFor(state, key) || {};
+  // EDHREC cluster 65 — a life lock for the TURN (Flare of Fortitude) lapses
+  // at the cleanup step; a next-turn grant already on the row keeps its clock.
+  const wanted = until || (everything || lifeLock ? 'nextTurn' : 'endOfTurn');
   return {
     ...state,
     playerProtection: {
@@ -68,18 +71,19 @@ export const stampPlayerProtection = (state, side, { everything = false, lifeLoc
         source: source || prev.source || null,
         // `until` is the next-turn halves' clock; hexproof alone has no
         // next-turn half to wait for and lapses at the cleanup step.
-        until: prev.until || (everything || lifeLock ? 'nextTurn' : 'endOfTurn')
+        until: prev.until === 'nextTurn' || wanted === 'nextTurn' ? 'nextTurn' : 'endOfTurn'
       }
     }
   };
 };
 
-/** The end-of-turn teardown: every seat's hexproof lapses; a row with nothing else left is removed. */
+/** The end-of-turn teardown: every seat's hexproof lapses, and a row whose whole clock was the turn (Flare of Fortitude's life lock) goes with it; a next-turn row keeps its other halves. */
 export const clearPlayerHexproof = (state) => {
   const rows = state?.playerProtection;
-  if (!rows || !Object.values(rows).some(row => row?.hexproof)) return state;
+  if (!rows || !Object.values(rows).some(row => row?.hexproof || row?.until === 'endOfTurn')) return state;
   const next = {};
   for (const [key, row] of Object.entries(rows)) {
+    if (row?.until === 'endOfTurn') continue;
     if (!row?.hexproof) { next[key] = row; continue; }
     if (row.everything || row.lifeLocked) { const rest = { ...row }; delete rest.hexproof; next[key] = rest; }
   }
@@ -102,6 +106,8 @@ export const protectionLogLine = (side, grant) => {
   if (grant.everything) parts.push('protection from everything');
   if (grant.hexproof && !grant.everything && !grant.lifeLocked) return `[Protection] ${who} has hexproof until end of turn${grant.source ? ` (${grant.source})` : ''}.`;
   if (grant.hexproof) parts.push('hexproof');
+  // EDHREC cluster 65 — the turn-long life lock says so.
+  if (grant.until === 'endOfTurn') return `[Protection] ${who}'s ${parts.join(' and ')} until end of turn${grant.source ? ` (${grant.source})` : ''}.`;
   // The human is "they"; every AI seat is "it" — the same two strings as
   // always for the two seats.
   return `[Protection] ${who} has ${parts.join(' and ')} until ${who === 'PLAYER' ? 'their' : 'its'} next turn${grant.source ? ` (${grant.source})` : ''}.`;

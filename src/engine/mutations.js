@@ -2416,6 +2416,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           updated = stampPlayerProtection(updated, side, {
             everything: mut.everything !== false,
             lifeLock: !!mut.lifeLock,
+            // EDHREC cluster 65 — the turn-long life lock's clock.
+            ...(mut.until ? { until: mut.until } : {}),
             source: mut.sourceName || null
           });
           logs.push(protectionLogLine(side, playerProtectionFor(updated, side)));
@@ -4763,6 +4765,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               if (filter.notSubtypes.some(t => names.includes(String(t).toLowerCase()))) return false;
             }
             if (filter.mvMax !== undefined && spellManaValue({ ...c, xValue: 0 }) > filter.mvMax) return false;
+            // EDHREC cluster 65 — All Is Dust: "permanents … that are one or more colors".
+            if (filter.colored && cardColors(c, wipeStatics).size === 0) return false;
             if (filter.mvMin !== undefined && spellManaValue({ ...c, xValue: 0 }) < filter.mvMin) return false;
             if (filter.toughnessMax !== undefined) {
               const t = effectiveStats(updated, c).toughness;
@@ -4830,6 +4834,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // Report every departure after the simultaneous move. Death
           // observers use the battlefield immediately before the wipe;
           // exiled permanents left but did not die.
+          // EDHREC cluster 65 — Culling Ritual's "Add {B} or {G} for each
+          // permanent destroyed this way": one colour adds outright; a choice
+          // parks the allocation the table asks (or answers for a practice seat).
+          if (mut.manaPerDestroyed?.length && casualties.length) {
+            const who = asSeat(controller, 'player'), colors = mut.manaPerDestroyed;
+            if (colors.length === 1) {
+              const currentLogs = logs.splice(0, logs.length);
+              updated = applyMutations({ ...updated, logHistory: currentLogs }, [{ type: 'ADD_MANA', controller: who, mana: { [colors[0]]: casualties.length } }], controller, { ...ctx, resolvingCard: null });
+              logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+            } else {
+              updated = { ...updated, pendingManaAllocation: { controller: who, amount: casualties.length, allowedColors: colors, sourceCardName: mut.sourceName || 'the sweep' } };
+              logs.push(`[Mana] ${labelFor(who)} adds ${casualties.length} mana among ${colors.map(c => `{${c}}`).join(' or ')} ("${mut.sourceName || 'the sweep'}").`);
+            }
+          }
           updated=observeGraveyardArrivals(beforeWipe,updated,ctx);
           casualties.forEach(({ card: dead, side, exiling }) => {
             const currentLogs = logs.splice(0, logs.length);

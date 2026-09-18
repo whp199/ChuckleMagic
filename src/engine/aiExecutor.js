@@ -618,8 +618,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
             : compileAbilities(card).some(a=>a.keyword==='exploit') || strayEntryTarget ? null : (action.targetCardId || null),
           ...modalFields,
           ...(groupedSpellTargets(card)?{targetGroups:action.targetGroups.map(g=>({...g})),targetCardIds:action.targetGroups.map(g=>g.targetId),targetCardId:action.targetGroups[0]?.targetId??null}:{}),
-          ...(fixedSpellTargetSpec(card, updated, 'ai') ? {targetCardIds:[...action.targetCardIds],targetCardId:action.targetCardIds[0],
-            castDuringOwnMain: updated.activePlayer === 'ai' && ['main1','main2'].includes(updated.currentPhase)} : {}),
+          ...(fixedSpellTargetSpec(card, updated, 'ai') ? {targetCardIds:[...action.targetCardIds],targetCardId:action.targetCardIds[0]} : {}),
+          // EDHREC cluster 65 — every cast records whether it happened in its
+          // controller's main phase (an addendum reads it at resolution).
+          castDuringOwnMain: updated.activePlayer === 'ai' && ['main1','main2'].includes(updated.currentPhase),
           // EDHREC — a fight spell's targets in spec order, the first also the
           // item's single target so every identity stamp and fizzle check reads it.
           ...(sequencedSpellTargetSpecs(card) && Array.isArray(action.targetCardIds) && action.targetCardIds.length

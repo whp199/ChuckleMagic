@@ -88,6 +88,8 @@ export const SIDE_PREFIXES = [
 /** Top-level maps keyed by seat: { player: …, ai: …, ai2: … }. Depth 0 only. */
 export const SIDE_KEYED_MAPS = new Set([
   'commanderDamage', 'lifeLostThisTurn', 'lifeGainedThisTurn', 'drawsThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn',
+  // EDHREC cluster 65 — the seat's casts by name this game (Approach of the Second Sun).
+  'spellsCastThisGame',
   // EDHREC — tokens created / attackers declared this turn (Idol of Oblivion, Minas Tirith).
   'tokensCreatedThisTurn', 'attackedWithThisTurn',
   // EDHREC — the seat's next-spell shield (Mistrise Village) and the turn's

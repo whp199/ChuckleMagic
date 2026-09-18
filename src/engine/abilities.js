@@ -985,6 +985,19 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 63 — Legion Warboss's token rider, ahead of the generic
   // "gains … until end of turn" reader that would otherwise take the sentence.
   { re: /^that token gains haste until end of turn and attacks this combat if able\.?$/i, build: () => ({ kind: 'tokenHasteAttackRider' }) },
+  // EDHREC cluster 65 — the conditional spells. The addendum and the morbid
+  // riders fold onto the clause before them across the card's clauses
+  // (foldSpellRiders); the wipe's mana rider folds onto the sweep the way
+  // Deadly Tempest's life loss does; "destroy each …" is the wipe reader's
+  // other verb; All Is Dust is a sacrifice sweep by colour.
+  { re: /^addendum — if you cast this spell during your main phase, put a \+1\/\+1 counter on each of those creatures and they gain vigilance until end of turn\.?$/i,
+    build: () => ({ kind: 'addendumRider', counters: 1, keywords: ['vigilance'] }) },
+  { re: /^morbid — that creature gets ([+-]\d+)\/([+-]\d+) until end of turn instead if a creature died this turn\.?$/i,
+    build: (m) => ({ kind: 'morbidPumpRider', power: Number(m[1]), toughness: Number(m[2]) }) },
+  { re: /^add (\{[WUBRGC]\}(?: or \{[WUBRGC]\})*) for each permanent destroyed this way\.?$/i,
+    build: (m) => ({ kind: 'wipeManaRider', colors: [...m[1].matchAll(/\{([WUBRGC])\}/g)].map(x => x[1]) }) },
+  { re: /^each player sacrifices all permanents they control that are one or more colors\.?$/i,
+    build: () => ({ kind: 'wipe', filter: 'permanent', side: 'both', sacrifice: true, colored: true }) },
   // EDHREC cluster 64 — Rally the Ancestors: the X-capped mass return and
   // the upkeep exile that rides it (folded onto the return by the sentence
   // reader; alone it re-reads unparsed).
@@ -1018,6 +1031,9 @@ const EFFECT_TEMPLATES = [
 
   {re:/^destroy each nonland permanent with mana value x whose controller was dealt combat damage by this creature this turn\.?$/i,
     build:()=>({kind:'damagedPlayerWipe'})},
+  // EDHREC cluster 65 — "destroy each …" as the wipe reader's other verb
+  // (Culling Ritual), AFTER Steel Hellkite's own sentence above.
+  { re: /^destroy each (.+?)\.?$/i, build: (m, sentence) => parseWipeFilter(m[1].trim()) || { kind: 'unparsed', raw: sentence } },
   {re:/^activate only once each turn\.?$/i,build:()=>({kind:'activationLimit',limit:1})},
   // EDHREC cluster 62 — the multi-target blink and the mass phase-out on the
   // fixed-target session: "Exile two target artifacts, creatures, and/or
@@ -3626,7 +3642,16 @@ function parseWipeFilter(raw) {
     powerGt = Number(powerFloor[1]) - 1;
     text = text.slice(0, powerFloor.index).trim();
   }
-  const withPower = (atom) => (atom && powerGt !== undefined ? { ...atom, powerGt } : atom);
+  // EDHREC cluster 65 — a MANA VALUE cap (Culling Ritual's "nonland permanent
+  // with mana value 2 or less"), the applier's `mvMax`; stripped before the
+  // type is read, like the power floor.
+  let mvMax;
+  const mvCap = text.match(/\s+with mana value (\d+) or less$/);
+  if (mvCap) {
+    mvMax = Number(mvCap[1]);
+    text = text.slice(0, mvCap.index).trim();
+  }
+  const withPower = (atom) => (atom ? { ...atom, ...(powerGt !== undefined ? { powerGt } : {}), ...(mvMax !== undefined ? { mvMax } : {}) } : atom);
 
   const TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'permanent', 'battle'];
   const nonToken=text.match(/^nontoken (creatures|artifacts|enchantments|planeswalkers|lands|permanents|battles)$/);
@@ -4954,6 +4979,14 @@ const parseSentence = (sentence, depth = 0) => {
       { kind: 'phaseOut', all: 'you', raw: sentence }
     ];
   }
+  // EDHREC cluster 65 — Flare of Fortitude: the life lock for the TURN (the
+  // same stamp, lapsing at the cleanup step) beside the mass grant.
+  if (/^until end of turn, your life total can'?t change, and permanents you control gain hexproof and indestructible\.?$/i.test(sentence)) {
+    return [
+      { kind: 'playerProtection', who: 'you', everything: false, lifeLock: true, until: 'endOfTurn', raw: sentence },
+      { kind: 'massGrant', keywords: ['hexproof', 'indestructible'], protection: [], filter: null, scope: 'permanent', raw: sentence }
+    ];
+  }
   const selfTapped = sentence.match(/^if (?:this (?:artifact|creature|permanent|land)|it) is tapped,\s*(.+)$/i);
   if (selfTapped) {
     const then = parseSentence(deconjugate(selfTapped[1].trim()), depth + 1);
@@ -5439,6 +5472,10 @@ export const parseEffectAtoms = (right) => {
   // the three-step swap, one applier.
   if(/^each player exiles all creature cards from their graveyard, then sacrifices all creatures they control, then puts all cards they exiled this way onto the battlefield\.?$/i.test(wholeText))
     return [{kind:'livingDeath',raw:wholeText}];
+  // EDHREC cluster 65 — Approach of the Second Sun, read whole: the win on
+  // the second cast from hand, else the tuck seventh from the top and the life.
+  const secondSun = wholeText.match(/^if this spell was cast from your hand and you['’]ve cast another spell named (.+?) this game, you win the game\. otherwise, put \1 into its owner['’]s library seventh from the top and you gain (\d+) life\.?$/i);
+  if (secondSun) return [{ kind: 'secondSunApproach', name: secondSun[1], depth: 7, life: Number(secondSun[2]), raw: wholeText }];
   if(/^each player returns all creature cards from their graveyard to the battlefield\.?$/i.test(wholeText))
     return [{kind:'returnAllGraveyard',cardType:'creature',each:true,raw:wholeText}];
   const eachColored=wholeText.match(/^each player returns all (white|blue|black|red|green) and all (white|blue|black|red|green) creature cards from their graveyard to the battlefield\.?$/i);
@@ -7241,8 +7278,37 @@ const compilePrintedAbilities = (card) => {
     });
     return {...a,...(effects?{effects}:{}),...(a.modes?{modes:a.modes.map(ownGrants)}:{})};
   };
-  return withQuotedGrants(linkExilePermission(abilities.map(ownGrants)), card);
+  return withQuotedGrants(linkExilePermission(foldSpellRiders(abilities.map(ownGrants), card)), card);
 };
+
+// EDHREC cluster 65 — a rider printed as its own clause of an instant or
+// sorcery folds onto the clause before it: Tragic Slip's "Morbid — That
+// creature gets -13/-13 until end of turn instead …" onto the pump, and
+// Unbreakable Formation's "Addendum — If you cast this spell during your
+// main phase, …" onto the mass grant. A rider with no partner re-reads
+// unparsed, so the card falls to the enactor whole rather than half.
+const SPELL_RIDER_PARTNERS = { morbidPumpRider: 'pump', addendumRider: 'massGrant' };
+function foldSpellRiders(abilities, card) {
+  if (!/\binstant\b|\bsorcery\b/i.test(card?.typeLine || '')) return abilities;
+  if (!abilities.some(a => a.kind === 'spell' && a.effects?.length === 1 && SPELL_RIDER_PARTNERS[a.effects[0].kind])) return abilities;
+  const out = [];
+  for (const a of abilities) {
+    const rider = a.kind === 'spell' && a.effects?.length === 1 && SPELL_RIDER_PARTNERS[a.effects[0].kind] ? a.effects[0] : null;
+    if (!rider) { out.push(a); continue; }
+    const prev = out.length ? out[out.length - 1] : null;
+    const partner = prev?.kind === 'spell' && prev.effects?.length ? prev.effects[prev.effects.length - 1] : null;
+    if (partner?.kind === SPELL_RIDER_PARTNERS[rider.kind]) {
+      const merged = rider.kind === 'morbidPumpRider'
+        ? { ...partner, morbid: { power: rider.power, toughness: rider.toughness } }
+        : { ...partner, addendum: { counters: rider.counters, keywords: rider.keywords } };
+      out[out.length - 1] = { ...prev, effects: [...prev.effects.slice(0, -1), merged], raw: `${prev.raw || ''} ${a.raw || ''}`.trim(),
+        ...(prev.effectText ? { effectText: `${prev.effectText} ${a.raw || ''}`.trim() } : {}) };
+      continue;
+    }
+    out.push({ ...a, effects: [{ kind: 'unparsed', raw: rider.raw || a.raw }], confidence: 'unparsed' });
+  }
+  return out;
+}
 
 export const compileAbilities = (card, statics) => [
   ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : compilePrintedAbilities(card).map(a => withOwnRansomOnly(a, card))),
@@ -10853,6 +10919,16 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 57 — "You and …": the caster's own hexproof.
         if (e.alsoYou && (e.keywords || []).some(k => String(k).toLowerCase() === 'hexproof'))
           out.push({ type: 'GRANT_PLAYER_HEXPROOF', side: controller, sourceName: sourceCard?.name });
+        // EDHREC cluster 65 — Unbreakable Formation's addendum: cast during
+        // its controller's main phase, the same creatures also get a +1/+1
+        // counter each and vigilance for the turn.
+        if (e.addendum) {
+          if (ctx.castDuringOwnMain) {
+            out.push({ type: 'LOG_MESSAGE', message: `[Addendum] "${sourceCard?.name || 'The spell'}" was cast during its controller's main phase.` });
+            for (const id of ids) out.push({ type: 'ADD_COUNTER', cardId: id, counterType: '+1/+1', amount: e.addendum.counters });
+            out.push({ type: 'GRANT_TEMP', cardIds: ids, flags: e.addendum.keywords });
+          } else out.push({ type: 'LOG_MESSAGE', message: `[Addendum] "${sourceCard?.name || 'The spell'}" was not cast during its controller's main phase — no counters.` });
+        }
         break;
       }
 
@@ -10966,9 +11042,15 @@ export const toMutations = (ability, ctx = {}) => {
         }
         break;
       }
-      case 'pump':
-        if (targetId) out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: e.power, tempToughness: e.toughness });
+      case 'pump': {
+        if (!targetId) break;
+        // EDHREC cluster 65 — Tragic Slip's morbid: the larger numbers
+        // INSTEAD when a creature died this turn.
+        const morbid = e.morbid && !!state?.creatureDiedThisTurn;
+        if (morbid) out.push({ type: 'LOG_MESSAGE', message: `[Morbid] "${sourceCard?.name || 'The spell'}": a creature died this turn.` });
+        out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: morbid ? e.morbid.power : e.power, tempToughness: morbid ? e.morbid.toughness : e.toughness });
         break;
+      }
 
       // 0.7.4 T7 — the self grant: lands on the resolving source, silence
       // without one.
@@ -12000,7 +12082,10 @@ export const toMutations = (ability, ctx = {}) => {
         // 0.3.4 V4: `exile` rides on the same mutation — Farewell's four
         // modes are all "Exile all <type>".
         out.push({
-          type: 'DESTROY_ALL',
+          // EDHREC cluster 65 — "each player sacrifices all …" (All Is Dust)
+          // is the same sweep as a sacrifice: nothing regenerates or survives
+          // by indestructible.
+          type: e.sacrifice ? 'SACRIFICE_ALL' : 'DESTROY_ALL',
           filter: {
             // 0.7.13 — a compound filter arrives as an array already; the
             // applier has always read this disjunctively.
@@ -12010,10 +12095,38 @@ export const toMutations = (ability, ctx = {}) => {
             ...(e.nontoken ? {nontoken:true} : {}),
             // EDHREC — the printed power floor (Dusk, Elspeth's −3), live power.
             ...(e.powerGt !== undefined ? { powerGt: e.powerGt } : {}),
+            // EDHREC cluster 65 — the mana-value cap and the colour gate.
+            ...(e.mvMax !== undefined ? { mvMax: e.mvMax } : {}),
+            ...(e.colored ? { colored: true } : {}),
             ...thresholdFields
           },
           exile: !!e.exile
         });
+        break;
+      }
+      // EDHREC cluster 65 — Culling Ritual's "Add {B} or {G} for each
+      // permanent destroyed this way": the count exists only inside the
+      // applier, so the rider is a flag on the sweep, as the life loss is.
+      case 'wipeManaRider': {
+        const wipeMut = [...out].reverse().find(m => m.type === 'DESTROY_ALL' || m.type === 'SACRIFICE_ALL');
+        if (wipeMut) { wipeMut.manaPerDestroyed = e.colors; wipeMut.sourceName = sourceCard?.name || null; }
+        break;
+      }
+      // EDHREC cluster 65 — Approach of the Second Sun. "Cast from your hand"
+      // is a cast with no other origin stamped; the count is the seat's casts
+      // of that name this game, this one included.
+      case 'secondSunApproach': {
+        if (!state || !sourceCard?.instanceId) break;
+        const fromHand = !ctx.castFrom || ctx.castFrom === 'hand';
+        const casts = Number(state.spellsCastThisGame?.[seat]?.[e.name]) || 0;
+        if (fromHand && casts >= 2) {
+          out.push({ type: 'LOG_MESSAGE', message: `[Spell] "${e.name}" was cast from hand for the second time this game.` });
+          out.push({ type: 'WIN_GAME', winner: controller, sourceName: sourceCard.name });
+          break;
+        }
+        out.push({ type: 'LOG_MESSAGE', message: `[Spell] "${e.name}": ${fromHand ? `the ${casts <= 1 ? 'first' : 'only'} cast from hand this game` : 'not cast from hand'} — it goes back into the library.` });
+        out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'library', position: e.depth - 1 });
+        out.push({ type: 'CHANGE_LIFE', target: controller, amount: e.life });
         break;
       }
 
@@ -12190,8 +12303,9 @@ export const toMutations = (ability, ctx = {}) => {
       // turn (The One Ring), with Teferi's Protection's life lock riding it.
       case 'playerProtection':
         out.push({
-          type: 'GRANT_PLAYER_PROTECTION', side: controller, everything: true,
-          ...(e.lifeLock ? { lifeLock: true } : {}), sourceName: sourceCard?.name
+          // EDHREC cluster 65 — a life lock alone (Flare of Fortitude) grants no protection from everything.
+          type: 'GRANT_PLAYER_PROTECTION', side: controller, everything: e.everything !== false,
+          ...(e.lifeLock ? { lifeLock: true } : {}), ...(e.until ? { until: e.until } : {}), sourceName: sourceCard?.name
         });
         break;
       // 0.8.4 S18 — phasing. "All permanents you control" names the side;
