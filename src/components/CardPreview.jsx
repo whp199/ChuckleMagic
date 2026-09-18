@@ -13,8 +13,9 @@ import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers'
  * That is the whole argument. Locked to a sidebar slot, the readable copy of a
  * card was unreachable exactly when it was most needed — browsing a graveyard,
  * picking from a tutor, reading a modal's options — because a full-screen
- * picker covers the sidebar. So this renders ABOVE those pickers (z-index sits
- * over the zone browser and the search modal) and moves with the pointer.
+ * picker covers the sidebar. So this renders ABOVE those pickers (its layer
+ * sits over every overlay a card can be hovered inside) and moves with the
+ * pointer.
  *
  * Its own hooks live here rather than in Tabletop: a mousemove listener that
  * re-rendered the whole table on every pixel would be a real cost, and
@@ -23,6 +24,13 @@ import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers'
 const CARD_W = 300;   // a Scryfall "normal" is 488×680; this is a readable half
 const CARD_H = 418;
 const GAP = 18;
+// The preview's layer: above every overlay a card can be hovered inside — the
+// zone browser and the search modal (2000), the mulligan panel (4000) and the
+// resolution portal (5000) — and below only the Judge modal (9999), which
+// shows no cards. Bug report #1 on the tracker: at 3000 the preview rendered
+// UNDER the mulligan panel, whose backdrop blur "frosted" the hovered card.
+// The ordering is pinned by card-preview-layer-source.test.js.
+const Z_INDEX = 6000;
 
 export default function CardPreview({ card, statics }) {
   const [pos, setPos] = useState(null);
@@ -59,7 +67,7 @@ export default function CardPreview({ card, statics }) {
     <div
       aria-hidden="true"
       style={{
-        position: 'fixed', left, top, width: w, zIndex: 3000,
+        position: 'fixed', left, top, width: w, zIndex: Z_INDEX,
         pointerEvents: 'none',            // never eat a click meant for the board
         display: 'flex', flexDirection: 'column', gap: '6px'
       }}

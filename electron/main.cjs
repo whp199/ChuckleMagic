@@ -1,6 +1,7 @@
 // Electron main process. CommonJS (.cjs) because package.json is "type": "module".
-const { app, BrowserWindow, shell, Menu, ipcMain } = require('electron');
+const { app, BrowserWindow, shell, Menu, ipcMain, screen } = require('electron');
 const path = require('path');
+const { windowGeometryFor, relaxMinimumSizeInFullScreen } = require('./windowGeometry.cjs');
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 
@@ -147,11 +148,16 @@ ipcMain.handle('read-personas', async () => {
 });
 
 const createWindow = () => {
+  // Sized to the display the window opens on (a window given no position is
+  // centred on the primary display), so neither the window nor its minimum
+  // is ever taller than the work area — and the minimum is lifted while the
+  // window is fullscreen. Bug report #2 on the tracker (Windows 10): with a
+  // fixed 1280×800 minimum, a display shorter than that had the maximized or
+  // fullscreen window laid out taller than the screen, the hand under the
+  // taskbar. The rules are in windowGeometry.cjs, with their test.
+  const geometry = windowGeometryFor(screen.getPrimaryDisplay().workAreaSize);
   const win = new BrowserWindow({
-    width: 1512,
-    height: 900,
-    minWidth: 1280,
-    minHeight: 800,
+    ...geometry,
     backgroundColor: '#07050a',
     autoHideMenuBar: true,
     webPreferences: {
@@ -161,6 +167,8 @@ const createWindow = () => {
       sandbox: true
     }
   });
+  relaxMinimumSizeInFullScreen(win, () =>
+    windowGeometryFor(screen.getDisplayMatching(win.getBounds()).workAreaSize));
 
   // External links (setup-wizard guides etc.) open in the system browser
   win.webContents.setWindowOpenHandler(({ url }) => {

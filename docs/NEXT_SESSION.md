@@ -1,5 +1,38 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.19.0: the tracker's first two bug reports
+(2026-09-18).** Two work items filed on the project's issue tracker on
+2026-09-12 against 0.14.0, both fixed on main. #1 "UI overlay during
+mulligan": the hovered-card preview — the readable copy that follows the
+pointer — rendered at layer 3000 while the mulligan panel sits at 4000 with a
+16-px backdrop blur, so a card hovered in the opening hand showed as a frosted
+shape behind the panel. The preview now declares one named layer, 6000:
+above every overlay a card can be hovered inside (the zone browser and the
+search modal at 2000, the mulligan panel at 4000, the resolution portal at
+5000) and below only the Judge modal (9999), which shows no cards;
+`card-preview-layer-source.test.js` pins that ordering against every
+`zIndex` in the components. #2 "Fullscreen bottom area blocked by taskbar"
+(Windows 10): the window was created with a fixed 1280×800 minimum whatever
+the display, and Windows enforces a window's minimum on its own maximize and
+fullscreen resizes, so on a display shorter than 800 logical pixels — a
+1366×768 panel less its taskbar, or a 1080p panel at 150% scaling, 1280×720
+to the app — the window was laid out taller than the screen with the hand
+under the taskbar. The sizing half reproduced on a 1280×720 virtual X
+display, where the app opened a 1280×800 window; the taskbar half is
+Windows' and is the reporter's to confirm. `electron/windowGeometry.cjs` now
+clamps the initial and minimum size to the work area of the display the
+window opens on, and lifts the minimum altogether while the window is
+fullscreen, restoring it against the display the window is on when it leaves
+(on Windows both fullscreen events fire before the bounds change, which is
+what lets the lift land first); the same 1280×720 display now gets a
+1280×720 window, 1366×768 gets 1366×768, and a 1920×1080 display keeps the
+1512×900 design size, with `window-geometry.test.js` pinning the rules.
+Neither fix is in a published build: 0.19.0 remains the release, and the
+reporter needs the next one to see them. 10,814 tests pass plus one expected
+failure across 577 files (8 new); lint with standing warnings. (A git-ignored
+scratch test under tmp/ from an earlier session reads a /tmp fixture that no
+longer exists and fails to load; it is not part of the suite.)
+
 **Release checkpoint 0.19.0 — Rally and Ruin (2026-09-18).** Tagged v0.19.0 from
 this commit with clusters 63–65 (the attack payoffs; the symmetric mass
 reanimation; the conditional spells) and the fifth and sixth faceoff
