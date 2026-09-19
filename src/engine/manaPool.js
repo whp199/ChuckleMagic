@@ -37,7 +37,7 @@ export const payManaPool = (pool,payment) => {
 export const manaSpentFor = (payment, free = false) => {
   if (free) return false;
   if (!payment) return null;
-  const tapped = (payment.tapPlan || []).some(t => !t.convoke);
+  const tapped = (payment.tapPlan || []).some(t => !t.convoke&&!t.improvise);
   const pool = COLORS.some(color => (payment.poolSpend?.[color] || 0) > 0) ||
     Object.values(payment.lotSpend || {}).some(lot => COLORS.some(color => (lot?.[color] || 0) > 0));
   return tapped || pool;

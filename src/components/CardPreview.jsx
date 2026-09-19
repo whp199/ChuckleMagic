@@ -1,3 +1,4 @@
+import {effectiveTypeLine} from '../engine/replacements';
 import { useEffect, useState } from 'react';
 import { normalizeCounters, getStats } from '../services/rules';
 import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers';
@@ -60,8 +61,9 @@ export default function CardPreview({ card, statics }) {
   const top = Math.min(Math.max(GAP, pos.y - h / 2), Math.max(GAP, window.innerHeight - h - GAP));
 
   const counters = normalizeCounters(card);
-  const buffed = (Object.keys(counters).length > 0 || card.tempPower > 0 || card.tempToughness > 0)
-    && card.power !== null && card.power !== undefined;
+  const stats = getStats(card, statics?.get?.(card.instanceId));
+  const buffed = /\bcreature\b/i.test(effectiveTypeLine(card, statics)) &&
+    (stats.power !== Number(card.power) || stats.toughness !== Number(card.toughness));
 
   return (
     <div
@@ -152,7 +154,7 @@ export default function CardPreview({ card, statics }) {
               backgroundColor: 'rgba(52, 211, 153, 0.14)', border: '1px solid rgba(52, 211, 153, 0.3)',
               padding: '2px 8px', borderRadius: '6px', backdropFilter: 'blur(4px)'
             }}>
-              now {getStats(card).power}/{getStats(card).toughness}
+              now {stats.power}/{stats.toughness}
             </span>
           )}
           {Object.entries(counters).map(([type, n]) => (

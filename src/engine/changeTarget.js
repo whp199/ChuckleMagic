@@ -6,8 +6,8 @@
 // that question for a copy's new targets; the change is written with the
 // same patch a copy is written with, and the becomes-the-target listeners
 // hear it. One occurrence is changed per resolution.
-import { compiledSpellEffects, toMutations } from './abilities';
-import { changeTargetShape, soleChangeTarget } from './changeTargetSpec';
+import { compiledSpellEffects, toMutations, soleModalClause } from './abilities';
+import { changeTargetSpec,soleChangeTarget } from './changeTargetSpec';
 import { copyTargetSlots, copyTargetCandidates, copyTargetPatch, copyTargetName } from './copyTargets';
 import { aimedPolarity, POLARITY } from './polarity';
 import { permanentValue } from './sequencedTargets';
@@ -15,6 +15,13 @@ import { findPermanent, seatIsHuman, isSeatId } from './seats';
 import { applyMutations } from './mutations';
 import { observeTargetEvents } from './targetEvents';
 import { registerResumer } from './resumers';
+
+export const changeTargetForItem = item => {
+  const ordinary=soleChangeTarget(compiledSpellEffects(item?.card));if(ordinary)return ordinary;
+  const modal=soleModalClause(item?.card);
+  const mode=modal&&item.chosenModes?.length===1&&modal.modes[item.chosenModes[0]];
+  return mode?soleChangeTarget([mode]):null;
+};
 
 const seatOfTarget = (state, id) => isSeatId(id) ? id : findPermanent(state, id)?.seat || null;
 
@@ -104,9 +111,11 @@ registerResumer('changeTarget', (request, ctx) => ({
     const { itemId, options } = request.payload;
     const item = state.stack.find(i => i.instanceId === itemId);
     if (!item) return state;
-    const shape = soleChangeTarget(compiledSpellEffects(item.card));
+    const shape = changeTargetForItem(item);
     if (!shape) return state;
     const pick = options[answers.at(-1)?.answer] || null;
+    const original=state.stack.find(i=>i.instanceId===item.targetCardId);
+    if(pick?.keep&&!shape.atom.optional||pick&&!pick.keep&&!changeTargetOptions(state,original)?.some(o=>JSON.stringify(o)===JSON.stringify(pick)))return state;
     const popStack = (s) => ({ ...s, stack: (s.stack || []).filter(i => i.instanceId !== itemId) });
     return settle({ state, item, card: item.card, controller: item.controller, ctx, shape, popStack, option: pick && pick.keep ? null : pick }).state;
   }
@@ -129,14 +138,28 @@ export const resolveChangeTarget = ({ state, item, card, controller, ctx, popSta
     const pick = aiChangeTarget(state, original, controller, options) || (shape.atom.optional ? null : options[0]);
     return settle({ state, item, card, controller, ctx, shape, popStack, option: pick });
   }
+  return {handled:true,state:{...state,pendingResolutionChoice:makeChangeTargetRequest(state,item,shape,options)}};
+};
+
+const makeChangeTargetRequest=(state,item,shape,options)=>{
+  const {card,controller}=item;
+  const original=state.stack.find(i=>i.instanceId===item.targetCardId);
   const labels = options.map(o => `Target ${o.index + 1}${o.mode !== undefined ? ` (mode ${o.mode + 1})` : ''}: ${copyTargetName(state, o.currentId)} → ${copyTargetName(state, o.targetId)}`);
   const choices = shape.atom.optional ? [...options, { keep: true }] : options;
-  return { handled: true, state: { ...state, pendingResolutionChoice: {
+  return {
     type: 'resolutionChoice', kind: 'options', controller, who: controller, audience: controller,
     sourceCardName: card.name, choiceLabel: 'new target',
-    choiceNote: `${changeTargetShape(compiledSpellEffects(card)[0])?.mode === 'single' ? 'Change the target' : 'Choose a new target'} of ${original.card.name}.`,
+    choiceNote: `${shape.atom.mode === 'single' ? 'Change the target' : 'Choose a new target'} of ${original.card.name}.`,
     labels: shape.atom.optional ? [...labels, 'Keep the current targets'] : labels,
     min: 1, max: 1, resumeKey: 'changeTarget', remainingSeats: [], answers: [],
     payload: { itemId: item.instanceId, options: choices }
-  } } };
+  };
+};
+
+export const expectedChangeTargetRequest=(state,item)=>{
+  if(!item||item.countered||item.card?.isAbility||item.card?.isTrigger)return null;
+  const shape=changeTargetForItem(item),original=state.stack.find(i=>i.instanceId===item.targetCardId);
+  if(!shape||!changeTargetSpec({effects:[shape.atom]},item.instanceId)?.legal(original,null,state))return null;
+  const options=changeTargetOptions(state,original);
+  return options?.length?makeChangeTargetRequest(state,item,shape,options):null;
 };

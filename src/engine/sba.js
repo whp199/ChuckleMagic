@@ -407,7 +407,7 @@ const sbaPass = (state,ctx={}) => {
       const toughness = statsOf(card).toughness;
       const lethalDamage = ((card.damageMarked > 0 && card.damageMarked >= toughness) || card.damageDeathtouch) &&
         !hasKeywordWithStatics(card, 'indestructible', statics);
-      if (!card.phasedOut && isCreature(card, statics) && hasPrintedToughness(card) && (toughness <= 0 || lethalDamage)) {
+      if (!card.phasedOut && isCreature(card, statics) && (hasPrintedToughness(card)||Number.isFinite(statics.get(card.instanceId)?.baseToughness)) && (toughness <= 0 || lethalDamage)) {
         if (toughness > 0 && lethalDamage && canRegenerate(card)) {
           staying.push(regenerateCard(card));changed=true;
           updated={...updated,logHistory:[...updated.logHistory,`[SBA] "${card.name}" regenerates instead of dying from lethal damage.`]};

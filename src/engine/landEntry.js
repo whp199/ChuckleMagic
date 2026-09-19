@@ -17,6 +17,8 @@
 import { zoneKey, asSeat, seatIsAi, opponentsOf, labelFor } from './seats';
 import { applyMutations } from './mutations';
 import { isLifeLocked } from './playerProtection';
+import {computeStatics} from './statics';
+import {effectiveTypeLine} from './replacements';
 
 // ---------- detectors ----------
 // An unknown controller reads the AI's keys, the bias this file always had.
@@ -186,7 +188,8 @@ const countIn = (clause) => {
  */
 const checkLandSatisfied = (card, battlefield, state, controller) => {
   const clause = tappedUnlessClause(card) || '';
-  const field = battlefield || [];
+  const statics=computeStatics(state);
+  const field = (battlefield || []).filter(c=>!c.phasedOut).map(c=>({...c,typeLine:effectiveTypeLine(c,statics)}));
   const isLandCard = (c) => type(c).includes('land');
 
   const needed = countIn(clause);

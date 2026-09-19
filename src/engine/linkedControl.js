@@ -49,6 +49,7 @@ export const settleLinkedControl=(state,{endOfTurn=false,departedSeat=null}={})=
    if(controller!==current&&seats.includes(controller)&&!isEliminated(state,controller)){
     delete next.suspendHaste;
     Object.assign(next,{summoningSickness:true,attacking:false,blocking:null,blockedBy:[]});
+    next.controlledSinceUpkeep=state.upkeepsBegun?.[controller]||0;
     delete next.attackingWalkerId;delete next.attackingPlayer;
     if(zone==='PhasedOut')next.phasedOutFrom=controller;
     put(zone==='PhasedOut'?key:zoneKey(controller,'Battlefield'),next);

@@ -1,3 +1,4 @@
+import {validCardNameAnswer} from './cardNames';
 import { resumeRequest } from './requests';
 import {validDamageAssignments} from './combatDistribution';
 
@@ -6,7 +7,7 @@ import {validDamageAssignments} from './combatDistribution';
 export const answerResolutionChoice = (state,answer,ctx={}) => {
   const req=state.pendingResolutionChoice;
   if (!req) return state;
-  const valid=req.kind==='damage' ? validDamageAssignments(req.assignments,answer) : req.kind==='cards' ? Array.isArray(answer) && answer.length >= (req.min??0) &&
+  const valid=req.kind==='cardName' ? validCardNameAnswer(req,answer) : req.kind==='damage' ? validDamageAssignments(req.assignments,answer) : req.kind==='cards' ? Array.isArray(answer) && answer.length >= (req.min??0) &&
     answer.length <= (req.max??req.cards.length) && (!req.exactOrNone || answer.length===0 || answer.length===req.max) &&
     new Set(answer).size===answer.length &&
     answer.every(id=>req.cards.some(c=>c.instanceId===id)&&(!req.selectableIds||req.selectableIds.includes(id)))

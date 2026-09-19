@@ -18,6 +18,7 @@ const castForbiddenReason=({name,controller,why,scope})=>{
 };
 
 export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
+ if(/\bland\b/i.test(card?.typeLine||''))return 'A land cannot be cast as a spell. Play it as a land instead.';
  const split=splitSecondProblem(state);if(split)return split;
  // EDHREC — "Your opponents can't cast spells during your turn." (Kutzil,
  // Malamet Exemplar; Grand Abolisher's spell half), Drannith Magistrate's

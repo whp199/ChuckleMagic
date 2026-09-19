@@ -20,8 +20,8 @@ export const creatureTypeNames = (card, statics = null) => {
   return CREATURE_TYPES.filter(type => new RegExp(`(?:^|\\s)${type}(?:$|\\s)`, 'i').test(subtype));
 };
 
-export const creatureCardHasType = (card, types) => /\bcreature\b/i.test(card?.typeLine || '') &&
-  creatureTypeNames(card).some(type => types.includes(type));
+export const creatureCardHasType = (card, types, statics=null) => /\bcreature\b/i.test(card?.typeLine || '') &&
+  creatureTypeNames(card,statics).some(type => types.includes(type));
 
 export const creatureTypePumpOptions = (state, controller, shape) => {
   const statics = computeStatics(state);

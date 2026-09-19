@@ -37,7 +37,7 @@ import { registerResumer } from './resumers';
 import { applyMutations as applyMutationsModule } from './mutations';
 
 const lower = (s) => String(s || '').toLowerCase();
-const typeOf = (card) => lower(card?.typeLine);
+const typeOf = (card,state=null) => lower(state?effectiveTypeLine(card,computeStatics(state)):card?.typeLine);
 
 /**
  * Map a trigger condition to an EVENT_CATALOG kind. Order matters: landfall
@@ -45,6 +45,7 @@ const typeOf = (card) => lower(card?.typeLine);
  * "enters" case, and combat damage before the bare "deals damage".
  */
 const EVENT_PATTERNS = [
+  [/^whenever (?:an opponent|a player|you) searches? (?:their|your) library$/i,'librarySearched'],
   [/^whenever (?:an opponent|a player|you) plays? a land$/i,'landPlayed'],
   [/\bexploits a creature\b/i,'exploited'],
   [/\bbecomes level \d+\b/i,'classLevel'],
@@ -74,6 +75,7 @@ const EVENT_PATTERNS = [
   // same reason as its neighbours: the sentence carries no other trigger
   // word the generic rules would not mis-claim. Batch by construction —
   // "one or more" is one trigger per event, not one per card.
+  [/^whenever you tap this (?:land|creature|artifact|permanent) for mana$/i, 'tappedForMana'],
   [/whenever one or more cards? (?:are|is) put into exile/i, 'cardsExiled'],
   [/whenever one or more tokens[^,]*\benters?\b/i, 'tokenEnters'],
   [/whenever you (?:play|cast) a card from exile/i, 'playFromExile'],
@@ -293,6 +295,9 @@ export const subjectTypeOf = (condition) => {
  */
 export const interveningConditionHolds = (ability, ctx = {}) => {
   if (!ability?.interveningIf) return true;
+  if(ability.interveningIf.kind==='echo')return (ctx.sourceCard?.controlledSinceUpkeep??0)>=(ctx.state?.upkeepsBegun?.[ctx.controller]||1)-1;
+  if(ability.interveningIf.kind==='departedCounters')return Object.keys(normalizeCounters(ctx.subjectLastKnown||ctx.subject)).length>0;
+  if(ability.interveningIf.kind==='sourceHasCounters')return Object.keys(normalizeCounters(sourceForCondition(ctx))).length>0;
   if(ability.interveningIf.kind==='sourceCounters')return (normalizeCounters(sourceForCondition(ctx))[ability.interveningIf.counterType]||0)>=ability.interveningIf.min;
   if(ability.interveningIf.kind==='boardTrigger')return boardTriggerConditionHolds(ability.interveningIf.condition,ctx);
   if(['graft','evolve'].includes(ability.interveningIf.kind)){
@@ -392,7 +397,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (eventType !== 'cast' || ordinal !== ability.castOrdinal) return false;
   }
   if (ability.castSubtypes && (eventType !== 'cast' || !subject ||
-      !ability.castSubtypes.some(t => new RegExp(`\\b${t}\\b`, 'i').test(typeOf(subject))))) return false;
+      !ability.castSubtypes.some(t => new RegExp(`\\b${t}\\b`, 'i').test(typeOf(subject,ctx.state))))) return false;
   if (ability.entersOrOpponentDraw) {
     if (eventType === 'etb') return !!subject && subject.instanceId === card.instanceId;
     if (eventType === 'draw') return !!subjectController && subjectController !== controller &&
@@ -419,6 +424,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     !!subject && /\bcreature\b/i.test(effectiveTypeLine(subject, ctx.state && computeStatics(ctx.state)));
   if (ability.entrySelfOrType) return eventType === 'etb' && controller === subjectController &&
     (subject?.instanceId === card.instanceId || (subject && creatureTypeNames(subject, ctx.state && computeStatics(ctx.state)).includes(ability.entrySelfOrType)));
+  if (ability.entrySelfOrCardType) return eventType === 'etb' && controller === subjectController &&
+    (subject?.instanceId === card.instanceId || new RegExp(`\\b${ability.entrySelfOrCardType}\\b`,'i').test(effectiveTypeLine(subject,ctx.state&&computeStatics(ctx.state))));
   if (ability.dragonTargeted) return eventType === 'becameTarget' && controller === subjectController &&
     !!ctx.sourceSide && ctx.sourceSide !== controller && creatureTypeNames(subject,ctx.state && computeStatics(ctx.state)).includes('Dragon');
   if (ability.attackOrOpponentSpellTargeted) return subject?.instanceId === card.instanceId &&
@@ -546,13 +553,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // narrowing, the 0.5.0 rule — and the subject's type line must carry it.
   if (/\bof the chosen type\b/i.test(ability.trigger || '')) {
     const chosen = String(card?.chosenType || '').toLowerCase();
-    if (!chosen || !subject || !(typeOf(subject).split(/\W+/).includes(chosen)||creatureTypeNames(subject).some(type=>type.toLowerCase()===chosen))) return false;
+    if (!chosen || !subject || !(typeOf(subject,ctx.state).split(/\W+/).includes(chosen)||creatureTypeNames(subject,ctx.state&&computeStatics(ctx.state)).some(type=>type.toLowerCase()===chosen))) return false;
   }
 
   const wantType = subjectTypeOf(ability.trigger);
-  if (wantType && subject && !typeOf(subject).includes(wantType)) return false;
+  if (wantType && subject && !(ability.interveningIf?.kind==='departedCounters'?lower(subject.lastKnownTypeLine||typeOf(subject,ctx.state)):typeOf(subject,ctx.state)).includes(wantType)) return false;
   if(/^whenever one or more artifact creatures you control attack$/i.test(ability.trigger||'')&&
-    (!subject||!(/\bartifact\b/i.test(typeOf(subject))&&/\bcreature\b/i.test(typeOf(subject)))))return false;
+    (!subject||!(/\bartifact\b/i.test(typeOf(subject,ctx.state))&&/\bcreature\b/i.test(typeOf(subject,ctx.state)))))return false;
 
   // 0.7.19 — a NEGATED subject type ("whenever you cast a NONCREATURE
   // spell", Shark Typhoon). subjectTypeOf cannot see it — \bcreature\b has no
@@ -561,7 +568,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // harmlessly-unread trigger into a deterministic over-mint. Narrowing only:
   // a subject OF the negated type is refused, everything else is unchanged.
   const neg = String(ability.trigger || '').match(/\bnon-?(creature|artifact|enchantment|land|planeswalker)\b/i);
-  if (neg && subject && typeOf(subject).includes(neg[1].toLowerCase())) return false;
+  if (neg && subject && typeOf(subject,ctx.state).includes(neg[1].toLowerCase())) return false;
 
   return true;
 };

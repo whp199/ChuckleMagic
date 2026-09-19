@@ -1,7 +1,8 @@
 import {librarySelectionShape} from './librarySelectionShape';
 import {compiledSpellEffects} from './abilities';
 import {zoneKey,seatIsHuman,labelFor} from './seats';
-import {computeStatics} from './statics';
+import {computeStatics,devotionOf} from './statics';
+import {applyMutations} from './mutations';
 import {effectiveTypeLine} from './replacements';
 import {registerResumer} from './resumers';
 import {completeLibraryEntry} from './libraryEntry';
@@ -10,10 +11,11 @@ import {shuffle} from '../services/gameEngine';
 
 export const selectionShapeForItem=item=>librarySelectionShape(item?.card?.ability)||
  (!item?.card?.isAbility&&!item?.card?.isTrigger&&compiledSpellEffects(item?.card).length===1?librarySelectionShape(compiledSpellEffects(item.card)[0]):null);
+const selectionLook=(state,item,shape=selectionShapeForItem(item))=>shape.look==='devotion'?devotionOf(state[zoneKey(item.controller,'Battlefield')],shape.color):shape.look;
 export const selectionCandidates=(state,item,shape=selectionShapeForItem(item))=>{
  const statics=computeStatics(state),lands=(state[zoneKey(item.controller,'Battlefield')]||[])
   .filter(c=>!c.phasedOut&&/\bland\b/i.test(effectiveTypeLine(c,statics))).length;
- return (state[zoneKey(item.controller,'Library')]||[]).slice(0,shape.look).filter(c=>
+ return (state[zoneKey(item.controller,'Library')]||[]).slice(0,selectionLook(state,item,shape)).filter(c=>
   (!shape.creature||/\bcreature\b/i.test(c.typeLine))&&(!shape.mvFromLands||(Number(c.cmc)||0)<=lands));
 };
 // EDHREC cluster 66 — Expressive Iteration's third stage: of the looked cards
@@ -29,7 +31,7 @@ const requestFor=(state,item,data)=>{
  return {type:'resolutionChoice',kind:'cards',controller:item.controller,who:item.controller,audience:item.controller,
   sourceCardName:item.card.originalCard?.name||item.card.name,cards:ids.map(id=>library.find(c=>c.instanceId===id)),
   selectableIds:legal,min:choosing&&shape.optional?0:max,max,orderCards:!choosing&&!exiling,
-  prompt:choosing?`Look at the top ${data.lookedIds.length}. Choose ${shape.optional?'up to ':''}${max} ${shape.creature?'creature card':'card'}${max===1?'':'s'} for your ${shape.to}.`
+  prompt:choosing?`Look at the top ${data.lookedIds.length}. Choose ${shape.optional?'up to ':''}${max} ${shape.creature?'creature card':'card'}${max===1?'':'s'} ${shape.to==='top'?'to put on top of your library':`for your ${shape.to}`}.`
    :exiling?`Choose ${max} of the rest to exile — you may play ${max===1?'it':'them'} this turn. The rest go on the bottom.`:undefined,
   choiceDescription:choosing&&shape.mvFromLands?'Choose a creature with mana value no greater than the number of lands you control. Other cards cannot be selected.':undefined,
   orderTitle:`${item.card.originalCard?.name||item.card.name} — Order the Bottom`,
@@ -44,7 +46,7 @@ export const validLibrarySelectionRequest=(state,request)=>{
  if(data.exileIds!==undefined&&(!shape.exile||!Array.isArray(data.exileIds)||new Set(data.exileIds).size!==data.exileIds.length||
   data.exileIds.some(id=>!data.lookedIds.includes(id)||data.selectedIds.includes(id))))return false;
  if(data.stage==='exile'&&(!shape.exile||data.exileIds!==undefined))return false;
- const ids=(state[zoneKey(item.controller,'Library')]||[]).slice(0,shape.look).map(c=>c.instanceId);
+ const ids=(state[zoneKey(item.controller,'Library')]||[]).slice(0,selectionLook(state,item,shape)).map(c=>c.instanceId);
  if(JSON.stringify(ids)!==JSON.stringify(data.lookedIds)||data.stage==='choose'&&(data.selectedIds.length||data.exileIds!==undefined))return false;
  const legal=selectionCandidates(state,item).map(c=>c.instanceId),max=Math.min(shape.take,legal.length);
  if(data.stage!=='choose'&&(data.selectedIds.length>max||!shape.optional&&data.selectedIds.length!==max||data.selectedIds.some(id=>!legal.includes(id))))return false;
@@ -81,6 +83,8 @@ const finish=(state,item,data,bottomIds,ctx)=>{
    privateSelection:!shape.reveal,sourceCardName:name,reveal:shape.reveal,
    card:item.card,newStack:state.stack.filter(i=>i.instanceId!==item.instanceId),spellController:controller,
    slotConfig:[{id:shape.to,tapped:false}],...(grantPermission?{grantPermission}:{})}},{...ctx,forceStackTriggers:true});
+ if(shape.winIfLibraryAtMostLook&&selectionLook(state,item,shape)>=library.length)return applyMutations(next,
+  [{type:'WIN_GAME',winner:controller,sourceName:name}],controller,{...ctx,resolvingCard:null});
  if(!exiled.length)return next;
  return {...next,logHistory:[...next.logHistory,`[Stack Resolve] "${name}": ${labelFor(controller)} exiles ${exiled.map(c=>`"${c.name}"`).join(', ')} and may play ${exiled.length===1?'it':'them'} this turn.`]};
 };
@@ -105,7 +109,7 @@ const afterPick=(state,item,data,ctx)=>{
  return finish(state,item,data,shape.order==='random'?shuffle(bottom):bottom,ctx);
 };
 export const resolveLibrarySelection=(state,item,ctx={})=>{
- const shape=selectionShapeForItem(item),lookedIds=(state[zoneKey(item.controller,'Library')]||[]).slice(0,shape.look).map(c=>c.instanceId);
+ const shape=selectionShapeForItem(item),lookedIds=(state[zoneKey(item.controller,'Library')]||[]).slice(0,selectionLook(state,item,shape)).map(c=>c.instanceId);
  const data={itemId:item.instanceId,lookedIds,selectedIds:[],stage:'choose'};
  if(lookedIds.length&&seatIsHuman(state,item.controller))return {handled:true,state:{...state,pendingResolutionChoice:requestFor(state,item,data)}};
  const selectedIds=[...selectionCandidates(state,item)].sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,shape.take).map(c=>c.instanceId);

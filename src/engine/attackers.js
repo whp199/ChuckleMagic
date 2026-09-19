@@ -53,6 +53,7 @@ import { turnOrdinal } from './phases';
 import { creatureTypeNames } from './creatureTypeEffects';
 import { chooseOpponent } from './threat';
 import { goadersOf } from './goad';
+import {attackRequirementsFor} from './attackRequirements';
 import {
   zoneKey, asSeat, isSeatId, seatOf, seatIsAi, isEliminated, opponentsOf, liveSeats,
   defaultDefender, nextSeatAfter, findPermanent, seatOfPermanent, labelFor
@@ -99,12 +100,12 @@ export const canAttackSeat = (card, seat, statics = null) => {
  * A planeswalker satisfies "attacks" but no "attacks another player" clause.
  */
 export const attackOptionsFor = (state, side, card, statics = computeStatics(state)) => {
-  const goaders = goadersOf(state, card, statics);
+  const goaders = [...goadersOf(state, card, statics),...attackRequirementsFor(state,side).filter(r=>r.otherPlayer).map(r=>r.controller)];
   const options = opponentsOf(state, side).filter(seat => canAttackSeat(card, seat, statics)).flatMap(defender => [
     { defender, walkerId: null, tax: attackTaxFor(state, defender),
       score: goaders.filter(g => g !== defender).length },
     ...(state[zoneKey(defender, 'Battlefield')] || []).filter(c => !c.phasedOut && isPlaneswalker(c))
-      .map(c => ({ defender, walkerId: c.instanceId, tax: 0, score: 0 }))
+      .map(c => ({ defender, walkerId: c.instanceId, tax: attackTaxFor(state,defender,true), score: 0 }))
   ]);
   if (!goaders.length) return options;
   const required = Math.max(0, ...options.filter(o => o.tax === 0).map(o => o.score));
@@ -324,18 +325,20 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   // and a token minted to attack this combat (Legion Warboss's stamp).
   const othersCompel = (c) => (state[fieldKey] || []).some(src => src.instanceId !== c.instanceId && !src.phasedOut &&
     !hasLostAllAbilities(statics, src) && othersMustAttackTypeOf(src) && creatureTypeNames(c, statics).includes(othersMustAttackTypeOf(src)));
+  const effectRequirements=attackRequirementsFor(state,side);
+  const playerRequirement=c=>goadersOf(state,c,statics).length>0||effectRequirements.some(r=>r.otherPlayer);
   const compelled = sandbox ? [] : (state[fieldKey] || []).filter(c =>
     !c.attacking && !seen.has(c.instanceId) &&
-    ((mustAttackEachCombat(c) && !hasLostAllAbilities(statics, c)) || !!c.mustAttackThisTurn || othersCompel(c) || goadersOf(state, c, statics).length > 0) &&
+    ((mustAttackEachCombat(c) && !hasLostAllAbilities(statics, c)) || !!c.mustAttackThisTurn || othersCompel(c) || effectRequirements.length>0 || goadersOf(state, c, statics).length > 0) &&
     canDeclareAttacker(c, statics).ok);
   compelled.forEach(c => {
     seen.add(c.instanceId);
-    if (goadersOf(state, c, statics).length) {
+    if (goadersOf(state, c, statics).length||effectRequirements.length) {
       const options = attackOptionsFor(state, side, c, statics).filter(o => o.tax === 0);
       if (!options.length) return; // No obligation to pay for attacking.
       const chosen = options.find(o => o.defender === declaredDefault && !o.walkerId) || options[0];
       wanted.push({ cardId: c.instanceId, ...chosen });
-      logs.push(`Combat: "${c.name}" is goaded and must attack.`);
+      logs.push(`Combat: "${c.name}" ${goadersOf(state,c,statics).length?'is goaded and must attack':'must attack if able'}.`);
       return;
     }
     const candidates = opponents.filter(s => canAttackSeat(c, s, statics));
@@ -395,15 +398,16 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
 
   // The tax per defender GROUP: solved once per distinct defender (§0.4 R9).
   const taxes = new Map();
-  const taxFor = (defender) => {
-    if (!taxes.has(defender)) {
-      const tax = sandbox ? 0 : attackTaxFor(state, defender);
-      taxes.set(defender, {
+  const taxFor = (defender, planeswalker=false) => {
+    const key=defender+':'+planeswalker;
+    if (!taxes.has(key)) {
+      const tax = sandbox ? 0 : attackTaxFor(state, defender, planeswalker);
+      taxes.set(key, {
         tax,
-        taxNames: tax > 0 ? attackTaxSources(state, defender).map(c => `"${c.name}"`).join(', ') : ''
+        taxNames: tax > 0 ? attackTaxSources(state, defender, planeswalker).map(c => `"${c.name}"`).join(', ') : ''
       });
     }
-    return taxes.get(defender);
+    return taxes.get(key);
   };
   const attackerIds = new Set(wanted.map(e => e.cardId));
 
@@ -419,7 +423,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       }
     }
     let target = resolveTarget(card, entry);
-    if (target.reason && !sandbox && goadersOf(state, card, statics).length) {
+    if (target.reason && !sandbox && playerRequirement(card)) {
       const fallback = attackOptionsFor(state, side, card, statics).find(o => o.tax === 0);
       if (fallback) target = { defender: fallback.defender,
         walker: fallback.walkerId ? findPermanent(state, fallback.walkerId)?.card : null };
@@ -429,18 +433,18 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       return;
     }
     let { defender, walker } = target;
-    if (!sandbox && goadersOf(state, card, statics).length) {
+    if (!sandbox && playerRequirement(card)) {
       const options = attackOptionsFor(state, side, card, statics);
       if (!options.some(o => o.defender === defender && o.walkerId === (walker?.instanceId || null))) {
         const chosen = options.find(o => o.tax === 0);
-        if (!chosen) { refused.push({ card, reason: `"${card.name}" has no legal attack satisfying goad.` }); return; }
+        if (!chosen) { refused.push({ card, reason: `"${card.name}" has no legal attack satisfying its requirements.` }); return; }
         defender = chosen.defender;
         walker = chosen.walkerId ? findPermanent(state, chosen.walkerId)?.card : null;
-        logs.push(`Combat: "${card.name}" must satisfy goad — its attack is redirected to ${walker ? `"${walker.name}"` : labelFor(defender)}.`);
+        logs.push(`Combat: "${card.name}" must satisfy its attack requirements — its attack is redirected to ${walker ? `"${walker.name}"` : labelFor(defender)}.`);
       }
     }
 
-    const { tax, taxNames } = walker ? { tax: 0, taxNames: '' } : taxFor(defender);
+    const { tax, taxNames } = taxFor(defender,!!walker);
     if (tax > 0) {
       const cost = parseManaCost(`{${tax}}`);
       // The attackers themselves are about to tap; none may pay for its own

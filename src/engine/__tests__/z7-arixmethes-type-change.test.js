@@ -119,7 +119,8 @@ describe('Z7 — while it has a slumber counter it is NOT a creature', () => {
     const line = effectiveTypeLine(asleep, staticsFor(asleep)).toLowerCase();
     expect(line).not.toContain('creature');
     expect(line).toContain('land');
-    expect(line).toContain('kraken');
+    expect(line).not.toContain('kraken');
+    expect(line).toBe('legendary land');
   });
 
   it('reads the post-2024 wording as well', () => {

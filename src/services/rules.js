@@ -1,7 +1,11 @@
+import {counterKeywordsOf} from '../engine/counterKeywords';
+import {conditionalPrintedKeyword} from '../engine/selfStaticShape';
+import {creatureSpellTypeLine} from '../engine/continuousTypes';
 import {spendPermittedManaCost} from '../engine/manaSpendingPermission';
 import {hasDelve,solveDelvePayment} from '../engine/delve';
 import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
 import {hasConvoke,solveConvokePayment} from '../engine/convoke';
+import {hasImprovise,solveImprovisePayment} from '../engine/improvise';
 import {activeBorrowedAbilities} from '../engine/borrowedAbilities';
 // Pure MTG rules helpers shared by the tabletop UI, combat, and AI validation.
 // Everything here is a pure function of (card/state, args) so it can be unit tested.
@@ -128,13 +132,15 @@ export const hasKeyword = (card, keyword) => {
   if (!card) return false;
   const kw = keyword.toLowerCase();
   if (card.tempLostKeywords?.includes(kw)) return false;
-  if(kw==='haste'&&(card.suspendHaste||card.dashHaste||card.putHaste))return true;
-  if (Array.isArray(card.keywords) && card.keywords.some(k => String(k).toLowerCase() === kw)) {
+  if(counterKeywordsOf(card).includes(kw))return true;
+  if(kw==='haste'&&(card.suspendHaste||card.dashHaste||card.putHaste||card.riotHaste))return true;
+  const conditional=conditionalPrintedKeyword(card,kw);
+  if (!conditional && Array.isArray(card.keywords) && card.keywords.some(k => String(k).toLowerCase() === kw)) {
     return true;
   }
   if (card[kw] === true) return true;
   if (card.permanentKeywords?.some(k => String(k).toLowerCase() === kw)) return true;
-  if (Array.isArray(card.keywords)) return false;
+  if (conditional || Array.isArray(card.keywords)) return false;
   const rules = (card.rulesText || '').toLowerCase();
   return new RegExp(`\\b${kw}\\b`).test(rules);
 };
@@ -356,7 +362,7 @@ export const manaRestrictionAllows = (restriction, spell, source, ctx={}) => {
   if(restriction.dragonSpellsOrAbilities){
     const candidate=spell||(ctx.abilitySource&&(ctx.battlefield||[]).find(c=>c.instanceId===ctx.abilitySource.instanceId));
     if(!candidate)return false;
-    return /\bDragon\b/i.test(effectiveTypeLine(candidate,ctx.staticsMap))||hasKeywordWithStatics(candidate,'changeling',ctx.staticsMap);
+    return /\bDragon\b/i.test(spell?creatureSpellTypeLine(spell,ctx):effectiveTypeLine(candidate,ctx.staticsMap))||hasKeywordWithStatics(candidate,'changeling',ctx.staticsMap);
   }
   if(restriction.creatureSpellsOrAbilities){
     const candidate=spell||(ctx.abilitySource&&(ctx.battlefield||[]).find(c=>!c.phasedOut&&c.instanceId===ctx.abilitySource.instanceId));
@@ -364,7 +370,7 @@ export const manaRestrictionAllows = (restriction, spell, source, ctx={}) => {
   }
   if (!spell) return false;
 
-  const typeLine = String(spell.typeLine || '').toLowerCase();
+  const typeLine = creatureSpellTypeLine(spell,ctx).toLowerCase();
   if (restriction.types && !restriction.types.some(t => typeLine.includes(t))) return false;
   if (restriction.legendary && !/\blegendary\b/.test(typeLine)) return false;
   if (restriction.chosenType) {
@@ -496,7 +502,7 @@ export const getManaProduction = (card, ctx = {}) => {
   }
   // Deck D — types a static ADDS to this land (Urborg's Swamp) count for the
   // basic-type taps below; a caller without a map sees the printed line.
-  const typeLine = `${card.typeLine || ''} ${(transformed?.addedTypes || []).join(' ')}`.toLowerCase();
+  const typeLine = effectiveTypeLine(card,ctx.staticsMap).toLowerCase();
   // 0.7.21 ZL — Chromatic Lantern: "Lands you control have '{T}: Add one mana
   // of any color.'" Stamped on each land by the statics scan; read here so the
   // solver on both sides sees the option, and the land's printed taps stay.
@@ -512,13 +518,11 @@ export const getManaProduction = (card, ctx = {}) => {
   let linePain = 0;
   // Becoming tapped is an independent stack trigger (City of Brass). Only
   // damage printed in the mana ability itself is paid with its production.
-  const orchard = String(card.rulesText || '').match(/\bwhenever you tap this land for mana, target opponent creates (?:a|an) (.+? token)\b/i);
-  const riders = orchard ? [{ kind: 'opponentToken', text: orchard[1] }] : [];
   const pushOption = (bundle, cost = 0, restriction = null) => {
     const pain = linePain;
     yieldsOf(bundle).forEach(yielded => {
       if (bundleTotal(yielded) <= 0 && !ctx.includeZeroMana) return;
-      options.push({ bundle: yielded, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}), ...(pain > 0 ? { pain } : {}), ...(riders.length > 0 ? { riders } : {}) });
+      options.push({ bundle: yielded, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}), ...(pain > 0 ? { pain } : {}) });
     });
   };
 
@@ -816,6 +820,7 @@ export const isUsableManaSource = (card, ctx = {}) => {
  * ({B:1,G:1}); `leftover` is overproduction returned to the floating pool.
  */
 export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0, ctx = {}) => {
+  if(!ctx.skipImprovise&&hasImprovise(ctx.spell,{...ctx,improviseGranted:cost.improvise}))return solveImprovisePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   if(!ctx.skipDelve&&hasDelve(ctx.spell))return solveDelvePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   if(!ctx.skipConvoke&&hasConvoke(ctx.spell))return solveConvokePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   cost = spendPermittedManaCost(cost);
@@ -1237,7 +1242,8 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
         if(lotSpend[id])lotSpend[id][color]=Math.max(0,(lotSpend[id][color]||0)-n);
       }
     }
-    return { ok: true, reason: null, tapPlan, poolSpend, leftover, lifePaid: lifeToPay, ...(Object.keys(lotSpend).length?{lotSpend}:{}) };
+    return { ok: true, reason: null, tapPlan, poolSpend, leftover, lifePaid: lifeToPay,
+      manaSpentAmount: genericDemand + MANA_COLORS.reduce((n,color)=>n+demandPips[color],0), ...(Object.keys(lotSpend).length?{lotSpend}:{}) };
   };
 
   // Spending permission changes which pips blue can pay, never the colors
@@ -1453,6 +1459,7 @@ export { checkGameEnd } from '../engine/elimination';
  * the commander you just cast, swing, and be told it has summoning sickness.
  */
 export const canDeclareAttacker = (card, staticsMap = null) => {
+  if(card?.phasedOut)return {ok:false,reason:'A phased-out permanent cannot attack.'};
   if (!card) return { ok: false, reason: 'No creature selected.' };
   if(card.cantAttack||staticsMap?.get(card.instanceId)?.cantAttack)return {ok:false,reason:`"${card.name}" can't attack.`};
   // 0.7.12 Z7 — through effectiveTypeLine, so a permanent a static has stopped

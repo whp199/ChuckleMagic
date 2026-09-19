@@ -26,7 +26,7 @@ export const auditGameCapture = (capture) => {
       // A cast, payment or judge's narration is not a resolution event.
       const match = line.match(/^\[(?:Spell|Ability|Ability\/Trigger|Trigger|Stack Resolve)\]\s*"([^"\n]+)"/);
       if (match) rowFor(match[1]).engineEvents++;
-      if (/\[(?:Validator|Fizzle)\]|\b(?:unhandled|unsupported|not implemented|no legal target|does nothing)\b/i.test(line)) {
+      if (/\[(?:Validator|Fizzle)\]|\b(?:unhandled|unsupported|not implemented|no legal target|does nothing)\b|\[Enactor\].*(?:Could not resolve|Running standard resolution)/i.test(line)) {
         review.push({ entry: index, kind: 'Game log', message: line });
       }
     }

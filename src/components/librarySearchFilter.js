@@ -1,3 +1,5 @@
+import {effectiveTypeLine} from '../engine/replacements';
+import {spellManaValue} from '../engine/delayedMana';
 // What a library search will let the player TAKE (0.6.3 H2).
 //
 // Lifted out of LibrarySearchModal so it can be unit-tested. It was a closure
@@ -26,7 +28,7 @@ const isBasicLand = (card) => {
   return BASICS.includes(name) || (type.includes('basic') && type.includes('land'));
 };
 
-export const buildSelectableCheck = ({
+const buildPrintedSelectableCheck = ({
   rulesText = '',
   sourceCardName = '',
   subtype = '',
@@ -46,6 +48,7 @@ export const buildSelectableCheck = ({
       // `any`, which otherwise short-circuits every restriction.
       if (cardFilter.notName && name === String(cardFilter.notName).toLowerCase()) return false;
       if(cardFilter.manaCosts&&!cardFilter.manaCosts.includes(String(card.manaCost||'').replace(/\s+/g,'').toUpperCase()))return false;
+      if(cardFilter.mvExact!=null&&spellManaValue({...card,xValue:0})!==cardFilter.mvExact)return false;
       if (cardFilter.mvMax != null && (!Number.isFinite(cardFilter.mvMax) ||
           Number(card.cmc ?? card.manaValue ?? 0) > cardFilter.mvMax)) return false;
       if(cardFilter.excludedTypes?.some(t=>type.includes(t)))return false;
@@ -129,4 +132,9 @@ export const buildSelectableCheck = ({
 
   // Ultimate Fallback: Allow selecting any card
   return () => true;
+};
+
+export const buildSelectableCheck=({statics=null,...options}={})=>{
+ const matches=buildPrintedSelectableCheck(options);
+ return card=>matches(statics?{...card,typeLine:effectiveTypeLine(card,statics)}:card);
 };

@@ -12,6 +12,11 @@ import { isMainPhase } from './phases';
 export const pushPaidSpellToStack = (state, stackItem, {
   costMutations = [], manaTapPlan = [], lifePaid = 0, ...ctx
 } = {}) => {
+  // The chosen cost belongs to this cast, never to the next graveyard object.
+  if(stackItem.card?.graveyardMode){
+    const card={...stackItem.card},graveyardMode=card.graveyardMode;delete card.graveyardMode;
+    stackItem={...stackItem,card,graveyardMode};
+  }
   // EDHREC — Necromancy: a cast at a time a sorcery couldn't have been cast
   // (another player's turn, outside a main phase, or with the stack non-empty)
   // owes the cleanup-step sacrifice; the fact is read here, before the push,

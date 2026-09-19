@@ -211,15 +211,15 @@ describe('0.7.19 — Theater of Horrors: two clauses welded at the card level', 
     expect(decisionServedTrigger(trigger)).toBe(true);
   });
 
-  it('REFUSAL FENCE: a bare upkeep exile with NO standing clause stays refused', () => {
-    // Arming the exile alone would be the hideaway anti-pattern: a cost with
-    // no payoff, and a card the player watches vanish every upkeep.
+  it('a bare upkeep exile does not acquire a standing play permission', () => {
+    // Cluster 75 serves standalone exile as printed; only the linked shape
+    // may grant a permission to play the exiled card.
     const bare = card('Bare Theater', 'Enchantment',
       'At the beginning of your upkeep, exile the top card of your library.');
     const trigger = compileAbilities(bare).find(a => a.kind === 'triggered');
     expect(kinds(trigger)).toEqual(['exileTopSelf']);
     expect(soleLinkedImpulse(trigger)).toBeNull();
-    expect(decisionServedTrigger(trigger)).toBe(false);
+    expect(decisionServedTrigger(trigger)).toBe(true);
   });
 });
 

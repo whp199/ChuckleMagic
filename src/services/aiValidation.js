@@ -1,3 +1,4 @@
+import {canCastFromTop} from '../engine/libraryCasting';
 import {hasLandFace,landFaceForPlay} from '../engine/modalFaces';
 import {commanderIdentity,commanderEntry} from '../engine/commandZone';
 import { playableExiledLands } from '../engine/abilities';
@@ -290,12 +291,21 @@ export const validateAiAction = (state, action) => {
           ...opponentsOf(state, 'ai').flatMap(seat => state[zoneKey(seat, 'Exile')] || []),
           ...seatsOf(state).flatMap(side=>state[zoneKey(side,'Graveyard')]||[])
         ].find(c => c.instanceId === action.cardId && (resolutionCastAllowed(state,c,'ai') || castableFromExile(c, state, 'ai') ||
-          ((state.aiGraveyard || []).includes(c) && graveyardCastOption(c))))
+          ((state.aiGraveyard || []).includes(c) && graveyardCastOption(c,state,'ai'))))
         : null;
-      if (!fromHand && !isCommander && !fromExile) {
+      const fromLibrary=state.aiLibrary?.[0]?.instanceId===action.cardId&&canCastFromTop(state,state.aiLibrary[0],'ai')?state.aiLibrary[0]:null;
+      if (!fromHand && !isCommander && !fromExile && !fromLibrary) {
         return { ok: false, reason: `CAST_SPELL: card ${action.cardId} is not in the AI's hand, castable command zone, or exiled with a cast permission.`, action };
       }
-      let card = fromHand || fromExile || commandEntry?.commander;
+      let card = fromHand || fromExile || fromLibrary || commandEntry?.commander;
+      if(action.graveyardMode!=null){
+        card={...card,graveyardMode:action.graveyardMode};
+        if(!(state.aiGraveyard||[]).some(c=>c.instanceId===card.instanceId)||!graveyardCastOption(card,state,'ai'))
+          return {ok:false,action,reason:'CAST_SPELL: choose a currently available graveyard casting cost.'};
+      }
+      if((state.aiGraveyard||[]).some(c=>c.instanceId===card.instanceId)&&graveyardCastOption(card,state,'ai')?.alternative&&
+        (action.dashed||action.bestow||action.evoked||action.isOverloaded||action.impended))
+        return {ok:false,action,reason:'CAST_SPELL: alternative casting costs cannot be combined.'};
       // EDHREC cluster 57 — the gift promise: only a gift spell, only to a
       // live opponent (or false for none); stamped before the target spec is
       // read, since the promised form may aim elsewhere.
@@ -347,9 +357,9 @@ export const validateAiAction = (state, action) => {
       // 0.5.2 — a modal cast. The model only CHOOSES (rule 4): the modal
       // shape, the choice range and every per-mode target spec are re-derived
       // from the card's own text, and a bad choice is rejected, not repaired.
-      if (modalTargetSpecs(card)?.some(spec => spec?.max === 'X') &&
+      if (modalTargetSpecs(card)?.some(spec => spec?.max !== undefined) &&
           (!Array.isArray(action.chosenModes) || !action.chosenModes.length))
-        return {ok:false,action,reason:'CAST_SPELL requires modes and targets to be announced before paying X.'};
+        return {ok:false,action,reason:'CAST_SPELL requires modes and targets to be announced before payment.'};
       if (Array.isArray(action.chosenModes) && action.chosenModes.length > 0) {
         const modal = soleModalClause(card);
         if (!modal) {
@@ -365,10 +375,10 @@ export const validateAiAction = (state, action) => {
           return { ok: false, reason: `CAST_SPELL: "${card.name}" allows ${min}–${max} mode(s), got ${modes.length}.`, action };
         }
         const specs = modalTargetSpecs(card) || [];
-        if (specs.some(spec => spec?.max === 'X')) {
+        if (specs.some(spec => spec?.max !== undefined)) {
           if (!Number.isInteger(action.xValue ?? 0) || (action.xValue ?? 0) < 0 ||
               !modalSelectionLegal(state, card, 'ai', modes, action.targetCardIds || [], action))
-            return {ok:false,action,reason:'CAST_SPELL requires legal targets within each selected mode’s X limit.'};
+            return {ok:false,action,reason:'CAST_SPELL requires legal targets within each selected mode’s target limits.'};
           return {ok:true,action:{...action,targetCardId:null}};
         }
         const targeted = modes.filter(i => specs[i]);
@@ -489,7 +499,7 @@ export const validateAiAction = (state, action) => {
       // costs mana, and an AI that ignores it is cheating. Per DEFENDER
       // (§0.4 R9): Propaganda taxes creatures attacking ITS controller.
       {
-        const tax = aim.walkerId ? 0 : attackTaxFor(state, aim.defender);
+        const tax = attackTaxFor(state, aim.defender, !!aim.walkerId);
         if (tax > 0) {
           const sources = (state.aiBattlefield || []).filter(c => c.instanceId !== action.cardId);
           const pay = solveManaPayment(parseManaCost(`{${tax}}`), state.aiManaPool, sources, 0,
@@ -577,7 +587,7 @@ export const validateAiAction = (state, action) => {
         // Unambiguous cards are forgiving; ambiguous ones are not, because
         // guessing would let a bad id pick the wrong ability.
         if (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
-            (!action.abilityId || !/\bClass\b/i.test(found.card.typeLine||''))) {
+            (!action.abilityId || !/\bClass\b/i.test(found.card.typeLine||'')&&!String(action.abilityId).includes('#equipGrant.'))) {
           ability = abilities[0];
         } else {
           return {
@@ -732,6 +742,10 @@ export const validateAiAction = (state, action) => {
         return { ok: false, reason: `CYCLE_CARD: "${card.name}" has no cycling ability this engine can read.`, action };
       }
       const ability = abilities.find(a => a.id === action.abilityId) || abilities[0];
+      if(ability.timing==='sorcery'){
+        const timing=canActivateSorcerySpeed(state,'ai');
+        if(!timing.ok)return {ok:false,reason:`CYCLE_CARD: ${timing.reason}`,action};
+      }
       // EDHREC — a MANA ability paid from the hand (the Spirit Guides) never
       // uses the stack; the cycle executor is a stack path, so it is refused
       // here with the reason rather than charged and lost.
@@ -998,6 +1012,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   GRANT_NEXT_SPELL_UNCOUNTERABLE  Mistrise Village's one-shot is the compiled
       //                      atom's own emission (EDHREC): a per-seat flag the cast
       //                      funnel consumes, not a thing an enactor may invent.
+      //   GRANT_NEXT_SPELL_IMPROVISE  Archway's compiled instruction owns the one-shot casting permission.
       //   GRANT_FLASH_THIS_TURN  Borne Upon a Wind's permission for the turn, on
       //                      the same terms (EDHREC): the cast-timing check reads
       //                      the flag the compiled atom set.
@@ -1141,6 +1156,14 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      The layer emits it, nobody else may — a model
       //                      naming it would be smuggling any mutation list
       //                      past this validator inside `then`.
+      //   SET_TEMP_CHARACTERISTICS  compiled-only type/base changes with an
+      //                      announced target or a resolution-time creature
+      //                      group. The compiler binds paid X and the applier
+      //                      supplies the timestamp; the enactor cannot set it.
+      //   LIBRARY_SEARCHED  engine search completion emits this event; an
+      //                      enactor cannot invent a search to trigger observers.
+      //   REQUIRE_ATTACKS    compiled combat requirements own their audience
+      //                      and duration; the enactor cannot impose them.
       //   BECOME_VANILLA_CREATURE  added by 0.8.5 S19 for Oko, Thief of
       //                      Crowns' +1. It rewrites a permanent's type line,
       //                      colour, base P/T and abilities in place, for good

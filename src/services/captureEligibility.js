@@ -1,5 +1,20 @@
+import {expectedCounterStorageRequest} from '../engine/counterStorageResolution';
+import {expectedCounterMovementRequest} from '../engine/counterMovement';
+import {expectedChangeTargetRequest} from '../engine/changeTarget';
+import {entryRiotCount} from '../engine/riot';
+import {riotChoices} from '../engine/riotShape';
+import {chosenTypeEntryCounterOf} from '../engine/counterAnthemShape';
+import {CREATURE_TYPES} from '../engine/creatureTypeEffects';
+import {validMillSelectionRequest} from '../engine/millSelectionResolution';
+import {cloneCandidates} from '../engine/mutations';
+import {cloneShapeOf} from '../engine/abilities';
+import {allOf,seatsOf,zoneKey} from '../engine/seats';
+import {validConsultationRequest} from '../engine/consultationResolution';
+import {validVillainousRepeatRequest} from '../engine/villainousRepeat';
+import {validTargetedCopyRequest} from '../engine/copyTriggerResolution';
 import {proliferateCandidates} from '../engine/proliferate';
-import {UPKEEP_PAYMENT_COST,upkeepPaymentLabels} from '../engine/upkeepPaymentShape';
+import {UPKEEP_PAYMENT_COST,upkeepPaymentLabels,echoCost} from '../engine/upkeepPaymentShape';
+import {wardPaymentLabels} from '../engine/wardShape';
 import {validLibrarySelectionRequest,validLibrarySelectionEntry} from '../engine/librarySelectionResolution';
 // EDHREC cluster 66 — the card-selection spells' parked requests.
 import {validHandBottomDrawRequest,validLookHandRequest,HAND_BOTTOM_KEY,LOOK_HAND_KEY} from '../engine/cardSelectionResolution';
@@ -152,6 +167,24 @@ const knownRequest = (state, key, request) => {
       (origin.graveyardObjectId===undefined||origin.graveyardObjectId===source.graveyardObjectId)&&
       (origin.graveyardArrivalId===undefined||origin.graveyardArrivalId===source.graveyardArrivalId);
   };
+  // A plain resolving clone or land play owns its entering card while the
+  // battlefield choice is open. Complex entry transactions use their own gates.
+  if(key==='pendingCardPick'&&request.action==='enterAsCopy'&&request.rider&&
+      !request.rider.entryTransaction&&!request.rider.batchEntry&&!request.rider.batchReturn){
+    const rider=request.rider,shape=cloneShapeOf(rider.card),context=rider.context||{};
+    if(!card(rider.card)||!human(rider.controller)||!shape||!record(rider.overrides)||
+      Object.keys(rider.overrides).length||Object.keys(rider).some(k=>!['card','controller','shape','overrides','context'].includes(k))||
+      request.then||request.rest||request.resumeKey||request.count!==1||request.min!==0||!text(request.pickId)||
+      request.sourceCardName!==rider.card.name||request.zone!==zoneKey(rider.controller,'Battlefield')||
+      JSON.stringify(request.zones)!==JSON.stringify(seatsOf(state).map(side=>zoneKey(side,'Battlefield')))||
+      JSON.stringify(rider.shape)!==JSON.stringify(shape)||
+      ['Battlefield','Hand','Graveyard','Exile','Library'].some(zone=>allOf(state,zone).some(c=>c.instanceId===rider.card.instanceId))||
+      state.stack?.some(i=>i.card?.instanceId===rider.card.instanceId))return false;
+    if(context.castEntry&&(!card(context.entryCastCard)||JSON.stringify(context.entryCastCard)!==JSON.stringify(rider.card)))return false;
+    const expected=cloneCandidates(state,rider.card,rider.controller,shape,context).map(c=>c.instanceId);
+    return distinct(request.candidateIds)&&expected.length>0&&JSON.stringify(expected)===JSON.stringify(request.candidateIds);
+  }
+
   if(key==='pendingCardPick'&&request.rider?.batchReturn?.sacrificeReturn){
     const rider=request.rider,mutation=rider.batchReturn;
     return request.action==='enterAsCopy'&&rider.entryDeferred===true&&card(rider.card)&&record(rider.shape)&&
@@ -192,7 +225,7 @@ const knownRequest = (state, key, request) => {
       (request.rider.entryContinuations===undefined||Array.isArray(request.rider.entryContinuations)&&request.rider.entryContinuations.every(mutationStep));
   }
   if (key === 'pendingAsEntersChoice') {
-    if(request.deferredTransaction?.resumeKey==='libraryEntry'&&request.kind==='creatureType'){
+    if(request.deferredTransaction?.resumeKey==='libraryEntry'&&request.kind==='creatureType'&&!chosenTypeEntryCounterOf(request.choiceCard)){
       const transaction=request.deferredTransaction;
       return human(request.controller)&&request.controller===transaction.controller&&validLibrarySelectionEntry(state,transaction)&&
         text(request.cardId)&&request.cardName===transaction.payload.assignments.battlefield[0].name&&request.chosen===null&&distinct(request.options)&&request.options.length>0&&
@@ -222,9 +255,11 @@ const knownRequest = (state, key, request) => {
         (deferred.context===undefined||record(deferred.context))&&!request.deferredEntry&&!request.deferredBatch&&!request.deferredTransaction&&
         !request.rest?.length&&(request.continuations===undefined||Array.isArray(request.continuations)&&request.continuations.every(mutationStep));
     }
-    if(request.kind==='chapter'){
-      const choice=asEntersChoice(request.choiceCard);
-      if(choice?.kind!=='chapter'||JSON.stringify(choice.options)!==JSON.stringify(request.options)||
+    if(request.kind==='riot'||request.kind==='chapter'||request.kind==='creatureType'&&chosenTypeEntryCounterOf(request.choiceCard)){
+      const choice=request.kind==='riot'?{kind:'riot',options:riotChoices(entryRiotCount(state,request.choiceCard,request.controller))}:asEntersChoice(request.choiceCard);
+      const validOptions=['riot','chapter'].includes(request.kind)?JSON.stringify(choice?.options)===JSON.stringify(request.options):
+        distinct(request.options)&&request.options.length>0&&request.options.every(type=>CREATURE_TYPES.includes(type));
+      if(choice?.kind!==request.kind||!validOptions||
         !human(request.controller)||!text(request.cardId)||request.cardName!==request.choiceCard.name||request.chosen!==null||
         [request.deferredEntry,request.deferredMutation,request.deferredBatch,request.deferredTransaction].filter(Boolean).length!==1||
         request.rest?.length||request.continuations!==undefined&&(!Array.isArray(request.continuations)||!request.continuations.every(mutationStep)))return false;
@@ -386,6 +421,21 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingResolutionChoice') {
+    if(['changeTarget','counterMovement','counterStorage'].includes(request.resumeKey)){
+      const item=stackItem(request.payload?.itemId),expected=({counterStorage:expectedCounterStorageRequest,counterMovement:expectedCounterMovementRequest,changeTarget:expectedChangeTargetRequest}[request.resumeKey])(state,item);
+      return human(request.controller)&&item?.controller===request.controller&&!!expected&&
+        Object.keys(request).length===Object.keys(expected).length&&
+        Object.keys(expected).every(key=>JSON.stringify(request[key])===JSON.stringify(expected[key]));
+    }
+    if(request.resumeKey==='wardPayment'){
+      const saved=request.payload?.item,item=stackItem(saved?.instanceId),ward=item?.ward;
+      return !!ward&&item.card.isTrigger&&!item.countered&&count(ward.lifeCost)&&ward.cost===undefined&&
+        atTable(item.controller)&&human(ward.who)&&request.controller===item.controller&&request.who===ward.who&&request.audience===ward.who&&
+        request.sourceCardName===item.card.name&&JSON.stringify(saved)===JSON.stringify(item)&&
+        typeof request.payload.canPay==='boolean'&&request.type==='resolutionChoice'&&request.kind==='options'&&request.min===1&&request.max===1&&
+        JSON.stringify(request.labels)===JSON.stringify(wardPaymentLabels(ward,request.payload.canPay))&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
     // EDHREC — the imprint-from-hand pick (engine/imprintHand.js): the trigger
     // is on the stack, the offered cards are exactly the eligible hand cards.
     if(request.resumeKey==='imprintHand'){
@@ -400,10 +450,14 @@ const knownRequest = (state, key, request) => {
     }
     if(request.resumeKey==='upkeepPayment'){
       const item=stackItem(request.payload?.itemId),payment=item?.card.upkeepPayment;
+      if(payment?.kind!==undefined&&payment.kind!=='echo')return false;
+      if(payment?.kind==='echo'&&(!text(payment.cardId)||payment.cardId!==item.card.originalCard?.instanceId||
+        payment.enteredAt!==(item.card.originalCard?.enteredAt??null)||
+        payment.manaCost!==echoCost(item.card.ability?.raw)))return false;
       return item?.card.isTrigger&&!item.countered&&item.controller===request.controller&&human(request.controller)&&
         UPKEEP_PAYMENT_COST.test(payment?.manaCost)&&text(payment?.sourceName)&&request.type==='resolutionChoice'&&request.kind==='options'&&
         request.who===request.controller&&request.audience===request.controller&&request.sourceCardName===payment.sourceName&&
-        request.min===1&&request.max===1&&JSON.stringify(request.labels)===JSON.stringify(upkeepPaymentLabels(payment.manaCost))&&
+        request.min===1&&request.max===1&&JSON.stringify(request.labels)===JSON.stringify(upkeepPaymentLabels(payment.manaCost,payment.kind))&&
         request.remainingSeats?.length===0&&request.answers?.length===0;
     }
     if (request.resumeKey === 'proliferate') {
@@ -417,7 +471,10 @@ const knownRequest = (state, key, request) => {
         request.cards.every(c=>pool.some(live=>live.instanceId===c.instanceId&&live.name===c.name)) &&
         Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
     }
+    if(request.resumeKey==='millSelection')return validMillSelectionRequest(state,request);
     if(request.resumeKey==='librarySelection')return human(request.controller)&&validLibrarySelectionRequest(state,request);
+    if(request.resumeKey==='consultation')return validConsultationRequest(state,request);
+    if(request.resumeKey==='villainousRepeat')return validVillainousRepeatRequest(state,request);
     if(request.resumeKey===HAND_BOTTOM_KEY)return human(request.controller)&&validHandBottomDrawRequest(state,request);
     if(request.resumeKey===LOOK_HAND_KEY)return human(request.controller)&&validLookHandRequest(state,request);
     if(request.resumeKey===CHAIN_SACRIFICE_KEY||request.resumeKey===CHAIN_TARGET_KEY)return human(request.payload?.payer)&&validChainRequest(state,request);
@@ -558,6 +615,7 @@ const knownRequest = (state, key, request) => {
         record.cardId===item?.card?.suspend?.cardId&&record.suspendId===item.card.suspend.suspendId&&!!suspendedCard(state,record);
     }
     if(request.resumeKey==='stackCopyChoice'){
+      if(data?.targetedCopy)return validTargetedCopyRequest(state,request);
       const item=data?.item,current=stackItem(item?.instanceId),instruction=item?.card?.copyInstruction,original=data?.original;
       if(['replicate','storm'].includes(instruction?.kind)){
         const slots=original&&copyTargetSlots(original);

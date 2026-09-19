@@ -1,8 +1,9 @@
+import {counterStorageShape} from './counterStorageShape';
 import {departureReturnShape,HOST_DEPARTURE_RETURN} from './departureReturnShape';
 import {splitSecondSpell} from './splitSecond';
 import {restoreModalZoneFaces} from './modalFaces';
 import {entryAttachmentShape} from './entryAttachmentShape';
-import {selfTapDamage} from './tappedTriggerShape';
+import {selfTapDamage,selfManaTapToken} from './tappedTriggerShape';
 import {chapterReached} from './sagaShape';
 import {stackGraveyardPile} from './graveyardPile';
 import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from './grantedTriggers';
@@ -154,9 +155,9 @@ const observesEtb = (listener, listenerController, event, state) => {
   if(compileAbilities(listener).some(entryAttachmentShape))return matchTriggeredAbilities(listener,'etb',{
     controller:listenerController,subjectController:event.controller,subject:event.subject,state,...event.payload
   }).some(entryAttachmentShape);
-  if (compileAbilities(listener).some(a => a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard)) return matchTriggeredAbilities(listener, 'etb', {
+  if (compileAbilities(listener).some(a => a.entrySelfOrType || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard)) return matchTriggeredAbilities(listener, 'etb', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state, ...event.payload
-  }).some(a => a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard);
+  }).some(a => a.entrySelfOrType || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard);
   if (compileAbilities(listener).some(a => a.interveningIf)) return matchTriggeredAbilities(listener, 'etb', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state
   }).length > 0;
@@ -189,7 +190,7 @@ const observesEtb = (listener, listenerController, event, state) => {
     // word-wise check combatDamageWatches already uses for "a Horror you
     // control".
     const wantType = subjectTypeOf(c);
-    const subjectTypes = (event.subject?.typeLine || '').toLowerCase();
+    const subjectTypes = effectiveTypeLine(event.subject,state&&computeStatics(state)).toLowerCase();
     if (wantType && !subjectTypes.includes(wantType)) return false;
     // `an?\b` — without the boundary, "an artifact" matched only the "a" and
     // the captured noun became "n artifact", whose word-check ("n") no type
@@ -347,6 +348,8 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       if (c.instanceId !== card.instanceId) return c;
       const clean = stripUntilEndOfTurn(c);
       delete clean.counters;
+      delete clean.counterTimestamps;
+      delete clean.riotHaste;
       delete clean.controlEffects;
       delete clean.permanentAddedTypes;
       return clean;
@@ -395,7 +398,9 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
 };
 
 const observesLeavesBattlefield = (listener, listenerController, event, state) => {
+  if(event.subject?.phasedOut)return false;
   if(matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(departureReturnShape))return true;
+  if(compileAbilities(listener).some(a=>counterStorageShape(a)?.kind==='storeDepartedCounters'))return matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(a=>counterStorageShape(a)?.kind==='storeDepartedCounters');
   const text = listener.rulesText || '';
   const line = (text.split('\n')
     .find(l => /\bwhenever\b[^\n.]{0,80}?\bleaves the battlefield\b/i.test(l)) || '');
@@ -1010,6 +1015,16 @@ const gatedAttackTriggerOff = (card, event, state) => {
 };
 
 export const EVENT_CATALOG = {
+  librarySearched: {
+    mode:'observed', forceStack:true,
+    patterns:[/^whenever (?:an opponent|a player|you) searches? (?:their|your) library/i],
+    observes:(listener,side,event,state)=>matchTriggeredAbilities(listener,'librarySearched',{
+      controller:side,subjectController:event.controller,subject:null,state}).length>0,
+    idSuffix:'_library_searched',
+    stackName:card=>`${card.name} Library Search Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')} library-search trigger(s) pushed onto the Stack.`
+  },
   exploited: {
     mode:'observed',checkSubject:true,forceStack:true,
     selfMatches:(card,event,state)=>matchTriggeredAbilities(card,'exploited',{
@@ -1130,7 +1145,7 @@ export const EVENT_CATALOG = {
     checkSubject: true,
     selfMatches: (card, event, state) => (hasSelfEtbTrigger(card) && !isLandEntryOwned(card)) ||
       matchTriggeredAbilities(card, 'etb', { controller: event?.controller, subjectController: event?.controller, subject: card, state, ...event?.payload })
-        .some(a => entryAttachmentShape(a) || a.keyword==='exploit' || a.entrySelfOrType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
+        .some(a => entryAttachmentShape(a) || a.keyword==='exploit' || a.entrySelfOrType || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
     observes: observesEtb,
     idSuffix: '_trigger',
     stackName: (card) => `${card.name} ETB Trigger`,
@@ -1344,7 +1359,7 @@ export const EVENT_CATALOG = {
     preScan: removeVanishCounters,
     // "your upkeep", "each upkeep", "the upkeep", and Curse-style
     // "enchanted player's upkeep" (scoped by the attachedToPlayer scan below)
-    patterns: [/at the beginning of (your|each|the|enchanted player's)[^.]*?upkeep/i],
+    patterns: [/at the beginning of (your|each|the|enchanted player's)[^.]*?upkeep/i, /(?:^|\n)echo \{/i],
     idSuffix: '_trigger',
     stackName: (card) => `${card.name} Upkeep Trigger`,
     fallbackRules: (card) => card.rulesText || `upkeep trigger of ${card.name}.`,
@@ -1526,7 +1541,7 @@ export const EVENT_CATALOG = {
     // the attack half entirely (no stack, no enactor, no log).
     selfMatches: (card,event,state) => !gatedAttackTriggerOff(card,event,state) && (hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
       (compileAbilities(card).some(a=>a.keyword==='exalted')&&event?.payload?.attackingAlone) ||
-      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
+      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor','mobilize'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
       hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card })),
     observes: observesAttack,
@@ -1587,7 +1602,7 @@ const matchesPatterns = (entry, card) =>
  */
 export const triggerReachable = (card, ability) => {
   // Tap records capture this compiled ability through every payment and tap path.
-  if(selfTapDamage(ability))return true;
+  if(selfTapDamage(ability)||selfManaTapToken(ability))return true;
   if(ability.sacrificeReturn)return true;
   if(ability.graveyardPile)return true;
   if(ability.firstDrawReveal)return true;
@@ -1656,6 +1671,8 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
     instanceId: `${card.instanceId}${entry.idSuffix}`,
     isTrigger: true,
     originalCard: card,
+    ...(ability?.keyword==='echo'?{upkeepPayment:{kind:'echo',manaCost:ability.effects[0].manaCost,sourceName:card.name,
+      cardId:card.instanceId,enteredAt:card.enteredAt??null}}:{}),
     ...(ability ? { ability: ability.playerAttack === 'own'
       ? { ...ability, targetSeat: event.payload?.defender } : ability } : {})
   },
@@ -1841,6 +1858,11 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
 };
 
 export const emitEvent = (state, event, ctx = {}) => {
+  // Count beginning-of-upkeep events, not turns: extra upkeeps count too.
+  // Increment before resolving any observers so entries during this upkeep
+  // qualify at the next one, even when both occur in the same turn.
+  if(event.type==='upkeep')state={...state,upkeepsBegun:{...state.upkeepsBegun,
+    [event.controller]:(state.upkeepsBegun?.[event.controller]||0)+1}};
   if(event.type==='attack')event={...event,payload:{...event.payload,attackingAlone:event.batchSize!=null?event.batchSize===1:
     (state[zoneKey(event.controller,'Battlefield')]||[]).filter(c=>c.attacking&&!c.phasedOut).length===1}};
   const next=event.type==='playFromExile'?consumeSharedExilePlay(state,event,generateInstanceId):state;
@@ -2506,6 +2528,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   // taxes the first one, which means the count must read 1, not 0, while the
   // trigger is deciding.
   const side = stackItem.controller;
+  if(withSpell.nextSpellImprovise?.[side])withSpell={...withSpell,
+    nextSpellImprovise:Object.fromEntries(Object.entries(withSpell.nextSpellImprovise).filter(([seat])=>seat!==side))};
   // EDHREC — Mistrise Village's one-shot: the seat's next spell this turn is
   // stamped as it is cast, and the grant is spent.
   if (withSpell.nextSpellUncounterable?.[side]) {

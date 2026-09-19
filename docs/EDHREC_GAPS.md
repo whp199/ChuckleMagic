@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 67
+# EDHREC gaps after cluster 103
 
-The fixed top-1,000 audit has 109 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 65 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -64,116 +64,167 @@ sized draw with its no-maximum-hand-size flag.
 Sevinne's Reclamation's copy when cast from a graveyard, Chain of Vapor's
 chain through each bounced permanent's controller, and Mizzix's Mastery's
 copy-cast from the caster's own graveyard with its self-exile and overload.
-Next: the consultation tutors (Tainted Pact, Demonic Consultation), or the
-copy-an-ability family (Strionic Resonator, Return the Favor).
+[Clusters 68–72](milestones/edhrec-support-68-72.md) add targeted ability
+copies, the consultation tutors, Thassa's Oracle, improvise, and the land and
+mana-limited entry copies. The [local-pod audit](milestones/local-pod-0200-audit.md)
+repairs Cyberdrive, The Valeyard's villainous replacement, Golbez, local
+request deadlines and debug-history replay. Kappa's own entry trigger and
+Golbez's rider were behavioral bugs hidden by previous coverage credit.
 
-| Card | Served ability/access rows |
-|---|---:|
+[Clusters 73–77](milestones/edhrec-support-73-77.md) add conditional self
+statics, dice-result tokens, library-top casting, scoped variable attack
+taxes and persistent creature anthem emblems.
+[Cluster 78](milestones/edhrec-mobilize.md) adds mobilize and one grouped
+delayed sacrifice for all tokens from that trigger.
+[Clusters 79–80](milestones/edhrec-echo-life-ward.md) add echo and life-paid ward,
+including ward granted to other creatures.
+[Cluster 81](milestones/edhrec-creature-land.md) verifies creature lands, fixes
+land spell-casting and removes a phantom reminder-text ability.
+[Cluster 82](milestones/edhrec-graveyard-permission.md) adds Gravecrawler's
+conditional self graveyard casting permission.
+[Cluster 83](milestones/edhrec-self-sacrifice.md) adds stacked self-sacrifice.
+[Cluster 84](milestones/edhrec-graveyard-grants.md) adds escape/retrace grants
+and explicit selection between graveyard casting routes.
+[Cluster 85](milestones/edhrec-mill-selection.md) serves Six's mill and land
+selection from the cards milled this way.
+[Cluster 86](milestones/edhrec-mill-payment.md) adds optional mana/life payment
+to recover a card from that batch, serving Ripples of Undeath.
+[Cluster 87](milestones/edhrec-counter-anthems.md) fixes Banner of Kinship's
+chosen-type entry count and counter-scaled anthem.
+
+[Cluster 88](milestones/edhrec-counter-grants.md) adds counter-and-keyword
+grants and announces Felidar Retreat’s modes before priority.
+
+[Cluster 89](milestones/edhrec-restricted-modes.md) adds choices restricted
+to once per mode per turn, serving Monument to Endurance.
+
+[Cluster 90](milestones/edhrec-temporary-characteristics.md) adds temporary
+base values and type changes for Mirror Entity and Liquimetal Torque.
+
+[Cluster 91](milestones/edhrec-continuous-types.md) adds Maskwood Nexus’s
+continuous creature types, including casting and card selection.
+
+[Cluster 92](milestones/edhrec-creature-land-grants.md) adds Ashaya’s
+continuous creature-to-land grants and their consumers.
+
+[Cluster 93](milestones/edhrec-attack-requirements.md) adds continuous
+attack requirements for Bident of Thassa and Kardur, Doomscourge.
+
+[Cluster 94](milestones/edhrec-transmute.md) adds transmute and exact-value
+library searches.
+
+[Cluster 95](milestones/edhrec-library-searched.md) adds search events and
+Archivist of Oghma’s stacked life/draw trigger.
+
+[Cluster 96](milestones/edhrec-riot.md) adds riot and Rhythm of the Wild’s
+entry grant.
+
+[Cluster 97](milestones/edhrec-equip-grants.md) adds equip and attachment type grants.
+[Cluster 98](milestones/edhrec-land-animation.md) adds targeted land animation.
+
+[Cluster 99](milestones/edhrec-modal-target-ranges.md) adds modal target ranges
+and single-mode retargeting.
+
+[Cluster 100](milestones/edhrec-counter-movement.md) adds Nesting Grounds’s
+announced counter movement and timestamped counter keywords.
+
+[Cluster 101](milestones/edhrec-counter-storage.md) adds The Ozolith’s departure
+storage and optional all-counter transfer.
+
+[Cluster 102](milestones/edhrec-mana-tap-targets.md) fixes Forbidden Orchard’s
+targeted Spirit trigger for manual floating and automatic payment.
+
+[Cluster 103](milestones/edhrec-shuffle-impulse.md) adds Urza’s shuffle/exile
+activation and its free-play window.
+
+The fixed set now has 958 executable buckets and 1,745/1,830 served rows.
+Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
+as totals. The work below remains; arbitrary valid Commander decks are not
+fully supported.
+
+## Remaining shared mechanisms
+
+- Casting permissions and costs: additional library-casting permissions, aftermath,
+  harmonize, bargain, Spree, mana escalate, offspring.
+- Entry and replacements: manifest/face-down objects, Mox Diamond's
+  replacement, opening-hand Gemstone Caverns, untapped land entry, umbra
+  armor, and Blightsteel's graveyard replacement.
+- Continuous effects: conditional control/permission effects.
+- Targets and continuations: conditional removal, modal mixed targets,
+  counter movement/distribution, optional repeated
+  sacrifices, multi-graveyard return, and combined blink/search.
+- Events and linked state: multi-attacker and
+  combined draw/cast triggers, draw-step replacement with delayed hand
+  returns, discover, extra-turn prevention, temporary mana riders, and
+  linked exile permissions.
+
+Each implementation must reach actual payment/target/choice controls and
+resolution before its row is marked served. The residual table is generated
+from the fixed cached ranking; it does not claim a live September ranking.
+
+| Card | Served rows |
+| --- | --- |
 | Gemstone Caverns | 1/2 |
-| Rhythm of the Wild | 1/2 |
 | Mox Diamond | 1/2 |
 | Sylvan Library | 0/1 |
-| Untimely Malfunction | 0/1 |
 | Reality Shift | 0/1 |
 | Braids, Arisen Nightmare | 0/1 |
-| The Ozolith | 0/2 |
 | Finale of Devastation | 0/1 |
 | Arena of Glory | 2/3 |
 | Dauthi Voidwalker | 1/3 |
-| Underworld Breach | 0/2 |
 | Forgotten Ancient | 1/2 |
-| Mystic Forge | 1/3 |
-| Bident of Thassa | 1/2 |
-| Thassa's Oracle | 0/1 |
 | Disciple of Freyalise // Garden of Freyalise | 3/4 |
-| Maskwood Nexus | 1/2 |
 | Birgi, God of Storytelling // Harnfel, Horn of Bounty | 1/4 |
-| Felidar Retreat | 0/1 |
 | Necropotence | 0/3 |
-| Liquimetal Torque | 1/2 |
 | Wishclaw Talisman | 0/2 |
 | Terror of the Peaks | 2/3 |
 | Veil of Summer | 0/1 |
-| Ripples of Undeath | 0/1 |
-| Voice of Victory | 1/2 |
 | Mindbreak Trap | 0/1 |
 | Conduit of Worlds | 1/2 |
-| Brotherhood Regalia | 2/3 |
-| Nesting Grounds | 1/2 |
 | Opposition Agent | 1/3 |
-| Six | 1/3 |
 | Saw in Half | 0/1 |
-| Strionic Resonator | 0/1 |
 | Tibalt's Trickery | 0/1 |
-| Puresteel Paladin | 1/2 |
 | Return the Favor | 0/3 |
-| Realmwalker | 3/4 |
 | Hydroelectric Specimen // Hydroelectric Laboratory | 4/5 |
 | Mangara, the Diplomat | 2/3 |
 | Torment of Hailfire | 0/1 |
 | Archdruid's Charm | 0/1 |
 | Trouble in Pairs | 0/2 |
-| Banner of Kinship | 1/2 |
-| Ancient Copper Dragon | 1/2 |
 | Caretaker's Talent | 4/5 |
 | Midnight Clock | 3/4 |
-| Hexing Squelcher | 1/3 |
 | Windbrisk Heights | 2/4 |
-| Sphere of Safety | 0/1 |
-| Purphoros, God of the Forge | 3/4 |
 | Innkeeper's Talent | 3/5 |
-| Gravecrawler | 1/2 |
-| Archivist of Oghma | 1/2 |
-| Muddle the Mixture | 1/2 |
 | Springheart Nantuko | 1/2 |
 | Life from the Loam | 0/2 |
 | Curse of Opulence | 1/2 |
 | Sundering Eruption // Volcanic Fissure | 3/4 |
-| Forbidden Orchard | 1/2 |
 | Lion's Eye Diamond | 0/1 |
 | Spelunking | 0/2 |
-| Mockingbird | 1/2 |
 | The Earth Crystal | 2/3 |
 | Elspeth, Storm Slayer | 3/4 |
 | Chimil, the Inner Sun | 1/2 |
-| Dryad Arbor | 0/1 |
 | Collective Resistance | 0/2 |
 | Coruscation Mage | 1/2 |
 | Liliana, Dreadhorde General | 3/4 |
-| Urza, Lord High Artificer | 2/3 |
 | The World Tree | 3/4 |
-| Ashaya, Soul of the Wild | 1/2 |
-| Elspeth, Sun's Champion | 2/3 |
 | Terrasymbiosis | 0/1 |
-| Tainted Pact | 0/1 |
 | Boromir, Warden of the Tower | 2/3 |
 | Breach the Multiverse | 0/1 |
 | Tempt with Discovery | 0/1 |
 | Tear Asunder | 0/1 |
 | Beseech the Mirror | 0/2 |
-| Demonic Consultation | 0/1 |
 | Throne of Eldraine | 2/3 |
 | Bear Umbra | 1/3 |
 | Field of Ruin | 1/2 |
 | Sword of Hearth and Home | 2/3 |
 | Blade of Selves | 1/2 |
-| Archway of Innovation | 2/3 |
-| Vesuva | 0/1 |
 | Buster Sword | 2/3 |
 | Nature's Rhythm | 1/2 |
 | Dusk // Dawn | 1/4 |
-| Kappa Cannoneer | 2/3 |
 | Ripples of Potential | 0/1 |
 | Promise of Loyalty | 0/1 |
 | Agadeem's Awakening // Agadeem, the Undercrypt | 3/4 |
-| Karmic Guide | 2/3 |
-| Mirror Entity | 1/2 |
-| Destiny Spinner | 1/2 |
 | Kodama of the East Tree | 2/3 |
-| Kardur, Doomscourge | 1/2 |
-| Inspiring Statuary | 0/1 |
-| Razorkin Needlehead | 1/2 |
-| Monument to Endurance | 0/4 |
 | Last March of the Ents | 0/1 |
 | Evendo, Waking Haven | 2/4 |
 | Blightsteel Colossus | 1/2 |

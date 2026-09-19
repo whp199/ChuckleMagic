@@ -119,6 +119,9 @@ const fourSeatState = () => ({
   attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },
   // EDHREC — the next-spell shield, the turn's flash permission, the turn's cast locks.
   nextSpellUncounterable: { ai2: 'Mistrise Village' },
+  nextSpellImprovise: { ai3: 'Archway of Innovation' },
+  upkeepsBegun: { player: 2, ai: 3, ai2: 4, ai3: 5 },
+  faces: ['player','ai2','ai3'],
   flashThisTurn: { player: 'Borne Upon a Wind' },
   castLockThisTurn: [{ seat: 'ai3', scope: 'spells', source: 'Silence' }],
   extraLandDrops: { ai2: 1 },

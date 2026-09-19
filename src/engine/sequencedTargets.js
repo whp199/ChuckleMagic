@@ -1,3 +1,5 @@
+import {counterMovementShape,counterUtility} from './counterMovementShape';
+import {normalizeCounters} from '../services/rules';
 import {canAttachEquipment} from './equipment';
 import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from './zoneTargets';
 // 0.8.5 S19 — an ability whose targets have DIFFERENT specs, in printed
@@ -31,11 +33,12 @@ import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } f
 // elsewhere or holds. Own-side gives owe no ward (CR 702.21: it triggers on
 // an opponent's spell or ability only).
 
+import {effectiveTypeLine} from './replacements';
 import { findPermanent, opponentsOf, zoneKey } from './seats';
 import { computeStatics, staticsFor, effectiveStats } from './statics';
 import { getStats, hasKeywordWithStatics } from '../services/rules';
 import { canTarget, wardCost } from './targeting';
-import { sequencedTargetSpecs, triggerTargetSpec, soleFight } from './abilities';
+import { sequencedTargetSpecs, triggerTargetSpec, soleFight, resolveXAmount } from './abilities';
 // 0.9.2 fix pass — WHICH SIDE a single-target ability is aimed at, from the
 // one classifier that already answers it for the modal cast path. Imports
 // only `./seats`, so there is no cycle back into this module.
@@ -55,7 +58,7 @@ export const sequencedTargetLegal = (state, spec, id, source, controller, static
   if (!spec || !id) return false;
   if(spec.zone==='players')return zoneTargetCandidates(state,spec,controller).some(c=>c.instanceId===id);
   const found = findPermanent(state, id);
-  if (!found) return false;
+  if (!found || found.card.phasedOut) return false;
   const statics = staticsMap || computeStatics(state);
   if (!spec.legal(found.card, statics)) return false;
   if (spec.ownSideOnly && found.seat !== controller) return false;
@@ -145,6 +148,20 @@ export const aiSequencedTargets = (state, seat, ability, source, staticsMap = nu
     return first && second && (state[zoneKey(first,'Library')]||[]).length ? [first,second] : null;
   }
   const statics = staticsMap || computeStatics(state);
+  if(counterMovementShape(ability)){
+    let best=null,gain=0;
+    for(const from of legalSequencedTargets(state,specs[0],source,seat,statics)){
+      for(const to of legalSequencedTargets(state,specs[1],source,seat,statics)){
+        if(from.card.instanceId===to.card.instanceId||!aiMayAim(to.card,to.seat,seat,statics))continue;
+        for(const kind of Object.keys(normalizeCounters(from.card))){
+          const score=(to.seat===seat?1:-1)*counterUtility(kind,to.card,effectiveTypeLine(to.card,statics))-
+            counterUtility(kind,from.card,effectiveTypeLine(from.card,statics));
+          if(score>gain){gain=score;best=[from.card.instanceId,to.card.instanceId];}
+        }
+      }
+    }
+    return best;
+  }
   const [giveSpec, takeSpec] = specs;
   const gives = legalSequencedTargets(state, giveSpec, source, seat, statics)
     .filter(({ card }) => card.instanceId !== source?.instanceId && !card.isCommander && (isArtifact(card) || isCreature(card)));
@@ -292,7 +309,10 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
   const sides = aimSeats(spec, ability?.effects, seat, state);
   const eligible = (spec.ownSideOnly || spec.opponentOnly) ? sides
     : aimedPolarity(ability?.effects) === POLARITY.GIFT ? [seat] : sides.filter(s => s !== seat);
+  const animation=ability.effects?.find(e=>e.kind==='targetAnimation');
+  const animationPower=animation&&(animation.power==='X'?resolveXAmount(animation.xFrom,{state,controller:seat,sourceCard:source}):animation.power);
   const pool = legalSequencedTargets(state, spec, source, seat, statics)
+    .filter(({card}) => !animation || animationPower>0&&!card.tapped&&!/\bcreature\b/i.test(effectiveTypeLine(card,statics)))
     .filter(({card}) => ability.keyword!=='equip' || canAttachEquipment(source,card,statics))
     .filter(({ card, seat: at }) => eligible.includes(at) && aiMayAim(card, at, seat, statics));
   if (pool.length === 0) return null;

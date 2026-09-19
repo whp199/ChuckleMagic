@@ -172,7 +172,7 @@ export const candidatesFor = (state, side, atom, source) => {
     case 'discard':
       return state[handKey(side)] || [];
     case 'exile':
-      return (state[zoneKey(side, 'Graveyard')] || []).filter(c => matchesFilter(c, atom.filter, source));
+      return (state[zoneKey(side, 'Graveyard')] || []).filter(c => matchesFilter(c, atom.filter, source, statics));
     // 0.7.0 P7 — crew taps UNTAPPED CREATURES you control, and the Vehicle
     // itself is a legal crewer once it is one (it never is here — a Vehicle is
     // not a creature until it has been crewed). Excluding the source anyway
@@ -791,7 +791,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       default:
         break; // mana is spent by the caller; crew/energy are R3+
     }
-    if(beforeTap)next=queueTappedTriggers(next,collectTappedTriggers(beforeTap,next));
+    if(beforeTap)next=queueTappedTriggers(next,collectTappedTriggers(beforeTap,next,{forMana:ability.kind==='mana'&&atom.kind==='tap'}));
   });
 
   if(ability.activationLimit)next[fKey]=(next[fKey]||[]).map(c=>c.instanceId===source.instanceId?{

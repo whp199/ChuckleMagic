@@ -106,7 +106,7 @@ describe('0A — revertControlWhere rebuilds every seat\'s battlefield', () => {
     expect(out.changed).toBe(false);
   });
 
-  it('two-seat regression: the pre-step output shape, key for key', () => {
+  it('two-seat regression: the control return preserves the board and records the new control period', () => {
     const taken = { instanceId: 'ai_t', owner: 'ai', name: 'Taken', controlSourceId: 'player_src' };
     const s = {
       playerBattlefield: [{ instanceId: 'player_a', owner: 'player', name: 'Bears' }, taken],
@@ -120,7 +120,7 @@ describe('0A — revertControlWhere rebuilds every seat\'s battlefield', () => {
         playerBattlefield: [{ instanceId: 'player_a', owner: 'player', name: 'Bears' }],
         aiBattlefield: [
           { instanceId: 'ai_a', owner: 'ai', name: 'Wurm' },
-          { instanceId: 'ai_t', owner: 'ai', name: 'Taken', summoningSickness: true, attacking: false, blocking: null, blockedBy: [] }
+          { instanceId: 'ai_t', owner: 'ai', name: 'Taken', controlledSinceUpkeep:0, summoningSickness: true, attacking: false, blocking: null, blockedBy: [] }
         ]
       },
       changed: true,

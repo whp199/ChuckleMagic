@@ -52,7 +52,7 @@ export const attachEquipment = (equipment, host, state = null) => equipment.atta
 });
 
 /** Equip targets an own creature; source and target are checked before payment. */
-export const equipActivationError = (state, source, controller, targetId, {ignoreTiming = false} = {}) => {
+export const equipActivationError = (state, source, controller, targetId, {ignoreTiming = false,ability = null} = {}) => {
   const found = findPermanent(state, source?.instanceId);
   if (!found || found.seat !== controller || found.card.phasedOut ||
       (found.card.enteredAt ?? null) !== (source.enteredAt ?? null)) return 'The Equipment is no longer available.';
@@ -67,6 +67,7 @@ export const equipActivationError = (state, source, controller, targetId, {ignor
   const target = findPermanent(state, targetId);
   if (!target || target.seat !== controller || target.card.phasedOut ||
       !/\bcreature\b/i.test(effectiveTypeLine(target.card, statics)) ||
+      ability?.effects?.some(e=>e.kind==='equip'&&e.legendary)&&!/\blegendary\b/i.test(effectiveTypeLine(target.card,statics)) ||
       !canTarget(found.card, controller, target.card, target.seat, statics)) return 'Choose a legal creature you control.';
   return null;
 };

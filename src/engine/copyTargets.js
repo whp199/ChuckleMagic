@@ -30,7 +30,7 @@ export const copyTargetSlots = original => {
   return original.chosenModes.filter(i=>specs?.[i]).map((mode,index)=>({spec:specs[mode],id:ids[index],mode}));
  }
  const seq=ability&&sequencedTargetSpecs(ability);
- if(seq)return ids.map((id,index)=>({spec:seq[index],id,distinct:ability.effects[0].kind==='playerSequence'}));
+ if(seq)return ids.map((id,index)=>({spec:seq[index],id,distinct:['playerSequence','moveCounter'].includes(ability.effects[0].kind)}));
  const fixed = !ability && fixedSpellTargetSpec(card);
  if (fixed) return ids.map(id => ({id,distinct:true,spec:{zone:'battlefield',types:fixed.types}}));
  let spec=ability?specFor(ability):compiledSpellEffects(card).map(specFor).find(Boolean)||compiledSpellTargetSpec(card);

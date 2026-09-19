@@ -1,5 +1,94 @@
 # ChuckleMagic — Project State
 
+**Release 0.21.0 — Local Magic (2026-09-19).** This release includes the
+[local-pod audit fixes](milestones/local-pod-0200-audit.md) and EDHREC clusters
+68–103, ending with Urza’s shuffle/exile activation. See the
+[release notes](milestones/local-magic-0210.md).
+
+Validation: 11,335 passing tests plus one expected failure across 617 files;
+56 browser scenarios; lint/build pass with standing warnings. A fresh four-seat
+Practice pod finished in 95 seconds with zero stalls or validator refusals.
+The fixed audit has 958 executable buckets, 1,745/1,830 served rows and 65 gap
+cards, with no measured regressions. Supplied corpus: 288/310 buckets and
+518/586 rows; all five included precons remain free of classified gaps.
+Linux AppImage, Debian and Windows packages pass archive, payload, metadata,
+manifest and packaged-source checks. The packaged desktop passes first-run
+Practice setup, preferences persistence, native save/Resume through completed
+mulligans and the absence of development hooks.
+
+The user requested this release after cluster 103. Next work is to complete
+the [65 remaining top-1,000 gaps](EDHREC_GAPS.md), then expand toward arbitrary
+valid Commander decks. Neither support milestone is complete.
+
+**Implementation record for 0.21.0 (2026-09-19): local pod fixes and
+EDHREC clusters 68–103.** The [game-log audit](milestones/local-pod-0200-audit.md)
+identified local 60-second timeouts, Cyberdrive's missing animation, The
+Valeyard's missing repeated choices, Golbez's missing drain/late target, and
+replayed debug history. All five have fixes and regression coverage.
+[Clusters 68–72](milestones/edhrec-support-68-72.md) add targeted stack copies,
+Consultation/Pact, Oracle, improvise, and Vesuva/Mockingbird.
+[Clusters 73–77](milestones/edhrec-support-73-77.md) add devotion/turn statics,
+dice-result tokens, library-top casting, variable attack taxes and emblems.
+[Cluster 78](milestones/edhrec-mobilize.md) adds mobilize and grouped delayed
+token sacrifice.
+[Clusters 79–80](milestones/edhrec-echo-life-ward.md) add echo and life-paid
+ward, including grants to other creatures.
+[Cluster 81](milestones/edhrec-creature-land.md) fixes casting lands as spells
+and verifies Dryad Arbor's existing land/creature behavior.
+[Cluster 82](milestones/edhrec-graveyard-permission.md) adds Gravecrawler's
+conditional graveyard casting.
+[Cluster 83](milestones/edhrec-self-sacrifice.md) adds stacked self-sacrifice
+with object-identity checks.
+[Cluster 84](milestones/edhrec-graveyard-grants.md) adds granted escape and
+retrace with selected casting costs.
+[Cluster 85](milestones/edhrec-mill-selection.md) adds Six's mill and land pick.
+[Cluster 86](milestones/edhrec-mill-payment.md) adds Ripples of Undeath's
+optional mana/life payment to recover a milled card.
+[Cluster 87](milestones/edhrec-counter-anthems.md) fixes Banner of Kinship's
+entry count and its counter-scaled anthem.
+[Cluster 88](milestones/edhrec-counter-grants.md) adds Felidar Retreat’s
+announced modes and counter/keyword grants.
+[Cluster 89](milestones/edhrec-restricted-modes.md) adds Monument to
+Endurance’s per-turn mode restrictions.
+[Cluster 90](milestones/edhrec-temporary-characteristics.md) adds Mirror
+Entity and Liquimetal Torque’s temporary base values and type changes.
+[Cluster 91](milestones/edhrec-continuous-types.md) adds Maskwood Nexus’s
+continuous creature types across zones, casting costs and selection.
+[Cluster 92](milestones/edhrec-creature-land-grants.md) adds Ashaya’s
+creature-land grants, including mana, landfall and land counts.
+[Cluster 93](milestones/edhrec-attack-requirements.md) adds Bident/Kardur’s
+continuous attack requirements and fixes phased-out attackers.
+[Cluster 94](milestones/edhrec-transmute.md) adds transmute with exact mana-value
+searches, sorcery timing and payment from hand.
+[Cluster 95](milestones/edhrec-library-searched.md) adds searched-library
+events and Archivist of Oghma’s stacked life/draw trigger.
+[Cluster 96](milestones/edhrec-riot.md) adds printed and granted riot,
+including multiple independent choices completed before entry.
+[Cluster 97](milestones/edhrec-equip-grants.md) adds granted and restricted
+equip, timestamped attachment creature types and accurate preview stat bonuses.
+[Cluster 98](milestones/edhrec-land-animation.md) adds targeted land animation,
+including derived stats, type dependencies, state-based deaths and AI prompts.
+[Cluster 99](milestones/edhrec-modal-target-ranges.md) adds modal target ranges
+and single-mode retargeting with restorable new-target choices.
+[Cluster 100](milestones/edhrec-counter-movement.md) adds announced counter
+movement, counter keyword timestamps and zero-loyalty removal deaths.
+[Cluster 101](milestones/edhrec-counter-storage.md) adds The Ozolith’s departure
+counter storage and optional all-counter transfer at combat.
+[Cluster 102](milestones/edhrec-mana-tap-targets.md) fixes Forbidden Orchard’s
+targeted Spirit trigger for manual floating and automatic payment.
+[Cluster 103](milestones/edhrec-shuffle-impulse.md) adds Urza’s shuffle/exile
+activation and its free-play window.
+The fixed top-1,000 audit is **958 executable buckets, 1,745/1,830 served rows,
+and 65 gap cards**. Kappa and Monument merge four rows in the denominator.
+No measured card/ability regressions; supplied corpus 288/310 buckets and
+518/586 rows; included precons remain gap-free by the classifier. The suite
+passes 11,335 tests plus one expected failure in 617 files. Fifty-six real
+browser scenarios pass. Lint/build pass with existing warnings.
+The fresh four-seat Practice pod passes in 95 seconds with zero stalls and
+zero validator refusals. This batch is included in 0.21.0. Continue the shared mechanisms in
+[EDHREC_GAPS.md](EDHREC_GAPS.md); neither top-1,000 completion nor arbitrary
+Commander support is being claimed.
+
 **Release 0.20.0 — Chain and Iteration (2026-09-18).** Tagged
 v0.20.0 from this commit with clusters 66–67 (the card-selection spells;
 the self-copy riders) and the tracker's first two bug fixes (the mulligan

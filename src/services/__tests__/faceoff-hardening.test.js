@@ -310,3 +310,56 @@ describe('an empty completion', () => {
   });
 });
 
+
+describe('local backend request time', () => {
+  it('lets a local main-phase plan finish after 60 seconds, recording its budget', async () => {
+    vi.useFakeTimers();
+    try {
+      setAiConfig({ provider: 'custom', baseUrl: 'http://localhost:1234/v1', model: 'local' });
+      setDebugCapture(true);
+      vi.stubGlobal('fetch', vi.fn((_url, { signal }) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(ok(ACTIONS)), 80_000);
+        signal.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); });
+      })));
+      const request = queryGeminiAi('', state, 'default', { seat: 'ai' });
+      await vi.advanceTimersByTimeAsync(80_000);
+      expect((await request).actions[0].type).toBe('PLAY_LAND');
+      expect(snapshot().entries.find(e => e.kind === 'ai-request').timeoutMs).toBe(180_000);
+      expect(getAiHealth('ai').down).toBe(false);
+    } finally { vi.useRealTimers(); setDebugCapture(false); }
+  });
+  it('keeps the timeout and match cancellation active after response headers arrive', async () => {
+    vi.useFakeTimers();
+    try {
+      setAiConfig({provider:'custom',baseUrl:'http://localhost:1234/v1',model:'local'});
+      vi.stubGlobal('fetch',vi.fn(async (_url,{signal})=>({ok:true,status:200,
+        json:()=>new Promise((_resolve,reject)=>{
+          if(signal.aborted)reject(new DOMException('Aborted','AbortError'));
+          else signal.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true});
+        })})));
+      const request=queryGeminiAi('',state,'default',{seat:'ai'});
+      await vi.advanceTimersByTimeAsync(180_000);expect((await request).failure.kind).toBe(AI_FAILURE.TIMEOUT);
+      const controller=new AbortController();
+      const abandoned=queryGeminiAi('',state,'default',{seat:'ai2',signal:controller.signal});
+      await vi.advanceTimersByTimeAsync(10);controller.abort();
+      expect((await abandoned).failure).toBeUndefined();expect(getAiHealth('ai2').failures).toBe(0);
+    } finally {vi.useRealTimers();}
+  });
+  it('still times out a custom backend and cancels abandoned matches promptly', async () => {
+    vi.useFakeTimers();
+    try {
+      setAiConfig({ provider: 'custom', baseUrl: 'http://localhost:1234/v1', model: 'local' });
+      vi.stubGlobal('fetch', vi.fn((_url, { signal }) => new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      })));
+      const request = queryGeminiAi('', state, 'default', { seat: 'ai' });
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect((await request).failure.kind).toBe(AI_FAILURE.TIMEOUT);
+      const controller = new AbortController();
+      const abandoned = queryGeminiAi('', state, 'default', { seat: 'ai2', signal: controller.signal });
+      controller.abort();
+      expect((await abandoned).failure).toBeUndefined();
+      expect(getAiHealth('ai2').failures).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+});

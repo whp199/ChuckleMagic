@@ -20,7 +20,7 @@ export default function LibrarySearchModal({
   // of heuristics that reads the card's rules text and guesses; when the
   // compiler has already parsed the restriction there is no reason to guess,
   // so this wins outright.
-  cardFilter = null,
+  cardFilter = null, statics = null,
   // 0.6.2 G2 — this modal serves two different actions now, and the copy has
   // to say which. A look-pick is not a search: it never shuffles, and telling
   // the player it does is a lie about where their cards went.
@@ -48,7 +48,7 @@ export default function LibrarySearchModal({
   // 0.6.3 H2 — the rule lives in librarySearchFilter.js so it is testable
   // without rendering this modal.
   const matchesFilter = buildSelectableCheck({
-    rulesText, sourceCardName, subtype, fetchSubtypes, basicOnly, cardFilter
+    rulesText, sourceCardName, subtype, fetchSubtypes, basicOnly, cardFilter, statics
   });
   const isSelectable = card => matchesFilter(card) &&
     searchSelectionLegal([...Object.values(assignments).flat(), card], cardFilter);

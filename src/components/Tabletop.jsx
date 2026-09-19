@@ -1,3 +1,4 @@
+import {canCastFromTop} from '../engine/libraryCasting';
 import {playerCountersOf} from '../engine/playerCounters';
 import {hasDelve,delvePaymentProblem,delvePaymentMutations} from '../engine/delve';
 import {landFaceForPlay} from '../engine/modalFaces';
@@ -60,6 +61,7 @@ import {blockChooserFor} from '../engine/blockingControl';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import {beginChosenBlocks,confirmBlockPlan} from '../engine/blockChoices';
 import {hasConvoke,convokePaymentProblem} from '../engine/convoke';
+import {hasImprovise,improvisePaymentProblem} from '../engine/improvise';
 import {blockTaxFor} from '../engine/blockCosts';
 import {blockPlanProblem,currentBlockPlan,requiredBlockPlan} from '../engine/blockRequirements';
 import {collectTappedTriggers,queueTappedTriggers} from '../engine/tappedTriggers';
@@ -77,7 +79,7 @@ import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, equipActivationError } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOption, evokeCostOf, dashCostOf, impendingOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs, sequencedSpellTargetSpecs } from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOptions, graveyardCastOption, evokeCostOf, dashCostOf, impendingOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs, sequencedSpellTargetSpecs } from '../engine/abilities';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
 // EDHREC — the reanimation Aura's graveyard target (engine/reanimationAura.js).
@@ -148,7 +150,7 @@ import { delayFor as pacedDelay, normalizeSpeed, SPEEDS } from '../services/paci
 // per-turn caps and the cooldown, the witness rule for taunts, the reply
 // delay. Pure; this file holds the transcripts and the timers.
 import { talkAllowance, noteTalkLine, emptyTalkRecord, resolveAddressee, witnessFor, replyDelay, TABLE_LINE_CAP, REPLY_COOLDOWN_MS } from '../services/tableTalk';
-import { record, summarizeState, isDebugCapture, setDebugCapture, initDebugCapture, recordDecks, save as saveDebugLog, snapshot as debugSnapshot } from '../services/debugLog';
+import { record, recordGameLogs, summarizeState, isDebugCapture, setDebugCapture, initDebugCapture, recordDecks, save as saveDebugLog, snapshot as debugSnapshot } from '../services/debugLog';
 import { saveMatch, clearMatch } from '../services/matchPersistence';
 import { loadScenario, toScenario } from '../services/scenario';
 import { canRestorePendingRequests } from '../services/captureEligibility';
@@ -664,8 +666,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const answeredChoiceRef = useRef(null);
   // 0.4.0 W4 — guards against a second response query for the same window.
   const aiRespondingRef = useRef(false);
-  // How much of logHistory the debug capture has already recorded.
-  const capturedLogLenRef = useRef(0);
 
   // Manual token creation dialog
   const [tokenCreatorOpen, setTokenCreatorOpen] = useState(false);
@@ -1433,12 +1433,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // lines came with it. Enough to replay a stuck game without the player
     // having to read their own console.
     if (isDebugCapture()) {
-      const prevLen = capturedLogLenRef.current;
-      const logs = gameState?.logHistory || [];
-      if (logs.length > prevLen) {
-        logs.slice(prevLen).forEach(line => record('log', { line }));
-      }
-      capturedLogLenRef.current = logs.length;
+      recordGameLogs(gameState?.logHistory || []);
       record('state', { state: summarizeState(gameState) });
     }
   }, [gameState]);
@@ -4531,6 +4526,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // rules give (CR 603.3: triggers are put on the stack the next time a
       // player would receive priority, above what is already there).
       updated = { ...updated, stack: librarySearch.newStack || prev.stack };
+      if(librarySearch.mode!=='lookPick'&&!declined){
+        updated=applyMutations({...updated,logHistory:logs.splice(0,logs.length)},[{type:'LIBRARY_SEARCHED',controller:'player'}],'player',{tokensData});
+        logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+      }
       battlefieldLands.forEach(land => {
         const handoff = logs.splice(0, logs.length);
         updated = enterBattlefield(
@@ -4699,7 +4698,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   const handleChooseAdditionalCost = (optionIndex) => {
     const choice = castCostChoice;
-    if (choice?.mode !== 'alternative' || !choice.options.some(o => o.optionIndex === optionIndex && o.available)) return;
+    if (!['alternative','graveyard'].includes(choice?.mode) || !choice.options.some(o => o.optionIndex === optionIndex && o.available)) return;
+    if(choice.mode==='graveyard'){
+      const option=choice.options.find(o=>o.optionIndex===optionIndex);
+      setCastCostChoice(null);
+      executeCastSpell({...choice.card,graveyardMode:option.id},choice.isKicked,choice.explicitTargetId,choice.addlChoice);
+      return;
+    }
     const additionalCostChoices = [...(choice.addlChoice?.additionalCostChoices || [])];
     additionalCostChoices[choice.choiceIndex] = optionIndex;
     setCastCostChoice(null);
@@ -4802,7 +4807,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       executeCastSpell({ ...pending.card, chosenModes, modeTargets: [] }, pending.isKicked);
       return;
     }
-    if (['graveyard','players','damageTargets'].includes(specs[queue[0]].zone) || (specs[queue[0]].zone === 'stack' && specs[queue[0]].counterFilter)) {
+    if (specs[queue[0]].max !== undefined || ['graveyard','players','damageTargets'].includes(specs[queue[0]].zone) || (specs[queue[0]].zone === 'stack' && specs[queue[0]].counterFilter)) {
       setZoneTargetChoice({card:pending.card,spec:specs[queue[0]],modalSession:{card:pending.card,isKicked:pending.isKicked,
         modal:{chosenModes,queue,specs,collected:[]}}}); return;
     }
@@ -5538,7 +5543,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // lives on the stack item, and the card goes on to the graveyard, where a
     // stale truthy `chosenModes` would make a recast (Eternal Witness,
     // Regrowth) skip the mode prompt and auto-aim at the old, dead targets.
-    const castCard = { ...card };
+    const castCard = { ...card, castManaSpent:payment?.manaSpentAmount||0 };
     delete castCard.chosenModes;
     delete castCard.modeTargets;
     delete castCard.multiTargets;
@@ -5570,15 +5575,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // stale stamp on a card that has since reached a hand must not read as one.
     const castFrom = isCommander ? 'command'
       : seatsOf(gameStateRef.current).some(side=>(gameStateRef.current[zoneKey(side,'Graveyard')]||[]).some(c=>c.instanceId===card.instanceId)) ? 'graveyard'
+        : gameStateRef.current.playerLibrary?.[0]?.instanceId===card.instanceId ? 'library'
         : castableFromExile(card, gameStateRef.current, 'player') ? 'exile'
           : 'hand';
-    if (castFrom === 'graveyard' && graveyardCastOption(card)?.keyword === 'escape') castCard.escaped = true;
+    if (castFrom === 'graveyard' && graveyardCastOption(card,gameStateRef.current,'player')?.keyword === 'escape') castCard.escaped = true;
     else delete castCard.escaped;
     const stackItem = {
       instanceId: generateInstanceId('stack'),
       // `isOverloaded` rides on the card the way `isKicked` does, so
       // resolution reads the mode off the stack item rather than guessing.
-      card: isCommander ? card : { ...castCard, isKicked, xValue, ...(isOverloaded ? { isOverloaded: true } : {}) },
+      card: isCommander ? castCard : { ...castCard, isKicked, xValue, ...(isOverloaded ? { isOverloaded: true } : {}) },
       controller: 'player',
       ...(replicateTapCost(card)?{replicateCount:addlChoice?.tapIds?.length||0}:{}),
       targetCardId: chosenModes ? (modeTargets[0]?.targetId ?? null) : (multiTargets ? (multiTargets[0] ?? null) : targetCardId),
@@ -5633,6 +5639,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       const convokeProblem=convokePaymentProblem(card,prev.playerBattlefield,payment,playerSolveCtx(prev,card,null,addlChoice));
       if(convokeProblem)return {...prev,logHistory:[...prev.logHistory,`[Rules] ${card.name}: ${convokeProblem}`]};
+      const improviseProblem=improvisePaymentProblem(card,prev.playerBattlefield,payment,{...playerSolveCtx(prev,card,null,addlChoice),improviseGranted:!!prev.nextSpellImprovise?.player});
+      if(improviseProblem)return {...prev,logHistory:[...prev.logHistory,`[Rules] ${card.name}: ${improviseProblem}`]};
       stackItem.card={...stackItem.card};delete stackItem.card.convokedBy;
       if(payment?.convoke?.length)stackItem.card={...stackItem.card,convokedBy:payment.convoke};
       const additionalPayment = validateAdditionalCastPayment(card, prev, 'player',
@@ -5657,7 +5665,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (payment) {
         sacrificeMutations.push(...delvePaymentMutations(payment));
         updated.playerBattlefield = applyManaTapPlan(prev.playerBattlefield, payment.tapPlan);
-        updated=queueTappedTriggers(updated,collectTappedTriggers(prev,updated));
+        updated=queueTappedTriggers(updated,collectTappedTriggers(prev,updated,{forMana:true}));
         const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
         if (payment.tapPlan.length > 0) {
@@ -5710,7 +5718,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // copy reaches the stack, which is the duplicate-instanceId failure
         // this block was written for — and for flashback specifically it is an
         // unbounded loop, since the card would still be there to cast again.
-        const originKey = ['playerHand', ...seatsOf(prev).flatMap(side => [zoneKey(side,'Exile'),zoneKey(side,'Graveyard')])]
+        const originKey = ['playerHand', 'playerLibrary', ...seatsOf(prev).flatMap(side => [zoneKey(side,'Exile'),zoneKey(side,'Graveyard')])]
           .find(k => (prev[k] || []).some(c => c.instanceId === card.instanceId));
         if (!originKey) {
           return {
@@ -5737,7 +5745,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // removal rather than trusted from wherever the click came from.
         // 0.7.21 ZJ — or a graveyard card wearing a cast WINDOW (Emry's stamp),
         // asked of the same single authority the exile arm above asks.
-        if (!sandboxMode && originKey.endsWith('Graveyard') && !(originKey==='playerGraveyard'&&graveyardCastOption(card))
+        if (!sandboxMode && originKey.endsWith('Graveyard') && !(originKey==='playerGraveyard'&&graveyardCastOption(card,prev,'player'))
             && !resolutionCastAllowed(prev,card,'player') && !castableFromExile(card, prev, 'player')) {
           return {
             ...prev,
@@ -5745,6 +5753,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               `[Rules] "${card.name}" cannot be cast from your graveyard.`]
           };
         }
+        if(originKey==='playerLibrary'&&!canCastFromTop(prev,card,'player'))return {...prev,logHistory:[...prev.logHistory,`[Rules] "${card.name}" cannot be cast from the top of your library now.`]};
         updated[originKey] = (prev[originKey] || []).filter(c => c.instanceId !== card.instanceId);
         // 0.6.2 audit — "whenever you PLAY a card from exile" (Prosper's Pact
         // Boon). 0.6.0 E12a and 0.6.2 G1 built casting from exile; nothing was
@@ -5832,7 +5841,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   const executeCastSpell = (card, isKicked = false, explicitTargetId = null, addlChoice = null, { isOverloaded = false, skipOverload = false } = {}) => {
     const castState = gameStateRef.current || gameState;
-    const freeOption = !card.bestowed && (canCastFree(card, castState, 'player') ||
+    const fromGraveyard=castState.playerGraveyard?.some(c=>c.instanceId===card.instanceId);
+    const graveRoutes=fromGraveyard?graveyardCastOptions(card,castState,'player'):[];
+    if(fromGraveyard&&!card.graveyardMode&&graveRoutes.length>1){
+      setCastCostChoice({mode:'graveyard',card,isKicked,explicitTargetId,addlChoice,
+        options:graveRoutes.map((option,optionIndex)=>({ ...option,optionIndex,available:true,
+          label:`${option.id.startsWith('granted-')?'Granted ':''}${option.keyword}: ${formatManaCost(option.cost)}${option.additionalCosts?.map(c=>c.kind==='exile'?` + exile ${c.count} other graveyard cards`:c.kind==='discard'?' + discard a land':'').join('')||''}` }))});
+      return;
+    }
+    if(fromGraveyard&&!card.graveyardMode&&graveRoutes.length===1)card={...card,graveyardMode:graveRoutes[0].id};
+    const selectedGrave=fromGraveyard?graveyardCastOption(card,castState,'player'):null;
+    if(card.graveyardMode&&(!fromGraveyard||!selectedGrave)){
+      notifyRule(`${card.name}: the selected graveyard casting permission is no longer available.`);return;
+    }
+    const graveAlternative=!!selectedGrave?.alternative;
+    const freeOption = !graveAlternative && !card.bestowed && (canCastFree(card, castState, 'player') ||
       (castableFromExile(card, castState, 'player') && !!card.castPermission.free));
     // 0.4.2 Y7 — Overload is asked FIRST, ahead of targeting: an overloaded
     // spell has no targets at all ("each" replaced every instance of
@@ -5846,7 +5869,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // one creature would be unrecoverable.
     {
       const ovCost = overloadCost(card);
-      if (!freeOption && ovCost && !isOverloaded && !skipOverload && overloadEffects(card)) {
+      if (!graveAlternative && !freeOption && ovCost && !isOverloaded && !skipOverload && overloadEffects(card)) {
         const live = gameStateRef.current || gameState;
         const ovPayment = solveManaPayment(effectiveCost(card, ovCost, live, 'player'),
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
@@ -5871,7 +5894,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // pass. `squadCount` rides the card for exactly this reason.
     {
       const evCost = evokeCostOf(card);
-      if (!freeOption && evCost && card.evoked === undefined && !isOverloaded) {
+      if (!graveAlternative && !freeOption && evCost && card.evoked === undefined && !isOverloaded) {
         const live = gameStateRef.current || gameState;
         const evPayment = solveManaPayment(effectiveCost(card, evCost, live, 'player'),
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
@@ -5887,7 +5910,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // the end step — so it is asked, and only when the dash payment solves.
     {
       const dashCost = dashCostOf(card);
-      if (!freeOption && dashCost && card.dashed === undefined && !isOverloaded) {
+      if (!graveAlternative && !freeOption && dashCost && card.dashed === undefined && !isOverloaded) {
         const live = gameStateRef.current || gameState;
         const dashPayment = solveManaPayment(effectiveCost(card, dashCost, live, 'player'),
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
@@ -5903,7 +5926,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // time counters are gone. Offered only when the impending cost solves.
     {
       const imp = impendingOf(card);
-      if (!freeOption && imp && card.impended === undefined && !isOverloaded) {
+      if (!graveAlternative && !freeOption && imp && card.impended === undefined && !isOverloaded) {
         const live = gameStateRef.current || gameState;
         const impPayment = solveManaPayment(effectiveCost(card, imp.cost, live, 'player'),
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
@@ -5931,7 +5954,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
 
     // Bestow is chosen before targets and priced as an Aura spell.
-    if (card.bestowChosen === undefined && bestowCostOf(card) &&
+    if (!graveAlternative && card.bestowChosen === undefined && bestowCostOf(card) &&
         !(castableFromExile(card, castState, 'player') && card.castPermission?.free)) {
       const aura = bestowCard(card), statics = computeStatics(castState), cost = bestowCostOf(card);
       const hasHost = liveSeats(castState).some(seat => (castState[zoneKey(seat, 'Battlefield')] || []).some(host =>
@@ -6263,7 +6286,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // actually still in the graveyard — a card that reached the stack must not
     // keep paying its flashback cost.
     const graveOption = (state.playerGraveyard || []).some(c => c.instanceId === card.instanceId)
-      ? graveyardCastOption(card)
+      ? graveyardCastOption(card,state,'player')
       : null;
 
     // Overload replaces the printed cost outright — it is an alternative
@@ -6315,7 +6338,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     cost = castCostUnderPermission(card, state, 'player', cost);
 
     // X and Phyrexian symbols require the player's payment choice.
-    if (cost.x > 0 || cost.phyrexian?.length || hasConvoke(card) || hasDelve(card)) {
+    if (cost.x > 0 || cost.phyrexian?.length || hasConvoke(card) || hasDelve(card) || hasImprovise(card,{...playerSolveCtx(state,card,null,addlChoice),improviseGranted:cost.improvise})) {
       setManaPayment({ card, cost, isKicked, isCommander: false, reasonHint: null, explicitTargetId,
         addlCosts, addlChoice, freeCast: freeOption, exileOnResolve: !!graveOption?.exileOnResolve });
       return;
@@ -6395,7 +6418,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const cost = effectiveCost(cmd, getCommanderCost(cmd, entry.taxCount), state, 'player');
     const untapped = state.playerBattlefield || [];
     const payment = solveManaPayment(cost, state.playerManaPool, untapped, 0, playerSolveCtx(state, cmd));
-    if (!payment.ok || cost.phyrexian?.length || hasConvoke(cmd) || hasDelve(cmd)) {
+    if (!payment.ok || cost.phyrexian?.length || hasConvoke(cmd) || hasDelve(cmd) || hasImprovise(cmd,{...playerSolveCtx(state,cmd),improviseGranted:cost.improvise})) {
       setManaPayment({ card: cmd, cost, isKicked: false, isCommander: true, reasonHint: payment.reason });
       return;
     }
@@ -6854,7 +6877,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const namedLock = namedActivationLockError(card, computeStatics(gameStateRef.current || gameState));
     if (namedLock) { notifyRule(namedLock); return; }
     if(ability.keyword==='equip'){
-      const reason=equipActivationError(gameStateRef.current,card,'player',targetCardId,{ignoreTiming:sandboxMode});
+      const reason=equipActivationError(gameStateRef.current,card,'player',targetCardId,{ignoreTiming:sandboxMode,ability});
       if(reason){notifyRule(reason);return;}
     }
     const playerSpecs=sequencedTargetSpecs(ability);
@@ -6964,7 +6987,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // card and no scan can find it.
         costPaid: paid.paid,
         ...(ability.keyword==='equip'?{equipTargetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null}:{}),
-        ...(ability.effects?.some(e=>['targetGrant','combatShield','fight'].includes(e.kind)) && targetCardId
+          ...(ability.effects?.some(e=>e.kind==='moveCounter') && Array.isArray(targetCardIds)
+            ? {fixedTargetRefs:targetCardIds.map(cardId=>({cardId,enteredAt:findPermanent(prev,cardId)?.card.enteredAt??null}))}:{}),
+        ...(ability.effects?.some(e=>['targetGrant','targetTypeGrant','targetAnimation','combatShield','fight'].includes(e.kind)) && targetCardId
           ? {targetEnteredAt:findPermanent(prev,targetCardId)?.card.enteredAt??null} : {}),
         // 0.6.3 H6 — chosen at activation, above, and read back by the compiled
         // ability rung (resolution.js) and by allTargetsInvalid's fizzle check.
@@ -7900,7 +7925,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         [`${side}ManaPool`]: newManaPool,
         logHistory: [...prev.logHistory, `${side.toUpperCase()} ${isNowTapped ? 'taps' : 'untaps'} "${card.name}"${manaNote}`]
       };
-      next=queueTappedTriggers(next,collectTappedTriggers(prev,next));
+      next=queueTappedTriggers(next,collectTappedTriggers(prev,next,{forMana:!!newFloatingFrom&&isNowTapped}));
       // 0.8.1 — a floated colour only a painful option produces (a Talisman's
       // {G}, Yavimaya Coast's {U}) costs the damage at the tap.
       const floated = newFloatingFrom && isNowTapped
@@ -8365,7 +8390,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return {
         seat,
         name: solo ? 'The opponent' : getOpponent(personaFor(seat)).short,
-        sub: solo ? 'Damage hits their life total' : parts.join(' · '),
+        sub: solo ? `Damage hits their life total${tax > 0 ? ` · attacking costs {${tax}}` : ''}` : parts.join(' · '),
+        walkerTax: attackTaxFor(state,seat,true),
         canAttackPlayer: options.some(o => o.defender === seat && !o.walkerId),
         walkers: planeswalkersOn(field).filter(w => options.some(o => o.walkerId === w.instanceId))
       };
@@ -9523,7 +9549,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const best = (pool, n) => rankForAi(pool || []).slice(0, Math.max(0, n)).map(c => c.instanceId);
     const worst = (pool, n) => (n > 0 ? rankForAi(pool || []).slice(-n) : []).map(c => c.instanceId);
     if (castCostChoice) {
-      if (castCostChoice.mode === 'alternative') {
+      if (['alternative','graveyard'].includes(castCostChoice.mode)) {
         const option = [...castCostChoice.options].reverse().find(o => o.available);
         if (option) handleChooseAdditionalCost(option.optionIndex);
         else setCastCostChoice(null);
@@ -9836,7 +9862,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // (0.5.2, before targeting) or the legacy resolution-time one.
       finishTargets: () => finishOptionalTargets(),
       chooseModes: (...indices) => {
-        if (castCostChoice?.mode === 'alternative') return handleChooseAdditionalCost(indices[0]);
+        if (['alternative','graveyard'].includes(castCostChoice?.mode)) return handleChooseAdditionalCost(indices[0]);
         // EDHREC cluster 57 — the gift promise: 0 declines, n promises to the nth recipient.
         if (giftChoice) {
           const c = giftChoice; setGiftChoice(null);
@@ -11798,6 +11824,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           basicOnly={librarySearch.basicOnly}
           optional={librarySearch.optional}
           cardFilter={librarySearch.cardFilter}
+          statics={computeStatics(gameState)}
           slotConfig={librarySearch.slotConfig}
           rulesText={librarySearch.rulesText}
           onHover={setHoveredCard}
@@ -12016,7 +12043,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           isOpen
           sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
             ({ creatureType: 'choose a creature type', cardType: 'choose a card type',
-              chapter: 'choose a starting chapter', player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
+              riot:'choose riot counters or haste', chapter: 'choose a starting chapter', player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
             /* Only when there IS a remainder — one choice reads exactly as it
                always has. */
             (gameState.pendingAsEntersChoice.rest || []).length > 0
@@ -12367,8 +12394,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         />
       )}
 
-      {castCostChoice?.mode === 'alternative' && (
-        <AdditionalCastCostModal sourceName={castCostChoice.card.name} options={castCostChoice.options}
+      {['alternative','graveyard'].includes(castCostChoice?.mode) && (
+        <AdditionalCastCostModal sourceName={castCostChoice.card.name} options={castCostChoice.options} graveyard={castCostChoice.mode==='graveyard'}
           onChoose={handleChooseAdditionalCost} onCancel={() => setCastCostChoice(null)} />
       )}
       {castCostChoice && ['sacrifice', 'tap'].includes(castCostChoice.mode) && (

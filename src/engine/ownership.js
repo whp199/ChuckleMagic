@@ -183,6 +183,7 @@ export const revertControlWhere = (state, shouldRevert) => {
       delete clean.suspendHaste;
       returning[home].push({
         ...clean,
+        controlledSinceUpkeep:state.upkeepsBegun?.[home]||0,
         summoningSickness: true,
         attacking: false,
         blocking: null,

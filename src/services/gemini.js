@@ -1,3 +1,4 @@
+import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
 import {playerCountersOf} from '../engine/playerCounters';
 import {hasLandFace,modalLandFaces} from '../engine/modalFaces';
 import {isDrawRevealed} from '../engine/drawReveals';
@@ -13,14 +14,14 @@ import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/com
 // Gemini API Interaction Service
 
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
-import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics } from './rules';
+import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, canActivateSorcerySpeed } from './rules';
 import { normalizeStep as stepOf, labelOf as stepLabelOf } from '../engine/phases';
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
 import {allocatedManaShape} from '../engine/allocatedMana';
 import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
-  additionalCastCostOptions, castableFromExile, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause } from '../engine/abilities';
+  additionalCastCostOptions, castableFromExile, graveyardCastOptions, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause } from '../engine/abilities';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
@@ -110,9 +111,21 @@ const counterNote = (c) => {
   return ` (Counters: ${entries.map(([type, n]) => `${n} ${type}`).join(', ')})`;
 };
 
+const promptTypeLine = (card, statics) => {
+  const line=effectiveTypeLine(card,statics);
+  if(line.length<400||creatureTypeNames(card,statics).length!==CREATURE_TYPES.length)return line;
+  const [head,tail='']=line.split(/\s*[—–]\s*/);
+  const other=CREATURE_TYPES.reduce((text,type)=>text.replace(new RegExp(`\\b${type}\\b`,'g'),' '),tail).replace(/\s+/g,' ').trim();
+  return `${head} — ${other?other+'; ':''}every creature type`;
+};
+
 const statNote = (c, staticsMap = null) => {
   const grants = activeAttackGrants(c, staticsMap).map((grant,index) => ` | Until end of turn: ${attackGrantAbility(grant,index).raw}`).join('');
-  if (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined) return grants;
+  if (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined) {
+    if(!/\bcreature\b/i.test(effectiveTypeLine(c,staticsMap)))return grants;
+    const eff=getStats(c,staticsMap?.get?.(c.instanceId));
+    return ` | P/T: ${eff.power}/${eff.toughness} (currently)${grants}`;
+  }
   const printed = ` | P/T: ${c.power}/${c.toughness}`;
   const eff = getStats(c, staticsMap?.get?.(c.instanceId));
   if (String(c.power) === String(eff.power) && String(c.toughness) === String(eff.toughness)) return printed + grants;
@@ -164,8 +177,8 @@ const additionalCastPrompt = state => {
     ...commandersInZone(state.aiCommandZone).map(entry=>entry.commander),
     ...seatsOf(state).flatMap(side => ['Exile', 'Graveyard'].flatMap(zone =>
       (state[zoneKey(side, zone)] || []).filter(card => castableFromExile(card, state, 'ai') ||
-        resolutionCastAllowed(state, card, 'ai') || (side === 'ai' && zone === 'Graveyard' && graveyardCastOption(card)))))];
-  const seen = new Set(), rows = [], escalateRows = [], replicateRows = [];
+        resolutionCastAllowed(state, card, 'ai') || (side === 'ai' && zone === 'Graveyard' && graveyardCastOption(card,state,'ai')))))];
+  const seen = new Set(), rows = [], escalateRows = [], replicateRows = [], graveRows = [];
   for (const card of cards) {
     if (seen.has(card.instanceId)) continue;
     seen.add(card.instanceId);
@@ -176,6 +189,10 @@ const additionalCastPrompt = state => {
       escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": tap ${escalate.count} creature(s) per mode beyond the first. Eligible tapIds: ${JSON.stringify(candidates.map(c => c.instanceId))}.`);
       const counterMode = soleModalClause(card)?.modes.findIndex(mode => mode.effects.some(e => e.kind === 'playerCreatureCounters'));
       if (counterMode >= 0) escalateRows.push(`  Mode ${counterMode} targets a player seat, not a creature. Its targetCardIds entry should be "ai" when improving your creatures is useful and you are a legal target. Legal player seats: ${legalPlayerTargets(state).join(', ')}.`);
+    }
+    if(state.aiGraveyard?.some(c=>c.instanceId===card.instanceId)){
+      const options=graveyardCastOptions(card,state,'ai');
+      if(options.length)graveRows.push(`[ID: ${card.instanceId}] "${card.name}": ${JSON.stringify(options.map(o=>({graveyardMode:o.id,keyword:o.keyword,mana:o.cost,additionalCosts:o.additionalCosts||[],exilesAfterCasting:o.exileOnResolve})))}`);
     }
     const groups = additionalCastCostOptions(card, state, 'ai');
     if (!groups.length) continue;
@@ -197,7 +214,7 @@ ${rows.join('\n')}` : '';
   const escalation = escalateRows.length ? `\n\n-- ESCALATE CAST COSTS (AI) --
 Choose useful legal modes first, then include chosenModes, their targetCardIds in printed mode order, and tapIds on CAST_SPELL. For one, two, or three modes with a one-creature escalate cost, provide exactly zero, one, or two distinct tapIds. These creatures must be untapped and under your control; summoning-sick creatures can pay this cost. Do not use the same creature to tap for mana and to pay escalate. Mana already floated remains available. If mana and taps cannot be paid together, choose fewer modes. Escalate is still paid when the spell is cast without paying its mana cost.
 ${escalateRows.join('\n')}` : '';
-  return alternatives + escalation + (replicateRows.length?`\n\n-- REPLICATE CAST COSTS (AI) --\n${replicateRows.join('\n')}`:'');
+  return alternatives + escalation + (graveRows.length?`\n\n-- GRAVEYARD CASTING (AI) --\nUse CAST_SPELL with one listed graveyardMode. Pay its mana and additional costs; exileIds must be other cards in your own graveyard, discardIds must be lands in your hand. Escape and flashback cannot combine with another alternative cost. Retrace and normal permissions follow normal casting timing.\n${graveRows.join('\n')}`:'') + (replicateRows.length?`\n\n-- REPLICATE CAST COSTS (AI) --\n${replicateRows.join('\n')}`:'');
 };
 
 
@@ -277,7 +294,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
   const formatZone = (cards, hideOracle = false) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
-      let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.permanentAddedTypes?effectiveTypeLine(c,boardStatics):c.typeLine}`;
+      let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       const landFaces=modalLandFaces(c);
       if(landFaces.length&&!c.modalFront)desc+=` | Land face choices: ${landFaces.map(f=>`${f.index}: ${f.name} (${f.rulesText})`).join('; ')}. Use PLAY_LAND with faceIndex and this card id when permitted to play a land from this zone.`;
       if (c.castPermission?.anyColor && castableFromExile(c, gameState, 'ai')) {
@@ -319,7 +336,7 @@ export const compileGameStatePrompt = (gameState, personality) => {
     if (!stackList || stackList.length === 0) return 'Empty';
     return stackList.map((item, index) => {
       const c = item.card;
-      let desc = `[Position ${index + 1} (Top of Stack)] [ID: ${item.instanceId}] "${c.name}" (Controlled by: ${item.controller.toUpperCase()}) - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      let desc = `[Position ${index + 1} (Top of Stack)] [ID: ${item.instanceId}] "${c.name}" (Controlled by: ${item.controller.toUpperCase()}) - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       if (item.targetCardIds && item.targetCardIds.length > 1) {
         desc += ` | Target card IDs: ${item.targetCardIds.join(', ')}`;
       } else if (item.targetCardId) {
@@ -351,10 +368,10 @@ export const compileGameStatePrompt = (gameState, personality) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
       const eff = getStats(c, boardStatics?.get?.(c.instanceId));
-      const pt = (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined)
-        ? '' : ` — ${eff.power}/${eff.toughness}`;
+      const pt = /\bcreature\b/i.test(effectiveTypeLine(c,boardStatics))
+        ? ` — ${eff.power}/${eff.toughness}` : '';
       const host = c.attachedToName ? ` (attached to "${c.attachedToName}")` : '';
-      return `[ID: ${c.instanceId}] "${c.name}" | Type: ${c.permanentAddedTypes?effectiveTypeLine(c,boardStatics):c.typeLine}${pt}${counterNote(c)}${c.tapped ? ' (TAPPED)' : ''}${host}`;
+      return `[ID: ${c.instanceId}] "${c.name}" | Type: ${promptTypeLine(c,boardStatics)}${pt}${counterNote(c)}${c.tapped ? ' (TAPPED)' : ''}${host}`;
     }).join('\n');
   };
 
@@ -475,14 +492,15 @@ ${(() => {
   const rows = [];
   (aiHand || []).forEach(card => {
     handActivatableAbilities(card).forEach(ability => {
+      if(ability.timing==='sorcery'&&!canActivateSorcerySpeed(gameState,'ai').ok)return;
       if (!validateCosts(ability, card, gameState, 'ai').ok) return;
-      rows.push(`[ID: ${card.instanceId}] "${card.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
+      rows.push(`[ID: ${card.instanceId}] [abilityId: ${ability.id}] "${card.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
     });
   });
   if (rows.length === 0) return '';
   return `\n-- CARDS YOU CAN CYCLE (AI) --\n${rows.join('\n')}
-Use CYCLE_CARD with the card's ID. Cycling DISCARDS that card and pays its cycling cost — it does not cast it.
-It is instant-speed, and it is a good use of a card you cannot cast or do not need. Mana is still checked against your untapped sources.
+Use CYCLE_CARD with the card's ID and the listed ability ID to activate a nonmana ability from hand. Pay its listed costs; this does not cast the card.
+Cycling and channel are instant-speed. Transmute is sorcery-speed, discards this card and searches for the same mana value. Mana is still checked against your untapped sources.
 A channel ability that TARGETS something ("destroy target artifact, enchantment, or nonbasic land an opponent controls") needs "targetCardId" on the CYCLE_CARD action as well; without it the action is refused.`;
 })()}
 ${(() => {
@@ -598,7 +616,7 @@ ${legacy
    - For a cost that requires choosing cards ("Sacrifice a creature", "Discard two cards"), you may name your picks in \`costChoices\` as \`{"0": ["instance_id", ...]}\`, keyed by the order the choices appear in the cost. Illegal picks are dropped and replaced automatically, so omitting it is safe.
    - A cost whose count is X ("Sacrifice X Treasures", "Tap X untapped creatures") is sized by your picks: name any number of legal cards in \`costChoices\` and X is how many you named; omit it and everything legal is paid.
    - Like spells, an activated ability goes on the Stack and pauses your action queue — plan only one per decision cycle.
-6. **Cycling**: Some cards in your hand have a cycling or typecycling cost. The section "CARDS YOU CAN CYCLE" above lists every one. Use \`CYCLE_CARD\` with that card's \`cardId\`: it pays the cycling cost, DISCARDS the card, and draws you a card (or, for typecycling, searches your library for a land of that type). It does NOT cast the card, so its own spell text never happens. It is instant-speed, and it is the right play for a card you cannot cast or no longer need.
+6. **Hand activations**: Some cards in your hand have cycling, typecycling, channel, or transmute abilities. The section "CARDS YOU CAN CYCLE" above lists every one. Use \`CYCLE_CARD\` with that card's \`cardId\`: it pays the listed ability costs and resolves that ability, without casting the card. Cycling draws a card, typecycling searches for the stated land type, and channel uses its printed effect. Transmute searches for a card with exactly the same mana value and is sorcery-speed; cycling and channel are instant-speed.
    - Like an activated ability, cycling goes on the Stack and pauses your action queue — plan only one per decision cycle.
 7. **Passing**: When you have completed all actions for the current phase, you must include a 'PASS_PHASE' action as your final action.
 
@@ -612,7 +630,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
   "dialogue": "A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.",
   "actions": [
     {
-      "type": "TAP_CARD", 
+      "type": "TAP_CARD",
       "cardId": "instance_id_of_land_or_permanent",
       "addMana": "G" // Options: W, U, B, R, G, C (if tapping for mana)
     },
@@ -797,7 +815,12 @@ const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null } = {}
     const onStale = () => controller.abort();
     signal?.addEventListener('abort', onStale, { once: true });
     try {
-      return await fetch(url, { ...options, signal: controller.signal });
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      // Some local servers send headers before inference finishes. Keep both
+      // the deadline and match-cancellation signal alive through the body.
+      const body = response.ok ? await response.json() : await response.text();
+      return { ok: response.ok, status: response.status, headers: response.headers,
+        json: async () => body, text: async () => body };
     } catch (err) {
       if (signal?.aborted) throw staleAbort(err);
       throw err;
@@ -811,7 +834,7 @@ const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null } = {}
   try {
     response = await attempt();
   } catch (err) {
-    if (err.stale) throw err;
+    if (err.stale || err instanceof SyntaxError) throw err;
     if (err.name === 'AbortError') {
       throw new Error(`AI request timed out after ${timeoutMs / 1000}s.`, { cause: err });
     }
@@ -863,6 +886,11 @@ const REASONING_BUDGET = 1024;
 const RETRY_OUTPUT_TOKENS = 16384;
 const TIMEOUT_MS = 60_000;
 const RETRY_TIMEOUT_MS = 180_000;
+
+// Local reasoning models can finish simple passes in seconds while taking
+// over a minute to plan a main phase. Give custom backends the same bounded
+// window as the roomy retry, without submitting a second concurrent prompt.
+export const requestTimeoutMs = config => config?.provider === 'custom' ? RETRY_TIMEOUT_MS : TIMEOUT_MS;
 
 /** The reply's shape beyond its text, for the capture: a reasoning-only reply is unreadable from the parsed object alone. */
 const replyMeta = (raw) => ({
@@ -1055,6 +1083,7 @@ const callLlmForJson = async (apiKey, prompt, opts = {}) => {
   // Capture one route for the entire request, including retries and diagnostics.
   // The enactor and judge use the table default; their seat is attribution only.
   const config = opts.config || getAiConfig();
+  const timeoutMs = opts.timeoutMs ?? requestTimeoutMs(config);
   // 3C — which seat asked, and as whom. Every query function threads its
   // `options.seat`/`options.persona` here (the actor's persona defaults to
   // the personality it was called with), so a pod's capture can be read per
@@ -1068,6 +1097,7 @@ const callLlmForJson = async (apiKey, prompt, opts = {}) => {
     provider: config?.provider,
     model: config?.model || (config?.provider === 'gemini' ? DEFAULT_GEMINI_MODEL : DEFAULT_OPENROUTER_MODEL),
     promptChars: prompt.length,
+    timeoutMs,
     prompt,
     seat,
     persona
@@ -1077,7 +1107,7 @@ const callLlmForJson = async (apiKey, prompt, opts = {}) => {
   // chat reply on an actor error's raw head in round 2's capture.
   const raw = { text: '' };
   try {
-    const parsed = await callLlmRaw(apiKey, prompt, { ...opts, config, raw, seat, persona });
+    const parsed = await callLlmRaw(apiKey, prompt, { ...opts, timeoutMs, config, raw, seat, persona });
     // Faceoff 2026-09-14 — a reply that parsed but carries no actions array is
     // the one shape the parsed object cannot explain; the raw head can.
     const rawHead = ['actor', 'response'].includes(purpose) && !Array.isArray(parsed?.actions) ? { rawHead: raw.text.slice(0, 400) } : {};
@@ -1333,7 +1363,7 @@ export const compileJudgePrompt = (gameState, recentLogs, playerQuestion) => {
   const formatZone = (cards) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
-      let desc = `"${c.name}" (ID: ${c.instanceId}) | Type: ${c.typeLine}`;
+      let desc = `"${c.name}" (ID: ${c.instanceId}) | Type: ${promptTypeLine(c,boardStatics)}`;
       if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
       if (c.tapped) desc += ' (TAPPED)';
@@ -1497,7 +1527,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
   const formatZoneShort = (cards) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
-      let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${c.typeLine}`;
+      let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
       if (c.tapped) desc += ' (TAPPED)';
@@ -1541,7 +1571,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
     if (foundCard) {
       // 0.7.12 Z4 — counters and effective P/T here too: this block is what the
       // model reads FIRST about the thing it is acting on, and it named neither.
-      targetDetails = `[ID: ${foundCard.instanceId}] "${foundCard.name}"\n  Zone: ${foundZoneName}\n  Controller: ${foundController.toUpperCase()}\n  Type: ${foundCard.typeLine}${statNote(foundCard, boardStatics)}${counterNote(foundCard)}\n  Rules: ${foundCard.rulesText || 'None'}`;
+      targetDetails = `[ID: ${foundCard.instanceId}] "${foundCard.name}"\n  Zone: ${foundZoneName}\n  Controller: ${foundController.toUpperCase()}\n  Type: ${promptTypeLine(foundCard,boardStatics)}${statNote(foundCard, boardStatics)}${counterNote(foundCard)}\n  Rules: ${foundCard.rulesText || 'None'}`;
       if (foundCard.stackItemId) {
         targetDetails += `\n  Stack object ID: ${foundCard.stackItemId}\n  Mana cost: ${foundCard.manaCost || '0'}\n  Printed mana value: ${foundCard.cmc ?? 'unknown'}\n  Chosen X: ${foundCard.xValue ?? 0}`;
       }
@@ -1588,7 +1618,7 @@ ${formatZoneShort(searchLibrary || [])}
   }
 
   return `
-You are the certified Level 3 Magic: The Gathering Tournament Rules Judge. 
+You are the certified Level 3 Magic: The Gathering Tournament Rules Judge.
 Officiate and resolve the resolution of a spell or ability currently on the Stack!
 
 The active player is resolving:

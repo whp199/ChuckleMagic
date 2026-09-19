@@ -58,7 +58,7 @@ describe('Urborg, Tomb of Yawgmoth', () => {
     const s = fourSeatState({ ai2Battlefield: [urborg('ai2')], aiBattlefield: [forest], playerBattlefield: [swamp], ai3Battlefield: [rock, bear('ai3')] });
     const statics = computeStatics(s);
     expect(effectiveTypeLine(forest, statics)).toBe('Basic Land — Forest Swamp');
-    expect(effectiveTypeLine(s.ai2Battlefield[0], statics)).toBe('Legendary Land Swamp');
+    expect(effectiveTypeLine(s.ai2Battlefield[0], statics)).toBe('Legendary Land — Swamp');
     expect(effectiveTypeLine(swamp, statics)).toBe('Basic Land — Swamp');
     expect(effectiveTypeLine(rock, statics)).toBe('Artifact');
     expect(statics.get('ai3_bear')?.addedTypes || []).toEqual([]);

@@ -13,6 +13,7 @@ import {settleLinkedControl} from '../engine/linkedControl';
 // 0.4.0 W1: the turn structure lives in one place now. engine/phases imports
 // only the seats leaf, so this cannot cycle either.
 import { STEPS, COMBAT_STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal } from '../engine/phases';
+import {expireAttackRequirementsAtTurn} from '../engine/attackRequirements';
 // 0.7.8 W8: the shared "what is until-end-of-turn residue?" answer, so the
 // end-of-turn sweep and freshOnEntry cannot drift again. engine/temporary has
 // no imports of its own either — which is the whole reason it is a new leaf
@@ -483,6 +484,7 @@ export const clearCleanupEffects = (state) => {
   const seats=seatsOf(state),nextActivePlayer=nextSeatAfter(state,state.activePlayer)||liveSeats(state)[0]||state.activePlayer;
   const nextTurnNumber=state.turnNumber+(seats.indexOf(nextActivePlayer)<=Math.max(0,seats.indexOf(state.activePlayer))?1:0);
   const newLogs=[...state.logHistory];let updatedState={...state};
+  if(state.attackRequirements?.length)updatedState.attackRequirements=state.attackRequirements.filter(r=>r.duration!=='thisTurn');
     // Cleanup temporary end-of-turn buffs (Heroic Intervention, Overwhelming
     // Stampede, etc.). 0.7.8 W8 — this used to be 48 lines of deletes that
     // `freshOnEntry` had a SECOND, shorter copy of; the two drifted for six
@@ -595,6 +597,7 @@ export const clearCleanupEffects = (state) => {
   updatedState.flashThisTurn={};
   updatedState.castLockThisTurn=[];
   updatedState.nextSpellUncounterable={};
+  updatedState.nextSpellImprovise={};
   delete updatedState.combatPreventionEffects;
   delete updatedState.temporaryManaBonuses;
   seats.forEach(seat=>{
@@ -701,6 +704,7 @@ export const progressPhase = (state) => {
 
     const beforeCleanupLog=updatedState.logHistory.length;
     updatedState=clearCleanupEffects(updatedState);
+    updatedState=expireAttackRequirementsAtTurn(updatedState,nextActivePlayer);
     newLogs.push(...updatedState.logHistory.slice(beforeCleanupLog));
 
     // Entry-turn eligibility ends only when the turn passes, including after
@@ -718,6 +722,7 @@ export const progressPhase = (state) => {
     updatedState.extraLandDrops = {};
     // EDHREC — Mistrise Village's "next spell you cast this turn" is the turn's.
     updatedState.nextSpellUncounterable = {};
+    updatedState.nextSpellImprovise = {};
     // EDHREC — and so are Borne Upon a Wind's flash permission and Silence's
     // cast lock: both say "this turn".
     updatedState.flashThisTurn = {};

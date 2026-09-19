@@ -19,11 +19,11 @@ export const modalTargetRecords = (card, modes, ids, records = null) => {
   if (records !== null) return Array.isArray(records) ? records : null;
   if (!Array.isArray(modes) || !Array.isArray(ids)) return null;
   const specs = modalTargetSpecs(card) || [], targeted = modes.filter(i => specs[i]);
-  const variable = targeted.filter(i => specs[i].max === 'X');
+  const variable = targeted.filter(i => specs[i].max === 'X'||specs[i].max>1);
   if (variable.length > 1) return null; // Explicit records disambiguate multiple variable modes.
   const result = []; let offset = 0;
   for (const mode of targeted) {
-    const count = specs[mode].max === 'X' ? ids.length - targeted.length + 1 : 1;
+    const count = (specs[mode].max === 'X'||specs[mode].max>1) ? ids.length - targeted.length + 1 : 1;
     if (count < 0) return null;
     for (let i = 0; i < count; i++) result.push({mode, targetId:ids[offset++]});
   }

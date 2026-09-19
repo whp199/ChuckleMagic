@@ -1,5 +1,5 @@
 import {UPKEEP_PAYMENT_COST,upkeepPaymentLabels} from './upkeepPaymentShape';
-import {isEliminated,labelFor,seatIsHuman,seatsOf,zoneKey} from './seats';
+import {findPermanent,isEliminated,labelFor,seatIsHuman,seatsOf,zoneKey} from './seats';
 import {parseManaCost,solveManaPayment} from '../services/rules';
 import {computeStatics} from './statics';
 import {payManaPool,applyManaTapPlan} from './manaPool';
@@ -28,7 +28,7 @@ export const upkeepPaymentPlan=(state,item)=>{
 };
 const finish=(state,itemId,pay,ctx)=>{
  const item=state.stack.find(i=>i.instanceId===itemId);if(!item?.card.upkeepPayment)return state;
- const side=item.controller,{sourceName,manaCost}=item.card.upkeepPayment;
+ const side=item.controller,{sourceName,manaCost,kind,cardId,enteredAt}=item.card.upkeepPayment;
  const next={...state,stack:state.stack.filter(i=>i.instanceId!==itemId)};
  if(item.countered||isEliminated(state,side))return next;
  const payment=pay&&upkeepPaymentPlan(state,item);
@@ -37,14 +37,20 @@ const finish=(state,itemId,pay,ctx)=>{
   return applyTapPlanSacrifices({...next,[field]:applyManaTapPlan(next[field],payment.tapPlan),[pool]:payManaPool(next[pool],payment),
    logHistory:[...next.logHistory,`[Upkeep payment] ${labelFor(side)} pays ${manaCost} for "${sourceName}".`]},payment.tapPlan,side,{...ctx,resolvingCard:null});
  }
+ const found=kind==='echo'?findPermanent(next,cardId):null;
+ const consequence=kind==='echo'
+  ?found&&found.seat===side&&!found.card.phasedOut&&(found.card.enteredAt??null)===enteredAt
+   ?[{type:'MOVE_CARD',cardId,to:'graveyard',sacrifice:true}]:[]
+  :[{type:'LOSE_GAME',loser:side,sourceName}];
  return applyMutations({...next,logHistory:[...next.logHistory,`[Upkeep payment] ${labelFor(side)} does not pay ${manaCost} for "${sourceName}".`]},
-  [{type:'LOSE_GAME',loser:side,sourceName}],side,{...ctx,resolvingCard:null});
+  consequence,side,{...ctx,resolvingCard:null});
 };
 registerResumer('upkeepPayment',(request,ctx)=>({decide:()=>null,settle:(state,answers)=>finish(state,request.payload.itemId,answers.at(-1)?.answer===0,ctx)}));
 export const resolveUpkeepPayment=(state,item,ctx={})=>{
  if(!seatIsHuman(state,item.controller)||!upkeepPaymentPlan(state,item).ok)return {handled:true,state:finish(state,item.instanceId,true,ctx)};
- const {manaCost,sourceName}=item.card.upkeepPayment;
+ const {manaCost,sourceName,kind}=item.card.upkeepPayment;
  return {handled:true,state:{...state,pendingResolutionChoice:{type:'resolutionChoice',kind:'options',controller:item.controller,who:item.controller,audience:item.controller,
-  sourceCardName:sourceName,choiceLabel:'Upkeep payment',choiceNote:`Pay ${manaCost} for ${sourceName} or lose the game.`,labels:upkeepPaymentLabels(manaCost),
+  sourceCardName:sourceName,choiceLabel:kind==='echo'?'Echo payment':'Upkeep payment',
+  choiceNote:`Pay ${manaCost} for ${sourceName} or ${kind==='echo'?'sacrifice it':'lose the game'}.`,labels:upkeepPaymentLabels(manaCost,kind),
   min:1,max:1,resumeKey:'upkeepPayment',remainingSeats:[],answers:[],payload:{itemId:item.instanceId}}}};
 };

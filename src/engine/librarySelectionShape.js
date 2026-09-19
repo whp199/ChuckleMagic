@@ -7,6 +7,8 @@ const creature=new RegExp(`^${lead}you may reveal a creature card( with mana val
 // one exiled with a play window until the turn ends.
 const split=new RegExp(`^${lead}put one of them into your hand, put one of them on the bottom of your library, and exile one of them\\. you may play the exiled card this turn\\.?$`,'i');
 export const parseLibrarySelection=text=>{
+ const oracle=/^look at the top x cards of your library, where x is your devotion to (white|blue|black|red|green)\. put up to one of them on top of your library and the rest on the bottom of your library in a random order\. if x is greater than or equal to the number of cards in your library, you win the game\.?$/i.exec(text);
+ if(oracle)return {kind:'librarySelection',look:'devotion',color:({white:'W',blue:'U',black:'B',red:'R',green:'G'})[oracle[1].toLowerCase()],take:1,to:'top',order:'random',optional:true,reveal:false,winIfLibraryAtMostLook:true};
  const m=many.exec(text),c=!m&&creature.exec(text),x=!m&&!c&&split.exec(text);
  if(x&&count(x[1])>0)return {kind:'librarySelection',look:count(x[1]),take:1,to:'hand',order:'chosen',optional:false,reveal:false,exile:1,exilePlay:'endOfTurn'};
  if(m&&count(m[1])>0&&count(m[2])>0)return {kind:'librarySelection',look:count(m[1]),take:count(m[2]),to:'hand',order:'chosen',optional:false,reveal:false};

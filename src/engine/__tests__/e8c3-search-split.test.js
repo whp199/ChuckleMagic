@@ -95,7 +95,7 @@ describe('E8c-3 — resolution', () => {
     // Archon (8) and Bloodgift (5) — the second BRD copy is skipped.
     expect(req.labels[0]).toBe('"Archon of Cruelty" to the AI\'s hand — "Bloodgift Demon" to its graveyard');
     expect(req.labels[1]).toBe('"Bloodgift Demon" to the AI\'s hand — "Archon of Cruelty" to its graveyard');
-    expect(req.optionMutations[0].map(m => m.type)).toEqual(['MOVE_CARD', 'MOVE_CARD', 'SHUFFLE_LIBRARY']);
+    expect(req.optionMutations[0].map(m => m.type)).toEqual(['LIBRARY_SEARCHED', 'MOVE_CARD', 'MOVE_CARD', 'SHUFFLE_LIBRARY']);
   });
 
   it('applying a split option moves the cards and shuffles', () => {

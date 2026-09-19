@@ -123,14 +123,10 @@ describe('E1(d) — inexpressible attach clauses are named, not counted', () => 
     ))).toBeNull();
   });
 
-  it("Brotherhood Regalia's ward is served; its TYPE GRANT is still named", () => {
-    // The ward {2} is real now — the record carries the cost. The type grant is
-    // recorded and read by nobody, so the clause does nothing in play and the
-    // card is still refused for it. Wiring a consumer for `addedTypes` is what
-    // retires this arm, and not a moment before.
+  it("Brotherhood Regalia's ward and timestamped type grant are served", () => {
     expect(unclaimedStaticRestriction(card('Brotherhood Regalia', 'Artifact — Equipment',
       "Equipped creature has ward {2}, is an Assassin in addition to its other types, and can't be blocked.\nEquip legendary creature {1}\nEquip {3}"
-    ))).toMatch(/in addition to its other types/);
+    ))).toBeNull();
   });
 
   it('an "except by" the vocabulary CANNOT express is still named', () => {

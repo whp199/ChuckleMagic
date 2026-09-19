@@ -1,3 +1,5 @@
+import {chooseZoneTriggerTarget} from '../zoneTargets';
+import {resolveScriptedItem} from '../resolution';
 // 0.8.2 S13 — devotion and colours-among mana (Nykthos, Three Tree City,
 // Faeburrow Elder), the mana-tap riders (City of Brass, Forbidden Orchard),
 // the Wild Growth bonus, the Swords' granted protection, and the channel for
@@ -53,12 +55,13 @@ describe('S13 — tap riders and the Wild Growth bonus', () => {
     expect(opts.length).toBe(5);
     expect(opts.every(o => !o.pain)).toBe(true);
   });
-  it("Forbidden Orchard's Spirit goes to the opponent when it pays", () => {
+  it("Forbidden Orchard's targeted Spirit trigger waits on the stack when it pays", () => {
     const orchard = card('p_orch', 'Forbidden Orchard', 'Land', '{T}: Add one mana of any color.\nWhenever you tap this land for mana, target opponent creates a 1/1 colorless Spirit creature token.');
     const payment = solveManaPayment(parseManaCost('{G}'), emptyPool(), [orchard], 0, {});
-    expect(payment.tapPlan[0].riders).toEqual([{ kind: 'opponentToken', text: '1/1 colorless Spirit creature token' }]);
-    const after = applyTapPlanSacrifices(base({ playerBattlefield: [orchard] }), payment.tapPlan, 'player', { tokensData: [] });
-    expect(after.aiBattlefield.map(c => c.name)).toEqual(['Spirit Token']);
+    expect(payment.tapPlan[0].riders).toBeUndefined();
+    let after = applyTapPlanSacrifices(base({ playerBattlefield: [orchard] }), payment.tapPlan, 'player', { tokensData: [] });after=chooseZoneTriggerTarget(after,'ai');
+    expect(after.aiBattlefield).toHaveLength(0);expect(after.stack).toHaveLength(1);expect(after.stack[0].targetCardId).toBe('ai');
+    expect(resolveScriptedItem(after,after.stack[0]).state.aiBattlefield.map(c => c.name)).toEqual(['Spirit Token']);
   });
   it('Wild Growth adds {G} to the enchanted land, Utopia Sprawl the chosen colour', () => {
     const forest = card('p_forest', 'Forest', 'Basic Land — Forest', '');

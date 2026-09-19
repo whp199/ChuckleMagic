@@ -19,7 +19,7 @@ const hornTop = (state, item) => {
   const snapshot = item.card.originalCard;
   const source = findPermanent(state, snapshot?.instanceId)?.card || item.triggerContext?.sourceLastKnown || snapshot;
   const top = state[zoneKey(item.controller, 'Library')]?.[0];
-  return { top, matches: !!source?.chosenType && creatureCardHasType(top, [source.chosenType]) };
+  return { top, matches: !!source?.chosenType && creatureCardHasType(top, [source.chosenType],computeStatics(state)) };
 };
 
 const finish = (state, item, kind, choice, ctx) => {
@@ -31,7 +31,7 @@ const finish = (state, item, kind, choice, ctx) => {
     description = `chooses ${choice}`;
   } else if (kind === 'revealSharedCreatureType' && choice === 0) {
     const subject = item.triggerContext?.subjectLastKnown || item.triggerContext?.subject;
-    mutations = [{type:'REVEAL_CREATURE_TYPES', controller:item.controller, creatureTypes:creatureTypeNames(subject),
+    mutations = [{type:'REVEAL_CREATURE_TYPES', controller:item.controller, creatureTypes:creatureTypeNames(subject,computeStatics(state)),
       amount:1, to:'hand'}];
     description = 'reveals cards';
   } else if (kind === 'lookTopChosenCreature') {

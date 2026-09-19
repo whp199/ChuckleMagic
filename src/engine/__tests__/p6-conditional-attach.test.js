@@ -198,15 +198,11 @@ describe('P6 — the ONE "for each" an attach clause can compute', () => {
   });
 });
 
-describe('P6 — what is recorded but NOT claimed', () => {
-  it('a type grant is recorded, is read by nobody, and is still named', () => {
-    // `addedTypes` exists and holds the right data, but nothing passes the
-    // statics map to `effectiveTypeLine`, so a creature that "is an Assassin in
-    // addition to its other types" is an Assassin to nobody. Counting it would
-    // be the "tested but wired to nothing" failure class.
+describe('attachment creature types', () => {
+  it('a recognized subtype grant is applied in layer four and claimed', () => {
     const regalia = attached('Brotherhood Regalia', 'Artifact — Equipment',
       "Equipped creature has ward {2}, is an Assassin in addition to its other types, and can't be blocked.\nEquip {3}");
-    expect(rec(regalia).addedTypes).toEqual(['Assassin']);
-    expect(unclaimedStaticRestriction(regalia)).toMatch(/in addition to its other types/);
+    expect(rec(regalia).typeGrants).toEqual([{timestamp:0,addCreatureSubtypes:['Assassin']}]);
+    expect(unclaimedStaticRestriction(regalia)).toBeNull();
   });
 });

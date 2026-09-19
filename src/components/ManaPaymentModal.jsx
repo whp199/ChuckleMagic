@@ -1,5 +1,6 @@
 import {hasDelve,delveCandidates} from '../engine/delve';
 import {hasConvoke,convokeCandidates,convokeColors} from '../engine/convoke';
+import {hasImprovise,improviseCandidates} from '../engine/improvise';
 import { useEffect, useRef, useState } from 'react';
 import { X, Check, Zap } from 'lucide-react';
 import { formatManaCost, solveManaPayment, getManaProduction, isUsableManaSource, MANA_COLORS } from '../services/rules';
@@ -45,9 +46,11 @@ export default function ManaPaymentModal({
   onCancel
 }) {
   const convoking=actionLabel==='Cast'&&hasConvoke(card),delving=actionLabel==='Cast'&&hasDelve(card);
+  const improvising=actionLabel==='Cast'&&hasImprovise(card,{...solveCtx,battlefield:sources,improviseGranted:baseCost.improvise});
+  const [improviseIds,setImproviseIds]=useState([]);
   const [delveIds,setDelveIds]=useState([]);
   const [convokeIds,setConvokeIds]=useState([]);
-  const [selectedIds, setSelectedIds] = useState(() => (baseCost.phyrexian?.length||convoking||delving)
+  const [selectedIds, setSelectedIds] = useState(() => (baseCost.phyrexian?.length||convoking||delving||improvising)
     ? (sources || []).filter(s => isUsableManaSource(s, { ...solveCtx, allowTapped: true })).map(s => s.instanceId) : []);
   const [xValue, setXValue] = useState(1);
   const [phyrexianChoices, setPhyrexianChoices] = useState(() => (baseCost.phyrexian || []).map(() => 'auto'));
@@ -72,15 +75,24 @@ export default function ManaPaymentModal({
     !selectedIds.includes(s.instanceId) &&
     Object.values(s.floatingFrom || {}).some(v => v > 0));
   const attempt = solveManaPayment(baseCost, pool,
-    [...selectedSources, ...floatedUnselected], baseCost.x > 0 ? xValue : 0, { ...solveCtx, phyrexianChoices,...(convoking?{convokeIds}:{}),...(delving?{delveIds}:{}) });
+    [...selectedSources, ...floatedUnselected], baseCost.x > 0 ? xValue : 0, { ...solveCtx, phyrexianChoices,...(convoking?{convokeIds}:{}),...(delving?{delveIds}:{}),...(improvising?{improviseIds}:{}) });
 
   const costText = baseCost.x > 0
     ? `${formatManaCost(baseCost)} (X = ${xValue})`
     : formatManaCost(baseCost);
 
   const toggleSource = (id) => {
+    setImproviseIds(old=>old.filter(c=>c!==id));
     setConvokeIds(old=>old.filter(c=>c!==id));
     setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
+  const suggestPayment=()=>{
+    const suggestion=solveManaPayment(baseCost,pool,sources,baseCost.x>0?xValue:0,{...solveCtx,phyrexianChoices});
+    if(!suggestion.ok)return;
+    setDelveIds((suggestion.delve||[]).map(c=>c.instanceId));
+    setConvokeIds((suggestion.convoke||[]).map(c=>c.instanceId));
+    setImproviseIds((suggestion.improvise||[]).map(c=>c.instanceId));
+    setSelectedIds(suggestion.tapPlan.filter(c=>!c.convoke&&!c.improvise).map(c=>c.instanceId));
   };
 
   const poolTotal = MANA_COLORS.reduce((n, c) => n + (pool?.[c] || 0), 0);
@@ -224,13 +236,22 @@ export default function ManaPaymentModal({
           </div>
         )}
 
+        {improvising&&<fieldset style={{border:'1px solid var(--ui-border-strong)',borderRadius:8,padding:12,margin:'0 0 18px',color:'var(--text-primary)'}}>
+          <legend>Improvise</legend>
+          <p>Tap an artifact to pay one generic mana. Colored and colorless mana symbols still require mana. Artifact creatures can improvise the turn they enter.</p>
+          <button type="button" className="btn-secondary" onClick={suggestPayment}>Suggest payment</button>
+          <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}>{improviseCandidates(sources,solveCtx).map(c=>
+            <button key={c.instanceId} type="button" className="btn-secondary" data-improvise-card={c.instanceId} aria-pressed={improviseIds.includes(c.instanceId)}
+              onClick={()=>{setSelectedIds(old=>old.filter(id=>id!==c.instanceId));setConvokeIds(old=>old.filter(id=>id!==c.instanceId));setImproviseIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId]);}}
+              style={{padding:'8px 12px',border:improviseIds.includes(c.instanceId)?'2px solid var(--focus-ring)':'1px solid var(--ui-border-strong)'}}>{improviseIds.includes(c.instanceId)?'✓ ':''}{c.name}</button>)}</div>
+          <p aria-live="polite">{improviseIds.length} artifact{improviseIds.length===1?'':'s'} selected.</p>
+          {!attempt.ok&&<p role="status" style={{color:'var(--status-danger)'}}>{attempt.reason}</p>}
+        </fieldset>}
+
         {delving&&<fieldset style={{border:'1px solid var(--ui-border-strong)',borderRadius:8,padding:12,margin:'0 0 18px',color:'var(--text-primary)'}}>
           <legend>Delve</legend>
           <p style={{fontSize:'.85rem'}}>Exile a card from your graveyard for each generic mana you want to pay. Colored mana still needs a mana source.</p>
-          <button type="button" className="btn-secondary" onClick={()=>{
-            const suggestion=solveManaPayment(baseCost,pool,sources,baseCost.x>0?xValue:0,{...solveCtx,phyrexianChoices});
-            if(suggestion.ok){setDelveIds((suggestion.delve||[]).map(c=>c.instanceId));setConvokeIds((suggestion.convoke||[]).map(c=>c.instanceId));setSelectedIds(suggestion.tapPlan.filter(c=>!c.convoke).map(c=>c.instanceId));}
-          }}>Suggest payment</button>
+          <button type="button" className="btn-secondary" onClick={suggestPayment}>Suggest payment</button>
           <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}>{delveCandidates({...solveCtx,spell:card}).map(c=>
             <button key={c.instanceId} type="button" className="btn-secondary" data-delve-card={c.instanceId} aria-pressed={delveIds.includes(c.instanceId)}
               onClick={()=>setDelveIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId])}
@@ -242,14 +263,11 @@ export default function ManaPaymentModal({
         {convoking&&<fieldset style={{border:'1px solid #64748b',borderRadius:'8px',padding:'12px',margin:'0 0 18px',color:'var(--text-primary)'}}>
           <legend>Convoke</legend>
           <p style={{fontSize:'.8rem',margin:'0 0 10px'}}>Tap creatures to pay one mana of their color or one generic mana each. Creatures that entered this turn can convoke.</p>
-          <button type="button" onClick={()=>{
-            const suggestion=solveManaPayment(baseCost,pool,sources,baseCost.x>0?xValue:0,{...solveCtx,phyrexianChoices});
-            if(suggestion.ok){setConvokeIds((suggestion.convoke||[]).map(c=>c.instanceId));setSelectedIds(suggestion.tapPlan.filter(c=>!c.convoke).map(c=>c.instanceId));}
-          }} style={{padding:'6px 10px',marginBottom:'10px',borderRadius:'6px',border:'1px solid #a78bfa',background:'#312e81',color:'white',cursor:'pointer'}}>Suggest payment</button>
+          <button type="button" onClick={suggestPayment} style={{padding:'6px 10px',marginBottom:'10px',borderRadius:'6px',border:'1px solid #a78bfa',background:'#312e81',color:'white',cursor:'pointer'}}>Suggest payment</button>
           <div style={{display:'flex',flexWrap:'wrap',gap:'8px'}}>{creatures.map(c=>{
             const selected=convokeIds.includes(c.instanceId);
             return <button key={c.instanceId} type="button" data-convoke-card={c.instanceId} aria-pressed={selected}
-              onClick={()=>{setSelectedIds(old=>old.filter(id=>id!==c.instanceId));setConvokeIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId]);}}
+              onClick={()=>{setImproviseIds(old=>old.filter(id=>id!==c.instanceId));setSelectedIds(old=>old.filter(id=>id!==c.instanceId));setConvokeIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId]);}}
               style={{padding:'8px 12px',borderRadius:'8px',border:selected?'2px solid #a78bfa':'1px solid #64748b',background:selected?'#312e81':'var(--bg-card)',color:'white',cursor:'pointer'}}>{c.name}{' '}<span aria-label={convokeColors(c).join(' ')||'colorless'}>{convokeColors(c).map(color=><ManaPip key={color} symbol={color}/>)}{!convokeColors(c).length&&<small>colorless</small>}</span></button>;
           })}</div>
           {!creatures.length&&<p style={{fontSize:'.8rem'}}>No untapped creatures are available.</p>}

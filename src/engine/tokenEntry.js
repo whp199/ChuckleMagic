@@ -92,7 +92,8 @@ const replaceDefinitions=(data,chosen)=>data.recipes.map((recipe,index)=>!data.r
   ...Object.fromEntries(riders.filter(key=>recipe[key]!==undefined).map(key=>[key,recipe[key]]))}:{...recipe,esixResolved:true});
 
 export const beginTokenCreation=(state,recipes,controller,ctx={})=>{
- const normalized=recipes.map(recipe=>({...recipe,controller:asSeat(recipe.controller||controller,'ai')}));
+ const normalized=recipes.map(recipe=>({...recipe,controller:asSeat(recipe.controller||controller,'ai'),
+  ...(recipe.delayedDeparture?.group?{delayedDeparture:{...recipe.delayedDeparture,groupId:generateInstanceId('departure')}}:{})}));
  const departed=normalized.filter(recipe=>isEliminated(state,recipe.controller));
  const before={...state,logHistory:[...state.logHistory,...departed.map(recipe=>
   `${labelFor(recipe.controller)} has left the game — no "${recipe.name||'Token'}" token is created.`)]};
@@ -152,6 +153,7 @@ export const completeTokenCreation=(state,data,ctx={})=>{
  }
  // Printed creation riders apply after the copy replacement and before any
  // observer sees the token. Every successful token is already on the table.
+ const departureGroups=new Map();
  for(const arrival of arrivals){
   const recipe=arrival.recipe,field=zoneKey(arrival.controller,'Battlefield');
   let card=arrival.card;
@@ -163,10 +165,16 @@ export const completeTokenCreation=(state,data,ctx={})=>{
    ...(recipe.temporaryKeywords?.length?{tempGrants:[...recipe.temporaryKeywords]}:{}),
    ...(recipe.permanentKeywords?.length?{permanentKeywords:[...recipe.permanentKeywords]}:{})};
   if(['sacrifice','exile'].includes(recipe.atNextEndStep))card={...card,atNextEndStep:{action:recipe.atNextEndStep,after:endStepKeyOf(next,arrival.controller)}};
-  if(recipe.delayedDeparture)next={...next,delayedDepartures:[...(next.delayedDepartures||[]),{
+  if(recipe.delayedDeparture?.group){
+   const rider=recipe.delayedDeparture,key=rider.groupId+':'+arrival.controller;
+   const group=departureGroups.get(key)||{controller:arrival.controller,action:rider.action,sourceName:rider.sourceName,
+    after:endStepKeyOf(next,arrival.controller),objects:[]};
+   group.objects.push({cardId:card.instanceId,enteredAt:card.enteredAt??null});departureGroups.set(key,group);
+  }else if(recipe.delayedDeparture)next={...next,delayedDepartures:[...(next.delayedDepartures||[]),{
    controller:arrival.controller,cardId:card.instanceId,...recipe.delayedDeparture,after:endStepKeyOf(next,arrival.controller)}]};
   next={...next,[field]:next[field].map(c=>c.instanceId===card.instanceId?card:c)};arrival.card=card;
  }
+ if(departureGroups.size)next={...next,delayedDepartures:[...(next.delayedDepartures||[]),...departureGroups.values()]};
  for(const group of data.groups){
   const created=arrivals.filter(a=>a.recipe===group.recipe);
   if(created.length&&!group.recipe.notCreated)next={...next,logHistory:[...next.logHistory,

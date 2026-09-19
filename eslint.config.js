@@ -7,7 +7,8 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 export default defineConfig([
   // `.claude/worktrees/*` are scratch checkouts of this same repo — linting
   // them double-reports every warning in the file being worked on.
-  globalIgnores(['dist', 'build', 'release', '.claude']),
+  // Browser profiles and scratch drivers are generated verification output.
+  globalIgnores(['dist', 'build', 'release', '.claude', 'output', 'tmp']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [

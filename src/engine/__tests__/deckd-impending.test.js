@@ -35,7 +35,7 @@ describe('entering for its impending cost', () => {
     const s = fourSeatState({ ai2Library: Array.from({ length: 6 }, (_, i) => basic('ai2', `l${i}`, 'Swamp', 'B')) });
     const entered = applyMutations(enterBattlefield(s, { ...balemurk('ai2'), impended: true }, 'ai2', { castEntry: true }), [], 'ai2', {});
     expect(timeOn(entered, 'ai2', 'Overlord of the Balemurk')).toBe(5);
-    expect(typeLineOf(entered, 'ai2', 'Overlord of the Balemurk')).toBe('Enchantment — Avatar Horror');
+    expect(typeLineOf(entered, 'ai2', 'Overlord of the Balemurk')).toBe('Enchantment');
     expect(entered.ai2Battlefield[0].impended).toBeUndefined();
     expect(entered.logHistory.join('\n')).toMatch(/\[Impending\] "Overlord of the Balemurk" enters with 5 time counters/);
     // "Whenever this permanent enters" — it is a permanent (an enchantment), so it triggers.
@@ -55,7 +55,7 @@ describe('entering for its impending cost', () => {
     const res = resolveScriptedItem(s, top(s), {});
     expect(res.handled).toBe(true);
     expect(timeOn(res.state, 'ai2', 'Overlord of the Balemurk')).toBe(5);
-    expect(typeLineOf(res.state, 'ai2', 'Overlord of the Balemurk')).toBe('Enchantment — Avatar Horror');
+    expect(typeLineOf(res.state, 'ai2', 'Overlord of the Balemurk')).toBe('Enchantment');
   });
 });
 
@@ -68,7 +68,7 @@ describe('the countdown', () => {
     expect(timeOn(theirs, 'ai2', 'Overlord of the Balemurk')).toBe(2);
     const mine = emitEvent(s, { type: 'endStep', controller: 'ai2' }, {}).state;
     expect(timeOn(mine, 'ai2', 'Overlord of the Balemurk')).toBe(1);
-    expect(typeLineOf(mine, 'ai2', 'Overlord of the Balemurk')).toBe('Enchantment — Avatar Horror');
+    expect(typeLineOf(mine, 'ai2', 'Overlord of the Balemurk')).toBe('Enchantment');
     expect(mine.logHistory.join('\n')).toMatch(/\[Impending\] Removed a time counter from "Overlord of the Balemurk" \(1 left\)\./);
     expect(mine.stack.filter(i => /Overlord/.test(i.card.name))).toEqual([]);
   });

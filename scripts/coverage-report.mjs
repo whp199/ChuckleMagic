@@ -226,6 +226,7 @@ const isSpellCard = (card) => /\b(instant|sorcery)\b/i.test(card.typeLine || '')
 // Bare keyword lines ("Deathtouch, lifelink") are keyword abilities read by
 // rules.js hasKeyword, not clauses the compiler should be scored against.
 const KEYWORDS = new Set([
+  'riot',
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'trample',
   'haste', 'hexproof', 'indestructible', 'vigilance', 'menace', 'reach', 'shroud',
   'defender', 'flash', 'infect', 'wither', 'skulk', 'intimidate', 'fear', 'shadow',
@@ -440,7 +441,7 @@ const classify = (card, engine) => {
       return { bucket: 'spellExecutes', executable: true };
     }
     // EDHREC — the change-the-target spell (Bolt Bend, Deflecting Swat): rung-only.
-    if (engine.abilities.soleChangeTarget?.(impulse)) {
+    if (engine.abilities.consultationShape?.(impulse) || engine.abilities.soleChangeTarget?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
     // EDHREC — the chosen-colour protection spell (Sejiri Shelter): rung-only.
@@ -934,6 +935,9 @@ const classifyFaceAbilities = (card, engine) => {
     // A bare keyword line is an ability, and rules.js hasKeyword runs it.
     if (isKeywordLine(a.raw)) return { text, served: true, by: 'keywords' };
     if (engine.targeting?.protectionClauseServed(clauseCard(a))) return { text, served: true, by: 'protection' };
+    if (engine.targeting?.wardClauseServed(clauseCard(a))) return { text, served: true, by: 'ward payment' };
+    if(A.graveyardGrantOf?.(a.raw))return {text,served:true,by:'graveyard casting grant'};
+    if(A.conditionalGraveyardCastOf?.(a.raw))return {text,served:true,by:'graveyard permission'};
     if (engine.castingTiming?.flashPermissionClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
     // EDHREC — Necromancy's self-flash and its cleanup-step sacrifice (engine/castingTiming.js).
     if (engine.castingTiming?.selfFlashClause?.(clauseCard(a))) return {text,served:true,by:'flash permission'};
@@ -962,6 +966,7 @@ const classifyFaceAbilities = (card, engine) => {
     // seeder stopped over-claiming. The question this measure asks is "would
     // this run once the GAME hands it what it needs", exactly as probeTargetFor
     // supplies a target and probeStateFor supplies a board.
+    if(engine.mutations?.chosenTypeEntryCounterOf?.(clauseCard(a)))return {text,served:true,by:'entersWith'};
     if (/\benters\b/i.test(rawOf(a)) && /\bcounters?\b/i.test(rawOf(a)) &&
         (engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0, timesKicked: 1 })?.counters ||
          // EDHREC — the probe hands the card an entry X of 2, as a cast entry
@@ -1096,7 +1101,7 @@ const classifyFaceAbilities = (card, engine) => {
     // EDHREC — the edict spell (Blasphemous Edict).
     if (a.kind === 'spell' && A.soleKeepSacrifice?.(A.compiledSpellEffects(card)?.[0])) return { text, served: true, by: 'decision' };
     // EDHREC — the change-the-target spell.
-    if (a.kind === 'spell' && A.soleChangeTarget?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
+    if (a.kind === 'spell' && (A.consultationShape?.(A.compiledSpellEffects(card)) || A.soleChangeTarget?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleChosenColorProtection?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleHandRenewal?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     // EDHREC — the counter-unless-pay tax.

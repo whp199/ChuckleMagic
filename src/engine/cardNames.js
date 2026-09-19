@@ -21,3 +21,8 @@ export const cardHasName = (card, chosenName) => {
     ? String(card.name || '').split(' // ') : [String(card.name || '').split(' // ')[0]];
   return names.some(name => normalizeCardName(name) === normalizeCardName(chosenName));
 };
+
+
+export const validCardNameAnswer = (request,answer) => !!normalizeCardName(answer?.name) &&
+ [...(request.names || []),...cardNameChoicesForCard(answer.card,{nonland:!!request.nonland})]
+   .some(name=>normalizeCardName(name)===normalizeCardName(answer.name));

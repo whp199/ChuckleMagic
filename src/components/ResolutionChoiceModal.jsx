@@ -1,3 +1,4 @@
+import CardNameChoiceModal from './CardNameChoiceModal';
 import BrainstormModal from './BrainstormModal';
 import CostChoiceModal from './CostChoiceModal';
 import ModalChoiceModal from './ModalChoiceModal';
@@ -5,6 +6,7 @@ import DamageOrderModal from './DamageOrderModal';
 
 export default function ResolutionChoiceModal({request,onAnswer}) {
   if (!request) return null;
+  if (request.kind==='cardName') return <CardNameChoiceModal sourceName={request.sourceCardName} options={request.names} nonland={request.nonland} onChoose={(name,card)=>onAnswer({name,card})} />;
   if(request.kind==='cards'&&request.orderCards)return <BrainstormModal key={`${request.resumeKey}:${request.payload?.stage}`} isOpen hand={request.cards} count={request.max}
     title={request.orderTitle || `${request.sourceCardName} — Put Back in Any Order`}
     instruction={request.orderInstruction || 'back on top of your library — your FIRST pick is the next card you draw'}

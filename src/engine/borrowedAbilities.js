@@ -39,6 +39,12 @@ export const activeBorrowedAbilities = (card, statics) => [
   });
 
 export const activationAbilityExists = (card, ability, statics, state) => {
+  if(ability?.equipGrant){
+    const live=state?allOf(state,'Battlefield').find(c=>c.instanceId===card?.instanceId):card,g=ability.equipGrant;
+    return !!live&&!live.phasedOut&&(live.enteredAt??null)===g.hostEnteredAt&&
+      (statics?.get(live.instanceId)?.equipGrants||[]).some(now=>now.sourceId===g.sourceId&&
+        now.sourceEnteredAt===g.sourceEnteredAt&&now.index===g.index&&now.cost===g.cost);
+  }
   if(ability?.attachmentGrant){
     const live=state?allOf(state,'Battlefield').find(c=>c.instanceId===card?.instanceId):card;
     const grant=ability.attachmentGrant;

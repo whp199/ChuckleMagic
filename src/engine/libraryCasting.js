@@ -1,0 +1,17 @@
+import {libraryCastingOf} from './libraryCastingShape';
+import {computeStatics} from './statics';
+import {cardColors} from './colors';
+import {creatureTypeNames} from './creatureTypeEffects';
+import {isEliminated,zoneKey} from './seats';
+
+export const canCastFromTop = (state, card, controller) => {
+ if(!card?.instanceId||isEliminated(state,controller)||state?.[zoneKey(controller,'Library')]?.[0]?.instanceId!==card.instanceId)return false;
+ if(/\bland\b/i.test(card.typeLine||''))return false;
+ const statics=computeStatics(state);
+ return (state[zoneKey(controller,'Battlefield')]||[]).some(source=>!source.phasedOut&&!statics.get(source.instanceId)?.losesAbilities&&
+  String(source.rulesText||'').split('\n').some(line=>{
+   const shape=libraryCastingOf(line);if(!shape)return false;
+   if(shape.artifactOrColorless)return /\bartifact\b/i.test(card.typeLine||'')||cardColors(card).size===0;
+   return /\bcreature\b/i.test(card.typeLine||'')&&(!shape.chosenType||!!source.chosenType&&creatureTypeNames(card,statics).some(t=>t.toLowerCase()===String(source.chosenType).toLowerCase()));
+  }));
+};

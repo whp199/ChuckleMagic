@@ -1,3 +1,9 @@
+import {selfManaTapToken} from './tappedTriggerShape';
+import {KEYWORD_COUNTERS} from './counterKeywords';
+import {entryRiotCount} from './riot';
+import {riotChoices,riotAnswerCount} from './riotShape';
+import {chosenTypeEntryCounterOf} from './counterAnthemShape';
+export {chosenTypeEntryCounterOf} from './counterAnthemShape';
 import {proliferateCandidates} from './proliferate';
 import {addPlayerCounter,playerCountersOf,playerCounterChoices} from './playerCounters';
 import {transformPermanent,transformFace} from './transform';
@@ -44,6 +50,7 @@ import {observeGraveyardArrivals} from './graveyardArrivals';
 import { escapeCostOf, impendingOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource } from './statics';
+import {enteringCreatureTypeLine} from './continuousTypes';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
@@ -84,7 +91,7 @@ import { canRegenerate, regenerateCard } from './regeneration';
 import { endBestow } from './bestow';
 import {deathDestination} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription } from './abilities';
+import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription } from './abilities';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
 // stamp (Oko's +1) and its restore; imports only seats.js.
@@ -315,6 +322,7 @@ export const sweepAtNextEndStep = (state, ctx = {}) => {
 export const addCreatureType = (typeLine) => addTypesToLine(typeLine, ['Creature']);
 
 export const seedEnterCounters = (card) => {
+  if(chosenTypeEntryCounterOf(card))return card;
   const graft=graftCount(card);
   if(graft!==null)return {...card,counters:{...normalizeCounters(card),'+1/+1':(normalizeCounters(card)['+1/+1']||0)+graft}};
   const text = card.rulesText || '';
@@ -404,6 +412,13 @@ export const seedEnterCounters = (card) => {
  * empty board is X=0, a real answer, not a refusal.
  */
 export const seedEnterCountersX = (card, state, side) => {
+  const chosenCounter=chosenTypeEntryCounterOf(card);
+  if(chosenCounter){
+    const statics=computeStatics(state),field=state[zoneKey(side,'Battlefield')]||[];
+    const amount=card.chosenType?field.filter(c=>!c.phasedOut&&c.instanceId!==card.instanceId&&/\bcreature\b/i.test(effectiveTypeLine(c,statics))&&
+      creatureTypeNames(c,statics).some(t=>t.toLowerCase()===card.chosenType.toLowerCase())).length:0;
+    return {...card,counters:{...normalizeCounters(card),[chosenCounter]:(normalizeCounters(card)[chosenCounter]||0)+amount}};
+  }
   // EDHREC — the plain "enters with X <type> counters on it" (Walking
   // Ballista, Hangarback Walker): X is the CAST's X, stamped on the arriving
   // card as `entryX` (0 for an entry that was not a cast — a blinked Ballista
@@ -448,7 +463,7 @@ export const seedEnterCountersFromBoard = (card, state, side) => {
   if (!card || !/\bcreature\b/i.test(String(card.typeLine || ''))) return card;
   const field = (state || {})[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [];
   const statics = field.length ? computeStatics(state) : null;
-  const names = creatureTypeNames(card).map(t => String(t).toLowerCase());
+  const names = creatureTypeNames({...card,typeLine:enteringCreatureTypeLine(card,field,statics)}).map(t => String(t).toLowerCase());
   const extra = field.filter(source => source.instanceId !== card.instanceId && !source.phasedOut &&
     !hasLostAllAbilities(statics, source) &&
     String(source.rulesText || '').split('\n').some(line => ENTRY_COUNTER_GRANT_RE.test(line.trim())) &&
@@ -523,7 +538,7 @@ const freshOnEntry = (card) => {
   //
   // Everything below must SURVIVE end of turn and must NOT survive a zone
   // change, which is exactly why it is here and not in the shared list.
-  ['attacksThisTurn', 'attackedSeatsThisTurn', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'counters', 'escaped', 'permanentActivatedAbilities',
+  ['attacksThisTurn', 'attackedSeatsThisTurn', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
     // Combat. `attackingWalkerId` travels with `attacking` — without it a
     // reanimated creature comes back still pointing at a planeswalker, and
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
@@ -532,7 +547,7 @@ const freshOnEntry = (card) => {
     // EDHREC cluster 62 — the defender a blinked attacker was declared against (CR 400.7).
     'attackingPlayer', 'proposedDefender',
     // Borrowed control, and mana provenance.
-    'controlSourceId', 'controlUntilEndOfTurn', 'controlEffects', 'floatingFrom',
+    'controlSourceId', 'controlUntilEndOfTurn', 'controlEffects', 'controlledSinceUpkeep', 'floatingFrom',
     // Per-turn locks. Both are cleared by a LATER step than end of turn —
     // `skipNextUntap` has to reach the next untap step or the lock never
     // fires, and `loyaltyActivatedThisTurn` is cleared at untap — so neither
@@ -562,7 +577,7 @@ const freshOnEntry = (card) => {
     // came back with three MORE charge counters, having been cast once. "For
     // each time it was kicked" is a fact about a CAST, and a permanent that
     // re-enters was not cast at all.
-    'timesKicked',
+    'timesKicked', 'castManaSpent',
     // EDHREC cluster 58 — `dashed` is consumed by the entry it rides in on;
     // `dashHaste` and `dashId` are THIS object's (CR 400.7): a dashed Ragavan
     // that returned to hand and was cast again normally has neither.
@@ -593,7 +608,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn'
+    'wasCast', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -603,7 +618,7 @@ const freshOnEntry = (card) => {
  * 0.8.3 S15 — the permanents a clone may enter as a copy of, by its shape.
  * Both battlefields unless the card says "you control"; never itself.
  */
-export const cloneCandidates = (state, card, controller, shape) => {
+export const cloneCandidates = (state, card, controller, shape, ctx={}) => {
   const statics=computeStatics(state);
   const own = state?.[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
   const pool = shape.scope === 'own' ? own : allOf(state, 'Battlefield');
@@ -612,13 +627,15 @@ export const cloneCandidates = (state, card, controller, shape) => {
     if (shape.filter.includes('artifact or creature')) return /\bartifact\b|\bcreature\b/.test(tl);
     if (shape.filter.includes('creature or planeswalker')) return /\bcreature\b/.test(tl);
     if (/^artifact$/.test(shape.filter)) return /\bartifact\b/.test(tl);
+    if (shape.filter==='land') return /\bland\b/.test(tl);
     if (shape.filter==='enchantment') return /\benchantment\b/.test(tl);
     if (shape.filter.includes('nontoken') && c.isToken) return false;
     if (/legendary/.test(shape.filter) && /\blegendary\b/.test(tl)) return false;
     return /\bcreature\b/.test(tl);
   };
   return pool.filter(c => !c.phasedOut && c.instanceId !== card.instanceId && typeOk(c) &&
-    (!shape.flyingOnly || hasKeywordWithStatics(c,'flying',statics)));
+    (!shape.flyingOnly || hasKeywordWithStatics(c,'flying',statics)) &&
+    (!shape.maxManaSpent || spellManaValue({...c,xValue:0}) <= (ctx.castEntry&&!card.isCopy ? Math.max(0,Number(card.castManaSpent)||0) : 0)));
 };
 
 /**
@@ -781,6 +798,7 @@ export const stampEntering = (state, card, controller, {
   // chain stamps it before observers run and does not open the question again.
   // Legacy entry paths without a continuation still choose their default.
   asEntersAnswer = undefined,
+  riotAnswer = undefined,
   // The running entry ordinal, for a BATCH: each token of one mint takes its
   // own, in mint order, so the last minted is the newest. Defaults to the
   // state's counter, which is the single-entry case.
@@ -792,6 +810,12 @@ export const stampEntering = (state, card, controller, {
   // card is excluded by id anyway) and sits inside this chain so the CR 614.1c
   // replacement pass below still sees what it seeded.
   const entryChoice=asEntersChoice(card);
+  // A chosen type that sizes entry counters must be fixed before the counter
+  // replacement pass. Humans reach this point through the pre-entry choice.
+  if(chosenTypeEntryCounterOf(card)){
+    asEntersAnswer=asEntersAnswer||defaultAsEntersAnswer(state,seat,entryChoice);
+    card={...card,chosenType:asEntersAnswer};
+  }
   const first=entryChoice?.kind==='chapter'?Number(asEntersAnswer||defaultAsEntersAnswer(state,controller,entryChoice)):1;
   let cardToInsert = withFirstLoreCounter(withStartingLoyalty(
     seedEnterCountersFromBoard(seedEnterCountersX(seedEnterCounters(card), state, controller), state, controller)),first);
@@ -856,6 +880,14 @@ export const stampEntering = (state, card, controller, {
     if (rolled > 0) {
       logs.push(`[Dice] "${cardToInsert.name}": the results total ${total} — that many +1/+1 counters as it enters.`);
     }
+  }
+
+  const riots=entryRiotCount(state,cardToInsert,controller);
+  if(riots){
+    const count=riotAnswerCount(riotAnswer,riots),counters={...normalizeCounters(cardToInsert)};
+    if(count)counters['+1/+1']=(counters['+1/+1']||0)+count;
+    cardToInsert={...cardToInsert,counters,...(count<riots?{riotHaste:true}:{})};
+    logs.push(`[Riot] "${cardToInsert.name}": ${riotChoices(riots)[riots-count]}.`);
   }
 
   // 0.5.1 — CR 614.1c meets the replacement layer: counters a permanent
@@ -992,7 +1024,7 @@ export const stampEntering = (state, card, controller, {
   // the state carries, never read off an index a cosmetic drag can change.
   // Stamped fresh on every entry (a returning card is a new object).
   const enteredAt = Math.max(ordinal ?? state.entryOrdinal ?? 0, nextEffectTimestamp(state)-1, card.enteredAt??0) + 1;
-  cardToInsert = { ...cardToInsert, enteredAt, enteredTurn:turnOrdinal(state) };
+  cardToInsert = { ...cardToInsert, enteredAt, enteredTurn:turnOrdinal(state),controlledSinceUpkeep:state.upkeepsBegun?.[seat]||0 };
 
   return { card: cardToInsert, logs, choice, entryOrdinal: enteredAt, rolled };
 };
@@ -1009,12 +1041,18 @@ const entryContext = ctx => Object.fromEntries(['castEntry','auraSpellEntry','en
 const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||req?.deferredMutation||req?.deferredTransaction);
 const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName||answer?.value;};
 const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>a.cardId!==key),
-  {cardId:key,[kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
-const mustChooseBeforeEntry = card => ['player','cardName','chapter'].includes(asEntersChoice(card)?.kind);
+  {...(answers||[]).find(a=>a.cardId===key),cardId:key,[kind==='riot'?'chosenRiot':kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
+const riotAnswerFor=(answers,key)=>answers?.find(a=>a.cardId===key)?.chosenRiot;
+const riotRequest=(state,card,controller,payload,choiceCard=card)=>{
+ const count=entryRiotCount(state,choiceCard,controller);
+ return {kind:'riot',cardId:generateInstanceId('riot_choice'),cardName:choiceCard.name,choiceCard,controller,
+   chosen:null,options:riotChoices(count),...payload};
+};
+const mustChooseBeforeEntry = card => !!chosenTypeEntryCounterOf(card)||['player','cardName','chapter'].includes(asEntersChoice(card)?.kind);
 const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => {
   const choice=asEntersChoice(choiceCard);
   return {cardId:generateInstanceId('entry_choice'),cardName:choiceCard.name,controller,...choice,chosen:null,
-    ...(choice.kind==='chapter'?{choiceCard}:{}),
+    ...(choice.kind==='chapter'||chosenTypeEntryCounterOf(choiceCard)?{choiceCard}:{}),
     ...(choice.kind==='cardName'?{options:[...new Set([...cardNameOptions(state,controller,choice),
       ...cardNameChoicesForCard(choiceCard,choice)])]}:choice.kind==='player'?{playerOptions:liveSeats(state)}:
       {options:choice.kind==='creatureType'?creatureTypeOptions(state,controller,{complete:true}):
@@ -1070,7 +1108,7 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
     let own=entry.overrides||{},arriving=entry.card;
     const shape=!own.copyResolved&&cloneShapeOf(entry.card);
     if(shape){
-      const candidates=cloneCandidates(state,entry.card,side,shape).filter(candidate=>eligibleHosts.some(ref=>
+      const candidates=cloneCandidates(state,entry.card,side,shape,ctx).filter(candidate=>eligibleHosts.some(ref=>
         ref.kind==='permanent'&&ref.cardId===candidate.instanceId&&(ref.enteredAt??null)===(candidate.enteredAt??null)));
       const chosen=preparedMutation.cloneChoices?.[key];
       if(chosen===undefined&&candidates.length&&seatIsHuman(state,side))return {
@@ -1095,6 +1133,11 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
         deferredMutation:{mutation:preparedMutation,controller:effectController,context:entryContext(ctx),answerKey:key,origin}
       },card)]),pending:true,ready,blocked};
     }
+    own={...own,riotAnswer:riotAnswerFor(preparedMutation.asEntersAnswers,key)};
+    if(entryRiotCount(ctx.entryReplacementState||state,card,side)>0&&seatIsHuman(state,side)&&!own.riotAnswer)return {
+      state:queueAsEntersChoices(state,[riotRequest(ctx.entryReplacementState||state,entry.card,side,{
+        deferredMutation:{mutation:preparedMutation,controller:effectController,context:entryContext(ctx),answerKey:key,origin}
+      },card)]),pending:true,ready,blocked};
     if(!isAura(card)){ready.push({...entry,card:arriving,overrides:{...own,asEntersAnswer:entryAnswer(preparedMutation.asEntersAnswers,key)}});continue;}
     const stored=auraAttachmentAnswer(preparedMutation.auraAttachments,key);
     const explicit=Object.hasOwn(own,'auraAttachment')?own.auraAttachment:
@@ -1169,7 +1212,7 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
   if(req.deferredEntry){
     const {card,controller,context,overrides}=req.deferredEntry;
     next=enterBattlefield(next,card,controller,{...ctx,...context},{...overrides,
-      ...(req.kind==='auraAttachment'?{auraAttachment:answer}:{asEntersAnswer:answer})});
+      ...(req.kind==='auraAttachment'?{auraAttachment:answer}:req.kind==='riot'?{riotAnswer:answer}:{asEntersAnswer:answer})});
   }else if(req.deferredBatch){
     const {cards,controller,context,overrides,answerKey}=req.deferredBatch;
     next=enterBattlefieldBatch(next,cards,controller,{...ctx,...context},{...overrides,
@@ -1215,7 +1258,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   if (!overrides.copyResolved) {
     const shape = cloneShapeOf(card);
     if (shape) {
-      const candidates = cloneCandidates(ctx.entryReplacementState || state, card, controller, shape);
+      const candidates = cloneCandidates(ctx.entryReplacementState || state, card, controller, shape,ctx);
       if (candidates.length > 0) {
         // 0.8.4 S16 — Cursed Mirror's copy lasts until end of turn, so it is
         // applied AFTER freshOnEntry's scrub (which restores original*
@@ -1285,6 +1328,10 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     return queueAsEntersChoices(state,[deferredEntryRequest(state,card,seat,{deferredEntry:{card,controller,
       context:entryContext(ctx),overrides}},choiceCard)]);
   }
+  if(entryRiotCount(ctx.entryReplacementState||state,prepared,seat)>0&&seatIsHuman(state,seat)&&!overrides.riotAnswer){
+    return queueAsEntersChoices(state,[riotRequest(ctx.entryReplacementState||state,card,seat,{deferredEntry:{card,controller,
+      context:entryContext(ctx),overrides}},prepared)]);
+  }
   // A planeswalker arrives with its printed loyalty (0.3.0 R5); loyalty is
   // just another entry in the typed counters map.
   // 0.6.5 K4 — CR 714.3a: a Saga arrives with its first lore counter already on
@@ -1350,7 +1397,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     // EDHREC — an opponent's enters-tapped static wins over the fresh default.
     tapped: overrides.tapped !== undefined ? overrides.tapped : !!tappedBy,
     summoningSickness: overrides.summoningSickness !== undefined ? overrides.summoningSickness : true
-  }, controller, { asEntersAnswer: overrides.asEntersAnswer, ordinal: state.entryOrdinal });
+  }, controller, { asEntersAnswer: overrides.asEntersAnswer,riotAnswer:overrides.riotAnswer, ordinal: state.entryOrdinal });
   let cardToInsert = stamped.card;
   const entryRolled = stamped.rolled;
   const dashId = dashed ? generateInstanceId('dash') : null;
@@ -1473,7 +1520,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
 
 export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, evoked, ctx) => {
   let updated = state;
-  if (/\bland\b/i.test(cardToInsert.typeLine || '')) updated = fireLandfall(updated, controller, ctx, cardToInsert);
+  if (/\bland\b/i.test(effectiveTypeLine(cardToInsert,computeStatics(updated)))) updated = fireLandfall(updated, controller, ctx, cardToInsert);
   // 0.6.2 G5 — Squad. The keyword's ETB ("create that many tokens that are
   // copies of it") has no printed clause to compile: it lives entirely in
   // reminder text, which the compiler strips. The count was chosen and PAID
@@ -1551,13 +1598,13 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
   delete savedOverrides.preparedEntries;
   const entries=[],blockedIds=[];
   for(const original of cards){
-    let card=original,own={...savedOverrides,asEntersAnswer:entryAnswer(overrides.asEntersAnswers,original.instanceId),
+    let card=original,own={...savedOverrides,asEntersAnswer:entryAnswer(overrides.asEntersAnswers,original.instanceId),riotAnswer:riotAnswerFor(overrides.asEntersAnswers,original.instanceId),
       auraSpellEntry:ctx.auraSpellEntry??(!!ctx.castEntry&&isAura(original)),
       ...(ctx.castEntry?{entryCastCard:ctx.entryCastCard||original}:{})};
     const shape=!overrides.copyResolved&&cloneShapeOf(original);
     if(shape){
       let choice=overrides.cloneChoices?.[original.instanceId];
-      const candidates=cloneCandidates(ctx.entryReplacementState||state,original,controller,shape);
+      const candidates=cloneCandidates(ctx.entryReplacementState||state,original,controller,shape,ctx);
       if(choice===undefined&&candidates.length){
         if(seatIsAi(state,controller)||ctx.autoClone)choice=bestCloneTarget(candidates).instanceId;
         else return {entries,blockedIds,choice:null,cloneChoice:{
@@ -1580,6 +1627,9 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
     const deferredBatch={cards,controller,context:entryContext(ctx),overrides:savedOverrides,answerKey:original.instanceId};
     if((mustChooseBeforeEntry(prepared)||overrides.allAsEntersChoices&&asEntersChoice(prepared))&&seatIsHuman(state,controller)&&!own.asEntersAnswer)return {
       entries,blockedIds,choice:deferredEntryRequest(state,original,controller,{deferredBatch},prepared)
+    };
+    if(entryRiotCount(ctx.entryReplacementState||state,prepared,controller)>0&&seatIsHuman(state,controller)&&!own.riotAnswer)return {
+      entries,blockedIds,choice:riotRequest(ctx.entryReplacementState||state,original,controller,{deferredBatch},prepared)
     };
     if(isAura(prepared)&&!own.auraSpellEntry){
       const stored=auraAttachmentAnswer(overrides.auraAttachments,original.instanceId);
@@ -2150,6 +2200,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(`${labelFor(seat)}'s next spell this turn can't be countered${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
+        case 'GRANT_NEXT_SPELL_IMPROVISE': {
+          const seat=asSeat(mut.controller||controller,'player');
+          updated.nextSpellImprovise={...(updated.nextSpellImprovise||{}),[seat]:mut.sourceName||true};
+          logs.push(`${labelFor(seat)}'s next spell this turn has improvise.`);
+          break;
+        }
 
         // EDHREC — Borne Upon a Wind / Emergence Zone: "You may cast spells
         // this turn as though they had flash." A per-seat flag for the turn,
@@ -2476,6 +2532,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (!cardId) break;
           const type = counterType || '+1/+1';
           const countAmt = amount !== undefined ? amount : 1;
+          const timestamp=countAmt>0&&KEYWORD_COUNTERS.has(type)?nextEffectTimestamp(updated):null;
+          if(timestamp)updated.entryOrdinal=timestamp;
           let hit = false;
           for (const zone of [...battlefieldKeys(updated),...liveSeats(updated).map(s=>zoneKey(s,'Exile'))]) {
             updated[zone] = (updated[zone] || []).map(c => {
@@ -2483,7 +2541,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 hit = true;
                 const counters = { ...normalizeCounters(c) };
                 counters[type] = (counters[type] || 0) + countAmt;
-                return { ...c, counters };
+                return { ...c, counters, ...(timestamp?{counterTimestamps:{...c.counterTimestamps,[type]:timestamp}}:{}) };
               }
               return c;
             });
@@ -2518,7 +2576,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                   suspendCasts.push(suspendTrigger(ready,parseZoneKey(zone).seat,'cast',generateInstanceId));
                   c=ready;
                 }
-                if (counters[type] === 0) delete counters[type];
+                if (counters[type] === 0 && type !== 'loyalty') delete counters[type];
                 return { ...c, counters };
               }
               return c;
@@ -3109,7 +3167,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (!entering) break;
           const copyCtx={...ctx,...mut.context};
           const source = mut.copyOfId && shape
-            ? cloneCandidates(updated,entering,who,shape).find(c => c.instanceId === mut.copyOfId)
+            ? cloneCandidates(updated,entering,who,shape,copyCtx).find(c => c.instanceId === mut.copyOfId)
             : null;
           // 0.8.4 S16 — the until-end-of-turn form (Cursed Mirror) is applied
           // inside entry, after the scrub; see the clone hook in enterBattlefield.
@@ -3691,7 +3749,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             }else{
               if (found.length >= amount) break;
               revealed.push(card);
-              if (creatureCardHasType(card, mut.creatureTypes || [])) found.push(card);
+              if (creatureCardHasType(card, mut.creatureTypes || [],computeStatics(updated))) found.push(card);
             }
           }
           const selected = new Set(found.map(c => c.instanceId));
@@ -3934,6 +3992,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // Engine-only notification: shuffling by itself is never a search.
+        case 'LIBRARY_SEARCHED': {
+          const next=emitEvent({...updated,logHistory:[]},{type:'librarySearched',controller:asSeat(mut.controller||controller,'ai')},ctx).state;
+          logs.push(...next.logHistory);updated={...next,logHistory:updated.logHistory};
+          break;
+        }
         case 'SHUFFLE_LIBRARY': {
           const { controller: shuffleController } = mut;
           const destController = asSeat(shuffleController || controller, 'ai');
@@ -3952,6 +4016,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if(Number.isSafeInteger(mut.amount)&&mut.amount>=0)updated={...updated,
             blockTaxes:[...(updated.blockTaxes||[]).filter(t=>t.untilTurn===turnOrdinal(updated)),
               {amount:mut.amount,controller:mut.controller||controller,sourceName:mut.sourceName||'Blocking cost',untilTurn:turnOrdinal(updated)}]};
+          break;
+        }
+        case 'REQUIRE_ATTACKS': {
+          if(!['thisTurn','untilNextTurn'].includes(mut.duration))break;
+          const sourceController=mut.controller||controller;
+          updated.attackRequirements=[...(updated.attackRequirements||[]),{controller:sourceController,duration:mut.duration,otherPlayer:!!mut.otherPlayer}];
+          logs.push(`[Combat] ${mut.sourceName||labelFor(sourceController)}: opponents' creatures must attack if able${mut.otherPlayer?' and attack another player if able':''} ${mut.duration==='thisTurn'?'this turn':'until '+labelFor(sourceController)+"'s next turn"}.`);
           break;
         }
         case 'GOAD': {
@@ -4230,7 +4301,21 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // originalTypeLine/originalPower/originalToughness since 0.7.9 W8 — the
         // undo was written for crew and the do was never written for anything
         // else. Nothing new is needed at end of turn.
+        case 'SET_TEMP_CHARACTERISTICS': {
+          const ids=new Set(mut.cardIds||[]),timestamp=nextEffectTimestamp(updated);
+          const effect={timestamp,...(Array.isArray(mut.addTypes)?{addTypes:mut.addTypes}:{}),
+            ...(Array.isArray(mut.addCreatureSubtypes)?{addCreatureSubtypes:mut.addCreatureSubtypes}:{}),
+            ...(mut.allCreatureTypes?{allCreatureTypes:true}:{}),
+            ...(Number.isFinite(mut.power)&&Number.isFinite(mut.toughness)?{power:mut.power,toughness:mut.toughness}:{})};
+          updated.entryOrdinal=timestamp;
+          for(const key of battlefieldKeys(updated))updated[key]=(updated[key]||[]).map(c=>ids.has(c.instanceId)&&!c.phasedOut?
+            {...c,tempCharacteristics:[...(c.tempCharacteristics||[]),effect]}:c);
+          logs.push(`Temporary characteristics apply to ${ids.size} permanent(s) until end of turn.`);
+          break;
+        }
+
         case 'ANIMATE_PERMANENT': {
+          const timestamp=nextEffectTimestamp(updated);updated.entryOrdinal=timestamp;
           const idSet = new Set(mut.cardIds || []);
           const power = Number(mut.power);
           const toughness = Number(mut.toughness);
@@ -4264,7 +4349,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 originalPower: 'originalPower' in c ? c.originalPower : (c.power ?? null),
                 originalToughness: 'originalToughness' in c ? c.originalToughness : (c.toughness ?? null),
                 typeLine: addTypesToLine(c.typeLine, [...cardTypes, 'Creature']),
-                power, toughness
+                power, toughness,
+                tempCharacteristics:[...(c.tempCharacteristics||[]),{timestamp,power,toughness}]
               };
               if (subtypes.length) {
                 const [head,tail=''] = next.typeLine.split('—');
@@ -4614,7 +4700,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             break;
           }
           const handedOver = (c, from, to) => {
-            const next = { ...(c.controlEffects?addControlEffect(updated,c,from,ownerOf(c,from),{controller:to}):c), summoningSickness: true, attacking: false, blocking: null, blockedBy: [] };
+            const next = { ...(c.controlEffects?addControlEffect(updated,c,from,ownerOf(c,from),{controller:to}):c), controlledSinceUpkeep:updated.upkeepsBegun?.[to]||0, summoningSickness: true, attacking: false, blocking: null, blockedBy: [] };
             delete next.controlUntilEndOfTurn;
             delete next.controlSourceId;
             delete next.attackingWalkerId;
@@ -4677,6 +4763,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           // Combat flags do not survive a change of controller.
           if(found.seat!==taker)delete taken.suspendHaste;
+          if(found.seat!==taker)taken.controlledSinceUpkeep=updated.upkeepsBegun?.[taker]||0;
           taken.attacking = false;
           taken.blocking = null;
           taken.blockedBy = [];
@@ -5065,23 +5152,21 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
  * call this unconditionally after its tap-marking.
  */
 export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
-  state=queueTappedTriggers(state,tappedTriggerRecords(state,(tapPlan||[]).filter(t=>!t.preFloated).map(t=>t.instanceId)));
+  state=queueTappedTriggers(state,tappedTriggerRecords(state,(tapPlan||[]).filter(t=>!t.preFloated).map(t=>t.instanceId),{forMana:true}));
   const sacs = (tapPlan || []).filter(t => t.sacrifice);
   // 0.8.1 — and the PAIN riders (Talismans, pain lands): one damage per
   // tapped source whose chosen option carries it, through CHANGE_LIFE so the
   // damage-replacement layer sees it like any other damage.
   const pains = (tapPlan || []).filter(t => t.pain > 0);
-  // 0.8.2 S13 — other tap riders: Forbidden Orchard's "target opponent
-  // creates a 1/1 colorless Spirit creature token". Wave-3 3E: the opponent
-  // is the PAYER's choice — `chooseOpponent` (`damage`: the lowest life) for
-  // an AI payer, a `choosePlayer` parked in `pendingPlayerChoice` for a
-  // human payer with two or more live opponents (its answer creates the
-  // Spirit through the resumer below); at one opponent it is that opponent
-  // and nothing is asked. The Spirit stays a tap-time creation (§14.2).
+  // Resume legacy serialized opponent-token riders. Newly produced mana
+  // plans use the targeted tap trigger queued above.
   const opponents = opponentsOf(state, side);
   const riderMuts = [];
   (tapPlan || []).forEach(t => (t.riders || []).forEach(r => {
-    if (r.kind === 'opponentToken') {
+    // Compatibility for old serialized rider payloads. A live source uses
+    // its new stack trigger and must never create a second, immediate token.
+    const source=findPermanent(state,t.instanceId)?.card;
+    if (r.kind === 'opponentToken' && !source?.phasedOut && !(source&&compileAbilities(source).some(selfManaTapToken))) {
       const spec = parseTokenSpec(`create a ${r.text}`);
       if (!spec || spec.kind === 'unparsed') return;
       riderMuts.push({
@@ -5134,7 +5219,7 @@ export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
   return parked ? { ...applied, pendingPlayerChoice: parked } : applied;
 };
 
-// The resumer for the human payer's Orchard choice: the chosen opponent
+// Legacy saved-choice resumer: the chosen opponent
 // creates the parked token(s).
 //
 // The candidates are read LIVE at answer time (§0.4 R14), and a stale answer

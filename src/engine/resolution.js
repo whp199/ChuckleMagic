@@ -1,3 +1,13 @@
+import {counterStorageShape} from './counterStorageShape';
+import {resolveCounterStorage} from './counterStorageResolution';
+import {resolveCounterMovement} from './counterMovement';
+import {counterMovementShape} from './counterMovementShape';
+import {millSelectionShape} from './millSelectionShape';
+import {resolveMillSelection} from './millSelectionResolution';
+import {anthemEmblemShape,addAnthemEmblem} from './anthemEmblem';
+import {consultationForItem,resolveConsultation} from './consultationResolution';
+import {extraVillainousChoices,resolveRepeatedVillainous} from './villainousRepeat';
+import {targetedCopyShape} from './targetedCopyShape';
 import {combatPoisonShape} from './playerCounters';
 import {selectionShapeForItem,resolveLibrarySelection} from './librarySelectionResolution';
 // EDHREC cluster 66 — the card-selection spells (Valakut Awakening's hand choice, Gitaxian Probe's look).
@@ -30,11 +40,10 @@ import {borrowedArtifactSpec} from './borrowedAbilities';
 import {resolveBorrowedAbilities} from './borrowedAbilityResolution';
 import {targetRedirectionShape} from './targetRedirectionSpec';
 import {resolveTargetRedirection} from './targetRedirection';
-import { resolveChangeTarget } from './changeTarget';
+import { resolveChangeTarget,changeTargetForItem } from './changeTarget';
 import {cycleCounterShape} from './cycleCounterShape';
 import {resolveCycleCounters} from './cycleCounterResolution';
 import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
-import { soleChangeTarget } from './changeTargetSpec';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
@@ -63,7 +72,7 @@ import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
 import {loyaltyChoiceShape,resolveLoyaltyChoice} from './loyaltyChoices';
 import {addArtifactReturnEmblem} from './artifactEmblem';
-import {resolveCopyInstruction} from './copyTriggerResolution';
+import {resolveCopyInstruction,resolveTargetedStackCopy} from './copyTriggerResolution';
 import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget,sameNameTargetSpec,triggeredFlatDamageTargetSpec} from './zoneTargets';
@@ -150,7 +159,7 @@ import {
   soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
-  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
+  soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
   soleAnyTargetDamage, soleTargetPlayerDrawLose, soleGraveyardCastWindow, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition,
@@ -290,7 +299,7 @@ const resolveLookPick = (state, shape, side, sourceName) => {
     `${Z.label} looks at the top ${looked.length} card(s) of ${owner === side ? 'their' : `${L.label}'s`} library ("${sourceName}").`];
 
   const isLand = (c) => String(c.typeLine || '').toLowerCase().includes('land');
-  const legal = looked.filter(c => matchesSearchFilter(c, shape.filter) &&
+  const legal = looked.filter(c => matchesSearchFilter(c, shape.filter,computeStatics(state)) &&
     (shape.to !== 'battlefield' || !isAura(c) || auraEntryPlan(state, c, side).status !== 'blocked'));
   let pick = null;
   if (legal.length > 0) {
@@ -1306,7 +1315,7 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
   };
   let popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
   const library = popped[Z.library] || [];
-  const legal = library.filter(c => matchesSearchFilter(c, spec.filter) &&
+  const legal = library.filter(c => matchesSearchFilter(c, spec.filter,computeStatics(state)) &&
     (spec.destination !== 'battlefield' || !isAura(c) || auraEntryPlan(state, c, searcher).status !== 'blocked'));
   const logs = [...popped.logHistory];
 
@@ -1320,6 +1329,7 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
   if (legal.length === 0) {
     logs.push(`"${card.name}" resolves, but ${possessive(searcher)} library has no legal card to find.`);
     logs.push(`${Z.label} shuffles their library.`);
+    popped=applyMutations({...popped,logHistory:logs.splice(0,logs.length)},[{type:'LIBRARY_SEARCHED',controller:searcher}],searcher,ctx);logs.push(...popped.logHistory);
     return finishAiSearch({ ...popped, [Z.library]: shuffle(library) }, item, logs, ctx, spec.afterSearchEffects);
   }
 
@@ -1357,6 +1367,7 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
         slotConfig: [{id: 'battlefield', tapped: !!spec.tapped}]}
     }, ctx);
   }
+  popped=applyMutations({...popped,logHistory:logs.splice(0,logs.length)},[{type:'LIBRARY_SEARCHED',controller:searcher}],searcher,ctx);logs.push(...popped.logHistory);
   let updated = { ...popped, [Z.library]: shuffle(library.filter(c => !pickedIds.has(c.instanceId))) };
 
   for (const pick of picks) {
@@ -1468,7 +1479,7 @@ const allTargetsInvalid = (state, item) => {
     const found = findPermanent(state, id);
     if (!found) return true;
     if (item.spellTargetEnteredAt !== undefined && (found.card.enteredAt ?? null) !== item.spellTargetEnteredAt) return true;
-    if(item.card?.ability?.effects?.some(e=>['targetGrant','combatShield','fight'].includes(e.kind)) && Object.hasOwn(item,'targetEnteredAt') &&
+    if(item.card?.ability?.effects?.some(e=>['targetGrant','targetTypeGrant','targetAnimation','combatShield','fight'].includes(e.kind)) && Object.hasOwn(item,'targetEnteredAt') &&
       (found.card.enteredAt??null)!==item.targetEnteredAt)return true;
     if(item.zoneTargetAnnounced&&announcedTriggerSpec(item)?.entryIdentity&&Object.hasOwn(item,'targetEnteredAt')&&
       (found.card.enteredAt??null)!==item.targetEnteredAt)return true;
@@ -1851,7 +1862,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     };
   }
 
+  const topExileAbility=card.ability || (isRealCard&&compiledSpellEffects(card).length===1?compiledSpellEffects(card)[0]:null);
+  const topExile=soleExileTop(topExileAbility);
+  if(topExile)return {handled:true,state:applyMutations(popStack(state),(state[zoneKey(controller,'Library')]||[]).slice(0,topExile.amount).map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'exile'})),controller,{...ctx,resolvingCard:isRealCard?card:null})};
+
   if(card.isTrigger&&card.upkeepPayment)return resolveUpkeepPayment(state,item,ctx);
+  if(millSelectionShape(item.card?.ability))return resolveMillSelection(state,item,ctx);
   if(selectionShapeForItem(item))return resolveLibrarySelection(state,item,ctx);
   if(handBottomDrawForItem(item))return resolveHandBottomDraw(state,item,ctx);
   if(chainForItem(item))return resolveChainCopySpell(state,item,ctx);
@@ -1897,6 +1913,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return resolveCounterChoice({...state,stack:state.stack.map(i=>i.instanceId===item.instanceId?stamped:i)},stamped,ctx);
     }
   }
+  if(card.isTrigger&&counterStorageShape(card.ability))return resolveCounterStorage(state,item,ctx);
   if(card.isTrigger&&counterGrowthAbility(card.ability))return resolveCounterGrowth(state,item,ctx);
   if(card.isAbility&&isUnearthAbility(card.ability))return resolveUnearth(state,item,ctx);
   if(card.isAbility&&graveyardTokenCopyShape(card.ability)){
@@ -1914,7 +1931,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (card.isTrigger&&card.ability?.keyword==='exploit') return resolveExploit(state,item,ctx);
   const opponentSequence=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='opponentSequence')?.effects[0];
   if(opponentSequence)return resolveOpponentSequence(state,item,opponentSequence,ctx);
+  if (consultationForItem(item)) return resolveConsultation(state,item,ctx);
   if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
+  if (targetedCopyShape(card.ability)) return resolveTargetedStackCopy(state,item,ctx);
   if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
   if(card.isTrigger&&card.grantedTap?.kind==='hauntedOne')return {handled:true,
     state:applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),
@@ -1927,6 +1946,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(millReanimate)return resolveMillReanimate(state,item,millReanimate,ctx);
   const sacrificeRoll=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='sacrificeRollReanimate')?.effects[0];
   if(sacrificeRoll)return resolveSacrificeRoll(state,item,sacrificeRoll,ctx);
+  const emblem=anthemEmblemShape(card.ability);
+  if(emblem&&(card.isAbility||card.isTrigger))return {handled:true,state:applyMutations(addAnthemEmblem(popStack(state),controller,emblem,card.originalCard,generateInstanceId),[],controller,ctx)};
   const loyaltyChoice=loyaltyChoiceShape(card.ability);
   if(loyaltyChoice){
     if(loyaltyChoice.kind==='artifactReturnEmblem')return {handled:true,state:applyMutations(addArtifactReturnEmblem(popStack(state),controller,generateInstanceId),[],controller,ctx)};
@@ -2197,6 +2218,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   if (card.isTrigger && card.delayedDeparture) {
     const record = card.delayedDeparture;
+    if(record.action==='sacrifice'&&Array.isArray(record.objects)){
+      const ids=new Map(record.objects.map(o=>[o.cardId,o.enteredAt]));
+      const targets=(state[zoneKey(controller,'Battlefield')]||[]).filter(c=>!c.phasedOut&&ids.has(c.instanceId)&&ids.get(c.instanceId)===(c.enteredAt??null));
+      return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+        `[Delayed] ${labelFor(controller)} sacrifices ${targets.length} token(s) created by "${record.sourceName}".`]},
+        targets.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'graveyard',sacrifice:true})),controller,ctx)};
+    }
     if(record.action==='return'){
       const target=(state[zoneKey(controller,'Graveyard')]||[]).find(c=>c.instanceId===record.cardId&&c.graveyardObjectId===record.graveyardObjectId);
       if(!target)return declineWith(`"${card.name}" cannot find the same card in its owner's graveyard.`);
@@ -2322,7 +2350,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   if (card.isTrigger && card.ability?.announcedModes) {
     const mode=card.ability.modes[item.chosenModes?.[0]], spec=announcedTriggerSpec(item);
-    if (!mode || !zoneTargetLegal(state,spec,controller,item.targetCardId)) return declineWith(`[Fizzle] "${card.name}" has no legal target.`);
+    if (!mode || spec && !zoneTargetLegal(state,spec,controller,item.targetCardId)) return declineWith(`[Fizzle] "${card.name}" has no legal target.`);
     return {handled:true,state:applyMutations(popStack(state),toMutations(mode,{
       state,controller,sourceCard:card.originalCard,targetId:item.targetCardId
     }),controller,{...ctx,resolvingCard:card})};
@@ -2446,6 +2474,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
     return { handled: true, state: applyMutations(popStack(state), ids.length ? fixedTargets.action==='counter'
       ? ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount,counterType:fixedTargets.counterType}))
+      : fixedTargets.action==='grantKeywords' ? [{type:'GRANT_TEMP',cardIds:ids,flags:fixedTargets.keywords}]
       : fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}] : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],
       controller, { ...ctx, resolvingCard: card }) };
   }
@@ -3446,7 +3475,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // Imp's Mischief, Deflecting Swat): its own rung, before the generic spell
   // path, which would emit nothing for a rung-only atom.
   if (!card.isAbility && !card.isTrigger) {
-    const shape = soleChangeTarget(compiledSpellEffects(card));
+    const shape = changeTargetForItem(item);
     if (shape) return resolveChangeTarget({ state, item, card, controller, ctx, popStack, shape });
     // EDHREC — the counter-unless-pay tax (Spell Pierce, Flusterstorm, Mana
     // Leak): the target's controller decides, through its own rung.
@@ -4162,6 +4191,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return { handled: true, state: next };
       }
       const splitMuts = (toHand, toGrave) => [
+        {type:'LIBRARY_SEARCHED',controller},
         { type: 'MOVE_CARD', cardId: toHand.instanceId, to: 'hand', controller },
         { type: 'MOVE_CARD', cardId: toGrave.instanceId, to: 'graveyard', controller },
         { type: 'SHUFFLE_LIBRARY', controller }
@@ -4304,7 +4334,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // in the current rules): each opponent picks between the two options. Rides
   // the Z5 chooseOne channel when a human faces (the AI's Dr. Eggman). A
   // put-from-hand option is the CONTROLLER's, resolved at apply time.
-  // The Valeyard's "an additional time" is declared deferred.
+  // The Valeyard's replacement uses a resumable instruction sequence below.
   //
   // Wave-4 4B (§9.4) — EVERY live opponent faces it, one at a time in APNAP
   // order, each one's option carried out before the next chooses (701.55d,
@@ -4334,6 +4364,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const faces = opponentsOf(state, controller)
         .filter(seat => gate == null || (state?.lifeLostThisTurn?.[seat] ?? 0) >= gate);
       if (faces.length === 0) return { handled: false };
+      if(faces.some(side=>extraVillainousChoices(state,side)>0))return resolveRepeatedVillainous(state,item,shape,faces,ctx);
       if (!faces.every(seat => villainousServesSeat(state, shape, controller, seat))) return { handled: false };
       const pre = shape.pre.length ? toMutations({ effects: shape.pre }, mctx) : [];
       // One opponent: the pre rides inside both option lists, which is the
@@ -4972,6 +5003,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const muts = [];
       const logs = [...rollLogs];
       let hopTo = null;   // 3E — the opponent a Curse hops to, stamped after the apply
+
+      if(kinds[0]==='resultTokens')muts.push(...toMutations({effects:[{...inline.consumers[0].spec,amount:result}]},
+        {state,controller,sourceCard:original}));
 
       if (kinds[0] === 'resultDoubleSubjectCounters') {
         const damage = item.triggerContext?.payload?.damageBySource ?? item.triggerContext?.payload?.damage;
@@ -5637,7 +5671,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (card.isAbility && card.ability) {
     const shape = soleSelfImpulse(card.ability);
     if (shape && !shape.fromX && !shape.fromDamage) return {handled:true,state:applyMutations(popStack(state),
-      [selfImpulseMutation(shape,state,controller,card.originalCard?.name||card.name,shape.amount)],
+      [...(shape.shuffleFirst?[{type:'SHUFFLE_LIBRARY',controller}]:[]),selfImpulseMutation(shape,state,controller,card.originalCard?.name||card.name,shape.amount)],
       controller,{...ctx,resolvingCard:card})};
   }
 
@@ -5794,7 +5828,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           if (!spec) { live.push(i); return; }       // untargeted mode
           const chosen = (item.modeTargets || []).filter(t => t.mode === i);
           const legal = chosen.filter(t => modalRecordLegal(state, spec, card, controller, t)).map(t => t.targetId);
-          targetsByMode[i] = spec.max === 'X' ? legal : legal[0];
+          targetsByMode[i] = spec.max !== undefined ? legal : legal[0];
           if (legal.length || (!chosen.length && spec.min === 0)) live.push(i);
           else droppedTexts.push(modal.modes[i]?.text || `mode ${i + 1}`);
         });
@@ -6126,6 +6160,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // only when EVERY target is gone). An AI item that reached here with no
     // ids takes the policy pick; a human's always carries them, and one that
     // somehow does not is an honest nothing rather than the enactor's guess.
+    if(counterMovementShape(card.ability))return resolveCounterMovement({state,item,ctx});
     const seqSpecs = sequencedTargetSpecs(card.ability);
     let seqIds = null;
     if (seqSpecs) {

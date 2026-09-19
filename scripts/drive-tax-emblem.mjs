@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {connect,openApp} from './lib/cdp.mjs';
+const fixture=JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/edhrec-tax-emblem.json',import.meta.url),'utf8'));
+const base=JSON.parse(await readFile(new URL('../scenarios/tutors-untap.json',import.meta.url),'utf8'));
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat_configs_v1:'{}',player_seat_ai:'0',table_speed:'instant',taunts_enabled:'false',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
+for(const c of fixture.cards)storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
+const cdp=await connect(),empty={library:Array(15).fill('Forest')},elspeth="Elspeth, Sun's Champion";
+const read=()=>cdp.evaluate('return window.__chuckle.state;');
+const load=(player,extra={})=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,player:{...empty,...player},ai:empty,ai2:empty,ai3:empty,...extra})});`);
+const finish=()=>cdp.until("const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p)return true;if(s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;",20000,'resolved stack');
+try{
+ await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
+ await load({battlefield:[{name:elspeth,counters:{loyalty:7}},'Grizzly Bears']});
+ await cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(elspeth)});`);await cdp.until("return window.__chuckle.do.prompt()?.kind==='abilityPicker';",5000,'loyalty picker');
+ await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>b.id.startsWith('btn-ability-')&&b.textContent.includes('You get an emblem')).click();");
+ await cdp.until('return window.__chuckle.state.stack.length===1;',5000,'ultimate paid');assert.equal((await read()).playerBattlefield.some(c=>c.name===elspeth),false);await finish();
+ assert.equal(await cdp.evaluate("return document.querySelectorAll('[data-emblem-seat=player]').length;"),1);
+ const saved=await cdp.evaluate("return window.__chuckle.do.capture('Elspeth emblem');");assert.equal((await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(saved)});`)).ok,true);
+ assert.deepEqual(await cdp.evaluate("const {effectiveStats}=await import('/src/engine/statics.js');const s=window.__chuckle.state;return effectiveStats(s,s.playerBattlefield.find(c=>c.name==='Grizzly Bears'));"),{power:4,toughness:4});
+ console.log('PASS: Elspeth pays her final loyalty, the emblem appears in the scoreboard, and its anthem survives capture and reload.');
+ await load({battlefield:['Grizzly Bears'],mana:{C:2}},{phase:'declareAttackers',ai2:{...empty,battlefield:['Sphere of Safety','Propaganda',{name:elspeth,counters:{loyalty:4}}]}});
+ await cdp.evaluate("window.__chuckle.do.mark('Grizzly Bears');");await cdp.until("return !!document.querySelector('[id^=btn-attack-target-]');",5000,'attack destination');
+ const walker=(await read()).ai2Battlefield.find(c=>c.name===elspeth).instanceId;
+ assert.match(await cdp.evaluate(`return document.getElementById(${JSON.stringify('btn-attack-target-'+walker)}).textContent;`),/attacking costs \{2\}/);
+ assert.match(await cdp.evaluate("return document.getElementById('btn-attack-target-ai2').textContent;"),/attacking costs \{4\}/);
+ await cdp.evaluate(`document.getElementById(${JSON.stringify('btn-attack-target-'+walker)}).click();`);await cdp.evaluate('window.__chuckle.do.confirmAttackers();');
+ await cdp.until("return window.__chuckle.state.logHistory.some(l=>l.startsWith('[Attack tax]'));",5000,'tax paid');
+ const s=await read();assert.equal(s.playerManaPool.C,0);assert.equal(s.playerBattlefield[0].attackingWalkerId,walker);
+ console.log('PASS: The attack modal shows different player and planeswalker taxes, and the human declaration pays the planeswalker’s tax.');
+}catch(e){console.error(await cdp.evaluate('return {prompt:window.__chuckle?.do?.prompt(),tail:window.__chuckle?.state?.logHistory?.slice(-12)};'));throw e;}finally{cdp.close();}

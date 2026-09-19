@@ -761,7 +761,7 @@ export const EFFECT_REGISTRY = [
         if (picks[1]) toHand.push(picks[1]);
       }
 
-      const mutations = [{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves. ${labelFor(controller)} searches its library...` }];
+      const mutations = [{type:'LIBRARY_SEARCHED',controller},{ type: 'LOG_MESSAGE', message: `"${item.card.name}" resolves. ${labelFor(controller)} searches its library...` }];
       toBattlefield.forEach(land => mutations.push({ type: 'MOVE_CARD', cardId: land.instanceId, to: 'battlefield', controller, tapped: true, summoningSickness: false }));
       toHand.forEach(land => mutations.push({ type: 'MOVE_CARD', cardId: land.instanceId, to: 'hand', controller }));
       mutations.push({ type: 'SHUFFLE_LIBRARY', controller });
@@ -804,14 +804,15 @@ export const EFFECT_REGISTRY = [
 
       // AI: find the first matching card in its library, to hand, then shuffle
       const matches = (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).filter(c =>
-        (c.typeLine || '').toLowerCase().includes(subtype) ||
+        effectiveTypeLine(c,computeStatics(state)).toLowerCase().includes(subtype) ||
         (c.name || '').toLowerCase().includes(subtype));
       if (matches.length === 0) {
-        return { mutations: [{ type: 'LOG_MESSAGE', message: `"${displayName}" ETB: ${labelFor(controller)} searches its library but finds no ${pretty} card (fails to find).` }, { type: 'SHUFFLE_LIBRARY', controller }] };
+        return { mutations: [{type:'LIBRARY_SEARCHED',controller},{ type: 'LOG_MESSAGE', message: `"${displayName}" ETB: ${labelFor(controller)} searches its library but finds no ${pretty} card (fails to find).` }, { type: 'SHUFFLE_LIBRARY', controller }] };
       }
       const pick = matches[0];
       return {
         mutations: [
+          {type:'LIBRARY_SEARCHED',controller},
           { type: 'LOG_MESSAGE', message: `"${displayName}" ETB: ${labelFor(controller)} searches its library for "${pick.name}" and puts it into its hand.` },
           { type: 'MOVE_CARD', cardId: pick.instanceId, to: 'hand', controller },
           { type: 'SHUFFLE_LIBRARY', controller }
@@ -873,6 +874,7 @@ export const EFFECT_REGISTRY = [
       const found = matches(lib)[0];
       const who = labelFor(controller);
       const mutations = [
+        {type:'LIBRARY_SEARCHED',controller},
         { type: 'LOG_MESSAGE', message: `${who} sacrifices "${source.name}" to search its library for a ${subtypeLabel} card.` },
         ...lifeMutation
       ];
@@ -1490,7 +1492,7 @@ export const EFFECT_REGISTRY = [
         return tl.includes(spec.subtype) || (c.name || '').toLowerCase().includes(spec.subtype);
       });
       const found = matches.slice(0, spec.count);
-      const mutations = [{
+      const mutations = [{type:'LIBRARY_SEARCHED',controller},{
         type: 'LOG_MESSAGE',
         message: found.length > 0
           ? `"${source.name}": ${labelFor(controller)} searches its library and puts ${found.map(c => `"${c.name}"`).join(', ')} onto the battlefield${spec.tapped ? ' tapped' : ''}.`

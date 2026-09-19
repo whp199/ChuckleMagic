@@ -26,6 +26,7 @@ const MAX_ENTRIES = 4000;
 let enabled = false;
 let entries = [];
 let startedAt = null;
+let recordedGameLog = [];
 
 export const isDebugCapture = () => enabled;
 
@@ -34,6 +35,7 @@ export const setDebugCapture = (on) => {
   localStorage.setItem('debug_capture', String(enabled));
   if (enabled) {
     entries = [];
+    recordedGameLog = [];
     startedAt = new Date().toISOString();
     record('session', { message: 'capture started' });
   }
@@ -59,6 +61,18 @@ export const record = (kind, payload) => {
     entries.push({ t: Date.now(), kind, ...payload });
     if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES);
   } catch { /* never let logging break play */ }
+};
+
+// The recorder outlives a Tabletop remount. Keep its history cursor here too,
+// so resuming the same match cannot flood the rolling window with old lines.
+// A loaded/rewound history is explicitly marked before recording its new tail.
+export const recordGameLogs = logs => {
+  if(!enabled||!Array.isArray(logs))return;
+  let common=0;
+  while(common<logs.length&&common<recordedGameLog.length&&logs[common]===recordedGameLog[common])common++;
+  if(common<recordedGameLog.length)record('session',{message:'game log history changed',previousLength:recordedGameLog.length,commonPrefix:common});
+  for(let i=common;i<logs.length;i++)record('log',{line:logs[i],logIndex:i});
+  recordedGameLog=logs.slice();
 };
 
 const names = (zone) => (zone || []).map(c => c?.name).filter(Boolean);

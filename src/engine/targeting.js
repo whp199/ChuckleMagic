@@ -13,6 +13,7 @@ import { staticsFor } from './statics';
 import { spellManaValue } from './delayedMana';
 import {CREATURE_TYPES,creatureTypeNames} from './creatureTypeEffects';
 import {grantedAfterControlLock} from './linkedControl';
+import {lifeWardCost} from './wardShape';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 
@@ -49,8 +50,11 @@ export const wardCosts = (card, staticsMap = null) => {
   const granted = record?.wardCosts || (record?.keywordParams?.ward ? [record.keywordParams.ward] : []);
   const printed = !record?.losesAbilities && hasKeyword(card, 'ward')
     ? [...String(card.rulesText || '').replace(/\([^)]*\)/g, '').matchAll(/^ward\s*\{(\d+)\}/gmi)].map(m=>Number(m[1])) : [];
-  return [...printed, ...granted];
+  const lifePrinted=!record?.losesAbilities&&hasKeyword(card,'ward')?String(card.rulesText||'').split('\n')
+    .map(lifeWardCost).filter(n=>n!==null).map(life=>({life})):[];
+  return [...printed, ...granted,...lifePrinted,...(record?.lifeWardCosts||[]).map(life=>({life}))];
 };
+export const wardClauseServed=card=>lifeWardCost(card?.rulesText)!==null;
 
 /**
  * Shroud / hexproof, from the printed keyword OR the continuous-effects layer.

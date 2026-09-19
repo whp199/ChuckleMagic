@@ -32,4 +32,11 @@ describe('playtest mechanics audit', () => {
     expect(summary.stack[0]).toMatchObject({ instanceId: 'stack_terror', cardId: 'ai3_terror', controller: 'ai3' });
     expect(summary.delayedMana[0]).toMatchObject({ controller: 'ai2', amount: 5 });
   });
+
+  it('flags an enactor failure even when no separate transport error was captured', () => {
+    const line = '[Enactor] Could not resolve "Cyberdrive Awakener ETB Trigger" dynamically (timeout). Running standard resolution.';
+    expect(auditGameCapture({ entries: [{ kind: 'log', line }] }).review).toEqual([
+      { entry: 0, kind: 'Game log', message: line }
+    ]);
+  });
 });

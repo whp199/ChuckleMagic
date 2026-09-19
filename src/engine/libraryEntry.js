@@ -35,7 +35,7 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
     eligibleHosts: data.eligibleHosts || data.overrides?.eligibleHosts || auraEntryHostRefs(state)};
   const battlefieldSlot = request.slotConfig?.find(slot => slot.id === 'battlefield');
   if (overrides.tapped === undefined && battlefieldSlot?.tapped !== false) overrides.tapped = true;
-  const before = {...state, isSearchingLibrary: false};
+  let before = {...state, isSearchingLibrary: false};
   const plan = prepareBattlefieldBatch(before, candidates, controller, ctx, overrides);
   if (plan.choice || plan.cloneChoice) {
     const payload = {...data, controller, request, assignments, overrides, eligibleHosts: overrides.eligibleHosts,
@@ -45,6 +45,8 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
     return (plan.choice ? parkEntryTransaction : parkEntryCloneTransaction)(before, choice, {resumeKey: 'libraryEntry', payload, controller, context: entryTransactionContext(ctx),
       answerKey: cardId, eligibleHosts: overrides.eligibleHosts, origin: {zoneKey: libraryKey, cardId}});
   }
+  before={...before,stack:request.newStack||state.stack};
+  if(request.mode!=='lookPick'&&!request.declined)before=applyMutations(before,[{type:'LIBRARY_SEARCHED',controller}],controller,ctx);
   const entrants = candidates.filter(card => !plan.blockedIds.includes(card.instanceId));
   const enteringIds = new Set(entrants.map(card => card.instanceId));
   const blocked = candidates.filter(card => !enteringIds.has(card.instanceId));
@@ -63,7 +65,7 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
     finalLibrary = missing.length ? shuffle([...remaining, ...missing]) : remaining;
   }
   let next = {...before, [libraryKey]: [...(assignments.top || []), ...finalLibrary],
-    stack: request.newStack || state.stack, logHistory: [...state.logHistory]};
+    stack: before.stack, logHistory: [...before.logHistory]};
   const label = labelFor(controller);
   if (request.reveal) for (const card of Object.values(assignments).flat()) next.logHistory.push(`${label} reveals "${card.name}" from their library.`);
   for (const card of blocked) next.logHistory.push(`[Aura] "${card.name}" remains in its library because it cannot legally enter attached.`);

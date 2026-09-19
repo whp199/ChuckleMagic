@@ -17,6 +17,12 @@
 //      all (CR 603.4's resolution-time re-check did not exist on that rung).
 
 import { describe, it, expect } from 'vitest';
+import {fourSeatState,SEATS} from './deckd.fixture';
+import {applyMutations} from '../mutations';
+import {chooseZoneTriggerTarget} from '../zoneTargets';
+import {toScenario,loadScenario} from '../../services/scenario';
+import {canRestorePendingRequests} from '../../services/captureEligibility';
+import {viewFor,fromView} from '../mirror';
 import { emitEvent } from '../events';
 import { parseTokenSpec, toMutations, compileAbilities } from '../abilities';
 import { resolveScriptedItem } from '../resolution';
@@ -115,44 +121,54 @@ describe('gate 2 — token type lines keep their card types', () => {
   });
 });
 
-describe('gate 3 — the end-step return reads its intervening-if', () => {
-  // Build the stacked wrapper the way the game does: the endStep scan.
-  const stackedEndStep = (extraBattlefield, graveyard) => {
-    const state = baseState({
-      playerBattlefield: [golbez(), ...extraBattlefield],
-      playerGraveyard: graveyard
-    });
-    const res = emitEvent(state, { type: 'endStep', controller: 'player' }, {});
-    const item = (res.state.stack || []).find(s => s.card?.originalCard?.name === 'Golbez, Crystal Collector');
-    expect(item).toBeTruthy();
-    return { state: res.state, item };
-  };
-
-  const deadCreature = card('Fallen Myr', 'Artifact Creature — Myr', '',
-    { instanceId: 'gz_dead', power: '1', toughness: '1' });
-
-  it('with three artifacts: condition not met, no pick, no return', () => {
-    const { state, item } = stackedEndStep([artifact(1), artifact(2), artifact(3)], [deadCreature]);
-    const out = resolveScriptedItem(state, item, {});
-    expect(out.handled).toBe(true);
-    expect(out.requests).toBeUndefined();
-    const log = (out.state.logHistory || []).join('\n');
-    expect(log).toMatch(/condition not met \(4\+ artifact\)/);
+describe('gate 3 — announced return and the eight-artifact life-loss rider', () => {
+  const setup=(side='ai2',n=8)=>fourSeatState({activePlayer:side,priorityPlayer:side,
+    [side+'Battlefield']:[golbez({owner:side}),...Array.from({length:n},(_,i)=>({...artifact(i),owner:side}))],
+    [side+'Graveyard']:[card('Thought Monitor','Artifact Creature — Bird','Flying',{owner:side,power:'2',toughness:'2'})]});
+  const trigger=s=>emitEvent(s,{type:'endStep',controller:s.activePlayer}).state;
+  const resolve=s=>{const r=resolveScriptedItem(s,s.stack.at(-1));expect(r.handled).toBe(true);expect(r.requests).toBeUndefined();return r.state;};
+  it.each(SEATS)('%s announces a creature target, returns it, and drains every rival at eight artifacts',side=>{
+    let s=trigger(setup(side));expect(s.stack).toHaveLength(1);
+    expect(s.stack[0].targetCardId).toBe(s[side+'Graveyard'][0].instanceId);
+    expect(s.stack[0].targetGraveyardObjectId).toBe(s[side+'Graveyard'][0].graveyardObjectId);
+    s=resolve(s);expect(s[side+'Hand'][0].name).toBe('Thought Monitor');expect(s[side+'Graveyard']).toEqual([]);
+    for(const who of SEATS)expect(s[who+'Life']).toBe(who===side?40:38);
   });
-
-  it('with four artifacts and a creature in the graveyard: the pick opens', () => {
-    const { state, item } = stackedEndStep(
-      [artifact(1), artifact(2), artifact(3), artifact(4)], [deadCreature]);
-    const out = resolveScriptedItem(state, item, {});
-    expect(out.handled).toBe(true);
-    expect(out.requests?.[0]?.type).toBe('graveyardPick');
+  it('does not stack below four artifacts, or without a legal target',()=>{
+    expect(trigger(setup('ai2',3)).stack).toEqual([]);
+    expect(trigger({...setup(),ai2Graveyard:[]}).stack).toEqual([]);
   });
-
-  it('with four artifacts and an empty graveyard: the honest no-creature line', () => {
-    const { state, item } = stackedEndStep(
-      [artifact(1), artifact(2), artifact(3), artifact(4)], []);
-    const out = resolveScriptedItem(state, item, {});
-    expect(out.handled).toBe(true);
-    expect(out.requests).toBeUndefined();
+  it('rechecks both artifact thresholds during resolution',()=>{
+    for(const count of [3,7,8]){
+      let s=trigger(setup());s={...s,ai2Battlefield:s.ai2Battlefield.slice(0,count+1)};s=resolve(s);
+      expect(s.ai2Hand.length).toBe(count<4?0:1);expect(s.playerLife).toBe(count<8?40:38);
+    }
+  });
+  it('does not count phased artifacts or artifacts controlled by a rival',()=>{
+    const s=setup('ai2',3);s.ai2Battlefield.push({...artifact(4),phasedOut:true});s.aiBattlefield=[artifact(5)];
+    expect(trigger(s).stack).toEqual([]);
+  });
+  it('does not repick or drain if the target leaves and returns in response',()=>{
+    let s=trigger(setup());const id=s.stack[0].targetCardId;
+    s=applyMutations(s,[{type:'MOVE_CARD',cardId:id,to:'exile'}],'ai2');
+    s=applyMutations(s,[{type:'MOVE_CARD',cardId:id,to:'graveyard'}],'ai2');s=resolve(s);
+    expect(s.ai2Hand).toEqual([]);expect(s.playerLife).toBe(40);
+  });
+  it('the source can leave after announcement, and an existing copy cannot return the card twice',()=>{
+    let s=trigger(setup());s.stack.push({...s.stack[0],instanceId:'copied_trigger'});
+    s=applyMutations(s,[{type:'MOVE_CARD',cardId:'gz_golbez',to:'exile'}],'ai2');s=resolve(resolve(s));
+    expect(s.ai2Hand).toHaveLength(1);expect(s.playerLife).toBe(38);expect(s.aiLife).toBe(38);
+  });
+  it('reads card power in hand rather than old counters or temporary battlefield buffs',()=>{
+    const s=setup();s.ai2Graveyard[0]={...s.ai2Graveyard[0],counters:{'+1/+1':8},tempPower:9};
+    expect(resolve(trigger(s)).playerLife).toBe(38);
+  });
+  it('a human chooses before priority and the announced target survives capture and every seat view',async()=>{
+    let s=setup('player');s.seats.player.kind='human';s=trigger(s);expect(s.pendingZoneTarget.controller).toBe('player');
+    expect(canRestorePendingRequests(s)).toBe(true);
+    const loaded=await loadScenario(JSON.parse(JSON.stringify(toScenario(s,{mode:'capture'}))));expect(loaded.warnings).toEqual([]);s=loaded.state;
+    for(const side of SEATS)expect(fromView(viewFor(s,side),side)).toEqual(s);
+    s=chooseZoneTriggerTarget(s,s.playerGraveyard[0].instanceId);expect(s.pendingZoneTarget).toBeNull();
+    s=resolve(s);expect(s.playerHand[0].name).toBe('Thought Monitor');expect(s.ai3Life).toBe(38);
   });
 });

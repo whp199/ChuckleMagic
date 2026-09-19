@@ -132,7 +132,7 @@ For a spell with Delve, CAST_SPELL may include an optional `delveIds` array of y
    - For a cost that requires choosing cards ("Sacrifice a creature", "Discard two cards"), you may name your picks in `costChoices` as `{"0": ["instance_id", ...]}`, keyed by the order the choices appear in the cost. Illegal picks are dropped and replaced automatically, so omitting it is safe.
    - A cost whose count is X ("Sacrifice X Treasures", "Tap X untapped creatures") is sized by your picks: name any number of legal cards in `costChoices` and X is how many you named; omit it and everything legal is paid.
    - Like spells, an activated ability goes on the Stack and pauses your action queue — plan only one per decision cycle.
-6. **Cycling**: Some cards in your hand have a cycling or typecycling cost. The section "CARDS YOU CAN CYCLE" above lists every one. Use `CYCLE_CARD` with that card's `cardId`: it pays the cycling cost, DISCARDS the card, and draws you a card (or, for typecycling, searches your library for a land of that type). It does NOT cast the card, so its own spell text never happens. It is instant-speed, and it is the right play for a card you cannot cast or no longer need.
+6. **Hand activations**: Some cards in your hand have cycling, typecycling, channel, or transmute abilities. The section "CARDS YOU CAN CYCLE" above lists every one. Use `CYCLE_CARD` with that card's `cardId`: it pays the listed ability costs and resolves that ability, without casting the card. Cycling draws a card, typecycling searches for the stated land type, and channel uses its printed effect. Transmute searches for a card with exactly the same mana value and is sorcery-speed; cycling and channel are instant-speed.
    - Like an activated ability, cycling goes on the Stack and pauses your action queue — plan only one per decision cycle.
 7. **Passing**: When you have completed all actions for the current phase, you must include a 'PASS_PHASE' action as your final action.
 
@@ -146,7 +146,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
   "dialogue": "A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.",
   "actions": [
     {
-      "type": "TAP_CARD", 
+      "type": "TAP_CARD",
       "cardId": "instance_id_of_land_or_permanent",
       "addMana": "G" // Options: W, U, B, R, G, C (if tapping for mana)
     },

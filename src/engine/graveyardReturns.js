@@ -1,3 +1,6 @@
+import {evaluateCondition} from './abilities';
+import {effectiveStats} from './statics';
+import {opponentsOf} from './seats';
 import {spellManaValue} from './delayedMana';
 import {isEliminated,seatIsHuman,zoneKey,liveSeats,labelFor} from './seats';
 import {applyMutations} from './mutations';
@@ -109,9 +112,15 @@ const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=
  const next={...pre,stack:pre.stack.filter(i=>i.instanceId!==current.instanceId),logHistory:[...pre.logHistory,
   !target?`[Fizzle] "${source}" no longer has its targeted card in the graveyard.`:
    accept?`[Resolve] "${source}" returns "${target.name}" to ${label} if possible.`:`[Trigger] "${source}": return declined.`]};
- return applyMutations(next,accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination,controller:current.controller,
+ const returned=applyMutations(next,accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination,controller:current.controller,
   ...(destination==='library'?{position:'top'}:{})}]:[],
   current.controller,{...ctx,resolvingCard:current.card});
+ if(!accept||!target||!shape.returnedPowerDrain||!evaluateCondition(returned,shape.returnedPowerDrain,current.controller,current.card.originalCard))return returned;
+ // Characteristics in the new zone; graveyard/battlefield counters and pumps
+ // are not part of a card's power in hand. CDAs still apply there.
+ const power=Math.max(0,effectiveStats(returned,{...target,counters:{},tempPower:0,tempToughness:0}).power);
+ return applyMutations(returned,opponentsOf(returned,current.controller).map(side=>({type:'CHANGE_LIFE',target:side,amount:-power})),
+  current.controller,{...ctx,resolvingCard:null});
 };
 registerResumer('graveyardReturn', (request,ctx)=>({decide:()=>null,settle:(state,answers)=>
  finish(state,request.payload.item,answers.at(-1)?.answer===0,ctx)}));

@@ -848,7 +848,7 @@ describe('3E — Burning-Rune Demon: the deciding opponent is chosen, then its a
   it('two seats: the AI\'s search asks the human exactly as before', () => {
     const res = resolve(twoSeatState({ aiLibrary: libFor('ai') }), trigger(demon('ai'), 'ai', 'etb'));
     expect(res.requests[0]).toMatchObject({ type: 'chooseOne', who: 'player', sourceCardName: 'Burning-Rune Demon' });
-    expect(res.requests[0].optionMutations[0].map(m => m.type)).toEqual(['MOVE_CARD', 'MOVE_CARD', 'SHUFFLE_LIBRARY']);
+    expect(res.requests[0].optionMutations[0].map(m => m.type)).toEqual(['LIBRARY_SEARCHED', 'MOVE_CARD', 'MOVE_CARD', 'SHUFFLE_LIBRARY']);
   });
 });
 

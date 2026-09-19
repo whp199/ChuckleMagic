@@ -386,6 +386,7 @@ describe('1D — the effects registry resolves against the controller\'s seat', 
     const s = fourSeatState({ ai3Library: [bear('ai3', 1), forest('ai3', 1)], aiLibrary: [forest('ai', 1)] });
     expect(resolve(rampant(), 'ai3', s)).toEqual({
       mutations: [
+        {type:'LIBRARY_SEARCHED',controller:'ai3'},
         { type: 'LOG_MESSAGE', message: '"Rampant Growth" resolves. AI3 searches its library...' },
         { type: 'MOVE_CARD', cardId: 'ai3_forest_1', to: 'battlefield', controller: 'ai3', tapped: true, summoningSickness: false },
         { type: 'SHUFFLE_LIBRARY', controller: 'ai3' }
@@ -406,7 +407,7 @@ describe('1D — the effects registry resolves against the controller\'s seat', 
     const s = fourSeatState({ playerLibrary: [forest('player', 1)] });
     expect(resolve(rampant(), 'player', s).requests[0]).toMatchObject({ type: 'search' });
     const aiPlayed = { ...s, seats: { ...s.seats, player: { kind: 'ai', personaId: 'vraska' } } };
-    expect(resolve(rampant(), 'player', aiPlayed).mutations[0].message).toBe('"Rampant Growth" resolves. PLAYER searches its library...');
+    expect(resolve(rampant(), 'player', aiPlayed).mutations.find(m=>m.type==='LOG_MESSAGE').message).toBe('"Rampant Growth" resolves. PLAYER searches its library...');
   });
 
   it('a targeted destroy finds its target on ai3\'s field, and an unstamped one aims at the next live opponent\'s field', () => {
@@ -438,6 +439,7 @@ describe('1D — the effects registry resolves against the controller\'s seat', 
     const s = twoSeatState({ aiLibrary: [bear('ai', 1), forest('ai', 1)] });
     expect(resolve(rampant(), 'ai', s)).toEqual({
       mutations: [
+        {type:'LIBRARY_SEARCHED',controller:'ai'},
         { type: 'LOG_MESSAGE', message: '"Rampant Growth" resolves. AI searches its library...' },
         { type: 'MOVE_CARD', cardId: 'ai_forest_1', to: 'battlefield', controller: 'ai', tapped: true, summoningSickness: false },
         { type: 'SHUFFLE_LIBRARY', controller: 'ai' }

@@ -67,6 +67,9 @@ export const atomPolarity = (e) => {
     // Both keyword sets in the corpus are gifts (double strike, unblockable).
     // A negative grant would have to arrive as a keyword, so the sign test
     // belongs on `pump`, below, where the corpus actually puts it.
+    case 'fixedTargets':
+      return e.action==='grantKeywords'?(e.keywords.includes('cantBlock')?POLARITY.HARM:POLARITY.GIFT):POLARITY.UNKNOWN;
+    case 'targetAnimation':
     case 'targetGrant':
       return POLARITY.GIFT;
     // EDHREC — a fight is removal aimed at their creature; the power sweep is

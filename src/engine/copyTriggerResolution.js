@@ -1,3 +1,5 @@
+import {targetedCopyShape,targetedCopySpec} from './targetedCopyShape';
+import {zoneTargetLegal} from './zoneTargets';
 import {commanderIdentity} from './commandZone';
 import {parseManaCost,solveManaPayment} from '../services/rules';
 import {generateInstanceId} from '../services/gameEngine';
@@ -20,7 +22,7 @@ const paymentFor=(state,controller,cost)=>solveManaPayment(parseManaCost(cost),s
   commanderIdentity: commanderIdentity(state[zoneKey(controller,'CommandZone')])});
 const finish=(state,data,ctx)=>{
  const item=data.item,previous=state.stack.filter(i=>(data.previousStackIds||state.stack.map(i=>i.instanceId)).includes(i.instanceId));
- const done=observeTargetEvents(applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId)},[],item.controller,ctx));
+ const done=observeTargetEvents(applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId)},[],item.controller,{...ctx,...(data.targetedCopy?{resolvingCard:item.card}:{})}));
  const ordered=orderSimultaneousTriggers(done,previous);
  return ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,previous);
 };
@@ -47,7 +49,7 @@ const putCopy=(state,data,ctx,keepOriginal=false)=>{
  const next=emitSpellCopy({...state,stack:[...state.stack,copy],logHistory:[...state.logHistory,
   `[Copy] ${labelFor(data.controller)} copies "${data.original.card.name}" with "${data.item.card.name}".`]},copy,ctx);
  if(data.remainingCopies>1)return chooseTargets(next,{...data,remainingCopies:data.remainingCopies-1,index:0,targetCardIds:[]},ctx);
- if(data.item.card.copyInstruction.kind==='demonstrate'&&!data.opponentCopy){
+ if(data.item.card.copyInstruction?.kind==='demonstrate'&&!data.opponentCopy){
   const opponents=opponentsOf(next,data.item.controller);
   if(!opponents.length)return finish(next,data,ctx);
   if(seatIsHuman(next,data.item.controller))return ask(next,{...data,stage:'opponent',controller:data.item.controller,among:opponents},opponents.map(labelFor));
@@ -116,4 +118,32 @@ export const resolveCopyInstruction=(state,item,ctx={})=>{
  if(!seatIsHuman(state,item.controller))return {handled:true,state:data.canCopy?acceptCopy(state,data,ctx):finish(state,data,ctx)};
  return {handled:true,state:ask(state,data,data.canCopy?[instruction.cost?`Pay ${instruction.cost} and copy the ability`:
   original.card.isTrigger||original.card.isAbility?'Copy this ability':'Copy this spell','Do not copy']:[`Do not copy (${instruction.cost} unavailable)`])};
+};
+
+
+export const resolveTargetedStackCopy = (state,item,ctx={}) => {
+ const shape=targetedCopyShape(item.card.ability),spec=targetedCopySpec(item.card.ability,item.instanceId);
+ const original=state.stack.find(i=>i.instanceId===item.targetCardId);
+ const data={item,original,controller:item.controller,previousStackIds:state.stack.map(i=>i.instanceId),
+   targetedCopy:true,canCopy:true,index:0,targetCardIds:[]};
+ if(!shape||!original||!zoneTargetLegal(state,spec,item.controller,original.instanceId))return {handled:true,
+   state:finish({...state,logHistory:[...state.logHistory,`[Fizzle] "${item.card.name}" has no legal stack target to copy.`]},data,ctx)};
+ return {handled:true,state:shape.mayRetarget?chooseTargets(state,data,ctx):putCopy(state,data,ctx,true)};
+};
+
+// Rebuild a parked target picker from the live stack. Payloads are saved data,
+// so neither the original ability nor a forged prior target may be trusted.
+export const validTargetedCopyRequest = (state,request) => {
+ const data=request?.payload,item=state.stack?.find(i=>i.instanceId===data?.item?.instanceId);
+ const shape=targetedCopyShape(item?.card?.ability),original=state.stack?.find(i=>i.instanceId===item?.targetCardId);
+ if(!shape?.mayRetarget||!original||!seatIsHuman(state,item.controller)||data.targetedCopy!==true||
+   data.controller!==item.controller||data.canCopy!==true||data.stage!=='target'||data.remainingCopies!==undefined||data.opponentCopy!==undefined||
+   JSON.stringify(data.item)!==JSON.stringify(item)||JSON.stringify(data.original)!==JSON.stringify(original)||
+   !zoneTargetLegal(state,targetedCopySpec(item.card.ability,item.instanceId),item.controller,original.instanceId))return false;
+ const slots=copyTargetSlots(original);
+ if(!Number.isInteger(data.index)||data.index<0||data.index>=slots.length||!Array.isArray(data.targetCardIds)||data.targetCardIds.length!==data.index||
+   !data.targetCardIds.every((id,index)=>id===slots[index].id||copyTargetCandidates(state,original,item.controller,slots[index]).some(c=>c.instanceId===id))||
+   JSON.stringify(data.previousStackIds)!==JSON.stringify(state.stack.map(i=>i.instanceId)))return false;
+ const expected=chooseTargets(state,data,{}).pendingResolutionChoice;
+ return !!expected&&JSON.stringify(request)===JSON.stringify(expected);
 };

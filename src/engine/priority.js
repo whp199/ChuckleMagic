@@ -1,3 +1,4 @@
+import {canCastFromTop} from './libraryCasting';
 import {commanderIdentity,commandersInZone} from './commandZone';
 import {suspendActionError,suspendPayment} from './suspendAction';
 // Priority — who may act, and what happens when nobody wants to.
@@ -332,7 +333,8 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // flash. Free casts (Force of Will, Fierce Guardianship) count regardless of
   // available mana — they are exactly the top-200 responses this release is
   // about, and their whole point is being castable with lands tapped out.
-  const castable = [...(state[z.hand] || [])];
+  const top=state[zoneKey(side,'Library')]?.[0];
+  const castable = [...(state[z.hand] || []), ...(top&&canCastFromTop(state,top,side)?[top]:[])];
   for(const card of castable){
     if(!suspendActionError(state,card,side)&&suspendPayment(state,card,side)?.ok){
       (found.specialActions||=[]).push({type:'SUSPEND_CARD',card});

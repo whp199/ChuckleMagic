@@ -1,3 +1,6 @@
+import {counterStorageShape} from './counterStorageShape';
+import {triggerModeSource,usedTriggerModes,rememberTriggerMode} from './triggerModeHistory';
+import {targetedCopySpec} from './targetedCopyShape';
 import {randomDiscardSpec} from './randomDiscardShape';
 import {entryAttachmentShape} from './entryAttachmentShape';
 import {cycleCounterShape} from './cycleCounterShape';
@@ -156,11 +159,12 @@ export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.leng
   }} : null;
 
 export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = null, triggerContext = null) =>
+  (counterStorageShape(ability)?.kind==='moveSelfCounters'?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,beneficialTarget:true}:null) ||
   (cycleCounterShape(ability)?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,beneficialTarget:true}:null) ||
   (entryAttachmentShape(ability)?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true,
     legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))&&(!entryAttachmentShape(ability).legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}:null) ||
   goadTargetSpec(ability,sourceCard) ||
-  targetRedirectionSpec(ability,stackItemId) ||
+  targetRedirectionSpec(ability,stackItemId) || targetedCopySpec(ability,stackItemId) ||
   (dividedDamageShape(ability)?{zone:'damageTargets',min:0,max:dividedDamageShape(ability).amount,sourceCard,
     dividedDamage:dividedDamageShape(ability).amount,hint:'any targets'}:null) ||
   (ability?.optionalOtherCounter?{zone:'battlefield',min:0,max:1,sourceCard,entryIdentity:true,hint:'up to one other creature',
@@ -191,7 +195,7 @@ export const announcedTriggerSpec = item => {
   const division=dividedDamageShape(ability);
   if(division&&item.damageTargetsDraft)return {zone:'damageDivision',amount:division.amount,targets:item.damageTargetsDraft};
   if (ability?.announcedModes) {
-    if (!Array.isArray(item.chosenModes)) return {zone:'modes',hint:'choose one mode',modes:ability.modes.map(m=>m.text)};
+    if (!Array.isArray(item.chosenModes)) return {zone:'modes',hint:'choose one mode',modes:ability.modes.map(m=>m.text),...(ability.modeOncePerTurn?{modeSource:triggerModeSource(item)}:{})};
     const mode = ability.modes[item.chosenModes[0]];
     return mode && modalTargetSpec(mode,item.triggerContext?.sourceLastKnown || item.card.originalCard);
   }
@@ -205,7 +209,10 @@ export const announcedTriggerSpec = item => {
 };
 
 export const zoneTargetCandidates = (state,spec,controller) => {
-  if (spec?.zone === 'modes') return spec.modes.map((name,index)=>({instanceId:`mode_${index}`,name,typeLine:'Mode',modeIndex:index}));
+  if (spec?.zone === 'modes') {
+    const spent=spec.modeSource?usedTriggerModes(state,spec.modeSource):[];
+    return spec.modes.map((name,index)=>({instanceId:`mode_${index}`,name,typeLine:'Mode',modeIndex:index})).filter(c=>!spent.includes(c.modeIndex));
+  }
   if (spec?.zone === 'battlefield') {
     const statics=computeStatics(state),found=findPermanent(state,spec.sourceCard?.instanceId)?.card;
     const source=found&&(found.enteredAt??null)===(spec.sourceCard?.enteredAt??null)?found:spec.sourceCard;
@@ -229,7 +236,7 @@ export const zoneTargetCandidates = (state,spec,controller) => {
   if (spec?.zone === 'players') return legalPlayerTargets(state,controller)
     .filter(side => !spec.excludeIds?.includes(side) && (!spec.opponentOnly || side !== controller) && (!spec.ownSideOnly || side === controller))
     .map(side => ({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true}));
-  if (spec?.zone === 'stack') return (state.stack || []).filter(item => item.instanceId !== spec.excludeStackId && spec.legal(item,null,state))
+  if (spec?.zone === 'stack') return (state.stack || []).filter(item => item.instanceId !== spec.excludeStackId && (!spec.ownSideOnly || item.controller === controller) && (!spec.opponentOnly || item.controller !== controller) && spec.legal(item,null,state))
     .map(item => ({ ...item.card, instanceId:item.instanceId, owner:item.controller }));
   if (spec?.zone !== 'graveyard') return [];
   const sides=spec.ownSideOnly?[controller]:spec.opponentOnly?opponentsOf(state,controller):liveSeats(state);
@@ -271,12 +278,16 @@ export const announceZoneTargets = state => {
     let spec=item.card?.isTrigger && announcedTriggerSpec(item);
     if(spec?.zone==='damageDivision'){stack.push({...item,awaitingZoneTarget:true});continue;}
     if (spec?.zone === 'modes') {
+      const legalModes=zoneTargetCandidates(state,spec,item.controller).map(c=>c.modeIndex);
+      if(!legalModes.length)continue;
       if (seatIsHuman(state,item.controller)) {stack.push({...item,awaitingZoneTarget:true});continue;}
       const modeIndex=item.card.ability.announcedModes ? item.card.ability.modes.findIndex((_,index)=>{
+        if(!legalModes.includes(index))return false;
         const candidateSpec=announcedTriggerSpec({...item,chosenModes:[index]});
-        return candidateSpec && zoneTargetCandidates(state,candidateSpec,item.controller).some(c=>c.owner!==item.controller);
+        return !candidateSpec || zoneTargetCandidates(state,candidateSpec,item.controller).some(c=>c.owner!==item.controller);
       }) : 0;
       if (modeIndex<0) continue;
+      state=rememberTriggerMode(state,item,modeIndex);
       item={...item,chosenModes:[modeIndex],awaitingZoneTarget:false};
       spec=announcedTriggerSpec(item);
     }
@@ -337,7 +348,7 @@ export const chooseZoneTriggerTarget = (state,selection) => {
   }
   const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,id,item.instanceId):{state};
   state=remembered.state;
-  if (spec.zone === 'modes') return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{
+  if (spec.zone === 'modes') return announceZoneTargets({...rememberTriggerMode(state,item,target.modeIndex),stack:state.stack.map(i=>i===item?{
     ...i,chosenModes:[target.modeIndex],awaitingZoneTarget:false
   }:i),logHistory:[...state.logHistory,`[Mode] ${labelFor(item.controller)} chooses “${target.name}” for "${pending.sourceCardName}".`]});
   return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{

@@ -89,7 +89,7 @@ export const SIDE_PREFIXES = [
 export const SIDE_KEYED_MAPS = new Set([
   'commanderDamage', 'lifeLostThisTurn', 'lifeGainedThisTurn', 'drawsThisTurn', 'damageToPlayersThisTurn', 'spellsCastThisTurn',
   // EDHREC cluster 65 — the seat's casts by name this game (Approach of the Second Sun).
-  'spellsCastThisGame',
+  'spellsCastThisGame', 'upkeepsBegun',
   // EDHREC cluster 66 — the seat's "no maximum hand size for the rest of the game" (Sea Gate Restoration).
   'noMaximumHandSize',
   // EDHREC — tokens created / attackers declared this turn (Idol of Oblivion, Minas Tirith).
@@ -97,7 +97,7 @@ export const SIDE_KEYED_MAPS = new Set([
   // EDHREC — the seat's next-spell shield (Mistrise Village) and the turn's
   // flash permission (Borne Upon a Wind). Silence's lock is a LIST of
   // `{seat, …}` records, swapped through SIDE_VALUE_KEYS.
-  'nextSpellUncounterable', 'flashThisTurn',
+  'nextSpellUncounterable', 'nextSpellImprovise', 'flashThisTurn',
   'extraLandDrops', 'seats', 'startingLife', 'cityBlessing',
   // 0.8.4 S18 — a player's protection from everything / locked life total.
   'playerProtection', 'playerCounters',
@@ -113,6 +113,7 @@ export const SIDE_VALUE_KEYS = new Set([
   'activePlayer', 'priorityPlayer', 'target', 'tokensFor', 'from', 'duringTurnOf', 'who',
   'thenController', 'affected', 'castBy', 'enchantedPlayer', 'defender', 'attacker',
   'chosenPlayer','playerOptions','replacedControllers',
+  'faces',
   // EDHREC cluster 61 — whom a creature attacked this turn (Port Razer).
   'attackedSeatsThisTurn',
   // EDHREC cluster 57 — the gift promise stamped on a cast spell.

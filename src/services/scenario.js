@@ -197,6 +197,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.tempProtection) card.tempProtection=mods.tempProtection;
   if (mods.enteredAt!==undefined) card.enteredAt=mods.enteredAt;
   if (mods.enteredTurn!==undefined) card.enteredTurn=mods.enteredTurn;
+  if (mods.controlledSinceUpkeep!==undefined) card.controlledSinceUpkeep=mods.controlledSinceUpkeep;
   if (mods.attachedAt!==undefined) card.attachedAt=mods.attachedAt;
   if (mods.combatDamageToPlayers?.length) card.scenarioCombatDamage=mods.combatDamageToPlayers;
   // 0.5.0 B3 — an as-enters choice (CR 614.12) is part of the BOARD, not of
@@ -346,6 +347,7 @@ export const loadScenario = async (spec) => {
   const state = {
     stack: [],
     ...(spec.entryOrdinal!==undefined?{entryOrdinal:spec.entryOrdinal}:{}),
+    ...(spec.upkeepsBegun?{upkeepsBegun:spec.upkeepsBegun}:{}),
     currentPhase: phase,
     activePlayer,
     // 0.7.20 ZC — a scenario that places attackers on the active side has,
@@ -820,6 +822,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.tempProtection) mods.tempProtection=card.tempProtection;
     if (card.enteredAt!==undefined) mods.enteredAt=card.enteredAt;
     if (card.enteredTurn!==undefined) mods.enteredTurn=card.enteredTurn;
+    if (card.controlledSinceUpkeep!==undefined) mods.controlledSinceUpkeep=card.controlledSinceUpkeep;
     if (card.attachedAt!==undefined) mods.attachedAt=card.attachedAt;
     for(const field of ['tempTriggeredAbilities','tempActivatedAbilities'])if(card[field])mods[field]=card[field].map(grant=>({...grant,
       afterAbilityLossIds:(grant.afterAbilityLossIds||[]).map(id=>{
@@ -919,6 +922,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...((state.blockTaxes||[]).some(t=>t.untilTurn===turnOrdinal(state))?{blockTaxes:state.blockTaxes.filter(t=>t.untilTurn===turnOrdinal(state)).map(({amount,controller,sourceName})=>({amount,controller,sourceName}))}:{}),
     ...(state.blockChooser?.untilTurn===turnOrdinal(state)?{blockChooser:{controller:state.blockChooser.controller,sourceName:state.blockChooser.sourceName}}:{}),
     ...(state.entryOrdinal!==undefined?{entryOrdinal:state.entryOrdinal}:{}),
+    ...(state.upkeepsBegun?{upkeepsBegun:state.upkeepsBegun}:{}),
     phase: state.currentPhase,
     ...(state.blocksDeclared!==undefined?{blocksDeclared:!!state.blocksDeclared}:{}),
     ...(state.blockTriggersFired!==undefined?{blockTriggersFired:!!state.blockTriggersFired}:{}),

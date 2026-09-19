@@ -4,6 +4,7 @@ import { wardCosts } from './targeting';
 import { generateInstanceId } from '../services/gameEngine';
 import { extraTriggerTimes } from './replacements';
 import { emitEvent, orderSimultaneousTriggers } from './events';
+import {wardPaymentText} from './wardShape';
 
 // Observe a stack object's newly announced permanent targets exactly once.
 // Keeping the previous set also distinguishes a later retarget from a refresh.
@@ -30,16 +31,17 @@ export const observeTargetEvents = state => {
       payload:{sourceSide:item.controller,stackItemId:item.instanceId,isSpell:!item.card?.isTrigger && !item.card?.isAbility && !item.isAbility && !item.isTrigger}};
     if (item.controller !== target.seat && !isEliminated(state,target.seat)) {
       for (const cost of wardCosts(target.card,statics)) {
+        const payment=typeof cost==='number'?{cost}:{lifeCost:cost.life},label=wardPaymentText(payment);
         const copies = 1 + extraTriggerTimes(state,target.card,target.seat,event);
         for(let i=0;i<copies;i++) wards.push({instanceId:generateInstanceId('ward'),controller:target.seat,isTrigger:true,
-          card:{name:`${target.card.name} Ward {${cost}}`,typeLine:'Triggered Ability',isTrigger:true,
-            instanceId:generateInstanceId('ward_card'),originalCard:target.card,rulesText:`Ward {${cost}}`},
-          ward:{cost,who:item.controller,stackItemId:item.instanceId},targetCardId:null,countered:false});
+          card:{name:`${target.card.name} Ward ${label}`,typeLine:'Triggered Ability',isTrigger:true,
+            instanceId:generateInstanceId('ward_card'),originalCard:target.card,rulesText:`Ward ${cost.life!==undefined?'— Pay ':''}${label}`},
+          ward:{...payment,who:item.controller,stackItemId:item.instanceId},targetCardId:null,countered:false});
       }
     }
     next = emitEvent(next,event).state;
   }
   if (wards.length) next = {...next,stack:[...next.stack,...wards],
-    logHistory:[...next.logHistory,...wards.map(w=>`[Ward] "${w.card.originalCard.name}" triggers ward {${w.ward.cost}}.`)]};
+    logHistory:[...next.logHistory,...wards.map(w=>`[Ward] "${w.card.originalCard.name}" triggers ward ${wardPaymentText(w.ward)}.`)]};
   return orderSimultaneousTriggers(next,stack);
 };

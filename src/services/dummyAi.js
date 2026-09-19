@@ -28,8 +28,8 @@ import {counterManaShape,bindCounterManaCosts} from '../engine/counterMana';
 import {allocatedManaShape} from '../engine/allocatedMana';
 import {requestAllocatedMana,automaticManaAllocation,manaAllocationYield} from '../engine/manaAllocation';
 import {applyManaTapPlan,payManaPool} from '../engine/manaPool';
-import {manuallyActivatedAbilities,manaAbilityChoices} from '../engine/abilities';
-import { compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOption, castDiscardSelection } from '../engine/abilities';
+import {manuallyActivatedAbilities,manaAbilityChoices,matchesSearchFilter} from '../engine/abilities';
+import { cloneShapeOf, compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOptions, castDiscardSelection } from '../engine/abilities';
 import { fixedTargetLegal, fixedTargetCandidates } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } from '../engine/abilities';
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
@@ -292,6 +292,7 @@ const heldForResponse = (card) => {
 const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection','fight']);
 
 const abilityValue = (ability,state,source) => {
+  if(ability.effects?.length===1&&ability.effects[0].kind==='moveCounter')return 3;
   // EDHREC cluster 61 — an additional combat phase (Aggravated Assault,
   // Najeela): worth it in the seat's own second main phase, with a creature
   // that attacked this turn still standing to attack again; a combat-time
@@ -346,6 +347,8 @@ const abilityValue = (ability,state,source) => {
   if(ability.effects?.length===1 && ['rollTokensPass','playerSequence','revealEntrySelfDamage'].includes(ability.effects[0].kind))return 3;
   if(ability.effects?.length===1 && ability.effects[0].kind==='damagedPlayerWipe')return 5;
   if (ability.effects?.length===1 && ability.effects[0].kind==='targetGrant' && ability.effects[0].targetMin===0) return 2;
+  if(ability.effects?.length===1&&['massCharacteristics','targetAnimation'].includes(ability.effects[0].kind))return state?.activePlayer==='ai'&&['main1','beginCombat'].includes(normalizeStep(state.currentPhase))?4:0;
+  if(ability.effects?.length===1&&ability.effects[0].kind==='attackRequirement')return state?.activePlayer!=='ai'&&['main1','beginCombat'].includes(normalizeStep(state?.currentPhase))?1:0;
   if (ability.keyword === 'equip') return 3;
   // 0.7.0 P7 — crew. Modest: worth doing when nothing better is available, and
   // gated separately in pickAbility on whether it actually gains any power.
@@ -377,6 +380,14 @@ const pickChannel = (gameState) => {
   const options = [];
   hand.forEach(card => {
     handActivatableAbilities(card).forEach(ability => {
+      if(ability.kind==='activated'&&ability.keyword==='transmute'){
+        if(gameState.activePlayer==='ai'&&normalizeStep(gameState.currentPhase)==='main1'&&!gameState.stack?.length&&
+          validateCosts(ability,card,gameState,'ai',{manaSolvable:true}).ok&&
+          solveManaPayment(manaCostOf(ability,gameState,'ai'),gameState.aiManaPool,gameState.aiBattlefield||[],0,
+            {battlefield:gameState.aiBattlefield||[],staticsMap:computeStatics(gameState),commanderIdentity:commanderIdentity(gameState.aiCommandZone)}).ok&&
+          (gameState.aiLibrary||[]).some(c=>matchesSearchFilter(c,ability.effects[0].filter)))options.push({card,ability,aim:{},value:1});
+        return;
+      }
       if (ability.kind !== 'activated' || ability.keyword !== 'channel') return;
       if (landPlayable && otherLands <= 1) return;
       if (!validateCosts(ability, card, gameState, 'ai', { manaSolvable: true }).ok) return;
@@ -436,11 +447,12 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       }
       const cost = manaCostOf(ability, gameState, 'ai');
       let xValue=0;
-      if(ability.effects?.some(e=>e.kind==='token'&&e.xFrom?.kind==='activationX')){
+      if(ability.effects?.some(e=>(e.kind==='token'||e.kind==='massCharacteristics')&&e.xFrom?.kind==='activationX')){
         xValue=largestAffordableX(x=>solveManaPayment(cost,gameState.aiManaPool,
           manaSourcesFor(availableSources,ability,card),x,{battlefield,abilitySource:card,staticsMap:computeStatics(gameState),...activationLifePaymentContext(gameState,'ai',ability)}).ok);
         if(!xValue)return;
       }
+      if(ability.effects?.[0]?.kind==='massCharacteristics'&&!battlefield.some(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,computeStatics(gameState)))&&xValue>effectiveStats(gameState,c).power))return;
       if(ability.effects?.[0]?.kind==='damagedPlayerWipe'){
         const candidates=damagedPlayerWipeTargets(gameState,card,null);
         const values=[...new Set(candidates.map(c=>Math.max(0,Number(c.cmc)||0)))].map(x=>({x,score:candidates.filter(c=>(Number(c.cmc)||0)===x)
@@ -650,12 +662,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     const castState = gameState;
     if (!resolutionCardId) {
       (gameState.aiGraveyard || []).forEach(card => {
-        const option = graveyardCastOption(card);
-        if (option) {
-          candidates.push({ card, cost: effectiveCost(card, option.cost, gameState, 'ai') });
+        for(const option of graveyardCastOptions(card,gameState,'ai')) {
+          candidates.push({card:{...card,graveyardMode:option.id},cost:effectiveCost(card,option.cost,gameState,'ai')});
         }
       });
     }
+    if(!resolutionCardId)for(const entry of ghostHandEntries(gameState,'ai').filter(e=>e.zone==='library'&&!e.landPlay&&!heldForResponse(e.card)))
+      candidates.push({card:entry.card,cost:effectiveCost(entry.card,parseManaCost(entry.card.manaCost),gameState,'ai')});
     candidates.sort((a, b) => totalManaCost(a.cost) - totalManaCost(b.cost));
 
     for (const candidate of candidates) {
@@ -702,15 +715,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           let proposedX = 0;
           if (cost.x > 0) {
             if (!compileAbilities(card).some(a => a.effects?.some(e => e.kind === 'token' && e.xFrom?.kind === 'entryX')) &&
-                !modalTargetSpecs(card)?.some(spec => spec?.max === 'X')) continue;
+                !modalTargetSpecs(card)?.some(spec => spec?.max === 'X') && !cloneShapeOf(card)?.maxManaSpent) continue;
             proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
-            if (!proposedX) continue;
+            if (!proposedX && !cloneShapeOf(card)?.maxManaSpent) continue;
           }
           const proposedPayment = solveManaPayment(planCost, aiManaPool, availableSources, proposedX, solveCtx);
           if (!proposedPayment.ok) continue;
           const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
           if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
-          return { payment: proposedPayment, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card) } };
+          return { payment: proposedPayment, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}) } };
         }
         return { payment: null, xValue: 0, castChoices: giftChoiceOf(card) };
       };
@@ -728,7 +741,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         const fixedTargets = fixedSpellTargetSpec(card, gameState, 'ai');
         if (fixedTargets) {
           const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));
-          const friendly = ['grantAttackToken','counter'].includes(fixedTargets.action);
+          const friendly = ['grantAttackToken','counter'].includes(fixedTargets.action)||(fixedTargets.action==='grantKeywords'&&!fixedTargets.keywords.includes('cantBlock'));
           const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
             .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,fixedTargets.max).map(c=>c.instanceId);
           if (friendly) {
@@ -812,6 +825,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.instanceId === 'ai').map(c => ({card:c,side:'ai'}))[0]
             : (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter))
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
+              .filter(c => !changeTargetSpec(modal.modes[i])||protectiveChangeTarget(gameState,gameState.stack.find(item=>item.instanceId===c.instanceId),'ai'))
               .filter(c => !opponentImpulseChoice(modal.modes[i]) || (gameState[zoneKey(c.instanceId,'Library')] || []).length)
               .map(c => ({card:c,side:c.owner}))[0]
             : aimSeats(spec, modal.modes?.[i]?.effects, 'ai', gameState)
@@ -835,10 +849,11 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const viable = [];
           specs.forEach((spec, i) => {
             if (!spec) { viable.push({ index: i, targetId: null }); return; }
-            if (spec.max === 'X') {
-              const ids = opponentsOf(gameState,'ai').flatMap(side => (gameState[zoneKey(side,'Battlefield')] || [])
+            if (spec.max !== undefined) {
+              const ids = aimSeats(spec,modal.modes[i].effects,'ai',gameState).flatMap(side => (gameState[zoneKey(side,'Battlefield')] || [])
                 .filter(c => !c.phasedOut && spec.legal(c,modalStatics,gameState) && canTarget(card,'ai',c,side,modalStatics)))
-                .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,xValue).map(c=>c.instanceId);
+                .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,spec.max==='X'?xValue:spec.max).map(c=>c.instanceId);
+              if(ids.length<(spec.min??0))return;
               viable.push({index:i,targetIds:ids}); return;
             }
             const target = aimAt(spec, i);
@@ -862,8 +877,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // still rests on the veto, which refuses it when it is self-harming.
           // Decision effects have no speculative mutation batch. Their
           // continuation is useful when the selected library has a card.
-          const decisionChoices = viable.filter(v => opponentImpulseChoice(modal.modes[v.index]) &&
-            (gameState[zoneKey(v.targetId,'Library')] || []).length > 0);
+          const decisionChoices = viable.filter(v => (opponentImpulseChoice(modal.modes[v.index]) &&
+            (gameState[zoneKey(v.targetId,'Library')] || []).length > 0)||
+            changeTargetSpec(modal.modes[v.index])&&protectiveChangeTarget(gameState,gameState.stack.find(item=>item.instanceId===v.targetId),'ai'));
           let picked = [...allowed, ...decisionChoices].sort((a,b)=>a.index-b.index).slice(0, max);
           if (escalating) {
             const useful = picked;
@@ -1010,7 +1026,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         const channel = pickChannel(gameState);
         if (channel) {
           actions.push({ type: 'CYCLE_CARD', cardId: channel.card.instanceId, abilityId: channel.ability.id, ...(channel.aim || {}) });
-          thoughts.push(`Channeling ${channel.card.name}: ${channel.ability.effectText || channel.ability.raw}`);
+          thoughts.push(`${channel.ability.keyword==='transmute'?'Transmuting':'Channeling'} ${channel.card.name}: ${channel.ability.effectText || channel.ability.raw}`);
         }
       }
     }
@@ -1185,13 +1201,18 @@ export const generateDummyResponse = (gameState) => {
   // rung's policy sends the harm to the most valuable target that is not
   // this seat's.
   if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.countered) {
+    const redirectMode=card=>{
+      const modal=soleModalClause(card);return modal?.choose===1?modal.modes.findIndex(mode=>changeTargetSpec(mode)?.legal(top,null,gameState)):-1;
+    };
     const deflect = options.spells.find(option => {
       const abilities = compiledSpellEffects(option.card);
-      return !!soleChangeTarget(abilities) && changeTargetSpec(abilities[0])?.legal(top, null, gameState) &&
+      return ((!!soleChangeTarget(abilities) && changeTargetSpec(abilities[0])?.legal(top, null, gameState))||redirectMode(option.card)>=0) &&
         protectiveChangeTarget(gameState, top, 'ai') && responseCastChoices(gameState, option.card) !== null;
     });
-    if (deflect) return { thoughtProcess: `Redirecting "${top.card?.name || 'that object'}" with ${deflect.card.name}.`, dialogue: '',
-      actions: [{ type: 'CAST_SPELL', cardId: deflect.card.instanceId, targetCardId: top.instanceId, ...responseCastChoices(gameState, deflect.card) }] };
+    if (deflect) {const mode=redirectMode(deflect.card);return { thoughtProcess: `Redirecting "${top.card?.name || 'that object'}" with ${deflect.card.name}.`, dialogue: '',
+      actions: [{ type: 'CAST_SPELL', cardId: deflect.card.instanceId, targetCardId: top.instanceId,
+        ...(mode>=0?{chosenModes:[mode],targetCardIds:[top.instanceId]}:{}),...responseCastChoices(gameState, deflect.card) }] };}
+
   }
 
   // Flash exploit creatures counter through a later triggered ability. They

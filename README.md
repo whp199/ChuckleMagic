@@ -10,20 +10,19 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.20.0** adds the card-selection spells (Gitaxian Probe,
-Expressive Iteration, Valakut Awakening, Sea Gate Restoration) and the
-self-copy riders (Sevinne's Reclamation, Chain of Vapor, Mizzix's Mastery),
-and fixes the two first tracker reports: the hovered-card zoom now sits
-above the mulligan panel, and the window fits a short display instead of
-overhanging the taskbar. Version 0.19.0 added the attack payoffs (Adeline,
-Hero of Bladehold, Goblin Rabblemaster, Legion Warboss, Shared Animosity,
-Reconnaissance), the symmetric mass reanimation (Living Death, Twilight's
-Call, Rally the Ancestors, Thrilling Encore) and the conditional spells
-(Flare of Fortitude,
-Unbreakable Formation, Tragic Slip, Culling Ritual, All Is Dust, Approach of
-the Second Sun), and names a model seat's refusal for what it is. See the
-[release notes](docs/milestones/rally-and-ruin-0190.md) for scope and
-validation.
+Version **0.21.0 — Local Magic** fixes issues found in a fully local,
+four-player LM Studio game and adds 36 shared rules clusters. Local model
+requests have a longer response window; Cyberdrive Awakener, The Valeyard,
+Golbez and Forbidden Orchard have corrected behavior. Commander support now
+includes the consultation tutors, Thassa’s Oracle, targeted ability copies,
+improvise, graveyard casting grants, continuous type changes, counter movement
+and storage, and Urza’s shuffle/exile activation. See the
+[release notes](docs/milestones/local-magic-0210.md) for scope and validation.
+
+Version 0.20.0 added card selection and self-copy riders
+([release notes](docs/milestones/chain-and-iteration-0200.md)); 0.19.0 added
+attack payoffs, symmetric mass reanimation and conditional spells
+([release notes](docs/milestones/rally-and-ruin-0190.md)).
 
 Version 0.18.0 added the additional combat phase, the multi-target blink and
 mass phase-out, Goldspan Dragon's trigger and the round-3 showcase pod
@@ -70,9 +69,8 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.20.0 expands Commander rules support with the card-selection
-spells and the self-copy riders, and fixes the mulligan zoom and the small-display
-window. See the [release notes](docs/milestones/chain-and-iteration-0200.md).
+Version 0.21.0 includes the local-pod fixes and Commander rules clusters
+68–103. See the [release notes](docs/milestones/local-magic-0210.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

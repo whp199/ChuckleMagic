@@ -58,7 +58,7 @@ describe('Woe Strider escape costs and counters', () => {
     expect(graveyardCastOption(source)).toMatchObject({ keyword: 'escape', counters: 2 });
     expect(castExileCandidates(source, s, 'ai')).toHaveLength(5);
     expect(ghostHandEntries(s, 'ai').some(e => e.card.name === source.name)).toBe(true);
-    const action = { type: 'CAST_SPELL', cardId: source.instanceId };
+    const action = { type: 'CAST_SPELL', cardId: source.instanceId, graveyardMode: 'printed-escape' };
     expect(generateDummyActions(s).actions).toContainEqual(action);
     expect(validateAiAction({ ...s, activePlayer: 'ai3' }, action).ok).toBe(false);
     expect(compileAbilities(source).filter(a => a.kind === 'activated')).toHaveLength(1);

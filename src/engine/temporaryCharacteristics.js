@@ -1,0 +1,25 @@
+import catalog from './creatureTypes.json';
+
+// These are characteristic changes, not granted abilities. Losing abilities
+// does not remove them; a later type-setting effect can replace their types.
+export const temporaryTypeLine=(card,line,after=-1,cardTypeAfter=after,grants=[])=>{
+ const cutoff=Math.max(after,card?.vanillaOf?.abilityLossAt??-1),cardCutoff=Math.max(cardTypeAfter,card?.vanillaOf?.abilityLossAt??-1);
+ for(const effect of [...(card?.tempCharacteristics||[]),...grants].sort((a,b)=>a.timestamp-b.timestamp)){
+  let [head,tail='']=line.split(/\s*[—–]\s*/);
+  const types=new Set(head.trim().split(/\s+/)),subtypes=new Set(tail.trim().split(/\s+/).filter(Boolean));
+  if(effect.timestamp>=cardCutoff)for(const type of effect.addTypes||[])types.add(type);
+  // Land subtypes survive an effect setting only creature subtypes.
+  if(effect.timestamp>=cardCutoff&&types.has('Land'))for(const type of effect.addSubtypes||[])subtypes.add(type);
+  if(effect.timestamp>=cutoff&&['Creature','Kindred','Tribal'].some(type=>types.has(type))){
+   for(const type of effect.addCreatureSubtypes||[])subtypes.add(type);
+   if(effect.allCreatureTypes)for(const type of catalog.types)subtypes.add(type);
+  }
+  line=[...types].join(' ')+(subtypes.size?' — '+[...subtypes].join(' '):'');
+ }
+ return line;
+};
+
+export const temporaryBaseStats=(card,record)=>{
+ const cutoff=Math.max(record?.baseSetAt??-1,card?.vanillaOf?.abilityLossAt??-1);
+ return (card?.tempCharacteristics||[]).filter(e=>e.timestamp>=cutoff&&Number.isFinite(e.power)&&Number.isFinite(e.toughness)).at(-1)||null;
+};

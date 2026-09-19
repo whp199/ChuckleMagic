@@ -99,6 +99,6 @@ export default defineConfig({
     // snapshot's "572 passed / 35 files" was really 484 / 30 plus 88 stale
     // tests from a 0.1-era checkout. eslint had the same problem. Both are
     // ignored now; a green suite has to mean THIS tree is green.
-    exclude: ['**/node_modules/**', '**/dist/**', '**/build/**', '**/release/**', '**/.claude/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/build/**', '**/release/**', '**/.claude/**', '**/output/**', '**/tmp/**'],
   },
 })

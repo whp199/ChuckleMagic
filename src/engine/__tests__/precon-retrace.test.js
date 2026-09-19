@@ -74,7 +74,7 @@ describe('Throes of Chaos retrace', () => {
     expect(ghostHandEntries(s, 'ai').map(e => e.card.name)).toContain(source.name);
     expect(castDiscardCandidates(source, s, 'ai').map(c => c.name)).toEqual(['Mountain']);
     expect(castDiscardSelection(source, s, 'ai', [s.aiHand[0].instanceId]).ok).toBe(true);
-    const action = { type: 'CAST_SPELL', cardId: source.instanceId };
+    const action = { type: 'CAST_SPELL', cardId: source.instanceId, graveyardMode: 'printed-retrace' };
     expect(validateAiAction(s, action).ok).toBe(true);
     expect(validateAiAction({ ...s, activePlayer: 'ai3' }, action).ok).toBe(false);
     expect(generateDummyActions(s).actions).toContainEqual(action);

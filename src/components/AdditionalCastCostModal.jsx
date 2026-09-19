@@ -1,7 +1,7 @@
 import { X, ChevronRight } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
-export default function AdditionalCastCostModal({ sourceName, options = [], onChoose, onCancel }) {
+export default function AdditionalCastCostModal({ sourceName, options = [], graveyard = false, onChoose, onCancel }) {
   const dialog = useRef(null);
   useEffect(() => {
     const previous = document.activeElement;
@@ -24,10 +24,10 @@ export default function AdditionalCastCostModal({ sourceName, options = [], onCh
         style={{ width: 'min(500px, 92vw)', maxHeight: '85vh', overflowY: 'auto', boxSizing: 'border-box',
           padding: 24, borderRadius: 14, background: '#100d1b',
           border: '1px solid rgba(167, 139, 250, 0.32)', boxShadow: '0 24px 60px rgba(0,0,0,0.6)' }}>
-        <p style={{ margin: '0 0 8px', color: '#c4b5fd', fontSize: '0.75rem', fontWeight: 700 }}>ADDITIONAL COST</p>
+        <p style={{ margin: '0 0 8px', color: '#c4b5fd', fontSize: '0.75rem', fontWeight: 700 }}>{graveyard?'CAST FROM GRAVEYARD':'ADDITIONAL COST'}</p>
         <h2 id="additional-cost-title" style={{ margin: 0, fontSize: '1.4rem' }}>{sourceName}</h2>
         <p style={{ color: 'var(--text-soft)', fontSize: '0.88rem', lineHeight: 1.5, margin: '10px 0 20px' }}>
-          Choose one cost to pay along with this spell’s mana cost.
+          {graveyard?'Choose the casting permission and cost to use.':'Choose one cost to pay along with this spell’s mana cost.'}
         </p>
         <div style={{ display: 'grid', gap: 10 }}>
           {options.map(option => (

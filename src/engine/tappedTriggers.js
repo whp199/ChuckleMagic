@@ -1,5 +1,5 @@
 import {compileAbilities} from './abilities';
-import {selfTapDamage} from './tappedTriggerShape';
+import {selfTapDamage,selfManaTapToken} from './tappedTriggerShape';
 import {allOf,findPermanent,isEliminated,seatsOf,zoneKey} from './seats';
 import {computeStatics,hasLostAllAbilities} from './statics';
 import {effectiveTypeLine,extraTriggerTimes} from './replacements';
@@ -13,12 +13,12 @@ const sameObject = (a,b) => a?.instanceId===b?.instanceId&&(a?.enteredAt??null)=
 
 // Record the ability when the tap happens. Costs can remove its source or
 // its Background before the ability is put on the stack (CR 603.3).
-export const tappedTriggerRecords = (state,ids) => {
+export const tappedTriggerRecords = (state,ids,{forMana=false}={}) => {
  const wanted=new Set(ids),statics=computeStatics(state);
  return seatsOf(state).flatMap(controller => (state[zoneKey(controller,'Battlefield')]||[]).flatMap(subject => {
   if(!wanted.has(subject.instanceId)||subject.phasedOut||isEliminated(state,controller))return [];
   const copies=1+extraTriggerTimes(state,subject,controller,{type:'tapped',controller,subject});
-  const printed=hasLostAllAbilities(statics,subject)?[]:compileAbilities(subject).filter(selfTapDamage).flatMap(ability=>
+  const printed=hasLostAllAbilities(statics,subject)?[]:compileAbilities(subject).filter(ability=>selfTapDamage(ability)||forMana&&selfManaTapToken(ability)).flatMap(ability=>
     Array.from({length:copies},()=>({controller,subject:{...subject},ability})));
   if(!subject.isCommander||!/\bcreature\b/i.test(effectiveTypeLine(subject,statics)))return printed;
   const loss=statics.get(subject.instanceId),owner=subject.owner||controller;
@@ -33,12 +33,12 @@ export const tappedTriggerRecords = (state,ids) => {
  }));
 };
 
-export const collectTappedTriggers = (before,after) => {
+export const collectTappedTriggers = (before,after,options={}) => {
  const ids=allOf(before,'Battlefield').filter(c=>!c.tapped&&!c.phasedOut).filter(c=>{
   const next=findPermanent(after,c.instanceId)?.card;
   return next?.tapped&&!next.phasedOut&&sameObject(c,next);
  }).map(c=>c.instanceId);
- return ids.length?tappedTriggerRecords(after,ids):[];
+ return ids.length?tappedTriggerRecords(after,ids,options):[];
 };
 
 export const queueTappedTriggers = (state,records) => records.length?

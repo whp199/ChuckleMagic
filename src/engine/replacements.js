@@ -1,3 +1,5 @@
+import {temporaryTypeLine} from './temporaryCharacteristics';
+import creatureTypeCatalog from './creatureTypes.json';
 import {hasSpellTriggerDoubler} from './stackCopies';
 import {creatureTypeNames} from './creatureTypeEffects';
 import { hasDrawReplacement } from './drawReplacements';
@@ -795,6 +797,8 @@ const throneExtraTimes = (state, listener, side, statics) => {
  * Read derived rather than written into `typeLine`, so the printed line stays
  * printed and a re-read can never compound.
  */
+const CREATURE_SUBTYPE_RE=new RegExp(`(?:^|\\s)(?:${[...creatureTypeCatalog.types].sort((a,b)=>b.length-a.length).map(type=>type.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')})(?=\\s|$)`,'ig');
+
 export const effectiveTypeLine = (card, staticsMap = null) => {
   const base = (card?.permanentAddedTypes||[]).reduce((line,type)=>new RegExp(`\\b${type}\\b`,'i').test(line)?line:
     `${line}${/[—–]/.test(line)?' ':' — '}${type}`,String(card?.typeLine || ''));
@@ -804,7 +808,7 @@ export const effectiveTypeLine = (card, staticsMap = null) => {
   // that no longer applies — are not consulted.
   const override = staticsMap && typeof staticsMap.get === 'function'
     ? staticsMap.get(card?.instanceId)?.typeLineOverride : null;
-  if (override) return override;
+  if (override) return temporaryTypeLine(card,override,staticsMap.get(card.instanceId)?.typeSetAt??0,staticsMap.get(card.instanceId)?.cardTypeSetAt??-1,staticsMap.get(card.instanceId)?.typeGrants||[]);
   // 0.7.0 P6 — types an ATTACHED permanent adds ("…is an Assassin in addition
   // to its other types"). Read DERIVED here, through the same function that
   // already answered the chosen-type question, rather than stamped onto
@@ -813,8 +817,12 @@ export const effectiveTypeLine = (card, staticsMap = null) => {
   // scoping clusters walked into independently.
   const added = staticsMap && typeof staticsMap.get === 'function'
     ? (staticsMap.get(card?.instanceId)?.addedTypes || []) : [];
-  const withAdded = added.reduce((line, t) =>
-    line.toLowerCase().includes(String(t).toLowerCase()) ? line : `${line} ${t}`, base);
+  const withAdded = added.reduce((line, t) => {
+    if(new RegExp(`\\b${String(t)}\\b`,'i').test(line))return line;
+    const [head,tail]=line.split(/\s*[—–]\s*/);
+    return /^(artifact|battle|creature|enchantment|kindred|land|planeswalker)$/i.test(t)
+      ? `${head} ${t}${tail?` — ${tail}`:''}` : `${head} — ${[tail,t].filter(Boolean).join(' ')}`;
+  }, base);
   // 0.7.12 Z7 — and the types a static REMOVES. Arixmethes, Slumbering Isle
   // "isn't a creature as long as it has a slumber counter on it", and until now
   // nothing in the engine could express that at all: this function only ever
@@ -824,11 +832,20 @@ export const effectiveTypeLine = (card, staticsMap = null) => {
   // An empty list is a no-op, which is every caller that passes no map.
   const removed = staticsMap && typeof staticsMap.get === 'function'
     ? (staticsMap.get(card?.instanceId)?.removedTypes || []) : [];
-  const afterRemoval = removed.reduce((line, t) =>
+  let afterRemoval = removed.reduce((line, t) =>
     line.replace(new RegExp(`\\b${String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'ig'), ''), withAdded)
     .replace(/\s{2,}/g, ' ').replace(/\s+—\s*$/, '').trim();
 
+  // A permanent that stops being a creature loses its creature subtypes
+  // too, unless Kindred still permits them (CR 205.1a). Land and enchantment
+  // subtypes survive this change.
+  if(removed.some(type=>String(type).toLowerCase()==='creature')&&!/\b(?:creature|kindred|tribal)\b/i.test(afterRemoval.split(/[—–]/)[0])){
+    const [head,rawTail='']=afterRemoval.split(/\s*[—–]\s*/);
+    const tail=rawTail.replace(CREATURE_SUBTYPE_RE,' ').replace(/\s+/g,' ').trim();afterRemoval=tail?`${head.trim()} — ${tail}`:head.trim();
+  }
+
   const chosen = card?.chosenType;
+  afterRemoval=temporaryTypeLine(card,afterRemoval,-1,-1,staticsMap?.get?.(card?.instanceId)?.typeGrants||[]);
   if (!chosen) return afterRemoval;
   if (!/is the chosen type in addition to its other types/i.test(String(card?.rulesText || ''))) return afterRemoval;
   return afterRemoval.toLowerCase().includes(String(chosen).toLowerCase()) ? afterRemoval : `${afterRemoval} ${chosen}`;

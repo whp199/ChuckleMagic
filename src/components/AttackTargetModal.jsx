@@ -102,7 +102,7 @@ export default function AttackTargetModal({
               {r.canAttackPlayer !== false && row(r.seat, r.name, r.sub, <User size={16} style={{ color: '#fb7185' }} />,
                 () => onChoose({ defender: r.seat, walkerId: null }))}
               {(r.walkers || []).map(w =>
-                row(w.instanceId, w.name, `Planeswalker · ${loyaltyOf(w)} loyalty`,
+                row(w.instanceId, w.name, `Planeswalker · ${loyaltyOf(w)} loyalty${r.walkerTax > 0 ? ` · attacking costs {${r.walkerTax}}` : ''}`,
                   <Swords size={16} style={{ color: '#fb7185' }} />,
                   () => onChoose({ defender: r.seat, walkerId: w.instanceId }),
                   rows.length > 1))}

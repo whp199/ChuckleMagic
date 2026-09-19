@@ -1,5 +1,44 @@
 # Commander support priorities
 
+Current checkpoint: 2026-09-19, after the
+[local-pod audit](milestones/local-pod-0200-audit.md) and
+[clusters 68–72](milestones/edhrec-support-68-72.md) and
+[73–77](milestones/edhrec-support-73-77.md), plus
+[mobilize](milestones/edhrec-mobilize.md) and
+[echo/life ward](milestones/edhrec-echo-life-ward.md), followed by
+[creature lands](milestones/edhrec-creature-land.md) and
+[conditional graveyard casting](milestones/edhrec-graveyard-permission.md), then
+[self-sacrifice](milestones/edhrec-self-sacrifice.md),
+[graveyard grants](milestones/edhrec-graveyard-grants.md) and
+[mill selection](milestones/edhrec-mill-selection.md), followed by
+[paid mill recovery](milestones/edhrec-mill-payment.md) and
+[counter-scaled anthems](milestones/edhrec-counter-anthems.md) and
+[counter/keyword grants](milestones/edhrec-counter-grants.md), followed by
+[restricted modes](milestones/edhrec-restricted-modes.md) and
+[temporary characteristics](milestones/edhrec-temporary-characteristics.md) and
+[continuous creature types](milestones/edhrec-continuous-types.md), followed by
+[Ashaya’s creature lands](milestones/edhrec-creature-land-grants.md) and
+[continuous attack requirements](milestones/edhrec-attack-requirements.md),
+[transmute](milestones/edhrec-transmute.md) and
+[searched-library events](milestones/edhrec-library-searched.md), followed by
+[riot](milestones/edhrec-riot.md) and
+[equip/type grants](milestones/edhrec-equip-grants.md), followed by
+[land animation](milestones/edhrec-land-animation.md) and
+[modal target ranges](milestones/edhrec-modal-target-ranges.md), followed by
+[counter movement](milestones/edhrec-counter-movement.md) and
+[counter storage](milestones/edhrec-counter-storage.md) and
+[targeted mana-tap triggers](milestones/edhrec-mana-tap-targets.md) and
+[shuffle/exile activations](milestones/edhrec-shuffle-impulse.md). The user authorized release 0.21.0 after cluster 103. Subsequent work is to finish the fixed EDHREC top 1,000, then expand toward arbitrary valid
+Commander decks. The authoritative remaining-card list is
+[EDHREC_GAPS.md](EDHREC_GAPS.md): 65 cards still have classified gaps;
+958/1,000 executable buckets and 1,745/1,830 served rows. The supplied corpus
+is 288/310 buckets and 518/586 rows. Preserve the included-precon gates,
+four-seat behavior, announced targets, human decisions and exact persistence
+throughout this work. A classifier bucket is not a full-card guarantee.
+
+The older priorities and measurements below are historical context and are
+superseded by this checkpoint and `NEXT_SESSION.md`.
+
 Checkpoint: 2026-09-12, after [EDHREC gaps through the board mana bonuses](milestones/edhrec-mana-bonus.md),
 following [EDHREC gaps through reflected mana, the entering subject and the wheel](milestones/edhrec-mana-entry.md).
 The target is full printed behavior in four-player Commander pods. An executable
