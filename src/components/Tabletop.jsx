@@ -7809,7 +7809,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     return production && !sick && production.options.some(option => option.cost === 0) ? error : null;
   };
 
-  const handleCardTapToggle = (cardId, side) => {
+  // 2026-09-20 — `color` is the answer to the multi-colour prompt below,
+  // handed back by the mana-colour modal (or the `chooseColor` dev verb).
+  const handleCardTapToggle = (cardId, side, { color = null } = {}) => {
     const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
     const current = gameStateRef.current || gameState;
     const currentCard = current?.[fieldKey]?.find(c => c.instanceId === cardId);
@@ -7820,10 +7822,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (namedLock) { notifyRule(namedLock); return; }
     }
 
-    // Resolve the multi-color choice BEFORE the state updater. window.prompt is
-    // a side effect, and React can invoke an updater more than once (StrictMode
-    // does so in dev) — running the prompt inside the updater popped the dialog
-    // twice. Compute the chosen color once here and hand it to the pure updater.
+    // Resolve the multi-color choice BEFORE the state updater: the choice is
+    // a side effect, and React can invoke an updater more than once
+    // (StrictMode does so in dev). Compute the chosen color once here and
+    // hand it to the pure updater.
+    //
+    // 2026-09-20 — reported from the packaged app: "I could not manually tap
+    // non-basic lands, the button did nothing." The choice was a
+    // `window.prompt`, which Electron does not implement (it throws
+    // "prompt() is and will not be supported"), so every dual land's tap
+    // died in the click handler — in the dev browser, where prompt exists,
+    // the same tap worked. The choice now goes through the mana-colour modal
+    // the "add one mana of any color" activations already use, and comes
+    // back here as `color`.
     let chosenColor = null;
     if (willTap && side === 'player') {
       const tapCtx = {
@@ -7839,14 +7850,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (production && !sick && freeOptions.length > 1) {
         const producible = MANA_COLORS.filter(color => freeOptions.some(o => (o.bundle[color] || 0) > 0));
         chosenColor = producible[0];
-        if (producible.length > 1 && typeof window !== 'undefined') {
-          const answer = window.prompt(
-            `${currentCard.name}: float which color? (${producible.join('/')})\n` +
-            `You can convert it to any of this land's colors when paying a cost.`,
-            chosenColor
-          );
-          if (answer && producible.includes(answer.trim().toUpperCase())) {
-            chosenColor = answer.trim().toUpperCase();
+        if (producible.length > 1) {
+          if (color && producible.includes(String(color).toUpperCase())) {
+            chosenColor = String(color).toUpperCase();
+          } else {
+            setManaColorChoice({
+              kind: 'tap', card: currentCard, cardId, side,
+              note: 'Float which colour? You can convert it to any of this land\'s colours when paying a cost.',
+              options: producible.map(sym => ({ key: sym, mana: { [sym]: 1 } }))
+            });
+            return;
           }
         }
       }
@@ -9616,7 +9629,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (manaColorChoice) {
       const c = manaColorChoice;
       setManaColorChoice(null);
-      finalizeAbilityActivation(c.card, c.ability, { payment: c.payment, cost: c.cost, chosen: c.chosen, manaColor: c.options.find(o => o.mana.G)?.key || c.options[0].key });
+      const pick = c.options.find(o => o.mana.G)?.key || c.options[0].key;
+      if (c.kind === 'tap') handleCardTapToggle(c.cardId, c.side, { color: pick });
+      else finalizeAbilityActivation(c.card, c.ability, { payment: c.payment, cost: c.cost, chosen: c.chosen, manaColor: pick });
       return 'manaColor';
     }
     if (xLifeChoice) {
@@ -9995,6 +10010,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const c = manaColorChoice;
         if (!c) throw new Error('No mana-colour prompt is open.');
         setManaColorChoice(null);
+        if (c.kind === 'tap') { handleCardTapToggle(c.cardId, c.side, { color: String(sym).toUpperCase() }); return; }
         finalizeAbilityActivation(c.card, c.ability, {
           payment: c.payment, cost: c.cost, chosen: c.chosen, manaColor: String(sym).toUpperCase()
         });
@@ -12375,8 +12391,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'white', marginBottom: '4px' }}>
               {manaColorChoice.card.name}
             </div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px' }}>
-              Choose mana to add
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', maxWidth: '310px' }}>
+              {manaColorChoice.note || 'Choose mana to add'}
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', maxWidth: '310px', gap: '10px', justifyContent: 'center' }}>
               {manaColorChoice.options.map(({ key: sym, mana }) => {
@@ -12389,6 +12405,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   onClick={() => {
                     const c = manaColorChoice;
                     setManaColorChoice(null);
+                    if (c.kind === 'tap') { handleCardTapToggle(c.cardId, c.side, { color: sym }); return; }
                     finalizeAbilityActivation(c.card, c.ability, {
                       payment: c.payment, cost: c.cost, chosen: c.chosen, manaColor: sym
                     });
