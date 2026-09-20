@@ -137,6 +137,11 @@ targeted Spirit trigger for manual floating and automatic payment.
 [Cluster 103](milestones/edhrec-shuffle-impulse.md) adds Urza’s shuffle/exile
 activation and its free-play window.
 
+[Cluster 104](milestones/edhrec-cumulative-upkeep.md) serves cumulative
+upkeep: Mystic Remora's age counters and priced bill, Glacial Chasm's life
+form, the human's choice and the engine seat's policy. The row was already
+credited (to the registry) before it worked; the audit totals do not move.
+
 The fixed set now has 958 executable buckets and 1,745/1,830 served rows.
 Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
 as totals. The work below remains; arbitrary valid Commander decks are not

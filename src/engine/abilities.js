@@ -70,7 +70,7 @@ import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
 import {splitSecondLine} from './splitSecond';
-import {upkeepPaymentCost,echoCost} from './upkeepPaymentShape';
+import {upkeepPaymentCost,echoCost,cumulativeUpkeepCost} from './upkeepPaymentShape';
 import {targetRedirectionShape,targetRedirectionSpec} from './targetRedirectionSpec';
 import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
@@ -6211,6 +6211,11 @@ const classifyClause = (clause, card, index) => {
   const echo=echoCost(clause);
   if(echo)return {...base,kind:'triggered',keyword:'echo',trigger:'At the beginning of your upkeep',costs:[],
     interveningIf:{kind:'echo'},effects:[{kind:'echoPayment',manaCost:echo}],confidence:'exact'};
+  // EDHREC cluster 104 — cumulative upkeep: echo's sibling, every upkeep,
+  // the cost times the age counters (put on at resolution, upkeepPayments.js).
+  const cumulative=cumulativeUpkeepCost(clause);
+  if(cumulative)return {...base,kind:'triggered',keyword:'cumulativeUpkeep',trigger:'At the beginning of your upkeep',costs:[],
+    effects:[{kind:'cumulativeUpkeep',cost:cumulative}],confidence:'exact'};
   // EDHREC cluster 61 — dethrone (Scourge of the Throne): an attack trigger
   // gated on the defender's life, the intervening-if Scourge's own trigger
   // reads; its payoff is the plain self counter.
@@ -9823,6 +9828,7 @@ export const decisionServedTrigger = (ability) => {
   if(counterStorageShape(ability))return true;
   if(ability?.kind==='triggered'&&millSelectionShape(ability))return true;
   if(ability?.keyword==='echo'&&ability.effects?.length===1&&ability.effects[0].kind==='echoPayment')return true;
+  if(ability?.keyword==='cumulativeUpkeep'&&ability.effects?.length===1&&ability.effects[0].kind==='cumulativeUpkeep')return true;
   if(departureReturnShape(ability))return true;
   // EDHREC cluster 58 — the damaged-player impulse (Ragavan).
   if (soleDamagedPlayerImpulse(ability)) return true;

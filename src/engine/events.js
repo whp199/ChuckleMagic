@@ -1359,7 +1359,9 @@ export const EVENT_CATALOG = {
     preScan: removeVanishCounters,
     // "your upkeep", "each upkeep", "the upkeep", and Curse-style
     // "enchanted player's upkeep" (scoped by the attachedToPlayer scan below)
-    patterns: [/at the beginning of (your|each|the|enchanted player's)[^.]*?upkeep/i, /(?:^|\n)echo \{/i],
+    // EDHREC cluster 104 — cumulative upkeep, like echo: the keyword line
+    // names no step once its reminder text is stripped.
+    patterns: [/at the beginning of (your|each|the|enchanted player's)[^.]*?upkeep/i, /(?:^|\n)echo \{/i, /(?:^|\n)cumulative upkeep\b/i],
     idSuffix: '_trigger',
     stackName: (card) => `${card.name} Upkeep Trigger`,
     fallbackRules: (card) => card.rulesText || `upkeep trigger of ${card.name}.`,
@@ -1672,6 +1674,10 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
     isTrigger: true,
     originalCard: card,
     ...(ability?.keyword==='echo'?{upkeepPayment:{kind:'echo',manaCost:ability.effects[0].manaCost,sourceName:card.name,
+      cardId:card.instanceId,enteredAt:card.enteredAt??null}}:{}),
+    // EDHREC cluster 104 — cumulative upkeep: the cost is priced at
+    // resolution, once the age counter is on (upkeepPayments.js).
+    ...(ability?.keyword==='cumulativeUpkeep'?{upkeepPayment:{kind:'cumulativeUpkeep',cost:ability.effects[0].cost,manaCost:null,sourceName:card.name,
       cardId:card.instanceId,enteredAt:card.enteredAt??null}}:{}),
     ...(ability ? { ability: ability.playerAttack === 'own'
       ? { ...ability, targetSeat: event.payload?.defender } : ability } : {})

@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**2026-09-20 — from the first 0.21.0 games: the manual tap of a dual land in
+the packaged app (the colour choice was a `window.prompt`, which Electron does
+not implement — it now goes through the mana-colour modal), and EDHREC cluster
+104, [cumulative upkeep](milestones/edhrec-cumulative-upkeep.md) (Mystic
+Remora's age counters and priced bill on echo's upkeep-payment rung; Glacial
+Chasm's life form; a seat the engine answers for pays {1} and {2} and lets a
+Remora go at {3}). The audit is unchanged at 958 / 1,745 of 1,830 / 65 — the
+Remora row was already credited before it worked.**
+
 **2026-09-19 (after 0.21.0) — two reports from the first 0.21.0 games.**
 (1) *A free AI Studio key at a four-seat table.* The capture: one 503
 UNAVAILABLE ("high demand", Google's overload) and then six 429

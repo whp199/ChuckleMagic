@@ -8,12 +8,13 @@ import {CREATURE_TYPES} from '../engine/creatureTypeEffects';
 import {validMillSelectionRequest} from '../engine/millSelectionResolution';
 import {cloneCandidates} from '../engine/mutations';
 import {cloneShapeOf} from '../engine/abilities';
-import {allOf,seatsOf,zoneKey} from '../engine/seats';
+import {allOf,seatsOf,zoneKey,findPermanent} from '../engine/seats';
+import {normalizeCounters} from './rules';
 import {validConsultationRequest} from '../engine/consultationResolution';
 import {validVillainousRepeatRequest} from '../engine/villainousRepeat';
 import {validTargetedCopyRequest} from '../engine/copyTriggerResolution';
 import {proliferateCandidates} from '../engine/proliferate';
-import {UPKEEP_PAYMENT_COST,upkeepPaymentLabels,echoCost} from '../engine/upkeepPaymentShape';
+import {UPKEEP_PAYMENT_COST,upkeepPaymentLabels,echoCost,cumulativeUpkeepCost,cumulativeUpkeepDue} from '../engine/upkeepPaymentShape';
 import {wardPaymentLabels} from '../engine/wardShape';
 import {validLibrarySelectionRequest,validLibrarySelectionEntry} from '../engine/librarySelectionResolution';
 // EDHREC cluster 66 — the card-selection spells' parked requests.
@@ -450,14 +451,26 @@ const knownRequest = (state, key, request) => {
     }
     if(request.resumeKey==='upkeepPayment'){
       const item=stackItem(request.payload?.itemId),payment=item?.card.upkeepPayment;
-      if(payment?.kind!==undefined&&payment.kind!=='echo')return false;
+      if(payment?.kind!==undefined&&payment.kind!=='echo'&&payment.kind!=='cumulativeUpkeep')return false;
       if(payment?.kind==='echo'&&(!text(payment.cardId)||payment.cardId!==item.card.originalCard?.instanceId||
         payment.enteredAt!==(item.card.originalCard?.enteredAt??null)||
         payment.manaCost!==echoCost(item.card.ability?.raw)))return false;
+      // EDHREC cluster 104 — a cumulative-upkeep choice is priced from the
+      // LIVE age counters: the cost read off the card's own line, times the
+      // counters the permanent carries now, must be what the request asks.
+      if(payment?.kind==='cumulativeUpkeep'){
+        const live=findPermanent(state,payment.cardId),cost=cumulativeUpkeepCost(item.card.ability?.raw);
+        if(!text(payment.cardId)||payment.cardId!==item.card.originalCard?.instanceId||payment.enteredAt!==(item.card.originalCard?.enteredAt??null)||
+          !cost||JSON.stringify(payment.cost)!==JSON.stringify(cost)||!live||live.seat!==item.controller||live.card.phasedOut||
+          (live.card.enteredAt??null)!==payment.enteredAt||(normalizeCounters(live.card).age||0)!==payment.age||!Number.isInteger(payment.age)||payment.age<1)return false;
+        const due=cumulativeUpkeepDue(cost,payment.age);
+        if(payment.manaCost!==due.manaCost||payment.lifeCost!==due.lifeCost||payment.costLabel!==due.costLabel)return false;
+      }
+      const costOk=payment?.kind==='cumulativeUpkeep'?(payment.lifeCost!==null?Number.isInteger(payment.lifeCost)&&payment.lifeCost>0:UPKEEP_PAYMENT_COST.test(payment?.manaCost)):UPKEEP_PAYMENT_COST.test(payment?.manaCost);
       return item?.card.isTrigger&&!item.countered&&item.controller===request.controller&&human(request.controller)&&
-        UPKEEP_PAYMENT_COST.test(payment?.manaCost)&&text(payment?.sourceName)&&request.type==='resolutionChoice'&&request.kind==='options'&&
+        costOk&&text(payment?.sourceName)&&request.type==='resolutionChoice'&&request.kind==='options'&&
         request.who===request.controller&&request.audience===request.controller&&request.sourceCardName===payment.sourceName&&
-        request.min===1&&request.max===1&&JSON.stringify(request.labels)===JSON.stringify(upkeepPaymentLabels(payment.manaCost,payment.kind))&&
+        request.min===1&&request.max===1&&JSON.stringify(request.labels)===JSON.stringify(upkeepPaymentLabels(payment.costLabel??payment.manaCost,payment.kind))&&
         request.remainingSeats?.length===0&&request.answers?.length===0;
     }
     if (request.resumeKey === 'proliferate') {
