@@ -1,5 +1,22 @@
 # ChuckleMagic — Project State
 
+**2026-09-20 (later) — EDHREC clusters 105 and 106.**
+[Cluster 105](milestones/edhrec-removal-riders.md), the removal riders: Tear
+Asunder's kicked target (the exile atom folds its "If this spell was kicked,
+… instead" target; the spell target spec reads the cast card's `isKicked`; the
+human's kicker question is asked for every printed Kicker line, before
+targets, with the card's own cost and kicked sentence) and Sundering
+Eruption's "creatures without flying can't block this turn" (a table-wide
+`cantBlock` grant that skips the keyword, carried by the search rung as a
+rider beside the removal riders). [Cluster 106](milestones/edhrec-hand-and-diamond.md),
+the hand as the resource: Last March of the Ents (the toughness-sized draw,
+then any number of creature cards from the drawn hand — a draw-then-put
+shape on the put rung, the draw riding a human's pick as its pre-atoms) and
+Lion's Eye Diamond ("Activate only as an instant" compiles as a timing line
+that restricts nothing). Fixed audit 958 → 962 buckets,
+1,745 → 1,748 of 1,830 rows, 65 → 62 gap cards; presets and the
+supplied corpus unchanged; no regressions.
+
 **2026-09-20 — from the first 0.21.0 games: the manual tap of a dual land in
 the packaged app (the colour choice was a `window.prompt`, which Electron does
 not implement — it now goes through the mana-colour modal), and EDHREC cluster

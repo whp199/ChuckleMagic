@@ -574,7 +574,7 @@ const classify = (card, engine) => {
     // EDHREC clusters 59/60 — the hand-to-battlefield put (Through the Breach)
     // and the typed graveyard exile with riders as spells: decision rungs,
     // asked of the shared shape answers the rungs read.
-    if (compiled.length === 1 && (engine.abilities.solePutFromHandShape?.(compiled[0]) || engine.abilities.graveyardExileRiderShape?.(compiled[0]))) {
+    if (compiled.length === 1 && (engine.abilities.solePutFromHandShape?.(compiled[0]) || engine.abilities.drawThenPutShape?.(compiled[0]) || engine.abilities.graveyardExileRiderShape?.(compiled[0]))) {
       return { bucket: 'spellExecutes', executable: true };
     }
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };

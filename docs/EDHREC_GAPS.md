@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 103
+# EDHREC gaps after cluster 106
 
-The fixed top-1,000 audit has 65 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 62 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -142,7 +142,16 @@ upkeep: Mystic Remora's age counters and priced bill, Glacial Chasm's life
 form, the human's choice and the engine seat's policy. The row was already
 credited (to the registry) before it worked; the audit totals do not move.
 
-The fixed set now has 958 executable buckets and 1,745/1,830 served rows.
+[Cluster 105](milestones/edhrec-removal-riders.md) serves the removal riders:
+Tear Asunder's kicked target (and the kicker question for every printed Kicker
+line) and Sundering Eruption's "creatures without flying can't block this
+turn" riding its land destruction and its victim's basic-land search.
+
+[Cluster 106](milestones/edhrec-hand-and-diamond.md) serves Last March of the
+Ents (the toughness-sized draw, then any number of creature cards from hand)
+and Lion's Eye Diamond (its instant-timing line restricts nothing).
+
+The fixed set now has 962 executable buckets and 1,748/1,830 served rows.
 Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
 as totals. The work below remains; arbitrary valid Commander decks are not
 fully supported.
@@ -202,8 +211,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Springheart Nantuko | 1/2 |
 | Life from the Loam | 0/2 |
 | Curse of Opulence | 1/2 |
-| Sundering Eruption // Volcanic Fissure | 3/4 |
-| Lion's Eye Diamond | 0/1 |
 | Spelunking | 0/2 |
 | The Earth Crystal | 2/3 |
 | Elspeth, Storm Slayer | 3/4 |
@@ -216,7 +223,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Boromir, Warden of the Tower | 2/3 |
 | Breach the Multiverse | 0/1 |
 | Tempt with Discovery | 0/1 |
-| Tear Asunder | 0/1 |
 | Beseech the Mirror | 0/2 |
 | Throne of Eldraine | 2/3 |
 | Bear Umbra | 1/3 |
