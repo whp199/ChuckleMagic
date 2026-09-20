@@ -85,9 +85,12 @@ On first launch a setup wizard walks you through it. Your options:
 
 - **Practice Mode** — zero setup. Plays against a built-in scripted opponent.
   Great for learning the app (it plays competently but won't outwit you).
-- **Google Gemini** *(recommended)* — free API tier that easily covers casual
-  play. The wizard links you to [aistudio.google.com/apikey](https://aistudio.google.com/apikey);
-  sign in, click *Create API key*, paste it in, test, done (~3 minutes).
+- **Google Gemini** *(recommended)* — free API tier that covers a one-on-one
+  game. The wizard links you to [aistudio.google.com/apikey](https://aistudio.google.com/apikey);
+  sign in, click *Create API key*, paste it in, test, done (~3 minutes). A
+  four-seat pod makes three AI seats' worth of requests, more than a free key
+  allows per minute: enable billing on the key's project, or run Gemini
+  through OpenRouter.
 - **OpenRouter** — one key for hundreds of models (Claude, GPT, Gemini, free
   Llama models…). Get a key at [openrouter.ai/keys](https://openrouter.ai/keys)
   and pick a model in the wizard.

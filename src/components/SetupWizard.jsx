@@ -20,7 +20,7 @@ const PROVIDER_CARDS = [
     icon: Sparkles,
     title: 'Google Gemini',
     badge: 'Recommended',
-    blurb: 'Free API tier that easily covers casual play. Needs a Google account and ~3 minutes of setup.'
+    blurb: 'Free API tier that covers a one-on-one game; a pod with three AI seats needs the paid tier, or Gemini through OpenRouter. Needs a Google account and ~3 minutes of setup.'
   },
   {
     id: 'openrouter',
@@ -270,7 +270,7 @@ export default function SetupWizard({ isOpen, onClose, onSave, firstRun = false 
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '18px' }}>
               {[
-                { icon: Key, title: 'Connect an AI', body: 'The opponent is powered by a model you choose. Google Gemini has a free tier that covers casual play, or use the built-in Practice opponent with no account at all.' },
+                { icon: Key, title: 'Connect an AI', body: 'The opponent is powered by a model you choose. Google Gemini has a free tier that covers a one-on-one game (a pod with three AI seats needs the paid tier or OpenRouter), or use the built-in Practice opponent with no account at all.' },
                 { icon: Library, title: 'Pick your deck', body: 'Paste any decklist — one card per line — or start from a built-in deck. Everything you play lands in your deck box for next time.' },
                 { icon: Swords, title: 'Pick your opponent', body: 'Choose the planeswalker you want to face. Each one plays and talks differently. Then hit Start match.' }
               ].map(({ icon: Icon, title, body }, i) => (

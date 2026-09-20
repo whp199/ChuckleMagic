@@ -807,7 +807,87 @@ export const robustJsonParse = (text) => {
 // error is marked `stale` so no caller counts it against the model.
 const staleAbort = (cause) => Object.assign(new Error('AI request abandoned: the match it was asked for is gone.'), { name: 'AbortError', stale: true, cause });
 
-const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null } = {}) => {
+// 2026-09-19 — a free AI Studio key at a four-seat table. The capture: six
+// 429 RESOURCE_EXHAUSTED replies in 25 s, each retried after the fixed 2 s
+// pause and each retry a second 429, so the retry spent quota inside the very
+// window it was waiting out. Google writes the real wait in the BODY
+// (`error.details[].retryDelay: "23s"`, and "Please retry in 23.5s" in the
+// message); the Retry-After header is what the wrapper read, and the renderer
+// cannot see it across origins. So the wait is read from wherever the provider
+// wrote it, waited out when it fits under the cap, and NOT retried when it
+// does not — a per-day quota asks for hours, and a 30 s stall against that
+// buys nothing. The capture records which of the three happened.
+export const RATE_LIMIT_RETRY_CAP_MS = 30_000;
+const DEFAULT_RETRY_WAIT_MS = 2_000;
+
+/** A protobuf Duration ("23s", "23.5s", "0.500s") or a bare number of seconds, in ms; null if unreadable. */
+const durationMs = (value) => {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.max(0, value * 1000);
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?)?\s*$/i.exec(String(value ?? ''));
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  const unit = (m[2] || 's').toLowerCase();
+  if (unit === 'ms') return n;
+  if (unit.startsWith('m') && unit !== 'ms') return n * 60_000;
+  return n * 1000;
+};
+
+/**
+ * How long the provider asked us to wait before the next request, in ms, or
+ * null when it did not say. Read in order from: the Retry-After header
+ * (seconds or an HTTP date); a Google `RetryInfo.retryDelay` in the body's
+ * error details; an OpenRouter `X-RateLimit-Reset` epoch in the body's
+ * metadata; and a "retry in 23.5s" / "retry after 30 seconds" phrase in the
+ * body's message. Exported for its tests.
+ */
+export const retryDelayMs = (headers, bodyText, now = Date.now()) => {
+  const header = headers?.get?.('Retry-After');
+  if (header) {
+    const secs = durationMs(header);
+    if (secs !== null) return secs;
+    const at = Date.parse(header);
+    if (Number.isFinite(at)) return Math.max(0, at - now);
+  }
+  let body;
+  try { body = JSON.parse(String(bodyText ?? '')); } catch { body = null; }
+  const err = body?.error ?? body;
+  const details = Array.isArray(err?.details) ? err.details : [];
+  for (const d of details) {
+    const ms = d?.retryDelay != null ? durationMs(d.retryDelay) : null;
+    if (ms !== null) return ms;
+  }
+  const reset = err?.metadata?.headers?.['X-RateLimit-Reset'] ?? err?.metadata?.headers?.['x-ratelimit-reset'];
+  if (reset != null && Number.isFinite(Number(reset))) {
+    const at = Number(reset);
+    // Epoch milliseconds (OpenRouter) or epoch seconds.
+    const atMs = at > 1e12 ? at : at * 1000;
+    return Math.max(0, atMs - now);
+  }
+  const text = typeof err?.message === 'string' ? err.message : String(bodyText ?? '');
+  const phrase = /retry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?)?\b/i.exec(text);
+  if (phrase) return durationMs(`${phrase[1]}${phrase[2] || 's'}`);
+  return null;
+};
+
+// The capture keeps the provider's error body — the 300-character message
+// cut Google's 429 exactly before "Quota exceeded for metric: …, limit: N",
+// the one line that says WHICH quota. A body is provider text and can carry
+// anything, so the two shapes of secret this app ever sends are blanked
+// before it is stored: a key in a query string (the Gemini endpoint's), and
+// a bearer or provider key echoed back.
+const PROVIDER_BODY_CAP = 2_000;
+export const redactSecrets = (text) => String(text ?? '')
+  .replace(/([?&]key=)[^&\s"'<>]+/gi, '$1[redacted]')
+  .replace(/\bAIza[0-9A-Za-z_-]{20,}/g, 'AIza[redacted]')
+  .replace(/\bsk-[A-Za-z0-9_-]{12,}/g, 'sk-[redacted]')
+  .replace(/(bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, '$1[redacted]');
+
+/** The error a non-2xx reply becomes: the 300-char message the classifier and log read, plus the status and the (redacted, capped) body for the capture. */
+const providerError = (label, status, body) => Object.assign(
+  new Error(`${label} returned status ${status}: ${String(body ?? '').slice(0, 300)}`),
+  { status, body: redactSecrets(body).slice(0, PROVIDER_BODY_CAP) });
+
+const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null, trace = {} } = {}) => {
   const attempt = async () => {
     if (signal?.aborted) throw staleAbort();
     const controller = new AbortController();
@@ -843,13 +923,19 @@ const llmFetch = async (url, options, { timeoutMs = 60_000, signal = null } = {}
     response = await attempt();
   }
 
-  if (response.status === 429) {
-    const retryAfter = Math.min(parseInt(response.headers.get('Retry-After'), 10) || 2, 15);
-    console.warn(`AI provider rate limited; retrying in ${retryAfter}s...`);
-    await new Promise(r => setTimeout(r, retryAfter * 1000));
-    response = await attempt();
-  } else if (response.status >= 500) {
-    await new Promise(r => setTimeout(r, 2000));
+  if (response.status === 429 || response.status >= 500) {
+    const asked = retryDelayMs(response.headers, await response.text());
+    const waitMs = asked === null ? DEFAULT_RETRY_WAIT_MS : Math.ceil(asked);
+    const reason = response.status === 429 ? 'rate limited' : `server error ${response.status}`;
+    if (waitMs > RATE_LIMIT_RETRY_CAP_MS) {
+      // The provider asked for longer than a player will wait on one call.
+      // Fail now, with the body, rather than stall and fail anyway.
+      record('ai-retry', { ...trace, reason, status: response.status, askedMs: waitMs, retried: false });
+      return response;
+    }
+    console.warn(`AI provider ${reason}; retrying in ${(waitMs / 1000).toFixed(1)}s...`);
+    record('ai-retry', { ...trace, reason, status: response.status, waitMs, askedMs: asked === null ? null : Math.ceil(asked), retried: true });
+    await new Promise(r => setTimeout(r, waitMs));
     response = await attempt();
   }
 
@@ -926,11 +1012,8 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { responseMimeType: 'application/json', temperature, maxOutputTokens: tokens }
         })
-      }, { signal, timeoutMs: wait });
-      if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(`Gemini API returned status ${response.status}: ${errText.slice(0, 300)}`);
-      }
+      }, { signal, timeoutMs: wait, trace: { purpose, seat, persona } });
+      if (!response.ok) throw providerError('Gemini API', response.status, await response.text());
       const result = await response.json();
       const candidate = result.candidates?.[0];
       note({ finishReason: candidate?.finishReason || null, usage: result.usageMetadata || null });
@@ -991,14 +1074,13 @@ const callLlmRaw = async (apiKey, prompt, { systemMessage, temperature = 0.7, pu
   // it `reasoning_content`). The reply's finish reason and usage go to the
   // capture either way: they are what says "the cap ate it".
   const send = async (tokens, wait, withReasoning) => {
-    let r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(true, tokens, withReasoning) }, { signal, timeoutMs: wait });
+    let r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(true, tokens, withReasoning) }, { signal, timeoutMs: wait, trace: { purpose, seat, persona } });
     if (r.status === 400) {
       // Backend may not support strict json_object mode — retry without it
-      r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(false, tokens, withReasoning) }, { signal, timeoutMs: wait });
+      r = await llmFetch(`${baseUrl}/chat/completions`, { method: 'POST', headers, body: makeBody(false, tokens, withReasoning) }, { signal, timeoutMs: wait, trace: { purpose, seat, persona } });
     }
     if (!r.ok) {
-      const errText = await r.text();
-      throw new Error(`OpenAI-Compatible API returned status ${r.status}: ${errText.slice(0, 300)}`);
+      throw providerError('OpenAI-Compatible API', r.status, await r.text());
     }
     const result = await r.json();
     const choice = result.choices?.[0];
@@ -1115,7 +1197,9 @@ const callLlmForJson = async (apiKey, prompt, opts = {}) => {
     return parsed;
   } catch (err) {
     if (err.stale) { record('ai-abort', { purpose, ms: Date.now() - startedAt, reason: 'the match changed', seat, persona }); throw err; }
-    record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message, seat, persona, ...(raw.text ? { rawHead: raw.text.slice(0, 400) } : {}), ...replyMeta(raw) });
+    record('ai-error', { purpose, ms: Date.now() - startedAt, error: err.message, seat, persona,
+      ...(err.status ? { status: err.status } : {}), ...(err.body ? { body: err.body } : {}),
+      ...(raw.text ? { rawHead: raw.text.slice(0, 400) } : {}), ...replyMeta(raw) });
     throw err;
   }
 };

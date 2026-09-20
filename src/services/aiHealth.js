@@ -150,7 +150,15 @@ export const describeAiFailure = (kind, config) => {
     case AI_FAILURE.NOT_FOUND:
       return { title: 'The AI backend does not have that model', detail: `Check the model name in setup${local ? ' — and that the model is actually loaded' : ''}.` };
     case AI_FAILURE.RATE_LIMIT:
-      return { title: 'The AI backend is rate limiting', detail: 'Too many requests. Wait a moment, or switch to a provider with more headroom.' };
+      // 2026-09-19 — a free AI Studio key at a four-seat table: three AI
+      // seats make ten-odd calls a round, a free key allows a handful a
+      // minute, so the generic "wait a moment" was wrong about the fix.
+      return {
+        title: 'The AI backend is rate limiting',
+        detail: config?.provider === 'gemini'
+          ? 'Too many requests for this key. A free Gemini key allows only a few requests a minute, and three AI seats need more than that: enable billing on the key\'s project, or run Gemini through OpenRouter. Wait a moment, or switch provider.'
+          : 'Too many requests. Wait a moment, or switch to a provider with more headroom.',
+      };
     case AI_FAILURE.SERVER:
       return { title: 'The AI backend returned an error', detail: 'The provider failed on its side. Retrying may work.' };
     case AI_FAILURE.EMPTY:
