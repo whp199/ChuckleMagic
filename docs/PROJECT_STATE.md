@@ -1,5 +1,43 @@
 # ChuckleMagic — Project State
 
+**2026-09-19 (after 0.21.0) — two reports from the first 0.21.0 games.**
+(1) *A free AI Studio key at a four-seat table.* The capture: one 503
+UNAVAILABLE ("high demand", Google's overload) and then six 429
+RESOURCE_EXHAUSTED replies in 25 s, every one retried after `llmFetch`'s fixed
+2 s pause and every retry a second 429 — the retry spent quota inside the very
+window it was waiting out — and the 300-character error message cut Google's
+body exactly before "Quota exceeded for metric: …, limit: N". Now `llmFetch`
+reads the provider's own wait (`retryDelayMs`: the Retry-After header, a
+Google `RetryInfo.retryDelay`, an OpenRouter `X-RateLimit-Reset`, or a "retry
+in 23.5s" phrase), waits it out under a 30 s cap, and does not retry at all
+above the cap (a per-day quota asks for hours); every choice is an `ai-retry`
+capture entry (`waitMs`/`askedMs`/`retried`). A non-2xx reply's error carries
+`status` and a redacted, 2,000-character `body` (`redactSecrets`: a `?key=`
+query, a Google key, a provider key, a bearer token), and the `ai-error`
+capture entry keeps both. The rate-limit copy names the fix for a Gemini key
+(three AI seats need billing on the key's project, or Gemini through
+OpenRouter); the README and the wizard no longer promise that the free tier
+"easily covers casual play" — it covers a one-on-one game.
+`rate-limit-retry-delay.test.js`. (2) *"Which spell on the stack is targeting
+what."* `engine/stackTargets.js` (`stackTargetsOf`) is the one read of a stack
+item's targets — `targetCardIds`, `targetGroups`, `targetCardId`; another
+stack object, a seat, a permanent on ANY seat's battlefield, a card in a
+graveyard/exile/hand, or gone — and `StackTargetLines.jsx` is the third
+overlay beside `BlockAssignmentLines`/`AttackLines`: one arrow per target from
+the cascade item (`data-cm-stack-item`) to the permanent (`data-cm-card`, with
+a dashed ring), the seat (`data-cm-seat`) or the other stack object (an arc
+over the cascade), in the caster's colour, at any table size; hovering a
+cascade item dims the others' arrows. The cascade strip reads the same helper
+(it used to search only the human's and the first AI's battlefield, so a spell
+at a pod seat's permanent named nothing). Driven in the browser: Feed the
+Swarm → Dauthi Horror (red, Chandra's accent, ring), Counterspell → Feed the
+Swarm (cyan arc, "Counters"). `stack-targets.test.js`,
+`stack-target-lines-source.test.js`. NOT done, reported in the same game:
+**cumulative upkeep is not implemented at all** — Mystic Remora's tax on
+opponents' spells is served (triggers.js), but no seat is ever asked to pay
+{1} per age counter or sacrifice; Elspeth kept hers for free. That is the next
+mechanic to serve if the user wants it.
+
 **Release 0.21.0 — Local Magic (2026-09-19).** This release includes the
 [local-pod audit fixes](milestones/local-pod-0200-audit.md) and EDHREC clusters
 68–103, ending with Urza’s shuffle/exile activation. See the

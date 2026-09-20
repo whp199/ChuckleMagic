@@ -169,6 +169,8 @@ import LandChoiceModal from './LandChoiceModal';
 import ScrySurveilModal from './ScrySurveilModal';
 import BlockAssignmentLines from './BlockAssignmentLines';
 import AttackLines from './AttackLines';
+import StackTargetLines from './StackTargetLines';
+import { stackTargetsOf } from '../engine/stackTargets';
 import CardPreview from './CardPreview';
 import { toast } from './Toast';
 import { VERSION_LABEL } from '../services/appInfo';
@@ -9273,6 +9275,31 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     : {};
   // FOCUS (§10.1): the active opponent; else the seat being asked about (the
   // defender of my declaration, the seat whose blocks window is open, the
+  // 2026-09-19 — stack object → target arrows, one per target of every
+  // object on the stack, in the caster's colour (cyan is the human's; a pod
+  // seat's accent; the two-seat opponent's violet). A card in a graveyard or
+  // a hand gets no arrow — there is no one element to point at — and keeps
+  // its name in the cascade strip; a target that left gets none either.
+  const stackTargetLineList = (() => {
+    const stack = gameState.stack || [];
+    const out = [];
+    stack.forEach((item, index) => {
+      const ctl = asSeat(item.controller, 'ai');
+      const color = ctl === 'player' ? '#22d3ee' : (podSized ? (seatViewOf(ctl).accent || '#a78bfa') : '#a78bfa');
+      stackTargetsOf(item, gameState).forEach(t => {
+        const to = t.kind === 'permanent' ? { toCardId: t.id }
+          : t.kind === 'stack' ? { toStackId: t.stackId }
+            : t.kind === 'seat' ? { toSeat: t.id } : null;
+        if (!to) return;
+        out.push({
+          fromStackId: item.instanceId, ...to, color, top: index === stack.length - 1,
+          label: t.kind === 'seat' ? `${t.verb} ${seatShortIn(gameState, t.id)}` : t.verb
+        });
+      });
+    });
+    return out;
+  })();
+
   // controller of the top of the stack, the one seat a player prompt points
   // at); else the last focus. The pin wins over all of it, a hover previews.
   const gameFocus = (() => {
@@ -10440,25 +10467,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   const card = item.card;
                   const isCountered = item.countered;
                   
-                  // Resolve the target: another stack item (counter wars) or a
-                  // battlefield permanent on either side (targeted removal)
-                  const targetItem = item.targetCardId 
-                    ? gameState.stack.find(s => s.instanceId === item.targetCardId || s.card?.instanceId === item.targetCardId)
+                  // 2026-09-19 — every target the item carries, wherever it
+                  // is (engine/stackTargets.js): a pod seat's permanent, a
+                  // player, another stack object, a fight spell's second
+                  // target. The strip below names them; the arrows the
+                  // overlay draws (`stackTargetLineList`) point at them.
+                  const targets = stackTargetsOf(item, gameState);
+                  const targetName = targets.length
+                    ? targets.map(t => t.kind === 'seat' ? seatShortIn(gameState, t.id) : (t.name || 'a target that left')).join(', ')
                     : null;
-                  const targetPerm = !targetItem && item.targetCardId
-                    ? [...playerBattlefield, ...aiBattlefield].find(c => c.instanceId === item.targetCardId)
-                    : null;
-                  const targetName = targetItem?.card?.name || targetPerm?.name || null;
-                  // 0.8.4 S16 — a spell aimed at another spell copies it or
-                  // counters it; the card's own verb says which.
-                  const targetKind = targetItem
-                    ? (/\bcopy target\b/i.test(card.originalCard?.rulesText || card.rulesText || '') ? 'Copies' : 'Counters')
-                    : (targetPerm ? 'Targets' : null);
+                  const targetKind = targets[0]?.verb ?? null;
 
                   return (
                     <div
                       key={item.instanceId}
                       className="stack-cascade-item"
+                      data-cm-stack-item={item.instanceId}
                       onMouseEnter={() => setHoveredCard(card)}
                       onClick={() => {
                         // 0.6.2 G4 — targeting a SPELL. Only live while the
@@ -10576,9 +10600,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             right: '0',
                             background: 'rgba(0, 0, 0, 0.85)',
                             color: '#f59e0b',
-                            fontSize: '0.42rem',
+                            fontSize: '0.5rem',
                             fontWeight: 700,
-                            padding: '1px 2px',
+                            padding: '2px 3px',
                             textAlign: 'center',
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
@@ -11874,6 +11898,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           seats (the list is empty there), which is what keeps this step's
           DOM delta to `data-cm-seat` and this overlay's root. */}
       <AttackLines lines={attackLineList} enabled={podTable} />
+
+      {/* 2026-09-19 — stack object → target, at any table size. A pure read
+          of the stack (engine/stackTargets.js); the cascade items carry
+          `data-cm-stack-item`, the battlefield cards and nameplates the
+          anchors the two overlays above already use. */}
+      <StackTargetLines lines={stackTargetLineList} />
 
       {/* 0.4.4 A6 — the hovered card, large, following the cursor. Rendered
           here at the top level so it sits ABOVE the zone browser and the
