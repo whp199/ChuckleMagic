@@ -1,6 +1,6 @@
 # Commander support priorities
 
-Current checkpoint: 2026-09-19, after the
+Current checkpoint: 2026-09-20, after the
 [local-pod audit](milestones/local-pod-0200-audit.md) and
 [clusters 68–72](milestones/edhrec-support-68-72.md) and
 [73–77](milestones/edhrec-support-73-77.md), plus
@@ -28,10 +28,13 @@ Current checkpoint: 2026-09-19, after the
 [counter movement](milestones/edhrec-counter-movement.md) and
 [counter storage](milestones/edhrec-counter-storage.md) and
 [targeted mana-tap triggers](milestones/edhrec-mana-tap-targets.md) and
-[shuffle/exile activations](milestones/edhrec-shuffle-impulse.md). The user authorized release 0.21.0 after cluster 103. Subsequent work is to finish the fixed EDHREC top 1,000, then expand toward arbitrary valid
+[shuffle/exile activations](milestones/edhrec-shuffle-impulse.md), then
+[cumulative upkeep](milestones/edhrec-cumulative-upkeep.md),
+[the removal riders](milestones/edhrec-removal-riders.md) and
+[the hand as the resource](milestones/edhrec-hand-and-diamond.md). The user authorized release 0.21.0 after cluster 103 and release 0.22.0 after cluster 106. Subsequent work is to finish the fixed EDHREC top 1,000, then expand toward arbitrary valid
 Commander decks. The authoritative remaining-card list is
-[EDHREC_GAPS.md](EDHREC_GAPS.md): 65 cards still have classified gaps;
-958/1,000 executable buckets and 1,745/1,830 served rows. The supplied corpus
+[EDHREC_GAPS.md](EDHREC_GAPS.md): 62 cards still have classified gaps;
+962/1,000 executable buckets and 1,748/1,830 served rows. The supplied corpus
 is 288/310 buckets and 518/586 rows. Preserve the included-precon gates,
 four-seat behavior, announced targets, human decisions and exact persistence
 throughout this work. A classifier bucket is not a full-card guarantee.

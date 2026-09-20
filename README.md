@@ -10,14 +10,14 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.21.0 — Local Magic** fixes issues found in a fully local,
-four-player LM Studio game and adds 36 shared rules clusters. Local model
-requests have a longer response window; Cyberdrive Awakener, The Valeyard,
-Golbez and Forbidden Orchard have corrected behavior. Commander support now
-includes the consultation tutors, Thassa’s Oracle, targeted ability copies,
-improvise, graveyard casting grants, continuous type changes, counter movement
-and storage, and Urza’s shuffle/exile activation. See the
-[release notes](docs/milestones/local-magic-0210.md) for scope and validation.
+Version **0.22.0 — Age and Arrows** answers the first 0.21.0 play reports and
+adds three shared rules clusters. The AI backend's rate limit is retried on
+the provider's own clock and the free Gemini tier is described honestly; every
+object on the stack points an arrow at its target; a multi-colour land taps
+again in the packaged app. Commander support now includes cumulative upkeep
+(Mystic Remora's age counters), Tear Asunder's kicked target with the kicker
+question asked for every Kicker line, Sundering Eruption's block lock, Last
+March of the Ents and Lion's Eye Diamond.
 
 Version 0.20.0 added card selection and self-copy riders
 ([release notes](docs/milestones/chain-and-iteration-0200.md)); 0.19.0 added
@@ -69,8 +69,8 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.21.0 includes the local-pod fixes and Commander rules clusters
-68–103. See the [release notes](docs/milestones/local-magic-0210.md).
+Version 0.22.0 includes the play-report fixes and Commander rules clusters
+104–106. See the [release notes](docs/milestones/age-and-arrows-0220.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

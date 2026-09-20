@@ -1,5 +1,29 @@
 # Next session — Commander support remains in progress
 
+**Release 0.22.0 — Age and Arrows (2026-09-20).** This release answers the
+first 0.21.0 play reports (the AI backend's rate limit retried on the
+provider's clock and the free Gemini tier described honestly; arrows from
+every stack object to its target; a dual land that would not tap in the
+packaged app) and adds EDHREC clusters 104–106: [cumulative
+upkeep](milestones/edhrec-cumulative-upkeep.md), [the removal
+riders](milestones/edhrec-removal-riders.md) and [the hand as the
+resource](milestones/edhrec-hand-and-diamond.md). See the
+[release notes](milestones/age-and-arrows-0220.md).
+
+Validation: 11,400 passing tests plus one expected failure across 624 files;
+lint and the vite build pass with the standing warnings. The fixed audit has
+962 executable buckets, 1,748/1,830 served rows and 62 gap cards (958 / 1,745 /
+65 at 0.21.0), with no regressions; the seven presets and the supplied corpus
+are unchanged. Every new choice was driven in the dev browser through the
+real controls. A fresh four-seat Practice pod finished in 87 seconds with zero stalls or
+validator refusals.
+
+The user requested this release after cluster 106. Next work is to complete
+the [62 remaining top-1,000 gaps](EDHREC_GAPS.md) — Field of Ruin's
+each-player basic-land search, Wishclaw Talisman's hand-over and Finale of
+Devastation's library-or-graveyard search are the nearest — then expand toward
+arbitrary valid Commander decks. Neither support milestone is complete.
+
 **Release 0.21.0 — Local Magic (2026-09-19).** This release includes the
 [local-pod audit fixes](milestones/local-pod-0200-audit.md) and EDHREC clusters
 68–103, ending with Urza’s shuffle/exile activation. See the
