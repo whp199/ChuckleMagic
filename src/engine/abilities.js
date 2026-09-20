@@ -2833,6 +2833,16 @@ const EFFECT_TEMPLATES = [
       : { kind: 'exileTarget', target: m[1].trim() }
   },
   {
+    // EDHREC cluster 105 — "If this spell was kicked, exile target nonland
+    // permanent instead" (Tear Asunder): the kicked cast aims wider. Folded
+    // onto the exile atom before it (parseEffectAtoms' kickedInstead fold);
+    // the target spec reads the fold off the CAST card's `isKicked`.
+    re: /^if this spell was kicked, exile target (.+?) instead\.?$/i,
+    build: (m) => /\b(graveyard|hand|library|exile)\b/i.test(m[1])
+      ? { kind: 'unparsed' }
+      : { kind: 'kickedInstead', target: m[1].trim() }
+  },
+  {
     // 0.8.1 — "Exile X target creatures" (Curse of the Swine): X targets
     // chosen by the caster after X is paid; the stack item carries them all.
     re: /^exile x target (creatures?|artifacts?|enchantments?|nonland permanents?|permanents?)\.?$/i,
@@ -3179,6 +3189,14 @@ const EFFECT_TEMPLATES = [
   //
   // GRANT_TEMP already existed for these; what was missing was any way to
   // reach it from oracle text, and an exact cleanup (see mutations.js).
+  {
+    // EDHREC cluster 105 — "Creatures without flying can't block this turn"
+    // (Sundering Eruption; Falter's family): every seat's creatures, the
+    // ones with the named keyword excepted, for the turn — the same
+    // `cantBlock` grant "target creature can't block this turn" makes.
+    re: /^creatures without (flying|reach) can'?t block this turn\.?$/i,
+    build: (m) => ({ kind: 'massGrant', keywords: ['cantBlock'], protection: [], filter: null, scope: 'creature', audience: 'all', without: m[1].toLowerCase() })
+  },
   {
     // EDHREC cluster 57 — "You and permanents you control gain hexproof"
     // (Dawn's Truce): the player half is a hexproof stamp until end of turn
@@ -3575,6 +3593,14 @@ const EFFECT_TEMPLATES = [
   {
     re: /^activate (?:this ability )?only during your turn\.?$/i,
     build: () => ({kind:'activationTiming',timing:'ownTurn'})
+  },
+  {
+    // EDHREC cluster 106 — "Activate only as an instant" (Lion's Eye
+    // Diamond): the printed reminder that the ability follows instant
+    // timing, which is every activated ability's default. A timing atom
+    // that restricts nothing, so the line stops refusing the card.
+    re: /^activate (?:this ability )?only as an instant\.?$/i,
+    build: () => ({kind:'activationTiming',timing:'instant'})
   },
   {
     re: /^activate only during the end of combat step\.?$/i,
@@ -4220,7 +4246,11 @@ export const matchesSearchFilter = (card, filter, statics=null) => {
 // while handing somebody a better deal than the one printed. So the caller
 // emits `riderEffects` and refuses the whole card if they produce no
 // mutations — see resolution.js.
-const SERVICEABLE_SEARCH_RIDERS = new Set(['life', 'exileTarget', 'destroy']);
+// EDHREC cluster 105 — and a table-wide keyword grant (Sundering Eruption's
+// "Creatures without flying can't block this turn"), which the caller emits
+// with the removal; one that finds no creature to mark emits nothing and is
+// not a refusal (resolution.js).
+const SERVICEABLE_SEARCH_RIDERS = new Set(['life', 'exileTarget', 'destroy', 'massGrant']);
 
 export const soleSearchSpec = (abilities) => {
   const all = (abilities || []).flatMap(a => a.effects || []);
@@ -5564,6 +5594,15 @@ export const parseEffectAtoms = (right) => {
   if (/^you may discard all the cards in your hand\. If you do, draw that many cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'own',draw:'discarded',raw:wholeText}];
   if (/^each player may discard their hand and draw seven cards\.?$/i.test(wholeText)) return [{kind:'handRenewal',audience:'all',draw:7,raw:wholeText}];
   // EDHREC — Wheel of Fortune: the MANDATORY whole-table renewal; nobody is asked.
+  // EDHREC cluster 106 — Last March of the Ents: a draw sized by the
+  // greatest toughness (or power) among the caster's creatures, then any
+  // number of creature cards from the now-larger hand onto the battlefield.
+  // Two atoms; the put rung applies the draw first, then asks (resolution.js).
+  { const march = wholeText.match(/^draw cards equal to the greatest (power|toughness) among creatures you control, then put any number of creature cards from your hand onto the battlefield\.?$/i);
+    if (march) return [
+      { kind: 'draw', who: 'you', variable: march[1].toLowerCase() === 'power' ? 'greatestPower' : 'greatestToughness', filter: null, raw: wholeText },
+      { kind: 'putFromHand', types: ['creature'], tapped: false, count: 'any', raw: wholeText }
+    ]; }
   { const wheel = wholeText.match(/^each player discards (?:their|his or her) hand, then draws (\w+) cards?\.?$/i);
     if (wheel && Number.isFinite(toCount(wheel[1]))) return [{kind:'handRenewal',audience:'all',draw:toCount(wheel[1]),mandatory:true,raw:wholeText}]; }
   if (/^create a token that's a copy of target creature card in your graveyard, except it's an artifact in addition to its other types\. It gains haste\. Sacrifice it at the beginning of the next end step\.?$/i.test(wholeText)) return [{ kind:'graveyardTokenCopy', audience:'own', artifact:true, haste:true, delayedAction:'sacrifice', raw:wholeText }];
@@ -5849,6 +5888,16 @@ export const parseEffectAtoms = (right) => {
     return folded;
   }
   const kickIdx = atoms.findIndex(a => a.kind === 'kickedInstead');
+  if (kickIdx !== -1 && atoms[kickIdx].target) {
+    // EDHREC cluster 105 — the target form (Tear Asunder) folds onto the
+    // exile atom before it; with no such atom the sentence is unparsed.
+    const exileIdx = atoms.findIndex((a, i) => i < kickIdx && a.kind === 'exileTarget');
+    if (exileIdx === -1) return atoms.map(a => a.kind === 'kickedInstead' ? { kind: 'unparsed', raw: a.raw } : a);
+    const folded = atoms.slice();
+    folded[exileIdx] = { ...folded[exileIdx], kickedTarget: atoms[kickIdx].target };
+    folded.splice(kickIdx, 1);
+    return folded;
+  }
   if (kickIdx !== -1) {
     const copyIdx = atoms.findIndex(a => a.kind === 'tokenCopyOfTarget');
     if (copyIdx === -1) {
@@ -8171,6 +8220,9 @@ export const compiledSpellEffects = (card) => {
   if(abilities.length===1&&librarySelectionShape(abilities[0]))return abilities;
   // EDHREC cluster 66 — the card-selection spells' two decision shapes.
   if (soleHandBottomDraw(abilities) || lookHandSpellShape(abilities)) return abilities;
+  // EDHREC cluster 106 — the draw-then-put (Last March of the Ents) escapes
+  // for the put rung, which applies the draw and then asks.
+  if (abilities.length === 1 && drawThenPutShape(abilities[0])) return abilities;
   if (soleRevealPiles(abilities)) return abilities;
   if (soleGraveyardReturnSpell(abilities)) return abilities;
   // EDHREC cluster 67 — Chain of Vapor's bounce-sacrifice-copy trio.
@@ -10075,14 +10127,21 @@ export const compiledSpellTargetSpec = (card) => {
     // aims at a player the same way.
     if (lookHandSpellShape(compiledSpellEffects(card))) return { zone: 'players', hint: 'player', legal: () => false, lookHand: true };
     const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
-    for (const e of ability.effects || []) {
+    for (const atom of ability.effects || []) {
+      // EDHREC cluster 105 — a kicked cast aims at the wider target its
+      // "If this spell was kicked, … instead" sentence names (Tear Asunder).
+      // `isKicked` rides the cast card, so the hand card (and every seat
+      // that never kicks) reads the printed target.
+      const e = (card?.isKicked && atom.kickedTarget) ? { ...atom, target: atom.kickedTarget } : atom;
       const build = TARGETING_KINDS[e.kind];
       if (!build || !e.target) continue;
       // 0.6.3 H7 — a declining builder means "this clause targets something
       // this rung cannot aim", so keep looking rather than returning null and
       // ending the search on the first such clause.
       const spec = build(e);
-      if (spec) return spec;
+      // The kicked spec says so, so a caller that prefers another spec
+      // source for the printed target (Tabletop's getTargetSpec) can take it.
+      if (spec) return e !== atom ? { ...spec, kickedTarget: true } : spec;
     }
   }
   return null;
@@ -10240,6 +10299,23 @@ export const solePutFromHandShape = (ability) => {
   const effects = ability?.effects || [];
   return ['activated', 'spell', 'triggered'].includes(ability?.kind) && effects.length === 1 && effects[0].kind === 'putFromHand'
     ? effects[0] : null;
+};
+
+/**
+ * EDHREC cluster 106 — Last March of the Ents: a draw sized by the greatest
+ * toughness (or power) among the caster's creatures, then ANY NUMBER of
+ * creature cards from hand onto the battlefield. Two atoms in that order and
+ * nothing else; the put rung (resolution.js) applies the draw first, then
+ * asks the human through the hand pick and puts every creature for a seat
+ * the engine answers for. Returns `{ draw, put }` or null.
+ */
+export const drawThenPutShape = (ability) => {
+  const effects = ability?.effects || [];
+  if (ability?.kind !== 'spell' || effects.length !== 2) return null;
+  const [draw, put] = effects;
+  if (draw.kind !== 'draw' || !['greatestPower', 'greatestToughness'].includes(draw.variable)) return null;
+  if (put.kind !== 'putFromHand' || put.count !== 'any') return null;
+  return { draw, put };
 };
 
 export const soleAnyColorMana = (ability) => {
@@ -10801,7 +10877,7 @@ export const toMutations = (ability, ctx = {}) => {
         }
         // 0.3.4 V5: "cards equal to the greatest power among X you control" is
         // a board read, so it needs state and emits nothing without it.
-        if (e.variable === 'greatestPower') {
+        if (e.variable === 'greatestPower' || e.variable === 'greatestToughness') {
           if (!state) break;
           const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
           const matching = (state[fieldKey] || []).filter(c => {
@@ -10812,7 +10888,9 @@ export const toMutations = (ability, ctx = {}) => {
             const neg = e.filter.match(/^non-?(.+)$/);
             return neg ? !tl.includes(neg[1].toLowerCase()) : tl.includes(e.filter);
           });
-          const best = matching.reduce((n, c) => Math.max(n, effectiveStats(state, c).power || 0), 0);
+          // EDHREC cluster 106 — the toughness sibling (Last March of the Ents).
+          const stat = e.variable === 'greatestToughness' ? 'toughness' : 'power';
+          const best = matching.reduce((n, c) => Math.max(n, effectiveStats(state, c)[stat] || 0), 0);
           if (best > 0) out.push({ type: 'DRAW_CARDS', controller, amount: best });
           break;
         }
@@ -11117,6 +11195,8 @@ export const toMutations = (ability, ctx = {}) => {
           if (c.phasedOut) return false;
           const tl = effectiveTypeLine(c,statics).toLowerCase();
           if (wantCreature && !tl.includes('creature')) return false;
+          // EDHREC cluster 105 — "creatures WITHOUT flying".
+          if (e.without && hasKeywordWithStatics(c, e.without, statics)) return false;
           if (e.minPower != null && effectiveStats(state,c).power < e.minPower) return false;
           // EDHREC — a subtype list (Valley Floodcaller): any one of them,
           // each plural read as its singular type word.

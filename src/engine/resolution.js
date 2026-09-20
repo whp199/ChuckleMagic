@@ -90,7 +90,7 @@ import {resolveUpkeepPayment} from './upkeepPayments';
 import { allocateMana, automaticManaAllocation } from './manaAllocation';
 import { payManaPool, applyManaTapPlan } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, graveyardExileRiderShape, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
-import { solePutFromHandShape } from './abilities';
+import { solePutFromHandShape, drawThenPutShape } from './abilities';
 import { putCandidates, putRidersOf, aiPutPick } from './handPuts';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
 import {graveyardTokenCopyShape} from './graveyardTokenCopy';
@@ -2192,6 +2192,34 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // answer when the text says "may"), the practice seat takes the costliest
   // card. The put is the applier's PUT_FROM_HAND with the pick named and the
   // riders (haste, the end-step departure) handed to the entry path.
+  // EDHREC cluster 106 — Last March of the Ents: the draw lands first (it is
+  // what fills the hand), then any number of creature cards from that hand.
+  // A human picks through the hand pick, the draw as the request's pre-atoms
+  // so the pick opens over the drawn hand; a seat the engine answers for puts
+  // every creature card it holds, which is what the card is cast to do.
+  const march = drawThenPutShape(zoneAbility);
+  if (march && isRealCard && compiledSpellEffects(card).length === 1) {
+    const original = card.originalCard || card;
+    const handKey = zoneKey(controller, 'Hand');
+    const drawMutations = toMutations({ effects: [march.draw] }, { controller, sourceCard: card, targetId: null, state });
+    const drawn = drawMutations.length ? applyMutations(state, drawMutations, controller, { ...ctx, resolvingCard: null }) : state;
+    const legal = putCandidates(drawn, controller, march.put);
+    const drewNote = drawMutations.length ? `draws ${drawMutations[0].amount} card${drawMutations[0].amount === 1 ? '' : 's'}` : 'draws nothing (no creature with toughness)';
+    if (seatIsHuman(state, controller) && legal.length > 0) {
+      return { handled: true, requests: [{
+        type: 'cardPick', zone: handKey, filterTypes: ['creature'], count: legal.length, min: 0,
+        action: 'putToBattlefield', tapped: false, preMutations: drawMutations,
+        label: `put any number of creature cards from your hand onto the battlefield`,
+        sourceCardName: original.name
+      }] };
+    }
+    const popped = popStack(drawn);
+    const puts = seatIsHuman(state, controller) ? [] : legal;
+    return { handled: true, state: applyMutations(
+      { ...popped, logHistory: [...popped.logHistory, `[Resolve] "${original.name}": ${labelFor(controller)} ${drewNote}${puts.length ? ` and puts ${puts.map(c => `"${c.name}"`).join(', ')} from hand onto the battlefield` : ' — no creature card in hand to put onto the battlefield'}.`] },
+      puts.map(c => ({ type: 'PUT_FROM_HAND', controller, cardId: c.instanceId, types: ['creature'] })),
+      controller, { ...ctx, resolvingCard: card }) };
+  }
   const putShape = solePutFromHandShape(zoneAbility);
   if (putShape && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
     const original = card.originalCard || card;
@@ -5964,7 +5992,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // skipped them, reporting success while handing somebody a better deal
       // than the one printed. If the rider produced nothing, we cannot service
       // this card — decline it whole rather than exile a creature for free.
-      if (riderEffects.length > 0 && riderMutations.length === 0) return { handled: false };
+      // EDHREC cluster 105 — a mass grant that found nothing to mark is not a
+      // rider that failed; the removal riders still must have emitted.
+      if (riderEffects.some(e => e.kind !== 'massGrant') && riderMutations.length === 0) return { handled: false };
 
       if (seatIsHuman(state, searcher)) {
         return {

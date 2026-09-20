@@ -2870,6 +2870,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       legal: (host, statics, state = gameStateRef.current || gameState) =>
         !host.phasedOut && canEnchant(card, host, statics, { state, auraController: 'player' })
     };
+    // EDHREC cluster 105 — a kicked cast whose compiled spec changed with the
+    // kick (Tear Asunder) takes that spec ahead of the printed-target readers.
+    if (card?.isKicked) { const kicked = compiledSpellTargetSpec(card); if (kicked?.kickedTarget) return kicked; }
     return additionalCostSpellTargetSpec(card) || getEffectTargetSpec(card) || compiledSpellTargetSpec(card);
   };
 
@@ -3055,7 +3058,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
     } else if (targeting.card && !targeting.equipment && !targeting.resolveItem) {
-      const spec = getTargetSpec(targeting.card);
+      // EDHREC cluster 105 — a kicked cast is judged on its kicked target.
+      const spec = getTargetSpec(targeting.isKicked ? { ...targeting.card, isKicked: true } : targeting.card);
       if (spec && !spec.legal(targetCard, targetStatics)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — ${targeting.card.name} targets ${spec.hint}.`);
         return;
@@ -5484,8 +5488,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule(`"${card.name}" targets any number of creatures — this engine can't ask for that yet, so the card stays in your hand.`);
       return;
     }
-    // If it's Grow from the Ashes, show kicker choice modal first
-    if ((card.name || '').toLowerCase() === 'grow from the ashes') {
+    // The kicker question, first — before targets, because a kicked spell
+    // can aim differently (EDHREC cluster 105, Tear Asunder's "If this spell
+    // was kicked, exile target nonland permanent instead"). This used to be
+    // asked for Grow from the Ashes alone, by name; every printed Kicker line
+    // gets the question now, with its own cost and its own kicked sentence.
+    if (getKickerCost(card) && !card.chosenModes) {
       setKickerPrompt({
         isOpen: true,
         card: card,
@@ -6099,7 +6107,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // cannot ask it, so the topmost legal spell is the target — the 0.3.3 U3
     // default counterspells take — and a stack with none refuses the cast
     // rather than binning the spell at resolution.
-    const castSpec = !card.chosenModes && !groupedSpecs && !fixedTargets && !seqSpell && !isOverloaded && !explicitTargetId ? getTargetSpec(card) : null;
+    const castSpec = !card.chosenModes && !groupedSpecs && !fixedTargets && !seqSpell && !isOverloaded && !explicitTargetId ? getTargetSpec(isKicked ? { ...card, isKicked: true } : card) : null;
     if(castSpec?.zone==='graveyard'){
       const candidates=zoneTargetCandidates(castState,castSpec,'player');
       if(!candidates.length){notifyRule(`${card.name}: no legal graveyard target.`);return;}
@@ -9358,7 +9366,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // reads as "unknown" and the count is not shown.
   const targetCountOf = (seatId) => {
     if (!targeting || !podLanes) return null;
-    const spec = targeting.spec || (targeting.card ? getTargetSpec(targeting.card) : null);
+    const spec = targeting.spec || (targeting.card ? getTargetSpec(targeting.isKicked ? { ...targeting.card, isKicked: true } : targeting.card) : null);
     if (!spec) return null;
     try {
       const source = targeting.card || targeting.resolveItem?.card || targeting.equipment || null;
@@ -13004,7 +13012,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             
             <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '0 0 24px 0', lineHeight: '1.5' }}>
               You are casting <strong style={{ color: 'var(--text-primary)' }}>{kickerPrompt.card?.name}</strong>.<br />
-              Would you like to pay the kicker cost of <strong style={{ color: '#c084fc' }}>{'{2}{G}'}</strong> to search for up to <strong style={{ color: '#a78bfa' }}>two</strong> basic land cards instead of one?
+              Pay the kicker cost of <strong style={{ color: '#c084fc' }}>{formatManaCost(getKickerCost(kickerPrompt.card) || parseManaCost(''))}</strong> on top of its mana cost?
+              {/* EDHREC cluster 105 — the card's own kicked sentence, so the
+                  question says what kicking buys (Tear Asunder: "exile target
+                  nonland permanent instead"). */}
+              {(() => {
+                const line = String(kickerPrompt.card?.rulesText || '').split(/(?<=\.)\s+|\n/).find(t => /\bkicked\b/i.test(t) && !/^kicker\b/i.test(t.trim()));
+                return line ? <><br /><span style={{ color: '#a78bfa' }}>{line.trim()}</span></> : null;
+              })()}
             </p>
 
             <div style={{ display: 'flex', gap: '16px', justifyContent: 'center' }}>
@@ -13058,7 +13073,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   e.currentTarget.style.boxShadow = '0 0 15px rgba(139, 92, 246, 0.4)';
                 }}
               >
-                Pay Kicker ({'{2}{G}'})
+                Pay Kicker ({formatManaCost(getKickerCost(kickerPrompt.card) || parseManaCost(''))})
               </button>
             </div>
           </div>
