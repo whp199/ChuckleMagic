@@ -10,6 +10,7 @@ import {WARLOCK_EXILE_LINE} from './graveyardCollectorShape';
 import { protectionReplacements } from './playerProtection';
 import { protectionFrom, protectionBlocksSource } from './targeting';
 import { cardColors } from './colors';
+import { isClass, classLevelOf } from './classLevels';
 import { computeStatics } from './statics';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import {getStats} from '../services/rules';
@@ -98,6 +99,28 @@ const COUNTER_MULTIPLY =
 // EDHREC — Branching Evolution's +1/+1-only wording of the same doubler.
 const PLUS_COUNTER_MULTIPLY =
   /if one or more \+1\/\+1 counters would be put on a creature you control, (twice|three times) that many \+1\/\+1 counters are put on (?:it|that creature) instead/i;
+
+// EDHREC cluster 108 — Innkeeper's Talent's level 3: "If you would put one or
+// more counters on a permanent or player, put twice that many of each of
+// those kinds of counters on that permanent or player instead". Keyed on the
+// PUTTER (the seat whose batch places the counters), every kind, permanents
+// of any controller and players alike.
+const PUTTER_COUNTER_MULTIPLY =
+  /if you would put one or more counters on a permanent or player, put (twice|three times) that many of each of those kinds of counters on that permanent or player instead/i;
+// The Class level a line sits under: the count of level headers before it,
+// plus one (the first stage is level 1). A card that is not a Class has every
+// line at level 1.
+const LEVEL_HEADER = /^(?:\{.*\}\s*:\s*Level\s+\d|LEVEL\s+\d)/i;
+const lineLevelOf = (text, re) => {
+  const lines = String(text || '').split('\n');
+  let level = 1;
+  for (const line of lines) {
+    const header = line.trim().match(/:\s*Level\s+(\d+)/i);
+    if (header && LEVEL_HEADER.test(line.trim())) level = Number(header[1]);
+    if (re.test(line)) return level;
+  }
+  return 1;
+};
 
 // Hardened Scales, and the shape it shares with Conclave Mentor / Kalonian Hydra's
 // cousins: "that many plus N".
@@ -227,6 +250,16 @@ export const collectReplacements = (state) => {
         });
       }
 
+      // EDHREC cluster 108 — Innkeeper's Talent, at its level or above.
+      const putterM = text.match(PUTTER_COUNTER_MULTIPLY);
+      if (putterM && (!isClass(source) || classLevelOf(source) >= lineLevelOf(text, PUTTER_COUNTER_MULTIPLY))) {
+        out.push({
+          id: `${source.instanceId}:putterCounter`, source: source.name, side,
+          event: 'counter', mode: 'multiply', factor: FACTORS[putterM[1].toLowerCase()] || 2,
+          counterType: null, filter: 'permanent', byPutter: true, players: true
+        });
+      }
+
       const plusMultiply = text.match(PLUS_COUNTER_MULTIPLY);
       if (plusMultiply) {
         out.push({
@@ -353,7 +386,7 @@ const sameCounterType = (want, actual) => {
  * stamped on the card object before insertion and never exist as a
  * mutation, so the entry path asks with the card and side given explicitly.
  */
-export const replaceCounterAmount = (state, affected, targetCard, counterType, before, replacements = null) => {
+export const replaceCounterAmount = (state, affected, targetCard, counterType, before, replacements = null, putter = null) => {
   // A negative amount is a REMOVAL and zero is no event: "if counters would
   // be put on" matches neither. Doubling Season must not double a removal,
   // and Hardened Scales must not cancel a -1 into 0.
@@ -363,9 +396,13 @@ export const replaceCounterAmount = (state, affected, targetCard, counterType, b
   const statics=computeStatics(state);
 
   const applicable = all.filter(r => {
-    if (r.side !== affected) return false;                 // "you control"
     if (r.event !== 'counter') return false;
+    // EDHREC cluster 108 — "if YOU would put": the putter's record, whoever
+    // controls the permanent; every other record is "a permanent you control".
+    if (r.byPutter ? r.side !== putter : r.side !== affected) return false;
     if (!sameCounterType(r.counterType, counterType)) return false;
+    // A player has no type line: only a record that names players reaches one.
+    if (targetCard?.isPlayerTarget) return !!r.players;
     return matchesFilter(targetCard, r.filter,statics);
   });
   if (applicable.length === 0) return { amount: before, notes: [] };
@@ -582,7 +619,7 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
       : { mutation: { ...mut, amount: -res.amount }, notes: res.notes };
   }
 
-  if (!mut || (mut.type !== 'CREATE_TOKEN' && mut.type !== 'ADD_COUNTER')) {
+  if (!mut || (mut.type !== 'CREATE_TOKEN' && mut.type !== 'ADD_COUNTER' && mut.type !== 'ADD_PLAYER_COUNTER')) {
     return { mutation: mut, notes: [] };
   }
   const before = mut.amount !== undefined ? mut.amount : 1;
@@ -594,7 +631,18 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
   if (mut.type === 'ADD_COUNTER') {
     const affected = sideOfCard(state, mut.cardId);
     const res = replaceCounterAmount(
-      state, affected, cardById(state, mut.cardId), mut.counterType || '+1/+1', before, all);
+      state, affected, cardById(state, mut.cardId), mut.counterType || '+1/+1', before, all, controller);
+    return res.amount === before
+      ? { mutation: mut, notes: [] }
+      : { mutation: { ...mut, amount: res.amount }, notes: res.notes };
+  }
+  // EDHREC cluster 108 — counters on a PLAYER (poison, energy, experience)
+  // pass the same layer: only a record that names players (Innkeeper's
+  // Talent's "on a permanent or player") reaches them.
+  if (mut.type === 'ADD_PLAYER_COUNTER') {
+    const side = mut.target || mut.side || null;
+    if (!side) return { mutation: mut, notes: [] };
+    const res = replaceCounterAmount(state, side, { isPlayerTarget: true, instanceId: side }, mut.counterType, before, all, controller);
     return res.amount === before
       ? { mutation: mut, notes: [] }
       : { mutation: { ...mut, amount: res.amount }, notes: res.notes };
@@ -875,7 +923,7 @@ export const hasReplacementEffect = (card) => {
   if(hasTypeTriggerDoubler(card)||hasSpellTriggerDoubler(card))return true;
   if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;
   if (TOKEN_MULTIPLY_CREATURE.test(text) || TOKEN_ADD_NAMED.test(text) || TOKEN_EXTRA_NAMED.test(text) || TOKEN_ONE_OF_EACH.test(text)) return true;
-  return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) ||
+  return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) || PUTTER_COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
     text.split('\n').some(line=>powerTriggerDoublerOf(line.trim())) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||

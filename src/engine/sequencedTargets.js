@@ -292,6 +292,16 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
 export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = null) => {
   if(ability.keyword==='equip' && source?.attachedTo)return null;
   const zoneSpec=triggerTargetSpec(ability);
+  // EDHREC cluster 108 — several targets of one spec on its own side (The
+  // Earth Crystal's distribution): the seat's most valuable creature takes
+  // every counter — a list of one, which the printed range allows.
+  if(zoneSpec?.max>1&&zoneSpec.ownSideOnly){
+    const statics=staticsMap||computeStatics(state);
+    const pool=legalSequencedTargets(state,zoneSpec,source,seat,statics);
+    if(!pool.length)return null;
+    const best=pool.reduce((hi,x)=>(permanentValue(x.card,statics)>permanentValue(hi.card,statics)?x:hi));
+    return {targetCardIds:[best.card.instanceId],targetCardId:best.card.instanceId};
+  }
   if(zoneSpec?.zone==='players') {
     const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat && (state[c.instanceId+'Library']||[]).length>0)
       .sort((a,b)=>state[a.instanceId+'Library'].length-state[b.instanceId+'Library'].length)[0];

@@ -850,6 +850,15 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if(reason){logs.push(`[Validator] Blocked AI equip: ${reason}`);break;}
       }
       const optionalSpec=triggerTargetSpec(ability, source);
+      // EDHREC cluster 108 — several targets of one spec (The Earth Crystal):
+      // the list is checked as a whole — its size within the printed range,
+      // distinct, each a legal choice — and stamped on the item below.
+      if(optionalSpec?.max>1){
+        const ids=Array.isArray(action.targetCardIds)&&action.targetCardIds.length?action.targetCardIds:(action.targetCardId?[action.targetCardId]:[]);
+        if(ids.length<(optionalSpec.min??1)||ids.length>optionalSpec.max||new Set(ids).size!==ids.length||
+          !ids.every(id=>zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',id))){logs.push(`[Validator] Blocked AI activation of "${source.name}": choose ${optionalSpec.hint}.`);break;}
+        action={...action,targetCardIds:ids,targetCardId:action.targetCardId||ids[0]||null};
+      } else {
       if(optionalSpec?.ownSideOnly && action.targetCardId &&
         (!optionalSpec.zone || optionalSpec.zone==='battlefield') && findPermanent(updated,action.targetCardId)?.seat!=='ai')break;
       if(optionalSpec && (!optionalSpec.zone || optionalSpec.zone==='battlefield') &&
@@ -858,6 +867,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       if(['damageTargets','stack'].includes(optionalSpec?.zone)&&!zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId))break;
       if (optionalSpec?.min===0 && action.targetCardId &&
           !zoneTargetLegal(updated,{...optionalSpec,sourceCard:source},'ai',action.targetCardId)) break;
+      }
       if (!sandboxMode && !validateCosts(ability, source, updated, 'ai', { manaSolvable: true }).ok) break;
       let producedMana = null, producedRestriction = null;
       const allocation=allocatedManaShape(ability);

@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 107
+# EDHREC gaps after cluster 108
 
-The fixed top-1,000 audit has 57 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 53 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -158,7 +158,14 @@ Wishclaw Talisman's wish counters and its hand-over to the opponent of the
 controller's choice, and Finale of Devastation's library-or-graveyard search
 with its threshold pump.
 
-The fixed set now has 964 executable buckets and 1,754/1,830 served rows.
+[Cluster 108](milestones/edhrec-counters.md) serves the counters family:
+The Earth Crystal's distribution decided by the target count, Midnight
+Clock's twelfth hour (counters of every kind are an event now), Innkeeper's
+Talent's ward for countered permanents and its putter-keyed, level-gated
+doubling (players included), and Terrasymbiosis's once-a-turn draw of the
+counters its controller put.
+
+The fixed set now has 965 executable buckets and 1,759/1,830 served rows.
 Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
 as totals. The work below remains; arbitrary valid Commander decks are not
 fully supported.
@@ -172,7 +179,7 @@ fully supported.
   armor, and Blightsteel's graveyard replacement.
 - Continuous effects: conditional control/permission effects.
 - Targets and continuations: conditional removal, modal mixed targets,
-  counter movement/distribution, optional repeated
+  counter movement onto several creatures (Forgotten Ancient), optional repeated
   sacrifices, multi-graveyard return, and combined blink/search.
 - Events and linked state: multi-attacker and
   combined draw/cast triggers, draw-step replacement with delayed hand
@@ -210,20 +217,16 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Archdruid's Charm | 0/1 |
 | Trouble in Pairs | 0/2 |
 | Caretaker's Talent | 4/5 |
-| Midnight Clock | 3/4 |
 | Windbrisk Heights | 2/4 |
-| Innkeeper's Talent | 3/5 |
 | Springheart Nantuko | 1/2 |
 | Life from the Loam | 0/2 |
 | Curse of Opulence | 1/2 |
 | Spelunking | 0/2 |
-| The Earth Crystal | 2/3 |
 | Elspeth, Storm Slayer | 3/4 |
 | Chimil, the Inner Sun | 1/2 |
 | Collective Resistance | 0/2 |
 | Coruscation Mage | 1/2 |
 | Liliana, Dreadhorde General | 3/4 |
-| Terrasymbiosis | 0/1 |
 | Boromir, Warden of the Tower | 2/3 |
 | Breach the Multiverse | 0/1 |
 | Tempt with Discovery | 0/1 |

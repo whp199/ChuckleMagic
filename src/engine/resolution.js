@@ -58,6 +58,7 @@ import {sharedDrawShape,sharedDrawTargetSpec} from './sharedDrawShape';
 import {discardDrawShape,resolveDiscardDraw} from './discardDraw';
 import {apnapSort} from './seats';
 import {resolveUndying} from './undying';
+import {effectiveTypeLine} from './replacements';
 import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveSacrificeRoll} from './sacrificeRoll';
@@ -153,7 +154,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec } from './effects';
 import {
-  toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter,
+  toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, distributeCountersShape,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -2535,6 +2536,28 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (card.isAbility && card.ability && soleFight(card.ability)) {
     return resolveFightAbility({ state, item, card, controller, ctx });
   }
+  // EDHREC cluster 108 — The Earth Crystal's "Distribute two +1/+1 counters
+  // among one or two target creatures you control": the announced targets
+  // decide the split — both counters on a lone target, one each on two. A
+  // target that left or stopped being the controller's creature is skipped;
+  // its share is not redistributed (CR 601.2d: the division was fixed at
+  // activation); none left fizzles the ability.
+  if (card.isAbility && card.ability && distributeCountersShape(card.ability)) {
+    const shape = distributeCountersShape(card.ability);
+    const announced = [...new Set(item.targetCardIds?.length ? item.targetCardIds : (item.targetCardId ? [item.targetCardId] : []))];
+    const statics = computeStatics(state);
+    const live = announced.filter(id => {
+      const found = findPermanent(state, id);
+      return found && !found.card.phasedOut && found.seat === controller && /\bcreature\b/i.test(effectiveTypeLine(found.card, statics));
+    });
+    if (!live.length) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
+    const each = Math.max(1, Math.floor(shape.amount / announced.length));
+    const name = card.originalCard?.name || card.name;
+    return { handled: true, state: applyMutations({ ...popStack(state),
+      logHistory: [...state.logHistory, `"${name}": ${live.map(id => `${each} ${shape.counterType} counter${each === 1 ? '' : 's'} on "${findPermanent(state, id).card.name}"`).join(', ')}.`] },
+    live.map(cardId => ({ type: 'ADD_COUNTER', cardId, counterType: shape.counterType, amount: each })),
+    controller, { ...ctx, resolvingCard: card }) };
+  }
   if (isRealCard && !card.isOverloaded) {
     const fightSpells = compiledSpellEffects(card);
     if (fightSpellShape(fightSpells)) return resolveFightSpell({ state, item, card, controller, ctx });
@@ -3268,7 +3291,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // opponent-scoped free may would otherwise never match here and the
         // enactor would decide it.
         subjectController: item.triggerContext.subjectController || controller,
-        subject: subj, state
+        subject: subj, state,
+        // EDHREC cluster 108 — the event's facts, as every other match site
+        // spreads them: the counters-placed matcher reads the kind, the
+        // amount and the putter (Terrasymbiosis).
+        ...(item.triggerContext.payload || {})
       });
       mgAbility = matched.find(a => soleMayGateShape(a)) || null;
       if (mgAbility) break;
@@ -3276,7 +3303,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (mgAbility) {
       const shape = soleMayGateShape(mgAbility);
       const mctx = { controller, sourceCard: original, targetId: null, state,
-        subject: subject0, damage: item.triggerContext.payload?.damage };
+        subject: subject0, damage: item.triggerContext.payload?.damage,
+        // EDHREC cluster 108 — "draw that many cards": the counters placed.
+        amount: item.triggerContext.payload?.amount };
       const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
       if(shape.may.some(e=>e.kind==='draw'&&Number.isFinite(e.amount)&&!canChooseDraw(state,controller,e.amount)))
         return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
@@ -3300,7 +3329,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             preMutations,
             mayEffects: shape.may,
             ...(pickerAtom ? { pickerAtom } : {}),
-            subject: subject0
+            subject: subject0,
+            // EDHREC cluster 108 — the event's number, for "that many".
+            ...(Number.isFinite(item.triggerContext.payload?.amount) ? { amount: item.triggerContext.payload.amount } : {})
           }]
         };
       }

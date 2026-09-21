@@ -1,5 +1,26 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.22.0: cluster 108 — the counters family
+(2026-09-21).** [The counters milestone](milestones/edhrec-counters.md)
+serves The Earth Crystal (the distribution decided by the target count, an
+activated ability with several targets of one spec on both seats), Midnight
+Clock (counters of every kind are an event; the twelfth hour shuffles hand
+and graveyard away, draws seven and exiles the Clock), Innkeeper's Talent
+(ward for countered permanents at level 2; the putter-keyed, level-gated
+doubling of every counter kind on permanents and players at level 3) and
+Terrasymbiosis (the observed counters-you-put trigger, the may-draw of that
+many, once each turn). Validation: 11,434 passing tests plus one expected
+failure across 626 files; lint and the vite build pass with the standing
+warnings; the fixed audit is 965 executable buckets, 1,759/1,830 served rows
+and 53 gap cards (964 / 1,754 / 57 after cluster 107) with no regressions;
+presets and the supplied corpus unchanged; the three human choices driven in
+the dev browser through the real controls; a fresh four-seat Practice pod
+passed in 102 s with zero stalls or validator refusals. Left on the list:
+Forgotten Ancient's counter movement onto several creatures (a division
+session for counters), Elspeth, Storm Slayer's "until your next turn"
+(no duration outlives the turn today), Ripples of Potential, Promise of
+Loyalty. Neither support milestone is complete.
+
 **Development checkpoint after 0.22.0: cluster 107 — the shared searches
 (2026-09-21).** [The shared-searches milestone](milestones/edhrec-shared-searches.md)
 serves Field of Ruin (every player searches: the engine seats by policy, as

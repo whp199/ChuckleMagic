@@ -24,6 +24,29 @@ each-player basic-land search, Wishclaw Talisman's hand-over and Finale of
 Devastation's library-or-graveyard search are the nearest — then expand toward
 arbitrary valid Commander decks. Neither support milestone is complete.
 
+**2026-09-21 (later) — EDHREC cluster 108, [the counters
+family](milestones/edhrec-counters.md).** The Earth Crystal's "Distribute two
++1/+1 counters among one or two target creatures you control" (the target
+count decides the split; an activated ability whose one spec allows several
+targets now reaches the zone-target choice for the human and a list the
+validator and executor check as a whole; the engine seat puts everything on
+its most valuable creature), Midnight Clock's twelfth hour (counters of every
+kind are an event now; the ordinal trigger fires on the placement that crosses
+it; hand and graveyard shuffled into the library, seven drawn, the Clock
+exiled), Innkeeper's Talent (level 2's ward for permanents with counters, a
+live keyword grant; level 3's doubling keyed on the putter, every kind,
+permanents of any controller and players, gated on the line's Class level —
+the replacement layer had no level gate) and Terrasymbiosis (the observed
+counters-placed trigger with the putter in its payload, "draw that many" from
+the event's amount through the may-gate, "Do this only once each turn"
+hoisted). Fixed audit 964 → 965 buckets, 1,754 → 1,759 of 1,830 rows,
+57 → 53 gap cards; presets and the supplied corpus unchanged; no
+regressions. Suite 11,434 + 1 expected fail / 626 files. Driven in the
+browser (`scripts/drive-counters.mjs`); a fresh four-seat Practice pod passed
+in 102 s with zero stalls or refusals. Left on the list: Forgotten Ancient's
+counter movement onto several creatures, Elspeth's "until your next turn"
+flying, Ripples of Potential, Promise of Loyalty.
+
 **2026-09-21 — EDHREC cluster 107, [the shared
 searches](milestones/edhrec-shared-searches.md).** Field of Ruin's "each
 player searches" (the search atom addressed to every player; the rung walks

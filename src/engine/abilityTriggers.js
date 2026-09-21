@@ -53,6 +53,12 @@ const EVENT_PATTERNS = [
   [/^whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)$/i,'sacrificed'],
   [/^whenever you create a token$/i,'tokenCreated'],
   [/^whenever one or more \+1\/\+1 counters are put on this creature$/i,'countersPlaced'],
+  // EDHREC cluster 108 — the observer form (Terrasymbiosis: "whenever you put
+  // one or more +1/+1 counters on a creature you control") and the ORDINAL
+  // form on the source itself (Midnight Clock: "when the twelfth hour
+  // counter is put on this artifact"), both on the counters-placed event.
+  [/^whenever you put one or more \+1\/\+1 counters on a creature you control$/i,'countersPlaced'],
+  [/^when the \w+ [\w+/-]+ counter is put on this \w+$/i,'countersPlaced'],
   [/\bbecomes the target of\b/i, 'becameTarget'],
   [/\bbecomes blocked\b/i, 'becomesBlocked'],
   [/whenever a player mills one or more creature cards/i, 'milled'],
@@ -175,6 +181,9 @@ export const triggerEventOf = (condition) => {
  * enters half never fired. Only the printed compound is special-cased —
  * generalising "or" over arbitrary conditions would guess.
  */
+// EDHREC cluster 108 — the ordinal words an "Nth counter" trigger prints.
+const ORDINALS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, twentieth: 20 };
+
 export const triggerEventsOf = (condition) => {
   const text = String(condition || '');
   if(HOST_DEPARTURE_RETURN.test(text))return ['leavesBattlefield'];
@@ -366,8 +375,29 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   if(isMagecraftTrigger(ability.trigger))return controller===subjectController&&!!subject&&/\b(?:instant|sorcery)\b/i.test(subject.typeLine||'');
   if(subject?.isToken&&/\bnontoken\b/i.test(ability.trigger||''))return false;
-  if(eventType==='countersPlaced')return subject?.instanceId===card.instanceId &&
-    (ctx.counterType ?? ctx.payload?.counterType)==='+1/+1' && (ctx.amount ?? ctx.payload?.amount)>0;
+  if(eventType==='countersPlaced'){
+    const counterType=ctx.counterType ?? ctx.payload?.counterType, amount=ctx.amount ?? ctx.payload?.amount;
+    // EDHREC cluster 108 — "whenever you put one or more +1/+1 counters on a
+    // creature you control": the counters were put by the listener's
+    // controller (the batch that placed them) on a creature that controller
+    // controls; the listener itself is a creature too, so it counts.
+    if(/^whenever you put one or more \+1\/\+1 counters on a creature you control$/i.test(ability.trigger||'')){
+      const by=ctx.by ?? ctx.payload?.by;
+      return !!subject && counterType==='+1/+1' && amount>0 && subjectController===controller && (!by || by===controller) &&
+        /\bcreature\b/i.test(subject.typeLine||'');
+    }
+    // EDHREC cluster 108 — "when the twelfth hour counter is put on this
+    // artifact" (Midnight Clock): the Nth counter of that kind arrived in this
+    // placement — the total after it reached N, and was below N before.
+    const ordinal=String(ability.trigger||'').match(/^when the (\w+) ([\w+/-]+) counter is put on this \w+$/i);
+    if(ordinal){
+      const n=ORDINALS[ordinal[1].toLowerCase()] ?? (/^\d+(?:st|nd|rd|th)$/i.test(ordinal[1])?parseInt(ordinal[1],10):null);
+      const total=ctx.total ?? ctx.payload?.total;
+      return subject?.instanceId===card.instanceId && n!==null && counterType===ordinal[2].toLowerCase() && amount>0 &&
+        Number.isFinite(total) && total>=n && total-amount<n;
+    }
+    return subject?.instanceId===card.instanceId && counterType==='+1/+1' && amount>0;
+  }
   if(['sacrificed','tokenCreated'].includes(eventType)){
     const compound=/^whenever you create or sacrifice a token$/i.test(ability.trigger);
     const match=String(ability.trigger||'').match(/^whenever (you|a player|an opponent) (?:creates?|sacrifices?) (?:a|an) (permanent|token|Clue)$/i);

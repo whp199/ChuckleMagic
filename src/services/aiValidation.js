@@ -661,6 +661,23 @@ export const validateAiAction = (state, action) => {
       // fight) refuses the source itself, as the player's picker does.
       const abilitySpec = triggerTargetSpec(ability, found.card);
       if (abilitySpec?.min===0 && !action.targetCardId) return {ok:true,action:{...action,abilityId:ability.id}};
+      // EDHREC cluster 108 — several targets of one spec ("one or two target
+      // creatures you control", The Earth Crystal): `targetCardIds`, sized to
+      // the printed range, distinct, each legal on the named side.
+      if (abilitySpec?.max > 1) {
+        const ids = Array.isArray(action.targetCardIds) && action.targetCardIds.length ? action.targetCardIds : (action.targetCardId ? [action.targetCardId] : []);
+        const min = abilitySpec.min ?? 1;
+        if (ids.length < min || ids.length > abilitySpec.max) {
+          return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint} — pass targetCardIds with ${min === abilitySpec.max ? min : `${min} to ${abilitySpec.max}`} battlefield instance ids.`, action };
+        }
+        if (new Set(ids).size !== ids.length) return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s targets must be different permanents.`, action };
+        const bad = ids.find(id => !zoneTargetLegal(state, { ...abilitySpec, sourceCard: found.card }, 'ai', id));
+        if (bad) {
+          const hit = findOnBattlefield(state, bad);
+          return { ok: false, reason: `ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint}, and ${hit ? `"${hit.card.name}"` : bad} is not one (or can't be targeted).`, action };
+        }
+        return { ok: true, action: { ...action, abilityId: ability.id, targetCardIds: ids, targetCardId: action.targetCardId || ids[0] } };
+      }
       if (['graveyard','players','damageTargets','stack'].includes(abilitySpec?.zone)) return zoneTargetLegal(state,{...abilitySpec,sourceCard:found.card},'ai',action.targetCardId)
         ? {ok:true,action:{...action,abilityId:ability.id}} : {ok:false,action,reason:'Choose a legal target in the required zone.'};
       if (abilitySpec) {
@@ -1031,6 +1048,11 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      the compiled atom's emission (Aggravated Assault,
       //                      Aurelia, Moraug …), withheld on ADD_END_STEP's
       //                      reasoning — turn structure is the engine's alone.
+      //   SHUFFLE_ZONES_INTO_LIBRARY
+      //                      EDHREC cluster 108: Midnight Clock's twelfth hour
+      //                      shuffles a hand and a graveyard into a library —
+      //                      the compiled trigger's emission; a model minting
+      //                      one would reset any zone it liked.
       //   SEARCH_LIBRARY_POLICY
       //                      EDHREC cluster 107: a seat the engine answers for
       //                      searches its own library by the search rung's

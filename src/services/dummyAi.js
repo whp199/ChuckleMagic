@@ -293,6 +293,10 @@ const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage
 
 const abilityValue = (ability,state,source) => {
   if(ability.effects?.length===1&&ability.effects[0].kind==='moveCounter')return 3;
+  // EDHREC cluster 108 — The Earth Crystal's distribution: counters on the
+  // seat's best creature, worth its cost whenever it has one.
+  if(ability.effects?.length===1&&ability.effects[0].kind==='distributeCounters')
+    return (state?.aiBattlefield||[]).some(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,computeStatics(state))))?4:0;
   // EDHREC cluster 61 — an additional combat phase (Aggravated Assault,
   // Najeela): worth it in the seat's own second main phase, with a creature
   // that attacked this turn still standing to attack again; a combat-time

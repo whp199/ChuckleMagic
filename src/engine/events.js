@@ -1287,9 +1287,19 @@ export const EVENT_CATALOG = {
     fallbackRules: (card) => card.rulesText || `Cycle trigger of ${card.name}.`,
     stackLog: (names) => `[Cycle] ${names.map(n => `"${n}"`).join(', ')} trigger(s) pushed onto the Stack.`
   },
+  // EDHREC cluster 108 — OBSERVED now (it was subject-only): the permanent the
+  // counters landed on still fires its own "whenever one or more +1/+1
+  // counters are put on this creature" (and Midnight Clock's "when the
+  // twelfth hour counter is put on this artifact"), and an observer on the
+  // same side fires for counters its controller put on a creature it
+  // controls (Terrasymbiosis). The payload carries the kind, the amount, the
+  // total after placement and the seat whose batch placed them.
   countersPlaced: {
-    mode:'subject',forceStack:true,
-    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i],
+    mode:'observed',forceStack:true,checkSubject:true,
+    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i],
+    selfMatches:(card,event,state)=>!event ? /counters? (?:are|is) put on this/i.test(card.rulesText||'')
+      : matchTriggeredAbilities(card,'countersPlaced',{controller:event.controller,subjectController:event.controller,subject:card,state,...(event.payload||{})}).length>0,
+    observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'countersPlaced',{controller,subjectController:event?.controller,subject:event?.subject,state,...(event?.payload||{})}).length>0,
     idSuffix:'_counters_placed',stackName:card=>`${card.name} Counter Trigger`,fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} trigger(s) after counters are placed.`
   },

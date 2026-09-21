@@ -1541,6 +1541,26 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           });
         }
 
+        // EDHREC cluster 108 — "Permanents you control with counters on them
+        // have ward {1}" (Innkeeper's Talent's level 2): a keyword-only grant
+        // gated on the target carrying a counter of any kind, read live each
+        // time the map is built. The Class level gates the sentence upstream.
+        const countered = sentence.match(/^(creatures?|permanents?) you control with (?:a |one or more )?counters? on (?:them|it) (?:have|has) (.+)$/i);
+        if (countered) {
+          if (conditionalTail(countered[2])) return;
+          const kws = expressibleKeywords(countered[2], parseKeywords(countered[2]));
+          const params = keywordParamsFrom(countered[2]);
+          if (kws.length === 0 && Object.keys(params).length === 0) return;
+          const wantsCreature = /^creature/i.test(countered[1]);
+          field.forEach(target => {
+            if (wantsCreature && !isCreature(target)) return;
+            if (!Object.values(normalizeCounters(target)).some(n => n > 0)) return;
+            const rec = ensure(target.instanceId);
+            grantParams(rec, params, source);
+            grantKeywords(rec, kws, source);
+          });
+          return;
+        }
         // Keyword-only grants ("Other artifacts you control have ward {2}").
         // No P/T, and the target need not be a creature.
         const g = sentence.match(GRANT_RE);
@@ -2955,6 +2975,13 @@ export const ownsStaticGrant = (card) => {
       // readable subject is served whatever keyword the tail drops, because
       // the P/T half always lands. Edit both, in the same commit.
       if (!conditionalTail(m[7]) && expressibleSubject(subtypeWords(sub))) return true;
+    }
+    // EDHREC cluster 108 — MIRRORS the scan's countered-permanent grant
+    // (Innkeeper's Talent's ward for permanents with counters). Edit both.
+    const countered = sentence.match(/^(creatures?|permanents?) you control with (?:a |one or more )?counters? on (?:them|it) (?:have|has) (.+)$/i);
+    if (countered) {
+      if (conditionalTail(countered[2])) return false;
+      return expressibleKeywords(countered[2], parseKeywords(countered[2])).length > 0 || Object.keys(keywordParamsFrom(countered[2])).length > 0;
     }
     const g = sentence.match(GRANT_RE);
     if (!g) return false;

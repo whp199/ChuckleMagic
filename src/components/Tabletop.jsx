@@ -4865,7 +4865,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // a "then if …" reads the state its own siblings just changed (Cemetery
       // Tampering's mill three is what crosses its own twenty-card threshold).
       const { head, tail } = splitAtCondition(req.mayEffects);
-      const ctxFor = (state) => ({ controller: 'player', sourceCard: req.sourceCard, targetId: null, state, subject: req.subject });
+      // EDHREC cluster 108 — the event's number ("draw that many cards").
+      const ctxFor = (state) => ({ controller: 'player', sourceCard: req.sourceCard, targetId: null, state, subject: req.subject,
+        ...(Number.isFinite(req.amount) ? { amount: req.amount } : {}) });
       const afterHead = applyMutations(
         { ...prev, logHistory: [...prev.logHistory, `[May] "${req.sourceCardName}": PLAYER takes it — ${req.effectText}`] },
         toMutations({ effects: head }, ctxFor(prev)), 'player', { tokensData });
@@ -6762,6 +6764,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (abilitySpec?.min===0 && !targetCardId) {
       setZoneTargetChoice({card,ability,spec:{...abilitySpec,sourceCard:card},payment,cost,chosen,xValue});return;
     }
+    // EDHREC cluster 108 — an ability that takes SEVERAL targets of one spec
+    // ("one or two target creatures you control", The Earth Crystal): the
+    // zone-target choice collects them; the activation carries the list.
+    if (abilitySpec?.max > 1 && !targetCardId) {
+      const spec={...abilitySpec,sourceCard:card};
+      if(zoneTargetCandidates(state,spec,'player').length<(abilitySpec.min??1)){notifyRule(`"${card.name}": there is no legal target for that ability.`);return;}
+      setZoneTargetChoice({card,ability,spec,payment,cost,chosen,xValue});return;
+    }
     if (abilitySpec && !targetCardId) {
       // CR 601.2c: an ability with no legal target cannot be activated at all,
       // so refuse BEFORE charging anything rather than after.
@@ -6816,7 +6826,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     setZoneTargetChoice(null);
     if(choice.modalSession){advanceModalTargeting(choice.modalSession,ids);return;}
-    if(choice.ability)finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardId:id});
+    if(choice.ability)finalizeAbilityActivation(choice.card,choice.ability,{...choice,targetCardId:id,...(choice.spec.max>1?{targetCardIds:ids}:{})});
     else executeCastSpell(choice.card,choice.isKicked,id,choice.addlChoice,{isOverloaded:choice.isOverloaded,skipOverload:choice.skipOverload});
   };
 
@@ -7340,7 +7350,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               // it picks from must be read AFTER `base` above: Overlord of the
               // Balemurk mills four first, and those four are legal choices.
               pickerAtom: request.pickerAtom || null,
-              subject: request.subject || null
+              subject: request.subject || null,
+              ...(Number.isFinite(request.amount) ? { amount: request.amount } : {})
             });
             return base;
           });

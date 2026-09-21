@@ -1359,6 +1359,26 @@ const EFFECT_TEMPLATES = [
   // the rung in engine/cardSelectionResolution.js asks a human and answers
   // by policy for a practice seat.
   { re: /^put any number of cards from your hand on the bottom of your library, then draw that many cards plus one\.?$/i, build: () => ({ kind: 'handBottomDraw', plus: 1 }) },
+  // EDHREC cluster 108 — "draw that many cards" (Terrasymbiosis): the number
+  // the trigger's event carried — the counters just placed — read off the
+  // context by the emitter, which emits nothing without one.
+  { re: /^draw that many cards\.?$/i, build: () => ({ kind: 'draw', who: 'you', amount: 'thatMany' }) },
+  // EDHREC cluster 108 — "Do this only once each turn" is the once-per-turn
+  // rider in its imperative wording (Terrasymbiosis); hoisted like "This
+  // ability triggers only once each turn".
+  { re: /^do this only once each turn\.?$/i, build: () => ({ kind: 'oncePerTurn' }) },
+  // EDHREC cluster 108 — The Earth Crystal's "Distribute two +1/+1 counters
+  // among one or two target creatures you control": the TARGET COUNT decides
+  // the split (both on one, one each on two), so no division is asked. Read
+  // only when the count equals the counters — "three among one or two" would
+  // leave a 2/1 or 1/2 choice this shape cannot express.
+  {
+    re: /^distribute (two|three|four) \+1\/\+1 counters among (one or two|one, two, or three|one, two, three, or four) target creatures you control\.?$/i,
+    build: (m) => {
+      const amount = toCount(m[1]), max = m[2].split(/,|\bor\b/).filter(s => s.trim()).length;
+      return amount === max ? { kind: 'distributeCounters', counterType: '+1/+1', amount, min: 1, max, target: 'creature you control' } : { kind: 'unparsed' };
+    }
+  },
   // EDHREC cluster 67 — Sevinne's Reclamation's rider rides its graveyard
   // return (engine/graveyardReturns.js reads the pair). Never emits: the copy
   // is the caster's decision. Chain of Vapor's line is read whole below.
@@ -5042,6 +5062,10 @@ const parseSentence = (sentence, depth = 0) => {
   const diceCounters = sentence.match(/^if the result is greater than the damage dealt or the result is (\d+), double the number of \+1\/\+1 counters on that creature$/i);
   if (diceCounters) return [{ kind: 'resultDoubleSubjectCounters', alwaysOn: Number(diceCounters[1]), raw: sentence }];
   if (/^sacrifice (?:it|this (?:creature|permanent|token|artifact|enchantment|land|planeswalker|battle))$/i.test(sentence)) return [{ kind: 'sacrificeSelf', raw: sentence }];
+  // EDHREC cluster 108 — "Exile this artifact" as an EFFECT (Midnight Clock's
+  // twelfth hour), the exile sibling of the self-sacrifice: the source
+  // permanent leaves for exile when it is still the object that triggered.
+  if (/^exile (?:this (?:artifact|creature|permanent|enchantment|land|planeswalker)|~)$/i.test(sentence)) return [{ kind: 'exileSelfPermanent', raw: sentence }];
   if (/^Ferocious — /i.test(sentence)) return parseSentence(sentence.replace(/^Ferocious — /i, ''), depth + 1);
   // Deck D — the noun phrase grew a closed adjective slot and a scope tail:
   // "each NONLEGENDARY creature" (Piru, the Volatile's death trigger), "each
@@ -5551,6 +5575,12 @@ export const parseEffectAtoms = (right) => {
     const token=parseTokenSpec(`create ${playerSequence[2]}`);
     if(token)return [{kind:'playerSequence',steps:[{kind:'draw',amount:toCount(playerSequence[1])},token],raw:wholeText}];
   }
+  // EDHREC cluster 108 — Midnight Clock's twelfth hour: "shuffle your hand and
+  // graveyard into your library, then draw seven cards. Exile this artifact."
+  // Read whole so the draw cannot land without the shuffle before it.
+  const clockStrikes=wholeText.match(/^shuffle your hand and graveyard into your library, then draw (\w+) cards?\. Exile (?:this artifact|~)\.?$/i);
+  if(clockStrikes&&toCount(clockStrikes[1])!==null)return [{kind:'shuffleZonesIntoLibrary',zones:['hand','graveyard'],raw:wholeText},
+    {kind:'draw',who:'you',amount:toCount(clockStrikes[1]),raw:wholeText},{kind:'exileSelfPermanent',raw:wholeText}];
   const passRoll=wholeText.match(/^roll a d(\d+) and create a number of (.+?) tokens equal to the result\. The player to your (right|left) gains control of this artifact\.?$/i);
   if(passRoll){
     const token=parseTokenSpec(`create a ${passRoll[2]} token`);
@@ -8044,6 +8074,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  */
 const RUNG_ONLY_EFFECT_KINDS = [
   'storeDepartedCounters', 'moveSelfCounters', 'moveCounter', 'targetedStackCopy', 'exileUntil',
+  // EDHREC cluster 108 — the split is the resolution rung's, by the target count.
+  'distributeCounters',
   'returnControlledLand',
   'returnDepartedSelf',
   'returnDepartedBattlefield',
@@ -9498,6 +9530,9 @@ export const xBoundToTargetMv = (ability) =>
 
 export const decisionServedActivated = (ability) => {
   if(counterMovementShape(ability))return true;
+  // EDHREC cluster 108 — The Earth Crystal's distribution: the announced
+  // targets decide the split; the rung places the counters.
+  if (ability?.kind === 'activated' && distributeCountersShape(ability)) return true;
   if (['activated','loyalty'].includes(ability?.kind) && targetedCopyShape(ability)) return true;
   if(['activated','loyalty'].includes(ability?.kind)&&librarySelectionShape(ability))return true;
   if(commanderHandShape(ability))return true;
@@ -10091,8 +10126,25 @@ export const hasTargetedEffect = (ability) => !!targetedCopyShape(ability) || !!
  * single-targetId stack item cannot express — null, enactor. `optional`
  * carries "up to one" / "you may": declining is a real answer.
  */
+/**
+ * EDHREC cluster 108 — The Earth Crystal's distribution, the ability's only
+ * effect: `{ counterType, amount, min, max }`. The activation collects one
+ * to `max` of the controller's creatures; the rung splits the counters by
+ * the count chosen.
+ */
+export const distributeCountersShape = (ability) =>
+  ability?.effects?.length === 1 && ability.effects[0].kind === 'distributeCounters' ? ability.effects[0] : null;
+const distributeCountersSpec = (ability) => {
+  const shape = distributeCountersShape(ability);
+  if (!shape) return null;
+  return { zone: 'battlefield', min: shape.min, max: shape.max, ownSideOnly: true,
+    hint: `${shape.max === 2 ? 'one or two' : `up to ${shape.max}`} creatures you control`,
+    legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) };
+};
+
 export const triggerTargetSpec = (ability, source = null) => {
   if(counterStorageShape(ability)?.kind==='moveSelfCounters')return {hint:'creature',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
+  const distribute = distributeCountersSpec(ability); if (distribute) return distribute;
   const copy = targetedCopySpec(ability); if (copy) return copy;
   const drawAfter=drawAfterTargetSpec(ability);if(drawAfter)return drawAfter;
   const reveal=revealedHandTargetSpec(ability);if(reveal)return reveal;
@@ -10892,6 +10944,15 @@ export const toMutations = (ability, ctx = {}) => {
       }
       case 'draw': {
         if(e.optional&&Number.isFinite(e.amount)&&!canChooseDraw(state,controller,e.amount))break;
+        // EDHREC cluster 108 — "draw that many cards" (Terrasymbiosis): the
+        // counters the trigger's event placed, carried in the context; no
+        // number means nothing is drawn rather than a guess.
+        if (e.amount === 'thatMany') {
+          const n = Number.isFinite(ctx.amount) ? ctx.amount : Number.isFinite(ctx.payload?.amount) ? ctx.payload.amount : null;
+          if (n === null || n <= 0) break;
+          out.push({ type: 'DRAW_CARDS', controller, amount: n });
+          break;
+        }
         // EDHREC cluster 66 — "the number of cards in your hand plus one"
         // (Sea Gate Restoration): the controller's hand as it stands when the
         // spell resolves, which no longer holds the spell.
@@ -11925,6 +11986,19 @@ export const toMutations = (ability, ctx = {}) => {
         else out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name}: ${labelFor(controller)} cannot sacrifice the original permanent.` });
         break;
       }
+      // EDHREC cluster 108 — "Exile this artifact" (Midnight Clock): the same
+      // object-identity rule as the self-sacrifice, to exile.
+      case 'exileSelfPermanent': {
+        const id = sourceCard?.instanceId,live=state&&allOf(state,'Battlefield').find(c=>c.instanceId===id);
+        if (live&&!live.phasedOut&&(live.enteredAt??null)===(sourceCard?.enteredAt??null)) out.push({ type: 'MOVE_CARD', cardId: id, to: 'exile' });
+        else out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name}: the original permanent is no longer on the battlefield to exile.` });
+        break;
+      }
+      // EDHREC cluster 108 — Midnight Clock's "shuffle your hand and graveyard
+      // into your library": every card of the named zones, then a shuffle.
+      case 'shuffleZonesIntoLibrary':
+        out.push({ type: 'SHUFFLE_ZONES_INTO_LIBRARY', controller, zones: e.zones, sourceName: sourceCard?.name || null });
+        break;
       case 'regenerateSelf':
         if (sourceCard?.instanceId) out.push({type:'ADD_REGENERATION_SHIELD',cardId:sourceCard.instanceId});
         break;

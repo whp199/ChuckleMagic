@@ -2552,12 +2552,36 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           if (hit) logs.push(`Placed ${countAmt} ${type} counter(s) on card ID "${cardId}".`);
           const permanent = countAmt > 0 && findPermanent(updated,cardId);
-          if(permanent && !permanent.card.phasedOut && type === '+1/+1'){
+          // EDHREC cluster 108 — every counter kind is an event now (Midnight
+          // Clock counts hour counters); the matchers decide who cares. The
+          // payload names the total after placement and the seat whose batch
+          // placed them ("whenever YOU put …").
+          if(permanent && !permanent.card.phasedOut){
             updated=emitEvent({...updated,logHistory:logs.splice(0)},
-              {type:'countersPlaced',subject:permanent.card,controller:permanent.seat,payload:{counterType:type,amount:countAmt}},
+              {type:'countersPlaced',subject:permanent.card,controller:permanent.seat,
+                payload:{counterType:type,amount:countAmt,total:normalizeCounters(permanent.card)[type]||0,by:asSeat(controller,null)}},
               {...ctx,deferTriggerAnnouncement:true}).state;
             logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           }
+          break;
+        }
+        // EDHREC cluster 108 — Midnight Clock's twelfth hour: every card of the
+        // named zones goes into its owner's library, which is then shuffled.
+        case 'SHUFFLE_ZONES_INTO_LIBRARY': {
+          const seat = asSeat(mut.controller || controller, 'ai');
+          const zones = Array.isArray(mut.zones) ? mut.zones : ['hand', 'graveyard'];
+          const libKey = zoneKey(seat, 'Library');
+          let moved = 0;
+          for (const zone of zones) {
+            const key = zoneKey(seat, zone === 'hand' ? 'Hand' : zone === 'graveyard' ? 'Graveyard' : 'Exile');
+            const cards = updated[key] || [];
+            if (!cards.length) continue;
+            moved += cards.length;
+            updated[libKey] = [...(updated[libKey] || []), ...cards.map(c => ({ ...c, tapped: false }))];
+            updated[key] = [];
+          }
+          updated[libKey] = shuffle(updated[libKey] || []);
+          logs.push(`${labelFor(seat)} shuffles their ${zones.join(' and ')} into their library (${moved} card${moved === 1 ? '' : 's'})${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
 
