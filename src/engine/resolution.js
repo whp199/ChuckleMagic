@@ -67,6 +67,7 @@ import {resolveExploit} from './exploit';
 import {resolveOpponentSequence} from './opponentSequence';
 import {resolveRevealEntry} from './revealEntry';
 import {completeLibraryEntry, shouldDeferLibraryEntry, finishSearchSpell} from './libraryEntry';
+import {policySearchPicks, policySearchMutation} from './searchPolicy';
 import {auraEntryPlan} from './auraEntry';
 import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
@@ -152,7 +153,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec } from './effects';
 import {
-  toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, searchSelectionLegal,
+  toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -1315,8 +1316,12 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
   };
   let popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
   const library = popped[Z.library] || [];
-  const legal = library.filter(c => matchesSearchFilter(c, spec.filter,computeStatics(state)) &&
-    (spec.destination !== 'battlefield' || !isAura(c) || auraEntryPlan(state, c, searcher).status !== 'blocked'));
+  const admits = (c) => matchesSearchFilter(c, spec.filter,computeStatics(state)) &&
+    (spec.destination !== 'battlefield' || !isAura(c) || auraEntryPlan(state, c, searcher).status !== 'blocked');
+  // EDHREC cluster 107 — "library and/or graveyard" (Finale of Devastation):
+  // the searcher's graveyard is a second pool for the same pick.
+  const fromGraveyard = (spec.zones || []).includes('graveyard') ? (popped[Z.graveyard] || []).filter(admits) : [];
+  const legal = [...library.filter(admits), ...fromGraveyard];
   const logs = [...popped.logHistory];
 
   // The life-loss instruction still happens when no card can be found.
@@ -1333,39 +1338,31 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
     return finishAiSearch({ ...popped, [Z.library]: shuffle(library) }, item, logs, ctx, spec.afterSearchEffects);
   }
 
-  const isLand = (c) => String(c.typeLine || '').toLowerCase().includes('land');
   // 0.6.0 E4 — "up to N" (Buried Alive): pick up to spec.amount with the same
   // heuristic per pick — lands prefer a name not already on the field,
-  // anything else takes the biggest mana value first.
-  const wantN = Math.max(1, spec.amount || 1);
-  const pool = [...legal];
-  const picks = [];
-  while (picks.length < wantN && pool.length > 0) {
-    const eligible = pool.filter(c => searchSelectionLegal([...picks, c], spec.filter));
-    if (!eligible.length) break;
-    let pick;
-    if (eligible.every(isLand)) {
-      const onField = new Set([
-        ...(popped[Z.battlefield] || []).filter(isLand).map(c => c.name),
-        ...picks.map(c => c.name)
-      ]);
-      pick = eligible.find(c => !onField.has(c.name)) || eligible[0];
-    } else {
-      pick = [...eligible].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
-    }
-    picks.push(pick);
-    pool.splice(pool.indexOf(pick), 1);
-  }
+  // anything else takes the biggest mana value first. EDHREC cluster 107 —
+  // the policy lives in engine/searchPolicy.js, shared with the applier that
+  // performs a seat's search as a pre-atom; "any number" takes every legal card.
+  const picks = policySearchPicks(popped, searcher, legal, spec);
 
   const pickedIds = new Set(picks.map(c => c.instanceId));
+  const graveyardPicks = picks.filter(c => fromGraveyard.some(g => g.instanceId === c.instanceId));
   if (spec.destination === 'battlefield' && picks.some(shouldDeferLibraryEntry)) {
+    // The entry funnel lifts a graveyard pick out of the graveyard itself
+    // (`alsoGraveyard`), so the pile is handed over intact.
     return completeLibraryEntry({...popped, logHistory: logs}, {
       controller: searcher, assignments: {battlefield: picks},
       newLibrary: shuffle(library.filter(card => !pickedIds.has(card.instanceId))),
       request: {card, newStack: popped.stack, reveal: spec.reveal, afterSearchEffects:spec.afterSearchEffects,
         spellController:item.controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
+        ...(graveyardPicks.length ? {alsoGraveyard: true} : {}),
         slotConfig: [{id: 'battlefield', tapped: !!spec.tapped}]}
     }, ctx);
+  }
+  // A pick from the graveyard leaves it here; the library shuffle below never sees it.
+  if (graveyardPicks.length > 0) {
+    popped = { ...popped, [Z.graveyard]: (popped[Z.graveyard] || []).filter(c => !pickedIds.has(c.instanceId)) };
+    graveyardPicks.forEach(c => logs.push(`${Z.label} takes "${c.name}" from their graveyard.`));
   }
   popped=applyMutations({...popped,logHistory:logs.splice(0,logs.length)},[{type:'LIBRARY_SEARCHED',controller:searcher}],searcher,ctx);logs.push(...popped.logHistory);
   let updated = { ...popped, [Z.library]: shuffle(library.filter(c => !pickedIds.has(c.instanceId))) };
@@ -5966,7 +5963,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       spec = {...spec,filter:{...spec.filter,mvMax:spec.filter.mvFromSacrifice != null
         ? Math.max(0,paid[0].manaValue + spec.filter.mvFromSacrifice) : Math.max(0,Number(card.xValue)||0)}};
     }
-    if (spec?.afterSearchEffects?.length && toMutations({effects:spec.afterSearchEffects},{sourceCard:card,controller,state}).length === 0) return {handled:false};
+    // EDHREC cluster 107 — a mass pump is exempt from the emit-something
+    // guard: Finale of Devastation's pump reaches the creature the search is
+    // about to fetch, and an empty board before the search is not a refusal.
+    {
+      const guarded = (spec?.afterSearchEffects || []).filter(e => e.kind !== 'massPump');
+      if (guarded.length && toMutations({effects:guarded},{sourceCard:card,controller,state}).length === 0) return {handled:false};
+    }
     if (spec) {
       const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
 
@@ -5996,34 +5999,71 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // rider that failed; the removal riders still must have emitted.
       if (riderEffects.some(e => e.kind !== 'massGrant') && riderMutations.length === 0) return { handled: false };
 
-      if (seatIsHuman(state, searcher)) {
-        return {
-          handled: true,
-          requests: [{
-            type: 'search',
-            who: 'player',
-            sourceCardName: card.originalCard?.name || card.name,
-            cardFilter: spec.filter,
-            afterSearchEffects:spec.afterSearchEffects || [],
-            spellController:controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
-            // 0.4.2 Y3 — a tutor's life rider ("You lose 2 life") rides the
-            // same field fetch lands already use, so no second mechanism.
-            lifeCost: spec.lifeCost || 0,
-            // 0.4.3 Z1 — applied by the component layer as it pops the stack,
-            // because the request has to be answered against a board where
-            // the removal has already happened.
-            preMutations: riderMutations,
-            optional: !!spec.optional,
-            reveal: !!spec.reveal,
-            slotConfig: [{
-              id: spec.destination,
-              label: SEARCH_SLOT_LABELS[spec.destination] || 'Chosen',
-              count: spec.amount || 1,
-              tapped: spec.tapped
-            }]
-          }]
-        };
+      const sourceName = card.originalCard?.name || card.name;
+      // EDHREC cluster 107 — Wishclaw Talisman's hand-over: the opponent who
+      // takes it is the CONTROLLER's choice, settled BEFORE the search (a
+      // human's question parks with the item on the stack and re-enters
+      // stamped; a seat the engine answers for hands it to its weakest
+      // opponent; the sole opponent needs no question) and stamped on the
+      // after-search atom, which the request or the inline search carries.
+      let afterSearchEffects = spec.afterSearchEffects || [];
+      if (afterSearchEffects.some(e => e.kind === 'passControlToOpponent')) {
+        const chosen = chosenSeatFor(state, item, controller, {
+          purpose: 'passControl', among: opponentsOf(state, controller), sourceCardName: sourceName,
+          prompt: `"${sourceName}": choose the opponent who gains control of it.`
+        });
+        if (chosen.state) return { handled: true, state: chosen.state };
+        if (chosen.seat) afterSearchEffects = afterSearchEffects.map(e => e.kind === 'passControlToOpponent' ? { ...e, to: chosen.seat } : e);
       }
+      spec = { ...spec, afterSearchEffects };
+
+      // The slot's size: "any number" is every legal card in the library
+      // (at least one slot, so an empty search still opens honestly).
+      const slotCount = (seat) => spec.amount === 'any'
+        ? Math.max(1, (state[zoneKey(seat, 'Library')] || []).filter(c => matchesSearchFilter(c, spec.filter, computeStatics(state))).length)
+        : (spec.amount || 1);
+      const humanRequest = (seat, preMutations) => ({
+        type: 'search',
+        who: 'player',
+        sourceCardName: sourceName,
+        cardFilter: spec.filter,
+        afterSearchEffects,
+        spellController:controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
+        // 0.4.2 Y3 — a tutor's life rider ("You lose 2 life") rides the
+        // same field fetch lands already use, so no second mechanism.
+        lifeCost: spec.lifeCost || 0,
+        // 0.4.3 Z1 — applied by the component layer as it pops the stack,
+        // because the request has to be answered against a board where
+        // the removal has already happened.
+        preMutations,
+        optional: !!spec.optional,
+        reveal: !!spec.reveal,
+        // EDHREC cluster 107 — the searcher's graveyard is offered beside the library.
+        ...((spec.zones || []).includes('graveyard') ? { alsoGraveyard: true } : {}),
+        slotConfig: [{
+          id: spec.destination,
+          label: SEARCH_SLOT_LABELS[spec.destination] || 'Chosen',
+          count: slotCount(seat),
+          tapped: spec.tapped
+        }]
+      });
+
+      // EDHREC cluster 107 — "each player searches" (Field of Ruin): every
+      // live seat searches its own library, in APNAP order. A seat the engine
+      // answers for searches by policy through SEARCH_LIBRARY_POLICY — as a
+      // pre-atom of the human's own request when a human is at the table (the
+      // table applies a rung's request, never its state), inline otherwise.
+      if (spec.who === 'each') {
+        const seats = apnapOrder(state);
+        const human = seats.find(s => seatIsHuman(state, s)) || null;
+        const policies = seats.filter(s => s !== human).map(s => policySearchMutation(s, spec, sourceName));
+        if (human) return { handled: true, requests: [humanRequest(human, [...riderMutations, ...policies])] };
+        const popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
+        const searchedAll = applyMutations(popped, [...riderMutations, ...policies], controller, { ...ctx });
+        return { handled: true, state: finishSearchSpell(searchedAll, card, controller, afterSearchEffects, ctx) };
+      }
+
+      if (seatIsHuman(state, searcher)) return { handled: true, requests: [humanRequest(searcher, riderMutations)] };
 
       const withRiders = riderMutations.length > 0
         // No `resolvingCard`: this spell has NOT finished (0.4.2 Y1b — passing

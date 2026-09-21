@@ -4455,7 +4455,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     recordHistory();
     if (librarySearch.afterSearchEffects || (assignments?.battlefield || []).some(shouldDeferLibraryEntry)) {
       const request = Object.fromEntries(['card','newStack','mode','lookedIds','lookLibraryOwner','slotConfig',
-        'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound'].filter(key => librarySearch[key] !== undefined)
+        'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound','alsoGraveyard'].filter(key => librarySearch[key] !== undefined)
         .map(key => [key, librarySearch[key]]));
       setLibrarySearch(CLOSED_LIBRARY_SEARCH);
       setGameState(prev => resumeAiQueueIfIdle(completeLibraryEntry(prev,
@@ -7454,6 +7454,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               cardFilter: request.cardFilter || null,
               afterSearchEffects:request.afterSearchEffects,spellController:request.spellController,
               exileOnResolve:request.exileOnResolve,rebound:request.rebound,
+              // EDHREC cluster 107 — Finale of Devastation offers the player's
+              // graveyard beside the library; the completion lifts a pick out
+              // of whichever zone held it.
+              ...(request.alsoGraveyard ? { alsoGraveyard: true, extraCards: base.playerGraveyard || [] } : {}),
               slotConfig: request.slotConfig,
               resolveItem: itemToResolve,
               newStack
@@ -7462,7 +7466,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               ...base,
               stack: newStack,
               isSearchingLibrary: true,
-              logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches their library...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`]
+              logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches their library${request.alsoGraveyard ? ' and graveyard' : ''}...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`]
             };
           });
         } else if (request.type === 'graveyardPick') {
@@ -11872,6 +11876,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           basicOnly={librarySearch.basicOnly}
           optional={librarySearch.optional}
           cardFilter={librarySearch.cardFilter}
+          extraCards={librarySearch.extraCards || []}
           statics={computeStatics(gameState)}
           slotConfig={librarySearch.slotConfig}
           rulesText={librarySearch.rulesText}

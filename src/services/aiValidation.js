@@ -1031,6 +1031,13 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      the compiled atom's emission (Aggravated Assault,
       //                      Aurelia, Moraug …), withheld on ADD_END_STEP's
       //                      reasoning — turn structure is the engine's alone.
+      //   SEARCH_LIBRARY_POLICY
+      //                      EDHREC cluster 107: a seat the engine answers for
+      //                      searches its own library by the search rung's
+      //                      policy (Field of Ruin's "each player searches"),
+      //                      as a pre-atom of the human's request. A model
+      //                      minting one would tutor a card onto the
+      //                      battlefield with a filter it wrote itself.
       //   EXERT_CARD         EDHREC cluster 61: Combat Celebrant's exert is the
       //                      resolution rung's answer to its own may; a model
       //                      exerting on its own would lock an untap step it

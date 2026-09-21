@@ -1,0 +1,18 @@
+{
+ "name": "shared-searches",
+ "note": "EDHREC cluster 107: the human activates Field of Ruin (the other seats fetch a basic by policy before the human's own search opens), The World Tree (any number of God cards), Wishclaw Talisman (the opponent who takes it is chosen before the search), and casts Finale of Devastation at X=10 (the graveyard offered beside the library; the fetched creature and the board get +10/+10 and haste).",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai": { "library": ["Island", "Island", "Island", "Island"] },
+ "ai2": { "library": ["Plains", "Plains", "Plains", "Plains"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

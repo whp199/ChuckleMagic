@@ -91,7 +91,8 @@ import { canRegenerate, regenerateCard } from './regeneration';
 import { endBestow } from './bestow';
 import {deathDestination} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription } from './abilities';
+import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter } from './abilities';
+import { policySearchPicks } from './searchPolicy';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
 // stamp (Oko's +1) and its restore; imports only seats.js.
@@ -391,7 +392,10 @@ export const seedEnterCounters = (card) => {
   // counter clause) — counter types are short lowercase-ish tokens or ±N/N.
   const type = m[2].trim();
   if (type.length > 12 && !/^[+-]?\d+\/\d+$/.test(type)) return card;
-  if (name.toLowerCase().startsWith(type.toLowerCase())) return card;
+  // EDHREC cluster 107 — the name guard compares the type to the name's FIRST
+  // WORD, not to its prefix: "Wishclaw Talisman enters with three wish
+  // counters on it" was refused because "wish" begins "wishclaw".
+  if (name.toLowerCase().split(/\s+/)[0] === type.toLowerCase()) return card;
   const counters = { ...normalizeCounters(card) };
   counters[type] = (counters[type] || 0) + n;
   return { ...card, counters };
@@ -3996,6 +4000,51 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'LIBRARY_SEARCHED': {
           const next=emitEvent({...updated,logHistory:[]},{type:'librarySearched',controller:asSeat(mut.controller||controller,'ai')},ctx).state;
           logs.push(...next.logHistory);updated={...next,logHistory:updated.logHistory};
+          break;
+        }
+        // EDHREC cluster 107 — a seat the engine answers for searches its own
+        // library by policy, as a MUTATION so it can ride a human's search
+        // request as a pre-atom ("each player searches", Field of Ruin) or
+        // resolve inline at a table with no human. The pick is
+        // engine/searchPolicy.js's — the same one the search rung's inline AI
+        // search makes — and the destinations mirror that rung's.
+        case 'SEARCH_LIBRARY_POLICY': {
+          const seat = asSeat(mut.controller || controller, 'ai');
+          const libKey = zoneKey(seat, 'Library');
+          const library = updated[libKey] || [];
+          const legal = library.filter(c => matchesSearchFilter(c, mut.filter, computeStatics(updated)));
+          const picks = policySearchPicks(updated, seat, legal, mut);
+          const pickedIds = new Set(picks.map(c => c.instanceId));
+          const name = mut.sourceName ? `"${mut.sourceName}"` : 'the search';
+          const searched = emitEvent({ ...updated, logHistory: [] }, { type: 'librarySearched', controller: seat }, ctx).state;
+          logs.push(...searched.logHistory); updated = { ...searched, logHistory: updated.logHistory };
+          updated[libKey] = shuffle(library.filter(c => !pickedIds.has(c.instanceId)));
+          if (picks.length === 0) {
+            logs.push(`${labelFor(seat)} searches their library for ${name} and finds nothing, then shuffles.`);
+            break;
+          }
+          for (const pick of picks) {
+            if (mut.reveal) logs.push(`${labelFor(seat)} reveals "${pick.name}" from their library.`);
+            if (mut.destination === 'battlefield') {
+              const currentLogs = logs.splice(0, logs.length);
+              updated = enterBattlefield({ ...updated, logHistory: currentLogs }, pick, seat, ctx, { tapped: !!mut.tapped, summoningSickness: true });
+              logs.push(...updated.logHistory);
+              updated.logHistory = [];
+              logs.push(`${labelFor(seat)} searches their library and puts "${pick.name}" onto the battlefield${mut.tapped ? ' tapped' : ''} (${name}).`);
+            } else if (mut.destination === 'hand') {
+              const handKey = zoneKey(seat, 'Hand');
+              updated[handKey] = [...(updated[handKey] || []), pick];
+              logs.push(`${labelFor(seat)} searches their library and puts a card into their hand (${name}).`);
+            } else if (mut.destination === 'top') {
+              updated[libKey] = [pick, ...updated[libKey]];
+              logs.push(`${labelFor(seat)} searches their library and puts a card on top (${name}).`);
+            } else if (mut.destination === 'graveyard') {
+              const graveKey = zoneKey(seat, 'Graveyard');
+              updated[graveKey] = [...(updated[graveKey] || []), pick];
+              logs.push(`${labelFor(seat)} searches their library and puts "${pick.name}" into their graveyard (${name}).`);
+            }
+          }
+          logs.push(`${labelFor(seat)} shuffles their library.`);
           break;
         }
         case 'SHUFFLE_LIBRARY': {

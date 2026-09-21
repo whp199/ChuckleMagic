@@ -24,6 +24,30 @@ each-player basic-land search, Wishclaw Talisman's hand-over and Finale of
 Devastation's library-or-graveyard search are the nearest — then expand toward
 arbitrary valid Commander decks. Neither support milestone is complete.
 
+**2026-09-21 — EDHREC cluster 107, [the shared
+searches](milestones/edhrec-shared-searches.md).** Field of Ruin's "each
+player searches" (the search atom addressed to every player; the rung walks
+the live seats — a seat the engine answers for searches by policy through a
+new mutation that rides the human's own search request as a pre-atom, after
+the destruction, or resolves inline at a table with no human; the pick policy
+now lives in one module the rung and the applier share), The World Tree's
+"any number of God cards" (a count the parser keeps; the human's slot sized
+to the library's legal cards, the engine seat takes every one; God joins the
+tutor vocabulary), Wishclaw Talisman (the entry seeder's name guard compared
+"wish" to "Wishclaw" as a prefix and refused the three counters; "An opponent
+gains control of this artifact" is an after-search effect whose opponent is
+the controller's choice, settled before the search through the rung's parked
+player choice, the weakest opponent for an engine seat) and Finale of
+Devastation (the mana-value cap now ends at "and"; the graveyard is a second
+pool — offered beside the library in the picker, badged, and lifted out by
+the completion; the threshold pump is the spell's X gated on ten and rides
+after the search so the fetched creature is pumped). Last March of the Ents'
+row was served and scored dead (report fix). Fixed audit 962 → 964 buckets,
+1,748 → 1,754 of 1,830 rows, 62 → 57 gap cards; presets and the supplied
+corpus unchanged; no regressions. Suite 11,418 + 1 expected fail / 625 files.
+Driven in the browser (`scripts/drive-shared-searches.mjs`); a fresh
+four-seat Practice pod passed in 115 s with zero stalls or refusals.
+
 **2026-09-20 (later) — EDHREC clusters 105 and 106.**
 [Cluster 105](milestones/edhrec-removal-riders.md), the removal riders: Tear
 Asunder's kicked target (the exile atom folds its "If this spell was kicked,

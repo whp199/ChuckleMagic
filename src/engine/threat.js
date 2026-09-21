@@ -72,7 +72,10 @@ const FAMILY_OF = Object.freeze({
   wipe: 'largestBoard', tapAll: 'largestBoard', steal: 'largestBoard', bounce: 'largestBoard',
   handPeek: 'fullestHand', discard: 'fullestHand',
   librarySteal: 'largestLibrary', exileTop: 'largestLibrary',
-  curse: 'biggestThreat', enchantOpponent: 'biggestThreat', enchantPlayer: 'biggestThreat'
+  curse: 'biggestThreat', enchantOpponent: 'biggestThreat', enchantPlayer: 'biggestThreat',
+  // EDHREC cluster 107 — the hand-over (Wishclaw Talisman) reads the same
+  // ranking and takes its LOWEST row: the opponent least able to use the gift.
+  passControl: 'biggestThreat'
 });
 
 // How much a knob at 1.0 moves a score, in the family's own units (life for
@@ -240,6 +243,16 @@ export const chooseOpponent = (state, seat, options = {}) => {
     if (fullest && fullest.n > 0) return fullest.s;
   }
   const rows = threatScores(state, seat, options);
+  // EDHREC cluster 107 — handing a permanent over (Wishclaw Talisman's "an
+  // opponent gains control"): the opponent LEAST able to use it, the lowest
+  // threat, where every other purpose wants the highest.
+  if (options.purpose === 'passControl') {
+    let weakest = null;
+    for (const row of rows) {
+      if (!weakest || row.score < weakest.score) weakest = row;
+    }
+    return weakest ? weakest.seat : null;
+  }
   let best = null;
   for (const row of rows) {
     if (!best || row.score > best.score) best = row;

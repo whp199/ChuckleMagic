@@ -1,0 +1,55 @@
+// EDHREC cluster 107 — the pick a seat the engine answers for makes from the
+// legal cards of a search. ONE policy, read by the search rung's inline AI
+// search (resolution.js) and by the SEARCH_LIBRARY_POLICY applier
+// (mutations.js), so a seat that searches as a pre-atom of a human's request
+// ("each player searches", Field of Ruin) picks exactly what it would have
+// picked inline.
+//
+// Deterministic and stated plainly: "up to N" (or any number) picks per
+// pick, lands prefer a name not already on the field, anything else takes
+// the biggest mana value first; a pick that would break the filter's
+// cross-card rule (distinct names, a shared land type) is skipped. Not
+// clever; never illegal.
+//
+// A LEAF beside seats.js: imports the seat vocabulary and the selection
+// legality rule only.
+import { zoneKey } from './seats';
+import { searchSelectionLegal } from './abilities';
+
+const isLand = (c) => String(c?.typeLine || '').toLowerCase().includes('land');
+
+/**
+ * @param state   the board (the seat's battlefield is read for land names)
+ * @param seat    the searching seat
+ * @param legal   the cards the filter admits, in library order
+ * @param spec    `{ amount, filter }` — `amount` is a number, or 'any'
+ * @returns the picks, in the order they were taken
+ */
+export const policySearchPicks = (state, seat, legal, spec) => {
+  const wantN = spec?.amount === 'any' ? legal.length : Math.max(1, Number(spec?.amount) || 1);
+  const pool = [...legal];
+  const picks = [];
+  while (picks.length < wantN && pool.length > 0) {
+    const eligible = pool.filter(c => searchSelectionLegal([...picks, c], spec?.filter));
+    if (!eligible.length) break;
+    let pick;
+    if (eligible.every(isLand)) {
+      const onField = new Set([
+        ...(state?.[zoneKey(seat, 'Battlefield')] || []).filter(isLand).map(c => c.name),
+        ...picks.map(c => c.name)
+      ]);
+      pick = eligible.find(c => !onField.has(c.name)) || eligible[0];
+    } else {
+      pick = [...eligible].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+    }
+    picks.push(pick);
+    pool.splice(pool.indexOf(pick), 1);
+  }
+  return picks;
+};
+
+/** The SEARCH_LIBRARY_POLICY mutation for one seat: the applier performs the search by policy. */
+export const policySearchMutation = (seat, spec, sourceName) => ({
+  type: 'SEARCH_LIBRARY_POLICY', controller: seat, filter: spec.filter, destination: spec.destination,
+  tapped: !!spec.tapped, amount: spec.amount || 1, reveal: !!spec.reveal, sourceName: sourceName || null
+});

@@ -1,5 +1,27 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.22.0: cluster 107 — the shared searches
+(2026-09-21).** [The shared-searches milestone](milestones/edhrec-shared-searches.md)
+serves Field of Ruin (every player searches: the engine seats by policy, as
+pre-atoms of the human's own request, or inline with no human at the table),
+The World Tree (any number of God cards, the picker sized to the library),
+Wishclaw Talisman (its three wish counters; the opponent who takes it chosen
+by the controller before the search, the tutored card in hand, the Talisman
+handed over) and Finale of Devastation (the graveyard offered beside the
+library, the pick lifted from whichever zone held it, the +X/+X and haste at
+X ten or more reaching the fetched creature); Last March of the Ents' row was
+credited (report fix). Validation: 11,418 passing tests plus one expected
+failure across 625 files; lint and the vite build pass with the standing
+warnings; the fixed audit is 964 executable buckets, 1,754/1,830 served rows
+and 57 gap cards (962 / 1,748 / 62 at 0.22.0) with no regressions; presets
+and the supplied corpus unchanged; the four human choices driven in the dev
+browser through the real controls; a fresh four-seat Practice pod passed in
+115 s with zero stalls or validator refusals. Next: the graveyard family
+(Life from the Loam's targeted land return, Agadeem's Awakening, Dawn's
+return and aftermath, Conduit of Worlds) and the counters family (Forgotten
+Ancient, The Earth Crystal, Terrasymbiosis, Innkeeper's Talent, Ripples of
+Potential). Neither support milestone is complete.
+
 **Release 0.22.0 — Age and Arrows (2026-09-20).** This release answers the
 first 0.21.0 play reports (the AI backend's rate limit retried on the
 provider's clock and the free Gemini tier described honestly; arrows from

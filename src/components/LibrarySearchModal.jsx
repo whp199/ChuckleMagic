@@ -26,9 +26,17 @@ export default function LibrarySearchModal({
   // the player it does is a lie about where their cards went.
   title = 'Searching Library',
   declineLabel = 'Fail to Find (Shuffle Only)',
+  // EDHREC cluster 107 — "library and/or graveyard" (Finale of Devastation):
+  // cards from a second zone offered beside the library, badged with where
+  // they sit. They are never part of `newLibrary` — the library alone is
+  // shuffled; the completion lifts a graveyard pick out of the graveyard.
+  extraCards = [],
+  extraZoneLabel = 'Graveyard',
   onHover,
   onComplete
 }) {
+  const extraIds = new Set((extraCards || []).map(c => c.instanceId));
+  const offered = [...library, ...(extraCards || [])];
   const [searchTerm, setSearchTerm] = useState('');
   const [validOnly, setValidOnly] = useState(true);
   const [accepted, setAccepted] = useState(!optional);
@@ -54,7 +62,7 @@ export default function LibrarySearchModal({
     searchSelectionLegal([...Object.values(assignments).flat(), card], cardFilter);
 
   // Filtered library list (excluding already selected cards)
-  const filteredLibrary = library.filter(card => {
+  const filteredLibrary = offered.filter(card => {
     // Exclude assigned
     if (assignedIds.includes(card.instanceId)) return false;
 
@@ -482,6 +490,25 @@ export default function LibrarySearchModal({
                     pointerEvents: 'none'
                   }}>
                     Valid Target
+                  </div>
+                )}
+                {extraIds.has(card.instanceId) && (
+                  <div data-search-zone={extraZoneLabel.toLowerCase()} style={{
+                    position: 'absolute',
+                    bottom: '6px',
+                    left: '6px',
+                    backgroundColor: 'rgba(139, 92, 246, 0.95)',
+                    color: 'white',
+                    fontSize: '0.52rem',
+                    fontWeight: 800,
+                    padding: '2px 4px',
+                    borderRadius: '4px',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.04em',
+                    boxShadow: '0 2px 4px rgba(0,0,0,0.3)',
+                    pointerEvents: 'none'
+                  }}>
+                    From {extraZoneLabel}
                   </div>
                 )}
               </div>

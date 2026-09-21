@@ -1093,6 +1093,10 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && (A.soleHandBottomDraw?.(A.compiledSpellEffects(card)) || (a.effects?.[0]?.kind === 'lookTargetHand' && A.lookHandSpellShape?.(A.compiledSpellEffects(card))))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 67 — Chain of Vapor's chain.
     if (a.kind === 'spell' && A.chainCopySpellShape?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
+    // EDHREC cluster 106 — Last March of the Ents' draw-then-put: the put rung
+    // asks the human or puts for the engine seat (taught at the card level in
+    // that cluster; this row was scored dead while the rung served it).
+    if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.drawThenPutShape?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
     if (a.kind==='spell' && A.soleGraveyardReturnSpell?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && (A.solePutFromHandShape?.(A.compiledSpellEffects(card)[0]) || A.graveyardExileRiderShape?.(A.compiledSpellEffects(card)[0]))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleRevealPiles?.(A.compiledSpellEffects(card))) return {text,served:true,by:'decision'};

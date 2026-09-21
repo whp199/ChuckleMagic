@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 106
+# EDHREC gaps after cluster 107
 
-The fixed top-1,000 audit has 62 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 57 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -151,7 +151,14 @@ turn" riding its land destruction and its victim's basic-land search.
 Ents (the toughness-sized draw, then any number of creature cards from hand)
 and Lion's Eye Diamond (its instant-timing line restricts nothing).
 
-The fixed set now has 962 executable buckets and 1,748/1,830 served rows.
+[Cluster 107](milestones/edhrec-shared-searches.md) serves the shared
+searches: Field of Ruin's search by every player (the engine seats by policy
+before the human's own picker), The World Tree's any number of God cards,
+Wishclaw Talisman's wish counters and its hand-over to the opponent of the
+controller's choice, and Finale of Devastation's library-or-graveyard search
+with its threshold pump.
+
+The fixed set now has 964 executable buckets and 1,754/1,830 served rows.
 Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
 as totals. The work below remains; arbitrary valid Commander decks are not
 fully supported.
@@ -183,14 +190,12 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Sylvan Library | 0/1 |
 | Reality Shift | 0/1 |
 | Braids, Arisen Nightmare | 0/1 |
-| Finale of Devastation | 0/1 |
 | Arena of Glory | 2/3 |
 | Dauthi Voidwalker | 1/3 |
 | Forgotten Ancient | 1/2 |
 | Disciple of Freyalise // Garden of Freyalise | 3/4 |
 | Birgi, God of Storytelling // Harnfel, Horn of Bounty | 1/4 |
 | Necropotence | 0/3 |
-| Wishclaw Talisman | 0/2 |
 | Terror of the Peaks | 2/3 |
 | Veil of Summer | 0/1 |
 | Mindbreak Trap | 0/1 |
@@ -218,7 +223,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Collective Resistance | 0/2 |
 | Coruscation Mage | 1/2 |
 | Liliana, Dreadhorde General | 3/4 |
-| The World Tree | 3/4 |
 | Terrasymbiosis | 0/1 |
 | Boromir, Warden of the Tower | 2/3 |
 | Breach the Multiverse | 0/1 |
@@ -226,7 +230,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Beseech the Mirror | 0/2 |
 | Throne of Eldraine | 2/3 |
 | Bear Umbra | 1/3 |
-| Field of Ruin | 1/2 |
 | Sword of Hearth and Home | 2/3 |
 | Blade of Selves | 1/2 |
 | Buster Sword | 2/3 |
@@ -236,7 +239,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Promise of Loyalty | 0/1 |
 | Agadeem's Awakening // Agadeem, the Undercrypt | 3/4 |
 | Kodama of the East Tree | 2/3 |
-| Last March of the Ents | 0/1 |
 | Evendo, Waking Haven | 2/4 |
 | Blightsteel Colossus | 1/2 |
 | The Soul Stone | 3/4 |

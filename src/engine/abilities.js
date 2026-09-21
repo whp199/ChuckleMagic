@@ -131,7 +131,7 @@ import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { attachTransformServed } from './statics';
-import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsAi, allOf, seatOfPermanent, labelFor } from './seats';
+import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsAi, allOf, seatOfPermanent, labelFor, isSeatId } from './seats';
 // Step 3D — the AI controller's chooser for a "target opponent" atom (plan
 // §8.4), and the replacement layer the gain-equal-to-life-lost shape reads
 // its opponents' RECORDED losses through (§0.4 R13). threat.js reaches
@@ -1556,9 +1556,28 @@ const EFFECT_TEMPLATES = [
     // template, which never matched — the earlier branch had already claimed
     // the sentence. Check what already owns a clause before writing a rung
     // for it.
-    re: /^search (?:your|their) library for (.+?)\s+cards?\b.*$/i, whole: true,
+    re: /^search (?:your|their) library(?: and\/or graveyard)? for (.+?)\s+cards?\b.*$/i, whole: true,
     build: (m, sentence) => parseSearchSpec(m[1].trim(), sentence) || { kind: 'unparsed' }
   },
+  // EDHREC cluster 107 — "Each player searches their library for a basic land
+  // card, puts it onto the battlefield, then shuffles" (Field of Ruin): the
+  // same atom addressed to every live seat. The search rung walks them — a
+  // seat the engine answers for searches by policy as a pre-atom of the
+  // human's own request, or inline when no human is at the table.
+  {
+    re: /^each player searches (?:their|his or her) library for (.+?)\s+cards?\b.*$/i, whole: true,
+    build: (m, sentence) => {
+      const spec = parseSearchSpec(m[1].trim(), sentence);
+      return spec ? { ...spec, who: 'each', scope: 'all' } : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 107 — Finale of Devastation's "If you search your library
+  // this way, shuffle": the search rung shuffles the library it searched.
+  { re: /^if you search your library this way, shuffle\.?$/i, build: () => ({ kind: 'shuffle', ifLibrarySearched: true }) },
+  // EDHREC cluster 107 — Wishclaw Talisman's hand-over, an after-search
+  // effect: the opponent is the controller's choice, settled by the search
+  // rung before its search and stamped on the atom as `to`.
+  { re: /^an opponent gains control of (?:this (?:artifact|permanent|creature|enchantment)|it)\.?$/i, build: () => ({ kind: 'passControlToOpponent' }) },
   // 0.6.0 E8c-3 — Burning-Rune Demon's split search: the follow-on atoms.
   // (The searchTwoSplit opener sits ABOVE the generic search template — a
   // matched-then-declined template BREAKS the loop, so below it these
@@ -3273,6 +3292,18 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'massPump', audience: 'all', filter: null, power: 'X', toughness: 'X',
       powerSign: m[1] === '-' ? -1 : 1, toughnessSign: m[2] === '-' ? -1 : 1, xFrom: { kind: 'ownX' } })
   },
+  // EDHREC cluster 107 — Finale of Devastation's threshold rider: "If X is
+  // 10 or more, creatures you control get +X/+X and gain haste until end of
+  // turn". The spell's own X, gated on the printed minimum; below it the
+  // emitter logs and grants nothing.
+  {
+    re: /^if x is (\d+) or more, creatures you control get \+x\/\+x and gain (.+?) until end of turn\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[2]);
+      return parsed ? { kind: 'massPump', filter: null, power: 'X', toughness: 'X', xFrom: { kind: 'ownX' },
+        xMin: Number(m[1]), keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' };
+    }
+  },
   {
     re: /^(?!target\b)(?:(.+?)\s+)?creatures you control get ([+-]\d+)\/([+-]\d+) and gain (.+?) until end of turn\.?$/i,
     build: (m) => {
@@ -3886,7 +3917,9 @@ const TUTOR_SUBTYPES = [
   'cleric', 'warrior', 'soldier', 'knight', 'rogue', 'pirate', 'dragon',
   'demon', 'angel', 'spirit', 'elemental', 'giant', 'sliver', 'dinosaur',
   'cat', 'dog', 'bird', 'rat', 'squirrel', 'insect', 'spider', 'snake',
-  'serpent', 'kraken', 'saga', 'gate'
+  'serpent', 'kraken', 'saga', 'gate',
+  // EDHREC cluster 107 — The World Tree's "any number of God cards".
+  'god'
 ];
 
 /**
@@ -3906,7 +3939,8 @@ const parseSearchFilter = (phrase) => {
   // played tutors in the format.
   let t = String(phrase || '').toLowerCase().trim()
     .replace(/\bcards?\b/g, '')
-    .replace(/^(?:up to \w+|a|an|one|two|three)\b\s*/, '')
+    // EDHREC cluster 107 — "any number of" is a count, read by parseSearchSpec.
+    .replace(/^(?:up to \w+|any number of|a|an|one|two|three)\b\s*/, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!t) return { any: true };
@@ -3979,7 +4013,10 @@ function parseSearchSpec(filterPhrase, sentence) {
   if (!filter) return null;
   // Restrictions after “card” belong to the search filter too. In
   // particular, Chord's chosen X cannot disappear at the template boundary.
-  const valueRestriction = s.match(/\bcards? with (?:mana value|converted mana cost) ([^,;.]+)/);
+  // EDHREC cluster 107 — the restriction ends at " and " as well as at
+  // punctuation: Finale of Devastation prints "with mana value X or less AND
+  // put it onto the battlefield", and the cap read through to the verb.
+  const valueRestriction = s.match(/\bcards? with (?:mana value|converted mana cost) ([^,;.]+?)(?=\s+and\b|[,;.]|$)/);
   if (valueRestriction) {
     const maximum = valueRestriction[1].trim().match(/^(x|\d+) or less$/);
     const exact = valueRestriction[1].trim().match(/^(?:equal to )?(\d+)$/);
@@ -4007,8 +4044,14 @@ function parseSearchSpec(filterPhrase, sentence) {
   // which the destination scan below catches by seeing two of them.
   const phrase = filterPhrase.toLowerCase();
   const upTo = phrase.match(/\bup to (two|three|four|\d+)\b/);
-  const amount = upTo ? (toCount(upTo[1]) ?? 1) : 1;
-  if (!upTo && /\btwo\b|\bthree\b/.test(phrase)) return null;
+  // EDHREC cluster 107 — "any number of God cards" (The World Tree): the
+  // amount is every legal card; the request sizes its slot by the library.
+  const anyNumber = /\bany number of\b/.test(phrase);
+  const amount = anyNumber ? 'any' : upTo ? (toCount(upTo[1]) ?? 1) : 1;
+  if (!upTo && !anyNumber && /\btwo\b|\bthree\b/.test(phrase)) return null;
+  // EDHREC cluster 107 — "Search your library and/or graveyard" (Finale of
+  // Devastation): the graveyard is a second pool for the same pick.
+  const zones = /\blibrary and\/or graveyard\b/.test(s) ? ['library', 'graveyard'] : null;
 
   // Both persons, because 0.4.3 Z1 reads searches the OPPONENT performs:
   // Path to Exile says "into their hand" where Demonic Tutor says "into your
@@ -4030,6 +4073,7 @@ function parseSearchSpec(filterPhrase, sentence) {
     destination,
     tapped: destination === 'battlefield' && /\btapped\b/.test(s),
     ...(/\breveal (?:it|them|that card|those cards)\b/.test(s) ? { reveal: true } : {}),
+    ...(zones ? { zones } : {}),
     amount
   };
 }
@@ -4256,7 +4300,10 @@ export const soleSearchSpec = (abilities) => {
   const all = (abilities || []).flatMap(a => a.effects || []);
   const searches = all.filter(e => e.kind === 'search');
   if (searches.length !== 1) return null;
-  const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell','scheduleUpkeepPayment'].includes(e.kind));
+  // EDHREC cluster 107 — and the two riders that must follow the search:
+  // Finale of Devastation's threshold pump reaches the creature it fetched,
+  // and Wishclaw Talisman's hand-over happens once the card is in hand.
+  const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell','scheduleUpkeepPayment','massPump','passControlToOpponent'].includes(e.kind));
   if (afterSearchEffects.some(e => all.indexOf(e) < all.indexOf(searches[0]))) return null;
   const others = all.filter(e => e.kind !== 'search' && e.kind !== 'shuffle' && !afterSearchEffects.includes(e));
   if (others.some(e => !SERVICEABLE_SEARCH_RIDERS.has(e.kind))) return null;
@@ -11221,6 +11268,11 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.power === 'X' || e.toughness === 'X') {
           const x = resolveXAmount(e.xFrom, xctx);
           if (x === null) break;
+          // EDHREC cluster 107 — Finale of Devastation's "If X is 10 or more".
+          if (e.xMin != null && x < e.xMin) {
+            out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The spell'}": X is ${x}, below ${e.xMin} — the creatures get nothing.` });
+            break;
+          }
           if (x === 0 && !e.keywords?.length && !e.protection?.length) { logX0(); break; }
           power = e.power === 'X' ? (e.powerSign || 1) * x : e.power;
           toughness = e.toughness === 'X' ? (e.toughnessSign || 1) * x : e.toughness;
@@ -11971,6 +12023,25 @@ export const toMutations = (ability, ctx = {}) => {
           });
         }
         break;
+      // EDHREC cluster 107 — Wishclaw Talisman's "An opponent gains control of
+      // this artifact", applied after its search: the seat the search rung
+      // chose (stamped as `to` — the controller's choice, a human's through
+      // the parked player choice), else the sole live opponent. The permanent
+      // is the ability's source. No opponent left: a line, nothing moves.
+      case 'passControlToOpponent': {
+        if (!state) break;
+        const permanentId = sourceCard?.originalCard?.instanceId || sourceCard?.instanceId;
+        const name = sourceCard?.originalCard?.name || sourceCard?.name || 'The permanent';
+        const opponents = opponentsOf(state, controller);
+        const to = isSeatId(e.to) && opponents.includes(e.to) ? e.to : (opponents.length === 1 ? opponents[0] : null);
+        if (!permanentId || !to) {
+          out.push({ type: 'LOG_MESSAGE', message: `"${name}": no opponent takes control of it.` });
+          break;
+        }
+        out.push({ type: 'LOG_MESSAGE', message: `"${name}": ${labelFor(to)} gains control of it.` });
+        out.push({ type: 'GAIN_CONTROL', cardId: permanentId, controller: to });
+        break;
+      }
       case 'gainDamagedPlayerArtifacts': {
         if (!state || !liveSeats(state).includes(ctx.defender)) break;
         const statics=computeStatics(state);

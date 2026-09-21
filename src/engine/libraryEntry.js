@@ -12,7 +12,9 @@ import {asEntersChoice} from './asEnters';
 export const shouldDeferLibraryEntry = card => isAura(card) || !!cloneShapeOf(card) || asEntersChoice(card)?.kind==='chapter';
 
 const requestFields = ['card', 'newStack', 'mode', 'lookedIds', 'slotConfig', 'sourceCardName',
-  'bottomOrder','privateSelection','reveal', 'hideawayOf', 'grantPermission', 'declined', 'afterSearchEffects', 'spellController', 'exileOnResolve', 'rebound'];
+  'bottomOrder','privateSelection','reveal', 'hideawayOf', 'grantPermission', 'declined', 'afterSearchEffects', 'spellController', 'exileOnResolve', 'rebound',
+  // EDHREC cluster 107 — the searcher's graveyard was a second pool (Finale of Devastation).
+  'alsoGraveyard'];
 
 /** Complete an already selected library search/look without lifting its cards
  * out of the source library until every mandatory entry choice is answered.
@@ -25,10 +27,16 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   request.libraryOwner = asSeat(data.request?.libraryOwner ?? data.request?.lookLibraryOwner, controller);
   const libraryKey = zoneKey(request.libraryOwner, 'Library');
   const library = state[libraryKey] || [];
+  // EDHREC cluster 107 — "library and/or graveyard" (Finale of Devastation):
+  // a pick may come from the searcher's own graveyard, which is read live
+  // like the library and emptied of the picks below, before they enter.
+  const graveyardKey = zoneKey(controller, 'Graveyard');
+  const fromGraveyard = request.alsoGraveyard ? (state[graveyardKey] || []) : [];
   // Read live source objects. An old request must not retrieve a selected ID
   // from another zone or reinsert the stale object captured by the picker.
   const assignments = Object.fromEntries(Object.entries(data.assignments || {}).map(([destination, cards]) => [destination,
-    cards.map(card => library.find(current => current.instanceId === card.instanceId)).filter(Boolean)]));
+    cards.map(card => library.find(current => current.instanceId === card.instanceId) ||
+      fromGraveyard.find(current => current.instanceId === card.instanceId)).filter(Boolean)]));
   const candidates = assignments.battlefield || [];
   const overrides = {...data.overrides, auraAttachments: data.auraAttachments || data.overrides?.auraAttachments,
     asEntersAnswers: data.asEntersAnswers || data.overrides?.asEntersAnswers,
@@ -67,6 +75,11 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   let next = {...before, [libraryKey]: [...(assignments.top || []), ...finalLibrary],
     stack: before.stack, logHistory: [...before.logHistory]};
   const label = labelFor(controller);
+  const graveyardMoved = fromGraveyard.filter(card => movedIds.has(card.instanceId));
+  if (graveyardMoved.length > 0) {
+    next[graveyardKey] = (next[graveyardKey] || []).filter(card => !movedIds.has(card.instanceId));
+    for (const card of graveyardMoved) next.logHistory.push(`${label} takes "${card.name}" from their graveyard.`);
+  }
   if (request.reveal) for (const card of Object.values(assignments).flat()) next.logHistory.push(`${label} reveals "${card.name}" from their library.`);
   for (const card of blocked) next.logHistory.push(`[Aura] "${card.name}" remains in its library because it cannot legally enter attached.`);
   next = enterBattlefieldBatch(next, entrants, controller, {...ctx, deferStateBasedActions: true}, {...overrides, preparedEntries: plan.entries});
