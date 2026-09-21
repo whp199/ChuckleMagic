@@ -194,6 +194,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.tempActivatedAbilities) card.tempActivatedAbilities=mods.tempActivatedAbilities;
   if (mods.tempKeywordGrants) card.tempKeywordGrants=mods.tempKeywordGrants;
   if (mods.tempGrants) {card.tempGrants=mods.tempGrants;for(const flag of mods.tempGrants)card[flag]=true;}
+  // EDHREC cluster 110 — a grant that lasts until its controller's next turn.
+  if (Array.isArray(mods.nextTurnGrants)) card.nextTurnGrants=mods.nextTurnGrants.map(g=>({...g}));
   if (mods.tempProtection) card.tempProtection=mods.tempProtection;
   if (mods.enteredAt!==undefined) card.enteredAt=mods.enteredAt;
   if (mods.enteredTurn!==undefined) card.enteredTurn=mods.enteredTurn;
@@ -819,6 +821,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.modalFaceIndex!==undefined)mods.modalFaceIndex=card.modalFaceIndex;
     if (card.tempKeywordGrants) mods.tempKeywordGrants=card.tempKeywordGrants;
     if (card.tempGrants) mods.tempGrants=card.tempGrants;
+    if (Array.isArray(card.nextTurnGrants)&&card.nextTurnGrants.length) mods.nextTurnGrants=card.nextTurnGrants.map(g=>({...g}));
     if (card.tempProtection) mods.tempProtection=card.tempProtection;
     if (card.enteredAt!==undefined) mods.enteredAt=card.enteredAt;
     if (card.enteredTurn!==undefined) mods.enteredTurn=card.enteredTurn;

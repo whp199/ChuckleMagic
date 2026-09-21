@@ -80,7 +80,7 @@ import {damagedPlayerWipeTargets} from './combatHistory';
 import {groupedSpellTargets, groupedTargetSpecs} from './groupedTargets';
 import {conditionalRemovalTarget,playerTokenTarget,sameNameTargetSpec,triggeredFlatDamageTargetSpec} from './zoneTargets';
 import { playerMillTargetSpec, playerBoardPumpSpec, entryDamageTargetSpec, fixedAbilityTargets, announcedTriggerSpec } from './zoneTargets';
-import {dividedDamageShape,validDamageDivision} from './damageDivision';
+import {dividedDamageShape,dividedCountersShape,validDamageDivision} from './damageDivision';
 import { resolvePurification } from './purification';
 import { resolveSacrificeOrDamage } from './sacrificeOrDamage';
 import { resolveCreatureDig } from './creatureDig';
@@ -2025,6 +2025,31 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const damaged=applyMutations(state,x>0?[damage]:[],controller,{...ctx,resolvingCard:card,
       deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
     return {handled:true,state:resolveScry(damaged,item,x,ctx)};
+  }
+  // EDHREC cluster 110 — Forgotten Ancient's counter division: the announced
+  // shares move from the source to each target still a creature on a
+  // battlefield, capped by what the source carries now; no share, or a
+  // source that has no counters (or left), moves nothing and is not a refusal.
+  if(card.isTrigger&&dividedCountersShape(zoneAbility)){
+    const shape=dividedCountersShape(zoneAbility),targets=item.damageTargets||[],answers=item.damageAssignments||[];
+    const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard,live=findPermanent(state,snapshot?.instanceId);
+    const same=live&&(live.card.enteredAt??null)===(snapshot?.enteredAt??null);
+    const name=snapshot?.name||card.name;
+    let remaining=same?(normalizeCounters(live.card)[shape.counterType]||0):0;
+    const moves=[];
+    for(const answer of answers){
+      const target=targets.find(t=>t.targetId===answer.targetId),hit=findPermanent(state,answer.targetId);
+      if(!target||!hit||hit.card.phasedOut||(hit.card.enteredAt??null)!==target.targetEnteredAt||!/\bcreature\b/i.test(effectiveTypeLine(hit.card,computeStatics(state))))continue;
+      const amount=Math.min(Math.max(0,Number(answer.amount)||0),remaining);
+      if(amount<=0)continue;
+      remaining-=amount;
+      moves.push({targetId:answer.targetId,name:hit.card.name,amount});
+    }
+    const mutations=moves.flatMap(m=>[{type:'REMOVE_COUNTER',cardId:snapshot.instanceId,counterType:shape.counterType,amount:m.amount},
+      {type:'ADD_COUNTER',cardId:m.targetId,counterType:shape.counterType,amount:m.amount}]);
+    const line=moves.length?`"${name}": moves ${moves.map(m=>`${m.amount} ${shape.counterType} counter${m.amount===1?'':'s'} onto "${m.name}"`).join(', ')}.`
+      :`"${name}": no counters move.`;
+    return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,line]},mutations,controller,{...ctx,resolvingCard:card})};
   }
   if(card.isTrigger&&dividedDamageShape(zoneAbility)){
     const shape=dividedDamageShape(zoneAbility),targets=item.damageTargets||[],answers=item.damageAssignments;

@@ -1,0 +1,18 @@
+{
+ "name": "counters-leftovers",
+ "note": "EDHREC cluster 110: at the human's upkeep Forgotten Ancient offers to move any number of its +1/+1 counters onto other creatures (the human picks two creatures and how many each gets); Elspeth, Storm Slayer's 0 puts a counter on each creature the human controls and gives them flying that outlives the turn.",
+ "turn": 5,
+ "phase": "untap",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest", "Forest"] },
+ "ai": { "library": ["Plains", "Plains", "Plains", "Plains"] },
+ "ai2": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

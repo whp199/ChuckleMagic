@@ -18,7 +18,8 @@ import { observeTargetEvents } from './targetEvents';
 import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
-import {dividedDamageShape,lockDamageDivision,validDamageDivision} from './damageDivision';
+import {dividedDamageShape,dividedCountersShape,lockDamageDivision,validDamageDivision} from './damageDivision';
+import {normalizeCounters} from '../services/rules';
 import {graveyardReturnTargetSpec} from './graveyardReturns';
 import {millDamageTargetSpec} from './punisherShape';
 import {opponentSequenceTargetSpec} from './opponentSequenceShape';
@@ -167,6 +168,11 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   targetRedirectionSpec(ability,stackItemId) || targetedCopySpec(ability,stackItemId) ||
   (dividedDamageShape(ability)?{zone:'damageTargets',min:0,max:dividedDamageShape(ability).amount,sourceCard,
     dividedDamage:dividedDamageShape(ability).amount,hint:'any targets'}:null) ||
+  // EDHREC cluster 110 — Forgotten Ancient's counter division: the other
+  // creatures, up to one per counter the source carries; the amount rides
+  // the same `dividedDamage` field every branch of the session reads, with
+  // `dividedCounters` naming the currency. No counters, no session.
+  dividedCountersSpec(ability,sourceCard) ||
   (ability?.optionalOtherCounter?{zone:'battlefield',min:0,max:1,sourceCard,entryIdentity:true,hint:'up to one other creature',
     legal:(card,statics)=>card.instanceId!==sourceCard?.instanceId&&/\bcreature\b/i.test(effectiveTypeLine(card,statics))}:null) ||
   borrowedArtifactSpec(ability,sourceCard) ||
@@ -190,10 +196,28 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
 
 // Mode choices belong to trigger announcement, before any player responds.
 // They use the same pending announcement channel without recording a target.
+const dividedCountersSpec=(ability,sourceCard)=>{
+  const shape=dividedCountersShape(ability);
+  if(!shape)return null;
+  const have=normalizeCounters(sourceCard||{})[shape.counterType]||0;
+  if(have<=0)return null;
+  return {zone:'battlefield',min:0,max:have,sourceCard,dividedDamage:have,dividedCounters:shape.counterType,atMost:!!shape.atMost,
+    excludeSelf:true,beneficialTarget:true,hint:'other creatures',
+    legal:(card,statics)=>card.instanceId!==sourceCard?.instanceId&&/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
+};
+
 export const announcedTriggerSpec = item => {
   const ability = item?.card?.ability;
   const division=dividedDamageShape(ability);
   if(division&&item.damageTargetsDraft)return {zone:'damageDivision',amount:division.amount,targets:item.damageTargetsDraft};
+  // EDHREC cluster 110 — the counters division step: the source's counters
+  // as announced, "any number" of them.
+  const counters=dividedCountersShape(ability);
+  if(counters&&item.damageTargetsDraft){
+    const source=item.triggerContext?.sourceLastKnown||item.card?.originalCard;
+    return {zone:'damageDivision',amount:normalizeCounters(source||{})[counters.counterType]||0,targets:item.damageTargetsDraft,
+      atMost:!!counters.atMost,noun:`${counters.counterType} counter`};
+  }
   if (ability?.announcedModes) {
     if (!Array.isArray(item.chosenModes)) return {zone:'modes',hint:'choose one mode',modes:ability.modes.map(m=>m.text),...(ability.modeOncePerTurn?{modeSource:triggerModeSource(item)}:{})};
     const mode = ability.modes[item.chosenModes[0]];
@@ -312,6 +336,9 @@ export const announceZoneTargets = state => {
       const hinted=hint?ranked.find(c=>c.instanceId===hint):null;
       const ordered=hinted?[hinted,...ranked.filter(c=>c!==hinted)]:ranked;
       const picks=(spec.min===0 ? ordered.filter(c=>c===hinted||(spec.beneficialTarget?c.owner===item.controller:c.owner!==item.controller)) : ordered).slice(0,spec.max??1);
+      // EDHREC cluster 110 — counters go to ONE creature, the seat's most
+      // valuable other one (the ranking above), every counter on it.
+      if(spec.dividedCounters){stack.push(lockDamageDivision(item,divisionTargets(picks.slice(0,1)),spec.dividedDamage));continue;}
       if(spec.dividedDamage!==undefined){stack.push(lockDamageDivision(item,divisionTargets(picks),spec.dividedDamage));continue;}
       const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,picks[0]?.instanceId,item.instanceId):{state};
       state=remembered.state;
@@ -370,8 +397,8 @@ const divisionTargets = cards => cards.map(card=>({targetId:card.instanceId,name
 
 export const chooseDamageDivision = (state,answers) => {
   const req=state.pendingZoneTarget,item=state.stack?.find(i=>i.instanceId===req?.stackItemId),spec=item&&announcedTriggerSpec(item);
-  if(spec?.zone!=='damageDivision'||!validDamageDivision(spec.targets,spec.amount,answers))return state;
+  if(spec?.zone!=='damageDivision'||!validDamageDivision(spec.targets,spec.amount,answers,{atMost:!!spec.atMost}))return state;
   const next=lockDamageDivision(item,spec.targets,spec.amount,answers);
   return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?next:i),logHistory:[...state.logHistory,
-    `[Damage division] "${item.card.originalCard?.name||item.card.name}": ${answers.map(a=>`${a.amount} to ${spec.targets.find(t=>t.targetId===a.targetId).name}`).join(', ')}.`]});
+    `[${spec.noun?'Counter':'Damage'} division] "${item.card.originalCard?.name||item.card.name}": ${answers.map(a=>`${a.amount} to ${spec.targets.find(t=>t.targetId===a.targetId).name}`).join(', ')}.`]});
 };

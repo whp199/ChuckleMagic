@@ -543,6 +543,8 @@ const freshOnEntry = (card) => {
   // Everything below must SURVIVE end of turn and must NOT survive a zone
   // change, which is exactly why it is here and not in the shared list.
   ['attacksThisTurn', 'attackedSeatsThisTurn', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
+    // EDHREC cluster 110 — a grant that lasts until its controller's next turn ends with the zone change too (CR 400.7).
+    'nextTurnGrants',
     // Combat. `attackingWalkerId` travels with `attacking` — without it a
     // reanimated creature comes back still pointing at a planeswalker, and
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
@@ -2226,6 +2228,28 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // seat that resolved it, the scope, the source — read by
         // castForbiddenBySource for every other seat; the turn change clears
         // the list.
+        // EDHREC cluster 110 — "gain flying until your next turn" (Elspeth,
+        // Storm Slayer's 0): a keyword grant that outlives the turn. It rides
+        // `nextTurnGrants` on the card — read by hasKeyword, torn down by the
+        // turn wrap when the controller's next turn begins (the recorded
+        // ordinal) and by a zone change — never by the end-of-turn sweep.
+        case 'GRANT_UNTIL_NEXT_TURN': {
+          const seat = asSeat(mut.controller || controller, 'ai');
+          const ids = new Set(mut.cardIds || []);
+          const flags = (mut.flags || []).map(k => String(k).toLowerCase());
+          if (!ids.size || !flags.length) break;
+          const expiresAtTurn = windowExpiry(updated, seat, 'endOfNextTurn');
+          const granted = [];
+          for (const key of battlefieldKeys(updated)) {
+            updated[key] = (updated[key] || []).map(c => {
+              if (!ids.has(c.instanceId)) return c;
+              granted.push(c.name);
+              return { ...c, nextTurnGrants: [...(c.nextTurnGrants || []), ...flags.map(keyword => ({ keyword, seat, expiresAtTurn }))] };
+            });
+          }
+          if (granted.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} gain${granted.length === 1 ? 's' : ''} ${flags.join(', ')} until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         case 'FORBID_OPPONENT_CASTS_THIS_TURN': {
           const seat = asSeat(mut.controller || controller, 'player');
           const scope = ['noncreature', 'creature'].includes(mut.scope) ? mut.scope : 'spells';

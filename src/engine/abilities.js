@@ -3066,6 +3066,20 @@ const EFFECT_TEMPLATES = [
   // sentence refuses whole.
   { re: /^move a counter from target permanent you control onto (?:a second|another) target permanent$/i,
     build:()=>({kind:'moveCounter',targets:['permanent you control','permanent']}) },
+  // EDHREC cluster 110 — Forgotten Ancient's upkeep: "move any number of
+  // +1/+1 counters from this creature onto other creatures". A division
+  // session on the trigger (the divided-damage session with counters as the
+  // currency and "any number" as the total): the announcement collects the
+  // other creatures and how many each gets, the rung moves them.
+  { re: /^move any number of \+1\/\+1 counters from (?:this creature|~) onto other creatures\.?$/i,
+    build: () => ({ kind: 'dividedCounters', counterType: '+1/+1', from: 'self', atMost: true }) },
+  // EDHREC cluster 110 — Elspeth, Storm Slayer's 0: "Those creatures gain
+  // flying until your next turn" — the creatures the sentence before it
+  // counted (each creature you control), a grant that outlives the turn
+  // and ends when its controller's next turn begins.
+  { re: /^those creatures gain (.+?) until your next turn\.?$/i,
+    build: (m) => { const parsed = parseKeywordList(m[1]); return parsed && parsed.keywords.length && !parsed.protection.length
+      ? { kind: 'massGrantUntilNextTurn', keywords: parsed.keywords } : { kind: 'unparsed' }; } },
   {
     re: /^exchange control of target (.+?) and target (.+?)$/i,
     build: (m) => {
@@ -8112,6 +8126,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'distributeCounters',
   // EDHREC cluster 109 — the graveyard X session's return (Agadeem's Awakening).
   'graveyardVariableReturn',
+  // EDHREC cluster 110 — the counter division on the trigger (Forgotten Ancient).
+  'dividedCounters',
   'returnControlledLand',
   'returnDepartedSelf',
   'returnDepartedBattlefield',
@@ -9983,7 +9999,7 @@ export const stackedEffectRequired = ability => !!counterStorageShape(ability) |
   !!soleAnyTargetDamage(ability)?.riders?.length || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted || ability?.exertGate ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
-  (['opponentSequence','dividedDamage','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
+  (['opponentSequence','dividedDamage','dividedCounters','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
     (ability.effects[0].kind === 'mana' && (!!ability.effects[0].counterType || ability.effects[0].retainThroughTurn)) ||
     (ability.effects[0].kind === 'counter' && ability.effects[0].counterType === 'charge') ||
     (ability.effects[0].kind === 'tokenCopyOfHost' && !!ability.effects[0].exceptPT))) ||
@@ -10021,6 +10037,8 @@ export const soleDamagedPlayerImpulse = (ability) => {
 
 export const decisionServedTrigger = (ability) => {
   if(counterStorageShape(ability))return true;
+  // EDHREC cluster 110 — Forgotten Ancient's counter division: the announcement collects targets and shares, the rung moves them.
+  if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'dividedCounters') return true;
   if(ability?.kind==='triggered'&&millSelectionShape(ability))return true;
   if(ability?.keyword==='echo'&&ability.effects?.length===1&&ability.effects[0].kind==='echoPayment')return true;
   if(ability?.keyword==='cumulativeUpkeep'&&ability.effects?.length===1&&ability.effects[0].kind==='cumulativeUpkeep')return true;
@@ -12175,6 +12193,19 @@ export const toMutations = (ability, ctx = {}) => {
         }
         out.push({ type: 'LOG_MESSAGE', message: `"${name}": ${labelFor(to)} gains control of it.` });
         out.push({ type: 'GAIN_CONTROL', cardId: permanentId, controller: to });
+        break;
+      }
+      // EDHREC cluster 110 — "Those creatures gain flying until your next
+      // turn" (Elspeth, Storm Slayer's 0): the controller's creatures as they
+      // stand — the set the counter sentence before it swept — carry the
+      // keyword past the end of this turn, until the controller's next begins.
+      case 'massGrantUntilNextTurn': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        const ids = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
+          .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).map(c => c.instanceId);
+        if (!ids.length) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": no creatures to gain ${e.keywords.join(', ')}.` }); break; }
+        out.push({ type: 'GRANT_UNTIL_NEXT_TURN', cardIds: ids, flags: e.keywords, controller, sourceName: sourceCard?.name || null });
         break;
       }
       case 'gainDamagedPlayerArtifacts': {

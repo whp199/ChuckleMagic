@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 109
+# EDHREC gaps after cluster 110
 
-The fixed top-1,000 audit has 50 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 48 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -172,8 +172,14 @@ as a choice), Agadeem's Awakening's graveyard X session (X first, then
 creature cards of distinct mana values), and Conduit of Worlds' once-only
 cast window with its no-spell condition and its self lock.
 
-The fixed set now has 967 executable buckets and 1,762/1,829 served rows
-(the dredge line is a property now, one row fewer).
+[Cluster 110](milestones/edhrec-counters-leftovers.md) serves the counters
+leftovers: Forgotten Ancient's upkeep movement of any number of counters onto
+other creatures (the divided-damage session with counters as the currency)
+and Elspeth, Storm Slayer's "those creatures gain flying until your next
+turn" (the first grant that outlives the turn).
+
+The fixed set now has 967 executable buckets and 1,764/1,829 served rows
+(the dredge line is a property, one row fewer than before cluster 109).
 Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
 as totals. The work below remains; arbitrary valid Commander decks are not
 fully supported.
@@ -187,7 +193,7 @@ fully supported.
   armor, and Blightsteel's graveyard replacement.
 - Continuous effects: conditional control/permission effects.
 - Targets and continuations: conditional removal, modal mixed targets,
-  counter movement onto several creatures (Forgotten Ancient), optional repeated
+  optional repeated
   sacrifices, the per-player graveyard take (Breach the Multiverse), the
   aftermath face (Dawn), and combined blink/search.
 - Events and linked state: multi-attacker and
@@ -208,7 +214,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Braids, Arisen Nightmare | 0/1 |
 | Arena of Glory | 2/3 |
 | Dauthi Voidwalker | 1/3 |
-| Forgotten Ancient | 1/2 |
 | Disciple of Freyalise // Garden of Freyalise | 3/4 |
 | Birgi, God of Storytelling // Harnfel, Horn of Bounty | 1/4 |
 | Necropotence | 0/3 |
@@ -229,7 +234,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Springheart Nantuko | 1/2 |
 | Curse of Opulence | 1/2 |
 | Spelunking | 0/2 |
-| Elspeth, Storm Slayer | 3/4 |
 | Chimil, the Inner Sun | 1/2 |
 | Collective Resistance | 0/2 |
 | Coruscation Mage | 1/2 |

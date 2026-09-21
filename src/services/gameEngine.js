@@ -740,6 +740,20 @@ export const progressPhase = (state) => {
     updatedState.flashThisTurn = {};
     delete updatedState.combatPreventionEffects;
     updatedState.castLockThisTurn = [];
+    // EDHREC cluster 110 — "until your next turn" grants (Elspeth, Storm
+    // Slayer's flying) end as the turn they name begins: every entry whose
+    // recorded ordinal the new turn has reached is dropped, on every field.
+    {
+      const nextOrdinal = turnOrdinal({ ...updatedState, activePlayer: nextActivePlayer, turnNumber: nextTurnNumber });
+      seats.forEach(seat => { updatedState[zoneKey(seat, 'Battlefield')] = mapKeepingIdentity(updatedState[zoneKey(seat, 'Battlefield')], card => {
+        if (!Array.isArray(card.nextTurnGrants) || !card.nextTurnGrants.length) return card;
+        const kept = card.nextTurnGrants.filter(g => Number(g.expiresAtTurn) > nextOrdinal);
+        if (kept.length === card.nextTurnGrants.length) return card;
+        const next = { ...card };
+        if (kept.length) next.nextTurnGrants = kept; else delete next.nextTurnGrants;
+        return next;
+      }); });
+    }
     // 0.4.2 Y5 — "their FIRST noncreature spell EACH TURN" (Esper Sentinel).
     // Counted per seat and cleared with the turn, exactly like the land drop.
     updatedState.spellsCastThisTurn = Object.fromEntries(seats.map(s => [s, { all: 0, noncreature: 0 }]));

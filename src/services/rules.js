@@ -139,6 +139,9 @@ export const hasKeyword = (card, keyword) => {
     return true;
   }
   if (card[kw] === true) return true;
+  // EDHREC cluster 110 — a grant that lasts until its controller's next turn
+  // (Elspeth, Storm Slayer's flying), torn down by the turn wrap.
+  if (card.nextTurnGrants?.some(g => String(g.keyword).toLowerCase() === kw)) return true;
   if (card.permanentKeywords?.some(k => String(k).toLowerCase() === kw)) return true;
   if (conditional || Array.isArray(card.keywords)) return false;
   const rules = (card.rulesText || '').toLowerCase();

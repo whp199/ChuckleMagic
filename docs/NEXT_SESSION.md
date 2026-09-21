@@ -1,5 +1,24 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.23.0: cluster 110 — the counters leftovers
+(2026-09-21).** [The counters-leftovers milestone](milestones/edhrec-counters-leftovers.md)
+serves Forgotten Ancient (the upkeep movement of any number of counters onto
+other creatures, a division session with counters as the currency, the human
+choosing the creatures and the shares, the engine seat moving everything onto
+its best other creature) and Elspeth, Storm Slayer's 0 ("those creatures gain
+flying until your next turn", the first grant that outlives the turn, ended
+when its controller's next turn begins or by a zone change). Validation:
+11,468 passing tests plus one expected failure across 628 files; lint and the
+vite build pass with the standing warnings; the fixed audit is 967 executable
+buckets, 1,764/1,829 served rows and 48 gap cards (967 / 1,762 / 50 after
+cluster 109) with no regressions; presets unchanged, the supplied corpus up
+one row; both human choices driven in the dev browser through the real
+controls; a fresh four-seat Practice pod passed in 96 s with zero stalls or
+validator refusals. Left on the list: Ripples of Potential and Promise of
+Loyalty (counters), Dusk // Dawn's aftermath face, Breach the Multiverse,
+Tempt with Discovery. 0.23.0 is still the release baseline; a new release
+needs the user. Neither support milestone is complete.
+
 **Development checkpoint after 0.23.0: cluster 109 — the graveyard family
 (2026-09-21).** [The graveyard-family milestone](milestones/edhrec-graveyard-family.md)
 serves Life from the Loam (the up-to-three land return with distinct grouped

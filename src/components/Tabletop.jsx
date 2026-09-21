@@ -12587,7 +12587,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {zoneTargetPrompt()?.spec.zone==='damageDivision' && <DamageDivisionModal
         key={`${tableGenRef.current}:${zoneTargetPrompt().stackItemId}`} sourceName={zoneTargetPrompt().card.name}
         targets={zoneTargetPrompt().spec.targets.map(t=>({...t,name:t.isPlayerTarget?seatShortIn(gameState,t.controller):`${t.name} (${seatShortIn(gameState,t.controller)})`}))}
-        amount={zoneTargetPrompt().spec.amount} onComplete={answers=>setGameState(prev=>chooseDamageDivision(prev,answers))} />}
+        amount={zoneTargetPrompt().spec.amount} noun={zoneTargetPrompt().spec.noun||'damage'} atMost={!!zoneTargetPrompt().spec.atMost}
+        onComplete={answers=>setGameState(prev=>chooseDamageDivision(prev,answers))} />}
       {zoneTargetPrompt() && zoneTargetPrompt().spec.zone!=='damageDivision' && <CostChoiceModal
         key={`${tableGenRef.current}:${zoneTargetPrompt().stackItemId||zoneTargetPrompt().card.instanceId}:${zoneTargetPrompt().spec.zone}:${zoneTargetPrompt().groupIndex??zoneTargetPrompt().seqIds?.length??zoneTargetPrompt().modalSession?.modal.queueIndex??''}`}
         need={{atom:{kind:zoneTargetPrompt().spec.zone==='modes'?'mode':'target'},count:zoneTargetPrompt().spec.max??1,min:zoneTargetPrompt().spec.min??1}} candidates={zoneTargetPrompt().candidates.map(c=>({...c,targetZoneLabel:c.isPlayerTarget?`${seatShortIn(gameState,c.owner)} · ${gameState[zoneKey(c.owner,'Life')]} life`:zoneTargetPrompt().spec.zone==='modes'?'Choose before players respond':['damageTargets','battlefield'].includes(zoneTargetPrompt().spec.zone)?`${seatShortIn(gameState,c.owner)}'s battlefield`:zoneTargetPrompt().spec.zone==='stack'?`On the stack · ${seatShortIn(gameState,c.owner)}`:`${seatShortIn(gameState,c.owner)}'s graveyard`}))}

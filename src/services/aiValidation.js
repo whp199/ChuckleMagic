@@ -1052,6 +1052,12 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      the compiled atom's emission (Aggravated Assault,
       //                      Aurelia, Moraug …), withheld on ADD_END_STEP's
       //                      reasoning — turn structure is the engine's alone.
+      //   GRANT_UNTIL_NEXT_TURN
+      //                      EDHREC cluster 110: Elspeth, Storm Slayer's
+      //                      "gain flying until your next turn" — a grant
+      //                      that outlives the turn, the compiled atom's
+      //                      emission; a model minting one would keep a
+      //                      keyword past the sweep that ends every other.
       //   SHUFFLE_ZONES_INTO_LIBRARY
       //                      EDHREC cluster 108: Midnight Clock's twelfth hour
       //                      shuffles a hand and a graveyard into a library —

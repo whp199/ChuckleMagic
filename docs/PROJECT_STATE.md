@@ -1,5 +1,27 @@
 # ChuckleMagic — Project State
 
+**2026-09-21 (after 0.23.0, later) — EDHREC cluster 110, [the counters
+leftovers](milestones/edhrec-counters-leftovers.md).** Forgotten Ancient's
+"move any number of +1/+1 counters from this creature onto other creatures"
+is a division session on the trigger — the divided-damage session with
+counters as the currency (`dividedCounters` atom; the announcement offers
+every other creature on any side, one slot per counter, no counters no
+session; the division modal is worded for counters and lets the total fall
+short, `validDamageDivision(..., {atMost})`; an engine seat moves every
+counter onto its most valuable other creature; the rung moves each share,
+capped by the live count, and a choice of none moves nothing). Elspeth,
+Storm Slayer's "Those creatures gain flying until your next turn" is the
+first grant that outlives the turn: `GRANT_UNTIL_NEXT_TURN` writes
+`nextTurnGrants: [{keyword, seat, expiresAtTurn}]` on the card, read by
+`hasKeyword`, dropped by the turn wrap once the recorded ordinal is reached
+and by a zone change (freshOnEntry), saved and loaded by the scenario
+harness, withheld from the enactor. Fixed audit 967 buckets (unchanged),
+1,762 → 1,764 of 1,829 rows, 50 → 48 gap cards; presets unchanged; the
+supplied corpus gains Forgotten Ancient's row (518 → 519/586); no
+regressions. Suite 11,468 + 1 expected fail / 628 files. Driven in the
+browser (`scripts/drive-counters-leftovers.mjs`); a fresh four-seat Practice
+pod passed in 96 s with zero stalls or refusals.
+
 **2026-09-21 (after 0.23.0) — EDHREC cluster 109, [the graveyard
 family](milestones/edhrec-graveyard-family.md).** Life from the Loam's "up
 to three target land cards" (the grouped graveyard return with one group per
