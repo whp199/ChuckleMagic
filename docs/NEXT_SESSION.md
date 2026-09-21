@@ -1,5 +1,25 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.23.0: cluster 109 — the graveyard family
+(2026-09-21).** [The graveyard-family milestone](milestones/edhrec-graveyard-family.md)
+serves Life from the Loam (the up-to-three land return with distinct grouped
+targets, and dredge as a draw replacement read from the graveyard and parked
+as a choice at every draw), Agadeem's Awakening (the graveyard X session: X
+first, then creature cards of distinct mana values, on both seats) and
+Conduit of Worlds (the once-only cast window: no window after a spell this
+turn, a stamp that closes once one is cast, and a self lock on further casts
+that turn). Validation: 11,455 passing tests plus one expected failure across
+627 files; lint and the vite build pass with the standing warnings; the fixed
+audit is 967 executable buckets, 1,762/1,829 served rows (the dredge line is
+a property now, one row fewer) and 50 gap cards (965 / 1,759 of 1,830 / 53 at
+0.23.0) with no regressions; presets and the supplied corpus unchanged; the
+four human choices driven in the dev browser through the real controls; a
+fresh four-seat Practice pod passed in 102 s with zero stalls or validator
+refusals. Not served: Dusk // Dawn's aftermath face (a split card's second
+face cast from the graveyard — no face-casting path exists), Breach the
+Multiverse, Tempt with Discovery. 0.23.0 is still the release baseline; a new
+release needs the user. Neither support milestone is complete.
+
 **Release 0.23.0 — Tutor and Tally (2026-09-21).** This release adds EDHREC
 clusters 107–108: [the shared searches](milestones/edhrec-shared-searches.md)
 and [the counters family](milestones/edhrec-counters.md). See the

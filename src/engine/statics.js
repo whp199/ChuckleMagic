@@ -722,10 +722,13 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
   }
   const creature = /\bcreature\b/i.test(String(card.typeLine || ''));
   for (const lock of state.castLockThisTurn || []) {
-    if (!lock || lock.seat === seat) continue;
+    // EDHREC cluster 109 — a SELF lock (Conduit of Worlds' "you can't cast
+    // additional spells this turn") binds its own seat and nobody else;
+    // Silence's binds every other seat.
+    if (!lock || (lock.self ? lock.seat !== seat : lock.seat === seat)) continue;
     if (lock.scope === 'noncreature' && creature) continue;
     if (lock.scope === 'creature' && !creature) continue;
-    return { name: lock.source, controller: lock.seat, why: 'lock', scope: lock.scope };
+    return { name: lock.source, controller: lock.seat, why: 'lock', scope: lock.scope, ...(lock.self ? { self: true } : {}) };
   }
   return null;
 };

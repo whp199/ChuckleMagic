@@ -25,7 +25,8 @@ export const RESUMERS = new Map();
  * the state-based sweep waits on one, and the draw-step helper hands one to
  * the table. One list, so the three cannot drift.
  */
-export const isDrawParkKey = (key) => key === 'firstDrawReveal' || key === 'emptyLibraryDraw';
+// EDHREC cluster 109 — and the dredge offer (Life from the Loam).
+export const isDrawParkKey = (key) => key === 'firstDrawReveal' || key === 'emptyLibraryDraw' || key === 'dredgeDraw';
 export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'lookOrder' || key === 'proliferate';
 
 /**

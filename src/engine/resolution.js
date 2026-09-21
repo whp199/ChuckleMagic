@@ -58,6 +58,7 @@ import {sharedDrawShape,sharedDrawTargetSpec} from './sharedDrawShape';
 import {discardDrawShape,resolveDiscardDraw} from './discardDraw';
 import {apnapSort} from './seats';
 import {resolveUndying} from './undying';
+import {graveyardVariableCandidates} from './graveyardVariable';
 import {effectiveTypeLine} from './replacements';
 import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
@@ -154,7 +155,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec } from './effects';
 import {
-  toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, distributeCountersShape,
+  toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -2505,6 +2506,34 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       controller, { ...ctx, resolvingCard: card }) };
   }
 
+  // EDHREC cluster 109 — the graveyard X session's return (Agadeem's
+  // Awakening): the announced cards still in the caster's graveyard, still
+  // within X and still of distinct mana values, enter under the caster.
+  // "Any number" includes none, so an empty return is not a fizzle — which
+  // is why this sits ABOVE the generic fizzle check: its targets are
+  // graveyard cards that check would read as all gone.
+  if (isRealCard && graveyardVariableSpec(card)) {
+    const x = Math.max(0, Number(card.xValue) || 0);
+    const announced = [...new Set(item.targetCardIds?.length ? item.targetCardIds : (item.targetCardId ? [item.targetCardId] : []))];
+    const candidates = graveyardVariableCandidates(state, card, controller, x);
+    const seen = new Set();
+    const live = announced.filter(id => {
+      const found = candidates.find(c => c.instanceId === id);
+      if (!found) return false;
+      const mv = spellManaValue({ ...found, xValue: 0 });
+      if (graveyardVariableSpec(card).distinctManaValues && seen.has(mv)) return false;
+      seen.add(mv);
+      return true;
+    });
+    const popped = popStack(state);
+    const names = live.map(id => `"${candidates.find(c => c.instanceId === id).name}"`).join(', ');
+    return { handled: true, state: applyMutations(
+      { ...popped, logHistory: [...popped.logHistory, live.length
+        ? `"${card.name}" (X=${x}): ${labelFor(controller)} returns ${names} from their graveyard to the battlefield.`
+        : `"${card.name}" (X=${x}): nothing to return.`] },
+      live.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'battlefield', controller })),
+      controller, { ...ctx, resolvingCard: card }) };
+  }
   // Fizzle: every chosen target is gone/illegal → spell does nothing
   if (card?.bestowed) {
     const host = findPermanent(state, item.targetCardId);
@@ -4639,7 +4668,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (graveWindow) {
       const source = card.originalCard || card;
       const gyKey = zoneKey(controller, 'Graveyard');
-      const matches = (c) => graveWindow.filterTypes.some(t => String(c.typeLine || '').toLowerCase().includes(t));
+      // EDHREC cluster 109 — "nonland permanent" / "permanent" are type
+      // classes (Conduit of Worlds), read the way the pick's filter reads them.
+      const PERMANENT = /\b(?:artifact|creature|enchantment|planeswalker|land|battle)\b/i;
+      const matches = (c) => graveWindow.filterTypes.some(t => t === 'nonland permanent' ? PERMANENT.test(c.typeLine || '') && !/\bland\b/i.test(c.typeLine || '')
+        : t === 'permanent' ? PERMANENT.test(c.typeLine || '') : String(c.typeLine || '').toLowerCase().includes(t));
       const candidates = (state[gyKey] || []).filter(matches);
       const what = graveWindow.filterTypes.join(' or ');
       if (candidates.length === 0) {
@@ -4649,14 +4682,24 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };
       }
+      // EDHREC cluster 109 — "If you haven't cast a spell this turn, you may
+      // cast that card": a seat that has cast one gets no window; the ability
+      // still resolves, the card stays where it is.
+      if (graveWindow.onlyIfNoSpellsCastThisTurn && (state.spellsCastThisTurn?.[controller]?.all || 0) > 0) {
+        const popped = popStack(state);
+        return { handled: true, state: applyMutations(
+          { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": ${labelFor(controller)} has already cast a spell this turn — no cast window opens.`] },
+          [], controller, { ...ctx, resolvingCard: card }) };
+      }
+      const action = graveWindow.lockCastsAfter ? 'grantCastWindowOnce' : 'grantCastWindow';
       if (seatIsHuman(state, controller)) {
         return {
           handled: true,
           requests: [{
             type: 'cardPick', zone: gyKey,
             filterTypes: graveWindow.filterTypes, count: 1, min: 1,
-            action: 'grantCastWindow',
-            label: `choose ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} card in your graveyard — you may ${graveWindow.verb} it this turn`,
+            action,
+            label: `choose ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} card in your graveyard — you may ${graveWindow.verb} it this turn${graveWindow.lockCastsAfter ? ' (as your only spell this turn)' : ''}`,
             sourceCardName: source.name
           }]
         };
@@ -4665,7 +4708,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const popped = popStack(state);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[Ability] "${source.name}": ${labelFor(controller)} chooses "${pick.name}" in its graveyard.`] },
-        [{ type: 'GRANT_CAST_WINDOW', cardId: pick.instanceId, controller, sourceName: source.name }],
+        [{ type: 'GRANT_CAST_WINDOW', cardId: pick.instanceId, controller, sourceName: source.name,
+          ...(graveWindow.onlyIfNoSpellsCastThisTurn ? { onlyIfNoSpellsCastThisTurn: true } : {}), ...(graveWindow.lockCastsAfter ? { lockAfter: true } : {}) }],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }

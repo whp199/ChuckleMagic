@@ -2568,6 +2568,11 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   const gameCounts = withSpell.spellsCastThisGame || {};
   const counted = {
     ...withSpell,
+    // EDHREC cluster 109 — a cast through Conduit of Worlds' window locks its
+    // seat out of further casts this turn (a self lock beside Silence's).
+    ...(stackItem.castLockAfter ? { castLockThisTurn: [...(withSpell.castLockThisTurn || []),
+      { seat: side, scope: 'spells', source: typeof stackItem.castLockAfter === 'string' ? stackItem.castLockAfter : (stackItem.card?.name || null), self: true }],
+      logHistory: [...withSpell.logHistory, `${labelFor(side)} can't cast additional spells this turn${typeof stackItem.castLockAfter === 'string' ? ` ("${stackItem.castLockAfter}")` : ''}.`] } : {}),
     ...(spellName ? { spellsCastThisGame: { ...gameCounts, [side]: { ...(gameCounts[side] || {}), [spellName]: (Number(gameCounts[side]?.[spellName]) || 0) + 1 } } } : {}),
     spellsCastThisTurn: {
       ...counts,

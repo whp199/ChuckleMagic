@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 108
+# EDHREC gaps after cluster 109
 
-The fixed top-1,000 audit has 53 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 50 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -165,7 +165,15 @@ Talent's ward for countered permanents and its putter-keyed, level-gated
 doubling (players included), and Terrasymbiosis's once-a-turn draw of the
 counters its controller put.
 
-The fixed set now has 965 executable buckets and 1,759/1,830 served rows.
+[Cluster 109](milestones/edhrec-graveyard-family.md) serves the graveyard
+family: Life from the Loam's up-to-three land return (distinct grouped
+targets) and its dredge (a draw replacement read from the graveyard, parked
+as a choice), Agadeem's Awakening's graveyard X session (X first, then
+creature cards of distinct mana values), and Conduit of Worlds' once-only
+cast window with its no-spell condition and its self lock.
+
+The fixed set now has 967 executable buckets and 1,762/1,829 served rows
+(the dredge line is a property now, one row fewer).
 Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
 as totals. The work below remains; arbitrary valid Commander decks are not
 fully supported.
@@ -180,7 +188,8 @@ fully supported.
 - Continuous effects: conditional control/permission effects.
 - Targets and continuations: conditional removal, modal mixed targets,
   counter movement onto several creatures (Forgotten Ancient), optional repeated
-  sacrifices, multi-graveyard return, and combined blink/search.
+  sacrifices, the per-player graveyard take (Breach the Multiverse), the
+  aftermath face (Dawn), and combined blink/search.
 - Events and linked state: multi-attacker and
   combined draw/cast triggers, draw-step replacement with delayed hand
   returns, discover, extra-turn prevention, temporary mana riders, and
@@ -206,7 +215,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Terror of the Peaks | 2/3 |
 | Veil of Summer | 0/1 |
 | Mindbreak Trap | 0/1 |
-| Conduit of Worlds | 1/2 |
 | Opposition Agent | 1/3 |
 | Saw in Half | 0/1 |
 | Tibalt's Trickery | 0/1 |
@@ -219,7 +227,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Caretaker's Talent | 4/5 |
 | Windbrisk Heights | 2/4 |
 | Springheart Nantuko | 1/2 |
-| Life from the Loam | 0/2 |
 | Curse of Opulence | 1/2 |
 | Spelunking | 0/2 |
 | Elspeth, Storm Slayer | 3/4 |
@@ -240,7 +247,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Dusk // Dawn | 1/4 |
 | Ripples of Potential | 0/1 |
 | Promise of Loyalty | 0/1 |
-| Agadeem's Awakening // Agadeem, the Undercrypt | 3/4 |
 | Kodama of the East Tree | 2/3 |
 | Evendo, Waking Haven | 2/4 |
 | Blightsteel Colossus | 1/2 |

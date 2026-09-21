@@ -10,9 +10,11 @@ import {resolutionCastAllowed} from './resolutionCastPermission';
 
 // EDHREC — the three refusals castForbiddenBySource can name, as the rules
 // line every cast site logs.
-const castForbiddenReason=({name,controller,why,scope})=>{
+const castForbiddenReason=({name,controller,why,scope,self})=>{
  const who=labelFor(controller);
  if(why==='zone')return `${who}'s ${name}: you can't cast spells from anywhere other than your hand.`;
+ // EDHREC cluster 109 — the seat's own lock (Conduit of Worlds).
+ if(why==='lock'&&self)return `${name}: you can't cast additional spells this turn.`;
  if(why==='lock')return `${who}'s ${name}: you can't cast ${scope==='noncreature'?'noncreature ':scope==='creature'?'creature ':''}spells this turn.`;
  return `${who}'s ${name}: you can't cast spells during ${who}'s turn.`;
 };

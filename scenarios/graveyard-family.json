@@ -1,0 +1,18 @@
+{
+ "name": "graveyard-family",
+ "note": "EDHREC cluster 109: the human casts Life from the Loam at three different lands in its graveyard, dredges it back at the draw step instead of drawing, casts Agadeem's Awakening at X=2 for two creature cards of different mana values, and uses Conduit of Worlds' once-only window — the chosen card is cast from the graveyard and a second spell that turn is refused.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Forest", "Island", "Forest", "Island", "Forest", "Island", "Forest", "Island", "Forest", "Island", "Forest", "Island"] },
+ "ai": { "library": ["Island", "Island", "Island", "Island"] },
+ "ai2": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

@@ -560,6 +560,8 @@ const classify = (card, engine) => {
     // flow has collected its targets, so a target-less probe sees nothing;
     // asked of the shape the cast flow reads (variableTargetSpec).
     if (engine.abilities.variableTargetSpec?.(card)) return { bucket: 'spellExecutes', executable: true };
+    // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening; engine/graveyardVariable.js).
+    if (engine.abilities.graveyardVariableSpec?.(card)) return { bucket: 'spellExecutes', executable: true };
     // Fixed target sessions also emit in the resolution rung, after the
     // announced targets have been rechecked (Return to Dust, Hex).
     if (engine.abilities.fixedSpellTargetSpec?.(card, PROBE_STATE, 'player')) return { bucket: 'spellExecutes', executable: true };
@@ -967,6 +969,9 @@ const classifyFaceAbilities = (card, engine) => {
     // this run once the GAME hands it what it needs", exactly as probeTargetFor
     // supplies a target and probeStateFor supplies a board.
     if(engine.mutations?.chosenTypeEntryCounterOf?.(clauseCard(a)))return {text,served:true,by:'entersWith'};
+    // EDHREC cluster 109 — dredge: a draw replacement read from the graveyard
+    // by the draw loop (engine/drawReplacements.js), parked as a choice.
+    if (/^dredge \d+/i.test(rawOf(a).trim()) && engine.drawReplacements?.dredgeOf?.(clauseCard(a))) return { text, served: true, by: 'dredge' };
     if (/\benters\b/i.test(rawOf(a)) && /\bcounters?\b/i.test(rawOf(a)) &&
         (engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0, timesKicked: 1 })?.counters ||
          // EDHREC — the probe hands the card an entry X of 2, as a cast entry
@@ -1216,6 +1221,8 @@ const classifyFaceAbilities = (card, engine) => {
       // 0.8.1 — the X-target session (Curse of the Swine), same reasoning as
       // the card-level arm.
       if (A.variableTargetSpec?.(card)) return { text, served: true, by: 'decision' };
+      // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening).
+      if (A.graveyardVariableSpec?.(card)) return { text, served: true, by: 'decision' };
     }
     if ((a.effects || []).some(e => e.kind === 'unparsed')) return { text, served: false, by: null };
     // AUDIT FIX 3 — a compiled trigger with NO event behind it can never fire,

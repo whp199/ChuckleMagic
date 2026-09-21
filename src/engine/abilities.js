@@ -4613,6 +4613,10 @@ export const castableFromExile = (card, state, controller) => {
     const fieldKey = zoneKey(asSeat(p.by, 'ai'), 'Battlefield');
     if (!(state?.[fieldKey] || []).some(c => c.instanceId === p.whileSourcePresent)) return false;
   }
+  // EDHREC cluster 109 — "If you haven't cast a spell this turn, you may cast
+  // that card" (Conduit of Worlds): the window is live only while its holder
+  // has cast nothing this turn.
+  if (p.onlyIfNoSpellsCastThisTurn && (state?.spellsCastThisTurn?.[asSeat(p.by, 'ai')]?.all || 0) > 0) return false;
   // 0.7.21 ZJ — the stamp names its zone. A graveyard window (Emry) is live
   // only while the card is in a GRAVEYARD; every older stamp names none and
   // keeps meaning exile, so nothing that existed before reads differently.
@@ -4723,6 +4727,8 @@ export const needsVariableTargets = (card) => {
   // asks for its targets on its own rung, not at cast time.
   const tl = String(card?.typeLine || '').toLowerCase();
   if (!/\binstant\b|\bsorcery\b/.test(tl)) return false;
+  // EDHREC cluster 109 — a graveyard X session serves its "any number".
+  if (graveyardVariableSpec(card)) return false;
   return /\bany number of target\b/i.test(String(card?.rulesText || ''));
 };
 
@@ -5628,6 +5634,27 @@ export const parseEffectAtoms = (right) => {
   if(/^gain control of all artifacts that player controls\.?$/i.test(wholeText))return [{kind:'gainDamagedPlayerArtifacts',raw:wholeText}];
   const groupedReturn = wholeText.match(/^return (up to one target (?:artifact|enchantment|instant|sorcery|planeswalker|creature|land) card(?:, (?:and )?up to one target (?:artifact|enchantment|instant|sorcery|planeswalker|creature|land) card)+) from your graveyard to your hand\.?$/i);
   if (groupedReturn) return [{kind:'groupedGraveyardReturn',types:[...groupedReturn[1].matchAll(/target (\w+) card/gi)].map(m=>m[1].toLowerCase()),raw:wholeText}];
+  // EDHREC cluster 109 — "Return up to three target land cards from your
+  // graveyard to your hand" (Life from the Loam): the grouped return with
+  // one group per card, all of one type, and DISTINCT objects — the same
+  // card cannot fill two groups the way a multitype card fills two typed ones.
+  const countedReturn = wholeText.match(/^return up to (two|three|four) target (artifact|enchantment|instant|sorcery|planeswalker|creature|land) cards from your graveyard to your hand\.?$/i);
+  if (countedReturn) return [{kind:'groupedGraveyardReturn',types:Array(toCount(countedReturn[1])).fill(countedReturn[2].toLowerCase()),distinct:true,raw:wholeText}];
+  // EDHREC cluster 109 — Agadeem's Awakening: "Return from your graveyard to
+  // the battlefield any number of target creature cards that each have a
+  // different mana value X or less." A graveyard X session on the cast flow
+  // (engine/graveyardVariable.js): X first, then up to X+1 creature cards of
+  // distinct mana values; the rung returns those still there.
+  if (/^return from your graveyard to the battlefield any number of target creature cards that each have a different mana value X or less\.?$/i.test(wholeText))
+    return [{kind:'graveyardVariableReturn',types:['creature'],mvMax:'X',distinctManaValues:true,raw:wholeText}];
+  // EDHREC cluster 109 — Conduit of Worlds: Emry's cast window with two
+  // riders — the window opens only if no spell was cast this turn, and using
+  // it locks the seat out of further casts this turn.
+  // (The activated compile hands the timing sentence through; it is hoisted after.)
+  const conduitWindow = wholeText.match(/^choose target (nonland permanent|permanent|artifact|creature|enchantment|planeswalker) card in your graveyard\. If you haven['’]t cast a spell this turn, you may cast that card\. If you do, you can['’]t cast additional spells this turn\.?(\s*Activate only as a sorcery\.?)?$/i);
+  if (conduitWindow) return [{kind:'chooseGraveyardCard',filterTypes:[conduitWindow[1].toLowerCase()],raw:wholeText},
+    {kind:'playExiledWindow',duration:'endOfTurn',verb:'cast',free:false,onlyIfNoSpellsCastThisTurn:true,lockCastsAfter:true,raw:wholeText},
+    ...(conduitWindow[2]?[{kind:'activationTiming',timing:'sorcery',raw:conduitWindow[2].trim()}]:[])];
   const targetAnimation=wholeText.match(/^target (land(?: you control)?) becomes an? (X|\d+)\/(X|\d+) ([A-Z][\w-]*) creature with (.+?) until end of turn(?:, where X is (.+?))?\. It'?s still a land\.?$/i);
   if(targetAnimation){
     const grant=parseKeywordList(targetAnimation[5]),variable=/X/i.test(targetAnimation[2]+targetAnimation[3]);
@@ -6382,6 +6409,11 @@ const classifyClause = (clause, card, index) => {
   // casting option this engine does not offer, and no effect of the card cast
   // normally; a property line, like miracle, so the spell's own text stands.
   if(/^splice onto (?:arcane|instant or sorcery)\b/i.test(clause))return {...base,kind:'property',property:'splice',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 109 — "Dredge N" (Life from the Loam): a draw replacement
+  // the draw loop reads from the graveyard (engine/drawReplacements.js); a
+  // property line, so the spell's own text stands.
+  const dredgeLine=/^dredge (\d+)\.?$/i.exec(clause);
+  if(dredgeLine)return {...base,kind:'property',property:'dredge',amount:Number(dredgeLine[1]),costs:[],effects:[],confidence:'exact'};
   if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(/^improvise\.?$/i.test(clause))return {...base,kind:'property',property:'improvise',costs:[],effects:[],confidence:'exact'};
@@ -7827,6 +7859,8 @@ const isCastingModifier = (a) =>
   // EDHREC cluster 59 — the splice line (Through the Breach): a casting
   // option, never a resolution effect of the card cast on its own.
   (a.kind === 'property' && a.property === 'splice') ||
+  // EDHREC cluster 109 — dredge functions in the graveyard, never on resolution.
+  (a.kind === 'property' && a.property === 'dredge') ||
   // This ability functions in the graveyard, independently of the spell.
   (['triggered', 'activated'].includes(a.kind) && isGraveyardReturnAbility(a)) ||
   (a.kind === 'activated' && CASTING_MODIFIER_KEYWORDS.has(String(a.keyword || '').toLowerCase())) ||
@@ -8076,6 +8110,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'storeDepartedCounters', 'moveSelfCounters', 'moveCounter', 'targetedStackCopy', 'exileUntil',
   // EDHREC cluster 108 — the split is the resolution rung's, by the target count.
   'distributeCounters',
+  // EDHREC cluster 109 — the graveyard X session's return (Agadeem's Awakening).
+  'graveyardVariableReturn',
   'returnControlledLand',
   'returnDepartedSelf',
   'returnDepartedBattlefield',
@@ -8307,6 +8343,9 @@ export const compiledSpellEffects = (card) => {
   // EDHREC cluster 67 — Chain of Vapor's bounce-sacrifice-copy trio.
   if (chainCopySpellShape(abilities)) return abilities;
   if (groupedGraveyardReturnShape(abilities)) return abilities;
+  // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening)
+  // escapes for its rung, which reads the announced targets and the spell's X.
+  if (abilities.length === 1 && (abilities[0].effects || []).length === 1 && abilities[0].effects[0].kind === 'graveyardVariableReturn') return abilities;
   if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
   // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
   // stamp a window whose expiry only the live turn ordinal knows.
@@ -9494,12 +9533,34 @@ export const soleGyToHandLesser = (ability) => {
  * coverage report.
  */
 export const soleGraveyardCastWindow = (ability) => {
-  const effects = ability?.effects || [];
+  // EDHREC cluster 109 — a rung that re-parses the printed text sees the
+  // "Activate only as a sorcery" atom beside the two; it is not an effect.
+  const effects = (ability?.effects || []).filter(e => e.kind !== 'activationTiming');
   if (effects.length !== 2) return null;
   const [pick, window] = effects;
   if (pick.kind !== 'chooseGraveyardCard' || window.kind !== 'playExiledWindow') return null;
   if (window.duration !== 'endOfTurn' || window.free) return null;
-  return { filterTypes: pick.filterTypes, verb: window.verb };
+  // EDHREC cluster 109 — Conduit of Worlds' two riders ride the shape.
+  return { filterTypes: pick.filterTypes, verb: window.verb,
+    ...(window.onlyIfNoSpellsCastThisTurn ? { onlyIfNoSpellsCastThisTurn: true } : {}),
+    ...(window.lockCastsAfter ? { lockCastsAfter: true } : {}) };
+};
+
+/**
+ * EDHREC cluster 109 — Agadeem's Awakening's graveyard X session: the
+ * spell's sole effect returns any number of target creature cards with
+ * distinct mana values X or less from the caster's graveyard. The cast flow
+ * collects the targets once X is paid (engine/graveyardVariable.js), the
+ * rung returns those still in the graveyard.
+ */
+export const graveyardVariableSpec = (card) => {
+  if (!/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '')) return null;
+  const spells = compiledSpellEffects(card);
+  if (spells.length !== 1) return null;
+  const effects = spells[0].effects || [];
+  if (effects.length !== 1 || effects[0].kind !== 'graveyardVariableReturn') return null;
+  return { zone: 'graveyard', ownSideOnly: true, types: effects[0].types, mvMax: 'X', distinctManaValues: !!effects[0].distinctManaValues,
+    destination: 'battlefield', hint: `${effects[0].types.join(' or ')} cards with different mana values X or less in your graveyard` };
 };
 
 /**

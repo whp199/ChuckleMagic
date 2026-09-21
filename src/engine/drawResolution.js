@@ -3,7 +3,7 @@ import {applyMutations,continueEntryInstructions} from './mutations';
 import {consumeDrawEvents, orderSimultaneousTriggers} from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
 import {registerResumer, resumerFor} from './resumers';
-import {progressPhase} from '../services/gameEngine';
+import {progressPhase, drawCards} from '../services/gameEngine';
 import {resumeRequest} from './requests';
 import {rankForAi} from './cardPick';
 import {seatIsHuman, zoneKey, labelFor} from './seats';
@@ -65,11 +65,56 @@ registerResumer('emptyLibraryDraw', (request, ctx) => ({
   }
 }));
 
-/** An AI seat's parked empty-library replacement is answered here, at once; a human's is left for the table. */
+// EDHREC cluster 109 — dredge (Life from the Loam), parked by the draw loop
+// for every seat. An engine seat answers by policy: it dredges when the
+// library can spare it (more than three times N cards) and its hand holds no
+// land — the case Loam exists for, a land drop dug back out of the
+// graveyard; otherwise it draws.
+// A human answers through the choice modal. Settling mills N and returns the
+// card — a card that left the graveyard meanwhile, or a library now too
+// short, draws instead — or draws the replaced card without a second offer;
+// then the draws the loop still owed (each may offer again), then the halted
+// continuations, the same tail as the empty-library replacement.
+registerResumer('dredgeDraw', (request, ctx) => ({
+  decide:(state) => {
+    const data = request.payload, seat = data.controller;
+    const library = (state[zoneKey(seat, 'Library')] || []).length, hand = state[zoneKey(seat, 'Hand')] || [];
+    const grave = state[zoneKey(seat, 'Graveyard')] || [];
+    const index = (data.dredges || []).findIndex(d => {
+      const card = grave.find(c => c.instanceId === d.cardId);
+      return !!card && library > 3 * d.amount && !hand.some(c => /\bland\b/i.test(c.typeLine || ''));
+    });
+    return index >= 0 ? index : (data.dredges || []).length;
+  },
+  settle:(state, answers) => {
+    const data = request.payload, seat = data.controller;
+    const answer = answers.at(-1)?.answer, index = Array.isArray(answer) ? answer[0] : answer;
+    const apply = (current, muts, context = {}) => applyMutations(current, muts, seat, {...ctx, ...context, forceStackTriggers:true, deferTriggerAnnouncement:true});
+    let next = state;
+    const chosen = Number.isInteger(index) ? (data.dredges || [])[index] : null;
+    const live = chosen ? (next[zoneKey(seat, 'Graveyard')] || []).find(c => c.instanceId === chosen.cardId) : null;
+    if (chosen && live && (next[zoneKey(seat, 'Library')] || []).length >= chosen.amount) {
+      next = apply(next, [{type:'LOG_MESSAGE', message:`[Dredge] ${labelFor(seat)} mills ${chosen.amount} card${chosen.amount === 1 ? '' : 's'} instead of drawing and returns "${live.name}" to their hand.`},
+        {type:'MILL', controller:seat, amount:chosen.amount}, {type:'MOVE_CARD', cardId:live.instanceId, to:'hand'}], {deferStateBasedActions:true});
+    } else {
+      const drawn = drawCards(next, seat, 1, {skipDredge:true});
+      next = consumeDrawEvents(drawn, {...ctx, forceStackTriggers:true, deferTriggerAnnouncement:true});
+    }
+    if (data.remainingDraws > 0 && !next.gameOver && !next.pendingResolutionChoice) {
+      next = apply(next, [{type:'DRAW_CARDS', controller:seat, amount:data.remainingDraws}], {deferStateBasedActions:true});
+    }
+    next = continueEntryInstructions(next, data.continuations || [], {...ctx, forceStackTriggers:true, deferTriggerAnnouncement:true});
+    if (!next.pendingResolutionChoice) next = applyMutations(next, [], seat, ctx);
+    const baseline = data.previousStack || [];
+    return next.pendingResolutionChoice ? next : orderNewControllerTriggers(orderSimultaneousTriggers(next, baseline), baseline);
+  }
+}));
+
+/** An AI seat's parked draw replacement (the empty library, a dredge offer) is answered here, at once; a human's is left for the table. */
 export const answerAiDrawPark = (state, ctx = {}) => {
   const req = state?.pendingResolutionChoice;
-  if (req?.resumeKey !== 'emptyLibraryDraw' || seatIsHuman(state, req.controller)) return state;
-  const callbacks = resumerFor('emptyLibraryDraw')(req, ctx);
+  if (!['emptyLibraryDraw', 'dredgeDraw'].includes(req?.resumeKey) || seatIsHuman(state, req.controller)) return state;
+  const callbacks = resumerFor(req.resumeKey)(req, ctx);
   const resumed = resumeRequest(state, req, callbacks.decide(state, req.controller, []), ctx);
   return resumed.request ? {...resumed.state, pendingResolutionChoice:resumed.request} : resumed.state;
 };
@@ -79,7 +124,7 @@ export const advancePhaseWithDraws = (state, ctx = {}) => {
   const advanced = progressPhase(state);
   // Deck D — a draw REPLACED by the empty-library shape made no draw event,
   // but it parked a request that must be settled before priority.
-  const parkedReplacement = advanced.pendingResolutionChoice?.resumeKey === 'emptyLibraryDraw';
+  const parkedReplacement = ['emptyLibraryDraw', 'dredgeDraw'].includes(advanced.pendingResolutionChoice?.resumeKey);
   if (!advanced.pendingDrawEvents?.length && !parkedReplacement) return advanced;
   let next = advanced.pendingDrawEvents?.length
     ? consumeDrawEvents(advanced, {...ctx, forceStackTriggers:true, deferTriggerAnnouncement:true}) : advanced;
@@ -87,7 +132,7 @@ export const advancePhaseWithDraws = (state, ctx = {}) => {
   if (req?.resumeKey === 'firstDrawReveal') return {...next, pendingResolutionChoice:{...req,
     payload:{...req.payload, previousStack:state.stack || []}}};
   // Deck D — the empty-library replacement parked by the turn's draw.
-  if (req?.resumeKey === 'emptyLibraryDraw') {
+  if (['emptyLibraryDraw', 'dredgeDraw'].includes(req?.resumeKey)) {
     const stamped = {...next, pendingResolutionChoice:{...req, payload:{...req.payload, previousStack:state.stack || []}}};
     if (seatIsHuman(next, req.controller)) return stamped;
     return answerAiDrawPark(stamped, ctx);

@@ -552,6 +552,18 @@ const knownRequest = (state, key, request) => {
         request.cards.length===candidates.length&&request.cards.every(c=>candidates.some(live=>live.instanceId===c.instanceId));
       return request.kind==='options'&&request.min===1&&request.max===1&&request.labels?.length===1&&text(request.labels[0]);
     }
+    // EDHREC cluster 109 — the dredge offer: one option per dredge card the
+    // graveyard still holds, then the draw.
+    if(request.resumeKey==='dredgeDraw'){
+      const grave=state[request.controller+'Graveyard']||[];
+      return human(request.controller)&&request.who===request.controller&&request.audience===request.controller&&
+        request.type==='resolutionChoice'&&request.kind==='options'&&request.min===1&&request.max===1&&
+        data?.controller===request.controller&&Array.isArray(data.dredges)&&data.dredges.length>0&&
+        data.dredges.every(d=>grave.some(c=>c.instanceId===d.cardId)&&count(d.amount))&&
+        request.labels?.length===data.dredges.length+1&&request.labels.every(text)&&count(data.remainingDraws)&&
+        Array.isArray(data.continuations)&&data.continuations.every(mutationStep)&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
     if (request.resumeKey === 'firstDrawReveal') {
       const c = data?.card;
       return human(request.controller) && request.who === request.controller && request.audience === request.controller &&

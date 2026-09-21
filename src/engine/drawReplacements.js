@@ -43,6 +43,37 @@ export const drawReplacementOf = (line) => {
 export const drawReplacementsOf = (card) => lines(card).map(drawReplacementOf).filter(Boolean);
 export const hasDrawReplacement = (card) => drawReplacementsOf(card).length > 0;
 
+// EDHREC cluster 109 — dredge (Life from the Loam): a draw replacement that
+// lives on a card in the GRAVEYARD. "Dredge N (If you would draw a card, you
+// may mill N cards instead. If you do, return this card from your graveyard
+// to your hand.)" It applies only while N cards are in the library (CR
+// 702.52a); the draw loop parks the choice (`dredgeDrawRequest`), an engine
+// seat answers by policy, a human through the choice modal.
+export const dredgeOf = (card) => {
+  const line = lines(card).find(s => /^dredge \d+$/i.test(s));
+  const n = line ? parseInt(line.match(/^dredge (\d+)$/i)[1], 10) : null;
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/** The dredge offers `seat` has right now: `[{ kind: 'dredge', amount, source }]`, in graveyard order. */
+export const dredgeOptions = (state, seat) => {
+  const library = state?.[zoneKey(seat, 'Library')] || [];
+  return (state?.[zoneKey(seat, 'Graveyard')] || []).flatMap(card => {
+    const n = dredgeOf(card);
+    return n && library.length >= n ? [{ kind: 'dredge', amount: n, source: card }] : [];
+  });
+};
+
+/** The parked dredge choice: one option per dredge card, then the draw. */
+export const dredgeDrawRequest = ({ controller, options, remainingDraws }) => ({
+  type: 'resolutionChoice', controller, who: controller, audience: controller, sourceCardName: 'Dredge',
+  resumeKey: 'dredgeDraw', remainingSeats: [], answers: [], kind: 'options',
+  labels: [...options.map(o => `Dredge ${o.amount}: mill ${o.amount} cards instead and return "${o.source.name}" to your hand`), 'Draw a card'],
+  min: 1, max: 1, choiceNote: 'You would draw a card.',
+  payload: { controller, sourceName: 'Dredge', remainingDraws, continuations: [],
+    dredges: options.map(o => ({ cardId: o.source.instanceId, name: o.source.name, amount: o.amount })) }
+});
+
 /** The replacements `seat` controls right now: `[{ kind, source }]`. A phased-out or silenced source counts for nothing. */
 export const activeDrawReplacements = (state, seat) => {
   const field = state?.[zoneKey(seat, 'Battlefield')] || [];

@@ -1,6 +1,6 @@
 import {drawLimitSources} from '../engine/drawLimits';
 import {offerFirstDraw} from '../engine/drawReveals';
-import { activeDrawReplacements, emptyLibraryDrawRequest } from '../engine/drawReplacements';
+import { activeDrawReplacements, emptyLibraryDrawRequest, dredgeOptions, dredgeDrawRequest } from '../engine/drawReplacements';
 import {backgroundPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
 import {collectUntapTriggers} from '../engine/untap';
@@ -361,7 +361,7 @@ export const initializeGame = (playerDeckList, aiDeckList, playerCommanderCard, 
  * Any seat's library and hand; an unknown token reads as the AI's, the bias
  * the key ternaries this replaced always had.
  */
-export const drawCards = (state, side, n = 1) => {
+export const drawCards = (state, side, n = 1, options = {}) => {
   const seat = asSeat(side, 'ai');
   const libKey = zoneKey(seat, 'Library');
   const handKey = zoneKey(seat, 'Hand');
@@ -383,6 +383,18 @@ export const drawCards = (state, side, n = 1) => {
       break;
     }
     const replacements = activeDrawReplacements(next, seat);
+    // EDHREC cluster 109 — dredge: a card in the seat's graveyard offers to
+    // replace this draw while the library can pay it. The choice parks (the
+    // dredge resumer settles it and draws what is still owed); the one draw
+    // the resumer makes on "draw a card" skips the offer, or it would ask again.
+    if (!options.skipDredge && next[libKey].length) {
+      const dredges = dredgeOptions(next, seat);
+      if (dredges.length) {
+        next = {...next, pendingResolutionChoice:dredgeDrawRequest({controller:seat, options:dredges, remainingDraws:count - i - 1}),
+          logHistory:[...next.logHistory, `[Replacement] ${labelFor(seat)} may dredge instead of drawing (${dredges.map(d => `"${d.source.name}"`).join(', ')}).`]};
+        break;
+      }
+    }
     if (!next[libKey].length) {
       const rep = replacements.find(r => r.kind === 'emptyLibraryWin') || replacements.find(r => r.kind === 'emptyLibraryReturn');
       if (rep) {

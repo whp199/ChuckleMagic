@@ -240,7 +240,9 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     .map(item => ({ ...item.card, instanceId:item.instanceId, owner:item.controller }));
   if (spec?.zone !== 'graveyard') return [];
   const sides=spec.ownSideOnly?[controller]:spec.opponentOnly?opponentsOf(state,controller):liveSeats(state);
-  return sides.flatMap(side=>(state[zoneKey(side,'Graveyard')]||[]).filter(card=>spec.legal(card,null,state,controller)));
+  // EDHREC cluster 109 — a session that has already taken a card offers it no
+  // more (`excludeIds`, the distinct grouped return and the graveyard X session).
+  return sides.flatMap(side=>(state[zoneKey(side,'Graveyard')]||[]).filter(card=>!spec.excludeIds?.includes(card.instanceId)&&spec.legal(card,null,state,controller)));
 };
 export const zoneTargetLegal = (state,spec,controller,id) =>
   zoneTargetCandidates(state,spec,controller).some(card=>card.instanceId===id);

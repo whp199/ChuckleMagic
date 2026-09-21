@@ -79,7 +79,8 @@ import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, equipActivationError } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOptions, graveyardCastOption, evokeCostOf, dashCostOf, impendingOf, needsVariableTargets, variableTargetSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs, sequencedSpellTargetSpecs } from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOptions, graveyardCastOption, evokeCostOf, dashCostOf, impendingOf, needsVariableTargets, variableTargetSpec, graveyardVariableSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs, sequencedSpellTargetSpecs } from '../engine/abilities';
+import { graveyardVariableCandidates, graveyardVariableSelection } from '../engine/graveyardVariable';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
 // EDHREC — the reanimation Aura's graveyard target (engine/reanimationAura.js).
@@ -5063,7 +5064,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // suite green throughout. `destroy` keeps its own arm below: it
         // carries the Demonic Junker counter rider, which is request state
         // this leaf deliberately knows nothing about.
-        muts.push(...pickActionMutations(req.action, picked, { controller: 'player', tapped: req.tapped }));
+        muts.push(...pickActionMutations(req.action, picked, { controller: 'player', tapped: req.tapped, sourceName: req.sourceCardName || null }));
         notes.push(CHOICE_ACTIONS[req.action].verb + (req.tapped && req.action === 'returnToBattlefield' ? ' tapped' : ''));
       } else if (req.action === 'becomeCopyOf') {
         // 0.8.4 S16 — Shifting Woodland: the land becomes a copy of the
@@ -5623,6 +5624,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       ...((exileOnResolve || card.castPermission?.exileOnResolve) ? { exileOnResolve: true } : {}),
       ...(wasEvoked ? { evoked: true } : {}),
       ...(wasImpended ? { impended: true } : {}),
+      // EDHREC cluster 109 — a cast through Conduit of Worlds' window locks
+      // the seat out of further casts this turn (the funnel stamps the lock).
+      ...(card.castPermission?.lockAfter ? { castLockAfter: card.castPermission.sourceName || true } : {}),
       castFrom,
       ...(isCommander ? { isCommander: true } : {})
     };
@@ -6464,6 +6468,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         modal:{chosenModes:card.chosenModes,queue,specs,collected:[],queueIndex:0,pendingCast}}});
       return;
     }
+    // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening): X
+    // is known now; up to X+1 creature cards of distinct mana values from the
+    // caster's graveyard through the zone-target choice, none included.
+    const graveVar = !isCommander ? graveyardVariableSpec(card) : null;
+    if (graveVar) {
+      const x = Math.max(0, Number(xValue) || 0);
+      const pendingCast = { isKicked, isCommander, payment: paymentSolution, cost, xValue,
+        addlCosts: manaPayment.addlCosts, addlChoice: manaPayment.addlChoice,
+        freeCast: !!manaPayment.freeCast, exileOnResolve: !!manaPayment.exileOnResolve };
+      const candidates = graveyardVariableCandidates(gameStateRef.current || gameState, card, 'player', x);
+      if (!candidates.length) { castWithPayment({ ...card, multiTargets: [] }, pendingCast); return; }
+      const legalIds = new Set(candidates.map(c => c.instanceId));
+      setZoneTargetChoice({ card, spec: { zone: 'graveyard', ownSideOnly: true, min: 0, max: Math.min(x + 1, candidates.length),
+        hint: `${graveVar.types.join(' or ')} cards with different mana values ${x} or less`, legal: (c) => legalIds.has(c.instanceId) },
+      variableSession: { pendingCast, xValue: x } });
+      return;
+    }
     const multi = !isCommander ? variableTargetSpec(card) : null;
     if (multi) {
       const count = Math.max(0, Number(xValue) || 0);
@@ -6808,7 +6829,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (ids.length>1 || (ids.length && !zoneTargetLegal(gameStateRef.current,choice.spec,'player',id))) return;
       const targetGroups=[...choice.targetGroups,...(ids.length?[{group:choice.groupIndex,targetId:id}]:[])];
       const specs=groupedTargetSpecs(choice.card), groupIndex=choice.groupIndex+1;
-      if (groupIndex<specs.length) setZoneTargetChoice({...choice,groupIndex,spec:specs[groupIndex],targetGroups});
+      // EDHREC cluster 109 — distinct groups (Life from the Loam) offer a card once.
+      if (groupIndex<specs.length) setZoneTargetChoice({...choice,groupIndex,spec:{...specs[groupIndex],...(specs[groupIndex].distinct?{excludeIds:targetGroups.map(g=>g.targetId)}:{})},targetGroups});
       else {
         setZoneTargetChoice(null);
         executeCastSpell({...choice.card,targetGroups},choice.isKicked,null,choice.addlChoice,{isOverloaded:choice.isOverloaded,skipOverload:choice.skipOverload});
@@ -6817,6 +6839,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     if(ids.length>(choice.spec.max??1) || ids.length<(choice.spec.min??1) ||
         !ids.every(id=>zoneTargetLegal(gameStateRef.current,choice.spec,'player',id)))return;
+    // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening): the
+    // picks must be distinct in mana value when the spec says so; the cast
+    // completes with them as its targets.
+    if(choice.variableSession){
+      if(!graveyardVariableSelection(gameStateRef.current,choice.card,'player',ids,choice.variableSession.xValue)){notifyRule('Choose creature cards with different mana values, each X or less.');return;}
+      setZoneTargetChoice(null);
+      castWithPayment({...choice.card,multiTargets:ids},choice.variableSession.pendingCast);
+      return;
+    }
     if(choice.seqSpecs){
       const seqIds=[...choice.seqIds,id];
       if(seqIds.length<choice.seqSpecs.length){

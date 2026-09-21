@@ -1,5 +1,34 @@
 # ChuckleMagic — Project State
 
+**2026-09-21 (after 0.23.0) — EDHREC cluster 109, [the graveyard
+family](milestones/edhrec-graveyard-family.md).** Life from the Loam's "up
+to three target land cards" (the grouped graveyard return with one group per
+card and DISTINCT objects: a taken card leaves the next slot, the engine seat
+skips it, the validator refuses a repeat) and its Dredge 3 (a draw
+replacement read from the graveyard by the draw loop: every draw parks the
+offer under a new draw-park key, `dredgeDraw` — one option per dredge card,
+then the draw; an engine seat dredges when the library can spare it and its
+hand holds no land, a human answers the choice modal; taking it mills N and
+returns the card, declining draws once without a second offer; the keyword
+line compiles as a property so the spell's text stands), Agadeem's
+Awakening (a graveyard X session on the cast flow — X paid first, then up to
+X+1 creature cards of distinct mana values through the zone-target choice, an
+engine seat at its largest affordable X one card per value; engine/
+graveyardVariable.js is the one legality answer for the table, the
+validator, the executor and the rung; "any number" of none is not a fizzle;
+the any-number refusal no longer applies) and Conduit of Worlds (Emry's
+cast window with two riders: no window for a seat that has cast a spell this
+turn, a stamp live only while it still has not, and a SELF lock beside
+Silence's table locks once the cast is made — `castLockThisTurn` entries
+with `self:true` bind their own seat; "nonland permanent" is a type class
+the pick and the rung read). Fixed audit 965 → 967 buckets, 1,759/1,830 →
+1,762/1,829 rows (the dredge line is a property now), 53 → 50 gap cards;
+presets and the supplied corpus unchanged; no regressions. Suite 11,455 + 1
+expected fail / 627 files. Driven in the browser
+(`scripts/drive-graveyard-family.mjs`); a fresh four-seat Practice pod passed
+in 102 s with zero stalls or refusals. Not served: Dusk // Dawn's aftermath
+face (no face-casting path), Breach the Multiverse, Tempt with Discovery.
+
 **Release 0.23.0 — Tutor and Tally (2026-09-21).** This release adds EDHREC
 clusters 107–108: [the shared searches](milestones/edhrec-shared-searches.md)
 (Field of Ruin's search by every player, The World Tree's any number of God

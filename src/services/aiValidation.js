@@ -13,9 +13,10 @@ import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS,
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import {activationRestrictionError} from '../engine/namedActivations';
 import { attackOptionsFor } from '../engine/attackers';
-import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, castableFromExile, graveyardCastOption, validateAdditionalCastPayment } from '../engine/abilities';
+import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, castableFromExile, graveyardVariableSpec, graveyardCastOption, validateAdditionalCastPayment } from '../engine/abilities';
 import { modalSelectionLegal } from '../engine/modalTargets';
 import { fixedTargetSelection } from '../engine/fixedTargets';
+import { graveyardVariableSelection } from '../engine/graveyardVariable';
 import {groupedTargetSelection} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
@@ -333,6 +334,9 @@ export const validateAiAction = (state, action) => {
       if(zoneSpec?.zone==='stack'&&zoneSpec.counterFilter&&action.targetCardId&&!zoneTargetLegal(state,{...zoneSpec,sourceCard:card},'ai',action.targetCardId))return {ok:false,action,reason:`CAST_SPELL: "${card.name}" targets ${zoneSpec.hint}, and that object on the stack is not one.`};
       if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(state,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal creature target.'};
       if (!fixedTargetSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:'CAST_SPELL: choose the required number of distinct legal targets.',action};
+      // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening).
+      if (graveyardVariableSpec(card) && !graveyardVariableSelection(state, card, 'ai', action.targetCardIds || [], Math.max(0, parseInt(action.xValue, 10) || 0)))
+        return {ok:false,reason:`CAST_SPELL: "${card.name}" returns creature cards from your graveyard with different mana values, each X or less — pass targetCardIds (any number, none included) and xValue.`,action};
       if (!sequencedSpellSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:`CAST_SPELL: "${card.name}" targets your creature, then a creature you don't control to fight — pass targetCardIds in that order (the fight target may be omitted only when printed "up to one").`,action};
       if (action.bestow) {
         if (!bestowCostOf(card) || (fromExile && card.castPermission?.free)) {

@@ -50,6 +50,13 @@ export const CHOICE_ACTIONS = {
     from: ['Graveyard'],
     verb: 'castable from the graveyard this turn'
   },
+  // EDHREC cluster 109 — Conduit of Worlds' window: the same stamp, live only
+  // while its holder has cast nothing this turn, and the cast that uses it
+  // locks the seat out of further casts this turn.
+  grantCastWindowOnce: {
+    from: ['Graveyard'],
+    verb: 'castable from the graveyard this turn, as the only spell'
+  },
   // 0.8.1 — proliferate's pick: every chosen permanent gets another counter
   // of each kind it already has. Battlefields only, both sides.
   proliferate: {
@@ -130,7 +137,9 @@ export const zoneAllowsAction = (zone, action, state = undefined) => {
  * ignored by the appliers for hand/graveyard/exile destinations, which are
  * owner-keyed (CR 400.3) — passing it anyway keeps one call shape.
  */
-export const pickActionMutations = (action, picked, { controller = 'player', tapped = false } = {}) => {
+// EDHREC cluster 109 — `sourceName` names the ability whose pick this is, so
+// a cast window (and the lock a once-only one leaves) is recorded against it.
+export const pickActionMutations = (action, picked, { controller = 'player', tapped = false, sourceName = null } = {}) => {
   const ids = (picked || []).map(c => (typeof c === 'string' ? c : c?.instanceId)).filter(Boolean);
   switch (action) {
     case 'returnToBattlefield':
@@ -145,7 +154,9 @@ export const pickActionMutations = (action, picked, { controller = 'player', tap
     case 'destroy':
       return ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'graveyard', destroy: true }));
     case 'grantCastWindow':
-      return ids.map(cardId => ({ type: 'GRANT_CAST_WINDOW', cardId, controller }));
+      return ids.map(cardId => ({ type: 'GRANT_CAST_WINDOW', cardId, controller, ...(sourceName ? { sourceName } : {}) }));
+    case 'grantCastWindowOnce':
+      return ids.map(cardId => ({ type: 'GRANT_CAST_WINDOW', cardId, controller, onlyIfNoSpellsCastThisTurn: true, lockAfter: true, ...(sourceName ? { sourceName } : {}) }));
     case 'proliferate':
       // One mutation for the whole pick: the applier reads each card's live
       // counters, which an id list here cannot carry.
@@ -204,8 +215,15 @@ export const poolFor = (state, req) => {
   // quietly turning it into "everything qualifies" would widen live requests
   // this function is only meant to relocate.
   if (req?.filterTypes) {
-    return zone.filter(c => req.filterTypes.some(t =>
-      (c.typeLine || '').toLowerCase().includes(String(t).toLowerCase())));
+    // EDHREC cluster 109 — "nonland permanent" and "permanent" are type
+    // classes, not words on a type line (Conduit of Worlds' pick).
+    const PERMANENT = /\b(?:artifact|creature|enchantment|planeswalker|land|battle)\b/i;
+    return zone.filter(c => req.filterTypes.some(t => {
+      const want = String(t).toLowerCase(), tl = String(c.typeLine || '');
+      if (want === 'nonland permanent') return PERMANENT.test(tl) && !/\bland\b/i.test(tl);
+      if (want === 'permanent') return PERMANENT.test(tl);
+      return tl.toLowerCase().includes(want);
+    }));
   }
   return zone;
 };

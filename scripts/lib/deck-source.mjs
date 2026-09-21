@@ -357,6 +357,8 @@ export const loadEngine = async () => {
     effects: await server.ssrLoadModule('/src/engine/effects.js'),
     statics: await server.ssrLoadModule('/src/engine/statics.js'),
     drawLimits: await server.ssrLoadModule('/src/engine/drawLimits.js'),
+    // EDHREC cluster 109 — dredge lives in the draw-replacement module.
+    drawReplacements: await server.ssrLoadModule('/src/engine/drawReplacements.js'),
     replacements: await server.ssrLoadModule('/src/engine/replacements.js'),
     triggers: await server.ssrLoadModule('/src/services/triggers.js'),
     landEntry: await server.ssrLoadModule('/src/engine/landEntry.js'),

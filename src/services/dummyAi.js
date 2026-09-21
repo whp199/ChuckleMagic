@@ -29,7 +29,8 @@ import {allocatedManaShape} from '../engine/allocatedMana';
 import {requestAllocatedMana,automaticManaAllocation,manaAllocationYield} from '../engine/manaAllocation';
 import {applyManaTapPlan,payManaPool} from '../engine/manaPool';
 import {manuallyActivatedAbilities,manaAbilityChoices,matchesSearchFilter} from '../engine/abilities';
-import { cloneShapeOf, compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOptions, castDiscardSelection } from '../engine/abilities';
+import { cloneShapeOf, compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOptions, castDiscardSelection, graveyardVariableSpec } from '../engine/abilities';
+import { graveyardVariablePicks } from '../engine/graveyardVariable';
 import { fixedTargetLegal, fixedTargetCandidates } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } from '../engine/abilities';
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
@@ -718,8 +719,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           };
           let proposedX = 0;
           if (cost.x > 0) {
+            // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening) is an X this seat understands.
             if (!compileAbilities(card).some(a => a.effects?.some(e => e.kind === 'token' && e.xFrom?.kind === 'entryX')) &&
-                !modalTargetSpecs(card)?.some(spec => spec?.max === 'X') && !cloneShapeOf(card)?.maxManaSpent) continue;
+                !modalTargetSpecs(card)?.some(spec => spec?.max === 'X') && !cloneShapeOf(card)?.maxManaSpent && !graveyardVariableSpec(card)) continue;
             proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
             if (!proposedX && !cloneShapeOf(card)?.maxManaSpent) continue;
           }
@@ -740,6 +742,16 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           if (!targetGroups.length) continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetGroups,...castChoices});
           thoughts.push(`Casting ${card.name} to return graveyard cards.`);
+          break;
+        }
+        // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening):
+        // at the largest affordable X, one creature card per mana value from
+        // X down; nothing worth returning holds the spell.
+        if (graveyardVariableSpec(card)) {
+          const ids=graveyardVariablePicks(gameState,card,'ai',xValue);
+          if (!ids.length) continue;
+          actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:ids,xValue,...castChoices});
+          thoughts.push(`Casting ${card.name} for X=${xValue} to return ${ids.length} creature card(s).`);
           break;
         }
         const fixedTargets = fixedSpellTargetSpec(card, gameState, 'ai');

@@ -2955,7 +2955,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const permission = {
             by: who, zone: 'graveyard',
             expiresAfterTurn: windowExpiry(updated, who, 'endOfTurn'),
-            sourceName: mut.sourceName || resolvingCard?.name || null
+            sourceName: mut.sourceName || resolvingCard?.name || null,
+            // EDHREC cluster 109 — Conduit of Worlds' two riders on the stamp.
+            ...(mut.onlyIfNoSpellsCastThisTurn ? { onlyIfNoSpellsCastThisTurn: true } : {}),
+            ...(mut.lockAfter ? { lockAfter: true } : {})
           };
           let stampedName = null;
           updated[gyKey] = updated[gyKey].map(c => {
@@ -2963,7 +2966,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             stampedName = c.name;
             return { ...c, castPermission: permission };
           });
-          if (stampedName) logs.push(`${labelFor(who)} may cast "${stampedName}" from the graveyard this turn.`);
+          if (stampedName) logs.push(`${labelFor(who)} may cast "${stampedName}" from the graveyard this turn${mut.lockAfter ? ', as the only spell they cast this turn' : ''}.`);
           break;
         }
 
@@ -4494,7 +4497,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             const ownPile = parseZoneKey(mut.zone)?.seat === side;
             const ranked = rankForAi(pool);
             const chosen = (destructive && ownPile ? ranked.reverse() : ranked).slice(0, n);
-            const moves = pickActionMutations(mut.action, chosen, { controller: side, tapped: !!mut.tapped });
+            const moves = pickActionMutations(mut.action, chosen, { controller: side, tapped: !!mut.tapped, sourceName: mut.sourceCardName || null });
             if (moves.length === 0) break;
             logs.push(`"${mut.sourceName || 'An effect'}": ${labelFor(side)} chooses ` +
               `${chosen.map(c => `"${c.name}"`).join(', ')} — ${CHOICE_ACTIONS[mut.action]?.verb || 'resolved'}.`);

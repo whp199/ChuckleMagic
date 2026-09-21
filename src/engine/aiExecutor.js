@@ -79,7 +79,8 @@ import { manuallyActivatedAbilities, activationSource, handActivatableAbilities,
 import { fixedTargetSelection } from './fixedTargets';
 import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
 import {triggerTargetSpec} from './abilities';
-import { fixedSpellTargetSpec } from './abilities';
+import { fixedSpellTargetSpec, graveyardVariableSpec } from './abilities';
+import { graveyardVariableSelection } from './graveyardVariable';
 import { bestowCard } from './bestow';
 import { bestowCostOf, castExileSelection } from './abilities';
 import { activationLifePaymentContext, payNonManaCosts, validateCosts, autoCostChoices, manaSourcesFor, hasExileBoundX, exileCostX, validExileCostChoices } from './abilityCosts';
@@ -328,6 +329,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
         }
         if (!sequencedSpellSelection(updated, card, 'ai', action.targetCardIds)) {
           logs.push(`[Validator] Blocked "${card.name}": choose its fight targets, your creature first, then a legal creature to fight.`);
+          break;
+        }
+        // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening):
+        // the named cards, at the X the action claims (clamped below like
+        // every X), must be distinct legal picks.
+        if (graveyardVariableSpec(card) && !graveyardVariableSelection(updated, card, 'ai', action.targetCardIds || [], Math.max(0, parseInt(action.xValue, 10) || 0))) {
+          logs.push(`[Validator] Blocked "${card.name}": choose creature cards in the AI's graveyard with different mana values, each X or less.`);
           break;
         }
         if (action.bestow) {
@@ -637,6 +645,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           ...modalFields,
           ...(groupedSpellTargets(card)?{targetGroups:action.targetGroups.map(g=>({...g})),targetCardIds:action.targetGroups.map(g=>g.targetId),targetCardId:action.targetGroups[0]?.targetId??null}:{}),
           ...(fixedSpellTargetSpec(card, updated, 'ai') ? {targetCardIds:[...action.targetCardIds],targetCardId:action.targetCardIds[0]} : {}),
+          // EDHREC cluster 109 — the graveyard X session's picks ride the item.
+          ...(graveyardVariableSpec(card) ? {targetCardIds:[...(action.targetCardIds||[])],targetCardId:(action.targetCardIds||[])[0]??null} : {}),
           // EDHREC cluster 65 — every cast records whether it happened in its
           // controller's main phase (an addendum reads it at resolution).
           castDuringOwnMain: updated.activePlayer === 'ai' && ['main1','main2'].includes(updated.currentPhase),
@@ -656,6 +666,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
             : parseZoneKey(fromZone)?.zone === 'Exile' ? 'exile'
               : fromZone.endsWith('Graveyard') ? 'graveyard' : fromZone==='aiLibrary' ? 'library' : 'hand',
           ...((graveOption?.exileOnResolve || card.castPermission?.exileOnResolve) ? { exileOnResolve: true } : {}),
+          // EDHREC cluster 109 — Conduit of Worlds' window locks the seat's casts.
+          ...(card.castPermission?.lockAfter ? { castLockAfter: card.castPermission.sourceName || true } : {}),
           isCommander: fromZone === 'aiCommandZone'
         };
         // 3B — a Curse names its player as it is cast (see `auraPlayerFor`).
