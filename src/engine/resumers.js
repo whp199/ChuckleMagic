@@ -27,7 +27,8 @@ export const RESUMERS = new Map();
  */
 // EDHREC cluster 109 — and the dredge offer (Life from the Loam).
 export const isDrawParkKey = (key) => key === 'firstDrawReveal' || key === 'emptyLibraryDraw' || key === 'dredgeDraw';
-export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'lookOrder' || key === 'proliferate';
+// EDHREC cluster 111 — and the phase-out choice that follows Ripples of Potential's proliferate.
+export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'lookOrder' || key === 'proliferate' || key === 'phaseOutProliferated';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

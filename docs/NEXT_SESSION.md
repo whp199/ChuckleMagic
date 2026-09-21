@@ -1,5 +1,28 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.23.0: cluster 111 — vows and ripples
+(2026-09-21).** [The vows-and-ripples milestone](milestones/edhrec-vows-and-ripples.md)
+serves Promise of Loyalty (every seat vows one creature and sacrifices the
+rest; the vowed creatures cannot attack the caster or their planeswalkers
+for as long as the vow counter stays, a lock the one attack-legality reader
+consults) and Ripples of Potential (proliferate, then a second choice over
+exactly the chooser's own permanents that grew, which phase out and return
+at the next untap step; an engine seat hides them when it cast the spell in
+response). Validation: 11,477 passing tests plus one expected failure
+across 629 files; lint and the vite build pass with the standing warnings;
+the fixed audit is 969 executable buckets, 1,766/1,829 served rows and 46
+gap cards (967 / 1,764 / 48 after cluster 110) with no regressions; presets
+and the supplied corpus unchanged; three scenes driven in the dev browser
+through the real controls; a fresh four-seat Practice pod passed in
+132 s with zero stalls or validator refusals (the practice actor's
+per-window ask counter is now keyed by the active seat as well — its
+round-keyed window had let a seat attacked in three combats of one round
+log a false "refused 3 times" pass). Left on the list:
+Dusk // Dawn's aftermath face, Breach the Multiverse, Tempt with Discovery,
+and the multi-row cards in docs/EDHREC_GAPS.md. 0.23.0 is still the release
+baseline; a new release needs the user. Neither support milestone is
+complete.
+
 **Development checkpoint after 0.23.0: cluster 110 — the counters leftovers
 (2026-09-21).** [The counters-leftovers milestone](milestones/edhrec-counters-leftovers.md)
 serves Forgotten Ancient (the upkeep movement of any number of counters onto

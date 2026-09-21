@@ -1058,6 +1058,12 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      that outlives the turn, the compiled atom's
       //                      emission; a model minting one would keep a
       //                      keyword past the sweep that ends every other.
+      //   LOCK_ATTACKS_WHILE_COUNTERED
+      //                      EDHREC cluster 111: Promise of Loyalty's "can't
+      //                      attack you … for as long as it has a vow counter"
+      //                      is the keep-sacrifice settle's emission; a model
+      //                      minting one would lock any creature out of
+      //                      attacking it.
       //   SHUFFLE_ZONES_INTO_LIBRARY
       //                      EDHREC cluster 108: Midnight Clock's twelfth hour
       //                      shuffles a hand and a graveyard into a library —

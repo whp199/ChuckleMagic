@@ -851,6 +851,9 @@ const keepSacrificeShapeOf = (request) => {
     filter: src?.filter || request?.filter || 'creature',
     // EDHREC — "a nontoken creature of their choice" (Accursed Marauder).
     ...((src?.nontoken || request?.nontoken) ? { nontoken: true } : {}),
+    // EDHREC cluster 111 — the counter the kept creature gets and the attack
+    // lock that rides it (Promise of Loyalty) travel with the printed shape.
+    ...(src?.counter ? { counter: String(src.counter), ...(src.attackLock ? { attackLock: true } : {}) } : {}),
     ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 })
   };
 };
@@ -940,6 +943,9 @@ const keepSacrificeDecide = (shape, sourceCardName) => (state, seat) => {
 const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) => (state, answers) => {
   const clauses = [];
   const muts = [];
+  // EDHREC cluster 111 — what the kept creatures receive, applied before the
+  // sacrifice in the same batch.
+  const extras = [];
   for (const { seat, answer } of answers) {
     // A seat that has left the game between answering and the settle is
     // neither named nor acted on (CR 800.4a), the same filter the villainous
@@ -975,7 +981,23 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
     // is the smaller half of the reason, not the whole of it.
     if (isEliminated(state, seat)) continue;
     const { pool } = keepSacrificeFor(state, seat, shape);
-    const doomed = keepSacrificeDoomed(pool, shape, answer);
+    let doomed = keepSacrificeDoomed(pool, shape, answer);
+    // EDHREC cluster 111 — Promise of Loyalty: the creature that STAYS gets
+    // the counter the card names, and the lock on attacking the caster that
+    // lasts as long as the counter. "Puts a vow counter on a creature they
+    // control" is an instruction, so an answer that keeps nothing while the
+    // seat has creatures is read by the policy, as the modal's Cancel is.
+    let kept = shape.counter ? pool.filter(c => !doomed.some(d => d.instanceId === c.instanceId)) : [];
+    if (shape.counter && kept.length === 0 && pool.length > 0) {
+      const policy = new Set(keepSacrificePolicy(pool, shape));
+      kept = pool.filter(c => policy.has(c.instanceId));
+      doomed = pool.filter(c => !policy.has(c.instanceId)).sort(byPowerDesc);
+    }
+    if (kept.length > 0) {
+      clauses.push(`${labelFor(seat)} puts a ${shape.counter} counter on ${kept.map(c => `"${c.name}"`).join(', ')}.`);
+      kept.forEach(c => extras.push({ type: 'ADD_COUNTER', cardId: c.instanceId, counterType: shape.counter, amount: 1 }));
+      if (shape.attackLock) extras.push({ type: 'LOCK_ATTACKS_WHILE_COUNTERED', cardIds: kept.map(c => c.instanceId), counterType: shape.counter, seat: controller, sourceName: sourceCardName });
+    }
     if (doomed.length === 0) {
       clauses.push(`${labelFor(seat)} controls ${pool.length} ${shape.filter}(s) — nothing is sacrificed.`);
       continue;
@@ -1018,7 +1040,7 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
   const line = clauses.length ? clauses.join(' ') : NO_SACRIFICER_LINE;
   return applyMutations(
     { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${line}`] },
-    muts.length?[{type:'SACRIFICE_ALL',filter:{cardIds:muts.map(m=>m.cardId)}}]:[], controller, ctx);
+    [...extras, ...(muts.length?[{type:'SACRIFICE_ALL',filter:{cardIds:muts.map(m=>m.cardId)}}]:[])], controller, ctx);
 };
 
 // The item is ALREADY off the stack by the time a resumer runs: a walk only

@@ -247,6 +247,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.castPermission) card.castPermission = { ...mods.castPermission };
   if (Array.isArray(mods.goads)) card.goads = mods.goads.map(g => ({ ...g }));
   if (Array.isArray(mods.cantAttackSeats)) card.cantAttackSeats = [...mods.cantAttackSeats];
+  // EDHREC cluster 111 — Promise of Loyalty's counter-tied attack lock.
+  if (Array.isArray(mods.counterAttackLocks)) card.counterAttackLocks = mods.counterAttackLocks.map(l => ({ ...l }));
   return mods.bestowed ? bestowCard(card) : card;
 };
 
@@ -885,6 +887,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     }else if (card.castPermission) mods.castPermission = { ...card.castPermission };
     if (card.goads?.length) mods.goads = card.goads.map(g => ({ ...g }));
     if (card.cantAttackSeats?.length) mods.cantAttackSeats = [...card.cantAttackSeats];
+    if (card.counterAttackLocks?.length) mods.counterAttackLocks = card.counterAttackLocks.map(l => ({ ...l }));
     return Object.keys(mods).length > 0 ? { name: card.modalFront?.name||card.name, ...mods } : card.name;
   };
   const side = (key) => ({

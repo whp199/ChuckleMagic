@@ -545,6 +545,8 @@ const freshOnEntry = (card) => {
   ['attacksThisTurn', 'attackedSeatsThisTurn', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
     // EDHREC cluster 110 — a grant that lasts until its controller's next turn ends with the zone change too (CR 400.7).
     'nextTurnGrants',
+    // EDHREC cluster 111 — a lock that lasts as long as a counter goes with the counters (Promise of Loyalty).
+    'counterAttackLocks',
     // Combat. `attackingWalkerId` travels with `attacking` — without it a
     // reanimated creature comes back still pointing at a planeswalker, and
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
@@ -2250,6 +2252,30 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (granted.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} gain${granted.length === 1 ? 's' : ''} ${flags.join(', ')} until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
+        // EDHREC cluster 111 — Promise of Loyalty: "can't attack you or
+        // planeswalkers you control for as long as it has a vow counter on
+        // it". A lock on the creature keyed to the counter — canAttackSeat
+        // (attackers.js) refuses the seat while the counter is there, the
+        // record leaves with the counters on a zone change, and the
+        // end-of-turn sweep never touches it.
+        case 'LOCK_ATTACKS_WHILE_COUNTERED': {
+          const ids = new Set(mut.cardIds || []);
+          const seat = asSeat(mut.seat, 'player');
+          const counterType = String(mut.counterType || '').toLowerCase();
+          if (!ids.size || !counterType) break;
+          const lock = { counterType, seat, ...(mut.sourceName ? { sourceName: mut.sourceName } : {}) };
+          const locked = [];
+          for (const key of battlefieldKeys(updated)) {
+            updated[key] = (updated[key] || []).map(c => {
+              if (!ids.has(c.instanceId) || c.phasedOut) return c;
+              if ((c.counterAttackLocks || []).some(l => l.counterType === counterType && l.seat === seat)) return c;
+              locked.push(c.name);
+              return { ...c, counterAttackLocks: [...(c.counterAttackLocks || []), lock] };
+            });
+          }
+          if (locked.length) logs.push(`${mut.sourceName ? `"${mut.sourceName}": ` : ''}${locked.map(n => `"${n}"`).join(', ')} can't attack ${labelFor(seat)} or their planeswalkers for as long as ${locked.length === 1 ? 'it has' : 'they have'} a ${counterType} counter.`);
+          break;
+        }
         case 'FORBID_OPPONENT_CASTS_THIS_TURN': {
           const seat = asSeat(mut.controller || controller, 'player');
           const scope = ['noncreature', 'creature'].includes(mut.scope) ? mut.scope : 'spells';
@@ -3142,6 +3168,22 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push(...updated.logHistory);
             updated = { ...updated, logHistory: [] };
           };
+          // EDHREC cluster 111 — Ripples of Potential's second half: the
+          // chooser's own permanents the proliferate grew may phase out. An
+          // engine seat hides them all when it proliferated in response to
+          // something another seat holds on the stack — what the card is cast
+          // for — and otherwise leaves them where they are (phased out on its
+          // own turn they would only miss the table until its next one).
+          const phaseOutProliferatedByPolicy = (ids) => {
+            const own = (updated[zoneKey(who, 'Battlefield')] || []).filter(c => ids.includes(c.instanceId) && !c.phasedOut);
+            if (own.length === 0) { logs.push(`"${name}": no permanent ${labelFor(who)} controls had a counter put on it — nothing phases out.`); return; }
+            const inResponse = (updated.stack || []).some(i => !i.countered && i.controller !== who);
+            if (!inResponse) { logs.push(`"${name}": ${labelFor(who)} leaves ${own.map(c => `"${c.name}"`).join(', ')} on the battlefield.`); return; }
+            const inner = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
+              [{ type: 'PHASE_OUT', cardIds: own.map(c => c.instanceId), sourceName: name }], who, { ...ctx, resolvingCard: null, deferStateBasedActions: true });
+            logs.push(...inner.logHistory);
+            updated = { ...inner, logHistory: [] };
+          };
           if (own.length + theirs.length + players.length === 0) {
             logs.push(`"${name}": no permanent or player has counters — proliferate does nothing.`);
             break;
@@ -3149,6 +3191,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (seatIsAi(updated, who) || updated.pendingCardPick) {
             if (policy.length === 0) { logs.push(`"${name}": ${labelFor(who)} proliferates nothing.`); break; }
             proliferateIds(policy);
+            if (mut.phaseOutProliferated) phaseOutProliferatedByPolicy(policy);
             break;
           }
           const candidates = proliferateCandidates(updated, who);
@@ -3157,7 +3200,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             sourceCardName:name, cards:candidates, min:0, max:candidates.length,
             prompt:'Choose any number of permanents and players. Each gets another counter of every kind it already has.',
             resumeKey:'proliferate', remainingSeats:[], answers:[],
-            payload:{controller:who, index:generateInstanceId('proliferate'), candidateIds:candidates.map(c=>c.instanceId), continuations:[], previousStack:state.stack||[]}
+            payload:{controller:who, index:generateInstanceId('proliferate'), candidateIds:candidates.map(c=>c.instanceId), continuations:[], previousStack:state.stack||[],
+              ...(mut.phaseOutProliferated ? {phaseOutProliferated:true} : {})}
           };
           logs.push(`"${name}": ${labelFor(who)} chooses what to proliferate.`);
           break;
@@ -5491,14 +5535,46 @@ export const painForFloatedColor = (options, color) => {
 };
 
 
-registerResumer('proliferate', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
-  const ids = answers.at(-1)?.answer, data = request.payload;
-  if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
-      ids.some(id=>!data.candidateIds.includes(id))) return {...state,pendingResolutionChoice:request};
-  const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
-  let next = applyMutations(state,[{type:'PROLIFERATE_PICKED',cardIds:ids,sourceName:request.sourceCardName}],request.controller,deferred);
-  next = continueEntryInstructions(next,data.continuations,{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true});
+// The tail every proliferate choice shares once its picks have landed: the
+// parked continuations, then the state-based sweep the last of them may have
+// deferred, then the triggers the whole thing raised, in order.
+const finishProliferateChoice = (state, request, data, ctx) => {
+  let next = continueEntryInstructions(state,data.continuations,{...ctx,forceStackTriggers:true,deferTriggerAnnouncement:true});
   if (next.pendingResolutionChoice || next.pendingAsEntersChoice || next.pendingCardPick) return next;
   if (!data.continuations.at(-1)?.context?.deferStateBasedActions) next = applyMutations(next,[],request.controller,ctx);
   return orderNewControllerTriggers(orderSimultaneousTriggers(next,data.previousStack),data.previousStack);
+};
+const validChoiceIds = (ids, data) => Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(id=>data.candidateIds.includes(id));
+registerResumer('proliferate', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload;
+  if (!validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
+  const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
+  let next = applyMutations(state,[{type:'PROLIFERATE_PICKED',cardIds:ids,sourceName:request.sourceCardName}],request.controller,deferred);
+  // EDHREC cluster 111 — Ripples of Potential: the chooser's own permanents
+  // this proliferate grew may now phase out — a second choice over exactly
+  // those, parked on the same continuations; none grown, nothing to choose.
+  if (data.phaseOutProliferated) {
+    const who = request.controller;
+    const grown = (next[zoneKey(who,'Battlefield')]||[]).filter(c=>ids.includes(c.instanceId)&&!c.phasedOut);
+    if (grown.length > 0) {
+      return {...next, pendingResolutionChoice:{
+        type:'resolutionChoice', kind:'cards', controller:who, who, audience:who,
+        sourceCardName:request.sourceCardName, cards:grown, min:0, max:grown.length,
+        prompt:'Choose any number of these permanents. They phase out.',
+        resumeKey:'phaseOutProliferated', remainingSeats:[], answers:[],
+        payload:{controller:who, index:generateInstanceId('phaseOutProliferated'), candidateIds:grown.map(c=>c.instanceId), continuations:data.continuations, previousStack:data.previousStack}
+      }, logHistory:[...next.logHistory, `"${request.sourceCardName}": ${labelFor(who)} chooses which of ${grown.map(c=>`"${c.name}"`).join(', ')} phase out.`]};
+    }
+    next = {...next, logHistory:[...next.logHistory, `"${request.sourceCardName}": no permanent ${labelFor(who)} controls had a counter put on it — nothing phases out.`]};
+  }
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+registerResumer('phaseOutProliferated', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, who = request.controller;
+  if (!validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};
+  const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
+  const next = ids.length > 0
+    ? applyMutations(state,[{type:'PHASE_OUT',cardIds:ids,sourceName:request.sourceCardName}],who,deferred)
+    : {...state, logHistory:[...state.logHistory, `"${request.sourceCardName}": ${labelFor(who)} phases nothing out.`]};
+  return finishProliferateChoice(next, request, data, ctx);
 }}));

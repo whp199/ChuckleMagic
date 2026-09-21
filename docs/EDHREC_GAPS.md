@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 110
+# EDHREC gaps after cluster 111
 
-The fixed top-1,000 audit has 48 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 46 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -178,7 +178,14 @@ other creatures (the divided-damage session with counters as the currency)
 and Elspeth, Storm Slayer's "those creatures gain flying until your next
 turn" (the first grant that outlives the turn).
 
-The fixed set now has 967 executable buckets and 1,764/1,829 served rows
+[Cluster 111](milestones/edhrec-vows-and-ripples.md) serves vows and
+ripples: Promise of Loyalty's each-player vow (the keep-sacrifice walk
+keeping one, the survivor countered and locked out of attacking the caster
+for as long as the counter stays) and Ripples of Potential's proliferate
+followed by a choice of which of the chooser's own grown permanents phase
+out.
+
+The fixed set now has 969 executable buckets and 1,766/1,829 served rows
 (the dredge line is a property, one row fewer than before cluster 109).
 Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
 as totals. The work below remains; arbitrary valid Commander decks are not
@@ -249,8 +256,7 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Buster Sword | 2/3 |
 | Nature's Rhythm | 1/2 |
 | Dusk // Dawn | 1/4 |
-| Ripples of Potential | 0/1 |
-| Promise of Loyalty | 0/1 |
+
 | Kodama of the East Tree | 2/3 |
 | Evendo, Waking Haven | 2/4 |
 | Blightsteel Colossus | 1/2 |

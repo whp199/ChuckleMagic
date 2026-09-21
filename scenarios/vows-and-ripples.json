@@ -1,0 +1,18 @@
+{
+ "name": "vows-and-ripples",
+ "note": "EDHREC cluster 111: the human casts Promise of Loyalty (every seat vows one creature and sacrifices the rest; the vowed creatures can't attack the human) and, in a second scene, Ripples of Potential (proliferate, then choose which of the grown permanents phase out).",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Plains", "Plains", "Plains", "Plains", "Plains", "Plains"] },
+ "ai": { "library": ["Plains", "Plains", "Plains", "Plains"] },
+ "ai2": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

@@ -1630,6 +1630,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // the validator refuses leaves the window as it was, so the actor was asked
   // again and answered the same way — a thousand refusals in one turn from
   // one fixed-target instant. The fourth ask of a window is a pass.
+  // EDHREC cluster 111 pod — the window is keyed by the ACTIVE seat too:
+  // `turnNumber` counts rounds, so a seat attacked in three other seats'
+  // combats of one round was asked in three different declare-blockers
+  // windows that shared a key, and its fourth (legitimate) ask passed with a
+  // "refused 3 times" line that no refusal had earned.
   const practiceResponseAsksRef = useRef({});
   const tableLoadRequestRef = useRef(0);
   const scheduleStackResolution = React.useCallback((options, delay = 0, shouldResolve = () => true) => {
@@ -3467,7 +3472,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const responsePolicy = responsePolicyOf(real, seat);
       const byPolicy = responsePolicy === 'practice-for-responses' && real?.activePlayer !== seat;
       if (!byPolicy) noteLlmCall(seat, 'response');
-      const windowKey = `${seat}:${real?.turnNumber}:${real?.currentPhase}:${(real?.stack || []).map(i => i.instanceId).join(',')}`;
+      const windowKey = `${seat}:${real?.turnNumber}:${real?.activePlayer}:${real?.currentPhase}:${(real?.stack || []).map(i => i.instanceId).join(',')}`;
       const asks = (practiceResponseAsksRef.current[windowKey] || 0) + 1;
       practiceResponseAsksRef.current[windowKey] = asks;
       if (byPolicy && asks > 3) {
@@ -12010,7 +12015,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           <CostChoiceModal
             need={{ atom: { kind: ksSacrificing ? 'sacrifice' : 'keep' }, count: ksCount }}
             candidates={ksCandidates}
-            sourceName={`${ksReq.sourceCardName} — choose ${ksCount} to ${ksSacrificing ? 'SACRIFICE' : 'KEEP'}`}
+            sourceName={`${ksReq.sourceCardName} — choose ${ksCount} to ${ksSacrificing ? 'SACRIFICE' : ksReq.payload?.shape?.counter ? `put a ${ksReq.payload.shape.counter} counter on; the rest are sacrificed` : 'KEEP'}`}
             onConfirm={handleCompleteKeepSacrifice}
             onCancel={() => handleCompleteKeepSacrifice(keepSacrificePolicy(
               ksCandidates, ksSacrificing ? { sacrifice: ksCount } : { keep: ksCount }))}

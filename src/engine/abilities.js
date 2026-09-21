@@ -5595,6 +5595,21 @@ export const parseEffectAtoms = (right) => {
     const token=parseTokenSpec(`create ${playerSequence[2]}`);
     if(token)return [{kind:'playerSequence',steps:[{kind:'draw',amount:toCount(playerSequence[1])},token],raw:wholeText}];
   }
+  // EDHREC cluster 111 — Ripples of Potential: "Proliferate, then choose any
+  // number of permanents you control that had a counter put on them this way.
+  // Those permanents phase out." Read whole: the phase-out is a second choice
+  // over exactly the permanents the proliferate grew, so it rides the
+  // proliferate atom as a flag the applier and its resumer read.
+  if(/^proliferate, then choose any number of permanents you control that had a counter put on them this way\. Those permanents phase out\.?$/i.test(wholeText))
+    return [{kind:'proliferate',phaseOutProliferated:true,raw:wholeText}];
+  // EDHREC cluster 111 — Promise of Loyalty: "Each player puts a vow counter
+  // on a creature they control and sacrifices the rest. Each of those
+  // creatures can't attack you or planeswalkers you control for as long as
+  // it has a vow counter on it." The keep-sacrifice walk with keep 1: the
+  // creature that stays gets the counter and a lock on attacking the caster
+  // that lasts exactly as long as the counter does.
+  const vow=wholeText.match(/^each player puts an? ([\w+/-]+) counter on a creature they control and sacrifices the rest\. Each of those creatures can['’]t attack you or planeswalkers you control for as long as it has an? \1 counter on it\.?$/i);
+  if(vow)return [{kind:'keepSacrifice',keep:1,filter:'creature',counter:vow[1].toLowerCase(),attackLock:true,raw:wholeText}];
   // EDHREC cluster 108 — Midnight Clock's twelfth hour: "shuffle your hand and
   // graveyard into your library, then draw seven cards. Exile this artifact."
   // Read whole so the draw cannot land without the shuffle before it.
@@ -12524,7 +12539,9 @@ export const toMutations = (ability, ctx = {}) => {
         if (targetId) out.push({ type: 'LOCK_ACTIVATIONS', cardId: targetId });
         break;
       case 'proliferate':
-        out.push({ type: 'PROLIFERATE', controller, sourceName: sourceCard?.name || null });
+        // EDHREC cluster 111 — Ripples of Potential's flag: the chooser's own
+        // permanents the proliferate grew may then phase out.
+        out.push({ type: 'PROLIFERATE', controller, sourceName: sourceCard?.name || null, ...(e.phaseOutProliferated ? { phaseOutProliferated: true } : {}) });
         break;
       case 'exileTargets':
         targetIds.forEach(id => out.push({ type: 'MOVE_CARD', cardId: id, to: 'exile' }));

@@ -484,6 +484,19 @@ const knownRequest = (state, key, request) => {
         request.cards.every(c=>pool.some(live=>live.instanceId===c.instanceId&&live.name===c.name)) &&
         Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
     }
+    // EDHREC cluster 111 — Ripples of Potential's second choice: the chooser's
+    // own permanents the proliferate grew, every one still on their battlefield.
+    if (request.resumeKey === 'phaseOutProliferated') {
+      const data = request.payload, field = state[zoneKey(request.controller,'Battlefield')] || [];
+      const live = id => field.find(c => c.instanceId === id && !c.phasedOut);
+      return human(request.controller) && request.who === request.controller && request.audience === request.controller &&
+        request.kind === 'cards' && request.min === 0 && record(data) && data.controller === request.controller &&
+        distinct(data.candidateIds) && data.candidateIds.length > 0 && request.max === data.candidateIds.length &&
+        data.candidateIds.every(id => !!live(id)) &&
+        choiceCards(request) && request.cards.length === data.candidateIds.length &&
+        request.cards.every(c => data.candidateIds.includes(c.instanceId) && live(c.instanceId)?.name === c.name) &&
+        Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
+    }
     if(request.resumeKey==='millSelection')return validMillSelectionRequest(state,request);
     if(request.resumeKey==='librarySelection')return human(request.controller)&&validLibrarySelectionRequest(state,request);
     if(request.resumeKey==='consultation')return validConsultationRequest(state,request);

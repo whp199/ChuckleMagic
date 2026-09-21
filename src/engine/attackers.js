@@ -43,7 +43,7 @@ import { payManaPool, applyManaTapPlan } from './manaPool';
 import { computeStatics, attackTaxFor, attackTaxSources, hasLostAllAbilities } from './statics';
 import { mustAttackEachCombat, othersMustAttackTypeOf } from '../services/triggers';
 import {
-  canDeclareAttacker, hasKeywordWithStatics, parseManaCost, solveManaPayment
+  canDeclareAttacker, hasKeywordWithStatics, parseManaCost, solveManaPayment, normalizeCounters
 } from '../services/rules';
 import { applyTapPlanSacrifices } from './mutations';
 import { emitEvent,stackPendingTappedTriggers } from './events';
@@ -86,6 +86,9 @@ export const DECLARE_FIRST_RULE =
 export const canAttackSeat = (card, seat, statics = null) => {
   if (!card || !isSeatId(seat)) return false;
   if (card.cantAttackSeats?.includes(seat)) return false;
+  // EDHREC cluster 111 — Promise of Loyalty: locked out of a seat for as long
+  // as the creature keeps the counter the lock names.
+  if (card.counterAttackLocks?.some(l => l.seat === seat && (normalizeCounters(card)[l.counterType] || 0) > 0)) return false;
   // EDHREC cluster 61 — Port Razer: "This creature can't attack a player it
   // has already attacked this turn." The declaration stamps whom it attacked.
   if (card.attackedSeatsThisTurn?.includes(seat) && /can['’]t attack a player it has already attacked this turn/i.test(card.rulesText || '')) return false;

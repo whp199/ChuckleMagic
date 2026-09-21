@@ -1,5 +1,35 @@
 # ChuckleMagic — Project State
 
+**2026-09-21 (after 0.23.0, latest) — EDHREC cluster 111, [vows and
+ripples](milestones/edhrec-vows-and-ripples.md).** Promise of Loyalty's
+"each player puts a vow counter on a creature they control and sacrifices
+the rest" is the keep-sacrifice walk keeping one, with two riders on the
+printed shape: the survivor gets the counter (`ADD_COUNTER`) and a lock on
+attacking the caster keyed to that counter (`LOCK_ATTACKS_WHILE_COUNTERED`
+→ `counterAttackLocks` on the creature, read by `canAttackSeat` only while
+the counter is there, dropped with the counters on a zone change, saved and
+loaded by the scenario harness, withheld from the enactor); the human's
+modal is worded for the vow, an engine seat keeps its strongest, a lone
+creature is simply vowed, and an answer that keeps nothing while creatures
+stand is read by the policy. Ripples of Potential's "proliferate, then
+choose any number of permanents you control that had a counter put on them
+this way; those permanents phase out" rides the proliferate atom as a flag:
+once the picks land, the same continuation parks a second `resolutionChoice`
+(`phaseOutProliferated`, an instruction park, capture-eligible) over exactly
+the chooser's own permanents that grew; an engine seat hides them all when
+it proliferated in response to another seat's stack item and otherwise
+leaves them. Fixed audit 967 → 969 buckets, 1,764 → 1,766 of 1,829 rows,
+48 → 46 gap cards; presets and the supplied corpus (519/586) unchanged; no
+regressions. Suite 11,477 + 1 expected fail / 629 files. Driven in the
+browser (`scripts/drive-vows-and-ripples.mjs`, three scenes). Side fix
+from the pod: the practice actor's per-window ask counter
+(`practiceResponseAsksRef`, Tabletop.jsx) keyed its window by the ROUND
+number, so a seat attacked in three seats' combats of one round passed its
+fourth legitimate ask with a "refused 3 times" line the pod gate reads as a
+refusal; the key now carries the active seat. A fresh four-seat Practice
+pod passed in 132 s with zero stalls or refusals (an earlier run on
+the unfixed key tripped that line twice and was otherwise clean).
+
 **2026-09-21 (after 0.23.0, later) — EDHREC cluster 110, [the counters
 leftovers](milestones/edhrec-counters-leftovers.md).** Forgotten Ancient's
 "move any number of +1/+1 counters from this creature onto other creatures"
