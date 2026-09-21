@@ -1,5 +1,25 @@
 # Next session — Commander support remains in progress
 
+**Release 0.23.0 — Tutor and Tally (2026-09-21).** This release adds EDHREC
+clusters 107–108: [the shared searches](milestones/edhrec-shared-searches.md)
+and [the counters family](milestones/edhrec-counters.md). See the
+[release notes](milestones/tutor-and-tally-0230.md).
+
+Validation: 11,434 passing tests plus one expected failure across 626 files;
+lint and the vite build pass with the standing warnings. The fixed audit has
+965 executable buckets, 1,759/1,830 served rows and 53 gap cards (962 / 1,748 /
+62 at 0.22.0), with no regressions; the seven presets and the supplied corpus
+are unchanged. Every new choice was driven in the dev browser through the
+real controls. Fresh four-seat Practice pods finished in 115 s and 102 s with
+zero stalls or validator refusals.
+
+The user requested this release after cluster 108. Next work is to complete
+the [53 remaining top-1,000 gaps](EDHREC_GAPS.md) — Forgotten Ancient's
+counter movement onto several creatures, Elspeth's "until your next turn",
+and the graveyard family (Life from the Loam, Agadeem's Awakening, Dawn,
+Conduit of Worlds) are the nearest — then expand toward arbitrary valid
+Commander decks. Neither support milestone is complete.
+
 **Development checkpoint after 0.22.0: cluster 108 — the counters family
 (2026-09-21).** [The counters milestone](milestones/edhrec-counters.md)
 serves The Earth Crystal (the distribution decided by the target count, an

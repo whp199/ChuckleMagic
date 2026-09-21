@@ -1,5 +1,30 @@
 # ChuckleMagic — Project State
 
+**Release 0.23.0 — Tutor and Tally (2026-09-21).** This release adds EDHREC
+clusters 107–108: [the shared searches](milestones/edhrec-shared-searches.md)
+(Field of Ruin's search by every player, The World Tree's any number of God
+cards, Wishclaw Talisman's counters and hand-over, Finale of Devastation's
+library-or-graveyard pick with its threshold pump) and [the counters
+family](milestones/edhrec-counters.md) (The Earth Crystal's distribution,
+Midnight Clock's twelfth hour, Innkeeper's Talent's ward and level-gated
+doubling, Terrasymbiosis's draw of that many). See the
+[release notes](milestones/tutor-and-tally-0230.md).
+
+Validation: 11,434 passing tests plus one expected failure across 626 files;
+lint and the vite build pass with the standing warnings. The fixed audit has
+965 executable buckets, 1,759/1,830 served rows and 53 gap cards (962 / 1,748 /
+62 at 0.22.0), with no regressions; the seven presets and the supplied corpus
+are unchanged. Every new choice was driven in the dev browser through the
+real controls. Fresh four-seat Practice pods finished in 115 s and 102 s with
+zero stalls or validator refusals.
+
+The user requested this release after cluster 108. Next work is to complete
+the [53 remaining top-1,000 gaps](EDHREC_GAPS.md) — Forgotten Ancient's
+counter movement, Elspeth's "until your next turn", the graveyard family
+(Life from the Loam, Agadeem's Awakening, Dawn, Conduit of Worlds) are the
+nearest — then expand toward arbitrary valid Commander decks. Neither support
+milestone is complete.
+
 **Release 0.22.0 — Age and Arrows (2026-09-20).** This release answers the
 first 0.21.0 play reports (the AI backend's rate limit retried on the
 provider's clock and the free Gemini tier described honestly; arrows from
