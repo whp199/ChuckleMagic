@@ -7,7 +7,7 @@ import {requiredFlashCost} from './castingTiming';
 import {resolutionCastCost} from './resolutionCastPermission';
 import {replicateTapCost} from './replicate';
 import {suspendFromHand} from './suspendAction';
-import {commanderIdentity,commanderEntry,updateCommander} from './commandZone';
+import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
 import { payManaPool, applyManaTapPlan, manaSpentFor } from './manaPool';
@@ -1083,9 +1083,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // outside CAST_SPELL, and a stale-state proposal is the known LLM
       // failure. The validator asked the same question; this asks it again at
       // the moment of payment, which is where it actually binds.
-      const source = (updated.aiHand || []).find(c => c.instanceId === action.cardId);
+      // EDHREC cluster 124 — commander ninjutsu is activated from the
+      // command zone as well as the hand.
+      const handSource = (updated.aiHand || []).find(c => c.instanceId === action.cardId);
+      const source = handSource || commandersInZone(updated.aiCommandZone).map(e => e.commander)
+        .find(c => c.instanceId === action.cardId && handActivatableAbilities(c).some(a => a.commanderNinjutsu));
       if (!source) break;
-      const abilities = handActivatableAbilities(source);
+      const abilities = handActivatableAbilities(source).filter(a => handSource || a.commanderNinjutsu);
       const ability = abilities.find(a => a.id === action.abilityId) ||
         (abilities.length === 1 ? abilities[0] : null);
       if (!ability) break;
@@ -1123,8 +1127,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // The discard-self cost. `payNonManaCosts` returns it as a MOVE_CARD, so
       // the card reaches the graveyard through the one applier and a discard
       // watcher (Nath, Wharf Infiltrator) actually sees it.
+      // EDHREC cluster 124 — ninjutsu's returned attacker, when the action names one.
       const cyclePaid = payNonManaCosts(updated, ability, source, 'ai',
-        autoCostChoices(updated, ability, source, 'ai', {}));
+        autoCostChoices(updated, ability, source, 'ai', action.returnCardId ? { 0: [action.returnCardId] } : {}));
       updated = cyclePaid.state;
       cyclePaid.logs.forEach(l => logs.push(l));
 
@@ -1150,7 +1155,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         isAbility: true
       }];
       updated = afterStackPush(updated, 'ai');
-      logs.push(`AI ${ability.keyword === 'transmute' ? 'transmutes' : ability.keyword === 'channel' ? 'channels' : 'cycles'} "${source.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
+      logs.push(`AI ${ability.keyword === 'transmute' ? 'transmutes' : ability.keyword === 'channel' ? 'channels' : ability.keyword === 'ninjutsu' ? 'activates ninjutsu of' : 'cycles'} "${source.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
 
       if (cyclePaid.mutations.length > 0) {
         // 0.6.4 J3b2 — NO `resolvingCard`; a cost is being PAID, nothing is

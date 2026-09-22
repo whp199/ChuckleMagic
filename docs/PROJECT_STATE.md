@@ -1,5 +1,20 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.26.0: cluster 124 — ninjutsu
+(2026-09-22).** [The ninjutsu milestone](milestones/edhrec-ninjutsu.md): a hand
+ability (commander ninjutsu from the command zone too) open once blockers are
+declared, returning an unblocked attacker as its cost and recording whom it
+attacked; the ninja enters tapped and attacking that player, unblocked, with
+no attack trigger; Silver-Fur Master's {1} discount. The human uses the hand
+card's menu or Yuriko's command zone button and picks the attacker to return;
+the engine seat is asked in its own declare blockers step and swaps its
+weakest unblocked attacker for a better ninja; model seats name
+`returnCardId`. Validation: the full suite passes; the fixed audit, presets and
+corpus are unchanged, the live top 3,000 reads 2,252/3,000 and 4,451/5,961,
+no regressions; three scenes driven in the dev browser through the real
+controls; a fresh four-seat Practice pod passed in 102 s with zero stalls or
+validator refusals.
+
 **Development checkpoint after 0.26.0: cluster 123 — toxic and the poison
 family (2026-09-22).** [The toxic milestone](milestones/edhrec-toxic.md): toxic
 N adds its poison beside a creature's combat damage to a player (per damage

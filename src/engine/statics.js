@@ -3310,5 +3310,7 @@ export const staticClauseServed = (card, sentence) => {
   if(extraTurnSkipClause(s))return true;
   // …and Teferi, Master of Time's instant-speed loyalty (compiled timing, untap reset).
   if(instantLoyaltyClause(s))return true;
+  // EDHREC cluster 124 — Silver-Fur Master's ninjutsu discount (abilities.js manaCostOf).
+  if(/^ninjutsu abilities you activate cost \{1\} less to activate\.?$/i.test(s))return true;
   return ownsStaticGrant({ ...card, rulesText: s });
 };

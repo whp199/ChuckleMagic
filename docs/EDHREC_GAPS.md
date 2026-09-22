@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 123
+# EDHREC gaps after cluster 124
 
 The fixed top-1,000 audit has 40 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -291,6 +291,14 @@ until end of turn (Tainted Strike, Triumph of the Hordes, Inkmoth Nexus). The
 fixed set does not move; the live top 3,000 reads 2,252/3,000 and
 4,442/5,961. The one-sided bite (Ram Through, Stump Stomp, Bite Down, Soul's
 Fire, Infectious Bite) is its own mechanism, not yet read.
+
+[Cluster 124](milestones/edhrec-ninjutsu.md) serves **ninjutsu** (CR 702.49):
+the hand ability (commander ninjutsu from the command zone) open once blockers
+are declared, the unblocked attacker returned as its cost, the ninja entering
+tapped and attacking that attacker's player, Silver-Fur Master's discount — for
+the human, the engine seat and model seats. The fixed set does not move; the
+live top 3,000 reads 2,252/3,000 and 4,451/5,961 (the ninjas' other
+combat-damage payoffs are mostly still unread).
 
 The fixed set now has 974 executable buckets and 1,776/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

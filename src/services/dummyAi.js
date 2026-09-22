@@ -42,7 +42,7 @@ import { spellManaValue } from '../engine/delayedMana';
 import { hasBanding } from '../engine/banding';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes } from './modeChoice';
-import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
+import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, candidatesFor as candidatesForCost } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { effectiveCost, computeStatics } from '../engine/statics';
 import { effectiveStats } from '../engine/statics';
@@ -595,6 +595,40 @@ const paidManaPreparation = (state,candidates) => {
   return null;
 };
 
+/**
+ * EDHREC cluster 124 — the practice seat's ninjutsu, in its own declare
+ * blockers step once blocks are made: a ninja it can pay for (hand, or the
+ * command zone for commander ninjutsu) takes the place of its weakest
+ * unblocked attacker — a nontoken one first; a token only at 1 power, since
+ * returning it ends it — when the ninja hits harder or carries a "deals combat
+ * damage to a player" trigger. Returns the CYCLE_CARD action, or null.
+ */
+export const aiNinjutsuPlan = (state) => {
+  if (!state || state.activePlayer !== 'ai' || normalizeStep(state.currentPhase) !== 'declareBlockers' || !state.blocksDeclared) return null;
+  const sources = [...(state.aiHand || []), ...commandersInZone(state.aiCommandZone).map(e => e.commander)];
+  const battlefield = state.aiBattlefield || [];
+  for (const card of sources) {
+    const inHand = (state.aiHand || []).some(c => c.instanceId === card.instanceId);
+    const ability = handActivatableAbilities(card).find(a => a.keyword === 'ninjutsu' && (inHand || a.commanderNinjutsu));
+    if (!ability || !validateCosts(ability, card, state, 'ai').ok) continue;
+    const cost = manaCostOf(ability, state, 'ai');
+    const payment = cost ? solveManaPayment(cost, state.aiManaPool, manaSourcesFor(battlefield, ability, card), 0,
+      { battlefield, staticsMap: computeStatics(state), commanderIdentity: commanderIdentity(state.aiCommandZone) }) : { ok: true };
+    if (!payment.ok) continue;
+    const atom = ability.costs.find(c => c.kind === 'returnToHand');
+    const power = c => getStats(c).power;
+    const unblocked = candidatesForCost(state, 'ai', atom, card)
+      .filter(c => !c.isCommander && (!c.isToken || power(c) <= 1))
+      .sort((a, b) => Number(!!a.isToken) === Number(!!b.isToken) ? power(a) - power(b) : Number(!!b.isToken) - Number(!!a.isToken));
+    const returned = unblocked[0];
+    if (!returned) continue;
+    const payoff = compileAbilities(card).some(a => a.kind === 'triggered' && /deals combat damage to a player/i.test(a.trigger || ''));
+    if (!payoff && power(card) <= power(returned)) continue;
+    return { card, ability, returned };
+  }
+  return null;
+};
+
 export const generateDummyActions = (gameState, { resolutionCardId = null } = {}) => {
   const {
     aiHand = [], aiBattlefield = [],
@@ -608,6 +642,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
 
   if (activePlayer !== 'ai' && !resolutionCardId) {
     return { thoughtProcess: 'Not my turn.', dialogue: '', actions: [{ type: 'PASS_PHASE' }] };
+  }
+
+  // EDHREC cluster 124 — ninjutsu once blockers are declared.
+  if (!resolutionCardId) {
+    const ninja = aiNinjutsuPlan(gameState);
+    if (ninja) return { thoughtProcess: `Ninjutsu: returning ${ninja.returned.name} for ${ninja.card.name}.`, dialogue: '',
+      actions: [{ type: 'CYCLE_CARD', cardId: ninja.card.instanceId, abilityId: ninja.ability.id, returnCardId: ninja.returned.instanceId }] };
   }
 
   if (resolutionCardId || currentPhase === 'main1' || currentPhase === 'main2') {
@@ -1254,6 +1295,12 @@ const responseCastChoices = (state, card) => {
 export const generateDummyResponse = (gameState) => {
   const pass = (why) => ({ thoughtProcess: why, dialogue: '', actions: [] });
   if (!gameState) return pass('No state.');
+
+  // EDHREC cluster 124 — the seat's own declare blockers window is a
+  // priority window like any other: ninjutsu is decided here as well.
+  const ninja = aiNinjutsuPlan(gameState);
+  if (ninja) return { thoughtProcess: `Ninjutsu: returning ${ninja.returned.name} for ${ninja.card.name}.`, dialogue: '',
+    actions: [{ type: 'CYCLE_CARD', cardId: ninja.card.instanceId, abilityId: ninja.ability.id, returnCardId: ninja.returned.instanceId }] };
 
   const options = respondableOptions(gameState, 'ai');
   if(options.specialActions?.length){

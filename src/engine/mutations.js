@@ -19,7 +19,7 @@ import {isDrawParkKey,isInstructionParkKey} from './resumers';
 import {lookData,lookChoice,aiLookOrder,commitLookOrder} from './lookTop';
 import './lookResolution';
 import {consumeDrawEvents} from './events';
-import {updateCommander} from './commandZone';
+import {updateCommander, commanderEntry} from './commandZone';
 import {resolveEquipAttachment} from './equipment';
 import {beginTokenCreation} from './tokenEntry';
 import {resumeEntryTransaction} from './entryTransactions';
@@ -1436,6 +1436,11 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const putId = putRiders?.departure ? generateInstanceId('put') : null;
   if (putRiders?.haste) cardToInsert = { ...cardToInsert, putHaste: true };
   if (putId) cardToInsert = { ...cardToInsert, putId };
+  // EDHREC cluster 124 — ninjutsu: the card enters attacking whom the
+  // returned creature attacked, and unblocked — it was never declared as an
+  // attacker, so no attack trigger fires (CR 506.3, 702.49c).
+  if (overrides.enterAttacking?.defender) cardToInsert = { ...cardToInsert, attacking: true, attackingPlayer: overrides.enterAttacking.defender,
+    ...(overrides.enterAttacking.walkerId ? { attackingWalkerId: overrides.enterAttacking.walkerId } : {}), blockedBy: [] };
   let updated = {
     ...state,
     entryOrdinal: stamped.entryOrdinal,
@@ -2377,6 +2382,35 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             source: mut.sourceName || null, controller: asSeat(mut.controller || controller, 'ai')
           }];
           logs.push(`[Turn] An additional combat phase${mut.main ? ' followed by an additional main phase' : ''} is created after this ${after === 'combat' ? 'combat phase' : 'main phase'}${mut.sourceName ? ` (${who})` : ''}.`);
+          break;
+        }
+
+        case 'NINJUTSU_ENTER': {
+          // EDHREC cluster 124 — the ninja from its owner's hand (commander
+          // ninjutsu: or the command zone, without commander tax), tapped
+          // and attacking. Gone from there (discarded in response, cast),
+          // nothing happens. A defender who has left the game, or a
+          // planeswalker that is gone, leaves the ninja on the battlefield
+          // tapped and attacking nobody it could — it enters, not attacking.
+          const seat = asSeat(mut.controller || controller, 'ai');
+          const handKey = zoneKey(seat, 'Hand');
+          const inHand = (updated[handKey] || []).find(c => c.instanceId === mut.cardId);
+          const czKey = zoneKey(seat, 'CommandZone');
+          const czEntry = !inHand && mut.commanderNinjutsu ? commanderEntry(updated[czKey], mut.cardId) : null;
+          const ninja = inHand || (czEntry?.inZone ? czEntry.commander : null);
+          if (!ninja) { logs.push(`[Ninjutsu] "${mut.sourceName || 'The ninja'}" is no longer in hand — nothing enters.`); break; }
+          if (inHand) updated[handKey] = (updated[handKey] || []).filter(c => c.instanceId !== ninja.instanceId);
+          else updated[czKey] = updateCommander(updated[czKey], ninja.instanceId, { inZone: false });
+          const walkerLive = mut.walkerId ? findPermanent(updated, mut.walkerId) : null;
+          const defender = mut.defender && seatsOf(updated).includes(mut.defender) && !isEliminated(updated, mut.defender) ? mut.defender : null;
+          const currentLogs = logs.splice(0, logs.length);
+          updated = enterBattlefield({ ...updated, logHistory: currentLogs }, ninja, seat, ctx,
+            { tapped: true, summoningSickness: true, ...(defender ? { enterAttacking: { defender, walkerId: walkerLive ? mut.walkerId : null } } : {}) });
+          logs.push(...updated.logHistory);
+          updated.logHistory = [];
+          logs.push(defender
+            ? `[Ninjutsu] "${ninja.name}" enters the Battlefield tapped and attacking ${walkerLive ? `"${walkerLive.card.name}"` : labelFor(defender)}.`
+            : `[Ninjutsu] "${ninja.name}" enters the Battlefield tapped — the player it would attack has left the game.`);
           break;
         }
 

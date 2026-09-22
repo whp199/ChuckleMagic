@@ -21,7 +21,7 @@ import { canCastAtInstantSpeed } from './castingTiming';
 import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './priorityCore';
 import { runStateBasedActions } from './sba';
 import { parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
-import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec, pitchOf, pitchAvailable } from './abilities';
+import { activatableAbilities, graveyardActivatableAbilities, handActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec, pitchOf, pitchAvailable } from './abilities';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics } from './statics';
 import { getEffectTargetSpec } from './effects';
@@ -384,7 +384,12 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   // permanent that lost all its abilities has nothing to activate.
   const respStatics = computeStatics(state);
   const abilitySources = [...battlefield.map(card => ({ card, zone: 'battlefield', abilities: activatableAbilities(card, respStatics) })),
-    ...(state[zoneKey(side, 'Graveyard')] || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) }))];
+    ...(state[zoneKey(side, 'Graveyard')] || []).map(card => ({ card, abilities: graveyardActivatableAbilities(card) })),
+    // EDHREC cluster 124 — ninjutsu from the hand (commander ninjutsu: the
+    // command zone). Only ninjutsu: cycling and channel are not the plays a
+    // stop waits for, and counting them would stop the table everywhere.
+    ...(state[z.hand] || []).map(card => ({ card, zone: 'hand', abilities: handActivatableAbilities(card).filter(a => a.keyword === 'ninjutsu') })),
+    ...commandersInZone(state[z.cmd]).map(({ commander }) => ({ card: commander, zone: 'command', abilities: handActivatableAbilities(commander).filter(a => a.keyword === 'ninjutsu' && a.commanderNinjutsu) }))];
   for (const { card, zone, abilities } of abilitySources) {
     if (zone === 'battlefield' && (card.activationLocked)) continue;
     for (const ability of abilities) {

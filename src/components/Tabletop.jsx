@@ -6499,6 +6499,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const entry = cardId ? commanderEntry(state.playerCommandZone,cardId) : commandersInZone(state.playerCommandZone)[0];
     if (!entry?.inZone) return;
     const cmd = entry.commander;
+    // EDHREC cluster 124 — commander ninjutsu (Yuriko): once blockers are
+    // declared the command zone button activates it rather than casting.
+    const ninjutsu = !sandboxMode && handActivatableAbilities(cmd).find(a => a.commanderNinjutsu && validateCosts(a, cmd, state, 'player').ok);
+    if (ninjutsu) { beginAbilityActivation(cmd, ninjutsu); return; }
 
     if (sandboxMode) {
       castWithPayment(cmd, { isCommander: true });

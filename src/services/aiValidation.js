@@ -1,6 +1,6 @@
 import {canCastFromTop} from '../engine/libraryCasting';
 import {hasLandFace,landFaceForPlay} from '../engine/modalFaces';
-import {commanderIdentity,commanderEntry} from '../engine/commandZone';
+import {commanderIdentity,commanderEntry,commandersInZone} from '../engine/commandZone';
 import { playableExiledLands } from '../engine/abilities';
 import { zoneTargetLegal, zoneTargetCandidates } from '../engine/zoneTargets';
 import { targetedReanimateSpell, reanimateCandidates } from '../engine/effects';
@@ -30,7 +30,7 @@ import { sequencedSpellSelection } from '../engine/fight';
 import { graveyardAuraTargetSpec } from '../engine/reanimationAura';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
-import { validateCosts } from '../engine/abilityCosts';
+import { validateCosts, candidatesFor } from '../engine/abilityCosts';
 import { isMainPhase, normalizeStep, labelOf, canDeclareAttackersIn } from '../engine/phases';
 import { isPlaneswalker, canActivateLoyalty } from '../engine/planeswalkers';
 import { pickZonesFor, zoneAllowsAction } from '../engine/cardPick';
@@ -812,11 +812,15 @@ export const validateAiAction = (state, action) => {
       return reason?{ok:false,action,reason:`SUSPEND_CARD: ${reason}`}:{ok:true,action:{type:'SUSPEND_CARD',cardId:card.instanceId}};
     }
     case 'CYCLE_CARD': {
-      const card = (state.aiHand || []).find(c => c.instanceId === action.cardId);
+      // EDHREC cluster 124 — commander ninjutsu is activated from the command
+      // zone as well as the hand.
+      const handCard = (state.aiHand || []).find(c => c.instanceId === action.cardId);
+      const card = handCard || commandersInZone(state.aiCommandZone).map(e => e.commander)
+        .find(c => c.instanceId === action.cardId && handActivatableAbilities(c).some(a => a.commanderNinjutsu));
       if (!card) {
         return { ok: false, reason: `CYCLE_CARD: card ${action.cardId} is not in the AI's hand.`, action };
       }
-      const abilities = handActivatableAbilities(card);
+      const abilities = handActivatableAbilities(card).filter(a => handCard || a.commanderNinjutsu);
       if (abilities.length === 0) {
         return { ok: false, reason: `CYCLE_CARD: "${card.name}" has no cycling ability this engine can read.`, action };
       }
@@ -833,6 +837,14 @@ export const validateAiAction = (state, action) => {
       }
       const check = validateCosts(ability, card, state, 'ai', { manaSolvable: true });
       if (!check.ok) return { ok: false, reason: `CYCLE_CARD: ${check.reason}`, action };
+      // EDHREC cluster 124 — a named returned attacker must be one of this
+      // seat's unblocked attackers; unnamed, the least valuable is returned.
+      if (ability.keyword === 'ninjutsu' && action.returnCardId) {
+        const atom = ability.costs.find(c => c.kind === 'returnToHand');
+        if (!candidatesFor(state, 'ai', atom, card).some(c => c.instanceId === action.returnCardId)) {
+          return { ok: false, reason: `CYCLE_CARD: "${card.name}"'s ninjutsu returns an unblocked attacking creature you control — ${action.returnCardId} is not one.`, action };
+        }
+      }
       // EDHREC — a Channel ability that TARGETS (Boseiju, Otawara, Eiganjo)
       // is bound by the same rule as an activation: the id must satisfy the
       // ability's spec, be on the right side and be targetable; a spec with
@@ -1132,6 +1144,10 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      is the keep-sacrifice settle's emission; a model
       //                      minting one would lock any creature out of
       //                      attacking it.
+      //   NINJUTSU_ENTER     EDHREC cluster 124: ninjutsu's entry, tapped and
+      //                      attacking, is the compiled ability's emission after
+      //                      its cost returned an unblocked attacker; a model
+      //                      minting one would put any hand card into combat.
       //   ADD_EXTRA_TURN     EDHREC cluster 122: "take an extra turn after
       //                      this one" is the compiled atom's emission (Time
       //                      Warp, Nexus of Fate, Final Fortune …), withheld

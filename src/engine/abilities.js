@@ -7381,6 +7381,22 @@ const classifyClause = (clause, card, index) => {
     };
   }
 
+  // EDHREC cluster 124 — ninjutsu (CR 702.49): "[Cost], Reveal this card from
+  // your hand, Return an unblocked attacking creature you control to its
+  // owner's hand: Put this card onto the battlefield from your hand tapped
+  // and attacking." A hand ability (commander ninjutsu: the command zone
+  // too), open once blockers are declared (the `ninjutsuWindow` condition);
+  // the returned creature's defender rides the payment to the entry.
+  const ninjutsu = clause.match(/^(commander )?ninjutsu\s*((?:\{[^}]+\})+)\.?$/i);
+  if (ninjutsu) return { ...base, kind: 'activated', keyword: 'ninjutsu', activationZone: 'hand',
+    ...(ninjutsu[1] ? { commanderNinjutsu: true } : {}),
+    costs: [{ kind: 'mana', cost: parseManaCost(ninjutsu[2]) }, { kind: 'returnToHand', filter: 'unblocked attacking creature', unblockedAttacker: true }],
+    effects: [{ kind: 'ninjutsu', ...(ninjutsu[1] ? { commanderNinjutsu: true } : {}) }],
+    effectText: 'Put this card onto the battlefield tapped and attacking.',
+    // Silver-Fur Master: "Ninjutsu abilities you activate cost {1} less to activate."
+    activationReduction: { amount: 1, per: 'ninjutsuDiscount' },
+    activationCondition: { kind: 'ninjutsuWindow' }, timing: 'instant', targetSpec: null, confidence: 'exact' };
+
   // Keyword costs (Equip {2}, Cycling {1}, Crew 3)
   const legendaryEquip=clause.match(/^equip legendary creature\s*((?:\{[^}]+\}\s*)+)\.?$/i);
   if(legendaryEquip)return {...base,kind:'activated',keyword:'equip',activationZone:'battlefield',
@@ -11278,7 +11294,11 @@ export const manaAbilityRiderMutations = (ability, sourceCard, controller, state
  * "costs {1} less to activate for each legendary creature you control".
  * Closed to that one count; a legendary creature is one by its type line.
  */
+export const NINJUTSU_DISCOUNT_LINE = /^ninjutsu abilities you activate cost \{1\} less to activate\.?$/i;
 export const activationReductionCount = (reduction, state, side) => {
+  // EDHREC cluster 124 — each permanent of yours that makes ninjutsu cheaper.
+  if (reduction?.per === 'ninjutsuDiscount' && state && side) return (state[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [])
+    .filter(c => !c.phasedOut && String(c.rulesText || '').split('\n').some(line => NINJUTSU_DISCOUNT_LINE.test(line.trim()))).length;
   if (reduction?.per !== 'legendaryCreature' || !state || !side) return 0;
   return (state[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut &&
     /\blegendary\b/i.test(String(c.typeLine || '')) && /\bcreature\b/i.test(String(c.typeLine || ''))).length;
@@ -12068,6 +12088,17 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'ADD_COMBAT_PHASE', after: e.after, main: !!e.main, untapAtCombat: e.untapAtCombat || null,
           sourceName: sourceCard?.name || null, controller: asSeat(controller, 'ai') });
         break;
+      // EDHREC cluster 124 — ninjutsu's entry: the card, if it is still in
+      // its owner's hand (or, for commander ninjutsu, the command zone),
+      // enters tapped and attacking whom the returned creature attacked.
+      case 'ninjutsu': {
+        const returned = (ctx.costPaid?.returned || [])[0] || null;
+        if (!sourceCard?.instanceId) break;
+        out.push({ type: 'NINJUTSU_ENTER', cardId: sourceCard.instanceId, controller: asSeat(controller, 'ai'),
+          defender: returned?.defender || null, walkerId: returned?.walkerId || null, sourceName: sourceCard.name,
+          ...(e.commanderNinjutsu ? { commanderNinjutsu: true } : {}) });
+        break;
+      }
       // EDHREC cluster 123 — poison counters to the addressed seats.
       case 'poison': {
         const seats = seatsFor(e, e, 'poison');

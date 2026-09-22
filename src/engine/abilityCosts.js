@@ -19,7 +19,7 @@ import { computeStatics, effectiveStats, activationForbiddenBySource } from './s
 import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
-import { zoneKey, asSeat, labelFor, opponentsOf } from './seats';
+import { zoneKey, asSeat, labelFor, opponentsOf, isSeatId, seatOfPermanent, defaultDefender, nextSeatAfter } from './seats';
 import { playerCountersOf } from './playerCounters';
 import { normalizeStep, labelOf,turnOrdinal, COMBAT_STEPS } from './phases';
 import { activationRestrictionError } from './namedActivations';
@@ -159,6 +159,17 @@ export const matchesFilter = (card, filter, source, statics = null) => {
   return words.every(wordMatches);
 };
 
+// EDHREC cluster 124 — whom a returned attacker was attacking: its stored
+// defender, the controller of the planeswalker it attacked, else the seat a
+// two-seat attack always meant (attackers.js `defenderOf`, restated here
+// because this module sits below it).
+const returnedAttackerDefender = (state, card, side) => {
+  if (isSeatId(card.attackingPlayer)) return card.attackingPlayer;
+  const walkerSeat = card.attackingWalkerId ? seatOfPermanent(state, card.attackingWalkerId) : null;
+  if (walkerSeat && walkerSeat !== side) return walkerSeat;
+  return defaultDefender(state, side) || nextSeatAfter(state, side);
+};
+
 /** Permanents on `side`'s battlefield that could pay a filtered cost atom. */
 export const candidatesFor = (state, side, atom, source) => {
   const field = (state[fieldKey(side)] || []).filter(c => !c.phasedOut);
@@ -173,6 +184,10 @@ export const candidatesFor = (state, side, atom, source) => {
       return field.filter(c => !c.tapped && matchesFilter(c, atom.filter, source, statics) &&
         c.instanceId !== source?.instanceId);
     case 'returnToHand':
+      // EDHREC cluster 124 — ninjutsu's "an unblocked attacking creature you
+      // control": attacking, and no blocker named it once blocks were made.
+      if (atom.unblockedAttacker) return field.filter(c => c.attacking && !(c.blockedBy || []).length &&
+        /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
       return field.filter(c => matchesFilter(c, atom.filter, source, statics));
     case 'discard':
       return state[handKey(side)] || [];
@@ -343,6 +358,13 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
  */
 export const activationConditionHolds = (condition, state, side) => {
   if (!condition) return { ok: true, reason: null };
+  // EDHREC cluster 124 — ninjutsu: once blockers are declared, through the
+  // end of combat (the unblocked attacker the cost returns is its own check).
+  if (condition.kind === 'ninjutsuWindow') {
+    const step = normalizeStep(state?.currentPhase);
+    const open = (step === 'declareBlockers' && !!state?.blocksDeclared) || step === 'combatDamage' || step === 'endCombat';
+    return open ? { ok: true, reason: null } : { ok: false, reason: 'Ninjutsu can be activated only after blockers are declared, during combat.' };
+  }
   // EDHREC cluster 123 — corrupted: some live opponent has the poison.
   if (condition.kind === 'opponentPoisonAtLeast') return opponentsOf(state, side).some(seat => (playerCountersOf(state, seat).poison || 0) >= condition.min)
     ? { ok: true, reason: null } : { ok: false, reason: `Activate only if an opponent has ${condition.min} or more poison counters.` };
@@ -773,6 +795,10 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       case 'returnToHand': {
         const ids = takeChoice(atom).picked;
         const going = (next[fKey] || []).filter(c => ids.has(c.instanceId));
+        // EDHREC cluster 124 — whom the returned attacker was attacking, for
+        // the ninja that takes its place (CR 702.49c).
+        if (atom.unblockedAttacker) paid.returned = going.map(c => ({ cardId: c.instanceId, name: c.name,
+          defender: returnedAttackerDefender(state, c, side), walkerId: c.attackingWalkerId || null }));
         going.forEach(c => mutations.push({
           type: 'MOVE_CARD', cardId: c.instanceId, to: 'hand', controller: side
         }));

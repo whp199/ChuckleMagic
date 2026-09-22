@@ -22,6 +22,7 @@ import { attackersAimedAt } from '../engine/attackers';
 import { normalizeStep, extraTurnTag } from '../engine/phases';
 import {blockChooserFor} from '../engine/blockingControl';
 import { isBudgetedSpellStop, spellStopSpentOn } from '../engine/stops';
+import { respondableOptions } from '../engine/priority';
 import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
 
 // ─── Pacing (§10.7, §0.4 P1) ─────────────────────────────────────────────
@@ -85,7 +86,11 @@ export const aiHasResponseWindow = (view) => {
   const stack = view?.stack || [];
   const top = stack[stack.length - 1];
   if (top) return top.controller !== 'ai';
-  if (view?.activePlayer === 'ai') return false;
+  // EDHREC cluster 124 — on its own turn the seat is asked in one window: its
+  // declare blockers step once blocks are made, when it holds a ninjutsu it
+  // could activate (the queue that declared its attackers has closed by then).
+  if (view?.activePlayer === 'ai') return normalizeStep(view?.currentPhase) === 'declareBlockers' && !!view?.blocksDeclared &&
+    respondableOptions(view, 'ai').abilities.some(o => o.ability?.keyword === 'ninjutsu');
   const step = normalizeStep(view?.currentPhase);
   if (step === 'end') return true;
   if (step === 'declareAttackers' || step === 'declareBlockers') {

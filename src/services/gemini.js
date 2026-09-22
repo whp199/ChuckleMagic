@@ -552,15 +552,20 @@ ${(() => {
   // that list: the ability is re-derived from the card's own oracle text, so
   // the model picks from what is printed and can never invent a cost.
   const rows = [];
-  (aiHand || []).forEach(card => {
+  // EDHREC cluster 124 — commander ninjutsu is listed from the command zone.
+  [...(aiHand || []).map(card => ({ card, fromHand: true })),
+    ...commandersInZone(gameState.aiCommandZone).map(e => ({ card: e.commander, fromHand: false }))].forEach(({ card, fromHand }) => {
     handActivatableAbilities(card).forEach(ability => {
+      if (!fromHand && !ability.commanderNinjutsu) return;
       if(ability.timing==='sorcery'&&!canActivateSorcerySpeed(gameState,'ai').ok)return;
       if (!validateCosts(ability, card, gameState, 'ai').ok) return;
-      rows.push(`[ID: ${card.instanceId}] [abilityId: ${ability.id}] "${card.name}" — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
+      rows.push(`[ID: ${card.instanceId}] [abilityId: ${ability.id}] "${card.name}"${fromHand ? '' : ' (in your command zone)'} — ${describeCost(ability) || 'no cost'}: ${ability.effectText || ability.raw}`);
     });
   });
   if (rows.length === 0) return '';
-  return `\n-- CARDS YOU CAN CYCLE (AI) --\n${rows.join('\n')}
+  const ninjutsuLine = rows.some(r => /Put this card onto the battlefield tapped and attacking/.test(r))
+    ? `\nNINJUTSU: CYCLE_CARD on a ninja returns one of your UNBLOCKED attacking creatures to your hand as part of the cost (name it with "returnCardId"; without it your least valuable unblocked attacker goes) and puts the ninja onto the battlefield tapped and attacking the same player. It is open now because blockers have been declared.` : '';
+  return `\n-- CARDS YOU CAN CYCLE (AI) --\n${rows.join('\n')}${ninjutsuLine}
 Use CYCLE_CARD with the card's ID and the listed ability ID to activate a nonmana ability from hand. Pay its listed costs; this does not cast the card.
 Cycling and channel are instant-speed. Transmute is sorcery-speed, discards this card and searches for the same mana value. Mana is still checked against your untapped sources.
 A channel ability that TARGETS something ("destroy target artifact, enchantment, or nonbasic land an opponent controls") needs "targetCardId" on the CYCLE_CARD action as well; without it the action is refused.`;
