@@ -1,5 +1,26 @@
 # ChuckleMagic — Project State
 
+**Release 0.24.1 — Paid in Full (2026-09-22).** A patch release for the
+five failures of [the 0.24.0 play report](milestones/play-report-0240.md)
+(cluster 116): the human's Pay button for every intervention tax (the partial
+cost threw in the mana solver) and compiled taxes such as Esper Sentinel's
+(their answer was dropped); targeted reanimation spells cast by an engine
+seat (a graveyard target was looked for on the battlefield) and the graveyard
+ids in the model's prompt; Priest of Fell Rites' refusal naming the ids;
+Threefold Thunderhulk's Gnomes; Deflecting Swat's redirect of an Archon of
+Cruelty trigger aimed at its caster. See the [release
+notes](milestones/paid-in-full-0241.md).
+
+Validation: 11,529 passing tests plus one expected failure across 635 files;
+lint and the vite build pass with the standing warnings. The fixed audit
+(973 executable buckets, 1,772/1,825 served rows, 41 gap cards) and the
+seven presets are unchanged; the supplied corpus gains one row (521/586); no
+regressions. Five scenes driven in the dev browser through the real controls,
+three runs; a fresh four-seat Practice pod passed in 86 s with zero stalls or
+validator refusals. 0.24.1 is the release baseline. Next: the survey past
+the fixed top 1,000 toward arbitrary decklists, most common mechanism first.
+Neither support milestone is complete.
+
 **Release 0.24.0 — Halves and Offers (2026-09-22).** This release adds EDHREC
 clusters 109–115: [the graveyard family](milestones/edhrec-graveyard-family.md)
 (Life from the Loam's distinct land return and dredge, Agadeem's Awakening's

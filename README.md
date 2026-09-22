@@ -10,7 +10,14 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.24.0 — Halves and Offers** adds seven rules clusters: the
+Version **0.24.1 — Paid in Full** fixes five failures reported from a
+four-seat game: the human's Pay button for Rhystic Study and every other
+"unless that player pays" tax, reanimation spells and abilities cast by AI
+seats (Zombify, Unburial Rites, Priest of Fell Rites), Threefold
+Thunderhulk's Gnomes, and Deflecting Swat's redirect of a trigger aimed at
+its caster ([release notes](docs/milestones/paid-in-full-0241.md)).
+
+Version 0.24.0 — Halves and Offers added seven rules clusters: the
 graveyard family (Life from the Loam's dredge, Agadeem's Awakening's
 graveyard X, Conduit of Worlds' window), the counters leftovers (Forgotten
 Ancient's counter movement, Elspeth's flying until your next turn), vows and
@@ -71,8 +78,9 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.24.0 includes Commander rules clusters 109–115. See the
-[release notes](docs/milestones/halves-and-offers-0240.md).
+Version 0.24.1 includes Commander rules clusters 109–115 and the fixes from
+the 0.24.0 play report. See the [release notes](docs/milestones/paid-in-full-0241.md)
+and the [0.24.0 notes](docs/milestones/halves-and-offers-0240.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
