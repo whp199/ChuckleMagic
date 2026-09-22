@@ -1,0 +1,18 @@
+{
+ "name": "breach-and-tempt",
+ "note": "EDHREC cluster 112: the human casts Breach the Multiverse (each player mills ten, one creature or planeswalker card from each graveyard under the human's control, then the human's creatures become Phyrexians) and, in a second scene, Tempt with Discovery (the offer: the engine opponents answer by policy and the human searches for the offer plus one land per acceptance); a third scene has an engine seat cast Tempt with the human as an opponent who may search.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Plains", "Plains", "Plains", "Plains", "Plains", "Plains"] },
+ "ai": { "library": ["Plains", "Plains", "Plains", "Plains"] },
+ "ai2": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

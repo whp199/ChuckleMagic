@@ -484,6 +484,17 @@ const knownRequest = (state, key, request) => {
         request.cards.every(c=>pool.some(live=>live.instanceId===c.instanceId&&live.name===c.name)) &&
         Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
     }
+    // EDHREC cluster 112 — the mill-then-reanimate pick (Extract from Darkness;
+    // Breach the Multiverse one graveyard at a time): every offered card sits
+    // in a live seat's graveyard, the per-player walk's payload is well-formed.
+    if (request.resumeKey === 'millReanimate') {
+      const data = request.payload;
+      const inGraveyard = c => seatsOf(state).some(s => (state[zoneKey(s,'Graveyard')] || []).some(live => live.instanceId === c.instanceId && live.name === c.name));
+      return human(request.controller) && request.who === request.controller && request.audience === request.controller &&
+        request.kind === 'cards' && request.min === 1 && request.max === 1 && record(data) && record(data.item) &&
+        choiceCards(request) && request.cards.length > 0 && request.cards.every(inGraveyard) &&
+        (data.shape == null || (record(data.shape) && (!data.shape.perPlayer || (Array.isArray(data.remaining) && Array.isArray(data.picks) && atTable(data.side)))));
+    }
     // EDHREC cluster 111 — Ripples of Potential's second choice: the chooser's
     // own permanents the proliferate grew, every one still on their battlefield.
     if (request.resumeKey === 'phaseOutProliferated') {

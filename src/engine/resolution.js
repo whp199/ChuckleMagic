@@ -44,8 +44,9 @@ import { resolveChangeTarget,changeTargetForItem } from './changeTarget';
 import {cycleCounterShape} from './cycleCounterShape';
 import {resolveCycleCounters} from './cycleCounterResolution';
 import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
-import { soleRevealPiles,soleRollTokensPass,soleMillReanimate } from './abilities';
+import { soleRevealPiles,soleRollTokensPass,soleMillReanimate,soleTemptingOffer } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
+import {resolveTemptingOffer} from './temptingOffer';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
 import {resolveGraveyardExileGate} from './graveyardExileGate';
 import {resolveRevealedHand} from './revealedHand';
@@ -3601,6 +3602,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         });
       }
     }
+  }
+
+  // EDHREC cluster 112 — the tempting offer (Tempt with Discovery): its own
+  // rung (engine/temptingOffer.js) before the generic spell path.
+  if (!card.isAbility && !card.isTrigger) {
+    const offer = soleTemptingOffer(compiledSpellEffects(card));
+    if (offer) return resolveTemptingOffer({ state, item, card, controller, ctx, popStack, shape: offer });
   }
 
   // EDHREC — the change-the-target SPELL (Bolt Bend, Redirect Lightning,

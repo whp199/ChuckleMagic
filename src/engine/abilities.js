@@ -4206,6 +4206,9 @@ export const modalAbilityTargetSpecs = (ability) => {
 export const soleRevealPiles = abilities => abilities?.length===1 && abilities[0].effects?.length===1 && abilities[0].effects[0].kind==='revealPiles'
   ? abilities[0].effects[0] : null;
 
+// EDHREC cluster 112 — the tempting offer as a spell's ONLY effect (Tempt with Discovery).
+export const soleTemptingOffer = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='temptingOfferSearch'
+  ? abilities[0].effects[0] : null;
 export const soleMillReanimate = abilities => abilities?.length===1 && abilities[0]?.effects?.length===1 && abilities[0].effects[0].kind==='millThenReanimate'
   ? abilities[0].effects[0] : null;
 
@@ -5595,6 +5598,21 @@ export const parseEffectAtoms = (right) => {
     const token=parseTokenSpec(`create ${playerSequence[2]}`);
     if(token)return [{kind:'playerSequence',steps:[{kind:'draw',amount:toCount(playerSequence[1])},token],raw:wholeText}];
   }
+  // EDHREC cluster 112 — Breach the Multiverse: "Each player mills ten cards.
+  // For each player, choose a creature or planeswalker card in that player's
+  // graveyard. Put those cards onto the battlefield under your control. Then
+  // each creature you control becomes a Phyrexian in addition to its other
+  // types." The mill-then-reanimate rung (Extract from Darkness), per player:
+  // one pick from EACH graveyard, a type added for good to the caster's
+  // creatures afterwards.
+  const breach=wholeText.match(/^each player mills (one|two|three|four|five|six|seven|eight|nine|ten|\d+) cards?\. For each player, choose a (creature|creature or planeswalker) card in that player['’]s graveyard\. Put those cards onto the battlefield under your control\.(?: Then each creature you control becomes an? ([A-Z][\w-]*) in addition to its other types\.)?$/i);
+  if(breach&&toCount(breach[1])!==null)return [{kind:'millThenReanimate',amount:toCount(breach[1]),perPlayer:true,
+    types:/planeswalker/i.test(breach[2])?['creature','planeswalker']:['creature'],...(breach[3]?{addTypes:[breach[3]]}:{}),raw:wholeText}];
+  // EDHREC cluster 112 — Tempt with Discovery: the tempting offer. Read whole
+  // and served by engine/temptingOffer.js: the caster's land, each opponent's
+  // may, one more land for the caster per opponent who accepted.
+  if(/^tempting offer [—–-] search your library for a land card and put it onto the battlefield\. Each opponent may search their library for a land card and put it onto the battlefield\. For each opponent who searches a library this way, search your library for a land card and put it onto the battlefield\. Then each player who searched a library this way shuffles\.?$/i.test(wholeText))
+    return [{kind:'temptingOfferSearch',filter:{types:['land']},destination:'battlefield',raw:wholeText}];
   // EDHREC cluster 111 — Ripples of Potential: "Proliferate, then choose any
   // number of permanents you control that had a counter put on them this way.
   // Those permanents phase out." Read whole: the phase-out is a second choice
@@ -8143,6 +8161,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'graveyardVariableReturn',
   // EDHREC cluster 110 — the counter division on the trigger (Forgotten Ancient).
   'dividedCounters',
+  // EDHREC cluster 112 — the tempting offer (Tempt with Discovery), engine/temptingOffer.js.
+  'temptingOfferSearch',
   'returnControlledLand',
   'returnDepartedSelf',
   'returnDepartedBattlefield',
@@ -8377,6 +8397,9 @@ export const compiledSpellEffects = (card) => {
   // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening)
   // escapes for its rung, which reads the announced targets and the spell's X.
   if (abilities.length === 1 && (abilities[0].effects || []).length === 1 && abilities[0].effects[0].kind === 'graveyardVariableReturn') return abilities;
+  // EDHREC cluster 112 — the tempting offer (Tempt with Discovery) escapes for
+  // its rung, engine/temptingOffer.js, which asks each opponent and searches.
+  if (soleTemptingOffer(abilities)) return abilities;
   if (abilities.length === 1 && soleImpulseExile(abilities[0])?.xFrom === 'spellX') return abilities;
   // 0.6.2 G1 — the self-impulse escapes on the same terms: the rung has to
   // stamp a window whose expiry only the live turn ordinal knows.
@@ -12537,6 +12560,15 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'lockActivations':
         if (targetId) out.push({ type: 'LOCK_ACTIVATIONS', cardId: targetId });
+        break;
+      case 'searchPolicy':
+        // EDHREC cluster 112 — a seat the engine answers for searches by policy
+        // as a rider of a human's search request (Tempt with Discovery's extra
+        // land for the caster once the human opponent has taken theirs). The
+        // same shape searchPolicy.js's policySearchMutation builds — spelled
+        // out here because that module imports this one.
+        if (e.spec) out.push({ type: 'SEARCH_LIBRARY_POLICY', controller: e.seat || controller, filter: e.spec.filter, destination: e.spec.destination,
+          tapped: !!e.spec.tapped, amount: e.spec.amount || 1, reveal: !!e.spec.reveal, sourceName: e.sourceName || sourceCard?.name || null });
         break;
       case 'proliferate':
         // EDHREC cluster 111 — Ripples of Potential's flag: the chooser's own

@@ -12,7 +12,11 @@ export default function ResolutionChoiceModal({request,onAnswer}) {
     instruction={request.orderInstruction || 'back on top of your library — your FIRST pick is the next card you draw'}
     confirmLabel="Confirm Order" onComplete={({selectedInstanceIds})=>onAnswer(selectedInstanceIds)} />;
   if(request.kind==='damage')return <DamageOrderModal assignments={request.assignments} onComplete={onAnswer} />;
-  if (request.kind==='cards') return <CostChoiceModal candidates={request.cards} selectableIds={request.selectableIds} sourceName={request.sourceCardName}
+  // EDHREC cluster 112 — keyed by the question: two card choices in a row of
+  // the same kind (Breach the Multiverse, one graveyard after another) must
+  // not share one mounted modal, whose picks from the first question would
+  // otherwise stand when the second opens.
+  if (request.kind==='cards') return <CostChoiceModal key={`${request.resumeKey}:${(request.cards||[]).map(c=>c.instanceId).join('|')}`} candidates={request.cards} selectableIds={request.selectableIds} sourceName={request.sourceCardName}
     showAbilityText={request.resumeKey==='triggerOrder'}
     need={{description:request.choiceDescription,emptyText:'No cards to choose.',atom:{kind:'choice'},count:request.max,min:request.min,exactOrNone:request.exactOrNone,prompt:request.prompt || request.choiceLabel}} onConfirm={onAnswer} />;
   return <ModalChoiceModal isOpen sourceCardName={request.sourceCardName} modes={request.labels}

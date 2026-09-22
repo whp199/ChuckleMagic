@@ -102,7 +102,12 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   next.logHistory = [...next.logHistory, request.mode === 'lookPick'
     ? `${labelFor(request.libraryOwner)} puts ${Object.values(assignments).flat().length} card(s) into the chosen zone and ${remaining.length} card(s) on the bottom of their library in ${request.bottomOrder==='chosen'?'the chosen':'a random'} order.`
     : request.declined ? `${label} declines to search their library.` : `${label} shuffles their library.`];
-  return finishSearchSpell(next, request.card, request.spellController || controller, request.afterSearchEffects,
+  // EDHREC cluster 112 — an after-search atom that rides an OPTIONAL search
+  // and lands only if the searcher searched (Tempt with Discovery's extra
+  // land for the caster): a decline drops it, a search that found nothing
+  // keeps it.
+  const afterSearch = (request.afterSearchEffects || []).filter(e => !(e?.onlyIfSearched && request.declined));
+  return finishSearchSpell(next, request.card, request.spellController || controller, afterSearch,
     {...ctx,...(request.exileOnResolve !== undefined ? {exileOnResolve:request.exileOnResolve} : {}),
       ...(request.rebound !== undefined ? {rebound:request.rebound} : {})});
 };

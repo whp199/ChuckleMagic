@@ -1,6 +1,32 @@
 # ChuckleMagic — Project State
 
-**2026-09-21 (after 0.23.0, latest) — EDHREC cluster 111, [vows and
+**2026-09-21 (after 0.23.0, latest) — EDHREC cluster 112, [Breach and
+Tempt](milestones/edhrec-breach-and-tempt.md).** Breach the Multiverse is
+the mill-then-reanimate rung per player (`millThenReanimate {perPlayer,
+types:['creature','planeswalker'], addTypes:['Phyrexian']}`,
+engine/millReanimate.js): after the mill the caster takes one card from
+each graveyard that holds a candidate — the human one graveyard at a time
+through parked one-card choices (`millReanimate`, capture-eligible), an
+engine seat the biggest mana value from each — under the caster's control,
+then `ADD_PERMANENT_TYPES` stamps `permanentAddedTypes` (the field
+effectiveTypeLine reads and a zone change clears) on every creature the
+caster controls. Tempt with Discovery is its own rung
+(engine/temptingOffer.js, `temptingOfferSearch`): engine opponents answer by
+policy (accept when holding a land and not ahead of the caster on lands) and
+search through SEARCH_LIBRARY_POLICY; a human caster gets ONE library-search
+request for the offer plus one land per acceptance, opened after the engine
+opponents have searched; a human opponent's may is an OPTIONAL search whose
+after-search `searchPolicy` atom (the caster's extra land) is dropped when
+the search is declined (`onlyIfSearched`, libraryEntry.js). Table fix: the
+cards modal (ResolutionChoiceModal → CostChoiceModal) is keyed by the
+question's candidates, because two same-kind card choices in a row kept the
+first question's picks. Fixed audit 969 → 971 buckets, 1,766 → 1,768 of
+1,829 rows, 46 → 44 gap cards; presets unchanged; the supplied corpus gains
+Breach (289/310, 520/586); no regressions. Suite 11,489 + 1 expected fail / 630 files. Driven in the
+browser (`scripts/drive-breach-and-tempt.mjs`); a fresh four-seat Practice
+pod passed in 95 s with zero stalls or refusals.
+
+**2026-09-21 (after 0.23.0, later) — EDHREC cluster 111, [vows and
 ripples](milestones/edhrec-vows-and-ripples.md).** Promise of Loyalty's
 "each player puts a vow counter on a creature they control and sacrifices
 the rest" is the keep-sacrifice walk keeping one, with two riders on the

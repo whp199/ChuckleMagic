@@ -2252,6 +2252,32 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (granted.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} gain${granted.length === 1 ? 's' : ''} ${flags.join(', ')} until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
+        // EDHREC cluster 112 — Breach the Multiverse: "each creature you
+        // control becomes a Phyrexian in addition to its other types" — a
+        // type added for good, on the stamp effectiveTypeLine already reads
+        // (permanentAddedTypes, the Warlock entry rider's field) and a zone
+        // change already clears.
+        case 'ADD_PERMANENT_TYPES': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          const types = (mut.types || []).map(t => String(t)).filter(Boolean);
+          if (!types.length) break;
+          const map = computeStatics(updated);
+          const key = zoneKey(seat, 'Battlefield');
+          const only = mut.cardIds ? new Set(mut.cardIds) : null;
+          const changed = [];
+          updated[key] = (updated[key] || []).map(c => {
+            if (c.phasedOut || (only && !only.has(c.instanceId))) return c;
+            if (mut.scope === 'creatures' && !/\bcreature\b/i.test(effectiveTypeLine(c, map))) return c;
+            const have = c.permanentAddedTypes || [];
+            const add = types.filter(t => !have.some(h => h.toLowerCase() === t.toLowerCase()) && !new RegExp(`\\b${t}\\b`, 'i').test(effectiveTypeLine(c, map)));
+            if (!add.length) return c;
+            changed.push(c.name);
+            return { ...c, permanentAddedTypes: [...have, ...add] };
+          });
+          if (changed.length) logs.push(`${mut.sourceName ? `"${mut.sourceName}": ` : ''}${changed.map(n => `"${n}"`).join(', ')} ${changed.length === 1 ? 'becomes' : 'become'} ${types.join(' ')} in addition to ${changed.length === 1 ? 'its' : 'their'} other types.`);
+          else logs.push(`${mut.sourceName ? `"${mut.sourceName}": ` : ''}no creature to make ${types.join(' ')}.`);
+          break;
+        }
         // EDHREC cluster 111 — Promise of Loyalty: "can't attack you or
         // planeswalkers you control for as long as it has a vow counter on
         // it". A lock on the creature keyed to the counter — canAttackSeat

@@ -1,5 +1,25 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.23.0: cluster 112 — Breach and Tempt
+(2026-09-21).** [The Breach-and-Tempt milestone](milestones/edhrec-breach-and-tempt.md)
+serves Breach the Multiverse (each player mills ten; the caster takes one
+creature or planeswalker card from every graveyard that has one, the human
+asked one graveyard at a time; the caster's creatures become Phyrexians for
+good) and Tempt with Discovery (the tempting offer: engine opponents answer
+by policy and search, a human caster searches once for the offer plus one
+land per acceptance, a human opponent may search and hands the caster one
+more land if they do). Validation: 11,489 passing tests plus one expected failure across 630 files; lint and the vite build pass
+with the standing warnings; the fixed audit is 971 executable buckets,
+1,768/1,829 served rows and 44 gap cards (969 / 1,766 / 46 after cluster
+111) with no regressions; presets unchanged, the supplied corpus up one
+card; the human's scenes driven in the dev browser through the real
+controls (a modal-key fix came out of it: consecutive card choices of one
+kind now remount the cards modal); a fresh four-seat Practice pod passed in
+95 s with zero stalls or validator refusals. Left on the list:
+Dusk // Dawn's aftermath face and the multi-row cards in
+docs/EDHREC_GAPS.md. 0.23.0 is still the release baseline; a new release
+needs the user. Neither support milestone is complete.
+
 **Development checkpoint after 0.23.0: cluster 111 — vows and ripples
 (2026-09-21).** [The vows-and-ripples milestone](milestones/edhrec-vows-and-ripples.md)
 serves Promise of Loyalty (every seat vows one creature and sacrifices the

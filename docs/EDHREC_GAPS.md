@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 111
+# EDHREC gaps after cluster 112
 
-The fixed top-1,000 audit has 46 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 44 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -185,7 +185,14 @@ for as long as the counter stays) and Ripples of Potential's proliferate
 followed by a choice of which of the chooser's own grown permanents phase
 out.
 
-The fixed set now has 969 executable buckets and 1,766/1,829 served rows
+[Cluster 112](milestones/edhrec-breach-and-tempt.md) serves Breach the
+Multiverse (the per-player graveyard take after the mill, one question per
+graveyard for the human, the permanent Phyrexian type on the caster's
+creatures) and Tempt with Discovery (the tempting offer: each engine
+opponent answers by policy, a human opponent may search, the caster gets one
+more land per acceptance).
+
+The fixed set now has 971 executable buckets and 1,768/1,829 served rows
 (the dredge line is a property, one row fewer than before cluster 109).
 Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
 as totals. The work below remains; arbitrary valid Commander decks are not
@@ -201,8 +208,7 @@ fully supported.
 - Continuous effects: conditional control/permission effects.
 - Targets and continuations: conditional removal, modal mixed targets,
   optional repeated
-  sacrifices, the per-player graveyard take (Breach the Multiverse), the
-  aftermath face (Dawn), and combined blink/search.
+  sacrifices, the aftermath face (Dawn), and combined blink/search.
 - Events and linked state: multi-attacker and
   combined draw/cast triggers, draw-step replacement with delayed hand
   returns, discover, extra-turn prevention, temporary mana riders, and
@@ -246,8 +252,7 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Coruscation Mage | 1/2 |
 | Liliana, Dreadhorde General | 3/4 |
 | Boromir, Warden of the Tower | 2/3 |
-| Breach the Multiverse | 0/1 |
-| Tempt with Discovery | 0/1 |
+
 | Beseech the Mirror | 0/2 |
 | Throne of Eldraine | 2/3 |
 | Bear Umbra | 1/3 |

@@ -1058,6 +1058,11 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      that outlives the turn, the compiled atom's
       //                      emission; a model minting one would keep a
       //                      keyword past the sweep that ends every other.
+      //   ADD_PERMANENT_TYPES
+      //                      EDHREC cluster 112: Breach the Multiverse's "each
+      //                      creature you control becomes a Phyrexian" is the
+      //                      rung's emission; a model minting one would hand
+      //                      any creature any type for good.
       //   LOCK_ATTACKS_WHILE_COUNTERED
       //                      EDHREC cluster 111: Promise of Loyalty's "can't
       //                      attack you … for as long as it has a vow counter"

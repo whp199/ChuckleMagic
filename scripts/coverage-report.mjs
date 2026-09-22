@@ -562,6 +562,11 @@ const classify = (card, engine) => {
     if (engine.abilities.variableTargetSpec?.(card)) return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening; engine/graveyardVariable.js).
     if (engine.abilities.graveyardVariableSpec?.(card)) return { bucket: 'spellExecutes', executable: true };
+    // EDHREC cluster 112 — the mill-then-reanimate pick as a shape (Breach the
+    // Multiverse's per-player form; engine/millReanimate.js) and the tempting
+    // offer (Tempt with Discovery; engine/temptingOffer.js): decision rungs,
+    // asked of the shape answers the rungs read.
+    if (engine.abilities.soleMillReanimate?.(compiled) || engine.abilities.soleTemptingOffer?.(compiled)) return { bucket: 'spellExecutes', executable: true };
     // Fixed target sessions also emit in the resolution rung, after the
     // announced targets have been rechecked (Return to Dust, Hex).
     if (engine.abilities.fixedSpellTargetSpec?.(card, PROBE_STATE, 'player')) return { bucket: 'spellExecutes', executable: true };
@@ -1098,6 +1103,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && (A.soleHandBottomDraw?.(A.compiledSpellEffects(card)) || (a.effects?.[0]?.kind === 'lookTargetHand' && A.lookHandSpellShape?.(A.compiledSpellEffects(card))))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 67 — Chain of Vapor's chain.
     if (a.kind === 'spell' && A.chainCopySpellShape?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
+    // EDHREC cluster 112 — the tempting offer's row: each opponent's answer and the caster's searches are the rung's (engine/temptingOffer.js).
+    if (a.kind === 'spell' && A.soleTemptingOffer?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 106 — Last March of the Ents' draw-then-put: the put rung
     // asks the human or puts for the engine seat (taught at the card level in
     // that cluster; this row was scored dead while the rung served it).
