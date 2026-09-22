@@ -49,6 +49,15 @@ replacement family (Blightsteel Colossus, Dauthi Voidwalker, Mox Diamond,
 Gemstone Caverns) — then expand toward arbitrary valid Commander decks.
 Neither support milestone is complete.
 
+**Development checkpoint after 0.24.1: the update checker and installer
+(2026-09-22).** [The update-checker milestone](milestones/update-checker.md):
+the desktop app checks the newest gitgud release at startup (a saved
+preference) and on demand (the version number), downloads it only when asked,
+and restarts into it — the Windows installer and the AppImage in place, a .deb
+by its download page. Verified on a packaged AppImage against the real feed and
+a local feed with a newer version. For the next release. Next: continue the
+survey past the fixed top 1,000.
+
 **Development checkpoint after 0.24.0: cluster 116 — the 0.24.0 play
 report (2026-09-22).** [The play-report milestone](milestones/play-report-0240.md)
 fixes five failures from a four-seat game against model seats: the human's

@@ -25,6 +25,24 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
  * the build warns rather than failing, because an unshipped release fixes
  * nothing.
  */
+const MIT_PERMISSION = `Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`;
+
 const thirdPartyNotices = () => ({
   name: 'chucklemagic-third-party-notices',
   apply: 'build',
@@ -38,9 +56,20 @@ const thirdPartyNotices = () => ({
     const byText = new Map();
     for (const p of shipped) {
       let text = null;
-      for (const f of ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'license']) {
+      for (const f of ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'license', 'license.md']) {
         try { text = readFileSync(new URL(`./node_modules/${p.name}/${f}`, import.meta.url), 'utf-8').trim(); break; }
         catch { /* try the next spelling */ }
+      }
+      // 0.25.0 — the updater's dependency tree has one MIT package that ships
+      // no licence file (lazy-val). Its declared licence is reproduced with the
+      // author its package.json names, which is what MIT asks to travel.
+      if (!text && p.license === 'MIT') {
+        let author = null;
+        try {
+          const meta = JSON.parse(readFileSync(new URL(`./node_modules/${p.name}/package.json`, import.meta.url), 'utf-8'));
+          author = typeof meta.author === 'string' ? meta.author : meta.author?.name || null;
+        } catch { /* no package.json to read */ }
+        if (author) text = `MIT License (declared in package.json; the package ships no licence file)\n\nCopyright (c) ${author}\n\n${MIT_PERMISSION}`;
       }
       if (!text) {
         this.warn(`no LICENSE file found for shipped package ${p.name} (${p.license || 'no SPDX id'})`);

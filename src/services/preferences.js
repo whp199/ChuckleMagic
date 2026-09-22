@@ -14,7 +14,10 @@ export const normalizePlayerProfile = (value = {}) => ({
 });
 export const normalizePreferences = (raw) => ({
   theme: THEMES.some(t => t.id === raw?.theme) ? raw.theme : 'obsidian',
-  playerProfile: normalizePlayerProfile(raw?.playerProfile)
+  playerProfile: normalizePlayerProfile(raw?.playerProfile),
+  // 0.25.0 — the desktop build looks for a newer release when it starts;
+  // on unless turned off.
+  checkForUpdates: raw?.checkForUpdates !== false
 });
 export const loadPreferences = () => {
   try { return normalizePreferences(JSON.parse(localStorage.getItem(PREFERENCES_KEY))); }

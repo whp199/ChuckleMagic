@@ -2,6 +2,7 @@
 const { app, BrowserWindow, shell, Menu, ipcMain, screen } = require('electron');
 const path = require('path');
 const { windowGeometryFor, relaxMinimumSizeInFullScreen } = require('./windowGeometry.cjs');
+const { registerUpdater } = require('./updater.cjs');
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 
@@ -203,6 +204,8 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: 'viewMenu' }
   ]));
+  // The update checker (0.25.0): IPC only — the renderer decides when to ask.
+  registerUpdater();
   createWindow();
 
   app.on('activate', () => {

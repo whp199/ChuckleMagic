@@ -89,6 +89,15 @@ and [included-deck support notes](docs/PRECON_SUPPORT.md).
 | **Windows** | `ChuckleMagic-Setup-x.y.z.exe` | Windows may show a blue **"Windows protected your PC"** screen because the app isn't code-signed. Click **More info → Run anyway**. |
 | **Linux** | `ChuckleMagic-x.y.z.AppImage` | Make it executable (right-click → Properties → allow executing, or `chmod +x` it), then double-click. A `.deb` is also available for Debian/Ubuntu. |
 
+**Staying up to date.** From 0.25.0 the desktop app looks for a newer release
+when it starts (turn that off under **Appearance & profile → Updates**), and
+clicking the version number on the home screen checks on demand. Nothing is
+downloaded until you choose **Download and install**; the Windows installer and
+the AppImage then update themselves with **Restart to update** (or the next
+time you quit). An AppImage is replaced in its own folder under the new
+version's name. The `.deb` is only told a new version exists and opens the
+download page, since installing a system package needs administrator rights.
+
 ### 2. Pick your AI opponent
 
 On first launch a setup wizard walks you through it. Your options:
@@ -292,6 +301,10 @@ npx electron-builder --linux AppImage deb --win nsis --publish never
 
 Windows cross-builds require Wine. Upload the installers and update manifests
 to the GitGud package registry, then create the release with its asset links.
+The in-app updater reads the newest release's `latest.yml` /
+`latest-linux.yml` links and downloads the files they name, so every release
+needs all six assets, with the installer names in the manifests matching the
+uploaded (hyphenated) names.
 Push only explicitly named public branch and tag refs. The complete process,
 including artifact and metadata checks, is in [NEXT_SESSION.md](docs/NEXT_SESSION.md#1-the-release-process).
 

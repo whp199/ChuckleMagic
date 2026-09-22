@@ -16,5 +16,19 @@ contextBridge.exposeInMainWorld('chuckleNative', {
   readDecks: () => ipcRenderer.invoke('read-decks'),
   // Persona library (0.8.0 S3): character cards the user added.
   writePersonas: (contents) => ipcRenderer.invoke('write-personas', contents),
-  readPersonas: () => ipcRenderer.invoke('read-personas')
+  readPersonas: () => ipcRenderer.invoke('read-personas'),
+  // Updates (0.25.0): check the newest release, download it, restart into it.
+  // `onState` is called with every state change and returns its unsubscribe.
+  updates: {
+    state: () => ipcRenderer.invoke('updater-state'),
+    check: () => ipcRenderer.invoke('updater-check'),
+    download: () => ipcRenderer.invoke('updater-download'),
+    install: () => ipcRenderer.invoke('updater-install'),
+    openReleasePage: () => ipcRenderer.invoke('updater-open-page'),
+    onState: (callback) => {
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on('updater-state', listener);
+      return () => ipcRenderer.removeListener('updater-state', listener);
+    }
+  }
 });

@@ -3,6 +3,7 @@ import { X, Upload, Download, ImagePlus } from 'lucide-react';
 import { THEMES, applyTheme, normalizePlayerProfile } from '../services/preferences';
 import { characterCardFromPng, personaFromCharacterCard } from '../services/personas';
 import defaultPortrait from '../assets/khan_chuckling.jpg';
+import { updatesSupported } from '../services/updates';
 import './PreferencesDialog.css';
 
 const portraitFromFile = async (file) => {
@@ -104,6 +105,11 @@ export default function PreferencesDialog({ preferences, onSave, onClose }) {
           <input ref={imageInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e=>{pickImage(e.target.files?.[0]);e.target.value='';}}/>
           <input ref={importInput} type="file" hidden accept=".json,.png" onChange={e=>{importProfile(e.target.files?.[0]);e.target.value='';}}/>
         </section>
+        {updatesSupported() && <fieldset className="updates-preference"><legend>Updates</legend>
+          <label><input id="pref-check-updates" type="checkbox" checked={draft.checkForUpdates!==false} onChange={e=>setDraft(d=>({...d,checkForUpdates:e.target.checked}))}/>
+            Check for a new version when ChuckleMagic starts</label>
+          <p>Only the release list on gitgud.io is read; nothing is downloaded until you choose to update. Click the version number on the home screen to check now.</p>
+        </fieldset>}
         {error && <p className="preferences-error" role="alert">{error}</p>}
       </div>
       <footer className="preferences-footer"><span>{busy?'Reading your file…':'Saved on this device · available in every match'}</span><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button><button type="submit" className="btn-premium" disabled={busy}>Save preferences</button></footer>

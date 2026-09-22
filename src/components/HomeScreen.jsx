@@ -15,6 +15,8 @@ import { PRESETS } from '../services/presetDecks';
 import { describeProvider, getSeatAiOverrides, saveSeatAiOverrides, resolveSeatAiConfig } from '../services/aiConfig';
 import SeatAiModelDialog, { SeatAiModelButton } from './SeatAiModel';
 import { VERSION_LABEL, SOURCE_URL } from '../services/appInfo';
+import UpdateNotice from './UpdateNotice';
+import { updatesSupported, checkForUpdates } from '../services/updates';
 import { normalizePodConfig, startPayload, podStartPayload, PRESET_KEYS } from '../services/podSetup';
 import { seatsOf, liveSeats, seatIsHuman, seatPersonaId as personaIdOfSeat } from '../engine/seats';
 import playerAvatar from '../assets/khan_chuckling.jpg';
@@ -183,7 +185,8 @@ const shuffled = (arr) => {
 export default function HomeScreen({
   aiConfig, onOpenSetup, onStart,
   savedMatch, onResumeMatch, onDiscardMatch,
-  sandboxMode, onToggleSandbox, playerProfile = {}, onOpenPreferences
+  sandboxMode, onToggleSandbox, playerProfile = {}, onOpenPreferences,
+  updateCheckOnStart = true
 }) {
   // 0.8.0 S3 — the roster is the built-ins plus the persona library, which
   // loads once here (and again after every save/delete in the editor).
@@ -762,9 +765,16 @@ export default function HomeScreen({
         }}>
           CHUCKLEMAGIC
         </span>
-        <span style={{ fontSize: '0.6rem', color: 'var(--text-subtle)', fontWeight: 700, alignSelf: 'flex-end', marginBottom: '4px' }}>
-          {VERSION_LABEL}
-        </span>
+        {/* 0.25.0 — in the desktop build the version is also the manual
+            "check for updates" (the answer appears in the update strip). */}
+        {updatesSupported()
+          ? <button id="btn-check-updates" type="button" title="Check for updates" onClick={() => checkForUpdates({ manual: true })} style={{
+            fontSize: '0.6rem', color: 'var(--text-subtle)', fontWeight: 700, alignSelf: 'flex-end', marginBottom: '4px',
+            background: 'none', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline dotted'
+          }}>{VERSION_LABEL}</button>
+          : <span style={{ fontSize: '0.6rem', color: 'var(--text-subtle)', fontWeight: 700, alignSelf: 'flex-end', marginBottom: '4px' }}>
+            {VERSION_LABEL}
+          </span>}
         {/* The tagline. "Playtest harness", deliberately — this is a deck
             TESTING tool in the way Moxfield's playtester is, not a game
             product, and no WotC format name belongs in the branding. */}
@@ -821,6 +831,8 @@ export default function HomeScreen({
           source
         </a>.
       </div>
+
+      <UpdateNotice checkOnStart={updateCheckOnStart} />
 
       {/* ------------------------------------------------------------ body */}
       <main style={{

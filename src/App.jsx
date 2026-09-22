@@ -167,6 +167,7 @@ export default function App() {
         onToggleSandbox={handleToggleSandbox}
         playerProfile={preferences.playerProfile}
         onOpenPreferences={()=>setPreferencesOpen(true)}
+        updateCheckOnStart={preferences.checkForUpdates}
       />
       {preferencesDialog}
 

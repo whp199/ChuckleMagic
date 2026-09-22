@@ -37,6 +37,10 @@
 .preferences-footer span { flex: 1; color: var(--text-secondary); font-size: .72rem; }
 .preferences-footer button { font-size: .8rem; padding: 10px 16px; }
 .preferences-error { color: var(--status-danger); }
+.updates-preference { border: 0; border-top: 1px solid var(--ui-border); margin: 0; padding: 20px 0 0; }
+.updates-preference legend { font-weight: 800; padding: 0; margin-bottom: 8px; }
+.updates-preference label { display: flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 650; }
+.updates-preference p { color: var(--text-secondary); font-size: .73rem; margin: 6px 0 0; line-height: 1.6; }
 @media (max-width: 600px) {
   .preferences-heading, .preferences-content, .preferences-footer { padding: 18px; }
   .theme-options { grid-template-columns: 1fr; }

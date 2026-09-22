@@ -51,7 +51,30 @@ modes, the equipment combat-damage triggers, the draw-step family, the
 replacement family — then expand toward arbitrary valid Commander decks.
 Neither support milestone is complete.
 
-**2026-09-22 (after 0.24.0, latest) — cluster 116, [the 0.24.0 play
+**2026-09-22 (after 0.24.1, latest) — [the update checker and
+installer](milestones/update-checker.md), requested by the user for the next
+release.** `electron-updater` 6.8.9 (runtime dependency) over its GitLab
+provider: the release permalink, then the `latest*.yml` asset link, then the
+package-registry file with its SHA-512. `electron/updateCore.cjs` (pure rules:
+`installModeFor` — win32 and an AppImage 'install', other packaged copies
+'download', unpackaged 'none'; `targetFor`; `testFeedFrom` — loopback-http
+`CHUCKLEMAGIC_UPDATE_FEED` only; `reduce` over checking/available/none/
+download-started/progress/downloaded/error) and `electron/updater.cjs` (NsisUpdater
+or AppImageUpdater chosen explicitly, `autoDownload` false,
+`autoInstallOnAppQuit` true, forced active in 'download' mode for the check;
+IPC `updater-state|check|download|install|open-page` and the `updater-state`
+broadcast); preload `chuckleNative.updates`; `src/services/updates.js` (one
+startup check per session, the manual flag, plain-text notes);
+`src/components/UpdateNotice.jsx` on the home screen; the version label is the
+manual check (`#btn-check-updates`); the preference `checkForUpdates` (default
+true) in Appearance & profile. `build.publish.projectId` is 50476 (the path form
+404s in the provider's URL); `electron/__tests__` excluded from packages.
+Tests: `update-core.test.js` (7), `updates.test.js` (5). Packaged E2E
+(`output/updater-e2e/run.sh`, untracked): real feed → 'none' at 0.24.1; local
+feed → found, downloaded, AppImage swapped byte for byte. RELEASE NOTE: the
+updater needs all six assets with the manifests' names matching the uploads.
+
+**2026-09-22 (after 0.24.0) — cluster 116, [the 0.24.0 play
 report](milestones/play-report-0240.md).** Five failures from a four-seat
 game against model seats, each reproduced from the debug capture first.
 (1) `solveManaPayment` completes a partial cost (`completeManaCost`, rules.js)
