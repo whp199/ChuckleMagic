@@ -1,5 +1,35 @@
 # ChuckleMagic — Project State
 
+**Release 0.24.0 — Halves and Offers (2026-09-22).** This release adds EDHREC
+clusters 109–115: [the graveyard family](milestones/edhrec-graveyard-family.md)
+(Life from the Loam's distinct land return and dredge, Agadeem's Awakening's
+graveyard X, Conduit of Worlds' once-only window), [the counters
+leftovers](milestones/edhrec-counters-leftovers.md) (Forgotten Ancient's
+counter movement, Elspeth's grant until her controller's next turn), [vows
+and ripples](milestones/edhrec-vows-and-ripples.md) (Promise of Loyalty's
+vow lock, Ripples of Potential's phase-out choice), [Breach and
+Tempt](milestones/edhrec-breach-and-tempt.md) (Breach the Multiverse's
+per-player take and Phyrexians, Tempt with Discovery's offer), [Dusk //
+Dawn's aftermath half](milestones/edhrec-dusk-dawn.md), [the half
+choice](milestones/edhrec-split-halves.md) and [the modal
+costs](milestones/edhrec-modal-costs.md) (escalate as mana, spree). See the
+[release notes](milestones/halves-and-offers-0240.md).
+
+Validation: 11,512 passing tests plus one expected failure across 633 files;
+lint and the vite build pass with the standing warnings. The fixed audit has
+973 executable buckets, 1,772/1,825 served rows and 41 gap cards (965 / 1,759
+of 1,830 / 53 at 0.23.0), with no regressions; the seven presets are
+unchanged and the supplied corpus gains two cards (289/310, 520/586). Every
+new choice was driven in the dev browser through the real controls. Fresh
+four-seat Practice pods finished in 102, 96, 132, 95, 143, 79 and 83 s with
+zero stalls or validator refusals.
+
+The user requested this release after cluster 115. Next work is to complete
+the [41 remaining top-1,000 gaps](EDHREC_GAPS.md) — Archdruid's Charm's
+modes, the equipment combat-damage triggers, the draw-step family, the
+replacement family — then expand toward arbitrary valid Commander decks.
+Neither support milestone is complete.
+
 **2026-09-22 (after 0.23.0, latest) — EDHREC cluster 115, [the modal
 costs](milestones/edhrec-modal-costs.md).** "Escalate {G}" is an
 `additionalCost` with a MANA atom (`ESCALATE_MANA_LINE_RE`, beside the tap

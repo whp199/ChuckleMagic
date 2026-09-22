@@ -10,15 +10,16 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.23.0 — Tutor and Tally** adds two shared rules clusters: the
-shared searches (Field of Ruin's search by every player, The World Tree's any
-number of God cards, Wishclaw Talisman's hand-over to the opponent of your
-choice, Finale of Devastation's library-or-graveyard pick with its threshold
-pump) and the counters family (The Earth Crystal's distribution, Midnight
-Clock's twelfth hour, Innkeeper's Talent's ward and level-3 doubling,
-Terrasymbiosis's draw of that many). 0.22.0 answered the first 0.21.0 play
-reports: the AI backend's rate limit on the provider's clock, arrows from the
-stack to its targets, and the dual-land tap in the packaged app.
+Version **0.24.0 — Halves and Offers** adds seven rules clusters: the
+graveyard family (Life from the Loam's dredge, Agadeem's Awakening's
+graveyard X, Conduit of Worlds' window), the counters leftovers (Forgotten
+Ancient's counter movement, Elspeth's flying until your next turn), vows and
+ripples (Promise of Loyalty, Ripples of Potential), Breach and Tempt (Breach
+the Multiverse, Tempt with Discovery's tempting offer), and the first split
+cards cast as a face — Dusk // Dawn's aftermath half, the half choice for
+any split card, and the modal costs (Collective Resistance's escalate as
+mana, Return the Favor's spree). 0.23.0 added the shared searches and the
+counters family.
 
 Version 0.20.0 added card selection and self-copy riders
 ([release notes](docs/milestones/chain-and-iteration-0200.md)); 0.19.0 added
@@ -70,8 +71,8 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.23.0 includes Commander rules clusters 107–108. See the
-[release notes](docs/milestones/tutor-and-tally-0230.md).
+Version 0.24.0 includes Commander rules clusters 109–115. See the
+[release notes](docs/milestones/halves-and-offers-0240.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

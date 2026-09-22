@@ -1,5 +1,33 @@
 # Next session — Commander support remains in progress
 
+**Release 0.24.0 — Halves and Offers (2026-09-22).** This release adds EDHREC
+clusters 109–115: [the graveyard family](milestones/edhrec-graveyard-family.md),
+[the counters leftovers](milestones/edhrec-counters-leftovers.md), [vows and
+ripples](milestones/edhrec-vows-and-ripples.md), [Breach and
+Tempt](milestones/edhrec-breach-and-tempt.md), [Dusk // Dawn's aftermath
+half](milestones/edhrec-dusk-dawn.md), [the half
+choice](milestones/edhrec-split-halves.md) and [the modal
+costs](milestones/edhrec-modal-costs.md). See the
+[release notes](milestones/halves-and-offers-0240.md).
+
+Validation: 11,512 passing tests plus one expected failure across 633 files;
+lint and the vite build pass with the standing warnings. The fixed audit has
+973 executable buckets, 1,772/1,825 served rows and 41 gap cards (965 / 1,759
+of 1,830 / 53 at 0.23.0), with no regressions; the seven presets are
+unchanged and the supplied corpus gains two cards. Every new choice was
+driven in the dev browser through the real controls. Fresh four-seat
+Practice pods finished in 102, 96, 132, 95, 143, 79 and 83 s with zero stalls
+or validator refusals.
+
+The user requested this release after cluster 115. Next work is to complete
+the [41 remaining top-1,000 gaps](EDHREC_GAPS.md) — Archdruid's Charm's
+typed-destination search and counter-then-bite modes, the equipment
+combat-damage triggers (Sword of Hearth and Home, Buster Sword), the
+draw-step family (Sylvan Library, Necropotence, Trouble in Pairs), the
+replacement family (Blightsteel Colossus, Dauthi Voidwalker, Mox Diamond,
+Gemstone Caverns) — then expand toward arbitrary valid Commander decks.
+Neither support milestone is complete.
+
 **Development checkpoint after 0.23.0: cluster 115 — the modal costs
 (2026-09-22).** [The modal-costs milestone](milestones/edhrec-modal-costs.md)
 serves escalate as mana (Collective Resistance pays {G} more for each mode
