@@ -7,6 +7,7 @@ import {combatPreventionReplacements} from './combatPrevention';
 import { lifeGainDoublerOf, lifeLossDoublerOf } from './lifeGainShape';
 import { turnOrdinal } from './phases';
 import {WARLOCK_EXILE_LINE} from './graveyardCollectorShape';
+import {graveyardReplacementLine} from './graveyardReplacementShape';
 import { protectionReplacements } from './playerProtection';
 import { protectionFrom, protectionBlocksSource } from './targeting';
 import { cardColors } from './colors';
@@ -991,6 +992,8 @@ export const ENTRY_COUNTER_GRANT_RE = /^each other creature you control of the c
 
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
+  // EDHREC cluster 127 — instead of the graveyard (graveyardReplacement.js).
+  if (text.split('\n').some(line => graveyardReplacementLine(line.trim(), card))) return true;
   if (text.split('\n').some(line => ENTRY_COUNTER_GRANT_RE.test(line.trim()))) return true;
   // Deck D — the draw replacements and the life-gain doublers, read by the
   // draw loop and the life writers rather than by this module's layer.

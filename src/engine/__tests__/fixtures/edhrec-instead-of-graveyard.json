@@ -1,0 +1,523 @@
+{
+ "source": "Scryfall oracle text via the local card cache",
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Blightsteel Colossus",
+   "typeLine": "Artifact Creature — Phyrexian Golem",
+   "rulesText": "Trample, infect, indestructible\nIf Blightsteel Colossus would be put into a graveyard from anywhere, reveal Blightsteel Colossus and shuffle it into its owner's library instead.",
+   "manaCost": "{12}",
+   "cmc": 12,
+   "power": "11",
+   "toughness": "11",
+   "loyalty": null,
+   "keywords": [
+    "Indestructible",
+    "Trample",
+    "Infect"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Darksteel Colossus",
+   "typeLine": "Artifact Creature — Golem",
+   "rulesText": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nIndestructible (Damage and effects that say \"destroy\" don't destroy this creature.)\nIf Darksteel Colossus would be put into a graveyard from anywhere, reveal Darksteel Colossus and shuffle it into its owner's library instead.",
+   "manaCost": "{11}",
+   "cmc": 11,
+   "power": "11",
+   "toughness": "11",
+   "loyalty": null,
+   "keywords": [
+    "Indestructible",
+    "Trample"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Nexus of Fate",
+   "typeLine": "Instant",
+   "rulesText": "Take an extra turn after this one.\nIf Nexus of Fate would be put into a graveyard from anywhere, reveal Nexus of Fate and shuffle it into its owner's library instead.",
+   "manaCost": "{5}{U}{U}",
+   "cmc": 7,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Kozilek, Butcher of Truth",
+   "typeLine": "Legendary Creature — Eldrazi",
+   "rulesText": "When you cast this spell, draw four cards.\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents of their choice.)\nWhen Kozilek is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.",
+   "manaCost": "{10}",
+   "cmc": 10,
+   "power": "12",
+   "toughness": "12",
+   "loyalty": null,
+   "keywords": [
+    "Annihilator"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Ulamog, the Infinite Gyre",
+   "typeLine": "Legendary Creature — Eldrazi",
+   "rulesText": "When you cast this spell, destroy target permanent.\nIndestructible\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents of their choice.)\nWhen Ulamog is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.",
+   "manaCost": "{11}",
+   "cmc": 11,
+   "power": "10",
+   "toughness": "10",
+   "loyalty": null,
+   "keywords": [
+    "Indestructible",
+    "Annihilator"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Vigor",
+   "typeLine": "Creature — Elemental Incarnation",
+   "rulesText": "Trample\nIf damage would be dealt to another creature you control, prevent that damage. Put a +1/+1 counter on that creature for each 1 damage prevented this way.\nWhen Vigor is put into a graveyard from anywhere, shuffle it into its owner's library.",
+   "manaCost": "{3}{G}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Worldspine Wurm",
+   "typeLine": "Creature — Wurm",
+   "rulesText": "Trample\nWhen this creature dies, create three 5/5 green Wurm creature tokens with trample.\nWhen Worldspine Wurm is put into a graveyard from anywhere, shuffle it into its owner's library.",
+   "manaCost": "{8}{G}{G}{G}",
+   "cmc": 11,
+   "power": "15",
+   "toughness": "15",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Rest in Peace",
+   "typeLine": "Enchantment",
+   "rulesText": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Leyline of the Void",
+   "typeLine": "Enchantment",
+   "rulesText": "If this card is in your opening hand, you may begin the game with it on the battlefield.\nIf a card would be put into an opponent's graveyard from anywhere, exile it instead.",
+   "manaCost": "{2}{B}{B}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Dauthi Voidwalker",
+   "typeLine": "Creature — Dauthi Rogue",
+   "rulesText": "Shadow (This creature can block or be blocked by only creatures with shadow.)\nIf a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.\n{T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost.",
+   "manaCost": "{B}{B}",
+   "cmc": 2,
+   "power": "3",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Shadow"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Valgavoth, Terror Eater",
+   "typeLine": "Legendary Creature — Elder Demon",
+   "rulesText": "Flying, lifelink\nWard—Sacrifice three nonland permanents.\nIf a card you didn't control would be put into an opponent's graveyard from anywhere, exile it instead.\nDuring your turn, you may play cards exiled with Valgavoth. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.",
+   "manaCost": "{6}{B}{B}{B}",
+   "cmc": 9,
+   "power": "9",
+   "toughness": "9",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Lifelink",
+    "Ward"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "The Darkness Crystal",
+   "typeLine": "Legendary Artifact",
+   "rulesText": "Black spells you cast cost {1} less to cast.\nIf a nontoken creature an opponent controls would die, instead exile it and you gain 2 life.\n{4}{B}{B}, {T}: Put target creature card exiled with The Darkness Crystal onto the battlefield tapped under your control with two additional +1/+1 counters on it.",
+   "manaCost": "{2}{B}{B}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Liesa, Forgotten Archangel",
+   "typeLine": "Legendary Creature — Angel",
+   "rulesText": "Flying, lifelink\nWhenever another nontoken creature you control dies, return that card to its owner's hand at the beginning of the next end step.\nIf a creature an opponent controls would die, exile it instead.",
+   "manaCost": "{2}{W}{W}{B}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Lifelink"
+   ],
+   "colors": [
+    "B",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Gisa, Glorious Resurrector",
+   "typeLine": "Legendary Creature — Human Wizard",
+   "rulesText": "If a creature an opponent controls would die, exile it instead.\nAt the beginning of your upkeep, put all creature cards exiled with Gisa onto the battlefield under your control. They gain decayed. (A creature with decayed can't block. When it attacks, sacrifice it at end of combat.)",
+   "manaCost": "{2}{B}{B}",
+   "cmc": 4,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Shivan Dragon",
+   "typeLine": "Creature — Dragon",
+   "rulesText": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+   "manaCost": "{4}{R}{R}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Llanowar Elves",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Wrath of God",
+   "typeLine": "Sorcery",
+   "rulesText": "Destroy all creatures. They can't be regenerated.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Mind Rot",
+   "typeLine": "Sorcery",
+   "rulesText": "Target player discards two cards.",
+   "manaCost": "{2}{B}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_25",
+   "owner": "player",
+   "name": "Entomb",
+   "typeLine": "Instant",
+   "rulesText": "Search your library for a card, put that card into your graveyard, then shuffle.",
+   "manaCost": "{B}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_26",
+   "owner": "player",
+   "name": "Counterspell",
+   "typeLine": "Instant",
+   "rulesText": "Counter target spell.",
+   "manaCost": "{U}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_27",
+   "owner": "player",
+   "name": "Blood Artist",
+   "typeLine": "Creature — Vampire",
+   "rulesText": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "power": "0",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_28",
+   "owner": "player",
+   "name": "Sol Ring",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}{C}.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_29",
+   "owner": "player",
+   "name": "Divination",
+   "typeLine": "Sorcery",
+   "rulesText": "Draw two cards.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

@@ -1,4 +1,4 @@
-import {deathDestination} from '../engine/deathDestination';
+import {deathDestination,deathExileCard} from '../engine/deathDestination';
 import {addPlayerCounter,playerCountersOf} from '../engine/playerCounters';
 // The combat-damage step as one pure function (four-seat series, step 2C;
 // plan §6.5, §0.4 M9, R8).
@@ -322,7 +322,7 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
     }
     const owner = ownerOf(c, side);
     const grave = exiling?(exiles[owner]||exiles[side]):(graves[owner] || graves[side]);
-    grave.push({
+    const moved = {
       ...c,
       tapped: false,
       counters: 0,
@@ -330,7 +330,9 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
       blocking: null,
       blockedBy: [],
       summoningSickness: true
-    });
+    };
+    // EDHREC cluster 127 — a replaced death's marks (a void counter, the exiled-with link).
+    grave.push(exiling ? deathExileCard(prev, moved, side) : moved);
     logs.push(exiling?`[Replacement] "${c.name}" is exiled instead of dying.`:`System: "${c.name}" dies and is placed in ${possessive(graves[owner] ? owner : side)} Graveyard.`);
   };
   // The legacy standalone service can clear declarations after damage.

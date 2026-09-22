@@ -1,0 +1,63 @@
+{
+ "name": "instead-of-graveyard",
+ "note": "EDHREC cluster 127 — instead of the graveyard, through the real table: with Rest in Peace out the human's Bolt and the creature it kills are both exiled; the human's Dauthi Voidwalker exiles a bolted opponent's creature with a void counter, then its ability, pressed in the card menu, lets the human choose that card and cast it free; Faithless Looting discards Blightsteel Colossus (shuffled into the library instead) and Kozilek, whose trigger shuffles the graveyard into the library; an engine seat's The Darkness Crystal exiles the human's creature instead of letting it die and gains its controller 2 life.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  {
+   "id": "player",
+   "kind": "human"
+  },
+  {
+   "id": "ai",
+   "kind": "ai",
+   "personaId": "chandra"
+  },
+  {
+   "id": "ai2",
+   "kind": "ai",
+   "personaId": "jace"
+  },
+  {
+   "id": "ai3",
+   "kind": "ai",
+   "personaId": "liliana"
+  }
+ ],
+ "player": {
+  "library": [
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain"
+  ]
+ },
+ "ai": {
+  "library": [
+   "Swamp",
+   "Swamp",
+   "Swamp",
+   "Swamp"
+  ]
+ },
+ "ai2": {
+  "library": [
+   "Swamp",
+   "Swamp",
+   "Swamp",
+   "Swamp"
+  ]
+ },
+ "ai3": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ }
+}

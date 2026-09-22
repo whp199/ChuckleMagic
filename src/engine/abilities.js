@@ -33,6 +33,7 @@ import {hasLandFace} from './modalFaces';
 import {commanderHandShape} from './commanderHandShape';
 import {departureReturnShape} from './departureReturnShape';
 import {graveyardTriggerAbility,graveyardArrivalEffect} from './graveyardTriggerShape';
+import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape';
 import {damageTokenAtom} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
 import {entryAttachmentShape} from './entryAttachmentShape';
@@ -6029,6 +6030,10 @@ export const parseEffectAtoms = (right) => {
   }
   if(/^you may copy the exiled card\. If you do, you may cast the copy without paying its mana cost\.?$/i.test(wholeText))
     return [{kind:'imprintCopyCast',raw:wholeText}];
+  // EDHREC cluster 127 — Dauthi Voidwalker's "Choose an exiled card an
+  // opponent owns with a void counter on it. You may play it this turn without
+  // paying its mana cost." (engine/voidPlay.js).
+  {const voidPlay=VOID_PLAY_EFFECT.exec(wholeText);if(voidPlay)return [{kind:'voidPlay',counter:voidPlay[1].toLowerCase(),raw:wholeText}];}
   // EDHREC — the reanimation Aura's entry (Animate Dead) and the shared
   // leave-sacrifice (Animate Dead, Necromancy); engine/reanimationAura.js.
   if(/^if it'?s on the battlefield, it loses ["“]enchant creature card in a graveyard["”] and gains ["“]enchant creature put onto the battlefield with this aura\.?["”]\.? return enchanted creature card to the battlefield under your control and attach this aura to it\.?$/i.test(wholeText))
@@ -7096,6 +7101,12 @@ const classifyClause = (clause, card, index) => {
   if(SUSPEND_LINE.test(clause)||/^suspend\.?$/i.test(clause))return {...base,kind:'property',keyword:'suspend',effects:[],confidence:'exact'};
   const graveyardArrival=graveyardTriggerAbility(clause,card);
   if(graveyardArrival)return {...base,...graveyardArrival};
+  // EDHREC cluster 127 — "When Kozilek is put into a graveyard from anywhere,
+  // its owner shuffles their graveyard into their library" / "When Vigor is
+  // put into a graveyard from anywhere, shuffle it into its owner's library":
+  // stacked by observeGraveyardArrivals, resolved by graveyardReplacement.js.
+  const selfArrival=selfArrivalAbilityOf(clause,card);
+  if(selfArrival)return {...base,...selfArrival};
   if(GRAVEYARD_COLLECT_LINE.test(clause))return {...base,kind:'triggered',graveyardCollector:true,trigger:"a creature card is put into an opponent's graveyard from anywhere",
     effects:[{kind:'graveyardCollect',raw:clause}],confidence:'exact'};
   if(SUSPEND_GRAVEYARD_LINE.test(clause))return {...base,kind:'triggered',suspendGraveyard:true,trigger:'a card is put into an opponent’s graveyard',
@@ -8810,6 +8821,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  */
 const RUNG_ONLY_EFFECT_KINDS = [
   'storeDepartedCounters', 'moveSelfCounters', 'moveCounter', 'targetedStackCopy', 'exileUntil',
+  // EDHREC cluster 127 — the void-counter play (Dauthi Voidwalker).
+  'voidPlay',
   // EDHREC cluster 108 — the split is the resolution rung's, by the target count.
   'distributeCounters',
   // EDHREC cluster 109 — the graveyard X session's return (Agadeem's Awakening).
@@ -10307,8 +10320,13 @@ export const xBoundToTargetMv = (ability) =>
   (manaCostOf(ability)?.x || 0) > 0 &&
   (ability.effects || []).some(e => e.kind === 'becomeCopyOfTarget' && e.xBinding === 'targetMv');
 
+/** EDHREC cluster 127 — the activated void-counter play (Dauthi Voidwalker), or null. */
+export const soleVoidPlay = (ability) => ability?.kind === 'activated' && (ability.effects || []).length === 1 &&
+  ability.effects[0].kind === 'voidPlay' ? ability.effects[0] : null;
+
 export const decisionServedActivated = (ability) => {
   if(counterMovementShape(ability))return true;
+  if(soleVoidPlay(ability))return true;
   // EDHREC cluster 108 — The Earth Crystal's distribution: the announced
   // targets decide the split; the rung places the counters.
   if (ability?.kind === 'activated' && distributeCountersShape(ability)) return true;

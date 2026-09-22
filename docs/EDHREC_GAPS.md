@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 126
+# EDHREC gaps after cluster 127
 
-The fixed top-1,000 audit has 40 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 38 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -318,7 +318,17 @@ plus Gold-Forged Thopteryx's legendary ward and Nowhere to Run. The fixed set
 does not move; the live top 3,000 reads 2,262/3,000 and 4,470/5,961, the
 supplied corpus 290/310 and 523/586.
 
-The fixed set now has 974 executable buckets and 1,776/1,825 served rows
+[Cluster 127](milestones/edhrec-instead-of-graveyard.md) serves **instead of
+the graveyard**: the self-shuffle replacement (Blightsteel Colossus, Darksteel
+Colossus, Nexus of Fate), the exile-instead replacements (Rest in Peace,
+Leyline of the Void, Dauthi Voidwalker's void counter and its free play,
+Valgavoth), the would-die replacements (Liesa, Gisa, The Darkness Crystal's
+2 life) and the self-arrival shuffles (Kozilek, Butcher of Truth; Ulamog, the
+Infinite Gyre; Vigor; Worldspine Wurm). The fixed set reads 976/1,000 and
+1,779/1,825 (Dauthi Voidwalker and Blightsteel Colossus); the live top 3,000
+2,270/3,000 and 4,484/5,961; the supplied corpus 291/310 and 524/586.
+
+The fixed set now has 976 executable buckets and 1,779/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).
@@ -333,8 +343,8 @@ fully supported.
   is not offered — such a card is cast as one half; a spree whose modes are
   decisions (Return the Favor) is cast with one mode.
 - Entry and replacements: manifest/face-down objects, Mox Diamond's
-  replacement, opening-hand Gemstone Caverns, untapped land entry, umbra
-  armor, and Blightsteel's graveyard replacement.
+  replacement, opening-hand Gemstone Caverns, untapped land entry and umbra
+  armor.
 - Continuous effects: conditional control/permission effects.
 - Targets and continuations: conditional removal, modal mixed targets,
   optional repeated
@@ -355,7 +365,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Reality Shift | 0/1 |
 | Braids, Arisen Nightmare | 0/1 |
 | Arena of Glory | 2/3 |
-| Dauthi Voidwalker | 1/3 |
 | Disciple of Freyalise // Garden of Freyalise | 3/4 |
 | Birgi, God of Storytelling // Harnfel, Horn of Bounty | 1/4 |
 | Necropotence | 0/3 |
@@ -392,5 +401,4 @@ from the fixed cached ranking; it does not claim a live September ranking.
 
 | Kodama of the East Tree | 2/3 |
 | Evendo, Waking Haven | 2/4 |
-| Blightsteel Colossus | 1/2 |
 | The Soul Stone | 3/4 |

@@ -1,4 +1,4 @@
-import {deathDestination} from './deathDestination';
+import {deathDestination,deathExileCard} from './deathDestination';
 import {computeStatics,hasLostAllAbilities} from './statics';
 import {emitPermanentLeft,orderSimultaneousTriggers} from './events';
 // Sagas use typed lore counters. Entry counters are a replacement effect;
@@ -88,7 +88,7 @@ export const sweepFinishedSagas = (state,ctx={}) => {
       departures.push({card,side,destination});
       const grave = zoneKey(owner,destination);
       if (card.isToken) return;
-      updated = { ...updated, [grave]: [...(updated[grave] || []), card] };
+      updated = { ...updated, [grave]: [...(updated[grave] || []), destination==='Exile'?deathExileCard(state,card,side):card] };
     });
   }
   for(const {card,side,destination} of departures)updated=emitPermanentLeft(updated,card,side,{...ctx,beforeBattlefieldState:state,deferStateBasedActions:true,forceStackTriggers:true},

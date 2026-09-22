@@ -14,7 +14,7 @@
 // so an Aura on a third seat's field orphans into that seat's graveyard.
 
 import { ownerOf } from './ownership';
-import {deathDestination} from './deathDestination';
+import {deathDestination,deathExileCard} from './deathDestination';
 import { isPlayerProtected } from './playerProtection';
 import { hasProtectionFromSource } from './targeting';
 import { computeStatics } from './statics';
@@ -313,7 +313,7 @@ export const sweepOrphanedAuras = (state,ctx={}) => {
         delete clean.attachedToName;
         delete clean.attachRefused;
         const gKey = zoneKey(ownerOf(o, side), destination);
-        updated[gKey] = [...(updated[gKey] || []), clean];
+        updated[gKey] = [...(updated[gKey] || []), destination==='Exile'?deathExileCard(state,clean,side):clean];
       });
       updated.logHistory = [
         ...updated.logHistory,

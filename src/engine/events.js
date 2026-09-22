@@ -49,7 +49,7 @@ import { reboundTriggersFor } from './rebound';
 import {suspendTriggersFor,suspendGraveyardObserver} from './suspend';
 import {findPermanent} from './seats';
 import {graveyardCollectorAbility} from './graveyardCollectorShape';
-import {deathDestination} from './deathDestination';
+import {deathDestination,deathExileCard} from './deathDestination';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import {graveyardArrivalEffect} from './graveyardTriggerShape';
 import {grantedDamageTokenAbility} from './damageTokenShape';
@@ -349,6 +349,9 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       if (c.instanceId !== card.instanceId) return c;
       const clean = stripUntilEndOfTurn(c);
       delete clean.counters;
+      // EDHREC cluster 127 — a counter the replacement that moved it put
+      // there (Dauthi Voidwalker's void counter) belongs to the new object.
+      if (clean.replacementCounters) clean.counters = { ...clean.replacementCounters };
       delete clean.counterTimestamps;
       delete clean.riotHaste;
       delete clean.controlEffects;
@@ -948,7 +951,7 @@ const removeVanishCounters = (state, controller) => {
       updated.logHistory = [...updated.logHistory, `Token "${card.name}" ceases to exist.`];
     } else {
       const graveKey = zoneKey(ownerOf(card, controller), destination);
-      updated[graveKey] = [...(updated[graveKey] || []), card];
+      updated[graveKey] = [...(updated[graveKey] || []), destination==='Exile'?deathExileCard(beforeSacrifices,card,controller):card];
     }
     // 0.6.6 L2 — a vanishing permanent left the battlefield whatever its type;
     // only the `dies` half was ever creature-gated, and emitPermanentLeft keeps
@@ -1647,6 +1650,8 @@ export const triggerReachable = (card, ability) => {
   if(ability.suspendGraveyard&&suspendGraveyardObserver(card))return true;
   if(ability.graveyardCollector&&graveyardCollectorAbility(card))return true;
   if(graveyardArrivalEffect(ability))return true;
+  // EDHREC cluster 127 — a card's own "put into a graveyard from anywhere" trigger (observeGraveyardArrivals).
+  if(ability.selfGraveyardArrival)return true;
   if(ability.sacrificeArchive&&sacrificeArchiveAbility(card))return true;
   if(hasOpposingEntryCopy(ability?.raw))return true;
   if(equippedAbilityCopyCost(ability?.raw))return true;
@@ -2523,7 +2528,7 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   if(isCast&&state.pendingResolutionCast?.suspendHaste&&state.pendingResolutionCast.cardIds.includes(stackItem.card.instanceId)&&
     /\bcreature\b/i.test(stackItem.card.typeLine||''))stackItem={...stackItem,card:{...stackItem.card,suspendHaste:{controller:stackItem.controller}}};
   if(isCast&&stackItem.castFrom==='exile'){
-    const card={...stackItem.card};delete card.suspendId;delete card.counters;delete card.sacrificeArchive;stackItem={...stackItem,card};
+    const card={...stackItem.card};delete card.suspendId;delete card.counters;delete card.sacrificeArchive;delete card.replacementCounters;delete card.exiledWith;delete card.exiledWithName;stackItem={...stackItem,card};
   }
   if(isCast&&compiledSpellTargetSpec(stackItem.card)?.graveyardIdentity){
     const remembered=rememberGraveyardTarget(state,stackItem.targetCardId,stackItem.instanceId);state=remembered.state;

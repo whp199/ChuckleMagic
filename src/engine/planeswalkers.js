@@ -1,5 +1,5 @@
 import {activeBorrowedAbilities} from './borrowedAbilities';
-import {deathDestination} from './deathDestination';
+import {deathDestination,deathExileCard} from './deathDestination';
 // Planeswalkers (0.3.0 R5).
 //
 // Cheap by design, because the pieces already existed:
@@ -172,7 +172,7 @@ export const sweepDeadPlaneswalkers = (state) => {
     // stolen walker burned to 0 returns to the deck it came from.
     dead.filter(c => !c.isToken).forEach(c => {
       const graveKey = zoneKey(ownerOf(c, side), deathDestination(state,c,side));
-      updated = { ...updated, [graveKey]: [...(updated[graveKey] || []), c] };
+      updated = { ...updated, [graveKey]: [...(updated[graveKey] || []), deathDestination(state,c,side)==='Exile'?deathExileCard(state,c,side):c] };
     });
     departures.push(...dead.map(card=>({card,side,destination:deathDestination(state,card,side)})));
   });

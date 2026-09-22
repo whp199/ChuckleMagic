@@ -28,7 +28,7 @@ import { isInstructionParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
 import {settleLinkedControl} from './linkedControl';
 import {observeGraveyardArrivals} from './graveyardArrivals';
-import {deathDestination} from './deathDestination';
+import {deathDestination,deathExileCard} from './deathDestination';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
@@ -258,7 +258,7 @@ const binLegendDuplicates = (state, side, group, keep, reason, ctx = {}) => {
     } else {
       // CR 400.3: the OWNER's graveyard, whoever controlled it.
       const graveKey = zoneKey(ownerOf(card, side), destination);
-      updated = { ...updated, [graveKey]: [...(updated[graveKey] || []), card] };
+      updated = { ...updated, [graveKey]: [...(updated[graveKey] || []), destination==='Exile'?deathExileCard(state,card,side):card] };
     }
     updated=observeGraveyardArrivals(state,updated,ctx);
     // The one departure funnel — `dies` (tokens touch the yard first) and
@@ -440,7 +440,7 @@ const sbaPass = (state,ctx={}) => {
         // 0.3.2 T2 / CR 400.3: to its OWNER's graveyard, not the graveyard of
         // whoever happened to control it when it died.
         const graveKey = zoneKey(ownerOf(card, side), destination);
-        updated[graveKey] = [...(updated[graveKey] || []), card];
+        updated[graveKey] = [...(updated[graveKey] || []), destination==='Exile'?deathExileCard(state,card,side):card];
       }
       // The `dies` event still names the CONTROLLER — Blood Artist watches the
       // side that lost the creature, not the side that owns the cardboard.

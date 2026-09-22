@@ -48,6 +48,7 @@ import {scheduleUpkeepPayment} from './upkeepPayments';
 import { exileForRebound } from './rebound';
 import {hasSuspend,suspendTrigger} from './suspend';
 import {observeGraveyardArrivals} from './graveyardArrivals';
+import {setGraveyardReplacementApplier} from './graveyardReplacement';
 import { escapeCostOf, impendingOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource } from './statics';
@@ -90,7 +91,7 @@ import {auraEntryPlan,auraEntryHostRefs,auraAttachmentFromFields,sameAuraAttachm
 import { canTarget } from './targeting';
 import { canRegenerate, regenerateCard } from './regeneration';
 import { endBestow } from './bestow';
-import {deathDestination} from './deathDestination';
+import {deathDestination,deathExileCard} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter } from './abilities';
 import { policySearchPicks } from './searchPolicy';
@@ -1737,6 +1738,10 @@ export const enterBattlefieldBatch = (state,cards,controller,ctx={},overrides={}
  */
 export { distinctCardTypes } from './cardTypes';
 
+// EDHREC cluster 127 — graveyardReplacement.js applies its life gain and its
+// shuffles through this applier; handed over here rather than imported there.
+setGraveyardReplacementApplier((state, mutations, controller, ctx) => applyMutations(state, mutations, controller, ctx));
+
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
   if (isInstructionParkKey(state.pendingResolutionChoice?.resumeKey)) {
     const req = state.pendingResolutionChoice;
@@ -1910,6 +1915,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           let foundCard = null;
           let foundZone = null;
           let foundIndex = -1;
+          let deathMarks = null;
           // Zone-major, then seat order — the search order the two-seat list
           // had, for every seat at the table.
           const zones = ['Hand', 'Battlefield', 'Graveyard', 'Exile', 'Library']
@@ -2007,7 +2013,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             if (imprintHandKey(c) !== departingImprint) return c;
             const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; return stripped;
           });
-          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
+          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
           if (foundZone?.endsWith('Graveyard')) {foundCard={...foundCard};delete foundCard.graveyardObjectId;delete foundCard.graveyardArrivalId;delete foundCard.graveyardFromBattlefieldTurn;}
           if (to !== 'battlefield' && (foundZone === 'stack' || foundZone === 'resolving')) foundCard = restoreSplitFace(endBestow(foundCard));
           if (foundZone?.endsWith('Exile') && foundCard.reboundId) {
@@ -2049,6 +2055,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           if(foundZone?.endsWith('Battlefield')&&to==='graveyard'&&deathDestination(updated,foundCard,zoneSide)==='Exile'){
             to='exile';logs.push(`[Replacement] "${foundCard.name}" is exiled instead of dying.`);
+            // EDHREC cluster 127 — the replacement's own marks on the card it
+            // exiles, read now while the permanent is still on the field; put
+            // on the exiled card only, never on the departure snapshot.
+            deathMarks=deathExileCard(updated,foundCard,zoneSide);
           }
           if (foundZone && foundZone !== 'resolving') {
             if (foundZone === 'stack') {
@@ -2118,9 +2128,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               // as the enters-line refusal path expects, and the departure
               // snapshot `foundCard`, emitted below, keeps everything for its
               // leave triggers.
-              const placedCard = fromZone?.zone === 'Battlefield' && (foundCard.attachedTo || foundCard.attachedToGraveyardCardId)
+              const unattached = fromZone?.zone === 'Battlefield' && (foundCard.attachedTo || foundCard.attachedToGraveyardCardId)
                 ? (() => { const bare = { ...foundCard }; delete bare.attachedTo; delete bare.attachedToGraveyardCardId; if (!bare.attachedToPlayer) delete bare.attachedToName; return bare; })()
                 : foundCard;
+              const placedCard = deathMarks && to === 'exile'
+                ? { ...unattached, ...Object.fromEntries(['counters', 'replacementCounters', 'exiledWith', 'exiledWithName', 'replacementGain'].filter(k => k in deathMarks).map(k => [k, deathMarks[k]])) }
+                : unattached;
               // 0.7.19 — a NUMERIC position is a depth: "just beneath the top N
               // cards of that library" (Underdark Rift). Read here rather than
               // in a second mover so the tuck inherits everything this case
@@ -2162,7 +2175,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // CONSUMERS gate on type — observesDies below, the registry's
           // creature-death entries, and subjectTypeOf for compiled triggers.
           {
-            updated=observeGraveyardArrivals(beforeGraveyard,updated,ctx);
+            // EDHREC cluster 127 — the arrival's replacement and trigger lines
+            // land in this loop's buffer, not in a logHistory the next step resets.
+            {const kept=updated.logHistory||[];updated=observeGraveyardArrivals(beforeGraveyard,updated,ctx);
+              logs.push(...(updated.logHistory||[]).slice(kept.length));updated={...updated,logHistory:kept};}
             const fromBattlefield = fromZone?.zone === 'Battlefield';
             // EDHREC cluster 64 — Thrilling Encore reads "put there from the
             // battlefield this turn" off the card: the turn it arrived,
@@ -3701,7 +3717,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               const owner = ownerOf(victim, side);
               updated[vKey] = updated[vKey].filter(c => c.instanceId !== victim.instanceId);
               const graveKey = zoneKey(owner, destination);
-              updated[graveKey] = [...(updated[graveKey] || []), victim];
+              updated[graveKey] = [...(updated[graveKey] || []), destination==='Exile'?deathExileCard(beforeDeath,victim,side):victim];
               logs.push(destination==='Exile'?`[Replacement] "${victim.name}" is exiled instead of dying.`:`"${victim.name}" dies and moves to ${labelFor(owner)}'s Graveyard.`);
             }
             const currentLogs = logs.splice(0, logs.length);
@@ -5214,7 +5230,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 const owner = ownerOf(c, side);
                 const destKey = zoneKey(owner, exiling ? 'Exile' : 'Graveyard');
                 // EDHREC cluster 64 — the turn it reached the graveyard from the battlefield (Thrilling Encore).
-                updated[destKey] = [...(updated[destKey] || []), exiling ? c : { ...c, graveyardFromBattlefieldTurn: turnOrdinal(beforeWipe) }];
+                updated[destKey] = [...(updated[destKey] || []), exiling ? (mut.exile === true ? c : deathExileCard(beforeWipe, c, side)) : { ...c, graveyardFromBattlefieldTurn: turnOrdinal(beforeWipe) }];
                 logs.push(`"${c.name}" is ${exiling ? 'exiled' : sacrificing?'sacrificed and moves':'destroyed and moves'} to ${labelFor(owner)}'s ${exiling ? 'Exile' : 'Graveyard'}.`);
               }
               casualties.push({ card: c, side, exiling });
@@ -5252,7 +5268,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               logs.push(`[Mana] ${labelFor(who)} adds ${casualties.length} mana among ${colors.map(c => `{${c}}`).join(' or ')} ("${mut.sourceName || 'the sweep'}").`);
             }
           }
-          updated=observeGraveyardArrivals(beforeWipe,updated,ctx);
+          {const kept=updated.logHistory||[];updated=observeGraveyardArrivals(beforeWipe,updated,ctx);
+            logs.push(...(updated.logHistory||[]).slice(kept.length));updated={...updated,logHistory:kept};}
           casualties.forEach(({ card: dead, side, exiling }) => {
             const currentLogs = logs.splice(0, logs.length);
             updated = emitPermanentLeft({ ...updated, logHistory: currentLogs },
@@ -5284,7 +5301,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
         }
       }
-      updated=observeGraveyardArrivals(beforeGraveyard,updated,ctx);
+      {const kept=updated.logHistory||[];updated=observeGraveyardArrivals(beforeGraveyard,updated,ctx);
+        logs.push(...(updated.logHistory||[]).slice(kept.length));updated={...updated,logHistory:kept};}
       if(beforeTapped)updated=queueTappedTriggers(updated,collectTappedTriggers(beforeTapped,updated));
       if(hasDeferredEntry(updated)&&(updated.pendingAsEntersChoice!==state.pendingAsEntersChoice||
         updated.pendingCardPick!==state.pendingCardPick)){

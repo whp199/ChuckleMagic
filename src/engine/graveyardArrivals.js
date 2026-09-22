@@ -5,12 +5,21 @@ import {orderSimultaneousTriggers} from './simultaneousTriggers';
 import {afterStackPush} from './priorityCore';
 import {hasGraveyardCollector,collectGraveyardCollectors} from './graveyardCollectors';
 import {hasGraveyardTrigger,graveyardTriggersForBatch} from './graveyardTriggers';
+import {applyGraveyardReplacements,selfArrivalAbility,selfArrivalItem} from './graveyardReplacement';
 
 // Observe each arrival after its destination is committed, including spells,
 // mill, discard, and death. An arrival stamp prevents an enclosing mutation
 // from announcing again when a nested mutation already delivered the event.
-export const observeGraveyardArrivals = (before,state) => {
- if(!hasSuspendGraveyardObserver(state)&&!hasGraveyardCollector(state)&&!hasGraveyardTrigger(state))return state;
+// EDHREC cluster 127 — first the replacements that should have kept a card
+// out of the graveyard (Rest in Peace, Blightsteel Colossus…): a card they
+// move was never there, so no observer below sees it arrive. Then a card's
+// own "When ~ is put into a graveyard from anywhere" trigger (Kozilek).
+export const observeGraveyardArrivals = (before,state,ctx={}) => {
+ state=applyGraveyardReplacements(before,state,ctx);
+ const selfWatch=liveSeats(state).some(side=>{const key=zoneKey(side,'Graveyard');if(before?.[key]===state[key])return false;
+  const had=new Set((before?.[key]||[]).map(c=>c.instanceId));
+  return (state[key]||[]).some(c=>!c.graveyardArrivalId&&!had.has(c.instanceId)&&selfArrivalAbility(c));});
+ if(!selfWatch&&!hasSuspendGraveyardObserver(state)&&!hasGraveyardCollector(state)&&!hasGraveyardTrigger(state))return state;
  let next=state;
  for(const side of liveSeats(state)){
   const key=zoneKey(side,'Graveyard'),previous=new Set((before[key]||[]).map(c=>c.instanceId));
@@ -21,7 +30,10 @@ export const observeGraveyardArrivals = (before,state) => {
    stamped.push(subject);
    next={...next,[key]:next[key].map(c=>c.instanceId===subject.instanceId?subject:c)};
    const collected=suspendTriggersFor(next,{type:'graveyardArrival',controller:side,subject},generateInstanceId);
-   const items=[...collected.items,...collectGraveyardCollectors(before,collected.state,side,subject,generateInstanceId)];
+   const own=selfArrivalAbility(subject);
+   const items=[...collected.items,...collectGraveyardCollectors(before,collected.state,side,subject,generateInstanceId),
+    ...(own?[selfArrivalItem(subject,side,own,generateInstanceId)]:[])];
+   if(own)collected.state={...collected.state,logHistory:[...(collected.state.logHistory||[]),`[Trigger] "${subject.name}" is put into ${side.toUpperCase()}'s graveyard — its trigger goes on the Stack.`]};
    next=items.length?afterStackPush({...collected.state,stack:[...(collected.state.stack||[]),...items]}):collected.state;
   }
   const items=graveyardTriggersForBatch(before,next,side,stamped,generateInstanceId);

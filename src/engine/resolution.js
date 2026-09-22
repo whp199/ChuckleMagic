@@ -44,7 +44,7 @@ import { resolveChangeTarget,changeTargetForItem } from './changeTarget';
 import {cycleCounterShape} from './cycleCounterShape';
 import {resolveCycleCounters} from './cycleCounterResolution';
 import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
-import { soleRevealPiles,soleRollTokensPass,soleMillReanimate,soleTemptingOffer } from './abilities';
+import { soleRevealPiles,soleRollTokensPass,soleMillReanimate,soleTemptingOffer,soleVoidPlay } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
 import {resolveTemptingOffer} from './temptingOffer';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
@@ -125,6 +125,8 @@ import {entryAttachmentShape} from './entryAttachmentShape';
 import {resolveEntryAttachment} from './entryAttachmentResolution';
 import {graveyardArrivalEffect} from './graveyardTriggerShape';
 import {resolveGraveyardTrigger} from './graveyardTriggerResolution';
+import {resolveSelfArrival} from './graveyardReplacement';
+import {resolveVoidPlay} from './voidPlay';
 import {upkeepSacrificeShape} from './sacrificeUpkeepShape';
 import {resolveUpkeepSacrifice} from './sacrificeUpkeep';
 import {searchThenLifeShape,resolveSearchThenLife} from './searchThenLife';
@@ -1922,6 +1924,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isAbility&&commanderHandShape(card.ability))return resolveCommanderToHand(state,item);
   if(card.isTrigger&&upkeepSacrificeShape(card.ability))return resolveUpkeepSacrifice(state,item,ctx);
   if(card.isTrigger&&graveyardArrivalEffect(card.ability))return resolveGraveyardTrigger(state,item,ctx);
+  // EDHREC cluster 127 — a card's own "put into a graveyard from anywhere"
+  // shuffle (Kozilek, Vigor), and Dauthi Voidwalker's void-counter play.
+  if(card.isTrigger&&card.ability?.selfGraveyardArrival)return resolveSelfArrival(state,item,ctx);
+  if(card.isAbility&&soleVoidPlay(card.ability))return resolveVoidPlay(state,item,soleVoidPlay(card.ability));
   if(card.isTrigger&&entryAttachmentShape(card.ability))return resolveEntryAttachment(state,item,ctx);
   if(card.isTrigger&&triggeredLibraryOrder(card.ability))return resolveLibraryOrder(state,item,ctx);
   if(card.isTrigger&&card.ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(card.ability.effects[0].kind)){

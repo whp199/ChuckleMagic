@@ -1144,7 +1144,7 @@ export const moveCardBetweenZones = (state, cardId, fromZoneName, toZoneName, co
   // Clean card properties when entering specific zones
   let preparedCard = { ...card };
   if(fromZoneName==='graveyard'){delete preparedCard.graveyardObjectId;delete preparedCard.graveyardArrivalId;}
-  if(fromZoneName==='exile'){delete preparedCard.suspendId;delete preparedCard.counters;delete preparedCard.sacrificeArchive;}
+  if(fromZoneName==='exile'){delete preparedCard.suspendId;delete preparedCard.counters;delete preparedCard.sacrificeArchive;delete preparedCard.replacementCounters;delete preparedCard.exiledWith;delete preparedCard.exiledWithName;}
   if(fromZoneName!==toZoneName)delete preparedCard.suspendHaste;
   if (toZoneName === 'graveyard' || toZoneName === 'hand' || toZoneName === 'library') {
     preparedCard.tapped = false;

@@ -4783,6 +4783,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         logHistory: [...prev.logHistory,
           `PLAYER ${toExilePile ? 'exiles' : 'discards'} ${discarded.length} card(s): ${discarded.map(c => `"${c.name}"`).join(', ')}.`]
       };
+      // EDHREC cluster 127 — the cards' arrival, as every other discard's: a
+      // replacement keeps one out of the graveyard (Blightsteel Colossus, Rest
+      // in Peace) and a card's own "put into a graveyard" trigger (Kozilek)
+      // and the graveyard observers see the rest.
+      if (!toExilePile) updated = observeGraveyardArrivals(prev, updated, { tokensData });
       // 0.6.2 audit — the player's half of the discard event. The AI's is
       // emitted inside the DISCARD mutation; this path never goes through it,
       // because the player's discard is a request answered here. One event per
@@ -5394,10 +5399,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // render's and a Brainstorm parked mid-queue could strand it.
       resumeAiQueueIfIdle(updated);
 
-      return {
+      // EDHREC cluster 127 — the resolved Brainstorm's arrival (Rest in Peace exiles it).
+      return observeGraveyardArrivals(prev, {
         ...updated,
         logHistory: logs
-      };
+      });
     });
 
     // Reset brainstorm state

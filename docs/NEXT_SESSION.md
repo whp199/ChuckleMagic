@@ -1,5 +1,24 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.27.0: cluster 127 — instead of the
+graveyard (2026-09-22).** [The milestone](milestones/edhrec-instead-of-graveyard.md):
+the self-shuffle replacement (Blightsteel Colossus, Darksteel Colossus, Nexus
+of Fate), the exile-instead replacements (Rest in Peace, Leyline of the Void,
+Dauthi Voidwalker with its void counter, Valgavoth), the would-die
+replacements (Liesa, Gisa, The Darkness Crystal with its 2 life) — a death is
+exiled at the death site so it never dies, every other arrival is settled
+first thing in `observeGraveyardArrivals` — the self-arrival shuffles
+(Kozilek, Ulamog, the Infinite Gyre, Vigor, Worldspine Wurm) and Dauthi's
+free play of a void-counter card. The replacement module takes the mutation
+applier from mutations.js instead of importing it (a new import edge reordered
+the dice tests' mocked module graph). Validation: the full suite passes (13
+new tests); the fixed audit reads 976/1,000 and 1,779/1,825 (Dauthi
+Voidwalker, Blightsteel Colossus), the live top 3,000 2,270/3,000 and
+4,484/5,961, the supplied corpus 291/310 and 524/586, presets unchanged, no
+regressions; four scenes driven in the dev browser; a four-seat Practice pod
+passed in 82 s with no stalls or refusals. Next: the Eldrazi cast triggers or
+the modal leftovers, then release 0.28.0.
+
 **Development checkpoint after 0.27.0: the card menu (2026-09-22).**
 [The card menu milestone](milestones/card-menu.md), asked for the next
 release ("ugly and doesn't respect context"): a labelled popover drawn full
