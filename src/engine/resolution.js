@@ -1956,6 +1956,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (consultationForItem(item)) return resolveConsultation(state,item,ctx);
   if (card.copyInstruction) return resolveCopyInstruction(state,item,ctx);
   if (targetedCopyShape(card.ability)) return resolveTargetedStackCopy(state,item,ctx);
+  // EDHREC cluster 115 — a modal spell whose one chosen mode copies a target
+  // stack object (Return the Favor's spree) resolves through the copy rung as
+  // if that mode were its ability; the mode's target is the item's first.
+  {
+    const modal = !card.isAbility && !card.isTrigger && item.chosenModes?.length === 1 ? soleModalClause(card) : null;
+    const mode = modal?.modes?.[item.chosenModes[0]];
+    if (mode && targetedCopyShape(mode)) {
+      return resolveTargetedStackCopy(state, { ...item, targetCardId: item.targetCardIds?.[0] || item.targetCardId || null, card: { ...card, ability: mode } }, ctx);
+    }
+  }
   if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
   if(card.isTrigger&&card.grantedTap?.kind==='hauntedOne')return {handled:true,
     state:applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),

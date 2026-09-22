@@ -99,6 +99,7 @@ import CostChoiceModal from './CostChoiceModal';
 import AdditionalCastCostModal from './AdditionalCastCostModal';
 import CardNameChoiceModal from './CardNameChoiceModal';
 import { namedActivationLockError } from '../engine/namedActivations';
+import { escalateManaCost, spreeModalOf } from '../engine/abilities';
 import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCostSpellTargetSpec, castTapSelection, escalateTapCost } from '../engine/abilities';
 import { pushPaidSpellToStack } from '../engine/castPayment';
 import { tokenCopySpec } from '../engine/tokens';
@@ -11974,7 +11975,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           onComplete={handleCompleteCastModal}
           onCancel={() => setCastModalChoice(null)}
           confirmLabel="Continue"
-          choiceNote={escalateTapCost(castModalChoice.card) ? 'Escalate: Tap one untapped creature you control for each mode beyond the first.' : null}
+          choiceNote={escalateTapCost(castModalChoice.card) ? 'Escalate: Tap one untapped creature you control for each mode beyond the first.'
+            // EDHREC cluster 115 — the mana escalate and the spree's per-mode costs.
+            : escalateManaCost(castModalChoice.card) ? `Escalate: ${formatManaCost(escalateManaCost(castModalChoice.card))} more for each mode beyond the first.`
+            : spreeModalOf(castModalChoice.card) ? `Spree: each chosen mode adds its own cost — ${spreeModalOf(castModalChoice.card).modeCosts.map((c, i) => `mode ${i + 1} ${c}`).join(', ')}.` : null}
         />
       )}
 

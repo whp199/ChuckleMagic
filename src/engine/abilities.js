@@ -2653,10 +2653,12 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'copySpell', target: m[1].toLowerCase(), ...(m[2] ? { returnToHand: true } : {}) })
   },
   {
-    re: /^copy target (triggered ability|activated ability|activated or triggered ability|permanent spell|instant or sorcery spell)( you control)?\.?$/i,
+    // EDHREC cluster 115 — and the four-way "instant spell, sorcery spell,
+    // activated ability, or triggered ability" (Return the Favor).
+    re: /^copy target (triggered ability|activated ability|activated or triggered ability|permanent spell|instant or sorcery spell|instant spell, sorcery spell, activated ability, or triggered ability)( you control)?\.?$/i,
     build: m => ({ kind: 'targetedStackCopy', target: m[1].toLowerCase() + (m[2] || ''), ownOnly: !!m[2],
-      types: /permanent/.test(m[1]) ? ['permanent'] : /spell/.test(m[1]) ? ['instantSorcery'] :
-        [...(/activated/.test(m[1]) ? ['activated'] : []), ...(/triggered/.test(m[1]) ? ['triggered'] : [])] })
+      types: /permanent/.test(m[1]) ? ['permanent'] :
+        [...(/spell/.test(m[1]) ? ['instantSorcery'] : []), ...(/activated/.test(m[1]) ? ['activated'] : []), ...(/triggered/.test(m[1]) ? ['triggered'] : [])] })
   },
   { re: /^copy that spell\.?$/i, build: () => ({ kind: 'copySpell', subject: 'that spell' }) },
   {
@@ -4158,6 +4160,9 @@ export const modalAbilityClause = (ability) => {
 export const modalChoiceRange = (modal, state, controller) => {
   if (!modal) return { min: 0, max: 0 };
   const total = modal.modes.length;
+  // EDHREC cluster 115 — a spree whose modes are decisions the rungs serve one
+  // at a time (a stack copy, a change of target) is cast with ONE mode.
+  if (modal.spree && modal.modes.some(m => (m.effects || []).some(e => MODAL_DECISION_KINDS.includes(e.kind)))) return { min: 1, max: 1 };
   if (modal.choose === 'any') return { min: 1, max: total };
   if (modal.bothIfCommander) {
     const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
@@ -4234,6 +4239,8 @@ const modeTargetSpecs = (modal) => modal.modes.map(mode => {
   const grant=mode.effects?.length===1&&mode.effects[0].kind==='fixedTargets'&&mode.effects[0].action==='grantKeywords'&&mode.effects[0];
   if(grant)return {...grant,zone:'battlefield',hint:'creatures',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
   const redirect=changeTargetSpec(mode);if(redirect)return redirect;
+  // EDHREC cluster 115 — a mode that copies a target stack object (Return the Favor).
+  const copy=targetedCopySpec(mode);if(copy)return copy;
   if (opponentImpulseChoice(mode)) return {zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false};
   const player=playerBoardPumpSpec(mode)||playerCreatureCounterSpec(mode);if(player)return player;
   const counter = counterTargetSpec(mode); if (counter) return counter;
@@ -6317,6 +6324,10 @@ const KICKER_LINE_RE = /^kicker\s*(?:\{[^}]+\}\s*)+$/i;
 // how "Multikicker" came to be read as "Kicker" in the first place.
 const MULTIKICKER_LINE_RE = /^multikicker\s*(?:\{[^}]+\}\s*)+$/i;
 const ESCALATE_TAP_LINE_RE = /^escalate\s*[—–-]\s*tap an untapped creature you control\.?$/i;
+// EDHREC cluster 115 — the mana form: "Escalate {G}", "Escalate {1}{R}".
+const ESCALATE_MANA_LINE_RE = /^escalate\s*((?:\{[^}]+\})+)\.?$/i;
+// EDHREC cluster 115 — a spree mode: "+ {1} — Copy target instant spell…".
+const SPREE_MODE_RE = /^\+\s*((?:\{[^}]+\})+)\s*[—–-]\s*(.+)$/;
 
 // Non-targeted damage to the controller does not stop a mana ability from
 // resolving immediately (CR 605.1a). Keep other effects on their own routes.
@@ -6486,6 +6497,10 @@ const classifyClause = (clause, card, index) => {
   // once that this engine does not offer; a property line, so the half's own
   // text stands and the card is cast as one half.
   if(/^fuse\.?$/i.test(clause))return {...base,kind:'property',property:'fuse',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 115 — "Spree" (Return the Favor): the modes that follow
+  // carry their own costs and are grouped into a costed modal by
+  // groupModalClauses; the keyword line itself is a casting property.
+  if(/^spree\.?$/i.test(clause))return {...base,kind:'property',property:'spree',costs:[],effects:[],confidence:'exact'};
   if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(/^improvise\.?$/i.test(clause))return {...base,kind:'property',property:'improvise',costs:[],effects:[],confidence:'exact'};
@@ -7077,6 +7092,14 @@ const classifyClause = (clause, card, index) => {
     return {...base,kind:'additionalCost',keyword:'escalate',
       costs:[{kind:'tapOther',count:1,filter:'creature'}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
   }
+  // EDHREC cluster 115 — "Escalate {G}" (Collective Resistance): that much
+  // more mana for each mode chosen beyond the first, added to the cost the
+  // cast pays (additionalCastCosts multiplies it by the modes chosen).
+  const escalateMana = ESCALATE_MANA_LINE_RE.exec(clause);
+  if (escalateMana) {
+    return {...base,kind:'additionalCost',keyword:'escalate',
+      costs:[{kind:'mana',cost:parseManaCost(escalateMana[1])}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
+  }
   if (KICKER_LINE_RE.test(clause) || MULTIKICKER_LINE_RE.test(clause)) {
     return {
       ...base, kind: 'additionalCost', costs: [], effects: [], timing: null,
@@ -7443,6 +7466,24 @@ const groupModalClauses = (clauses) => {
   const out = [];
   for (let i = 0; i < clauses.length; i++) {
     const head = clauses[i];
+    // EDHREC cluster 115 — Spree: the "+ {cost} — effect" lines under the
+    // keyword are one "choose one or more" modal whose modes carry their own
+    // costs. The keyword line stays, as the casting property it is.
+    if (typeof head === 'string' && /^spree\.?$/i.test(head.trim())) {
+      const modes = [], modeCosts = [];
+      let j = i + 1;
+      while (j < clauses.length && typeof clauses[j] === 'string' && SPREE_MODE_RE.test(clauses[j].trim())) {
+        const m = SPREE_MODE_RE.exec(clauses[j].trim());
+        modeCosts.push(m[1]); modes.push(m[2].trim());
+        j++;
+      }
+      out.push(head);
+      if (modes.length === 0) continue;
+      out.push({ __modal: true, raw: ['Choose one or more —', ...modes.map((m, k) => `• + ${modeCosts[k]} — ${m}`)].join('\n'),
+        condition: null, choose: 'any', bothIfCommander: false, spree: true, modeCosts, modes });
+      i = j - 1;
+      continue;
+    }
     const plain = head.match(MODAL_HEAD_RE);
     const withCommander = head.match(MODAL_HEAD_COMMANDER_RE);
     const asAbility = (!plain && !withCommander) ? head.match(MODAL_ABILITY_HEAD_RE) : null;
@@ -7818,8 +7859,11 @@ const classifyModal = (clause, card, index) => {
     (m.effects[0].kind==='draw'&&m.effects[0].who==='you'&&Number.isFinite(m.effects[0].amount) ||
      m.effects[0].kind==='token'&&Number.isFinite(m.effects[0].amount) ||
      m.effects[0].kind==='life'&&m.effects[0].who==='opponent'&&m.effects[0].scope==='each'&&Number.isFinite(m.effects[0].amount)));
+  // EDHREC cluster 115 — a spree modal's decision modes (Return the Favor's
+  // copy and change-target) are served one at a time: modalChoiceRange caps
+  // such a cast at one mode, so the single-mode continuation applies.
   const allReadable = supportedRestricted && modes.every(m => m.effects.every(e => !['unparsed','revealPiles','groupedGraveyardReturn'].includes(e.kind))) &&
-    (!decisionModes.length || (!clause.condition && clause.choose === 1 && !clause.bothIfCommander &&
+    (!decisionModes.length || (!clause.condition && (clause.choose === 1 || clause.spree) && !clause.bothIfCommander &&
       decisionModes.every(m => m.effects.length === 1)));
   const base = {
     id: `${card.instanceId || name(card)}#${index}`,
@@ -7828,6 +7872,7 @@ const classifyModal = (clause, card, index) => {
     costs: [], effects: [], targetSpec: null,
     choose: clause.choose,
     bothIfCommander: clause.bothIfCommander,
+    ...(clause.spree ? { spree: true, modeCosts: [...clause.modeCosts] } : {}),
     ...(clause.modeOncePerTurn?{modeOncePerTurn:true}:{}),
     modes,
     confidence: allReadable ? 'parsed' : 'unparsed'
@@ -7937,6 +7982,8 @@ const isCastingModifier = (a) =>
   (a.kind === 'property' && a.property === 'aftermath') ||
   // EDHREC cluster 114 — fuse likewise.
   (a.kind === 'property' && a.property === 'fuse') ||
+  // EDHREC cluster 115 — spree: the modes' costs are paid at cast.
+  (a.kind === 'property' && a.property === 'spree') ||
   // This ability functions in the graveyard, independently of the spell.
   (['triggered', 'activated'].includes(a.kind) && isGraveyardReturnAbility(a)) ||
   (a.kind === 'activated' && CASTING_MODIFIER_KEYWORDS.has(String(a.keyword || '').toLowerCase())) ||
@@ -7979,20 +8026,32 @@ export const spellHasNoResolutionEffects = card => {
  * engine cannot charge (parseCostAtoms is all-or-nothing).
  */
 export const escalateTapCost = card => compileAbilities(card)
-  .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'escalate')?.costs[0] || null;
+  .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'escalate')?.costs.find(atom => atom.kind === 'tapOther') || null;
+// EDHREC cluster 115 — the mana form of escalate, and the spree modal whose modes carry costs.
+export const escalateManaCost = card => compileAbilities(card)
+  .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'escalate')?.costs.find(atom => atom.kind === 'mana')?.cost || null;
+export const spreeModalOf = card => compileAbilities(card).find(ability => ability.kind === 'modal' && ability.spree) || null;
+const repeatManaCost = (cost, n) => { let sum = parseManaCost(''); for (let i = 0; i < n; i++) sum = addCosts(sum, cost); return sum; };
+const MODAL_DECISION_KINDS = ['impulseOpponentChoice', 'changeTarget', 'targetedStackCopy'];
 
 export const additionalCastCosts = (card, state, controller, choices = null, selection = {}) => {
   const modes = selection.chosenModes ?? card?.chosenModes;
   const printed = compileAbilities(card)
     .filter(a => a.kind === 'additionalCost')
     .flatMap(a => a.keyword === 'escalate'
-      ? (Array.isArray(modes) && modes.length > 1 ? a.costs.map(atom => ({...atom,count:atom.count*(modes.length-1)})) : [])
+      ? (Array.isArray(modes) && modes.length > 1 ? a.costs.map(atom => atom.kind === 'mana'
+        ? {...atom, cost: repeatManaCost(atom.cost, modes.length - 1)}
+        : {...atom,count:atom.count*(modes.length-1)}) : [])
       : a.keyword === 'replicate' ? a.costs.map(atom=>({...atom,count:Array.isArray(selection.tapIds)?selection.tapIds.length:0}))
       : a.costs || []);
   const buried = state?.[zoneKey(asSeat(controller, 'ai'), 'Graveyard')]
     ?.some(c => c.instanceId === card.instanceId);
+  // EDHREC cluster 115 — spree: each chosen mode adds its own printed cost.
+  const spree = spreeModalOf(card);
+  const spreeCosts = spree && Array.isArray(modes)
+    ? modes.filter(index => spree.modeCosts?.[index]).map(index => ({ kind: 'mana', cost: parseManaCost(spree.modeCosts[index]) })) : [];
   let choiceIndex = 0;
-  return [...printed, ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
+  return [...printed, ...spreeCosts, ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
     if (atom.kind !== 'choice') return [atom];
     const selected = choices?.[choiceIndex++];
     return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];
@@ -8156,7 +8215,8 @@ export const additionalCastCostOptions = (card, state, controller) => {
 };
 
 export const validateAdditionalCastPayment = (card, state, controller, selection = {}, { payment = null, checkTarget = false } = {}) => {
-  if(escalateTapCost(card)){
+  // EDHREC cluster 115 — the mana escalate and a spree hold the modes to the same standard as the tap escalate.
+  if(escalateTapCost(card)||escalateManaCost(card)||spreeModalOf(card)){
     const modal=soleModalClause(card),modes=selection.chosenModes??card?.chosenModes;
     const range=modalChoiceRange(modal,state,controller);
     if(!modal||!Array.isArray(modes)||modes.length<range.min||modes.length>range.max||new Set(modes).size!==modes.length||

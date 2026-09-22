@@ -1,6 +1,35 @@
 # ChuckleMagic — Project State
 
-**2026-09-22 (after 0.23.0, latest) — EDHREC cluster 114, [the half
+**2026-09-22 (after 0.23.0, latest) — EDHREC cluster 115, [the modal
+costs](milestones/edhrec-modal-costs.md).** "Escalate {G}" is an
+`additionalCost` with a MANA atom (`ESCALATE_MANA_LINE_RE`, beside the tap
+form); `additionalCastCosts` repeats it per mode beyond the first and
+`additionalCastManaCost` folds it into the cast on both paths;
+`validateAdditionalCastPayment` holds the modes to the tap escalate's rule;
+`escalateManaCost(card)`/`spreeModalOf(card)` exported. Spree:
+`groupModalClauses` turns "Spree" + "+ {cost} — effect" lines into a
+`choose:'any'` modal with `spree:true, modeCosts:[…]` (the keyword line is
+a casting property), each chosen mode adding its cost through the same
+pipeline; the four-way "copy target instant spell, sorcery spell,
+activated ability, or triggered ability" is a `targetedStackCopy` with all
+three types; `modeTargetSpecs` yields `targetedCopySpec` for a copy mode; a
+modal spell whose ONE chosen mode is a targeted stack copy resolves through
+`resolveTargetedStackCopy` with that mode as its ability (resolution.js,
+beside the ability entry); the change-target mode goes through
+`changeTargetForItem` as before. `modalChoiceRange` caps a spree with
+decision modes at ONE mode (classifyModal admits decision modes in a spree
+on that basis) — casting both at once is the stated limitation. The table's
+mode chooser notes the escalate/spree costs, gemini.js lists them, dummyAi
+casts one mode of a costed modal. Fixed audit 971 → 973 buckets, 1,770 of
+1,828 → 1,772 of 1,825 rows (the escalate and spree lines are properties;
+spree's two costed lines are one modal row), 43 → 41 gap cards; presets and
+the supplied corpus unchanged; no regressions. Suite 11,512 + 1 expected fail / 633 files. Driven in
+the browser (`scripts/drive-modal-costs.mjs`, three scenes); a fresh
+four-seat Practice pod passed in 83 s with zero stalls or refusals.
+DRIVE TRAP: an any-target spell (Lightning Bolt) asks through the
+zone-target session OR click-to-target — wait for either.
+
+**2026-09-22 (after 0.23.0, later) — EDHREC cluster 114, [the half
 choice](milestones/edhrec-split-halves.md).** A split card without
 aftermath is cast as either half (CR 709.3): engine/splitFaces.js gains
 `castableHalves(card, zone)` (an aftermath card's front from anywhere but a

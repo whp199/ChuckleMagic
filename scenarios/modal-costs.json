@@ -1,0 +1,18 @@
+{
+ "name": "modal-costs",
+ "note": "EDHREC cluster 115: the human casts Collective Resistance with two modes and pays the escalate ({G} more), then copies their own Lightning Bolt with Return the Favor's spree copy mode (its {1} added) and aims the copy elsewhere; an engine seat casts Collective Resistance with two modes by naming them on its action.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest", "Forest"] },
+ "ai": { "library": ["Plains", "Plains", "Plains", "Plains"] },
+ "ai2": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

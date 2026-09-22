@@ -36,7 +36,17 @@ describe('Collective Effort escalate costs',()=>{
     expect(additionalCastCosts(card(name),{},'ai',null,{chosenModes:[0,1]})).toEqual([{kind:'tapOther',count:1,filter:'creature'}]);
     expect(additionalCastCosts({...card(name),chosenModes:[0,1,2]})).toEqual([{kind:'tapOther',count:2,filter:'creature'}]);
   });
-  it.each(['Escalate {1}','Escalate—Discard a card.','Escalate—Tap two untapped creatures you control.',
+  // EDHREC cluster 115 — the MANA form is served now (Collective Resistance):
+  // an additional cost in mana, repeated per mode beyond the first, and never
+  // a tap cost.
+  it('compiles the mana form into a repeatable mana cost',()=>{
+    const c={...card(name),rulesText:card(name).rulesText.replace(/^.*\n/,'Escalate {1}\n')};
+    expect(escalateTapCost(c)).toBeNull();
+    expect(compileAbilities(c)[0]).toMatchObject({kind:'additionalCost',keyword:'escalate',confidence:'exact',costs:[{kind:'mana'}]});
+    expect(additionalCastCosts(c,{},'ai',null,{chosenModes:[0]})).toEqual([]);
+    expect(additionalCastCosts(c,{},'ai',null,{chosenModes:[0,1,2]}).map(atom=>[atom.kind,atom.cost.generic])).toEqual([['mana',2]]);
+  });
+  it.each(['Escalate—Discard a card.','Escalate—Tap two untapped creatures you control.',
     'Escalate—Tap an untapped artifact you control.','Escalate—Tap an untapped creature an opponent controls.',
     'Escalate—Tap an untapped creature you control and pay 2 life.'])('does not claim an unsupported escalate cost: %s',text=>{
     const c={...card(name),rulesText:card(name).rulesText.replace(/^.*\n/,text+'\n')};

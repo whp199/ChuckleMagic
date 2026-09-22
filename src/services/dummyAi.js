@@ -43,6 +43,7 @@ import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostCh
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { effectiveCost, computeStatics } from '../engine/statics';
 import { effectiveStats } from '../engine/statics';
+import { escalateManaCost, spreeModalOf } from '../engine/abilities';
 import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
 import { isLifeLocked } from '../engine/playerProtection';
 import { normalizeStep, COMBAT_STEPS } from '../engine/phases';
@@ -908,6 +909,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             (gameState[zoneKey(v.targetId,'Library')] || []).length > 0)||
             changeTargetSpec(modal.modes[v.index])&&protectiveChangeTarget(gameState,gameState.stack.find(item=>item.instanceId===v.targetId),'ai'));
           let picked = [...allowed, ...decisionChoices].sort((a,b)=>a.index-b.index).slice(0, max);
+          // EDHREC cluster 115 — a mana escalate or a spree charges per mode; the practice seat casts one mode.
+          if (escalateManaCost(card) || spreeModalOf(card)) picked = picked.slice(0, 1);
           if (escalating) {
             const useful = picked;
             picked = [];

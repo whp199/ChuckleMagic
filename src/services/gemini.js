@@ -14,13 +14,14 @@ import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/com
 // Gemini API Interaction Service
 
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
-import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, canActivateSorcerySpeed } from './rules';
+import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, canActivateSorcerySpeed, formatManaCost } from './rules';
 import { normalizeStep as stepOf, labelOf as stepLabelOf } from '../engine/phases';
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
 import {allocatedManaShape} from '../engine/allocatedMana';
 import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
+  escalateManaCost, spreeModalOf,
   additionalCastCostOptions, castableFromExile, graveyardCastOptions, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause } from '../engine/abilities';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
@@ -185,6 +186,11 @@ const additionalCastPrompt = state => {
     if (seen.has(card.instanceId)) continue;
     seen.add(card.instanceId);
     if(replicateTapCost(card))replicateRows.push(`[ID: ${card.instanceId}] "${card.name}": optional replicate. Include any number of distinct tapIds from ${JSON.stringify(replicateTapCandidates(card,state,'ai').map(c=>c.instanceId))}. Each pays for one copy, with new targets chosen when the replicate trigger resolves. Summoning-sick Horrors may pay; reserve these permanents from mana payment. An empty tapIds array casts without replicating. Additional costs still apply when the spell is free.`);
+    // EDHREC cluster 115 — the mana escalate and the spree's per-mode costs.
+    const escalateMana = escalateManaCost(card);
+    if (escalateMana) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": escalate — ${formatManaCost(escalateMana)} more mana for each mode beyond the first, added to the cost you pay.`);
+    const spree = spreeModalOf(card);
+    if (spree) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": spree — each chosen mode adds its own cost (${spree.modeCosts.map((c, i) => `mode ${i}: ${c}`).join(', ')}); this card is cast with one mode.`);
     const escalate = escalateTapCost(card);
     if (escalate) {
       const candidates = castTapCandidates(card, state, 'ai', null, { chosenModes: [0, 1] });

@@ -1,5 +1,24 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.23.0: cluster 115 — the modal costs
+(2026-09-22).** [The modal-costs milestone](milestones/edhrec-modal-costs.md)
+serves escalate as mana (Collective Resistance pays {G} more for each mode
+beyond the first, announced in the mode chooser, charged on both cast paths)
+and spree (Return the Favor's "+ {1} —" lines are a costed modal; its copy
+mode reaches the targeted-copy rung, its change-target mode the change-target
+rung, one mode per cast — casting both at once is the stated limitation).
+Validation: 11,512 passing tests plus one expected failure across 633 files; lint and the vite build pass with the standing
+warnings; the fixed audit is 973 executable buckets, 1,772/1,825 served rows
+and 41 gap cards (971 / 1,770 of 1,828 / 43 after cluster 114) with no
+regressions; presets and the supplied corpus unchanged; three scenes driven
+in the dev browser through the real controls; a fresh four-seat Practice
+pod passed in 83 s with zero stalls or validator refusals. Left on
+the list: the remaining multi-row cards in docs/EDHREC_GAPS.md (Archdruid's
+Charm's typed-destination search and counter-then-bite modes are the next
+modal step), fuse, and both spree modes at once. 0.23.0 is still the release
+baseline; a new release needs the user. Neither support milestone is
+complete.
+
 **Development checkpoint after 0.23.0: cluster 114 — the half choice
 (2026-09-22).** [The half-choice milestone](milestones/edhrec-split-halves.md)
 casts a split card without aftermath as either half: the human is asked

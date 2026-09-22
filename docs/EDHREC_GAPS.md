@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 114
+# EDHREC gaps after cluster 115
 
-The fixed top-1,000 audit has 43 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 41 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -205,9 +205,15 @@ for that half's cost and with that half's targets. No card in the fixed
 audit, the presets or the corpus changes; the gain is for arbitrary
 decklists.
 
-The fixed set now has 971 executable buckets and 1,770/1,828 served rows
-(the dredge and aftermath lines are properties, one row fewer each than
-before clusters 109 and 113).
+[Cluster 115](milestones/edhrec-modal-costs.md) serves the modal costs:
+escalate as mana (Collective Resistance pays {G} more per mode beyond the
+first) and spree (Return the Favor's "+ {1} —" lines are a costed modal whose
+copy mode and change-target mode are served one at a time).
+
+The fixed set now has 973 executable buckets and 1,772/1,825 served rows
+(the dredge, aftermath, escalate and spree lines are casting properties,
+and spree's costed lines are one modal row — the denominator shrinks with
+each).
 Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
 as totals. The work below remains; arbitrary valid Commander decks are not
 fully supported.
@@ -215,8 +221,9 @@ fully supported.
 ## Remaining shared mechanisms
 
 - Casting permissions and costs: additional library-casting permissions,
-  harmonize, bargain, Spree, mana escalate, offspring; fuse (both halves of
-  a split card at once) is not offered — such a card is cast as one half.
+  harmonize, bargain, offspring; fuse (both halves of a split card at once)
+  is not offered — such a card is cast as one half; a spree whose modes are
+  decisions (Return the Favor) is cast with one mode.
 - Entry and replacements: manifest/face-down objects, Mox Diamond's
   replacement, opening-hand Gemstone Caverns, untapped land entry, umbra
   armor, and Blightsteel's graveyard replacement.
@@ -251,7 +258,7 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Opposition Agent | 1/3 |
 | Saw in Half | 0/1 |
 | Tibalt's Trickery | 0/1 |
-| Return the Favor | 0/3 |
+
 | Hydroelectric Specimen // Hydroelectric Laboratory | 4/5 |
 | Mangara, the Diplomat | 2/3 |
 | Torment of Hailfire | 0/1 |
@@ -263,7 +270,7 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Curse of Opulence | 1/2 |
 | Spelunking | 0/2 |
 | Chimil, the Inner Sun | 1/2 |
-| Collective Resistance | 0/2 |
+
 | Coruscation Mage | 1/2 |
 | Liliana, Dreadhorde General | 3/4 |
 | Boromir, Warden of the Tower | 2/3 |
