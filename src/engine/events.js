@@ -739,9 +739,16 @@ const combatDamageWatches = (listener, subject, sameSide) => {
     // creature/permanent noun is any of them; anything else is a subtype the
     // subject must carry — without this the Captain mills for every creature
     // rather than every Horror.
-    const m = c.match(/whenever\s+(?:one or more\s+)?(?:another\s+|a\s+|an\s+)?([\w' -]{0,30}?)\s*deals combat damage to a player/);
+    const m = c.match(/whenever\s+(?:one or more\s+)?(?:another\s+|a\s+|an\s+)?([\w' -]{0,48}?)\s*deals combat damage to a player/);
     if (!m) return false;
-    const noun = m[1].replace(/\byou control\b|\ban opponent controls\b/g, '').trim();
+    let noun = m[1].replace(/\byou control\b|\ban opponent controls\b/g, '').trim();
+    // EDHREC cluster 123 — a keyword qualifier ("a creature you control with
+    // deathtouch", Fynn, the Fangbearer): the dealer must have it.
+    const withKeyword = noun.match(/\bwith (deathtouch|flying|trample|lifelink|infect|toxic|menace|haste|first strike|double strike)$/);
+    if (withKeyword) {
+      if (!hasKeyword(subject, withKeyword[1])) return false;
+      noun = noun.slice(0, withKeyword.index).trim();
+    }
     const words = noun.split(/\s+/).filter(w =>
       w && !['creature', 'creatures', 'permanent', 'permanents', 'source', 'sources'].includes(w));
     return words.every(w => new RegExp(`\\b${escapeRe(w.replace(/s$/, ''))}s?\\b`, 'i').test(subjectTypes));

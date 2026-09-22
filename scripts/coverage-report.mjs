@@ -243,7 +243,10 @@ const KEYWORDS = new Set([
   'partner', 'myriad', 'horsemanship', 'banding', 'changeling', 'devoid',
   // 0.8.0 S9 — basic landwalk: enforced at block time by services/combat.js
   // (blockPairError reads the defending field), off Scryfall's keyword list.
-  'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'nonbasic landwalk'
+  'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'nonbasic landwalk',
+  // EDHREC cluster 123 — toxic N: the poison beside combat damage to a player,
+  // added by services/combat.js through engine/toxic.js.
+  'toxic'
 ]);
 
 const isKeywordLine = (text) => {

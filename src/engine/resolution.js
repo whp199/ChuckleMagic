@@ -855,6 +855,8 @@ const keepSacrificeShapeOf = (request) => {
     // EDHREC cluster 111 — the counter the kept creature gets and the attack
     // lock that rides it (Promise of Loyalty) travel with the printed shape.
     ...(src?.counter ? { counter: String(src.counter), ...(src.attackLock ? { attackLock: true } : {}) } : {}),
+    // EDHREC cluster 123 — Vraska's Fall's poison rider.
+    ...(Number(src?.poison) > 0 ? { poison: Number(src.poison) } : {}),
     ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 })
   };
 };
@@ -983,6 +985,12 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
     if (isEliminated(state, seat)) continue;
     const { pool } = keepSacrificeFor(state, seat, shape);
     let doomed = keepSacrificeDoomed(pool, shape, answer);
+    // EDHREC cluster 123 — "… and gets a poison counter": every seat asked,
+    // whether or not it had anything to sacrifice.
+    if (shape.poison > 0) {
+      extras.push({ type: 'ADD_PLAYER_COUNTER', target: seat, counterType: 'poison', amount: shape.poison });
+      clauses.push(`${labelFor(seat)} gets ${shape.poison} poison counter(s).`);
+    }
     // EDHREC cluster 111 — Promise of Loyalty: the creature that STAYS gets
     // the counter the card names, and the lock on attacking the caster that
     // lasts as long as the counter. "Puts a vow counter on a creature they

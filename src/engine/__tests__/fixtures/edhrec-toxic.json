@@ -1,0 +1,571 @@
+{
+ "source": "Scryfall oracle text via the cached EDHREC top-1000 ranking and the local card cache",
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Skrelv, Defector Mite",
+   "typeLine": "Legendary Artifact Creature — Phyrexian Mite",
+   "rulesText": "Toxic 1 (Players dealt combat damage by this creature also get a poison counter.)\nSkrelv can't block.\n{W/P}, {T}: Choose a color. Another target creature you control gains toxic 1 and hexproof from that color until end of turn. It can't be blocked by creatures of that color this turn. ({W/P} can be paid with either {W} or 2 life.)",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Toxic"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Myr Convert",
+   "typeLine": "Artifact Creature — Phyrexian Myr",
+   "rulesText": "Toxic 1 (Players dealt combat damage by this creature also get a poison counter.)\n{T}, Pay 2 life: Add one mana of any color.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Toxic"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Bloated Contaminator",
+   "typeLine": "Creature — Phyrexian Beast",
+   "rulesText": "Trample\nToxic 1 (Players dealt combat damage by this creature also get a poison counter.)\nWhenever this creature deals combat damage to a player, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Toxic",
+    "Trample",
+    "Proliferate"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Venerated Rotpriest",
+   "typeLine": "Creature — Phyrexian Druid",
+   "rulesText": "Toxic 1 (Players dealt combat damage by this creature also get a poison counter.)\nWhenever a creature you control becomes the target of a spell, target opponent gets a poison counter.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Toxic"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Blightbelly Rat",
+   "typeLine": "Creature — Phyrexian Rat",
+   "rulesText": "Toxic 1 (Players dealt combat damage by this creature also get a poison counter.)\nWhen this creature dies, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Toxic",
+    "Proliferate"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "White Sun's Twilight",
+   "typeLine": "Sorcery",
+   "rulesText": "You gain X life. Create X 1/1 colorless Phyrexian Mite artifact creature tokens with toxic 1 and \"This token can't block.\" If X is 5 or more, destroy all other creatures. (Players dealt combat damage by a creature with toxic 1 also get a poison counter.)",
+   "manaCost": "{X}{W}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Skrelv's Hive",
+   "typeLine": "Enchantment",
+   "rulesText": "At the beginning of your upkeep, you lose 1 life and create a 1/1 colorless Phyrexian Mite artifact creature token with toxic 1 and \"This token can't block.\"\nCorrupted — As long as an opponent has three or more poison counters, creatures you control with toxic have lifelink.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Corrupted"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Mirrex",
+   "typeLine": "Land — Sphere",
+   "rulesText": "{T}: Add {C}.\n{T}: Add one mana of any color. Activate only if this land entered this turn.\n{3}, {T}: Create a 1/1 colorless Phyrexian Mite artifact creature token with toxic 1 and \"This token can't block.\" (Players dealt combat damage by it also get a poison counter.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Vraska's Fall",
+   "typeLine": "Instant",
+   "rulesText": "Each opponent sacrifices a creature or planeswalker of their choice and gets a poison counter.",
+   "manaCost": "{2}{B}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Infectious Inquiry",
+   "typeLine": "Sorcery",
+   "rulesText": "You draw two cards and you lose 2 life. Each opponent gets a poison counter.",
+   "manaCost": "{2}{B}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Prologue to Phyresis",
+   "typeLine": "Instant",
+   "rulesText": "Each opponent gets a poison counter.\nDraw a card.",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Infectious Bite",
+   "typeLine": "Instant",
+   "rulesText": "Target creature you control deals damage equal to its power to target creature you don't control. Each opponent gets a poison counter.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Fynn, the Fangbearer",
+   "typeLine": "Legendary Creature — Human Warrior",
+   "rulesText": "Deathtouch (Any amount of damage this deals to a creature is enough to destroy it.)\nWhenever a creature you control with deathtouch deals combat damage to a player, that player gets two poison counters. (A player with ten or more poison counters loses the game.)",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Deathtouch"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Vraska, Betrayal's Sting",
+   "typeLine": "Legendary Planeswalker — Vraska",
+   "rulesText": "Compleated ({B/P} can be paid with {B} or 2 life. If life was paid, this planeswalker enters with two fewer loyalty counters.)\n0: You draw a card and lose 1 life. Proliferate.\n−2: Target creature becomes a Treasure artifact with \"{T}, Sacrifice this artifact: Add one mana of any color\" and loses all other card types and abilities.\n−9: If target player has fewer than nine poison counters, they get a number of poison counters equal to the difference.",
+   "manaCost": "{4}{B}{B/P}",
+   "cmc": 6,
+   "power": null,
+   "toughness": null,
+   "loyalty": "6",
+   "keywords": [
+    "Proliferate",
+    "Compleated"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Glistening Sphere",
+   "typeLine": "Artifact",
+   "rulesText": "This artifact enters tapped.\nWhen this artifact enters, proliferate.\n{T}: Add one mana of any color.\nCorrupted — {T}: Add three mana of any one color. Activate only if an opponent has three or more poison counters.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Corrupted",
+    "Proliferate"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Triumph of the Hordes",
+   "typeLine": "Sorcery",
+   "rulesText": "Until end of turn, creatures you control get +1/+1 and gain trample and infect. (Creatures with infect deal damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+   "manaCost": "{2}{G}{G}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Tainted Strike",
+   "typeLine": "Instant",
+   "rulesText": "Target creature gets +1/+0 and gains infect until end of turn. (It deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+   "manaCost": "{B}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Inkmoth Nexus",
+   "typeLine": "Land",
+   "rulesText": "{T}: Add {C}.\n{1}: This land becomes a 1/1 Phyrexian Blinkmoth artifact creature with flying and infect until end of turn. It's still a land. (It deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Serra Angel",
+   "typeLine": "Creature — Angel",
+   "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Plague Myr",
+   "typeLine": "Artifact Creature — Phyrexian Myr",
+   "rulesText": "Infect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)\n{T}: Add {C}.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Infect"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Glistener Elf",
+   "typeLine": "Creature — Phyrexian Elf Warrior",
+   "rulesText": "Infect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Infect"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_25",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_26",
+   "owner": "player",
+   "name": "Llanowar Elves",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_27",
+   "owner": "player",
+   "name": "Shivan Dragon",
+   "typeLine": "Creature — Dragon",
+   "rulesText": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+   "manaCost": "{4}{R}{R}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_28",
+   "owner": "player",
+   "name": "Karn's Bastion",
+   "typeLine": "Land",
+   "rulesText": "{T}: Add {C}.\n{4}, {T}: Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Proliferate"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_29",
+   "owner": "player",
+   "name": "Tekuthal, Inquiry Dominus",
+   "typeLine": "Legendary Creature — Phyrexian Horror",
+   "rulesText": "Flying\nIf you would proliferate, proliferate twice instead.\n{1}{U/P}{U/P}, Remove three counters from among other artifacts, creatures, and planeswalkers you control: Put an indestructible counter on Tekuthal. ({U/P} can be paid with either {U} or 2 life.)",
+   "manaCost": "{2}{U}{U}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Proliferate"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_30",
+   "owner": "player",
+   "name": "Norn's Wellspring",
+   "typeLine": "Artifact",
+   "rulesText": "Whenever a creature you control dies, scry 1 and put an oil counter on this artifact.\n{1}, {T}, Remove two oil counters from this artifact: Draw a card.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Scry"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_31",
+   "owner": "player",
+   "name": "Thrummingbird",
+   "typeLine": "Creature — Phyrexian Bird Horror",
+   "rulesText": "Flying\nWhenever this creature deals combat damage to a player, proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Proliferate"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

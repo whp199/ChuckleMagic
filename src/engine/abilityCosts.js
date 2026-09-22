@@ -19,7 +19,8 @@ import { computeStatics, effectiveStats, activationForbiddenBySource } from './s
 import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
-import { zoneKey, asSeat, labelFor } from './seats';
+import { zoneKey, asSeat, labelFor, opponentsOf } from './seats';
+import { playerCountersOf } from './playerCounters';
 import { normalizeStep, labelOf,turnOrdinal, COMBAT_STEPS } from './phases';
 import { activationRestrictionError } from './namedActivations';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
@@ -342,6 +343,9 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
  */
 export const activationConditionHolds = (condition, state, side) => {
   if (!condition) return { ok: true, reason: null };
+  // EDHREC cluster 123 — corrupted: some live opponent has the poison.
+  if (condition.kind === 'opponentPoisonAtLeast') return opponentsOf(state, side).some(seat => (playerCountersOf(state, seat).poison || 0) >= condition.min)
+    ? { ok: true, reason: null } : { ok: false, reason: `Activate only if an opponent has ${condition.min} or more poison counters.` };
   if (condition.kind === 'cityBlessing') return hasCityBlessing(state,side) ? {ok:true,reason:null}
     : {ok:false,reason:"Activate only if you have the city's blessing."};
   if (condition.kind === 'noCreatures') {

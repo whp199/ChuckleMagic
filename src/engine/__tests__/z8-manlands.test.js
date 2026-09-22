@@ -132,13 +132,24 @@ describe('Z8 — what it must REFUSE, so the enactor still gets its turn', () =>
     ['Mutavault — "all creature types" is changeling, which reaches nobody here', MUTAVAULT],
     ['Lair of the Hydra — X/X has no number to set', HYDRA],
     ['Den of the Bugbear — a QUOTED granted ability', BUGBEAR],
-    ['Hall of Storm Giants — ward {3} has no room for its cost (0.6.3 H4)', GIANTS],
-    ['Inkmoth Nexus — infect, and an artifact card type in the blob', INKMOTH]
+    ['Hall of Storm Giants — ward {3} has no room for its cost (0.6.3 H4)', GIANTS]
   ];
   it.each(refuses)('%s', (_label, text) => {
     const card = land('Refused', text);
     expect(animationOf(card).confidence).not.toBe('parsed');
     expect(mutationsOf(card)).toEqual([]);
+  });
+});
+
+// EDHREC cluster 123 — Inkmoth Nexus left the refusals: its artifact card type
+// is carried (`cardTypes`) and infect is a grantable keyword now, enforced on
+// every damage path since clusters 47–48.
+describe('Z8 — Inkmoth Nexus animates with flying and infect', () => {
+  it('compiles whole and emits the animation', () => {
+    const card = land('Inkmoth Nexus', INKMOTH);
+    expect(animationOf(card).confidence).toBe('parsed');
+    expect(animationOf(card).effects[0]).toMatchObject({ kind: 'animateSelf', keywords: ['flying', 'infect'], cardTypes: ['Artifact'] });
+    expect(mutationsOf(card).length).toBeGreaterThan(0);
   });
 });
 

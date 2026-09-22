@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 122
+# EDHREC gaps after cluster 123
 
 The fixed top-1,000 audit has 40 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -280,6 +280,17 @@ Moment's skipped untap step, Perch Protection's extra-turn gift, Trouble in
 Pairs' skip and its three-event draw trigger, and Teferi, Master of Time's
 instant-speed loyalty. Trouble in Pairs leaves the residual table; the live
 top 3,000 reads 2,242/3,000 and 4,421/5,961.
+
+[Cluster 123](milestones/edhrec-toxic.md) serves **toxic** (CR 702.180) and
+the poison family: toxic's poison beside combat damage, the Phyrexian Mite
+token, "each opponent / target opponent / that player gets N poison counters",
+Vraska's −9, Vraska's Fall (the edict's "creature or planeswalker", which also
+serves The Eldest Reborn, Sheoldred's entry and Demon's Disciple), corrupted
+(Glistening Sphere's activation, Skrelv's Hive's lifelink), and infect granted
+until end of turn (Tainted Strike, Triumph of the Hordes, Inkmoth Nexus). The
+fixed set does not move; the live top 3,000 reads 2,252/3,000 and
+4,442/5,961. The one-sided bite (Ram Through, Stump Stomp, Bite Down, Soul's
+Fire, Infectious Bite) is its own mechanism, not yet read.
 
 The fixed set now has 974 executable buckets and 1,776/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

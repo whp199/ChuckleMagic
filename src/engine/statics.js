@@ -15,6 +15,8 @@ import {extraVillainousChoice} from './villainousReplacementShape';
 import {grantsImprovise} from './improvise';
 import {extraTurnSkipClause} from './extraTurnShape';
 import {instantLoyaltyClause} from './loyaltyTiming';
+import {hasToxic} from './toxic';
+import {playerCountersOf} from './playerCounters';
 import {attachedDamageAbilities} from './attachedDamageAbility';
 import {LANDWALK_KEYWORDS} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
@@ -841,6 +843,14 @@ const conditionalGrants = (card) => {
       out.push({ zone: 'Graveyard', text: grave[2], type: grave[1], count: 1 });
       continue;
     }
+    // EDHREC cluster 123 — Corrupted (Skrelv's Hive): "As long as an
+    // opponent has three or more poison counters, creatures you control with
+    // toxic have lifelink."
+    const corrupted = text.match(/^as long as an opponent has (one|two|three|four|five|\d+) or more poison counters, (creatures you control with toxic have [^.]+)$/i);
+    if (corrupted) {
+      out.push({ zone: 'Battlefield', text: corrupted[2], poisonMin: ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[corrupted[1].toLowerCase()] || Number(corrupted[1]) });
+      continue;
+    }
     const count = text.match(/^(creatures you control (?:get|have) .+?) as long as you control (one|two|three|four|five|\d+) or more (artifacts|creatures|enchantments|lands)$/i);
     if (count) out.push({ zone: 'Battlefield', text: count[1], type: count[3].slice(0, -1),
       count: ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[count[2].toLowerCase()] || Number(count[2]) });
@@ -863,6 +873,10 @@ const activeGrantSentences = (source, state, side, zone = 'Battlefield') => {
     if (grant.zone !== zone) continue;
     if(grant.counterType){
       if((normalizeCounters(source)[grant.counterType]||0)>=grant.count)clauses.push(grant.text);
+      continue;
+    }
+    if (grant.poisonMin) {
+      if (opponentsOf(state, side).some(seat => (playerCountersOf(state, seat).poison || 0) >= grant.poisonMin)) clauses.push(grant.text);
       continue;
     }
     const matching = field.filter(c => !c.phasedOut &&
@@ -1568,6 +1582,20 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // have ward {1}" (Innkeeper's Talent's level 2): a keyword-only grant
         // gated on the target carrying a counter of any kind, read live each
         // time the map is built. The Class level gates the sentence upstream.
+        // EDHREC cluster 123 — "creatures you control with toxic have
+        // lifelink" (Skrelv's Hive, corrupted): a keyword-only grant gated on
+        // the target having toxic (engine/toxic.js), read live.
+        const toxicGrant = sentence.match(/^creatures you control with toxic have (.+)$/i);
+        if (toxicGrant) {
+          if (conditionalTail(toxicGrant[1])) return;
+          const kws = expressibleKeywords(toxicGrant[1], parseKeywords(toxicGrant[1]));
+          if (kws.length === 0) return;
+          field.forEach(target => {
+            if (!isCreature(target) || !hasToxic(target)) return;
+            grantKeywords(ensure(target.instanceId), kws, source);
+          });
+          return;
+        }
         const countered = sentence.match(/^(creatures?|permanents?) you control with (?:a |one or more )?counters? on (?:them|it) (?:have|has) (.+)$/i);
         if (countered) {
           if (conditionalTail(countered[2])) return;
@@ -3003,6 +3031,9 @@ export const ownsStaticGrant = (card) => {
     }
     // EDHREC cluster 108 — MIRRORS the scan's countered-permanent grant
     // (Innkeeper's Talent's ward for permanents with counters). Edit both.
+    // EDHREC cluster 123 — MIRRORS the scan's toxic-gated grant. Edit both.
+    const toxicGrant = sentence.match(/^creatures you control with toxic have (.+)$/i);
+    if (toxicGrant) return !conditionalTail(toxicGrant[1]) && expressibleKeywords(toxicGrant[1], parseKeywords(toxicGrant[1])).length > 0;
     const countered = sentence.match(/^(creatures?|permanents?) you control with (?:a |one or more )?counters? on (?:them|it) (?:have|has) (.+)$/i);
     if (countered) {
       if (conditionalTail(countered[2])) return false;

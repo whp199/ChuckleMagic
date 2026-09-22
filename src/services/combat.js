@@ -9,6 +9,7 @@ import { replaceDamageAmount, effectiveTypeLine } from '../engine/replacements';
 import { LANDWALK_KEYWORDS, selfBlockingRestriction, hasSelfBlockingRestriction } from '../engine/evasion';
 import {validDamageAssignments,lethalAssignment} from '../engine/combatDistribution';
 import { protectiveDivision } from '../engine/banding';
+import { toxicTotal } from '../engine/toxic';
 
 /**
  * Resolves combat for one attacking side.
@@ -574,6 +575,10 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   };
   let damageToDefender = 0;
   let poisonToDefender = 0;
+  // EDHREC cluster 123 — toxic's poison, added beside the damage (never
+  // instead of it), per source for the log.
+  let toxicToDefender = 0;
+  const toxicBySource = [];
   let attackerLifeGain = 0;
   let defenderLifeGain = 0;
   // 0.7.17 — WHO gained the life, so the log can say so.
@@ -696,6 +701,8 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     if (amount <= 0) return 0;
     damageToDefender += amount;
     if (kwOf(attacker,'infect')) poisonToDefender += amount;
+    const toxic = statics?.get?.(attacker.instanceId)?.losesAbilities ? 0 : toxicTotal(attacker);
+    if (toxic > 0) { toxicToDefender += toxic; toxicBySource.push({ instanceId: attacker.instanceId, name: attacker.name, amount: toxic }); }
     damageHits.push({ source: attacker, sourceSide: attackerSide, targetSide: defenderSide, targetKind: 'player', amount, step: damageStep });
     playerDamageHits.push({ instanceId: attacker.instanceId, name: attacker.name, amount });
     if (kwOf(attacker, 'lifelink')) {
@@ -903,6 +910,7 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
     damageHits,
     damageToDefender: toNumber(damageToDefender),
     ...(poisonToDefender?{poisonToDefender}:{}),
+    ...(toxicToDefender?{toxicToDefender,toxicBySource}:{}),
     ...(counterDamage.size?{counterDamage:[...counterDamage].map(([instanceId,amount])=>({instanceId,amount}))}:{}),
     attackerLifeGain,
     defenderLifeGain,

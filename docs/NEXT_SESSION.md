@@ -1,5 +1,21 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.26.0: cluster 123 — toxic and the poison
+family (2026-09-22).** [The toxic milestone](milestones/edhrec-toxic.md): toxic
+N adds its poison beside a creature's combat damage to a player (per damage
+step, summed over instances, never for a blocked, prevented or ability-less
+creature); the Phyrexian Mite token; "each opponent / target opponent / that
+player gets N poison counters" (Fynn's trigger now reads "a creature you
+control with deathtouch"); Vraska's −9; Vraska's Fall, whose edict filter
+learns "creature or planeswalker"; corrupted as an activation condition
+(Glistening Sphere) and a conditional grant (Skrelv's Hive); and infect and
+wither as grantable keywords (Tainted Strike, Triumph of the Hordes, Inkmoth
+Nexus). Validation: the full suite passes; the fixed audit, presets and corpus
+are unchanged, the live top 3,000 reads 2,252/3,000 and 4,442/5,961, no
+regressions; three scenes driven in the dev browser through the real
+controls; a fresh four-seat Practice pod passed in 94 s with zero stalls or
+validator refusals. Next: ninjutsu, then the one-sided bite.
+
 **Development checkpoint after 0.26.0: cluster 122 — extra turns
 (2026-09-22).** [The extra-turns milestone](milestones/edhrec-extra-turns.md):
 a queue of extra turns taken newest first, the turn order resuming after the

@@ -209,13 +209,18 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
   // crosswise arithmetic used, kept as one merge so the two cannot drift.
   const damageTaken = {};
   const poisonTaken = {};
+  // EDHREC cluster 123 — toxic's poison per seat, with its sources.
+  const toxicTaken = {};
+  const toxicSources = {};
   const gains = {};
   const attackerSources = {};
   const defenderSources = {};
-  seats.forEach(seat => { damageTaken[seat] = 0; poisonTaken[seat]=0; gains[seat] = 0; attackerSources[seat] = []; defenderSources[seat] = []; });
+  seats.forEach(seat => { damageTaken[seat] = 0; poisonTaken[seat]=0; toxicTaken[seat]=0; toxicSources[seat]=[]; gains[seat] = 0; attackerSources[seat] = []; defenderSources[seat] = []; });
   results.forEach(({ attackerSeat, defenderSeat, combat }) => {
     damageTaken[defenderSeat] += combat.damageToDefender;
     poisonTaken[defenderSeat] += combat.poisonToDefender || 0;
+    toxicTaken[defenderSeat] += combat.toxicToDefender || 0;
+    toxicSources[defenderSeat].push(...(combat.toxicBySource || []));
     gains[attackerSeat] += combat.attackerLifeGain;
     gains[defenderSeat] += combat.defenderLifeGain;
     attackerSources[attackerSeat].push(...combat.lifelinkBySource.filter(x => x.isAttacker));
@@ -378,6 +383,10 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
     if(poisonTaken[seat]>0){
       next=addPlayerCounter(next,seat,'poison',poisonTaken[seat]);
       next.logHistory.push(`Combat: ${labelFor(seat)} gets ${poisonTaken[seat]} poison counter(s) instead of life loss (${playerCountersOf(next,seat).poison} total).`);
+    }
+    if(toxicTaken[seat]>0){
+      next=addPlayerCounter(next,seat,'poison',toxicTaken[seat]);
+      next.logHistory.push(`Combat: ${labelFor(seat)} gets ${toxicTaken[seat]} poison counter(s) from toxic (${toxicSources[seat].map(t=>`"${t.name}" ${t.amount}`).join(', ')}; ${playerCountersOf(next,seat).poison} total).`);
     }
     if (Number.isFinite(prev[lifeKey(seat)])) next[lifeKey(seat)] = updatedLife[seat];
     next[fieldKey(seat)] = finalFields[seat];

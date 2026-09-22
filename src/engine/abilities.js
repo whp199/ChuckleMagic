@@ -845,6 +845,12 @@ export const parseTokenSpec = (sentence) => {
   let text = String(sentence || '');
   const cantBlockToken=text.match(/^(create .+? token) with "(This (?:token|creature) can't block\.)"$/i);
   if(cantBlockToken){const token=parseTokenSpec(cantBlockToken[1]);return token?{...token,rulesText:cantBlockToken[2]}:null;}
+  // EDHREC cluster 123 — the Phyrexian Mite: "create a 1/1 colorless
+  // Phyrexian Mite artifact creature token with toxic 1 and "This token
+  // can't block."" (Skrelv's Hive, Mirrex, White Sun's Twilight). The token's
+  // rules text carries the keyword line toxic.js reads and the restriction.
+  const toxicToken=text.match(/^(create .+? tokens?) with toxic (\d+)(?: and "(This (?:token|creature) can't block\.)")?$/i);
+  if(toxicToken){const token=parseTokenSpec(toxicToken[1]);return token?{...token,rulesText:[`Toxic ${toxicToken[2]}`,toxicToken[3]].filter(Boolean).join('\n')}:null;}
   const staticToken = text.match(/^(create .+? token) with "([^"]+)"$/i);
   if (staticToken && selfCountBoostServed(staticToken[2])) {
     const token = parseTokenSpec(staticToken[1]);
@@ -2592,12 +2598,16 @@ const EFFECT_TEMPLATES = [
     // EDHREC — the count takes every printed number word (Blasphemous Edict's
     // "thirteen"), and "nontoken" (Accursed Marauder) narrows the pool the
     // rung offers — a token cannot be the one that goes.
-    re: /^(?:each player|each opponent|each other player|that player|target opponent) sacrifices (a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|\d+) (nontoken )?(creature|permanent|artifact|enchantment|land)s? of their choice\.?$/i,
+    // EDHREC cluster 123 — "a creature or planeswalker of their choice", and
+    // Vraska's Fall's rider "and gets a poison counter", which every seat
+    // asked receives whatever it sacrificed (the settle's `poison`).
+    re: /^(?:each player|each opponent|each other player|that player|target opponent) sacrifices (a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|\d+) (nontoken )?(creature or planeswalker|creature|permanent|artifact|enchantment|land)s? of their choice(?: and gets? (a|an|one|two|three|\d+) poison counters?)?\.?$/i,
     build: (m) => ({
       kind: 'keepSacrifice',
       sacrifice: /^(a|an)$/i.test(m[1]) ? 1 : (toCount(m[1]) ?? 1),
       filter: m[3].toLowerCase(),
-      ...(m[2] ? { nontoken: true } : {})
+      ...(m[2] ? { nontoken: true } : {}),
+      ...(m[4] ? { poison: toCount(m[4]) ?? 1 } : {})
     })
   },
   {
@@ -2768,6 +2778,12 @@ const EFFECT_TEMPLATES = [
   {
     re: new RegExp(`^activate only if you control a creature with power ${COUNT_RE} or greater\\.?$`, 'i'),
     build: m => { const n = toCount(m[1]); return Number.isFinite(n) ? { kind: 'activationCondition', condition: { kind: 'creaturePowerAtLeast', min: n } } : { kind: 'unparsed' }; }
+  },
+  // EDHREC cluster 123 — Corrupted (Glistening Sphere): "Activate only if an
+  // opponent has three or more poison counters."
+  {
+    re: new RegExp(`^activate only if an opponent has ${COUNT_RE} or more poison counters\\.?$`, 'i'),
+    build: m => { const n = toCount(m[1]); return Number.isFinite(n) && n > 0 ? { kind: 'activationCondition', condition: { kind: 'opponentPoisonAtLeast', min: n } } : { kind: 'unparsed' }; }
   },
   {
     re: /^activate only if you created a token this turn\.?$/i,
@@ -3294,6 +3310,19 @@ const EFFECT_TEMPLATES = [
   { re: /^after this phase, there(?:'s|’s| is) an additional combat phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'phase', main: false }) },
   { re: /^there(?:'s|’s| is) an additional combat phase after this phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'phase', main: false }) },
   { re: /^after the second main phase this turn, there(?:'s|’s| is) an additional combat phase followed by an additional main phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'secondMain', main: true }) },
+  // EDHREC cluster 123 — poison counters given outright: "Each opponent gets
+  // a poison counter" (Infectious Inquiry, Prologue to Phyresis, Infectious
+  // Bite), "target opponent gets a poison counter" (Venerated Rotpriest),
+  // "that player gets two poison counters" (Fynn, the Fangbearer's damaged
+  // player). The applier is ADD_PLAYER_COUNTER, the one combat poison and
+  // proliferate use.
+  { re: new RegExp(`^(each opponent|target opponent|target player|that player) gets? ${COUNT_RE} poison counters?\\.?$`, 'i'),
+    build: (m) => toCount(m[2]) > 0 ? ({ kind: 'poison', amount: toCount(m[2]), who: 'opponent', scope: subjectScopeOf(m[1]) }) : ({ kind: 'unparsed' }) },
+  // Vraska, Betrayal's Sting's −9: "If target player has fewer than nine
+  // poison counters, they get a number of poison counters equal to the
+  // difference."
+  { re: /^if target player has fewer than nine poison counters, they get a number of poison counters equal to the difference\.?$/i,
+    build: () => ({ kind: 'poisonToNine', who: 'target', target: 'player' }) },
   // EDHREC cluster 122 — extra turns (CR 500.7): "Take an extra turn after
   // this one" (Time Walk's family, Nexus of Fate, Temporal Mastery, Time
   // Sieve, Teferi's −10 "two"), "Target player takes an extra turn after this
@@ -5340,6 +5369,11 @@ const parseVillainousOption = (text) => {
 const parseSentence = (sentence, depth = 0) => {
   if(/^put your commander into your hand from the command zone\.?$/i.test(sentence))return [{kind:'commanderToHand',raw:sentence}];
   if (depth > 6) return [{ kind: 'unparsed', raw: sentence }];
+  // EDHREC cluster 123 — the duration said first: "Until end of turn,
+  // creatures you control get +1/+1 and gain trample and infect." (Triumph
+  // of the Hordes) is the mass pump-and-grant with its tail moved.
+  const leadingEndOfTurn = sentence.match(/^until end of turn, (creatures you control get [+-]\d+\/[+-]\d+ and gain .+?)\.?$/i);
+  if (leadingEndOfTurn) return parseSentence(`${leadingEndOfTurn[1]} until end of turn`, depth + 1);
   const unblockableAnimation = sentence.match(/^((?:this (?:land|artifact|creature|permanent)|it) becomes .+ until end of turn) and can'?t be blocked this turn\.?$/i);
   if (unblockableAnimation) return [...parseSentence(unblockableAnimation[1],depth+1),...parseSentence("It can't be blocked this turn",depth+1)];
   if (/^tap target creature that player controls and goad it\.?$/i.test(sentence)) return [
@@ -6430,7 +6464,12 @@ const STATIC_RE = new RegExp([
 export const GRANTABLE_KEYWORDS = new Set([
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
   'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
-  'reach', 'shroud', 'defender', 'undying', 'fear'
+  'reach', 'shroud', 'defender', 'undying', 'fear',
+  // EDHREC cluster 123 — infect and wither, enforced on every damage path
+  // since clusters 47–48 (combat.js, the DAMAGE_CREATURE applier): granted
+  // until end of turn by Tainted Strike, Triumph of the Hordes, Inkmoth
+  // Nexus's animation, and torn down with the turn's other grants.
+  'infect', 'wither'
 ]);
 
 const ALL_COLORS = ['white', 'blue', 'black', 'red', 'green'];
@@ -9132,6 +9171,9 @@ const TARGETING_KINDS = {
   combatShield:e=>e.target?specFor(e):null,
   // EDHREC cluster 63 — Reconnaissance's "target attacking creature you control".
   removeFromCombat: specFor,
+  // EDHREC cluster 123 — Vraska's −9 aims at a player (an opponent, by any
+  // sensible policy; the rules allow any player).
+  poisonToNine: () => ({ zone: 'players', hint: 'player', legal: () => false, poisonToNine: true }),
   // EDHREC cluster 122 — "Target player takes an extra turn after this one"
   // aims at a PLAYER, any player (the caster is the usual choice).
   extraTurn: e => e.who === 'target' ? { zone: 'players', hint: 'player to take the extra turn', legal: () => false, extraTurn: true } : null,
@@ -9543,7 +9585,8 @@ export const sacrificePool = (cards, filter = 'creature', { nontoken = false, st
   (cards || []).filter(c => !c.phasedOut &&
     // EDHREC — "a nontoken creature of their choice" (Accursed Marauder).
     !(nontoken && c.isToken) &&
-    (filter === 'permanent' || effectiveTypeLine(c,staticsMap).toLowerCase().includes(filter)));
+    // EDHREC cluster 123 — "a creature or planeswalker" (Vraska's Fall).
+    (filter === 'permanent' || String(filter).split(' or ').some(f => effectiveTypeLine(c,staticsMap).toLowerCase().includes(f))));
 
 /**
  * How many of the pool actually go, for either printing of the shape.
@@ -12025,6 +12068,23 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'ADD_COMBAT_PHASE', after: e.after, main: !!e.main, untapAtCombat: e.untapAtCombat || null,
           sourceName: sourceCard?.name || null, controller: asSeat(controller, 'ai') });
         break;
+      // EDHREC cluster 123 — poison counters to the addressed seats.
+      case 'poison': {
+        const seats = seatsFor(e, e, 'poison');
+        if (!seats) break;
+        seats.forEach(s => out.push({ type: 'ADD_PLAYER_COUNTER', target: s, counterType: 'poison', amount: e.amount || 1 }));
+        break;
+      }
+      // Vraska's −9: up to nine, for the targeted player (a probe with no
+      // seat reads the sole opponent).
+      case 'poisonToNine': {
+        const seat = state && seatsOf(state).includes(targetId) ? targetId : (othersOf()[0] || null);
+        if (!seat) break;
+        const has = Number(state?.playerCounters?.[seat]?.poison) || 0;
+        if (has < 9) out.push({ type: 'ADD_PLAYER_COUNTER', target: seat, counterType: 'poison', amount: 9 - has });
+        else out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": ${labelFor(seat)} already has nine or more poison counters.` });
+        break;
+      }
       // EDHREC cluster 122 — the extra turn, queued by the applier; "target
       // player" is the seat the cast or activation named (a probe with no
       // seat reads the controller, as "target player draws" does).

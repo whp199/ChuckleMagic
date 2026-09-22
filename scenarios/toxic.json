@@ -1,0 +1,18 @@
+{
+ "name": "toxic",
+ "note": "EDHREC cluster 123 — toxic and the poison family through the real table: the human attacks with Blightbelly Rat (toxic 1) and the defending player takes 2 damage and 1 poison counter; the human casts Infectious Inquiry and each opponent gets a poison counter; the human casts Vraska's Fall and each opponent sacrifices a creature or planeswalker and gets a poison counter.",
+ "turn": 5,
+ "phase": "declareAttackers",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Swamp", "Swamp", "Swamp", "Swamp", "Swamp", "Swamp", "Swamp", "Swamp"] },
+ "ai": { "library": ["Mountain", "Mountain", "Mountain", "Mountain"] },
+ "ai2": { "library": ["Island", "Island", "Island", "Island"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}
