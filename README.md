@@ -10,10 +10,14 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.27.0 — Turns and Toxins** adds extra turns (Time Warp, Nexus of
-Fate, Temporal Mastery, Final Fortune, Teferi's −10, Trouble in Pairs), toxic
-and the poison family (Mite tokens, Vraska's Fall, corrupted, infect until end
-of turn) and ninjutsu, Yuriko's commander ninjutsu included
+Version **0.28.0 — Titans and Wards** brings a new card menu — click a card
+to see what it can do right now, labelled and full size — plus the bite and the
+fight, ward paid with permanents or cards, the "instead of the graveyard"
+replacements (Blightsteel Colossus, Rest in Peace, Dauthi Voidwalker) and the
+Eldrazi titans' cast triggers ([release notes](docs/milestones/titans-and-wards-0280.md)).
+
+Version 0.27.0 — Turns and Toxins added extra turns (Time Warp, Nexus of Fate,
+Final Fortune, Trouble in Pairs), toxic and the poison family, and ninjutsu
 ([release notes](docs/milestones/turns-and-toxins-0270.md)).
 
 Version 0.26.0 — Force and Formation added Edge of Eternities' Station and
@@ -93,8 +97,8 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.27.0 includes Commander rules clusters 109–124, the fixes from the
-0.24.0 play report and the in-app updater. See the [release notes](docs/milestones/turns-and-toxins-0270.md).
+Version 0.28.0 includes Commander rules clusters 109–128, the new card menu,
+the fixes from the 0.24.0 play report and the in-app updater. See the [release notes](docs/milestones/titans-and-wards-0280.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

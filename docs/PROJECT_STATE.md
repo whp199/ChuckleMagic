@@ -1,5 +1,24 @@
 # ChuckleMagic — Project State
 
+**Release 0.28.0 — Titans and Wards (2026-09-22).** The new [card
+menu](milestones/card-menu.md) and clusters 125–128: [the bite and the
+fight](milestones/edhrec-bite-fight.md), [ward paid with permanents or
+cards](milestones/edhrec-ward-costs.md), [instead of the
+graveyard](milestones/edhrec-instead-of-graveyard.md) and [the
+Eldrazi](milestones/edhrec-eldrazi-cast.md). See the [release
+notes](milestones/titans-and-wards-0280.md).
+
+Validation: 11,786 passing tests plus one expected failure across 650 files;
+lint and the vite build pass with the standing warnings. The fixed audit gains
+Dauthi Voidwalker and Blightsteel Colossus (976 executable buckets,
+1,779/1,825 served rows, 38 gap cards), the seven presets are unchanged and the
+supplied corpus reads 291/310 and 524/586, no regressions; the live top 3,000
+reads 2,277/3,000 cards and 4,498/5,961 rows. 0.28.0 is the release baseline,
+offered to 0.27.0 copies by the in-app updater. Next by frequency: the modal
+leftovers (Archdruid's Charm, Sheoldred's Edict, Cryptic Command, Crux of Fate,
+Glissa Sunslayer), the token copies, and the Ring's temptation. Neither support
+milestone is complete.
+
 **Development checkpoint after 0.27.0: cluster 128 — the Eldrazi
 (2026-09-22).** [The milestone](milestones/edhrec-eldrazi-cast.md): the titans'
 cast-trigger effects (Ulamog, the Ceaseless Hunger's two targets on the
