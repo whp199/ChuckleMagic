@@ -638,6 +638,8 @@ export const cloneCandidates = (state, card, controller, shape, ctx={}) => {
     if (shape.filter.includes('creature or planeswalker')) return /\bcreature\b/.test(tl);
     if (/^artifact$/.test(shape.filter)) return /\bartifact\b/.test(tl);
     if (shape.filter==='land') return /\bland\b/.test(tl);
+    // EDHREC cluster 117 — Clever Impersonator: any nonland permanent.
+    if (shape.filter==='nonland permanent') return !/\bland\b/.test(tl);
     if (shape.filter==='enchantment') return /\benchantment\b/.test(tl);
     if (shape.filter.includes('nontoken') && c.isToken) return false;
     if (/legendary/.test(shape.filter) && /\blegendary\b/.test(tl)) return false;

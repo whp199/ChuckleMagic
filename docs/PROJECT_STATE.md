@@ -51,7 +51,31 @@ modes, the equipment combat-damage triggers, the draw-step family, the
 replacement family — then expand toward arbitrary valid Commander decks.
 Neither support milestone is complete.
 
-**2026-09-22 (after 0.24.1, latest) — [the update checker and
+**2026-09-22 (after 0.24.1, latest) — EDHREC cluster 117, [the token-copy
+vocabulary](milestones/edhrec-token-copies.md), the first cluster past the
+fixed top 1,000.** Survey tooling: `coverage-report.mjs --top` up to 5,000 and
+`--dead-rows <file>` (every unserved row with `full` clause text;
+output/survey2000/ holds the top-3000 run and dead-by-rank listing). Compiler:
+the general `tokenCopyOfTarget` template (count, `another`, `nonlegendary`,
+creature | artifact or creature | nonland permanent | artifact | permanent,
+`you control`, `except` via `copyExceptionsOf` → exceptKeywords / nonLegendary
+/ addTypes / addSubtypes / exceptPT / addColors / addedAbilities, emitted by
+`applyCopyExceptions`); `tokenCopyOfSubject` takes the same `except`; the bare
+rider template "(it|they) gain(s) <kw>[ and "<quote>"]" → `lastTokenKeywords`
+{bare, addedAbility}, kept only after a mint (else unparsed), and grantHasteIt
+/ grantKeywordsIt after a mint fold into `lastTokenKeywords` untilEndOfTurn;
+sentences also split at `."␠[A-Z]`; `legalForFilter` refuses legendary for
+"nonlegendary"; `quotedAbilityServed` gates every quoted ability written onto
+a copy (token or clone). Clones: FILTER "nonland permanent" (cloneCandidates:
+not a land), multi-word added types, `it has "<quote>"` → addedAbilities, the
+rider capture quote-aware. Tests `edhrec-token-copies.test.js` (15; 14 fail
+on the old source); drive `scripts/drive-token-copies.mjs` +
+`scenarios/token-copies.json` ×3 (4 scenes); pod 85 s clean. Audits: fixed
+top 1,000 / presets / corpus unchanged; live top 3,000 2,202 → 2,215 cards,
+4,352 → 4,367 rows. DRIVE TRAP: to reach the end step, load in main2 and one
+`nextStep()` — from main1 the walk stops at beginCombat.
+
+**2026-09-22 (after 0.24.1) — [the update checker and
 installer](milestones/update-checker.md), requested by the user for the next
 release.** `electron-updater` 6.8.9 (runtime dependency) over its GitLab
 provider: the release permalink, then the `latest*.yml` asset link, then the

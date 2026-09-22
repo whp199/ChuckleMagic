@@ -49,6 +49,22 @@ replacement family (Blightsteel Colossus, Dauthi Voidwalker, Mox Diamond,
 Gemstone Caverns) — then expand toward arbitrary valid Commander decks.
 Neither support milestone is complete.
 
+**Development checkpoint after 0.24.1: cluster 117 — the token-copy
+vocabulary (2026-09-22).** [The token-copies milestone](milestones/edhrec-token-copies.md)
+is the first cluster past the fixed top 1,000: `coverage-report.mjs --top
+3000 --dead-rows` surveyed the live ranking and token copies with riders were
+the largest shared family. Kiki-Jiki, Molten Duplication, Quantum
+Misalignment, Electroduplicate, Orthion, Jaxis's activation, The Jolly Balloon
+Man, Miirym, Extravagant Replication and Three Steps Ahead now copy, with their
+riders; Clever Impersonator, Glasspool Mimic and Phantasmal Image clone.
+Validation: the full suite passes; the fixed audit, presets and corpus are
+unchanged with no regressions; the live top 3,000 gains 13 cards and 15 rows
+(2,215/3,000, 4,367/5,971); four scenes driven in the dev browser through the
+real controls, three runs; a fresh four-seat Practice pod passed in 85 s with
+zero stalls or validator refusals. Next by frequency: the pitch alternative
+costs, extra turns, damage prevention, non-mana ward, quoted equipment grants,
+ninjutsu, toxic.
+
 **Development checkpoint after 0.24.1: the update checker and installer
 (2026-09-22).** [The update-checker milestone](milestones/update-checker.md):
 the desktop app checks the newest gitgud release at startup (a saved

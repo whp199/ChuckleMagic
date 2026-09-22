@@ -1245,6 +1245,9 @@ const classifyFaceAbilities = (card, engine) => {
     if (emits(a)) return { text, served: true, by: 'emits' };
     return { text, served: false, by: null };
   }).concat(extras);
+  // The survey past the fixed top 1,000 clusters dead rows by mechanism, and
+  // the 70-character `text` cuts the clause it needs to read.
+  abilities.forEach((a, i) => { rows[i].full = a.raw || a.effectText || ''; });
 
   return {
     total: rows.length,
@@ -1297,7 +1300,8 @@ const analyseCards = (label, rawCards, engine, { ordered = false, cardCount = nu
     abilityTotal: 0,
     abilityServed: 0,
     halfWorking: [],
-    perCard: []
+    perCard: [],
+    deadRows: []
   };
 
   rawCards.forEach((raw, index) => {
@@ -1319,6 +1323,8 @@ const analyseCards = (label, rawCards, engine, { ordered = false, cardCount = nu
       total: per.total,
       by: per.rows.map(r => r.served ? (r.by || 'served') : `DEAD:${r.by || '-'}`)
     });
+    per.rows.filter(r => !r.served).forEach(r => stats.deadRows.push({ rank: index + 1, name: card.name,
+      typeLine: card.typeLine, text: r.full || r.text, face: r.face || null }));
     // The actionable list: cards the per-card number calls executable while
     // part of them is dead. This is the roadmap the old metric could not show.
     if (per.total > 1 && per.served > 0 && per.served < per.total) {
@@ -1524,6 +1530,9 @@ const main = async () => {
   };
   const mdOut = takeFlag('--md');
   const jsonOut = takeFlag('--json');
+  // Every unserved row with its FULL clause text, for clustering a survey by
+  // mechanism (the main JSON keeps its shape for coverage-diff.mjs).
+  const deadOut = takeFlag('--dead-rows');
   const usePresets = args.includes('--presets');
   if (usePresets) args.splice(args.indexOf('--presets'), 1);
   const merge = args.includes('--merge');
@@ -1617,6 +1626,10 @@ const main = async () => {
   if (jsonOut) {
     await writeFile(jsonOut, toJson(results), 'utf8');
     process.stderr.write(`wrote ${jsonOut}\n`);
+  }
+  if (deadOut) {
+    await writeFile(deadOut, JSON.stringify(results.map(s => ({ deck: s.deckName, deadRows: s.deadRows })), null, 1), 'utf8');
+    process.stderr.write(`wrote ${deadOut}\n`);
   }
 };
 

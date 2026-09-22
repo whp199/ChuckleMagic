@@ -335,12 +335,13 @@ export const cloneShapeOf = (card) => {
   const text = String(card?.rulesText || '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
   const short = String(card?.name || '').split(',')[0].trim();
   const subject = `(?:this creature|this artifact|this enchantment|this permanent|this land${short ? `|${short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}` : ''})`;
-  const FILTER = '((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact|creature|enchantment|land)';
+  // EDHREC cluster 117 — "any nonland permanent" (Clever Impersonator).
+  const FILTER = '((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact|creature|enchantment|land|nonland permanent)';
   const copyTrigger = text.match(new RegExp(`\\byou may have ${subject} enter(?: the battlefield)? tapped as a copy of any creature on the battlefield, except it has "(When this creature enters(?: the battlefield)?, destroy up to one other target creature with the same name as this creature\\.)"\\.?$`, 'i'));
   if(copyTrigger)return {tapped:true,another:false,filter:'creature',scope:'any',flyingOnly:false,
     addTypes:[],nonLegendary:false,extraCounter:null,untilEndOfTurn:false,keywords:[],addedAbilities:[copyTrigger[1]]};
   const enter = text.match(new RegExp(
-    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield)?( with flying)?( with mana value less than or equal to the amount of mana spent to cast this creature)?(?:, except (.+?))?(?:\\.|$)`, 'i'));
+    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield)?( with flying)?( with mana value less than or equal to the amount of mana spent to cast this creature)?(?:, except ((?:[^".]|"[^"]*")+?))?(?:\\.|$)`, 'i'));
   const temp = enter ? null : text.match(new RegExp(
     `\\bas ${subject} enters(?: the battlefield)?, you may have it become a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield)?( with flying)? until end of turn(?:, except (.+?))?(?:\\.|$)`, 'i'));
   const m = enter || temp;
@@ -359,10 +360,20 @@ export const cloneShapeOf = (card) => {
     untilEndOfTurn: !!temp, keywords: []
   };
   if (riderText) {
-    const riders = riderText.split(/,\s*(?:and\s+)?|\s+and\s+/).map(r => r.trim()).filter(Boolean);
+    // EDHREC cluster 117 — a quoted ability keeps its own commas and "and"s
+    // (Phantasmal Image: `it has "When this creature becomes the target of a
+    // spell or ability, sacrifice it."`): quotes are set aside while the
+    // rider list is split.
+    const quotes = [];
+    const masked = riderText.replace(/"[^"]*"/g, q => `⟦${quotes.push(q) - 1}⟧`);
+    const riders = masked.split(/,\s*(?:and\s+)?|\s+and\s+/).map(r => r.trim().replace(/⟦(\d+)⟧/g, (_, i) => quotes[Number(i)])).filter(Boolean);
     for (const r of riders) {
-      const added = r.match(/^it'?s an? ([A-Z][\w-]*) in addition to its other types$/i);
-      if (added) { shape.addTypes.push(added[1].charAt(0).toUpperCase() + added[1].slice(1)); continue; }
+      // "it's a Shapeshifter Rogue in addition to its other types" (Glasspool
+      // Mimic): each capitalised word is a type the copy adds.
+      const added = r.match(/^it'?s an? ([A-Z][\w-]*(?: [A-Z][\w-]*)*) in addition to its other types$/i);
+      if (added) { shape.addTypes.push(...added[1].split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1))); continue; }
+      const quoted = r.match(/^it has "([^"]+)"$/i);
+      if (quoted && quotedAbilityServed(quoted[1])) { shape.addedAbilities = [...(shape.addedAbilities || []), quoted[1].trim()]; continue; }
       if (/^it isn'?t legendary(?: if that (?:permanent|creature) is legendary)?$/i.test(r)) { shape.nonLegendary = true; continue; }
       if (/^it enters with an additional \+1\/\+1 counter on it(?: if it'?s a creature)?$/i.test(r)) { shape.extraCounter = '+1/+1'; continue; }
       if (/^it enters with an additional loyalty counter on it(?: if it'?s a planeswalker)?$/i.test(r)) continue; // planeswalkers are not copied here
@@ -744,6 +755,62 @@ export const PREDEFINED_TOKENS = {
     power: null, toughness: null,
     rulesText: "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell."
   }
+};
+
+/**
+ * EDHREC cluster 117 — may a quoted ability a copy or a token is given be
+ * written onto it? Only when it reads as a trigger the engine serves: its
+ * effect clause must parse with nothing left over. A quote the engine cannot
+ * run refuses the whole rider, which is what the Callidus pin asks of a clone
+ * — dead text on a permanent is a card that silently does less.
+ */
+const quotedAbilityServed = (quote) => {
+  const split = splitTriggerClause(String(quote || '').trim().replace(/\.$/, ''), {});
+  if (!split) return false;
+  const effects = parseEffectAtoms(split.effect);
+  return effects.length > 0 && effects.every(e => e.kind !== 'unparsed');
+};
+
+/**
+ * EDHREC cluster 117 — the "except …" tail of a token copy: the copiable
+ * values the copy is made with (CR 707.9b), so a later copy of the token has
+ * them too. A closed vocabulary — anything else is null and the sentence
+ * refuses:
+ *   "it has haste" / "the token has <keywords>"          exceptKeywords
+ *   "it isn't legendary" / "the token isn't legendary"    nonLegendary
+ *   "the token has <keywords> and it isn't legendary"     both (Helm's family)
+ *   "it has haste and "<ability>""                        + addedAbilities (Electroduplicate)
+ *   "it's an artifact in addition to its other types"     addTypes (Molten Duplication)
+ *   "it's a 1/1 red Balloon creature in addition to its other colors and
+ *    types and it has flying and haste"                   the overlay (The Jolly Balloon Man)
+ */
+const COPY_COLOR_LETTERS = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+export const copyExceptionsOf = (text) => {
+  const t = String(text || '').trim().replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\.$/, '');
+  const keywordsOf = (list) => {
+    const parsed = parseKeywordList(list);
+    return parsed && parsed.keywords.length && !(parsed.protection && parsed.protection.length) ? parsed.keywords : null;
+  };
+  let m;
+  if (/^(?:it|the token) (?:isn't|is not) legendary$/i.test(t) || /^it's not legendary$/i.test(t)) return { nonLegendary: true };
+  if ((m = /^(?:it|the token) has (.+?) and (?:it|the token) (?:isn't|is not) legendary$/i.exec(t))) {
+    const k = keywordsOf(m[1]);
+    return k ? { exceptKeywords: k, nonLegendary: true } : null;
+  }
+  if ((m = /^(?:it|the token) has ([^"]+?)(?: and "([^"]+)")?$/i.exec(t))) {
+    const k = keywordsOf(m[1]);
+    if (!k || (m[2] && !quotedAbilityServed(m[2]))) return null;
+    return { exceptKeywords: k, ...(m[2] ? { addedAbilities: [m[2].trim()] } : {}) };
+  }
+  if ((m = /^it's an? (artifact|creature|enchantment|land) in addition to its other types$/i.exec(t))) {
+    return { addTypes: [m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase()] };
+  }
+  if ((m = /^it's a (\d+)\/(\d+) (white|blue|black|red|green) ([A-Z][a-z]+) creature in addition to its other colors and types and it has (.+)$/.exec(t))) {
+    const k = keywordsOf(m[5]);
+    return k ? { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) }, addColors: [COPY_COLOR_LETTERS[m[3]]],
+      addTypes: ['Creature'], addSubtypes: [m[4]], exceptKeywords: k } : null;
+  }
+  return null;
 };
 
 /**
@@ -2512,8 +2579,14 @@ const EFFECT_TEMPLATES = [
   // from the TRIGGERING artifact's snapshot on the stack item — well short
   // of CR 707, and emitting nothing without ctx.subject (silence).
   {
-    re: /^create a token that's a copy of (?:that (?:artifact|creature|permanent)|it)\.?$/i,
-    build: () => ({ kind: 'tokenCopyOfSubject' })
+    // EDHREC cluster 117 — and its copy exceptions ("… a copy of it, except
+    // the token isn't legendary", Miirym).
+    re: /^create a token that's a copy of (?:that (?:artifact|creature|permanent)|it)(?:, except (.+?))?\.?$/i,
+    build: (m) => {
+      if (!m[1]) return { kind: 'tokenCopyOfSubject' };
+      const except = copyExceptionsOf(m[1]);
+      return except ? { kind: 'tokenCopyOfSubject', ...except } : { kind: 'unparsed' };
+    }
   },
   {
     re: /^create two tokens that are copies of the exiled card\.?$/i,
@@ -2553,6 +2626,22 @@ const EFFECT_TEMPLATES = [
       ...(m[1] ? { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) } } : {}),
       ...(m[3] ? { nonLegendary: true } : {})
     })
+  },
+  {
+    // EDHREC cluster 117 — the rider with a bare pronoun: "It gains haste."
+    // (Orthion), "They gain haste." (Orthion's five), "It gains haste and
+    // "When this token dies, draw a card."" (Jaxis). `bare` marks the forms
+    // whose "it" could mean anything: parseEffectAtoms keeps them only with a
+    // token-minting sentence before them. The quoted ability is written into
+    // the token's text. "… until end of turn" is the grantHasteIt /
+    // grantKeywordsIt sentence, folded onto the token the same way.
+    re: /^(?:it|they) gains? (?!.*until end of turn)([^"]+?)(?: and "([^"]+)")?\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[1]);
+      return parsed && parsed.keywords.length > 0 && !(parsed.protection && parsed.protection.length) && (!m[2] || quotedAbilityServed(m[2]))
+        ? { kind: 'lastTokenKeywords', keywords: parsed.keywords, bare: true, ...(m[2] ? { addedAbility: m[2].trim() } : {}) }
+        : { kind: 'unparsed' };
+    }
   },
   {
     // "That token gains haste." — a rider on the token the sentence before
@@ -2677,32 +2766,28 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'copyNewTargets' })
   },
   {
-    // The copy exception changes copiable values, including nonlegendary
-    // sources. A separate grant such as Helm's haste remains noncopiable.
-    re: /^create a token that's a copy of target creature you control, except the token has (.+?) and it isn't legendary\.?$/i,
-    build: m => {
-      const parsed=parseKeywordList(m[1]);
-      return parsed?.keywords.length && !parsed.protection?.length
-        ? {kind:'tokenCopyOfTarget',target:'creature you control',amount:1,nonLegendary:true,exceptKeywords:parsed.keywords}
-        : {kind:'unparsed'};
-    }
-  },
-  {
     // 0.8.4 S16 — "Create a token that's a copy of target creature YOU
     // CONTROL" (The Fire Crystal). The filter rides on the atom so specFor
     // narrows the picker to the caster's own board — 0.7.0 P4's rule that an
-    // unread qualifier must never widen. An "except it has <keywords>" rider
-    // is written into the token's text the way 0.8.3's lastTokenKeywords
-    // writes Helm of the Host's haste; a rider outside that vocabulary
-    // refuses the whole sentence.
-    re: /^create a token that's a copy of target creature( you control)?(?:, except it has (.+?))?\.?$/i,
+    // unread qualifier must never widen.
+    // EDHREC cluster 117 — the token-copy vocabulary: a count ("create five
+    // tokens that are copies", Orthion), "another" (the source excluded:
+    // Jaxis, Orthion, Extravagant Replication), "nonlegendary" (Kiki-Jiki),
+    // the types "artifact or creature" (Molten Duplication) and "nonland
+    // permanent" (Extravagant Replication), and every "except …" rider
+    // `copyExceptionsOf` reads — the keyword form Helm and The Fire Crystal
+    // printed first, "it isn't legendary" (Quantum Misalignment), "it's an
+    // artifact in addition to its other types" (Molten Duplication), a quoted
+    // ability (Electroduplicate) and a stat-and-type overlay (The Jolly
+    // Balloon Man). A rider outside that vocabulary refuses the sentence.
+    re: /^create (a token that's a copy|(?:two|three|four|five|six|seven|\d+) tokens that are copies) of (another )?target (nonlegendary )?(creature|artifact or creature|nonland permanent|artifact|permanent)( you control)?(?:, except (.+?))?\.?$/i,
     build: (m) => {
-      const atom = { kind: 'tokenCopyOfTarget', target: m[1] ? 'creature you control' : 'creature', amount: 1 };
-      if (!m[2]) return atom;
-      const parsed = parseKeywordList(m[2]);
-      return parsed && parsed.keywords.length > 0 && !(parsed.protection && parsed.protection.length)
-        ? { ...atom, exceptKeywords: parsed.keywords }
-        : { kind: 'unparsed' };
+      const amount = /^a token/i.test(m[1]) ? 1 : toCount(m[1].split(' ')[0]);
+      if (!amount) return { kind: 'unparsed' };
+      const except = m[6] ? copyExceptionsOf(m[6]) : {};
+      if (!except) return { kind: 'unparsed' };
+      const target = `${m[2] ? 'another ' : ''}${m[3] ? 'nonlegendary ' : ''}${m[4].toLowerCase()}${m[5] ? ' you control' : ''}`;
+      return { kind: 'tokenCopyOfTarget', target, amount, ...except };
     }
   },
   {
@@ -5917,11 +6002,32 @@ export const parseEffectAtoms = (right) => {
   const sentences = String(right || '')
     // Reminder text in parentheses is never rules text.
     .replace(/\([^)]*\)/g, ' ')
-    .split(/(?<=\.)\s+/)
+    // EDHREC cluster 117 — and after a closing quote: `It gains haste and
+    // "When this token dies, draw a card." Sacrifice it …` (Jaxis) is two
+    // sentences, the first ending inside its quotation.
+    .split(/(?<=\.)\s+|(?<=\.")\s+(?=[A-Z])/)
     .map(s => s.trim().replace(/\.$/, ''))
     .filter(Boolean);
 
   let atoms = sentences.flatMap(sentence => parseSentence(sentence));
+
+  // EDHREC cluster 117 — the token riders with a bare pronoun. "It gains
+  // haste." after a token copy is about the TOKEN (Orthion); so is "It gains
+  // haste until end of turn." (Molten Duplication), which after any other
+  // sentence keeps meaning the target or the trigger's subject. A bare rider
+  // with no minting sentence before it (past other token riders) re-reads as
+  // unparsed, for the reason the end-step rider below gives.
+  if (atoms.some(a => (a.kind === 'lastTokenKeywords' && a.bare) || a.kind === 'grantHasteIt' || a.kind === 'grantKeywordsIt')) {
+    const MINTS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken'];
+    const RIDERS = ['lastTokenKeywords', 'lastTokenAtNextEndStep'];
+    const afterMint = (i) => { let j = i - 1; while (j >= 0 && RIDERS.includes(atoms[j].kind)) j -= 1; return j >= 0 && MINTS.includes(atoms[j].kind); };
+    atoms = atoms.map((a, i) => {
+      if (a.kind === 'lastTokenKeywords' && a.bare) return afterMint(i) ? a : { kind: 'unparsed', raw: a.raw };
+      if ((a.kind === 'grantHasteIt' || (a.kind === 'grantKeywordsIt' && !(a.protection || []).length && a.keywords?.length)) && afterMint(i))
+        return { kind: 'lastTokenKeywords', keywords: a.kind === 'grantHasteIt' ? ['haste'] : a.keywords, untilEndOfTurn: true, raw: a.raw };
+      return a;
+    });
+  }
 
   // 0.8.4 S16 — "Sacrifice it at the beginning of the next end step" is a
   // rider on the token the sentence before it minted (The Fire Crystal). With
@@ -8801,6 +8907,8 @@ const legalForFilter = (filter) => {
     else if (/\battacking\b/.test(want) && !c?.attacking) return false;
     else if (/\bblocking\b/.test(want) && !c?.blocking) return false;
     if (excludedTypes.some(type=>new RegExp(`\\b${type}\\b`).test(tl))) return false;
+    // EDHREC cluster 117 — "nonlegendary" (Kiki-Jiki's target).
+    if (/\bnonlegendary\b/.test(want) && /\blegendary\b/.test(tl)) return false;
     if (nonbasic && tl.includes('land') && /\bbasic\b/.test(tl)) return false;
     if (want.includes('with a +1/+1 counter on it') && !(normalizeCounters(c)['+1/+1']>0)) return false;
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
@@ -10796,6 +10904,41 @@ const damageSourceSnapshot = (sourceCard) => sourceCard
   ? { ...sourceCard }
   : null;
 
+// EDHREC cluster 117 — the copy exceptions `copyExceptionsOf` read, applied to
+// a token copy's recipe (CR 707.9b: they are copiable values of the token).
+// "except it has haste" is written as text, the grant 0.8.4 S16 made; a
+// replaced P/T drops a CDA that would define it (CR 707.9d), as
+// tokenCopyOfHost's exceptPT does.
+const COPY_LETTER_WORDS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+const applyCopyExceptions = (spec, e, source) => {
+  if (e.exceptKeywords?.length) {
+    const add = e.exceptKeywords.map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
+    spec.rulesText = [String(spec.rulesText || '').trim(), add].filter(Boolean).join('\n');
+    if (Array.isArray(spec.keywords)) spec.keywords = [...new Set([...spec.keywords, ...e.exceptKeywords])];
+  }
+  if (e.nonLegendary) spec.typeLine = String(spec.typeLine || '').replace(/\bLegendary\s+/i, '');
+  if (e.addTypes?.length) spec.typeLine = addTypesToLine(spec.typeLine, e.addTypes);
+  if (e.addSubtypes?.length) {
+    const line = String(spec.typeLine || '');
+    const missing = e.addSubtypes.filter(t => !new RegExp(`\\b${t}\\b`).test(line.split('—')[1] || ''));
+    if (missing.length) spec.typeLine = line.includes('—') ? `${line} ${missing.join(' ')}` : `${line} — ${missing.join(' ')}`;
+  }
+  if (e.exceptPT) {
+    spec.rulesText = String(spec.rulesText || '').split('\n').filter(line => !parseCdaStats(source, line)).join('\n');
+    spec.power = e.exceptPT.power;
+    spec.toughness = e.exceptPT.toughness;
+  }
+  if (e.addColors?.length) {
+    spec.colors = [...new Set([...(Array.isArray(spec.colors) ? spec.colors : []), ...e.addColors])];
+    if (!spec.color) spec.color = COPY_LETTER_WORDS[e.addColors[0]] || '';
+  }
+  if (e.addedAbilities?.length) {
+    spec.rulesText = [String(spec.rulesText || '').trim(), ...e.addedAbilities].filter(Boolean).join('\n');
+    spec.copyAddedAbilities = [...(spec.copyAddedAbilities || []), ...e.addedAbilities];
+  }
+  return withTransformCopyExceptions(spec, e);
+};
+
 export const toMutations = (ability, ctx = {}) => {
   // EDHREC cluster 60 — the typed graveyard exile with riders is RUNG-ONLY
   // (resolution.js resolveGraveyardExile): emitted inline, the exile would
@@ -12384,8 +12527,9 @@ export const toMutations = (ability, ctx = {}) => {
       // snapshot (the E8 pay-gate rung passes it); silence without one.
       case 'tokenCopyOfSubject': {
         // 0.7.1 Q1 — through the shared minter. Same six fields, one definition.
+        // EDHREC cluster 117 — with its copy exceptions (Miirym's nonlegendary copy).
         const spec = tokenCopySpec(ctx.subject, { controller, amount: 1 });
-        if (spec) out.push(spec);
+        if (spec) out.push(applyCopyExceptions(spec, e, ctx.subject));
         break;
       }
 
@@ -12400,15 +12544,7 @@ export const toMutations = (ability, ctx = {}) => {
         const amount = (ctx.sourceCard?.isKicked && e.kickedAmount) ? e.kickedAmount : (e.amount || 1);
         const spec = tokenCopySpec(target, { controller, amount });
         if (!spec) break;
-        // 0.8.4 S16 — "except it has haste": the text is the grant, as for
-        // lastTokenKeywords below.
-        if (e.exceptKeywords?.length) {
-          const add = e.exceptKeywords.map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
-          spec.rulesText = [String(spec.rulesText || '').trim(), add].filter(Boolean).join('\n');
-          if (Array.isArray(spec.keywords)) spec.keywords = [...new Set([...spec.keywords, ...e.exceptKeywords])];
-        }
-        if (e.nonLegendary) spec.typeLine = String(spec.typeLine || '').replace(/\bLegendary\s+/i, '');
-        out.push(withTransformCopyExceptions(spec,e));
+        out.push(applyCopyExceptions(spec, e, target));
         break;
       }
       // 0.8.4 S16 — "This land becomes a copy of target land, except it has
@@ -12507,6 +12643,11 @@ export const toMutations = (ability, ctx = {}) => {
         // A separate grant isn't part of the token's copiable text.
         const last = out[out.length - 1];
         if (!last || last.type !== 'CREATE_TOKEN') break;
+        // EDHREC cluster 117 — a granted quoted ability ("It gains haste and
+        // "When this token dies, draw a card."", Jaxis) is written into the
+        // token's text, where the trigger rungs read it. An approximation in
+        // one direction only: a later copy of that token would copy the line.
+        if (e.addedAbility) last.rulesText = [String(last.rulesText || '').trim(), e.addedAbility].filter(Boolean).join('\n');
         last.grantedKeywords = [...new Set([...(last.grantedKeywords || []), ...e.keywords])];
         if (e.untilEndOfTurn) last.temporaryKeywords = [...new Set([...(last.temporaryKeywords || []), ...e.keywords])];
         else last.permanentKeywords = [...new Set([...(last.permanentKeywords || []), ...e.keywords])];

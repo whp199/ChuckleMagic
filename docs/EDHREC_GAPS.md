@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 115
+# EDHREC gaps after cluster 117
 
 The fixed top-1,000 audit has 41 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -209,6 +209,31 @@ decklists.
 escalate as mana (Collective Resistance pays {G} more per mode beyond the
 first) and spree (Return the Favor's "+ {1} —" lines are a costed modal whose
 copy mode and change-target mode are served one at a time).
+
+[Cluster 116](milestones/play-report-0240.md) fixed the 0.24.0 play report
+(the human's tax payment, engine-seat reanimation targets, Threefold
+Thunderhulk's Gnomes, Deflecting Swat's redirect).
+
+## Past the fixed top 1,000
+
+`node scripts/coverage-report.mjs --top 3000 --dead-rows dead.json` surveys the
+live ranking (the `--top` cap is 5,000; the fixed top-1,000 cache is keyed per
+N and unaffected) and writes every unserved clause with its full text for
+clustering. The live top 3,000 read 2,202/3,000 cards and 4,352/5,971 rows
+executable before cluster 117 — a long tail. The largest shared families, by
+rows and by play rank: token copies with riders; the pitch alternative costs
+(Force of Will's family and the evoke elementals, cast only for mana today);
+extra turns; damage prevention ("prevent all combat damage"); ward paid other
+than with mana; equipment granting a quoted ability; ninjutsu; toxic; Station
+and Warp; offspring, foretell, living weapon, reconfigure and umbra armor; and
+the unreachable back faces of transforming cards.
+
+[Cluster 117](milestones/edhrec-token-copies.md) serves the token-copy
+vocabulary (Kiki-Jiki, Molten Duplication, Quantum Misalignment,
+Electroduplicate, Orthion, Jaxis's activation, The Jolly Balloon Man, Miirym,
+Extravagant Replication, Three Steps Ahead) and three clones (Clever
+Impersonator, Glasspool Mimic, Phantasmal Image): the live top 3,000 reads
+2,215/3,000 and 4,367/5,971.
 
 The fixed set now has 973 executable buckets and 1,772/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
