@@ -1,5 +1,24 @@
 # ChuckleMagic — Project State
 
+**Release 0.25.0 — Mirrors and Mists (2026-09-22).** The desktop app updates
+itself ([the update checker](milestones/update-checker.md): a startup check
+that can be turned off, a manual check on the version number, Download and
+install, Restart to update — the Windows installer and the AppImage in place,
+the .deb by its download page), and the Commander work moves past the fixed top
+1,000 with [the token-copy vocabulary](milestones/edhrec-token-copies.md)
+(cluster 117) and [the prevention family](milestones/edhrec-prevention.md)
+(cluster 118). See the [release notes](milestones/mirrors-and-mists-0250.md).
+
+Validation: 11,571 passing tests plus one expected failure across 639 files;
+lint and the vite build pass with the standing warnings. The fixed audit (973
+executable buckets, 1,772/1,825 served rows, 41 gap cards), the seven presets
+and the supplied corpus (289/310, 521/586) are unchanged with no regressions;
+the live top 3,000 reads 2,226/3,000 cards and 4,381/5,971 rows (2,202 /
+4,352 before cluster 117). 0.25.0 is the release baseline; later releases can
+arrive through the in-app updater. Next by frequency past the top 1,000:
+Station and Warp, the pitch alternative costs, extra turns, toxic, ninjutsu,
+ward paid other than with mana. Neither support milestone is complete.
+
 **Release 0.24.1 — Paid in Full (2026-09-22).** A patch release for the
 five failures of [the 0.24.0 play report](milestones/play-report-0240.md)
 (cluster 116): the human's Pay button for every intervention tax (the partial

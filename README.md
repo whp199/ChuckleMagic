@@ -10,7 +10,14 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.24.1 — Paid in Full** fixes five failures reported from a
+Version **0.25.0 — Mirrors and Mists** updates itself: the desktop app checks
+for new releases and, when you choose, downloads and installs them. It also
+takes the Commander work past the fixed top 1,000 with the token-copy
+vocabulary (Kiki-Jiki, Molten Duplication, Orthion, Miirym, Clever
+Impersonator …) and the prevention family (Iroas, Fog Bank, Obscuring Haze,
+Riot Control …) ([release notes](docs/milestones/mirrors-and-mists-0250.md)).
+
+Version 0.24.1 — Paid in Full fixed five failures reported from a
 four-seat game: the human's Pay button for Rhystic Study and every other
 "unless that player pays" tax, reanimation spells and abilities cast by AI
 seats (Zombify, Unburial Rites, Priest of Fell Rites), Threefold
@@ -78,9 +85,8 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.24.1 includes Commander rules clusters 109–115 and the fixes from
-the 0.24.0 play report. See the [release notes](docs/milestones/paid-in-full-0241.md)
-and the [0.24.0 notes](docs/milestones/halves-and-offers-0240.md).
+Version 0.25.0 includes Commander rules clusters 109–118, the fixes from the
+0.24.0 play report and the in-app updater. See the [release notes](docs/milestones/mirrors-and-mists-0250.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
