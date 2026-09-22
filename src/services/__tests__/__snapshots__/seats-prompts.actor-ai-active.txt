@@ -87,9 +87,9 @@ These are NOT in your hand. Each may be cast with CAST_SPELL using its id, and t
 Commander: "Chandra, Torch of Defiance"
 Times Cast: 0
 
--- GRAVEYARDS --
-Your Graveyard (AI): Murder
-Player Graveyard: Cultivate
+-- GRAVEYARDS (a spell or ability that targets a card in a graveyard takes its ID here) --
+Your Graveyard (AI): [ID: ai_g1] "Murder"
+Player Graveyard: [ID: player_g1] "Cultivate"
 
 -- EXILE ZONE --
 Your Exile: Lightning Bolt

@@ -1571,7 +1571,10 @@ const main = async () => {
   // instrument — four decks, two of them personal, is an idiosyncratic sample
   // and it under-reported what was worth building next.
   if (topN) {
-    const n = Math.max(1, Math.min(1000, parseInt(topN, 10) || 200));
+    // Past the fixed top 1,000 (cached as its own ranking and never busted by
+    // a wider run: the cache is keyed per N) the survey toward arbitrary
+    // decklists reads further down the list.
+    const n = Math.max(1, Math.min(5000, parseInt(topN, 10) || 200));
     process.stderr.write(`fetching the EDHREC top ${n} …\n`);
     const cards = await fetchTopCommanderCards(n);
     results.push(analyseCards(`EDHREC top ${n} (most-played first)`, cards, engine, { ordered: true }));

@@ -233,6 +233,18 @@ export const parseManaCost = (manaCostStr) => {
   return cost;
 };
 
+/**
+ * A parsed cost with every field present: a partial literal (`{ generic: 1 }`)
+ * gains the empty pips, hybrid, Phyrexian and X of `parseManaCost('')`; a
+ * complete cost is returned as it came.
+ */
+export const completeManaCost = (cost) => {
+  if (cost?.pips && Array.isArray(cost.hybrid) && Array.isArray(cost.phyrexian) && cost.x !== undefined) return cost;
+  const empty = parseManaCost('');
+  return { ...empty, ...(cost || {}), pips: { ...empty.pips, ...(cost?.pips || {}) },
+    hybrid: cost?.hybrid || [], phyrexian: cost?.phyrexian || [], x: cost?.x ?? 0 };
+};
+
 /** Total number of mana a parsed cost demands (X counted at the value given). */
 export const totalManaCost = (cost, xValue = 0) =>
   cost.generic + cost.hybrid.length + (cost.phyrexian || []).length + cost.x * xValue +
@@ -823,6 +835,13 @@ export const isUsableManaSource = (card, ctx = {}) => {
  * ({B:1,G:1}); `leftover` is overproduction returned to the floating pool.
  */
 export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0, ctx = {}) => {
+  // Play report 2026-09-22 — a caller may hand the solver a PARTIAL cost: every
+  // intervention tax is `{ generic: N }` (Rhystic Study, Mystic Remora, the
+  // compiled Esper Sentinel family). The search reads `hybrid`, `phyrexian`,
+  // `pips` and `x`, and `[...undefined]` threw inside the human's Pay button,
+  // so clicking it did nothing at all. The AI's path merged parseManaCost('')
+  // in by hand; the solver now does it for every caller.
+  cost = completeManaCost(cost);
   if(!ctx.skipImprovise&&hasImprovise(ctx.spell,{...ctx,improviseGranted:cost.improvise}))return solveImprovisePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   if(!ctx.skipDelve&&hasDelve(ctx.spell))return solveDelvePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   if(!ctx.skipConvoke&&hasConvoke(ctx.spell))return solveConvokePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);

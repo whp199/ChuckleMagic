@@ -1363,15 +1363,13 @@ export const EFFECT_REGISTRY = [
       // corpus cards read the wider form: Reanimate, Necromancy, Animate Dead,
       // The Cruelty of Gix III, Coalstoke Gearhulk, From the Catacombs,
       // Captain N'ghathrod, Extract from Darkness, Breach the Multiverse.
+      // The pile rule is `reanimatePiles` (below the registry), shared with
+      // the fizzle gate and the engine seats' target check.
       const anyGraveyard = /from (?:a|its owner's) graveyard/.test(text);
-      // An ANY-graveyard effect reads EVERY seat's pile (four-seat series, 1D):
-      // own pile first so the default pick is unchanged for every card that was
-      // already working; the others follow in seat order, not interleaved.
       const own = asSeat(controller, 'ai');
-      const piles = anyGraveyard ? [own, ...seatsOf(state).filter(s => s !== own)] : [own];
-      const isCreature = (c) => (c.typeLine || '').toLowerCase().includes('creature');
+      const piles = reanimatePiles(state, source, controller);
       const pileOf = (seat) => (state[zoneKey(seat, 'Graveyard')] || []);
-      const creatures = piles.flatMap(seat => pileOf(seat).filter(isCreature));
+      const creatures = reanimateCandidates(state, source, controller);
 
       if (creatures.length === 0) {
         const where = piles.length > 2 ? 'any' : 'either';
@@ -1416,7 +1414,11 @@ export const EFFECT_REGISTRY = [
       // AI: reanimate the highest-MV creature, from either pile when the card
       // allows it — the AI reads the same pool the player is offered, so the
       // two sides cannot disagree about what the card can reach.
-      const best = [...creatures].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
+      // Play report 2026-09-22 — unless the seat NAMED its target when it
+      // cast the spell (a model seat does: "Zombify targeting Archon of
+      // Cruelty"); the fizzle gate has already held that card to this pool.
+      const named = item.targetCardId ? creatures.find(c => c.instanceId === item.targetCardId) : null;
+      const best = named || [...creatures].sort((a, b) => (b.cmc || 0) - (a.cmc || 0))[0];
       const fromSeat = piles.find(seat => pileOf(seat).some(c => c.instanceId === best.instanceId));
       const fromFoe = fromSeat !== own;
       const mutations = [
@@ -1817,6 +1819,39 @@ export const EFFECT_REGISTRY = [
     }
   }
 ];
+
+/**
+ * Play report 2026-09-22 — the piles a battlefield recursion reads: the
+ * controller's own for "your graveyard" (Zombify, Unburial Rites); every
+ * seat's for "a graveyard" (Reanimate — four-seat series 1D), own pile first
+ * so the default pick is unchanged, the others in seat order.
+ */
+export const reanimatePiles = (state, card, controller) => {
+  const own = asSeat(controller, 'ai');
+  const anyGraveyard = /from (?:a|its owner's) graveyard/.test(String(card?.rulesText || '').toLowerCase());
+  return anyGraveyard ? [own, ...seatsOf(state).filter(s => s !== own)] : [own];
+};
+
+/** The creature cards those piles hold — the pool the rung picks from. */
+export const reanimateCandidates = (state, card, controller) =>
+  reanimatePiles(state, card, controller).flatMap(seat => (state[zoneKey(seat, 'Graveyard')] || [])
+    .filter(c => (c.typeLine || '').toLowerCase().includes('creature')));
+
+/**
+ * An instant or sorcery the `reanimate` rung resolves whose clause TARGETS
+ * ("return target creature card from your graveyard" — Zombify, Unburial
+ * Rites, Reanimate), as opposed to Exhume's untargeted "each player puts a
+ * creature card". The rung still picks at resolution when no target was
+ * announced (the human's graveyard pick, the practice seat); a seat that
+ * names one is held to `reanimateCandidates` by the validator and the fizzle
+ * gate, and the rung returns that card.
+ */
+export const targetedReanimateSpell = (card) => {
+  if (!card || card.isAbility || card.isTrigger) return false;
+  if (!/\b(?:instant|sorcery)\b/i.test(card.typeLine || '')) return false;
+  if (!/\btarget\s+(?:[\w-]+\s+){0,3}creature\s+cards?\b/i.test(card.rulesText || '')) return false;
+  return matchEffect(card)?.id === 'reanimate';
+};
 
 /** Finds the scripted-effect entry for a card, if any. Trigger/ability
  * wrappers are matched on their ORIGINAL card's text (an ETB tutor trigger

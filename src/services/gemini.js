@@ -37,7 +37,7 @@ import { playerProfilePrompt } from './preferences';
 // `ai`); the judge and the enactor run on the real state. Every new section,
 // label and line a pod adds is emitted only when more than one opponent is
 // live, so the two-seat prompts are byte-identical (seats-prompts pins them).
-import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman, seatPersonaId } from '../engine/seats';
+import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman, seatPersonaId, isSeatId } from '../engine/seats';
 import { chooseOpponent, threatScores } from '../engine/threat';
 import { attackersAimedAt } from '../engine/attackers';
 import { compiledSpellTargetSpec } from '../engine/abilities';
@@ -46,6 +46,7 @@ import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
 // EDHREC cluster 114 — a split card in hand is cast as one half the model names.
 import {castableHalves, splitFacesOf} from '../engine/splitFaces';
+import { targetedReanimateSpell } from '../engine/effects';
 
 /**
  * 4C (plan §8.2) — THE BOARD BUDGET, in characters of rendered prompt.
@@ -318,6 +319,9 @@ export const compileGameStatePrompt = (gameState, personality) => {
       if (compiledSpellTargetSpec(c)?.zone === 'players') {
         desc += ` | Cast target: pass targetCardId as one of these player seats: ${zoneTargetCandidates(gameState,compiledSpellTargetSpec(c),'ai').map(c=>c.instanceId).join(', ')}.`;
       }
+      // Play report 2026-09-22 — a targeted reanimation spell names its
+      // graveyard target by ID (Zombify, Unburial Rites, Reanimate).
+      if (targetedReanimateSpell(c)) desc += ` | Cast target: pass targetCardId as the [ID] of a creature card in ${/from (?:a|its owner's) graveyard/i.test(c.rulesText || '') ? 'any' : 'your'} graveyard (GRAVEYARDS section); omit it and the most expensive one is returned.`;
       const groups=groupedSpellTargets(c);
       if(groups)desc+=` | Cast targets: pass targetGroups: [{group: zero-based category, targetId: your graveyard card ID}]. Categories: ${groups.types.map((type,i)=>`${i}=${type}`).join(', ')}. Each category is optional and occurs at most once; [] chooses none. A multitype card can fill several categories.`;
       if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
@@ -340,15 +344,29 @@ export const compileGameStatePrompt = (gameState, personality) => {
   };
 
   // Format Helper: list stack items
+  // Play report 2026-09-22 — a graveyard card is a legal TARGET for
+  // reanimation and graveyard hate, and a target is named by its ID; the
+  // section listed names only, so a model cast Zombify "targeting" a name.
+  const graveList = (cards) => (cards || []).map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty';
+  // A seat target reads as the seat it is — and the viewing seat as YOU. A
+  // model redirecting one of fourteen Archon of Cruelty triggers read
+  // "Target card ID: ai" and had to work out that meant itself.
+  const stackTargetLabel = (id) => {
+    if (!isSeatId(id)) return id;
+    if (id === 'ai') return 'YOU (seat "ai")';
+    return legacy ? 'the human player' : seatTag(id);
+  };
   const formatStack = (stackList) => {
     if (!stackList || stackList.length === 0) return 'Empty';
     return stackList.map((item, index) => {
       const c = item.card;
-      let desc = `[Position ${index + 1} (Top of Stack)] [ID: ${item.instanceId}] "${c.name}" (Controlled by: ${item.controller.toUpperCase()}) - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
+      // Only the LAST item is the top: every line used to say "(Top of Stack)".
+      const where = index === stackList.length - 1 ? 'Top of Stack' : index === 0 ? 'Bottom of Stack' : 'below the top';
+      let desc = `[Position ${index + 1} (${where})] [ID: ${item.instanceId}] "${c.name}" (Controlled by: ${item.controller.toUpperCase()}) - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       if (item.targetCardIds && item.targetCardIds.length > 1) {
-        desc += ` | Target card IDs: ${item.targetCardIds.join(', ')}`;
+        desc += ` | Targets: ${item.targetCardIds.map(stackTargetLabel).join(', ')}`;
       } else if (item.targetCardId) {
-        desc += ` | Target card ID: ${item.targetCardId}`;
+        desc += ` | Target: ${stackTargetLabel(item.targetCardId)}`;
       }
       if (item.countered) {
         desc += ' [COUNTERED - Will do nothing on resolution]';
@@ -450,7 +468,7 @@ ${(() => {
         const single = seq ? null : triggerTargetSpec(ability);
         const aimHint = seq
           ? ` (targets ${seq.map(s => s.label).join(', then ')} — pass targetCardIds: [first, second] in that order)`
-          : (single ? ` (targets ${single.label || single.hint} — pass targetCardId)` : '');
+          : (single ? ` (targets ${single.label || single.hint} — pass targetCardId${single.zone === 'graveyard' ? ": that card's [ID] from the GRAVEYARDS section" : ''})` : '');
         let spendingHint = '';
         if(allocatedManaShape(ability))spendingHint=' (optional manaAllocation: {W:0,U:0,B:0,R:0,G:0}, with counts totaling X before mana multipliers; omit for automatic colors)';
         if (ability.borrowedGrant?.blueAsAnyColor && ability.borrowedGrant.controller === 'ai') spendingHint = ' (you may spend blue mana as mana of any color for this ability)';
@@ -586,9 +604,9 @@ ${legacy
       `-- COMMAND ZONE (${seatTag(s)}) --\n${commanderEntries(gameState[zoneKey(s,'CommandZone')]).map(e=>`Commander: "${e.commander.name}"\nTimes Cast: ${e.taxCount}`).join('\n') || 'Commander: "None"\nTimes Cast: 0'}`
     ).join('\n\n')}
 
--- GRAVEYARDS --
-Your Graveyard (AI): ${aiGraveyard.map(c => c.name).join(', ') || 'Empty'}
-${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Graveyard: ${zoneOf(s, 'Graveyard').map(c => c.name).join(', ') || 'Empty'}`).join('\n')}
+-- GRAVEYARDS (a spell or ability that targets a card in a graveyard takes its ID here) --
+Your Graveyard (AI): ${graveList(aiGraveyard)}
+${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Graveyard: ${graveList(zoneOf(s, 'Graveyard'))}`).join('\n')}
 
 -- EXILE ZONE --
 Your Exile: ${aiExile.map(c => c.name+archiveNote(c)).join(', ') || 'Empty'}
@@ -1875,11 +1893,16 @@ export const queryAiEnactor = async (apiKey, gameState, stackItem, options = {})
 
   const prompt = compileEnactResolutionPrompt(gameState, stackItem);
   try {
-    const parsed = await callLlmForJson(apiKey, prompt, {
+    let parsed = await callLlmForJson(apiKey, prompt, {
       systemMessage: 'You are a certified Level 3 Magic: The Gathering Tournament Rules Judge officiating a match. Return strictly valid JSON containing game mutations.',
       temperature: 0.1, purpose: 'enactor', signal: options.signal ?? null,
       seat: options.seat, persona: options.persona
     });
+    // Play report 2026-09-22 — a reply that IS the mutation list (a bare
+    // array of mutation objects) is that list; Threefold Thunderhulk's Gnomes
+    // were refused for the missing wrapper. The mutation validator still
+    // judges every entry.
+    if (Array.isArray(parsed) && parsed.every(m => m && typeof m === 'object' && typeof m.type === 'string')) parsed = { mutations: parsed };
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.mutations)) {
       throw new Error('Enactor response missing a valid "mutations" array.');
     }

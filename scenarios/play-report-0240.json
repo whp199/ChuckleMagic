@@ -1,0 +1,18 @@
+{
+ "name": "play-report-0240",
+ "note": "The 0.24.0 play report: the human pays Rhystic Study's {1} with the real Pay button and declines Esper Sentinel's compiled tax; an engine seat casts Zombify naming a graveyard card by id (a card name is refused with the legal ids); an engine seat's Deflecting Swat moves an Archon of Cruelty trigger aimed at itself to another opponent; Threefold Thunderhulk makes Gnomes equal to its power when it attacks.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "liliana" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "chandra" }
+ ],
+ "player": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest", "Forest"] },
+ "ai": { "library": ["Swamp", "Swamp", "Swamp", "Swamp"] },
+ "ai2": { "library": ["Plains", "Plains", "Plains", "Plains"] },
+ "ai3": { "library": ["Mountain", "Mountain", "Mountain", "Mountain"] }
+}

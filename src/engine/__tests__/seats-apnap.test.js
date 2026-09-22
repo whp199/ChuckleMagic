@@ -229,6 +229,9 @@ describe('the intervention fork asks the actor\'s KIND, and an AI seat pays from
     expect(res.state.pendingTaxRequests).toEqual([{
       type: 'taxChoice',
       cardName: 'Rhystic Study',
+      // The listener itself (play report 2026-09-22): a compiled tax is
+      // compiled back from it at the answer.
+      listenerId: state.ai2Battlefield[0].instanceId,
       listenerController: 'ai2',
       cost: { generic: 1 },
       prompt: 'Rhystic Study: pay {1} for your spell, or AI2 draws a card.',
@@ -285,6 +288,7 @@ describe('the intervention fork asks the actor\'s KIND, and an AI seat pays from
     expect(human.state.pendingTaxRequests).toEqual([{
       type: 'taxChoice',
       cardName: 'Rhystic Study',
+      listenerId: human.state.aiBattlefield[0].instanceId,
       listenerController: 'ai',
       cost: { generic: 1 },
       prompt: 'Rhystic Study: pay {1} for your spell, or AI draws a card.',

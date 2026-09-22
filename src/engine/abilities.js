@@ -770,6 +770,12 @@ export const parseTokenSpec = (sentence) => {
   }
   const opponentCount = text.match(/^create a number of (.+?) tokens equal to the number of opponents you have$/i);
   if (opponentCount) return parseTokenSpec(`create a ${opponentCount[1]} token for each opponent`);
+  // Play report 2026-09-22 — "create a number of <token> tokens equal to <X>"
+  // (Threefold Thunderhulk: "… equal to its power") is the where-tail form
+  // said the other way round: the same closed X vocabulary sizes it, and an
+  // amount outside it refuses exactly as a where-tail would.
+  const equalCount = text.match(/^create a number of (.+?) tokens equal to (.+?)\.?$/i);
+  if (equalCount) return parseTokenSpec(`create X ${equalCount[1]} tokens, where X is ${equalCount[2]}`);
   const perOpponent = text.match(/^(create (?:a|an|one) .+?) for each opponent(?: you have)?$/i);
   if (perOpponent) {
     const token = parseTokenSpec(perOpponent[1]);

@@ -2147,6 +2147,10 @@ const emitCardEvent = (state, event, ctx = {}) => {
               pendingTaxRequests: [...(updated.pendingTaxRequests || []), {
                 type: 'taxChoice',
                 cardName: listener.name,
+                // Play report 2026-09-22 — the listener itself, so a tax the
+                // registry does not name (a COMPILED intervention: Esper
+                // Sentinel's family) can be compiled back at the answer.
+                listenerId: listener.instanceId,
                 listenerController: side,
                 cost: iv.cost,
                 prompt: promptText,

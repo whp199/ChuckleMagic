@@ -2,7 +2,8 @@ import {canCastFromTop} from '../engine/libraryCasting';
 import {hasLandFace,landFaceForPlay} from '../engine/modalFaces';
 import {commanderIdentity,commanderEntry} from '../engine/commandZone';
 import { playableExiledLands } from '../engine/abilities';
-import { zoneTargetLegal } from '../engine/zoneTargets';
+import { zoneTargetLegal, zoneTargetCandidates } from '../engine/zoneTargets';
+import { targetedReanimateSpell, reanimateCandidates } from '../engine/effects';
 import { canCastAtInstantSpeed,printedCastTimingProblem } from '../engine/castingTiming';
 import {suspendActionError} from '../engine/suspendAction';
 // Validation layer between LLM output and game state. The model can hallucinate
@@ -221,12 +222,21 @@ const findOnBattlefield = (state, cardId) => {
   return hit ? { card: hit.card, side: hit.seat } : null;
 };
 
+// Play report 2026-09-22 — a refusal a model can act on names the legal ids.
+// "Choose a legal target in the required zone." was refused twice in a row
+// while the model's prompt had no graveyard ids to choose from at all.
+const idList = (cards, limit = 12) => {
+  const list = (cards || []).slice(0, limit).map(c => `${c.instanceId} ("${c.name}")`).join(', ');
+  return (cards || []).length > limit ? `${list}, …` : list;
+};
+
 /**
  * Validates one AI actor action against the current state.
  * Returns { ok, reason, action } — `action` may be normalized (e.g. corrected
  * addMana color). Affordability of CAST_SPELL is enforced in the applier via
  * solveManaPayment, so it isn't duplicated here.
  */
+
 export const validateAiAction = (state, action) => {
   if(state.pendingZoneTarget||state.pendingManaAllocation)return {ok:false,action,reason:'Finish announcing trigger targets before priority.'};
   if (!action || typeof action !== 'object' || !action.type) {
@@ -346,6 +356,18 @@ export const validateAiAction = (state, action) => {
       // left to the executor's top-of-stack pick, as it always was.
       if(zoneSpec?.zone==='stack'&&zoneSpec.counterFilter&&action.targetCardId&&!zoneTargetLegal(state,{...zoneSpec,sourceCard:card},'ai',action.targetCardId))return {ok:false,action,reason:`CAST_SPELL: "${card.name}" targets ${zoneSpec.hint}, and that object on the stack is not one.`};
       if(zoneSpec?.battlefieldIdentity&&!zoneTargetLegal(state,{...zoneSpec,zone:'battlefield',sourceCard:card},'ai',action.targetCardId))return {ok:false,action,reason:'CAST_SPELL requires a legal creature target.'};
+      // Play report 2026-09-22 — a targeted reanimation spell (Zombify,
+      // Unburial Rites): the target is a creature card in the pile the spell
+      // reaches, named by its ID. None named leaves the pick to the rung at
+      // resolution; a card NAME ("Archon of Cruelty") or a card outside the
+      // pool is refused with the legal ids, and with no creature card to
+      // target the spell cannot be cast at all (CR 601.2c).
+      if (targetedReanimateSpell(card)) {
+        const pool = reanimateCandidates(state, card, 'ai');
+        if (!pool.length) return { ok: false, action, reason: `CAST_SPELL: "${card.name}" needs a target creature card in a graveyard it can reach, and there is none.` };
+        if (action.targetCardId && !pool.some(c => c.instanceId === action.targetCardId))
+          return { ok: false, action, reason: `CAST_SPELL: "${card.name}" targets a creature card in a graveyard — pass targetCardId as one of these graveyard ids: ${idList(pool)}.` };
+      }
       if (!fixedTargetSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:'CAST_SPELL: choose the required number of distinct legal targets.',action};
       // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening).
       if (graveyardVariableSpec(card) && !graveyardVariableSelection(state, card, 'ai', action.targetCardIds || [], Math.max(0, parseInt(action.xValue, 10) || 0)))
@@ -696,7 +718,7 @@ export const validateAiAction = (state, action) => {
         return { ok: true, action: { ...action, abilityId: ability.id, targetCardIds: ids, targetCardId: action.targetCardId || ids[0] } };
       }
       if (['graveyard','players','damageTargets','stack'].includes(abilitySpec?.zone)) return zoneTargetLegal(state,{...abilitySpec,sourceCard:found.card},'ai',action.targetCardId)
-        ? {ok:true,action:{...action,abilityId:ability.id}} : {ok:false,action,reason:'Choose a legal target in the required zone.'};
+        ? {ok:true,action:{...action,abilityId:ability.id}} : {ok:false,action,reason:`ACTIVATE_ABILITY: "${found.card.name}"'s ability targets ${abilitySpec.hint || `something in the ${abilitySpec.zone} zone`} — pass targetCardId as one of: ${idList(zoneTargetCandidates(state,{...abilitySpec,sourceCard:found.card},'ai')) || 'none is legal right now'}.`};
       if (abilitySpec) {
         const tid = action.targetCardId || null;
         const hit = tid ? findOnBattlefield(state, tid) : null;

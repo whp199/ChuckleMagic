@@ -30,7 +30,51 @@ modes, the equipment combat-damage triggers, the draw-step family, the
 replacement family — then expand toward arbitrary valid Commander decks.
 Neither support milestone is complete.
 
-**2026-09-22 (after 0.23.0, latest) — EDHREC cluster 115, [the modal
+**2026-09-22 (after 0.24.0, latest) — cluster 116, [the 0.24.0 play
+report](milestones/play-report-0240.md).** Five failures from a four-seat
+game against model seats, each reproduced from the debug capture first.
+(1) `solveManaPayment` completes a partial cost (`completeManaCost`, rules.js)
+— every intervention tax is `{ generic: N }` and the human's Pay button threw
+on `[...cost.hybrid]`; the tax request carries `listenerId` and Tabletop's
+`handleTaxChoice` compiles a registry-less tax back from that card
+(`compileIntervention`), so a compiled tax (Esper Sentinel) is answered at all.
+(2) effects.js exports `reanimatePiles` / `reanimateCandidates` /
+`targetedReanimateSpell` (an instant or sorcery the `reanimate` entry resolves
+whose clause says "target … creature card"); `allTargetsInvalid` holds such a
+spell's named target to that pool instead of searching battlefields (every
+graveyard target read as gone and Zombify fizzled with a correct id); the
+`reanimate` resolve returns the NAMED card when one was named; aiValidation
+refuses a named target outside the pool with the legal ids (`idList`) and a
+cast with no creature card to target. (3) The ACTIVATE_ABILITY zone refusal
+names the ids it accepts (Priest of Fell Rites was refused twice with the
+bare "Choose a legal target in the required zone."). (4) `parseTokenSpec`
+reads "create a number of <token> tokens equal to <X>" as `create X …, where X
+is <X>` (Threefold Thunderhulk: `selfPower`); `queryAiEnactor` accepts a bare
+mutation array. (5) changeTarget.js `polarityOf`: the player-aimed harms
+(`opponentSequence`, `damageUnlessSacrifice`, `millPlayer`, `randomDiscard`,
+`discard`) and any `opponentOnly` slot are HARM; `aiChangeTarget` sends a
+harm aimed at the seat to the biggest threat (`threatScores`) and moves a
+harm aimed elsewhere only to a bigger threat; the practice seat's
+`protectiveChangeTarget` now casts Deflecting Swat on its own. Prompt:
+GRAVEYARDS lists `[ID: …] "Name"` for every card; a targeted reanimation spell
+in hand says to pass a graveyard id; a graveyard-target ability's hint points
+at the section; the stack says Top/Bottom/below the top (every line said
+"Top of Stack") and a seat target reads `YOU (seat "ai")` or the seat tag.
+Tests: `play-report-0240.test.js` (14), `play-report-0240-prompt.test.js`
+(3); pins updated: the two-seat prompt snapshots (the graveyard section
+only), seats-prompts' graveyard line, seats-apnap's tax requests
+(`listenerId`). Suite 11,529 + 1 expected fail / 635 files. Driven
+(`scripts/drive-play-report.mjs`, `scenarios/play-report-0240.json`, five
+scenes ×3). Audits: top 1,000 and presets unchanged; corpus 520 → 521/586
+(Threefold Thunderhulk's trigger); no regressions. Pod 86 s, 0 stalls, 0
+refusals. `coverage-report.mjs --top` now accepts up to 5,000 (the fixed
+top-1,000 cache is keyed per N and unaffected). DRIVE TRAPS: `holdAi(true)`
+does not hold a RESPONSE window (the practice seats answer a human pass);
+an attack needs the declare-attackers phase (`load({...,phase:
+'declareAttackers'})`); `do.zoneTarget('AI3','ai3')` names a player target;
+an engine seat's view relabels its OWN ids (`ai3_…` reads `ai_…`).
+
+**2026-09-22 (after 0.23.0) — EDHREC cluster 115, [the modal
 costs](milestones/edhrec-modal-costs.md).** "Escalate {G}" is an
 `additionalCost` with a MANA atom (`ESCALATE_MANA_LINE_RE`, beside the tap
 form); `additionalCastCosts` repeats it per mode beyond the first and

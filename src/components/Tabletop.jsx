@@ -52,7 +52,7 @@ import { blockDeclarationError, blockPairError, menaceError, assignAiBlocks } fr
 import { resolveCombatDamageStep } from '../engine/combatDamage';
 import { finishBlockDeclarations } from '../engine/combatDeclarations';
 import { finishResolutionCast } from '../engine/resolutionCast';
-import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
+import { getExtraLandAllowance, hasRegisteredTrigger, getInterventionByName, compileIntervention, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, fireUpkeepEndTriggers, beginPhaseTriggers, enterBattlefield,completeAsEntersChoice} from '../engine/mutations';
 import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from '../engine/events';
 import {orderNewControllerTriggers} from '../engine/triggerOrder';
@@ -8252,7 +8252,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const activeTaxRequest = (gameState?.pendingTaxRequests || [])[0] || null;
   const handleTaxChoice = (answer) => {
     if (!activeTaxRequest) return;
-    const entry = getInterventionByName(activeTaxRequest.cardName);
+    // Play report 2026-09-22 — a registry entry first (the same ladder
+    // events.js climbs), else the intervention COMPILED from the listener's
+    // own text. Before this a compiled tax (Esper Sentinel) found no entry
+    // and the request was simply cleared: neither answer did anything.
+    const entry = getInterventionByName(activeTaxRequest.cardName) || (() => {
+      const live = gameStateRef.current || gameState;
+      const listener = findPermanent(live, activeTaxRequest.listenerId)?.card ||
+        (live[zoneKey(activeTaxRequest.listenerController, 'Graveyard')] || []).find(c => c.instanceId === activeTaxRequest.listenerId) ||
+        findPermanentNamed(live, activeTaxRequest.cardName, { onlySeat: activeTaxRequest.listenerController })?.card;
+      return listener ? compileIntervention(listener) : null;
+    })();
     if (!entry) { // registry drifted — just clear the request
       setGameState(prev => ({ ...prev, pendingTaxRequests: (prev.pendingTaxRequests || []).slice(1) }));
       return;

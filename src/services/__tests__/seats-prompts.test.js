@@ -151,7 +151,7 @@ describe('3C — the four-seat actor prompt seats every opponent', () => {
     // Command zones, graveyards and exiles per seat.
     expect(prompt).toContain('-- COMMAND ZONE (Player (seat "player")) --\nCommander: "Muldrotha, the Gravetide"\nTimes Cast: 1');
     expect(prompt).toContain('-- COMMAND ZONE (Liliana (seat "ai2")) --\nCommander: "None"\nTimes Cast: 0');
-    expect(prompt).toContain('Liliana (seat "ai2") Graveyard: Murder');
+    expect(prompt).toContain('Liliana (seat "ai2") Graveyard: [ID: ai2_g1] "Murder"');
     expect(prompt).toContain('Chandra (seat "ai3") Exile: Empty');
     // Jace's free card sitting in Liliana's exile is castable and listed.
     expect(prompt).toContain('-- CASTABLE FROM EXILE OR YOUR GRAVEYARD (AI) --');

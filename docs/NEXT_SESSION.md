@@ -28,6 +28,25 @@ replacement family (Blightsteel Colossus, Dauthi Voidwalker, Mox Diamond,
 Gemstone Caverns) — then expand toward arbitrary valid Commander decks.
 Neither support milestone is complete.
 
+**Development checkpoint after 0.24.0: cluster 116 — the 0.24.0 play
+report (2026-09-22).** [The play-report milestone](milestones/play-report-0240.md)
+fixes five failures from a four-seat game against model seats: the human's
+Pay {1} for Rhystic Study (every intervention tax's partial cost threw in the
+mana solver) and compiled taxes such as Esper Sentinel's (their answer was
+dropped); targeted reanimation spells cast by an engine seat (Zombify and
+Unburial Rites fizzled because a graveyard target was looked for on the
+battlefield, and the prompt had no graveyard ids to name); Priest of Fell
+Rites' refusal now lists the ids; Threefold Thunderhulk's "a number of …
+tokens equal to its power"; and Deflecting Swat's redirect of an Archon of
+Cruelty trigger aimed at its caster. Validation: 11,529 passing tests plus
+one expected failure across 635 files; lint and the vite build pass with the
+standing warnings; the fixed audit and presets are unchanged, the supplied
+corpus gains one row (521/586), no regressions; five scenes driven in the
+dev browser through the real controls, three runs; a fresh four-seat
+Practice pod passed in 86 s with zero stalls or validator refusals. 0.24.0
+is the release baseline. Next: the survey past the fixed top 1,000 toward
+arbitrary decklists, most common mechanism first.
+
 **Development checkpoint after 0.23.0: cluster 115 — the modal costs
 (2026-09-22).** [The modal-costs milestone](milestones/edhrec-modal-costs.md)
 serves escalate as mana (Collective Resistance pays {G} more for each mode

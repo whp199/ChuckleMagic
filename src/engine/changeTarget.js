@@ -15,6 +15,7 @@ import { findPermanent, seatIsHuman, isSeatId } from './seats';
 import { applyMutations } from './mutations';
 import { observeTargetEvents } from './targetEvents';
 import { registerResumer } from './resumers';
+import { threatScores } from './threat';
 
 export const changeTargetForItem = item => {
   const ordinary=soleChangeTarget(compiledSpellEffects(item?.card));if(ordinary)return ordinary;
@@ -40,9 +41,16 @@ export const changeTargetOptions = (state, original) => {
     .map(c => ({ index, currentId: slot.id, targetId: c.instanceId, ...(slot.mode !== undefined ? { mode: slot.mode } : {}) })));
 };
 
+// Play report 2026-09-22 — the player-aimed harms: Archon of Cruelty's "target
+// opponent sacrifices …, discards a card, and loses 3 life" is one
+// `opponentSequence` atom with no `target` field, so it read as UNKNOWN and a
+// seat that Deflecting Swatted a trigger aimed at itself kept it there.
+const PLAYER_HARMS = ['opponentSequence', 'damageUnlessSacrifice', 'millPlayer', 'randomDiscard', 'discard'];
 const polarityOf = (original) => {
   const effects = original.card?.ability?.effects || compiledSpellEffects(original.card).flatMap(a => a.effects || []);
-  if (aimedPolarity(effects) === POLARITY.HARM || effects.some(e => ['damage', 'dividedDamage', 'destroy', 'exileTarget', 'bounce'].includes(e.kind))) return POLARITY.HARM;
+  if (aimedPolarity(effects) === POLARITY.HARM || effects.some(e => ['damage', 'dividedDamage', 'destroy', 'exileTarget', 'bounce', ...PLAYER_HARMS].includes(e.kind))) return POLARITY.HARM;
+  // A slot only an OPPONENT may fill is aimed at harm ("target opponent …").
+  if (aimedPolarity(effects) === POLARITY.UNKNOWN && copyTargetSlots(original).some(slot => slot.spec?.opponentOnly)) return POLARITY.HARM;
   return aimedPolarity(effects);
 };
 
@@ -60,7 +68,16 @@ export const aiChangeTarget = (state, original, controller, options) => {
     if (away.length === 0) return null;
     const theirs = away.filter(o => seatOfTarget(state, o.targetId) === original.controller);
     const pool = theirs.length ? theirs : away;
-    return pool.sort((a, b) => valueOf(b.targetId) - valueOf(a.targetId))[0];
+    // A PLAYER target goes to the biggest threat among the seats it may
+    // reach (the table's own ranking), a permanent to the most valuable.
+    const threat = new Map(threatScores(state, controller, { purpose: 'damage' }).map(row => [row.seat, row.score]));
+    const rank = (id) => isSeatId(id) ? (threat.get(id) ?? -Infinity) : valueOf(id);
+    const best = pool.sort((a, b) => rank(b.targetId) - rank(a.targetId))[0];
+    // A harm aimed at ANOTHER player moves only to a bigger threat: shuffling
+    // it between two opponents of equal standing gains this seat nothing.
+    if (isSeatId(best.targetId) && isSeatId(best.currentId) && best.currentId !== controller &&
+        rank(best.targetId) <= rank(best.currentId)) return null;
+    return best;
   }
   if (polarity === POLARITY.GIFT) {
     const mine = options.filter(o => seatOfTarget(state, o.targetId) === controller);

@@ -154,7 +154,7 @@ import { applyAiAction } from './aiExecutor';
 import { generateDummyActions } from '../services/dummyAi';
 import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
-import { matchEffect, getEffectTargetSpec } from './effects';
+import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
   toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
@@ -1491,6 +1491,15 @@ const allTargetsInvalid = (state, item) => {
   // arrives here never fizzles the permanent.
   if (!item.card?.isAbility && !item.card?.isTrigger && isPermanentCard(item.card) && !isAura(item.card) &&
       !compiledSpellTargetSpec(item.card) && !fixedSpellTargetSpec(item.card, state, item.controller)) return false;
+  // Play report 2026-09-22 — a targeted reanimation SPELL (Zombify, Unburial
+  // Rites) names a card in a GRAVEYARD. The battlefield search below cannot
+  // find one, so every such target read as gone and a model seat's Zombify
+  // fizzled with its Archon of Cruelty still in the pile. The target is
+  // illegal only when it is no longer in the pool the spell reaches.
+  if (targetedReanimateSpell(item.card)) {
+    const pool = reanimateCandidates(state, item.card, item.controller);
+    return !ids.some(id => pool.some(c => c.instanceId === id));
+  }
   const onStack = (id) =>
     (state.stack || []).some(s => s.instanceId !== item.instanceId &&
       (s.instanceId === id || s.card?.instanceId === id));
