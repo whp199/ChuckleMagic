@@ -135,7 +135,7 @@ import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { attachTransformServed } from './statics';
-import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsAi, allOf, seatOfPermanent, labelFor, isSeatId } from './seats';
+import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsAi, allOf, seatOfPermanent, labelFor, isSeatId, findPermanent } from './seats';
 // Step 3D — the AI controller's chooser for a "target opponent" atom (plan
 // §8.4), and the replacement layer the gain-equal-to-life-lost shape reads
 // its opponents' RECORDED losses through (§0.4 R13). threat.js reaches
@@ -2387,8 +2387,10 @@ const EFFECT_TEMPLATES = [
   // announced target and deals both creatures' damage at once (CR 701.12).
   // "another" rides the target phrase so triggerTargetSpec excludes the source.
   {
-    re: /^(?:this creature|this permanent|it) fights (another )?target (creature(?: [^.]*?)?)\.?$/i,
-    build: (m) => ({ kind: 'fight', target: `${m[1] ? 'another ' : ''}${m[2].trim()}` })
+    // EDHREC cluster 125 — "it fights up to one target creature you don't
+    // control" (Kogla, Apex Altisaur): the same atom, the target optional.
+    re: /^(?:this creature|this permanent|it) fights (up to one )?(another )?target (creature(?: [^.]*?)?)\.?$/i,
+    build: (m) => ({ kind: 'fight', target: `${m[2] ? 'another ' : ''}${m[3].trim()}`, ...(m[1] ? { optional: true } : {}) })
   },
   // EDHREC — "it deals that much damage to target opponent" (Brash Taunter's
   // damage-received trigger): the amount is the EVENT's, nowhere in the
@@ -2398,6 +2400,13 @@ const EFFECT_TEMPLATES = [
   {
     re: /^(?:it|this creature|this permanent) deals that much damage to (target opponent|target player|each opponent|each player|you)\.?$/i,
     build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: m[1].toLowerCase() })
+  },
+  // EDHREC cluster 125 — "this creature deals damage equal to its power to
+  // that player / each opponent" (Gleeful Arsonist, Giggling Skitterspike):
+  // the source's power as the damage resolves, carried as 'sourcePower'.
+  {
+    re: /^(?:it|this creature|this permanent) deals damage equal to its power to (each opponent|that player|target opponent|target player)\.?$/i,
+    build: (m) => ({ kind: 'damage', amount: 'sourcePower', target: m[1].toLowerCase() })
   },
   // 0.6.0 E10a — the villainous choice (CR 701.39): the OPPONENT facing
   // it chooses between the two options. Both options must parse whole or
@@ -5983,11 +5992,32 @@ export const parseEffectAtoms = (right) => {
   const fightPump=wholeText.match(/^target creature you control gets \+(\d+)\/\+(\d+) until end of turn\. It fights (up to one )?target creature (you don'?t control|an opponent controls)\.?$/i);
   if(fightPump)return [{kind:'fightPump',targets:['creature you control',`creature ${fightPump[4].toLowerCase().replace(/’/g,"'")}`],
     power:Number(fightPump[1]),toughness:Number(fightPump[2]),secondOptional:!!fightPump[3],raw:wholeText}];
-  const fightSpell=wholeText.match(/^target creature you control fights (up to one )?target creature (you don'?t control|an opponent controls)\.?$/i);
-  if(fightSpell)return [{kind:'fightPump',targets:['creature you control',`creature ${fightSpell[2].toLowerCase().replace(/’/g,"'")}`],
+  // EDHREC cluster 125 — and "fights another target creature" (Ulvenwald
+  // Tracker): any other creature, the distinctness the sequenced targets keep.
+  const fightSpell=wholeText.match(/^target creature you control fights (up to one )?(?:another )?target creature(?: (you don'?t control|an opponent controls))?\.?$/i);
+  if(fightSpell)return [{kind:'fightPump',targets:['creature you control',fightSpell[2]?`creature ${fightSpell[2].toLowerCase().replace(/’/g,"'")}`:'creature'],
     power:0,toughness:0,secondOptional:!!fightSpell[1],raw:wholeText}];
   if(/^target creature you control deals damage equal to its power to each other creature and each opponent\.?$/i.test(wholeText))
     return [{kind:'targetPowerSweep',target:'creature you control',raw:wholeText}];
+  // EDHREC cluster 125 — Ezuri's Predation: "For each creature your opponents
+  // control, create a 4/4 green Phyrexian Beast creature token. Each of those
+  // tokens fights a different one of those creatures." Rung-only (fight.js).
+  const predation=wholeText.match(/^for each creature your opponents control, (create an? .+? creature token)\. each of those tokens fights a different one of those creatures\.?$/i);
+  if(predation){const token=parseTokenSpec(predation[1]);if(token&&token.amount===1)return [{kind:'tokensFightOpponents',token,raw:wholeText}];}
+  // EDHREC cluster 125 — the one-sided "bite": "Target creature you control
+  // deals damage equal to its power to target creature [or planeswalker] you
+  // don't control" (Rabid Bite, Stump Stomp, Bite Down), with Ram Through's
+  // trample excess and Infectious Bite's trailing poison. The fight spell's
+  // shape with `oneSided`: only the first target deals damage (fight.js).
+  const bite=wholeText.match(/^target creature you control deals damage equal to its power to (up to one )?target (creature or planeswalker|creature|planeswalker) (you don'?t control|an opponent controls)(?:\.\s+(.+?))?\.?$/i);
+  if(bite){
+    const tail=(bite[4]||'').trim();
+    const trampleExcess=/^if the creature you control has trample, excess damage is dealt to that creature'?s controller instead$/i.test(tail);
+    const after=tail&&!trampleExcess?parseEffectAtoms(tail):[];
+    if(!after.some(a=>a.kind==='unparsed'))return [{kind:'fightPump',oneSided:true,
+      targets:['creature you control',`${bite[2].toLowerCase()} ${bite[3].toLowerCase().replace(/’/g,"'")}`],
+      power:0,toughness:0,secondOptional:!!bite[1],...(trampleExcess?{trampleExcess:true}:{}),...(after.length?{after}:{}),raw:wholeText}];
+  }
   // EDHREC — imprint from hand (Chrome Mox, Isochron Scepter): "you may exile a
   // <filter> card from your hand" as a trigger effect, and the Scepter's copy
   // window. Both rung-only (engine/imprintHand.js); the filter rides the atom.
@@ -6837,6 +6867,8 @@ const splitTriggerClause = (clause, card) => {
   // their second spell each turn, you draw a card." The compound's commas
   // are not the boundary either.
   masked = masked.replace(OPPONENT_SECOND_EVENT_RE, (m) => m.replace(/,/g, '\u0001'));
+  // EDHREC cluster 125 — Giggling Skitterspike: "attacks, blocks, or becomes the target of a spell".
+  masked = masked.replace(/^whenever this creature attacks, blocks, or becomes the target of a spell\b/i, (m) => m.replace(/,/g, '\u0001'));
   const idx = masked.indexOf(',');
   if (idx === -1) return null;
   return {
@@ -7336,6 +7368,8 @@ const classifyClause = (clause, card, index) => {
       ...(/^whenever you attack a player$/i.test(split?.trigger || '') ? { playerAttack: 'own' } : {}),
       ...(/^whenever an opponent attacks another one of your opponents$/i.test(split?.trigger || '') ? { playerAttack: 'opponent' } : {}),
       ...(/^whenever a goaded creature attacks$/i.test(split?.trigger || '') ? { goadedAttack: true } : {}),
+      // EDHREC cluster 125 — Giggling Skitterspike's three-event compound.
+      ...(/^whenever this creature attacks, blocks, or becomes the target of a spell$/i.test(split?.trigger || '') ? { attackBlockOrSpellTargeted: true } : {}),
       ...(/^whenever an attacking creature you control or a blocking creature an opponent controls dies$/i.test(split?.trigger || '')
         ? { combatDeathRoles: true } : {}),
       ...(boardCondition?{interveningIf:{kind:'boardTrigger',condition:boardCondition.kind}}:{}),
@@ -8816,7 +8850,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   'changeTarget', 'counterUnlessPay',
   // EDHREC — the fight family and the target-power sweep (engine/fight.js).
-  'fight', 'fightPump', 'targetPowerSweep',
+  'fight', 'fightPump', 'targetPowerSweep', 'tokensFightOpponents',
   // EDHREC — imprint from hand and the imprinted copy (engine/imprintHand.js).
   'imprintFromHand', 'imprintCopyCast',
   // EDHREC — the reanimation Aura's entry return (engine/reanimationAura.js).
@@ -9089,7 +9123,7 @@ export const compiledSpellEffects = (card) => {
   // target-power sweep (Chandra's Ignition) are rung-only: engine/fight.js
   // reads the announced targets and deals the damage, so the spell passes
   // through whole for that rung — the soleAnyTargetDamage escape one line up.
-  if (abilities.length === 1 && (fightSpellShape(abilities) || targetPowerSweepShape(abilities))) return abilities;
+  if (abilities.length === 1 && (fightSpellShape(abilities) || targetPowerSweepShape(abilities) || predationShape(abilities))) return abilities;
   if (abilities.some(a => (a.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind)))) return [];
 
   // 0.6.0 E9a — putLandFromHand mirrors the pay-gate escape: a spell whose
@@ -10288,6 +10322,8 @@ export const decisionServedActivated = (ability) => {
   // EDHREC — the activated fight (Brash Taunter): engine/fight.js deals both
   // creatures' damage at once from the announced target; nothing emits inline.
   if (soleFight(ability)) return true;
+  // EDHREC cluster 125 — the two-target fight or bite ability (Domri's −2, Ulvenwald Tracker).
+  if (soleFightPumpAbility(ability)) return true;
   // EDHREC — Isochron Scepter's copy window (engine/imprintHand.js).
   if (soleImprintCopyCast(ability)) return true;
   // EDHREC — Sensei's Divining Top's "{1}: Look at the top three cards of your
@@ -10581,11 +10617,20 @@ export const soleAnyTargetDamage = (ability) => {
  * validators and the rung alike.
  */
 export const soleFight = (ability) =>
-  ['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'fight'
+  // EDHREC cluster 125 — a trigger too ("When Kogla enters, it fights up to one target creature you don't control").
+  ['activated', 'loyalty', 'triggered'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'fight'
+    ? ability.effects[0] : null;
+/** EDHREC cluster 125 — an activated or loyalty ability whose one effect is the two-target fight or bite (Domri, Anarch of Bolas's −2; Ulvenwald Tracker). */
+export const soleFightPumpAbility = (ability) =>
+  ['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'fightPump'
     ? ability.effects[0] : null;
 export const fightSpellShape = (abilities) =>
   abilities?.length === 1 && abilities[0].kind === 'spell' && abilities[0].effects?.length === 1 &&
   abilities[0].effects[0].kind === 'fightPump' ? abilities[0].effects[0] : null;
+/** EDHREC cluster 125 — Ezuri's Predation's tokens that fight the opponents' creatures, one each. */
+export const predationShape = (abilities) =>
+  abilities?.length === 1 && abilities[0].kind === 'spell' && abilities[0].effects?.length === 1 &&
+  abilities[0].effects[0].kind === 'tokensFightOpponents' ? abilities[0].effects[0] : null;
 export const targetPowerSweepShape = (abilities) =>
   abilities?.length === 1 && abilities[0].kind === 'spell' && abilities[0].effects?.length === 1 &&
   abilities[0].effects[0].kind === 'targetPowerSweep' ? abilities[0].effects[0] : null;
@@ -10705,6 +10750,8 @@ export const soleDamagedPlayerImpulse = (ability) => {
 
 export const decisionServedTrigger = (ability) => {
   if(counterStorageShape(ability))return true;
+  // EDHREC cluster 125 — the fight trigger (Kogla, Apex Altisaur): engine/fight.js.
+  if (ability?.kind === 'triggered' && soleFight(ability)) return true;
   // EDHREC cluster 110 — Forgotten Ancient's counter division: the announcement collects targets and shares, the rung moves them.
   if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'dividedCounters') return true;
   if(ability?.kind==='triggered'&&millSelectionShape(ability))return true;
@@ -12547,8 +12594,15 @@ export const toMutations = (ability, ctx = {}) => {
         // preset for non-finite mutation amounts.
         // EDHREC — "that much damage" (Brash Taunter) is the firing event's
         // amount; the pre-scan refused the list when no event carried one.
-        const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : Number(e.amount);
+        // EDHREC cluster 125 — 'sourcePower': the source permanent's power as
+        // it stands now (its last known power once it has left).
+        const livePower = () => {
+          const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
+          return Math.max(0, live ? effectiveStats(state, live).power : Number(sourceCard?.power) || 0);
+        };
+        const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : e.amount === 'sourcePower' ? livePower() : Number(e.amount);
         if (!Number.isFinite(dmgAmount) || (e.amount === 'thatMuch' && !(dmgAmount > 0))) break;
+        if (e.amount === 'sourcePower' && dmgAmount <= 0) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The source'}" has no power — no damage is dealt.` }); break; }
         // 0.6.2 G3 — "deal N damage to ITSELF" (Vrondiss) is damage to the
         // SOURCE PERMANENT, not to its controller. The old line read every
         // target that was not an opponent or a player as "the controller", so

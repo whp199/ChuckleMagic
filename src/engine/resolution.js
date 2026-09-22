@@ -165,7 +165,7 @@ import {
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
-  soleAnyTargetDamage, soleTargetPlayerDrawLose, soleGraveyardCastWindow, countXPermanents, sacrificePool, sacrificeCountFor,
+  soleAnyTargetDamage, soleTargetPlayerDrawLose, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition,
   soleTapXPump, soleDamageScryX,
   // 0.7.19 — the impulse-exile cluster's shapes. Every one of them is the SAME
@@ -190,7 +190,7 @@ import { audienceFor } from './decisions';
 import { matchTriggeredAbilities, compiledTriggerMutations, interveningConditionHolds } from './abilityTriggers';
 // EDHREC — the fight family and the target-power sweep (engine/fight.js).
 import { soleFight, fightSpellShape, targetPowerSweepShape, soleImprintFromHand, soleImprintCopyCast } from './abilities';
-import { resolveFightAbility, resolveFightSpell, resolveTargetPowerSweep } from './fight';
+import { resolveFightAbility, resolveFightSpell, resolveTargetPowerSweep, resolvePredation } from './fight';
 // EDHREC — imprint from hand (Chrome Mox, Isochron Scepter; engine/imprintHand.js).
 import { resolveImprintFromHand, beginImprintCopyCast } from './imprintHand';
 // EDHREC — the reanimation Auras (Animate Dead, Necromancy; engine/reanimationAura.js).
@@ -2689,8 +2689,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // announced targets (Bridgeworks Battle, Prey Upon) and Chandra's Ignition.
   // Below the fizzle check above — every target gone is the generic fizzle —
   // and above every generic rung, which would emit nothing for these kinds.
-  if (card.isAbility && card.ability && soleFight(card.ability)) {
+  // EDHREC cluster 125 — a fight TRIGGER too (Kogla, Apex Altisaur: "it
+  // fights up to one target creature you don't control"), and the two-target
+  // fight or bite on an activated or loyalty ability (Domri's −2, Ulvenwald
+  // Tracker), which the fight spell's resolver serves with the ability's specs.
+  if ((card.isAbility || card.isTrigger) && card.ability && soleFight(card.ability)) {
     return resolveFightAbility({ state, item, card, controller, ctx });
+  }
+  if (card.isAbility && card.ability && soleFightPumpAbility(card.ability)) {
+    return resolveFightSpell({ state, item, card, controller, ctx });
   }
   // EDHREC cluster 108 — The Earth Crystal's "Distribute two +1/+1 counters
   // among one or two target creatures you control": the announced targets
@@ -2718,6 +2725,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const fightSpells = compiledSpellEffects(card);
     if (fightSpellShape(fightSpells)) return resolveFightSpell({ state, item, card, controller, ctx });
     if (targetPowerSweepShape(fightSpells)) return resolveTargetPowerSweep({ state, item, card, controller, ctx });
+    // EDHREC cluster 125 — Ezuri's Predation.
+    if (predationShape(fightSpells)) return resolvePredation({ state, item, card, controller, ctx });
   }
   // EDHREC — imprint from hand (engine/imprintHand.js): the entry trigger asks
   // the human for the card (the practice seat answers by policy); the Scepter's

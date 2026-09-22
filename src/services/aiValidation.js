@@ -14,7 +14,7 @@ import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS,
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import {activationRestrictionError} from '../engine/namedActivations';
 import { attackOptionsFor } from '../engine/attackers';
-import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, castableFromExile, graveyardVariableSpec, graveyardCastOption, validateAdditionalCastPayment } from '../engine/abilities';
+import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, soleModalClause, modalChoiceRange, modalTargetSpecs, triggerTargetSpec, GRANTABLE_KEYWORDS, sequencedTargetSpecs, sequencedSpellTargetSpecs, castableFromExile, graveyardVariableSpec, graveyardCastOption, validateAdditionalCastPayment } from '../engine/abilities';
 import { modalSelectionLegal } from '../engine/modalTargets';
 import { fixedTargetSelection } from '../engine/fixedTargets';
 import { graveyardVariableSelection } from '../engine/graveyardVariable';
@@ -395,7 +395,8 @@ export const validateAiAction = (state, action) => {
       // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening).
       if (graveyardVariableSpec(card) && !graveyardVariableSelection(state, card, 'ai', action.targetCardIds || [], Math.max(0, parseInt(action.xValue, 10) || 0)))
         return {ok:false,reason:`CAST_SPELL: "${card.name}" returns creature cards from your graveyard with different mana values, each X or less — pass targetCardIds (any number, none included) and xValue.`,action};
-      if (!sequencedSpellSelection(state, card, 'ai', action.targetCardIds)) return {ok:false,reason:`CAST_SPELL: "${card.name}" targets your creature, then a creature you don't control to fight — pass targetCardIds in that order (the fight target may be omitted only when printed "up to one").`,action};
+      // EDHREC cluster 125 — the bite's second target may be a planeswalker; the message names both specs.
+      if (!sequencedSpellSelection(state, card, 'ai', action.targetCardIds)) { const labels=(sequencedSpellTargetSpecs(card)||[]).map(s=>s.label||s.hint); return {ok:false,reason:`CAST_SPELL: "${card.name}" targets ${labels[0]||'your creature'}, then ${labels[1]||"a creature you don't control"} — pass targetCardIds in that order (the second may be omitted only when printed "up to one").`,action}; }
       if (action.bestow) {
         if (!bestowCostOf(card) || (fromExile && card.castPermission?.free)) {
           return { ok: false, reason: 'CAST_SPELL: bestow needs its own alternative cost and a legal casting permission.', action };

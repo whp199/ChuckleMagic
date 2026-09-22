@@ -1,0 +1,551 @@
+{
+ "source": "Scryfall oracle text via the cached EDHREC top-1000 ranking and the local card cache",
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Ram Through",
+   "typeLine": "Instant",
+   "rulesText": "Target creature you control deals damage equal to its power to target creature you don't control. If the creature you control has trample, excess damage is dealt to that creature's controller instead.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Stump Stomp // Burnwillow Clearing",
+   "typeLine": "Sorcery",
+   "rulesText": "Target creature you control deals damage equal to its power to target creature or planeswalker you don't control.",
+   "manaCost": "{1}{R/G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G",
+    "R"
+   ],
+   "layout": "modal_dfc",
+   "backRulesText": "This land enters tapped.\n{T}: Add {R} or {G}.",
+   "cardFaces": [
+    {
+     "name": "Stump Stomp",
+     "keywords": [],
+     "typeLine": "Sorcery",
+     "rulesText": "Target creature you control deals damage equal to its power to target creature or planeswalker you don't control.",
+     "manaCost": "{1}{R/G}",
+     "colors": [
+      "G",
+      "R"
+     ]
+    },
+    {
+     "name": "Burnwillow Clearing",
+     "keywords": [],
+     "typeLine": "Land",
+     "rulesText": "This land enters tapped.\n{T}: Add {R} or {G}.",
+     "manaCost": "",
+     "colors": []
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Bite Down",
+   "typeLine": "Instant",
+   "rulesText": "Target creature you control deals damage equal to its power to target creature or planeswalker you don't control.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Soul's Fire",
+   "typeLine": "Instant",
+   "rulesText": "Target creature you control deals damage equal to its power to any target.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Infectious Bite",
+   "typeLine": "Instant",
+   "rulesText": "Target creature you control deals damage equal to its power to target creature you don't control. Each opponent gets a poison counter.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Archdruid's Charm",
+   "typeLine": "Instant",
+   "rulesText": "Choose one —\n• Search your library for a creature or land card and reveal it. Put it onto the battlefield tapped if it's a land card. Otherwise, put it into your hand. Then shuffle.\n• Put a +1/+1 counter on target creature you control. It deals damage equal to its power to target creature you don't control.\n• Exile target artifact or enchantment.",
+   "manaCost": "{G}{G}{G}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Rabid Bite",
+   "typeLine": "Sorcery",
+   "rulesText": "Target creature you control deals damage equal to its power to target creature you don't control.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Kogla, the Titan Ape",
+   "typeLine": "Legendary Creature — Ape",
+   "rulesText": "When Kogla enters, it fights up to one target creature you don't control.\nWhenever Kogla attacks, destroy target artifact or enchantment defending player controls.\n{1}{G}: Return target Human you control to its owner's hand. Kogla gains indestructible until end of turn.",
+   "manaCost": "{3}{G}{G}{G}",
+   "cmc": 6,
+   "power": "7",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Fight"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Apex Altisaur",
+   "typeLine": "Creature — Dinosaur",
+   "rulesText": "When this creature enters, it fights up to one target creature you don't control.\nEnrage — Whenever this creature is dealt damage, it fights up to one target creature you don't control.",
+   "manaCost": "{7}{G}{G}",
+   "cmc": 9,
+   "power": "10",
+   "toughness": "10",
+   "loyalty": null,
+   "keywords": [
+    "Enrage",
+    "Fight"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Domri, Anarch of Bolas",
+   "typeLine": "Legendary Planeswalker — Domri",
+   "rulesText": "Creatures you control get +1/+0.\n+1: Add {R} or {G}. Creature spells you cast this turn can't be countered.\n−2: Target creature you control fights target creature you don't control.",
+   "manaCost": "{1}{R}{G}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": "3",
+   "keywords": [
+    "Fight"
+   ],
+   "colors": [
+    "G",
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Ulvenwald Tracker",
+   "typeLine": "Creature — Human Shaman",
+   "rulesText": "{1}{G}, {T}: Target creature you control fights another target creature.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Fight"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Inscription of Abundance",
+   "typeLine": "Instant",
+   "rulesText": "Kicker {2}{G}\nChoose one. If this spell was kicked, choose any number instead.\n• Put two +1/+1 counters on target creature.\n• Target player gains X life, where X is the greatest power among creatures they control.\n• Target creature you control fights target creature you don't control.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Fight",
+    "Kicker"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "The Last Agni Kai",
+   "typeLine": "Instant",
+   "rulesText": "Target creature you control fights target creature an opponent controls. If the creature the opponent controls is dealt excess damage this way, add that much {R}.\nUntil end of turn, you don't lose unspent red mana as steps and phases end.",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Fight"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Ezuri's Predation",
+   "typeLine": "Sorcery",
+   "rulesText": "For each creature your opponents control, create a 4/4 green Phyrexian Beast creature token. Each of those tokens fights a different one of those creatures.",
+   "manaCost": "{5}{G}{G}{G}",
+   "cmc": 8,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Fight"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Giggling Skitterspike",
+   "typeLine": "Artifact Creature — Toy",
+   "rulesText": "Indestructible\nWhenever this creature attacks, blocks, or becomes the target of a spell, it deals damage equal to its power to each opponent.\n{5}: Monstrosity 5. (If this creature isn't monstrous, put five +1/+1 counters on it and it becomes monstrous.)",
+   "manaCost": "{4}",
+   "cmc": 4,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Indestructible",
+    "Monstrosity"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Gleeful Arsonist",
+   "typeLine": "Creature — Human Wizard",
+   "rulesText": "Whenever an opponent casts a noncreature spell, this creature deals damage equal to its power to that player.\nUndying (When this creature dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": "1",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Undying"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Pain for All",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature you control\nWhen this Aura enters, enchanted creature deals damage equal to its power to any other target.\nWhenever enchanted creature is dealt damage, it deals that much damage to each opponent.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Prey Upon",
+   "typeLine": "Sorcery",
+   "rulesText": "Target creature you control fights target creature you don't control. (Each deals damage equal to its power to the other.)",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Fight"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Brash Taunter",
+   "typeLine": "Creature — Goblin",
+   "rulesText": "Indestructible\nWhenever this creature is dealt damage, it deals that much damage to target opponent.\n{2}{R}, {T}: This creature fights another target creature.",
+   "manaCost": "{4}{R}",
+   "cmc": 5,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Indestructible",
+    "Fight"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Shivan Dragon",
+   "typeLine": "Creature — Dragon",
+   "rulesText": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+   "manaCost": "{4}{R}{R}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Serra Angel",
+   "typeLine": "Creature — Angel",
+   "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Craw Wurm",
+   "typeLine": "Creature — Wurm",
+   "rulesText": "",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_25",
+   "owner": "player",
+   "name": "Llanowar Elves",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_26",
+   "owner": "player",
+   "name": "Colossal Dreadmaw",
+   "typeLine": "Creature — Dinosaur",
+   "rulesText": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_27",
+   "owner": "player",
+   "name": "Jace, the Mind Sculptor",
+   "typeLine": "Legendary Planeswalker — Jace",
+   "rulesText": "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n−1: Return target creature to its owner's hand.\n−12: Exile all cards from target player's library, then that player shuffles their hand into their library.",
+   "manaCost": "{2}{U}{U}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": "3",
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_28",
+   "owner": "player",
+   "name": "Garruk Wildspeaker",
+   "typeLine": "Legendary Planeswalker — Garruk",
+   "rulesText": "+1: Untap two target lands.\n−1: Create a 3/3 green Beast creature token.\n−4: Creatures you control get +3/+3 and gain trample until end of turn.",
+   "manaCost": "{2}{G}{G}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": "3",
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

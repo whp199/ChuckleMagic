@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.27.0: cluster 125 — the bite and the fight
+gaps (2026-09-22).** [The bite and fight milestone](milestones/edhrec-bite-fight.md):
+the one-sided bite as the fight spell's `oneSided` shape (creature or
+planeswalker targets, Ram Through's trample excess, Infectious Bite's poison),
+the fight trigger with an optional target (the engine seat takes a kill it
+survives, marked damage counted; the human clicks), the two-target fight on
+activated and loyalty abilities, power-sized damage to players (Gleeful
+Arsonist, Giggling Skitterspike's attack/block/spell-target compound with a new
+`block` event), and Ezuri's Predation. Validation: the full suite passes; the
+fixed audit and presets are unchanged, the supplied corpus gains Ezuri's
+Predation (290/310, 522/586), the live top 3,000 reads 2,261/3,000 and
+4,463/5,961, no regressions; three scenes driven in the dev browser through the
+real controls; a fresh four-seat Practice pod passed in 122 s with zero stalls
+or validator refusals. Next: ward paid other than with mana, then the card menu
+redesign asked for the next release.
+
 **Release 0.27.0 — Turns and Toxins (2026-09-22).** Clusters 122–124:
 [extra turns](milestones/edhrec-extra-turns.md), [toxic and the poison
 family](milestones/edhrec-toxic.md) and [ninjutsu](milestones/edhrec-ninjutsu.md)

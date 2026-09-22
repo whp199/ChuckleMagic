@@ -468,7 +468,7 @@ const classify = (card, engine) => {
     }
     // EDHREC — the fight spells (Bridgeworks Battle, Prey Upon) and the
     // target-power sweep (Chandra's Ignition): rung-only (engine/fight.js).
-    if (engine.abilities.fightSpellShape?.(impulse) || engine.abilities.targetPowerSweepShape?.(impulse)) {
+    if (engine.abilities.fightSpellShape?.(impulse) || engine.abilities.targetPowerSweepShape?.(impulse) || engine.abilities.predationShape?.(impulse)) {
       return { bucket: 'spellExecutes', executable: true };
     }
     if (engine.abilities.soleApexShape?.(impulse)) {
@@ -1133,7 +1133,7 @@ const classifyFaceAbilities = (card, engine) => {
     // EDHREC — the counter-unless-pay tax.
     if (a.kind === 'spell' && A.compiledSpellEffects(card)?.[0]?.effects?.[0]?.kind === 'counterUnlessPay') return { text, served: true, by: 'decision' };
     // EDHREC — the fight spells and the target-power sweep (engine/fight.js).
-    if (a.kind === 'spell' && (A.fightSpellShape?.(A.compiledSpellEffects(card)) || A.targetPowerSweepShape?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
+    if (a.kind === 'spell' && (A.fightSpellShape?.(A.compiledSpellEffects(card)) || A.targetPowerSweepShape?.(A.compiledSpellEffects(card)) || A.predationShape?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.groupedGraveyardReturnShape?.(A.compiledSpellEffects(card))) return {text,served:true,by:'announced targets'};
     if (a.kind === 'spell' && A.handResolutionCastShape?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };

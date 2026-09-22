@@ -201,6 +201,9 @@ export const triggerEventsOf = (condition) => {
   // four times in the round-2 showcase pod while the target half was served.
   // The subject is left to the scope gate, as "enters or attacks" is.
   if (/^whenever .+? attacks or becomes the target of a spell(?: or ability)?$/i.test(text)) return ['attack', 'becameTarget'];
+  // EDHREC cluster 125 — Giggling Skitterspike: "Whenever this creature
+  // attacks, blocks, or becomes the target of a spell".
+  if (/^whenever (?:this creature|.+?) attacks, blocks, or becomes the target of a spell$/i.test(text)) return ['attack', 'block', 'becameTarget'];
   if (/\benters(?: the battlefield)? or (?:dies|is put into a graveyard from the battlefield)\b/i.test(text)) return ['etb', 'dies'];
   // 0.6.0 E11a — Kroxa and Kunoros: "enters or attacks" is one trigger on
   // two events; first-match order classified it attack-only, so the etb
@@ -471,6 +474,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     (subject?.instanceId === card.instanceId || new RegExp(`\\b${ability.entrySelfOrCardType}\\b`,'i').test(effectiveTypeLine(subject,ctx.state&&computeStatics(ctx.state))));
   if (ability.dragonTargeted) return eventType === 'becameTarget' && controller === subjectController &&
     !!ctx.sourceSide && ctx.sourceSide !== controller && creatureTypeNames(subject,ctx.state && computeStatics(ctx.state)).includes('Dragon');
+  // EDHREC cluster 125 — Giggling Skitterspike: its own attack, its own
+  // block, or any spell targeting it (whoever's).
+  if (ability.attackBlockOrSpellTargeted) return subject?.instanceId === card.instanceId &&
+    (eventType === 'attack' || eventType === 'block' || (eventType === 'becameTarget' && (ctx.isSpell ?? ctx.payload?.isSpell) === true));
   if (ability.attackOrOpponentSpellTargeted) return subject?.instanceId === card.instanceId &&
     (eventType === 'attack' || (eventType === 'becameTarget' && ctx.isSpell && ctx.sourceSide !== controller));
   const hostReturn = ability.effects?.find(e => e.kind === 'returnAuraAfterHostDies');

@@ -1,0 +1,18 @@
+{
+ "name": "bite-fight",
+ "note": "EDHREC cluster 125 — the bite and the fight trigger through the real table: the human casts Rabid Bite, clicking their creature and then an engine seat's; the human's Kogla, the Titan Ape enters and its fight asks for a target, which the human clicks; an engine seat casts Ram Through with a trampler, the excess hitting the human.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest", "Forest"] },
+ "ai": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai2": { "library": ["Island", "Island", "Island", "Island"] },
+ "ai3": { "library": ["Swamp", "Swamp", "Swamp", "Swamp"] }
+}

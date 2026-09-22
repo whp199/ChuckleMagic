@@ -21,5 +21,9 @@ export const finishBlockDeclarations = (state, ctx = {}) => {
     if (!defender) continue;
     next = emitEvent(next, { type: card.blockedBy?.length ? 'becomesBlocked' : 'attackUnblocked', controller: side, subject: card, defender }, ctx).state;
   }
+  // EDHREC cluster 125 — each blocker's own "whenever this creature blocks".
+  for (const side of liveSeats(next)) for (const blocker of (next[zoneKey(side, 'Battlefield')] || []).filter(c => c.blocking && !c.phasedOut)) {
+    next = emitEvent(next, { type: 'block', controller: side, subject: blocker, payload: { attackerId: blocker.blocking } }, ctx).state;
+  }
   return beginStepPriority(orderSimultaneousTriggers(next,state.stack));
 };

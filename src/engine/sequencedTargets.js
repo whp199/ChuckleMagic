@@ -138,9 +138,42 @@ export const aiVanillaTarget = (state, seat, spec, source, staticsMap = null) =>
  * artifact or creature and the opponents' most valuable legal UNWARDED
  * creature — or null when there is no such pair or the trade is not a gain.
  */
+/**
+ * EDHREC cluster 125 — a two-target fight or bite's pair for an AI seat:
+ * [mine, theirs] where mine kills theirs and — a fight — survives, the most
+ * valuable kill first; a planeswalker falls to damage equal to its loyalty.
+ * Null when no such pair exists. Shared by the fight spell (fight.js) and the
+ * fight ability (Domri, Anarch of Bolas's −2, Ulvenwald Tracker).
+ */
+export const aiFightPair = (state, seat, source, shape, specs, staticsMap = null) => {
+  if (!shape || !specs || specs.length < 2) return null;
+  const statics = staticsMap || computeStatics(state);
+  const isCreature = c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics));
+  const mine = legalSequencedTargets(state, specs[0], source, seat, statics).filter(({ seat: at }) => at === seat);
+  const theirs = legalSequencedTargets(state, specs[1], source, seat, statics).filter(({ card: c, seat: at }) => at !== seat && aiMayAim(c, at, seat, statics));
+  let best = null;
+  for (const m of mine) for (const t of theirs) {
+    if (m.card.instanceId === t.card.instanceId) continue;
+    const walker = /\bplaneswalker\b/i.test(effectiveTypeLine(t.card, statics)) && !isCreature(t.card);
+    const power = effectiveStats(state, m.card).power + (shape.power || 0);
+    const r = walker ? { kills: power > 0 && power >= (Number(t.card.counters?.loyalty) || 0), survives: true }
+      : shape.oneSided ? { ...killsAndSurvives(state, statics, m.card, t.card, shape.power || 0), survives: true }
+        : killsAndSurvives(state, statics, m.card, t.card, shape.power || 0);
+    if (!r.kills || !r.survives) continue;
+    const value = permanentValue(t.card, statics);
+    if (!best || value > best.value) best = { value, ids: [m.card.instanceId, t.card.instanceId] };
+  }
+  return best ? best.ids : null;
+};
+
 export const aiSequencedTargets = (state, seat, ability, source, staticsMap = null) => {
   const specs = sequencedTargetSpecs(ability);
   if (!specs || specs.length !== 2) return null;
+  // EDHREC cluster 125 — a fight or bite ability is aimed by the fight policy,
+  // never the exchange policy below (which gives up the weakest and takes the best).
+  const fightShape = ['activated', 'loyalty'].includes(ability?.kind) && ability.effects?.length === 1 && ability.effects[0].kind === 'fightPump'
+    ? ability.effects[0] : null;
+  if (fightShape) return aiFightPair(state, seat, source, fightShape, specs, staticsMap);
   if(specs.every(s=>s.zone==='players')){
     const eligible=zoneTargetCandidates(state,specs[0],seat).map(c=>c.instanceId);
     const first=eligible.includes(seat)?seat:eligible[0];
@@ -183,8 +216,12 @@ export const aiSequencedTargets = (state, seat, ability, source, staticsMap = nu
  */
 export const killsAndSurvives = (state, statics, mine, theirs, bonus = 0) => {
   const my = effectiveStats(state, mine), their = effectiveStats(state, theirs);
-  const myPower = my.power + bonus, myToughness = my.toughness + bonus;
-  const kills = (hasKeywordWithStatics(mine, 'deathtouch', statics) ? myPower > 0 : myPower >= their.toughness) &&
+  // EDHREC cluster 125 — damage already marked this turn counts: Apex
+  // Altisaur's enrage fights again after each fight, and a creature that has
+  // taken 8 is not a 10/10 any more.
+  const myPower = my.power + bonus, myToughness = my.toughness + bonus - (Number(mine?.damageMarked) || 0);
+  const theirToughness = their.toughness - (Number(theirs?.damageMarked) || 0);
+  const kills = (hasKeywordWithStatics(mine, 'deathtouch', statics) ? myPower > 0 : myPower >= theirToughness) &&
     !hasKeywordWithStatics(theirs, 'indestructible', statics);
   const survives = hasKeywordWithStatics(mine, 'indestructible', statics) ||
     (their.power < myToughness && !(hasKeywordWithStatics(theirs, 'deathtouch', statics) && their.power > 0));

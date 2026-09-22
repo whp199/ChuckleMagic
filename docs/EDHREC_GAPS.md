@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 124
+# EDHREC gaps after cluster 125
 
 The fixed top-1,000 audit has 40 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -299,6 +299,16 @@ tapped and attacking that attacker's player, Silver-Fur Master's discount — fo
 the human, the engine seat and model seats. The fixed set does not move; the
 live top 3,000 reads 2,252/3,000 and 4,451/5,961 (the ninjas' other
 combat-damage payoffs are mostly still unread).
+
+[Cluster 125](milestones/edhrec-bite-fight.md) serves **the bite and the fight
+gaps**: the one-sided bite (Rabid Bite, Stump Stomp, Bite Down, Ram Through's
+trample excess, Infectious Bite's poison), the fight trigger (Kogla, Apex
+Altisaur), the two-target fight on an ability (Domri, Anarch of Bolas's −2,
+Ulvenwald Tracker), damage equal to a creature's power to players (Gleeful
+Arsonist, Giggling Skitterspike with a new block event) and Ezuri's Predation.
+The fixed set does not move (Archdruid's Charm's modes are still unread); the
+live top 3,000 reads 2,261/3,000 and 4,463/5,961, the supplied corpus 290/310
+and 522/586.
 
 The fixed set now has 974 executable buckets and 1,776/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

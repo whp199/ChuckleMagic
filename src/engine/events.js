@@ -1054,6 +1054,19 @@ export const EVENT_CATALOG = {
     idSuffix:'_target_trigger',stackName:card=>`${card.name} Target Trigger`,fallbackRules:card=>card.rulesText,
     stackLog:(names,event)=>`[Trigger] "${event.subject?.name}" becomes a target — ${names.join(', ')} trigger(s) go on the Stack.`
   },
+  // EDHREC cluster 125 — "Whenever this creature blocks" (Giggling
+  // Skitterspike's compound): one event per blocker when blocks are finished
+  // (combatDeclarations.js), matched on the blocker's own abilities.
+  block: {
+    mode:'observed',checkSubject:true,forceStack:true,
+    selfMatches:(card,event,state)=>matchTriggeredAbilities(card,'block',{
+      controller:event?.controller,subjectController:event?.controller,subject:event?.subject || card,state,...(event?.payload||{})
+    }).length>0,
+    observes:()=>false,
+    idSuffix:'_block_trigger',stackName:card=>`${card.name} Block Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:(names,event)=>`[Trigger] "${event.subject?.name}" blocks — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   becomesBlocked: {
     mode:'observed',checkSubject:true,forceStack:true,
     selfMatches:(card,event,state)=>matchTriggeredAbilities(card,'becomesBlocked',{

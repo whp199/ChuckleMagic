@@ -29,12 +29,12 @@
 // asks them there; this module owns the resolution and the practice policies.
 
 import { compiledSpellEffects, compiledSpellTargetSpec, fightSpellShape, sequencedSpellTargetSpecs,
-  targetPowerSweepShape, triggerTargetSpec } from './abilities';
+  targetPowerSweepShape, triggerTargetSpec, soleFightPumpAbility, sequencedTargetSpecs, toMutations, predationShape } from './abilities';
 import { computeStatics, effectiveStats } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
-import { findPermanent, liveSeats, opponentsOf, zoneKey } from './seats';
-import { sequencedTargetLegal, legalSequencedTargets, aiMayAim, permanentValue, killsAndSurvives } from './sequencedTargets';
+import { findPermanent, liveSeats, opponentsOf, zoneKey, seatIsAi, seatIsHuman } from './seats';
+import { sequencedTargetLegal, legalSequencedTargets, aiFightTarget, aiFightPair, permanentValue } from './sequencedTargets';
 import { hasKeywordWithStatics } from '../services/rules';
 import { applyMutations } from './mutations';
 
@@ -78,10 +78,29 @@ const finish = (state, item, controller, ctx, card, mutations, lines) =>
  * longer a creature means no damage either way (CR 701.12b), the ability
  * still resolves.
  */
-export const resolveFightAbility = ({ state, item, card, controller, ctx }) => {
+export const resolveFightAbility = ({ state, item: rawItem, card, controller, ctx }) => {
   const original = card.originalCard || card;
   const statics = computeStatics(state);
   const spec = triggerTargetSpec(card.ability, original);
+  let item = rawItem;
+  // EDHREC cluster 125 — a fight TRIGGER (Kogla, Apex Altisaur) has no target
+  // yet as it resolves unless the human clicked one: an engine seat takes the
+  // kill its creature survives (none: it declines), the human is asked by the
+  // table's click-to-target flow (Esc declines "up to one").
+  if (card.isTrigger && !item.targetCardId) {
+    if (seatIsAi(state, controller)) {
+      const pick = aiFightTarget(state, controller, card.ability, findPermanent(state, original.instanceId)?.card || original);
+      if (pick) item = { ...item, targetCardId: pick };
+    } else if (seatIsHuman(state, controller) && !ctx.skipTargeting &&
+        legalSequencedTargets(state, spec, original, controller, statics).some(t => t.card.instanceId !== original.instanceId)) {
+      return { handled: false };
+    }
+  }
+  // "Fights UP TO ONE target creature" declined: it resolves, nothing fights.
+  if (!item.targetCardId && card.ability?.effects?.[0]?.optional) {
+    return { handled: true, state: finish(state, item, controller, ctx, card, [],
+      [`[Ability] "${original.name}": no creature was chosen to fight.`]) };
+  }
   const target = liveObject(state, item.targetCardId, Object.hasOwn(item, 'targetEnteredAt') ? item.targetEnteredAt : undefined);
   const source = liveObject(state, original.instanceId, original.enteredAt ?? undefined);
   const sourceForTargeting = source?.card || original;
@@ -106,33 +125,71 @@ export const resolveFightAbility = ({ state, item, card, controller, ctx }) => {
  * before the hits are sized, so the fighter swings with its bonus.
  */
 export const resolveFightSpell = ({ state, item, card, controller, ctx }) => {
-  const shape = fightSpellShape(compiledSpellEffects(card));
-  const specs = sequencedSpellTargetSpecs(card) || [];
+  // EDHREC cluster 125 — the same two-target fight (or bite) on an activated
+  // or loyalty ability (Domri, Anarch of Bolas's −2, Ulvenwald Tracker): the
+  // shape and specs are the ability's, the source its permanent.
+  const abilityShape = card.isAbility ? soleFightPumpAbility(card.ability) : null;
+  const shape = abilityShape || fightSpellShape(compiledSpellEffects(card));
+  const specs = (abilityShape ? sequencedTargetSpecs(card.ability) : sequencedSpellTargetSpecs(card)) || [];
+  const source = card.originalCard || card;
+  const label = card.isAbility ? `[Ability] "${source.name}"` : `[Spell] "${card.name}"`;
   const ids = Array.isArray(item.targetCardIds) && item.targetCardIds.length ? item.targetCardIds
     : (item.targetCardId ? [item.targetCardId] : []);
   const statics = computeStatics(state);
   const stamped = Array.isArray(item.sequencedTargetEnteredAt) ? item.sequencedTargetEnteredAt : [];
+  // A bite's second target may be a planeswalker ("creature or planeswalker
+  // you don't control"); everything else is a creature.
+  const takesWalker = (i) => i === 1 && shape?.oneSided && /\bplaneswalker\b/i.test(String(shape?.targets?.[1] || ''));
   const legalAt = (i) => {
     if (!ids[i] || !specs[i]) return null;
     const found = liveObject(state, ids[i], i < stamped.length ? stamped[i] : undefined);
-    if (!found || !isCreatureNow(found.card, statics)) return null;
-    return sequencedTargetLegal(state, specs[i], ids[i], card, controller, statics) ? found : null;
+    if (!found) return null;
+    const walker = takesWalker(i) && /\bplaneswalker\b/i.test(effectiveTypeLine(found.card, statics));
+    if (!walker && !isCreatureNow(found.card, statics)) return null;
+    return sequencedTargetLegal(state, specs[i], ids[i], source, controller, statics) ? found : null;
   };
   const first = legalAt(0), second = legalAt(1);
+  const verb = shape?.oneSided ? 'deals damage' : 'fights';
   if (!first) {
     return { handled: true, state: finish(state, item, controller, ctx, card, [],
-      [`[Spell] "${card.name}": its creature is no longer a legal target — no pump and no fight.`]) };
+      [`${label}: its creature is no longer a legal target — no ${shape?.oneSided ? 'damage' : 'pump and no fight'}.`]) };
   }
   const pump = shape && (shape.power || shape.toughness)
     ? [{ type: 'GRANT_TEMP', cardIds: [first.card.instanceId], tempPower: shape.power, tempToughness: shape.toughness }] : [];
+  // Infectious Bite's "Each opponent gets a poison counter" happens whatever
+  // became of the bite's second target.
+  const after = shape?.after?.length ? toMutations({ effects: shape.after }, { controller, sourceCard: source, state }) : [];
   if (!second) {
-    const why = ids[1] ? 'its second target is no longer legal — no fight' : 'no creature was chosen to fight';
-    return { handled: true, state: finish(state, item, controller, ctx, card, pump,
-      [`[Spell] "${card.name}": ${why}${pump.length ? `; "${first.card.name}" gets +${shape.power}/+${shape.toughness} until end of turn` : ''}.`]) };
+    const why = ids[1] ? `its second target is no longer legal — no ${shape?.oneSided ? 'damage' : 'fight'}` : `no ${shape?.oneSided ? 'target' : 'creature'} was chosen`;
+    return { handled: true, state: finish(state, item, controller, ctx, card, [...pump, ...after],
+      [`${label}: ${why}${pump.length ? `; "${first.card.name}" gets +${shape.power}/+${shape.toughness} until end of turn` : ''}.`]) };
+  }
+  if (shape?.oneSided) {
+    const power = Math.max(0, effectiveStats(state, first.card).power + (shape.power || 0));
+    const hit = (amount) => ({ type: 'DAMAGE_CREATURE', cardId: second.card.instanceId, amount,
+      sourceCard: sourceSnapshot(first.card), sourceSide: first.seat, sourceName: first.card.name });
+    const hits = [];
+    let excess = 0;
+    if (power > 0) {
+      // Ram Through: with trample, only lethal damage to the creature and the
+      // rest to its controller (CR 702.19's lethal, deathtouch counted).
+      if (shape.trampleExcess && hasKeywordWithStatics(first.card, 'trample', statics) && isCreatureNow(second.card, statics)) {
+        const marked = Number(second.card.damageMarked) || 0;
+        const lethal = hasKeywordWithStatics(first.card, 'deathtouch', statics) ? (marked > 0 ? 0 : 1)
+          : Math.max(0, effectiveStats(state, second.card).toughness - marked);
+        const toCreature = Math.min(power, lethal);
+        excess = power - toCreature;
+        if (toCreature > 0) hits.push(hit(toCreature));
+        if (excess > 0) hits.push({ type: 'CHANGE_LIFE', target: second.seat, amount: -excess, isDamage: true,
+          sourceCard: sourceSnapshot(first.card), sourceSide: first.seat, sourceName: first.card.name });
+      } else hits.push(hit(power));
+    }
+    return { handled: true, state: finish(state, item, controller, ctx, card, [...pump, ...hits, ...after],
+      [`${label}: "${first.card.name}" deals ${power} damage to "${second.card.name}"${excess > 0 ? ` — ${excess} tramples over to its controller` : ''}.`]) };
   }
   const hits = fightMutations(state, first, second, { bonusA: shape?.power || 0 });
-  return { handled: true, state: finish(state, item, controller, ctx, card, [...pump, ...hits],
-    [`[Spell] "${card.name}": "${first.card.name}"${pump.length ? ` gets +${shape.power}/+${shape.toughness} and` : ''} fights "${second.card.name}".`]) };
+  return { handled: true, state: finish(state, item, controller, ctx, card, [...pump, ...hits, ...after],
+    [`${label}: "${first.card.name}"${pump.length ? ` gets +${shape.power}/+${shape.toughness} and` : ''} ${verb} "${second.card.name}".`]) };
 };
 
 /**
@@ -170,6 +227,41 @@ export const resolveTargetPowerSweep = ({ state, item, card, controller, ctx }) 
 };
 
 /**
+ * EDHREC cluster 125 — Ezuri's Predation. One token per creature the
+ * opponents control as it resolves, then each token fights a different one of
+ * those creatures, all the fights at once. Tokens a replacement added beyond
+ * the creatures fight nothing; a creature gone before its token arrived is
+ * not fought.
+ */
+export const resolvePredation = ({ state, item, card, controller, ctx }) => {
+  const shape = predationShape(compiledSpellEffects(card));
+  const statics = computeStatics(state);
+  const prey = opponentsOf(state, controller).flatMap(seat => (state[zoneKey(seat, 'Battlefield')] || [])
+    .filter(c => isCreatureNow(c, statics)).map(c => ({ card: c, seat })));
+  const popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
+  if (!prey.length) {
+    return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory, `[Spell] "${card.name}": the opponents control no creatures — no tokens.`] },
+      [], controller, { ...ctx, resolvingCard: card }) };
+  }
+  const fieldKey = zoneKey(controller, 'Battlefield');
+  const before = new Set((state[fieldKey] || []).map(c => c.instanceId));
+  const token = shape.token;
+  const minted = applyMutations(popped, [{ type: 'CREATE_TOKEN', controller, amount: prey.length, name: `${token.subtype} Token`,
+    typeLine: token.typeLine || `Token Creature — ${token.subtype}`, power: token.power, toughness: token.toughness, color: token.color,
+    rulesText: `${token.power}/${token.toughness} ${token.color || ''} ${token.subtype} creature token.`.replace(/\s+/g, ' ') }], controller, { ...ctx });
+  const tokens = (minted[fieldKey] || []).filter(c => !before.has(c.instanceId) && c.isToken && isCreatureNow(c, computeStatics(minted)));
+  const pairs = [];
+  prey.forEach((p, i) => {
+    const t = tokens[i];
+    const live = findPermanent(minted, p.card.instanceId);
+    if (t && live && isCreatureNow(live.card, computeStatics(minted))) pairs.push([{ card: t, seat: controller }, live]);
+  });
+  const hits = pairs.flatMap(([a, b]) => fightMutations(minted, a, b));
+  return { handled: true, state: finish(minted, { instanceId: '__predation_done__' }, controller, ctx, card, hits,
+    [`[Spell] "${card.name}": ${tokens.length} ${token.subtype} token(s) — each fights a different creature (${pairs.map(([, b]) => `"${b.card.name}"`).join(', ') || 'none left'}).`]) };
+};
+
+/**
  * Is `ids` a complete, distinct, legal selection for a fight spell's specs?
  * True for a card that is not a fight spell (nothing to check), the same
  * contract fixedTargetSelection has. The optional second target may be absent.
@@ -198,21 +290,12 @@ const statsOf = (state, card) => effectiveStats(state, card);
  * theirs and survives with the printed pump, the most valuable kill first;
  * null when no such pair exists (a pump alone is not worth the card).
  */
-export const aiFightSpellTargets = (state, seat, card) => {
-  const shape = fightSpellShape(compiledSpellEffects(card));
-  const specs = sequencedSpellTargetSpecs(card);
-  if (!shape || !specs) return null;
-  const statics = computeStatics(state);
-  const mine = legalSequencedTargets(state, specs[0], card, seat, statics).filter(({ seat: at }) => at === seat);
-  const theirs = legalSequencedTargets(state, specs[1], card, seat, statics).filter(({ card: c, seat: at }) => at !== seat && aiMayAim(c, at, seat, statics));
-  let best = null;
-  for (const m of mine) for (const t of theirs) {
-    const r = killsAndSurvives(state, statics, m.card, t.card, shape.power || 0);
-    if (!r.kills || !r.survives) continue;
-    const value = permanentValue(t.card, statics);
-    if (!best || value > best.value) best = { value, ids: [m.card.instanceId, t.card.instanceId] };
-  }
-  return best ? best.ids : null;
+export const aiFightSpellTargets = (state, seat, card, ability = null) => {
+  // EDHREC cluster 125 — the shared pair policy (sequencedTargets.js), the
+  // bite's one-sided survival and a planeswalker's loyalty included.
+  const shape = ability ? soleFightPumpAbility(ability) : fightSpellShape(compiledSpellEffects(card));
+  const specs = ability ? sequencedTargetSpecs(ability) : sequencedSpellTargetSpecs(card);
+  return aiFightPair(state, seat, card, shape, specs);
 };
 
 /**
