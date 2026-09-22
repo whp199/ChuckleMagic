@@ -97,6 +97,8 @@ import { dashCostOf } from './abilities';
 import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeats, allOf, findPermanent, labelFor } from './seats';
 import { chooseOpponent } from './threat';
 import { isAura, enchantScope, canEnchant } from './auras';
+// EDHREC cluster 113 — a split card with an aftermath half is cast as one face.
+import { castFaceOf } from './splitFaces';
 
 // Every live opponent's battlefield, one array per seat — what the mana
 // solver counts "for each … on the battlefield" over (rules.js unions the
@@ -281,6 +283,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
         card=updated.aiLibrary[0];fromZone='aiLibrary';
       }
       if (card) {
+        // EDHREC cluster 113 — a split card with an aftermath half is cast as
+        // ONE face: the aftermath half from the graveyard, the front from
+        // anywhere else (engine/splitFaces.js), exactly as the player's path.
+        card = castFaceOf(card, fromZone);
         if(action.graveyardMode!=null){
           card={...card,graveyardMode:action.graveyardMode};
           if(fromZone!=='aiGraveyard'||!graveyardCastOption(card,updated,'ai')){

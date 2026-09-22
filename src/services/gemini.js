@@ -192,7 +192,7 @@ const additionalCastPrompt = state => {
     }
     if(state.aiGraveyard?.some(c=>c.instanceId===card.instanceId)){
       const options=graveyardCastOptions(card,state,'ai');
-      if(options.length)graveRows.push(`[ID: ${card.instanceId}] "${card.name}": ${JSON.stringify(options.map(o=>({graveyardMode:o.id,keyword:o.keyword,mana:o.cost,additionalCosts:o.additionalCosts||[],exilesAfterCasting:o.exileOnResolve})))}`);
+      if(options.length)graveRows.push(`[ID: ${card.instanceId}] "${card.name}": ${JSON.stringify(options.map(o=>({graveyardMode:o.id,keyword:o.keyword,mana:o.cost,additionalCosts:o.additionalCosts||[],...(o.faceName?{castsFace:o.faceName,faceText:o.faceText}:{}),exilesAfterCasting:o.exileOnResolve})))}`);
     }
     const groups = additionalCastCostOptions(card, state, 'ai');
     if (!groups.length) continue;

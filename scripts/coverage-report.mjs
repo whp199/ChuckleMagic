@@ -1268,10 +1268,13 @@ export const classifyPerAbility = (card, engine) => {
       ['activated','triggered'].includes(a.kind)&&a.effects?.length===1&&
       (a.effects[0].kind==='transformSelf'||a.effects[0].kind==='returnDepartedSelf'&&a.effects[0].transformed))
       ?engine.transform.transformFace(card,i):null;
-    const access=!!(land||transformed);
-    rows.push({text:`[${face.name}] Play or reach this face`,served:access,by:land?'modalLand':transformed?'transform':null,face:face.name});
+    // EDHREC cluster 113 — an aftermath half is reached by casting it from the
+    // graveyard (engine/splitFaces.js); its rows are measured as that face.
+    const aftermath=engine.splitFaces?.aftermathFaceIndex?.(card)===i?engine.splitFaces.splitFaceCard(card,i):null;
+    const access=!!(land||transformed||aftermath);
+    rows.push({text:`[${face.name}] Play or reach this face`,served:access,by:land?'modalLand':transformed?'transform':aftermath?'aftermath':null,face:face.name});
     const other={...card,...face,name:face.name,cardFaces:undefined,layout:undefined};
-    const measured=classifyFaceAbilities(land||transformed||other,engine);
+    const measured=classifyFaceAbilities(land||transformed||aftermath||other,engine);
     rows.push(...measured.rows.map(row=>({...row,text:`[${face.name}] ${row.text}`,face:face.name,
       served:access&&row.served,by:access?row.by:null})));
   }

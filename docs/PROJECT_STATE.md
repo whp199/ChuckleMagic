@@ -1,6 +1,30 @@
 # ChuckleMagic — Project State
 
-**2026-09-21 (after 0.23.0, latest) — EDHREC cluster 112, [Breach and
+**2026-09-22 (after 0.23.0, latest) — EDHREC cluster 113, [Dusk // Dawn's
+aftermath half](milestones/edhrec-dusk-dawn.md).** A split card is cast as
+ONE face (engine/splitFaces.js): `castFaceOf(card, zone)` swaps in Dusk
+from the hand ({2}{W}{W}) or the aftermath half Dawn from the graveyard
+({3}{W}{W}, `exileOnResolve`), the face carrying the physical card
+underneath (`splitPhysical`) and `restoreSplitFace` putting the whole card
+back at every filing off the stack (the resolving-card disposal's graveyard
+and exile writes, the counter applier, MOVE_CARD from the stack). Both cast
+paths swap at their entry (Tabletop `handlePlayerCastSpell`, aiExecutor
+CAST_SPELL after the lookup). `graveyardCastOptions` gains
+`printed-aftermath` (the face's cost, alternative, exiled afterwards,
+`faceName`/`faceText` for the model's graveyard rows); "Aftermath" compiles
+as a casting property; Dawn's return is `graveyardToHandAll` →
+`RETURN_GRAVEYARD_TO_HAND` (withheld from the enactor). The audit's face
+rows learn the aftermath access path (deck-source.mjs loads splitFaces).
+Before this the card was cast as a nine-mana Dusk and Dawn was unreachable;
+a split card WITHOUT aftermath is still cast as its front face for the
+joined cost — the half choice is the next split-card step. Fixed audit 971
+buckets (unchanged), 1,768 of 1,829 → 1,770 of 1,828 rows (the Aftermath
+line is a property), 44 → 43 gap cards; presets and the supplied corpus
+unchanged; no regressions. Suite 11,498 + 1 expected fail / 631 files. Driven in the browser
+(`scripts/drive-dusk-dawn.mjs`, three scenes); a fresh four-seat Practice
+pod passed in 143 s with zero stalls or refusals.
+
+**2026-09-21 (after 0.23.0, later) — EDHREC cluster 112, [Breach and
 Tempt](milestones/edhrec-breach-and-tempt.md).** Breach the Multiverse is
 the mill-then-reanimate rung per player (`millThenReanimate {perPlayer,
 types:['creature','planeswalker'], addTypes:['Phyrexian']}`,

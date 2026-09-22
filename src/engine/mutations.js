@@ -107,6 +107,8 @@ import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTy
 // and phasing's holding zones.
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
+// EDHREC cluster 113 — a split card's face leaving the stack is the whole card again.
+import { restoreSplitFace } from './splitFaces';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, cardNameOptions, queueAsEntersChoices, nextAsEntersChoice, COLORS, CARD_TYPES } from './asEnters';
 import { cardNameChoicesForCard, normalizeCardName } from './cardNames';
 import { goadStamp } from './goad';
@@ -1981,7 +1983,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           });
           if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
           if (foundZone?.endsWith('Graveyard')) {foundCard={...foundCard};delete foundCard.graveyardObjectId;delete foundCard.graveyardArrivalId;delete foundCard.graveyardFromBattlefieldTurn;}
-          if (to !== 'battlefield' && (foundZone === 'stack' || foundZone === 'resolving')) foundCard = endBestow(foundCard);
+          if (to !== 'battlefield' && (foundZone === 'stack' || foundZone === 'resolving')) foundCard = restoreSplitFace(endBestow(foundCard));
           if (foundZone?.endsWith('Exile') && foundCard.reboundId) {
             foundCard = { ...foundCard }; delete foundCard.reboundId;
           }
@@ -2250,6 +2252,25 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             });
           }
           if (granted.length) logs.push(`${granted.map(n => `"${n}"`).join(', ')} gain${granted.length === 1 ? 's' : ''} ${flags.join(', ')} until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
+        // EDHREC cluster 113 — Dawn: "Return all creature cards with power 2
+        // or less from your graveyard to your hand." Every matching card in
+        // the controller's graveyard, read live; the power ceiling reads the
+        // printed power (a card's * is 0 there).
+        case 'RETURN_GRAVEYARD_TO_HAND': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          const graveKey = zoneKey(seat, 'Graveyard'), handKey = zoneKey(seat, 'Hand');
+          const wanted = c => (!mut.cardType || String(c.typeLine || '').toLowerCase().includes(mut.cardType)) &&
+            (mut.powerMax == null || (parseInt(c.power, 10) || 0) <= mut.powerMax);
+          const returning = (updated[graveKey] || []).filter(wanted);
+          const ids = new Set(returning.map(c => c.instanceId));
+          updated[graveKey] = (updated[graveKey] || []).filter(c => !ids.has(c.instanceId));
+          updated[handKey] = [...(updated[handKey] || []), ...returning];
+          const name = mut.sourceName ? `"${mut.sourceName}": ` : '';
+          logs.push(returning.length
+            ? `${name}${labelFor(seat)} returns ${returning.map(c => `"${c.name}"`).join(', ')} from their graveyard to their hand.`
+            : `${name}no ${mut.cardType || ''} card${mut.powerMax != null ? ` with power ${mut.powerMax} or less` : ''} in ${labelFor(seat)}'s graveyard to return.`);
           break;
         }
         // EDHREC cluster 112 — Breach the Multiverse: "each creature you
@@ -4333,7 +4354,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               // EDHREC — Force of Negation's rider exiles the countered spell.
               const toExile = target.exileOnResolve || mut.exileInstead === true;
               const destination = zoneKey(owner, toExile ? 'Exile' : 'Graveyard');
-              updated[destination] = [...(updated[destination] || []), endBestow(card)];
+              updated[destination] = [...(updated[destination] || []), restoreSplitFace(endBestow(card))];
             }
           }
           logs.push(`"${card?.name}" is countered and leaves the stack${isCard ?
@@ -5247,7 +5268,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       logs.push(`"${resolvingCard.name}" leaves the game with ${labelFor(owner)} — it is put nowhere.`);
     } else if (isEliminated(updated, caster)) {
       const exKey = zoneKey(owner, 'Exile');
-      const exiled = { ...resolvingCard };
+      const exiled = { ...restoreSplitFace(resolvingCard) };
       delete exiled.castPermission;
       updated[exKey] = [...(updated[exKey] || []), exiled];
       logs.push(`"${resolvingCard.name}" is exiled to ${labelFor(owner)}'s exile — ${labelFor(caster)} controlled it and has left the game.`);
@@ -5277,7 +5298,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       // Exile is owner-keyed (CR 400.3), so it goes to the OWNER's pile.
       const owner = ownerOf(resolvingCard, controller);
       const exKey = zoneKey(owner, 'Exile');
-      updated[exKey] = [...(updated[exKey] || []), resolvingCard];
+      updated[exKey] = [...(updated[exKey] || []), restoreSplitFace(resolvingCard)];
       logs.push(`"${resolvingCard.name}" resolves and is exiled${ctx.exileOnResolve ? ' by its casting permission' : ' — its own text says so'}.`);
       // 0.7.6 V1 — something did just leave for exile, and the listeners for
       // that are on the bus, not in this branch.
@@ -5286,7 +5307,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       updated = { ...updated, logHistory: [] };
     } else {
       const graveKey = zoneKey(ownerOf(resolvingCard, controller), 'Graveyard');
-      updated[graveKey] = [...(updated[graveKey] || []), resolvingCard];
+      updated[graveKey] = [...(updated[graveKey] || []), restoreSplitFace(resolvingCard)];
       logs.push(`"${resolvingCard.name}" resolves and moves to Graveyard.`);
     }
   }

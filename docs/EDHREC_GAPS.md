@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 112
+# EDHREC gaps after cluster 113
 
-The fixed top-1,000 audit has 44 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 43 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -192,23 +192,32 @@ creatures) and Tempt with Discovery (the tempting offer: each engine
 opponent answers by policy, a human opponent may search, the caster gets one
 more land per acceptance).
 
-The fixed set now has 971 executable buckets and 1,768/1,829 served rows
-(the dredge line is a property, one row fewer than before cluster 109).
+[Cluster 113](milestones/edhrec-dusk-dawn.md) serves Dusk // Dawn's
+aftermath half: a split card is cast as one face — Dusk from the hand for
+its own cost, Dawn from the graveyard for its own cost and exiled afterwards
+— with the physical card restored whenever a face leaves the stack; the
+audit's face rows learn the aftermath access path.
+
+The fixed set now has 971 executable buckets and 1,770/1,828 served rows
+(the dredge and aftermath lines are properties, one row fewer each than
+before clusters 109 and 113).
 Kappa's keyword and Monument's modal grouping merge four rows, so compare individual cards as well
 as totals. The work below remains; arbitrary valid Commander decks are not
 fully supported.
 
 ## Remaining shared mechanisms
 
-- Casting permissions and costs: additional library-casting permissions, aftermath,
-  harmonize, bargain, Spree, mana escalate, offspring.
+- Casting permissions and costs: additional library-casting permissions,
+  harmonize, bargain, Spree, mana escalate, offspring; a split card without
+  aftermath is still cast as its front face (the choice of half is not
+  offered).
 - Entry and replacements: manifest/face-down objects, Mox Diamond's
   replacement, opening-hand Gemstone Caverns, untapped land entry, umbra
   armor, and Blightsteel's graveyard replacement.
 - Continuous effects: conditional control/permission effects.
 - Targets and continuations: conditional removal, modal mixed targets,
   optional repeated
-  sacrifices, the aftermath face (Dawn), and combined blink/search.
+  sacrifices, and combined blink/search.
 - Events and linked state: multi-attacker and
   combined draw/cast triggers, draw-step replacement with delayed hand
   returns, discover, extra-turn prevention, temporary mana riders, and
@@ -260,7 +269,7 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Blade of Selves | 1/2 |
 | Buster Sword | 2/3 |
 | Nature's Rhythm | 1/2 |
-| Dusk // Dawn | 1/4 |
+
 
 | Kodama of the East Tree | 2/3 |
 | Evendo, Waking Haven | 2/4 |

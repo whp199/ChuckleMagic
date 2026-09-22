@@ -122,6 +122,8 @@ import {
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { attachmentHost } from './attachmentMemory';
 import { spellManaValue } from './delayedMana';
+// EDHREC cluster 113 — the aftermath half of a split card (Dusk // Dawn).
+import { aftermathFaceIndex, splitFacesOf } from './splitFaces';
 import { candidatesFor as costCandidatesFor } from './abilityCosts';
 import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
 import { GIFT_RE, resolveGiftGates } from './gift';
@@ -4802,6 +4804,16 @@ export const graveyardCastOptions = (card,state=null,controller=null) => {
       additionalCosts:[{kind:'discard',amount:1,filter:'land'}]});
   }
   if(canCastSelfFromGraveyard(state,card,controller))options.push({id:'printed-permission',keyword:'its printed permission',cost:parseManaCost(card.manaCost),exileOnResolve:false});
+  // EDHREC cluster 113 — aftermath (Dusk // Dawn): the split card's second
+  // half is cast from the graveyard for that half's own cost and exiled
+  // afterwards (CR 702.127). The cast itself is of that FACE — the cast
+  // sites swap it in (engine/splitFaces.js) — so the option names it.
+  const aftermathIndex = aftermathFaceIndex(card);
+  if (aftermathIndex >= 0) {
+    const face = splitFacesOf(card)[aftermathIndex];
+    options.push({ id: 'printed-aftermath', keyword: 'aftermath', cost: parseManaCost(face.manaCost || ''), exileOnResolve: true, alternative: true,
+      face: aftermathIndex, faceName: face.name, faceText: String(face.rulesText || '').split('\n').filter(line => !/^aftermath\b/i.test(line)).join(' ') });
+  }
   const fb=compileAbilities(card).find(a=>a.kind==='activated'&&a.keyword==='flashback');
   const costs=fb?.costs||[];
   if(costs.length===1&&costs[0].kind==='mana'&&costs[0].cost&&compiledSpellEffects(card).length>0)
@@ -5685,6 +5697,11 @@ export const parseEffectAtoms = (right) => {
   // graveyard to your hand" (Life from the Loam): the grouped return with
   // one group per card, all of one type, and DISTINCT objects — the same
   // card cannot fill two groups the way a multitype card fills two typed ones.
+  // EDHREC cluster 113 — Dawn: "Return all creature cards with power 2 or less
+  // from your graveyard to your hand." Every matching card, read live when
+  // the mutation applies; the power ceiling reads the printed power.
+  const allToHand = wholeText.match(/^return all (creature|artifact|enchantment|instant|sorcery|land|planeswalker) cards(?: with power (\d+) or less)? from your graveyard to your hand\.?$/i);
+  if (allToHand) return [{ kind: 'graveyardToHandAll', cardType: allToHand[1].toLowerCase(), ...(allToHand[2] != null ? { powerMax: Number(allToHand[2]) } : {}), raw: wholeText }];
   const countedReturn = wholeText.match(/^return up to (two|three|four) target (artifact|enchantment|instant|sorcery|planeswalker|creature|land) cards from your graveyard to your hand\.?$/i);
   if (countedReturn) return [{kind:'groupedGraveyardReturn',types:Array(toCount(countedReturn[1])).fill(countedReturn[2].toLowerCase()),distinct:true,raw:wholeText}];
   // EDHREC cluster 109 — Agadeem's Awakening: "Return from your graveyard to
@@ -6461,6 +6478,10 @@ const classifyClause = (clause, card, index) => {
   // property line, so the spell's own text stands.
   const dredgeLine=/^dredge (\d+)\.?$/i.exec(clause);
   if(dredgeLine)return {...base,kind:'property',property:'dredge',amount:Number(dredgeLine[1]),costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 113 — "Aftermath" (Dusk // Dawn's second half): a casting
+  // permission the graveyard-cast options read (engine/splitFaces.js); a
+  // property line, so the half's own text stands.
+  if(/^aftermath\.?$/i.test(clause))return {...base,kind:'property',property:'aftermath',costs:[],effects:[],confidence:'exact'};
   if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(/^improvise\.?$/i.test(clause))return {...base,kind:'property',property:'improvise',costs:[],effects:[],confidence:'exact'};
@@ -7908,6 +7929,8 @@ const isCastingModifier = (a) =>
   (a.kind === 'property' && a.property === 'splice') ||
   // EDHREC cluster 109 — dredge functions in the graveyard, never on resolution.
   (a.kind === 'property' && a.property === 'dredge') ||
+  // EDHREC cluster 113 — aftermath is how the half is cast, not what it does.
+  (a.kind === 'property' && a.property === 'aftermath') ||
   // This ability functions in the graveyard, independently of the spell.
   (['triggered', 'activated'].includes(a.kind) && isGraveyardReturnAbility(a)) ||
   (a.kind === 'activated' && CASTING_MODIFIER_KEYWORDS.has(String(a.keyword || '').toLowerCase())) ||
@@ -12560,6 +12583,10 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'lockActivations':
         if (targetId) out.push({ type: 'LOCK_ACTIVATIONS', cardId: targetId });
+        break;
+      case 'graveyardToHandAll':
+        // EDHREC cluster 113 — Dawn's mass return to hand, read live by the applier.
+        out.push({ type: 'RETURN_GRAVEYARD_TO_HAND', controller, cardType: e.cardType, ...(e.powerMax != null ? { powerMax: e.powerMax } : {}), sourceName: sourceCard?.name || null });
         break;
       case 'searchPolicy':
         // EDHREC cluster 112 — a seat the engine answers for searches by policy

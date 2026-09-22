@@ -75,6 +75,8 @@ import {groupedTargetSpecs, groupedTargetSelection} from '../engine/groupedTarge
 import { fixedSpellTargetSpec } from '../engine/abilities';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf } from '../engine/abilities';
+// EDHREC cluster 113 — a split card with an aftermath half is cast as one face.
+import { castFaceOf } from '../engine/splitFaces';
 import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '../engine/auras';
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
@@ -5484,7 +5486,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     });
   };
 
-  const handlePlayerCastSpell = (card) => {
+  const handlePlayerCastSpell = (physicalCard) => {
+    // EDHREC cluster 113 — a split card with an aftermath half is cast as ONE
+    // face: the aftermath half from the graveyard, the front from anywhere
+    // else (engine/splitFaces.js). Everything below — timing, cost, targets,
+    // the stack item — reads the face.
+    const card = castFaceOf(physicalCard, (gameStateRef.current?.playerGraveyard || []).some(c => c.instanceId === physicalCard.instanceId) ? 'graveyard' : 'hand');
     const timing = !sandboxMode && printedCastTimingProblem(card, gameStateRef.current, 'player');
     if (timing) {
       setGameState(prev => ({...prev, logHistory:[...prev.logHistory, `[Rules] ${card.name}: ${timing}`]}));

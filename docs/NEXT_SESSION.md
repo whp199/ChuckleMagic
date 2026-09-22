@@ -1,5 +1,24 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.23.0: cluster 113 — Dusk // Dawn's
+aftermath half (2026-09-22).** [The Dusk // Dawn milestone](milestones/edhrec-dusk-dawn.md)
+casts a split card as one face: Dusk from the hand for its own cost (four
+mana, not the nine of both halves joined, which is what the card cost before),
+Dawn from the graveyard for its own cost and exiled afterwards, the physical
+card restored whenever a face leaves the stack; the aftermath half is a
+graveyard-cast option beside flashback, escape and retrace for the human,
+the executor, the practice seat and the model's prompt. Validation:
+11,498 passing tests plus one expected failure across 631 files; lint and the vite build pass with the standing warnings; the
+fixed audit is 971 executable buckets, 1,770/1,828 served rows and 43 gap
+cards (971 / 1,768 of 1,829 / 44 after cluster 112; the Aftermath line is a
+property) with no regressions; presets and the supplied corpus unchanged;
+three scenes driven in the dev browser through the real controls; a fresh
+four-seat Practice pod passed in 143 s with zero stalls or validator
+refusals. Left on the list: the multi-row cards in docs/EDHREC_GAPS.md, and
+the choice of half for split cards without aftermath. 0.23.0 is still the
+release baseline; a new release needs the user. Neither support milestone is
+complete.
+
 **Development checkpoint after 0.23.0: cluster 112 — Breach and Tempt
 (2026-09-21).** [The Breach-and-Tempt milestone](milestones/edhrec-breach-and-tempt.md)
 serves Breach the Multiverse (each player mills ten; the caster takes one

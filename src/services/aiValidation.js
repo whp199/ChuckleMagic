@@ -1058,6 +1058,11 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      that outlives the turn, the compiled atom's
       //                      emission; a model minting one would keep a
       //                      keyword past the sweep that ends every other.
+      //   RETURN_GRAVEYARD_TO_HAND
+      //                      EDHREC cluster 113: Dawn's "return all creature
+      //                      cards with power 2 or less from your graveyard to
+      //                      your hand" is the compiled atom's emission; a
+      //                      model minting one would refill its hand at will.
       //   ADD_PERMANENT_TYPES
       //                      EDHREC cluster 112: Breach the Multiverse's "each
       //                      creature you control becomes a Phyrexian" is the

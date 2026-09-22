@@ -363,6 +363,8 @@ export const loadEngine = async () => {
     triggers: await server.ssrLoadModule('/src/services/triggers.js'),
     landEntry: await server.ssrLoadModule('/src/engine/landEntry.js'),
     modalFaces: await server.ssrLoadModule('/src/engine/modalFaces.js'),
+    // EDHREC cluster 113 — the aftermath half of a split card is a face the graveyard reaches.
+    splitFaces: await server.ssrLoadModule('/src/engine/splitFaces.js'),
     transform: await server.ssrLoadModule('/src/engine/transform.js'),
     // getManaProduction / hasKeyword are rungs too — coverage-report scores
     // against them so mana rocks and vanilla creatures aren't called "silent".
