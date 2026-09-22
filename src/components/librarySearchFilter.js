@@ -60,6 +60,8 @@ const buildPrintedSelectableCheck = ({
       if(cardFilter.mvExact!=null&&spellManaValue({...card,xValue:0})!==cardFilter.mvExact)return false;
       if (cardFilter.mvMax != null && (!Number.isFinite(cardFilter.mvMax) ||
           Number(card.cmc ?? card.manaValue ?? 0) > cardFilter.mvMax)) return false;
+      // EDHREC cluster 128 — "with mana value 7 or greater" (Conduit of Ruin).
+      if (cardFilter.mvMin != null && Number(card.cmc ?? card.manaValue ?? 0) < cardFilter.mvMin) return false;
       if(cardFilter.excludedTypes?.some(t=>type.includes(t)))return false;
       // EDHREC cluster 119 — the supertype, the printed-stat caps, a keyword
       // and a mana ability: the same qualifiers matchesSearchFilter reads.

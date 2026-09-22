@@ -439,6 +439,17 @@ export const seedEnterCountersX = (card, state, side) => {
     counters[plain[1]] = (counters[plain[1]] || 0) + x;
     return { ...card, counters };
   }
+  // EDHREC cluster 128 — "Ulamog enters with a number of +1/+1 counters on it
+  // equal to the greatest mana value among cards in exile" (Ulamog, the
+  // Defiler): every exile, as it enters. The line is answered even at 0.
+  const exiled = String(card.rulesText || '').match(/enters with a number of ([\w+/\-']+?) counters on it equal to the greatest mana value among cards in exile/i);
+  if (exiled) {
+    const x = Object.keys(state || {}).filter(k => k.endsWith('Exile')).flatMap(k => state[k] || [])
+      .reduce((best, c) => Math.max(best, Number(c.cmc ?? c.manaValue) || 0), 0);
+    const counters = { ...normalizeCounters(card) };
+    if (x > 0) counters[exiled[1]] = (counters[exiled[1]] || 0) + x;
+    return { ...card, counters };
+  }
   const m = String(card.rulesText || '').match(
     /enters(?:\s+the\s+battlefield)?\s+with\s+x\s+([\w+/\-']+?)\s+counters?\s+on\s+it,\s+where\s+x\s+is\s+the\s+greatest\s+power\s+among\s+other\s+creatures\s+you\s+control/i);
   if (!m) return card;

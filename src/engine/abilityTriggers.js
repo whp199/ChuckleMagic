@@ -1,4 +1,5 @@
 import {HOST_DEPARTURE_RETURN} from './departureReturnShape';
+import { cardColors } from './colors';
 import {entryAttachmentShape} from './entryAttachmentShape';
 import {isMagecraftTrigger} from './stackCopies';
 import {boardTriggerConditionHolds,sourceForCondition} from './boardTriggerConditions';
@@ -434,6 +435,19 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   if (ability.castSubtypes && (eventType !== 'cast' || !subject ||
       !ability.castSubtypes.some(t => new RegExp(`\\b${t}\\b`, 'i').test(typeOf(subject,ctx.state))))) return false;
+  // EDHREC cluster 128 — a colour-qualified cast: "Whenever you cast a
+  // colorless spell" (Ugin, Eye of the Storms), "… a multicolored spell", "… a
+  // blue spell". The spell's colours as it was cast (a colour-setting effect on
+  // it included); a cast with no spell to read is no match.
+  if (eventType === 'cast') {
+    const colourCast = /\bcasts? an? (colorless|multicolored|monocolored|white|blue|black|red|green) spell\b/i.exec(ability.trigger || '');
+    if (colourCast) {
+      if (!subject) return false;
+      const colors = cardColors(subject, ctx.state ? computeStatics(ctx.state) : null);
+      const q = colourCast[1].toLowerCase();
+      if (!(q === 'colorless' ? colors.size === 0 : q === 'multicolored' ? colors.size > 1 : q === 'monocolored' ? colors.size === 1 : colors.has(q))) return false;
+    }
+  }
   // EDHREC cluster 122 — Trouble in Pairs: each half by its own measure, and
   // always an opponent's doing (the attack aimed at the listener's
   // controller, not at a planeswalker).

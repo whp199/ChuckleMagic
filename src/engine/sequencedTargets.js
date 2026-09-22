@@ -340,6 +340,16 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     const best=pool.reduce((hi,x)=>(permanentValue(x.card,statics)>permanentValue(hi.card,statics)?x:hi));
     return {targetCardIds:[best.card.instanceId],targetCardId:best.card.instanceId};
   }
+  // EDHREC cluster 128 — Emrakul, the World Anew's "gain control of all
+  // creatures target player controls": the opponent whose creatures are worth
+  // the most, never the seat itself.
+  if(zoneSpec?.zone==='players'&&(ability?.effects||[]).some(e=>e.kind==='gainControlAllOfPlayer')){
+    const statics=staticsMap||computeStatics(state);
+    const worth=side=>(state[zoneKey(side,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics)))
+      .reduce((n,c)=>n+permanentValue(c,statics),0);
+    const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat).sort((a,b)=>worth(b.instanceId)-worth(a.instanceId))[0];
+    return pick?{targetCardId:pick.instanceId}:null;
+  }
   if(zoneSpec?.zone==='players') {
     const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat && (state[c.instanceId+'Library']||[]).length>0)
       .sort((a,b)=>state[a.instanceId+'Library'].length-state[b.instanceId+'Library'].length)[0];

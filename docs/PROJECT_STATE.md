@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.27.0: cluster 128 — the Eldrazi
+(2026-09-22).** [The milestone](milestones/edhrec-eldrazi-cast.md): the titans'
+cast-trigger effects (Ulamog, the Ceaseless Hunger's two targets on the
+fixed-target session; Kozilek, the Great Distortion's draw to seven; Hydroid
+Krasis's half X; Ulamog, the Defiler's half library for an opponent asked as
+the trigger stacks; Ugin's coloured permanent; Emrakul, the World Anew's
+control of a player's creatures; Conduit of Ruin's search with the new "mana
+value N or greater" cap), Ulamog's attack exile, Ulamog, the Defiler's entry
+counters and annihilator X, Emrakul's departure sacrifice and Conduit's
+first-creature discount; the cast matcher reads colour-qualified casts.
+Validation: the full suite passes (12 new tests); the fixed audit is
+unchanged at 976/1,000 and 1,779/1,825, the live top 3,000 reads 2,277/3,000
+and 4,498/5,961, the corpus 291/310 and 524/586, presets unchanged, no
+regressions; four scenes driven in the dev browser; a four-seat Practice pod
+passed in 134 s with no stalls or refusals. Next: release 0.28.0.
+
 **Development checkpoint after 0.27.0: cluster 127 — instead of the
 graveyard (2026-09-22).** [The milestone](milestones/edhrec-instead-of-graveyard.md):
 the self-shuffle replacement (Blightsteel Colossus, Darksteel Colossus, Nexus

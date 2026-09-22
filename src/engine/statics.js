@@ -2642,6 +2642,10 @@ export const parseCdaStats = (card, text = null) => {
 //  5: less | more
 const COST_RE = /\b((?:non)?[a-z]+)?\s*spells?(\s+you\s+cast)?(\s+of the chosen type)?\s+cost\s+\{(\d+)\}\s+(less|more)\s+to\s+cast/gi;
 const POWER_COST_RE = /(?:^|\n)Creature spells you cast with power (\d+) or greater cost \{(\d+)\} less to cast\.?$/im;
+// EDHREC cluster 128 — "The first creature spell you cast each turn costs {2}
+// less to cast." (Conduit of Ruin): the cast tally (events.js) counts the
+// seat's spells and its noncreature ones, so its creature ones are the rest.
+const FIRST_CREATURE_COST_RE = /(?:^|\n)The first creature spell you cast each turn costs \{(\d+)\} less to cast\.?$/im;
 const EITHER_COLOR_COST_RE = /(?:^|\n)Each spell you cast that's (white|blue|black|red|green) or (white|blue|black|red|green) costs \{(\d+)\} less to cast\.?$/im;
 
 const SPELL_TYPES = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land'];
@@ -2680,6 +2684,7 @@ export const hasCostModifier = (card) => {
   if (COST_RE.test(text)) return true;
   if (POWER_COST_RE.test(text)) return true;
   if (EITHER_COLOR_COST_RE.test(text)) return true;
+  if (FIRST_CREATURE_COST_RE.test(text)) return true;
   // 0.6.0 E1 — affinity and explicit self-reduction have been EXECUTED by
   // selfCostReductionFor since 0.4.4 A3, but this predicate never learned
   // them, so the coverage report kept naming "Affinity for artifacts" as a
@@ -2763,6 +2768,11 @@ export const costAdjustmentFor = (spell, state, side) => {
       const text = source.rulesText || '';
       const colorCost=EITHER_COLOR_COST_RE.exec(text);
       if(colorCost&&owner===side&&[colorCost[1],colorCost[2]].some(color=>cardColors(spell).has(color.toLowerCase())))delta-=Number(colorCost[3]);
+      const firstCreature=FIRST_CREATURE_COST_RE.exec(text);
+      if(firstCreature&&owner===side&&/\bcreature\b/i.test(spell.typeLine||'')){
+        const cast=state?.spellsCastThisTurn?.[side];
+        if(!cast||(Number(cast.all)||0)-(Number(cast.noncreature)||0)===0)delta-=Number(firstCreature[1]);
+      }
       const powerCost=POWER_COST_RE.exec(text);
       if(powerCost && owner===side && /\bcreature\b/i.test(spell.typeLine||'') &&
         effectiveStats(state,{...spell,owner:side}).power >= Number(powerCost[1]))delta-=Number(powerCost[2]);

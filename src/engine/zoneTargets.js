@@ -200,7 +200,18 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   randomDiscardSpec(ability) || playerTokenTarget(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
-  drawAfterTargetSpec(ability) || graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || graveyardBottomTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
+  drawAfterTargetSpec(ability) || graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || graveyardBottomTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard) ||
+  eldraziPlayerTargetSpec(ability);
+
+// EDHREC cluster 128 — the Eldrazi's player targets, asked as the trigger is
+// put on the stack: Ulamog, the Defiler's "target opponent" and Emrakul, the
+// World Anew's "target player".
+const ELDRAZI_PLAYER_KINDS = ['exileTopHalfTarget', 'gainControlAllOfPlayer'];
+function eldraziPlayerTargetSpec(ability) {
+  if (!(ability?.effects || []).some(e => ELDRAZI_PLAYER_KINDS.includes(e.kind))) return null;
+  const spec = triggerTargetSpec(ability);
+  return spec?.zone === 'players' ? spec : null;
+}
 
 // Mode choices belong to trigger announcement, before any player responds.
 // They use the same pending announcement channel without recording a target.

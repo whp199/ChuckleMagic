@@ -1193,6 +1193,25 @@ const EFFECT_TEMPLATES = [
     build:()=>({kind:'castLinkedExile'})},
   { re: /^destroy (two|three|four|five|six|\d+) target creatures\.?$/i,
     build: m => ({kind:'fixedTargets',action:'destroy',types:['creature'],min:toCount(m[1]),max:toCount(m[1])}) },
+  // EDHREC cluster 128 — the Eldrazi. "Exile two target permanents." (Ulamog,
+  // the Ceaseless Hunger's cast trigger) and "Exile up to one target permanent
+  // that's one or more colors." (Ugin, Eye of the Storms), on the fixed-target
+  // session like the other counted targets.
+  { re: /^(exile|destroy) (two|three|four|five|six|\d+) target (nonland )?permanents\.?$/i,
+    build: m => ({kind:'fixedTargets',action:m[1].toLowerCase(),types:[m[3]?'nonland permanent':'permanent'],min:toCount(m[2]),max:toCount(m[2])}) },
+  { re: /^exile up to (one|two|three) target permanents? that'?s one or more colors\.?$/i,
+    build: m => ({kind:'fixedTargets',action:'exile',types:['permanent'],colored:true,min:0,max:toCount(m[1])}) },
+  // "Defending player exiles the top twenty cards of their library." (Ulamog,
+  // the Ceaseless Hunger's attack) — the defending scope `millPlayers` reads.
+  { re: new RegExp(`^defending player exiles the top ${COUNT_RE} cards of their library\\.?$`, 'i'),
+    build: m => { const amount = toCount(m[1]); return typeof amount === 'number' ? { kind: 'exileTopPlayers', who: 'opponent', scope: 'defending', amount } : { kind: 'unparsed' }; } },
+  // "Target opponent exiles the top half of their library, rounded up." (Ulamog, the Defiler).
+  { re: /^target opponent exiles the top half of their library, rounded (up|down)\.?$/i,
+    build: m => ({ kind: 'exileTopHalfTarget', target: 'target opponent', round: m[1].toLowerCase() }) },
+  // "Gain control of all creatures target player controls." (Emrakul, the World Anew).
+  { re: /^gain control of all creatures target player controls\.?$/i, build: () => ({ kind: 'gainControlAllOfPlayer', target: 'target player' }) },
+  // "Sacrifice all creatures you control." (Emrakul, the World Anew's departure).
+  { re: /^sacrifice all creatures you control\.?$/i, build: () => ({ kind: 'sacrificeAllOwnCreatures' }) },
   { re: /^nonland permanents your opponents control lose indestructible until end of turn\.?$/i, build: () => ({kind:'opponentIndestructibleLoss'}) },
   // 0.7.19 — THE INLINE DICE CONSUMERS.
   //
@@ -4272,8 +4291,11 @@ function parseSearchSpec(filterPhrase, sentence) {
   if (valueRestriction) {
     const maximum = valueRestriction[1].trim().match(/^(x|\d+) or less$/);
     const exact = valueRestriction[1].trim().match(/^(?:equal to )?(\d+)$/);
-    if (!maximum&&!exact) return null;
+    // EDHREC cluster 128 — "with mana value 7 or greater" (Conduit of Ruin).
+    const minimum = valueRestriction[1].trim().match(/^(\d+) or greater$/);
+    if (!maximum&&!exact&&!minimum) return null;
     if(exact)filter.mvExact=Number(exact[1]);
+    else if(minimum)filter.mvMin=Number(minimum[1]);
     else filter.mvMax = maximum[1] === 'x' ? 'X' : Number(maximum[1]);
     const paid = s.match(/where x is (\d+) plus the sacrificed creature['’]s mana value/);
     if (paid) filter.mvFromSacrifice = Number(paid[1]);
@@ -4516,6 +4538,7 @@ export const matchesSearchFilter = (card, filter, statics=null) => {
   if (filter?.color && (filter.color === 'colorless' ? cardColors(card).size !== 0 : !cardColors(card).has(filter.color))) return false;
   if (filter?.mvMax != null && (!Number.isFinite(filter.mvMax) ||
       Number(card?.cmc ?? card?.manaValue ?? 0) > filter.mvMax)) return false;
+  if (filter?.mvMin != null && Number(card?.cmc ?? card?.manaValue ?? 0) < filter.mvMin) return false;
   if (filter?.legendary && !/\blegendary\b/i.test(effectiveTypeLine(card, statics))) return false;
   // EDHREC cluster 119 — the printed-stat caps ("a creature card with power 2 or less").
   const printedStat = v => /\*/.test(String(v ?? '')) ? 0 : Number(v) || 0;
@@ -6034,6 +6057,13 @@ export const parseEffectAtoms = (right) => {
   // opponent owns with a void counter on it. You may play it this turn without
   // paying its mana cost." (engine/voidPlay.js).
   {const voidPlay=VOID_PLAY_EFFECT.exec(wholeText);if(voidPlay)return [{kind:'voidPlay',counter:voidPlay[1].toLowerCase(),raw:wholeText}];}
+  // EDHREC cluster 128 — Kozilek, the Great Distortion's "if you have fewer
+  // than seven cards in hand, draw cards equal to the difference", and Hydroid
+  // Krasis's "you gain half X life and draw half X cards. Round down each
+  // time." (X is the cast spell's, read off the spell the trigger belongs to).
+  {const upTo=wholeText.match(/^if you have fewer than (\w+) cards in hand, draw cards equal to the difference\.?$/i);
+   if(upTo&&toCount(upTo[1])!==null)return [{kind:'drawToHandSize',size:toCount(upTo[1]),raw:wholeText}];}
+  if(/^you gain half x life and draw half x cards\. round down each time\.?$/i.test(wholeText))return [{kind:'halfXGainDraw',round:'down',raw:wholeText}];
   // EDHREC — the reanimation Aura's entry (Animate Dead) and the shared
   // leave-sacrifice (Animate Dead, Necromancy); engine/reanimationAura.js.
   if(/^if it'?s on the battlefield, it loses ["“]enchant creature card in a graveyard["”] and gains ["“]enchant creature put onto the battlefield with this aura\.?["”]\.? return enchanted creature card to the battlefield under your control and attach this aura to it\.?$/i.test(wholeText))
@@ -6928,6 +6958,10 @@ const classifyClause = (clause, card, index) => {
   const annihilator=/^annihilator (\d+)\.?$/i.exec(clause);
   if(annihilator)return {...base,kind:'triggered',keyword:'annihilator',trigger:'Whenever this creature attacks',costs:[],
     effects:[{kind:'defenderSacrifice',amount:Number(annihilator[1])}],confidence:'exact'};
+  // EDHREC cluster 128 — "Ulamog has annihilator X, where X is the number of +1/+1 counters on it."
+  if(/^(?:[\w' ,-]+? has )?annihilator x, where x is the number of \+1\/\+1 counters on it\.?$/i.test(clause))
+    return {...base,kind:'triggered',keyword:'annihilator',trigger:'Whenever this creature attacks',costs:[],
+      effects:[{kind:'defenderSacrifice',amount:'X',amountFrom:{kind:'selfCounters',counterType:'+1/+1'}}],confidence:'exact'};
   if(STRIVE_LINE.test(clause))return {...base,kind:'property',property:'strive',costs:[],effects:[],confidence:'exact'};
   if(GRAVEYARD_PILE_LINE.test(clause))return {...base,kind:'triggered',graveyardPile:true,trigger:'Self graveyard pile',costs:[],effects:[{kind:'graveyardPile'}],confidence:'exact'};
   if(MIRACLE_LINE.test(clause))return {...base,kind:'property',property:'miracle',costs:[],effects:[],confidence:'exact'};
@@ -9215,6 +9249,9 @@ const TARGETING_KINDS = {
   destroyAndLoseStats:e=>({...specFor(e),battlefieldIdentity:true}),
   damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
   millPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
+  // EDHREC cluster 128 — Ulamog, the Defiler's "target opponent", Emrakul, the World Anew's "target player".
+  exileTopHalfTarget: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
+  gainControlAllOfPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
   sacrificeGainToughness: () => ({ zone: 'players', hint: 'player', legal: () => false }),
   goad: specFor,
   gainControl: specFor,
@@ -13694,6 +13731,44 @@ export const toMutations = (ability, ctx = {}) => {
       case 'graveyardToBottom': {
         if (!targetId || !legalPlayerTargets(state, controller).includes(targetId)) break;
         out.push({ type: 'GRAVEYARD_TO_LIBRARY_BOTTOM', controller: targetId, sourceName: sourceCard?.name || null });
+        break;
+      }
+      // EDHREC cluster 128 — the Eldrazi's library exiles, control and sacrifice.
+      case 'exileTopPlayers': {
+        const sides = seatsFor(e, e, 'exile');
+        if (!sides) break;
+        sides.forEach(side => out.push({ type: 'EXILE_TOP', from: side, amount: e.amount }));
+        break;
+      }
+      case 'exileTopHalfTarget': {
+        if (!targetId || !legalPlayerTargets(state, controller).includes(targetId) || !opponentsOf(state, controller).includes(targetId)) break;
+        const size = (state?.[zoneKey(targetId, 'Library')] || []).length;
+        // Half of an empty library is nothing, and EXILE_TOP says so.
+        const amount = e.round === 'up' ? Math.ceil(size / 2) : Math.floor(size / 2);
+        out.push({ type: 'EXILE_TOP', from: targetId, amount });
+        break;
+      }
+      case 'gainControlAllOfPlayer': {
+        if (!targetId || !legalPlayerTargets(state, controller).includes(targetId) || !state) break;
+        const statics = computeStatics(state);
+        (state[zoneKey(targetId, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
+          .forEach(c => out.push({ type: 'GAIN_CONTROL', cardId: c.instanceId, controller }));
+        break;
+      }
+      case 'sacrificeAllOwnCreatures':
+        out.push({ type: 'SACRIFICE_ALL', filter: { types: ['creature'], side: controller } });
+        break;
+      case 'drawToHandSize': {
+        if (!state) break;
+        const n = Math.max(0, (Number(e.size) || 0) - (state[zoneKey(controller, 'Hand')] || []).length);
+        if (n > 0) out.push({ type: 'DRAW_CARDS', controller, amount: n });
+        break;
+      }
+      case 'halfXGainDraw': {
+        const x = Number(sourceCard?.xValue);
+        if (!Number.isFinite(x)) break;
+        const half = e.round === 'up' ? Math.ceil(Math.max(0, x) / 2) : Math.floor(Math.max(0, x) / 2);
+        if (half > 0) out.push({ type: 'CHANGE_LIFE', target: controller, amount: half }, { type: 'DRAW_CARDS', controller, amount: half });
         break;
       }
       case 'millPlayers': {

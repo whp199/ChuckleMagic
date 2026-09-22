@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 127
+# EDHREC gaps after cluster 128
 
 The fixed top-1,000 audit has 38 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -327,6 +327,17 @@ Valgavoth), the would-die replacements (Liesa, Gisa, The Darkness Crystal's
 Infinite Gyre; Vigor; Worldspine Wurm). The fixed set reads 976/1,000 and
 1,779/1,825 (Dauthi Voidwalker and Blightsteel Colossus); the live top 3,000
 2,270/3,000 and 4,484/5,961; the supplied corpus 291/310 and 524/586.
+
+[Cluster 128](milestones/edhrec-eldrazi-cast.md) serves **the Eldrazi**: the
+cast triggers of Ulamog, the Ceaseless Hunger (two target permanents), Kozilek,
+the Great Distortion (draw to seven), Hydroid Krasis (half X), Ulamog, the
+Defiler (half a library), Ugin, Eye of the Storms (a coloured permanent, also on
+a colorless cast), Emrakul, the World Anew (every creature of a player) and
+Conduit of Ruin (a colorless creature with mana value 7 or greater to the top),
+Ulamog's attack exile, Ulamog, the Defiler's entry counters and annihilator X,
+Emrakul's departure and Conduit's first-creature discount. The fixed set does
+not move; the live top 3,000 reads 2,277/3,000 and 4,498/5,961, the supplied
+corpus 291/310 and 524/586.
 
 The fixed set now has 976 executable buckets and 1,779/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

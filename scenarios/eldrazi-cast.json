@@ -1,0 +1,63 @@
+{
+ "name": "eldrazi-cast",
+ "note": "EDHREC cluster 128 — the Eldrazi through the real table: the human casts Ulamog, the Ceaseless Hunger and aims its cast trigger at two opponents' permanents, which are exiled; Kozilek, the Great Distortion draws the hand up to seven; Hydroid Krasis cast for X=4 gains 2 life and draws 2; Ulamog, the Defiler's cast trigger exiles the top half of the chosen opponent's library and it enters with counters equal to the greatest mana value in exile.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  {
+   "id": "player",
+   "kind": "human"
+  },
+  {
+   "id": "ai",
+   "kind": "ai",
+   "personaId": "chandra"
+  },
+  {
+   "id": "ai2",
+   "kind": "ai",
+   "personaId": "jace"
+  },
+  {
+   "id": "ai3",
+   "kind": "ai",
+   "personaId": "liliana"
+  }
+ ],
+ "player": {
+  "library": [
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain"
+  ]
+ },
+ "ai": {
+  "library": [
+   "Swamp",
+   "Swamp",
+   "Swamp",
+   "Swamp"
+  ]
+ },
+ "ai2": {
+  "library": [
+   "Swamp",
+   "Swamp",
+   "Swamp",
+   "Swamp"
+  ]
+ },
+ "ai3": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ }
+}
