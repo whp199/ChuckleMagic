@@ -182,6 +182,35 @@ const DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP =
 const COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS =
   /prevent all combat damage that would be dealt to attacking artifact creatures you control/i;
 
+// EDHREC cluster 118 — the static prevention lines and the lines that forbid
+// prevention, one printed line each, read the way Losheel's is. Every scope is
+// answered in replaceDamageAmount below; a line outside this table is not a
+// replacement this layer applies.
+const STATIC_PREVENTION = [
+  // Iroas, God of Victory; Dolmen Gate (combat only).
+  { re: /^prevent all (combat )?damage that would be dealt to attacking creatures you control\.?$/i,
+    build: m => ({ mode: 'preventAll', scope: 'toOwnAttackingCreatures', ...(m[1] ? { combatOnly: true } : {}) }) },
+  // Glacial Chasm.
+  { re: /^prevent all damage that would be dealt to you\.?$/i, build: () => ({ mode: 'preventAll', scope: 'playerOnly' }) },
+  // Crystal Barricade.
+  { re: /^prevent all noncombat damage that would be dealt to other creatures you control\.?$/i,
+    build: () => ({ mode: 'preventAll', scope: 'toOwnOtherCreatures', noncombatOnly: true }) },
+  // Fog Bank; and the to-only form ("… dealt to this creature").
+  { re: /^prevent all (combat )?damage that would be dealt to and dealt by this creature\.?$/i,
+    build: m => ({ mode: 'preventAll', scope: 'fromOrToSelf', ...(m[1] ? { combatOnly: true } : {}) }) },
+  { re: /^prevent all (combat )?damage that would be dealt to this creature\.?$/i,
+    build: m => ({ mode: 'preventAll', scope: 'toSelf', ...(m[1] ? { combatOnly: true } : {}) }) },
+  // Frenzied Baloth; Questing Beast (the creatures its controller controls).
+  { re: /^combat damage can['’]?t be prevented\.?$/i, build: () => ({ mode: 'cannotPrevent', scope: 'all', combatOnly: true }) },
+  { re: /^combat damage that would be dealt by creatures you control can['’]?t be prevented\.?$/i,
+    build: () => ({ mode: 'cannotPrevent', scope: 'fromOwnCreatures', combatOnly: true }) },
+  // Sunspine Lynx, Everlasting Torment (already collected below; listed so the
+  // audit's replacement question knows the line).
+  { re: /^damage can['’]?t be prevented\.?$/i, build: null }
+];
+const staticPreventionLines = (text) => String(text || '').split('\n').map(line => line.trim())
+  .flatMap(line => STATIC_PREVENTION.map(entry => ({ entry, m: line.match(entry.re) })).filter(({ m }) => m).slice(0, 1));
+
 /**
  * Every replacement effect in play, from every seat's battlefield.
  *
@@ -349,6 +378,11 @@ export const collectReplacements = (state) => {
           event: 'damage', mode: 'preventAll', scope: 'toOwnAttackingArtifacts', combatOnly: true
         });
       }
+      staticPreventionLines(text).forEach(({ entry, m }, i) => {
+        if (!entry.build) return;
+        out.push({ id: `${source.instanceId}:staticPrevention${i}`, source: source.name, side,
+          sourceInstanceId: source.instanceId, event: 'damage', ...entry.build(m) });
+      });
     });
   });
   return out;
@@ -484,6 +518,31 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
         return event.sourceSide === r.side;
       case 'fromOwnSourcesToOpponents':
         return event.sourceSide === r.side && !!event.targetSide && event.targetSide !== r.side;
+      // EDHREC cluster 118 — the prevention family's scopes.
+      case 'toOwnAttackingCreatures':
+        return event.targetSide === r.side && event.targetKind === 'permanent' && !!event.targetAttacking &&
+          !!event.targetCard && /creature/i.test(effectiveTypeLine(event.targetCard, state && computeStatics(state)));
+      case 'toOwnOtherCreatures':
+        return event.targetSide === r.side && event.targetKind === 'permanent' && !!event.targetCard &&
+          event.targetCard.instanceId !== r.sourceInstanceId &&
+          /creature/i.test(effectiveTypeLine(event.targetCard, state && computeStatics(state)));
+      case 'fromOrToSelf':
+        return event.sourceCard?.instanceId === r.sourceInstanceId || event.targetCard?.instanceId === r.sourceInstanceId;
+      case 'toSelf':
+        return event.targetCard?.instanceId === r.sourceInstanceId;
+      // Obscuring Haze: damage from creatures an opponent of the effect's
+      // controller controls. An event that names no source card cannot say.
+      case 'fromOpponentCreatures':
+        return !!event.sourceSide && event.sourceSide !== r.side && !!event.sourceCard &&
+          /creature/i.test(effectiveTypeLine(event.sourceCard, state && computeStatics(state)));
+      // Arachnogenesis, Galadhrim Ambush: damage from creatures without the
+      // subtype (a changeling has every creature type).
+      case 'fromCreaturesNotOfSubtype': {
+        const src = event.sourceCard;
+        if (!src) return false;
+        const tl = effectiveTypeLine(src, state && computeStatics(state));
+        return /creature/i.test(tl) && !new RegExp(`\\b${r.nonSubtype}\\b`, 'i').test(tl) && !/\bchangeling\b/i.test(src.rulesText || '');
+      }
       case 'toOwnAttackingArtifacts':
         return event.targetSide === r.side && event.targetKind === 'permanent' &&
           !!event.targetAttacking && !!event.targetCard &&
@@ -927,7 +986,7 @@ export const hasReplacementEffect = (card) => {
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
     text.split('\n').some(line=>powerTriggerDoublerOf(line.trim())) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||
-    DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) ||
+    DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) || staticPreventionLines(text).length > 0 ||
     DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text) ||
     DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP.test(text) || DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP.test(text) ||
     text.split('\n').some(line => !!lifeLossDoublerOf(line.trim()));

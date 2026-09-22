@@ -49,6 +49,18 @@ replacement family (Blightsteel Colossus, Dauthi Voidwalker, Mox Diamond,
 Gemstone Caverns) — then expand toward arbitrary valid Commander decks.
 Neither support milestone is complete.
 
+**Development checkpoint after 0.24.1: cluster 118 — the prevention family
+(2026-09-22).** [The prevention milestone](milestones/edhrec-prevention.md):
+static prevention (Iroas, Dolmen Gate, Glacial Chasm, Crystal Barricade, Fog
+Bank), "can't be prevented" (Frenzied Baloth, Questing Beast, Sunspine Lynx)
+and the this-turn spells (Obscuring Haze, Arachnogenesis, Galadhrim Ambush,
+Riot Control, Selfless Squire's entry), all in the one damage replacement
+layer. Validation: the full suite passes; fixed audit, presets and corpus
+unchanged with no regressions; live top 3,000 +11 cards / +14 rows
+(2,226/3,000, 4,381/5,971); two combat scenes driven through the real
+controls, three runs; a fresh four-seat Practice pod passed in 108 s with
+zero stalls or validator refusals.
+
 **Development checkpoint after 0.24.1: cluster 117 — the token-copy
 vocabulary (2026-09-22).** [The token-copies milestone](milestones/edhrec-token-copies.md)
 is the first cluster past the fixed top 1,000: `coverage-report.mjs --top

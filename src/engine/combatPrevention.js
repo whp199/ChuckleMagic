@@ -8,8 +8,13 @@ export const combatPreventionReplacements=state=>(state?.combatPreventionEffects
   const card=findPermanent(state,effect.targetCardId)?.card;
   if(!card||card.phasedOut||(card.enteredAt??null)!==effect.targetEnteredAt)return [];
  }
+ // EDHREC cluster 118 — "all damage" rather than combat damage (Obscuring
+ // Haze, Riot Control), and a source filter: creatures an opponent controls,
+ // or creatures without a subtype (Arachnogenesis, Galadhrim Ambush).
  return [{id:effect.id,source:effect.source,sourceInstanceId:null,side:effect.controller,
-  event:'damage',mode:'preventAll',combatOnly:true,scope:effect.targetCardId?'fromOrToObject':effect.audience==='you'?'playerOnly':'all',
+  event:'damage',mode:'preventAll',combatOnly:!effect.allDamage,
+  scope:effect.targetCardId?'fromOrToObject':effect.sourceScope?effect.sourceScope:effect.audience==='you'?'playerOnly':'all',
+  ...(effect.nonSubtype?{nonSubtype:effect.nonSubtype}:{}),
   ...(effect.rewardToken?{rewardToken:effect.rewardToken}:{}),
   targetCardId:effect.targetCardId,targetEnteredAt:effect.targetEnteredAt}];
 });

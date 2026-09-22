@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 117
+# EDHREC gaps after cluster 118
 
 The fixed top-1,000 audit has 41 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -234,6 +234,13 @@ Electroduplicate, Orthion, Jaxis's activation, The Jolly Balloon Man, Miirym,
 Extravagant Replication, Three Steps Ahead) and three clones (Clever
 Impersonator, Glasspool Mimic, Phantasmal Image): the live top 3,000 reads
 2,215/3,000 and 4,367/5,971.
+
+[Cluster 118](milestones/edhrec-prevention.md) serves the prevention family:
+the static lines (Iroas, Dolmen Gate, Glacial Chasm, Crystal Barricade, Fog
+Bank, and Frenzied Baloth's and Questing Beast's "can't be prevented") and the
+this-turn spells (Obscuring Haze, Arachnogenesis, Galadhrim Ambush, Riot
+Control, Selfless Squire's entry): the live top 3,000 reads 2,226/3,000 and
+4,381/5,971.
 
 The fixed set now has 973 executable buckets and 1,772/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

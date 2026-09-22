@@ -2726,9 +2726,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           updated={...updated,combatPreventionEffects:[...(updated.combatPreventionEffects||[]),{
             id:generateInstanceId('prevention'),controller:mut.controller||controller,source:mut.source,
             targetCardId:target?.instanceId||null,targetEnteredAt:target?.enteredAt??null,
-            ...(mut.audience?{audience:mut.audience}:{}),...(mut.rewardToken?{rewardToken:mut.rewardToken}:{})
+            ...(mut.audience?{audience:mut.audience}:{}),...(mut.rewardToken?{rewardToken:mut.rewardToken}:{}),
+            // EDHREC cluster 118 — the prevention family's filters.
+            ...(mut.allDamage?{allDamage:true}:{}),...(mut.sourceScope?{sourceScope:mut.sourceScope}:{}),...(mut.nonSubtype?{nonSubtype:mut.nonSubtype}:{})
           }]};
-          logs.push(`[Prevention] "${mut.source}": combat damage ${target?`to and from "${target.name}" `:mut.audience==='you'?`to ${labelFor(mut.controller||controller)} `:''}is prevented this turn.`);
+          const what=mut.allDamage?'damage':'combat damage';
+          const from=mut.sourceScope==='fromOpponentCreatures'?` from creatures ${labelFor(mut.controller||controller)}'s opponents control`:
+            mut.sourceScope==='fromCreaturesNotOfSubtype'?` from non-${mut.nonSubtype} creatures`:'';
+          logs.push(`[Prevention] "${mut.source}": ${what} ${target?`to and from "${target.name}" `:mut.audience==='you'?`to ${labelFor(mut.controller||controller)} `:''}${from ? `${from.trim()} ` : ''}is prevented this turn.`);
           break;
         }
         case 'FINISH_LAND_PLAY': {

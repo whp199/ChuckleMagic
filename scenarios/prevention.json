@@ -1,0 +1,18 @@
+{
+ "name": "prevention",
+ "note": "EDHREC cluster 118 — the prevention family: the human blocks an AI Shivan Dragon with Fog Bank and neither takes combat damage; the human casts Riot Control after blocks against an attacking Dragon and takes no damage, gaining a life per opposing creature.",
+ "turn": 5,
+ "phase": "declareBlockers",
+ "activePlayer": "ai",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Plains", "Plains", "Plains", "Plains", "Plains", "Plains"] },
+ "ai": { "library": ["Mountain", "Mountain", "Mountain", "Mountain"] },
+ "ai2": { "library": ["Island", "Island", "Island", "Island"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

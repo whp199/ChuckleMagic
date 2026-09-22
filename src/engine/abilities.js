@@ -278,6 +278,11 @@ export const parseXDescriptor = (definition) => {
   const selfCounters = /^the number of ([\w+/-]+) counters on (?:(this creature|this permanent|this artifact|it)|([A-Z][\w' ,-]*?))$/.exec(t);
   if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1], ...(selfCounters[3] ? { on: selfCounters[3].trim() } : {}) };
   if (/^its power$/i.test(t)) return { kind: 'selfPower' };
+  // EDHREC cluster 118 — the fogs that pay for themselves: "the number of
+  // creatures attacking you" (Arachnogenesis) and "the number of attacking
+  // creatures" (Galadhrim Ambush), read when the spell resolves.
+  if (/^(?:the number of )?creatures attacking you$/i.test(t)) return { kind: 'creaturesAttackingYou' };
+  if (/^(?:the number of )?attacking creatures$/i.test(t)) return { kind: 'attackingCreatures' };
   if (/^that (?:artifact|creature|permanent)['’]s mana value$/i.test(t)) return { kind: 'targetMv' };
   // EDHREC — Aetherflux Reservoir: "for each spell you've cast this turn".
   // The per-turn tally pushSpellToStack keeps, read for the listener's own
@@ -443,6 +448,17 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
         .find(c => c.instanceId === sourceCard.instanceId) || sourceCard;
       const p = effectiveStats(state, live).power;
       return Number.isFinite(p) ? Math.max(0, p) : null;
+    }
+    case 'attackingCreatures':
+    case 'creaturesAttackingYou': {
+      if (!state) return null;
+      const statics = computeStatics(state);
+      return seatsOf(state).flatMap(seat => (state[zoneKey(seat, 'Battlefield')] || []).map(card => ({ card, seat })))
+        .filter(({ card, seat }) => card.attacking && !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) &&
+          (xFrom.kind === 'attackingCreatures' || card.attackingPlayer === controller ||
+            // an unstamped attacker at two seats attacks the sole opponent
+            (!card.attackingPlayer && !card.attackingWalkerId && opponentsOf(state, seat).length === 1 && opponentsOf(state, seat)[0] === controller)))
+        .length;
     }
     case 'targetMv': {
       if (!state || !targetId) return null;
@@ -2627,6 +2643,17 @@ const EFFECT_TEMPLATES = [
       ...(m[3] ? { nonLegendary: true } : {})
     })
   },
+  // EDHREC cluster 118 — the prevention family's "this turn" sentences, read
+  // wherever they sit in a spell (the whole-text Fog and Inkshield forms stay
+  // above): Obscuring Haze's damage from opponents' creatures, the Spider and
+  // Elf fogs' damage from creatures without the subtype, and damage to the
+  // controller (Riot Control, Selfless Squire's entry).
+  { re: /^prevent all damage that would be dealt this turn by creatures your opponents control\.?$/i,
+    build: () => ({ kind: 'combatShield', allDamage: true, sourceScope: 'fromOpponentCreatures' }) },
+  { re: /^[Pp]revent all combat damage that would be dealt this turn by non-([A-Z][a-z]+) creatures\.?$/,
+    build: m => ({ kind: 'combatShield', sourceScope: 'fromCreaturesNotOfSubtype', nonSubtype: m[1] }) },
+  { re: /^prevent all damage that would be dealt to you this turn\.?$/i,
+    build: () => ({ kind: 'combatShield', audience: 'you', allDamage: true }) },
   {
     // EDHREC cluster 117 — the rider with a bare pronoun: "It gains haste."
     // (Orthion), "They gain haste." (Orthion's five), "It gains haste and
@@ -12754,7 +12781,8 @@ export const toMutations = (ability, ctx = {}) => {
         if(e.target&&!targetId)break;
         if(e.untap)out.push({type:'TAP_UNTAP_CARD',cardId:targetId,tapped:false});
         out.push({type:'PREVENT_COMBAT_DAMAGE',controller,cardId:e.target?targetId:null,source:sourceCard?.name||'Combat prevention',
-          ...(e.audience?{audience:e.audience}:{}),...(e.rewardToken?{rewardToken:e.rewardToken}:{})});
+          ...(e.audience?{audience:e.audience}:{}),...(e.rewardToken?{rewardToken:e.rewardToken}:{}),
+          ...(e.allDamage?{allDamage:true}:{}),...(e.sourceScope?{sourceScope:e.sourceScope}:{}),...(e.nonSubtype?{nonSubtype:e.nonSubtype}:{})});
         break;
       case 'tapTarget':
         if (targetId) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: !e.untap });

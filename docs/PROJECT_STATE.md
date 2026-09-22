@@ -51,7 +51,28 @@ modes, the equipment combat-damage triggers, the draw-step family, the
 replacement family — then expand toward arbitrary valid Commander decks.
 Neither support milestone is complete.
 
-**2026-09-22 (after 0.24.1, latest) — EDHREC cluster 117, [the token-copy
+**2026-09-22 (after 0.24.1, latest) — EDHREC cluster 118, [the prevention
+family](milestones/edhrec-prevention.md).** replacements.js: `STATIC_PREVENTION`
+(line regex → record: toOwnAttackingCreatures [+combatOnly], playerOnly,
+toOwnOtherCreatures + noncombatOnly, fromOrToSelf, toSelf, cannotPrevent
+combatOnly [all | fromOwnCreatures]; "damage can't be prevented" listed with no
+builder, it was already collected) collected in `collectReplacements` and read
+by `hasReplacementEffect` via `staticPreventionLines`; `replaceDamageAmount`
+scopes toOwnAttackingCreatures, toOwnOtherCreatures, fromOrToSelf, toSelf,
+fromOpponentCreatures, fromCreaturesNotOfSubtype (changeling excluded).
+combatPrevention.js records: `combatOnly: !allDamage`, `sourceScope`,
+`nonSubtype`; PREVENT_COMBAT_DAMAGE carries them and logs what is prevented;
+abilities.js sentence templates (anywhere in a spell) → combatShield {allDamage,
+sourceScope} / {sourceScope:'fromCreaturesNotOfSubtype', nonSubtype} /
+{audience:'you', allDamage}; X descriptors `creaturesAttackingYou`,
+`attackingCreatures`. Tests `edhrec-prevention.test.js` (13; all fail on the
+old source); drive `scripts/drive-prevention.mjs` + `scenarios/prevention.json`
+×3 (2 scenes); pod 108 s clean. Audits: fixed/presets/corpus unchanged; live
+top 3,000 2,215 → 2,226 cards, 4,367 → 4,381 rows. DRIVE TRAP: in combat under
+full priority stops the human holds priority with an EMPTY stack — pass on
+`priorityPlayer==='player'&&!prompt`, not only when the stack is full.
+
+**2026-09-22 (after 0.24.1) — EDHREC cluster 117, [the token-copy
 vocabulary](milestones/edhrec-token-copies.md), the first cluster past the
 fixed top 1,000.** Survey tooling: `coverage-report.mjs --top` up to 5,000 and
 `--dead-rows <file>` (every unserved row with `full` clause text;
