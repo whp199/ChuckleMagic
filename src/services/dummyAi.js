@@ -36,8 +36,9 @@ import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } fro
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
-import { castableFromExile, castCostUnderPermission, dashCostOf, warpCostOf } from '../engine/abilities';
+import { castableFromExile, castCostUnderPermission, dashCostOf, warpCostOf, pitchOf, pitchAvailable } from '../engine/abilities';
 import { chargeCountersOf, stationThresholds } from '../engine/station';
+import { spellManaValue } from '../engine/delayedMana';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
@@ -155,7 +156,7 @@ import { castableHalves, splitFaceCard } from '../engine/splitFaces';
 // that target when there is one; a promise that ADDS an effect (Dawn's
 // Truce's indestructible) is always made. The recipient is the opponent
 // with the least life — the seat the gift helps least.
-const giftChoiceOf = (card) => ({ ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.warped ? { warped: true } : {}) });
+const giftChoiceOf = (card) => ({ ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -662,6 +663,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // — it comes back from exile to be cast in full on a later turn.
       .flatMap(entry => warpCostOf(entry.card) && !resolutionCardId && !entry.card.dashed
         ? [entry, { card: { ...entry.card, warped: true }, cost: effectiveCost(entry.card, warpCostOf(entry.card), gameState, 'ai') }] : [entry])
+      // EDHREC cluster 120 — a pitch cost the same way (Blasphemous Edict for
+      // {B}, a Flare for a creature): tried after every printed-cost cast.
+      .flatMap(entry => !resolutionCardId && !entry.card.dashed && !entry.card.warped && pitchOf(entry.card) && pitchAvailable(entry.card, gameState, 'ai')
+        ? [entry, { card: { ...entry.card, pitched: true }, cost: effectiveCost(entry.card, pitchOf(entry.card).mana || parseManaCost(''), gameState, 'ai') }] : [entry])
       // EDHREC cluster 114 — a split card is cast as ONE half, for that half's
       // cost: every half the hand may cast is a candidate of its own, and the
       // action names it (`castFace`, carried on the face).
@@ -700,7 +705,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     }
     if(!resolutionCardId)for(const entry of ghostHandEntries(gameState,'ai').filter(e=>e.zone==='library'&&!e.landPlay&&!heldForResponse(e.card)))
       candidates.push({card:entry.card,cost:effectiveCost(entry.card,parseManaCost(entry.card.manaCost),gameState,'ai')});
-    candidates.sort((a, b) => Number(!!a.card.warped) - Number(!!b.card.warped) || totalManaCost(a.cost) - totalManaCost(b.cost));
+    candidates.sort((a, b) => Number(!!(a.card.warped || a.card.pitched)) - Number(!!(b.card.warped || b.card.pitched)) || totalManaCost(a.cost) - totalManaCost(b.cost));
 
     for (const candidate of candidates) {
       const cost = candidate.cost;
@@ -1282,7 +1287,9 @@ export const generateDummyResponse = (gameState) => {
     let counter = null, counterMode = null;
     for (const option of options.spells) {
       if (!/counter target/.test(text(option.card))) continue;
-      if (responseCastChoices(gameState, option.card) === null) continue;
+      // EDHREC cluster 120 — a pitched counter (Force of Will) costs two
+      // cards, so it answers only a spell worth three mana or more.
+      if (option.pitched ? spellManaValue({ ...(top.card || {}), xValue: top.card?.xValue || 0 }) < 3 : responseCastChoices(gameState, option.card) === null) continue;
       const modal = soleModalClause(option.card);
       if (modal) {
         const mode = (modalTargetSpecs(option.card) || []).findIndex(spec => spec?.counterFilter &&
@@ -1300,7 +1307,7 @@ export const generateDummyResponse = (gameState) => {
           type: 'CAST_SPELL',
           cardId: counter.card.instanceId,
           ...(counterMode === null ? {targetCardId:top.instanceId} : {chosenModes:[counterMode],targetCardIds:[top.instanceId]}),
-          ...responseCastChoices(gameState, counter.card)
+          ...(counter.pitched ? { pitched: true } : responseCastChoices(gameState, counter.card))
         }]
       };
     }
@@ -1392,7 +1399,9 @@ export const generateDummyResponse = (gameState) => {
         actions: [{
           type: 'CAST_SPELL',
           cardId: removal.card.instanceId,
-          targetCardId: aimable.instanceId
+          targetCardId: aimable.instanceId,
+          // EDHREC cluster 120 — Snuff Out for 4 life with the lands tapped.
+          ...(removal.pitched ? { pitched: true } : {})
         }]
       };
     }

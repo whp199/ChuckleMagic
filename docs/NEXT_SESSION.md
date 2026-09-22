@@ -1,5 +1,22 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.25.0: cluster 120 — the pitch costs
+(2026-09-22).** [The pitch-costs milestone](milestones/edhrec-pitch-costs.md):
+the alternative costs paid with life, a card of the colour exiled from hand, a
+creature sacrificed, or other mana under a condition — Force of Will and the
+Forces, Misdirection, Commandeer, Snuff Out, Mindbreak Trap, Blasphemous
+Edict, Baleful Mastery (with its gift), the Flares — and evoke by pitching
+(Solitude, Endurance, Fury, with their entries), until now hard-cast only.
+The human picks "Pay alternative cost" and the card to exile; the engine seat
+pitches counters and removal in response and falls back on a pitch in its main
+phase; model seats name `pitched`/`evoked`. Validation: the full suite passes;
+the fixed audit, presets and corpus are unchanged (an alternative cost is not a
+row), no regressions; the live top 3,000 reads 2,235/3,000 and 4,409/5,961;
+two scenes driven in the dev browser through the real controls; a fresh
+four-seat Practice pod passed in 105 s with zero stalls or validator
+refusals. Next: banding (a user's request), then extra turns, toxic,
+ninjutsu, ward paid other than with mana.
+
 **Development checkpoint after 0.25.0: cluster 119 — Station and Warp
 (2026-09-22).** [The Station and Warp milestone](milestones/edhrec-station-warp.md):
 Station's charge counters from the tapped creature's power, the "N+ |" bands

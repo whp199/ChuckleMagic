@@ -23,6 +23,7 @@ import { zoneKey, asSeat, labelFor } from './seats';
 import { normalizeStep, labelOf,turnOrdinal, COMBAT_STEPS } from './phases';
 import { activationRestrictionError } from './namedActivations';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
+import { cardColors } from './colors';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -162,8 +163,11 @@ export const candidatesFor = (state, side, atom, source) => {
   const field = (state[fieldKey(side)] || []).filter(c => !c.phasedOut);
   const statics = computeStatics(state);
   switch (atom.kind) {
+    // EDHREC cluster 120 — the Flares' "a nontoken white creature": the
+    // qualifiers a type line cannot judge ride the atom as fields.
     case 'sacrifice':
-      return field.filter(c => matchesFilter(c, atom.filter, source, statics));
+      return field.filter(c => matchesFilter(c, atom.filter, source, statics) &&
+        (!atom.nontoken || !c.isToken) && (!atom.color || cardColors(c, statics).has(atom.color)));
     case 'tapOther':
       return field.filter(c => !c.tapped && matchesFilter(c, atom.filter, source, statics) &&
         c.instanceId !== source?.instanceId);

@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 119
+# EDHREC gaps after cluster 120
 
 The fixed top-1,000 audit has 41 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -251,6 +251,20 @@ tutor restriction the search filter could not hold stopped being dropped:
 power and toughness caps, "legendary", the either-of phrases (Waterlogged
 Teachings, Moonsilver Key) and Protean Hulk's total are read, and any other
 "card with …" refuses. The live top 3,000 reads 2,231/3,000 and 4,405/5,964.
+
+[Cluster 120](milestones/edhrec-pitch-costs.md) serves the pitch costs — the
+alternative costs paid with life, a card of the colour exiled from hand, a
+creature sacrificed, or other mana under a condition (Force of Will, Force of
+Negation, Force of Vigor, Force of Despair, Misdirection, Commandeer, Snuff
+Out, Mindbreak Trap, Blasphemous Edict, Baleful Mastery with its gift, the
+five Flares), and evoke paid by pitching with the elementals' entries
+(Solitude, Endurance, Fury) — for the human, the engine seat and model seats.
+An alternative cost is not an audit row, so the fixed set does not move; the
+live top 3,000 reads 2,235/3,000 and 4,409/5,961.
+
+Queued next at a user's request: **banding** (CR 702.22) — attacking bands,
+a band blocked as a whole, and the banding side assigning the combat damage.
+No banding card is in the live top 3,000.
 
 The fixed set now has 973 executable buckets and 1,774/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

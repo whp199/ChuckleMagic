@@ -76,7 +76,7 @@ import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
 // the abilities module it already loads.
 export { changeTargetSpec, soleChangeTarget };
-import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, graveyardExileRiderShape, playerMillTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
+import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, graveyardExileRiderShape, playerMillTargetSpec, graveyardBottomTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
 export { graveyardExileRiderShape };
 import {namedActivationProhibitionServed} from './namedActivations';
 import {hasHauntedOneGrant} from './grantedTriggers';
@@ -1500,6 +1500,13 @@ const EFFECT_TEMPLATES = [
   {
     re: new RegExp(`^each opponent draws ${COUNT_RE} cards?`, 'i'),
     build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'opponent', scope: 'each' })
+  },
+  // EDHREC cluster 120 — "an opponent draws a card" (Baleful Mastery's
+  // price): ONE opponent the controller chooses on resolution, a gift — so
+  // the engine seat hands it to the opponent least able to use it.
+  {
+    re: new RegExp(`^an opponent draws ${COUNT_RE} cards?\\.?$`, 'i'),
+    build: (m) => ({ kind: 'draw', amount: toCount(m[1]) ?? 1, who: 'opponent', scope: 'chosen', gift: true })
   },
   {
     // Symmetrical draw (Jace Beleren's +2, Howling Mine-style abilities).
@@ -2996,6 +3003,18 @@ const EFFECT_TEMPLATES = [
       return { kind: 'exileTarget', target: 'card', zone: 'graveyard',
         ...(cardTypes.length ? { cardTypes } : {}), ...(audience !== 'any' ? { audience } : {}) };
     }
+  },
+  // EDHREC cluster 120 — Endurance's entry: the target player's graveyard to
+  // the bottom of their library in a random order (GRAVEYARD_TO_LIBRARY_BOTTOM).
+  {
+    re: /^up to one target player puts all the cards from their graveyard on the bottom of their library in a random order\.?$/i,
+    build: () => ({ kind: 'graveyardToBottom', targetMin: 0 })
+  },
+  // EDHREC cluster 120 — Solitude's entry: "exile up to one other target
+  // creature" — the same exile, choosing none legal, never the source.
+  {
+    re: /^exile up to one (other )?target (creature|artifact|enchantment|planeswalker|nonland permanent)\.?$/i,
+    build: (m) => ({ kind: 'exileTarget', target: `${m[1] ? 'another ' : ''}${m[2].toLowerCase()}`, targetMin: 0 })
   },
   {
     re: /^exile target (.+?)\.?$/i,
@@ -4698,6 +4717,36 @@ export const dashCostOf = (card) =>
 export const warpCostOf = (card) =>
   compileAbilities(card).find(a => a.kind === 'altCast' && a.warpCost)?.warpCost || null;
 
+/** EDHREC cluster 120 — the pitch alternative cost `{ condition, mana, costs }`, or null. */
+export const pitchOf = (card) =>
+  compileAbilities(card).find(a => a.kind === 'altCast' && a.pitch)?.pitch || null;
+
+/** EDHREC cluster 120 — the cost atoms an evoke-by-pitching card adds when evoked (Solitude), or null. */
+export const evokePitchOf = (card) =>
+  compileAbilities(card).find(a => a.kind === 'altCast' && a.evokePitch)?.evokePitch || null;
+
+/** Does a pitch cost's condition hold for `controller` right now? No condition always does. */
+export const pitchConditionHolds = (state, condition, controller, card = null) => {
+  if (!condition) return true;
+  if (condition.kind === 'notYourTurn') return state?.activePlayer !== controller;
+  if (condition.kind === 'opponentSpellsThisTurn')
+    return opponentsOf(state || {}, asSeat(controller, 'ai')).some(seat => (state?.spellsCastThisTurn?.[seat]?.all || 0) >= condition.min);
+  if (condition.kind === 'creaturesOnBattlefield') {
+    const statics = computeStatics(state || {});
+    return allOf(state || {}, 'Battlefield').filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).length >= condition.min;
+  }
+  if (condition.kind === 'controlCount') return evaluateCondition(state, condition, controller, card);
+  return false;
+};
+
+/** In words, for the choice, the log and the model's prompt: "pay 1 life and exile a blue card from your hand". */
+export const pitchDescription = (pitch) => [
+  ...(pitch?.mana ? [`pay ${formatManaCost(pitch.mana) || '{0}'}`] : []),
+  ...(pitch?.costs || []).map(atom => atom.kind === 'life' ? `pay ${atom.amount} life`
+    : atom.kind === 'pitchExile' ? `exile ${atom.count === 1 ? `a ${atom.color} card` : `${atom.count} ${atom.color} cards`} from your hand`
+    : atom.kind === 'sacrifice' ? `sacrifice a ${atom.nontoken ? 'nontoken ' : ''}${atom.color ? `${atom.color} ` : ''}creature` : atom.kind)
+].join(' and ');
+
 /**
  * Deck D — the impending offer `{ count, cost }`, or null. A PURE TEXT reader,
  * deliberately not `compileAbilities`: the statics scan asks this of every
@@ -5097,6 +5146,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'selfTapped') return 'it is tapped';
   if (condition.kind === 'lifeLost') return `an opponent lost ${condition.min}+ life this turn`;
   if (condition.kind === 'lifeGained') return `you gained ${condition.min}+ life this turn`;
+  if (condition.kind === 'altCostPaid') return `its ${condition.cost} cost was paid`;
   if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
   if (condition.kind === 'totalPower') return `total power ${condition.min}+`;
   return `${condition.min ?? 1}+ ${condition.filter}${condition.another ? ', another' : ''}`;
@@ -5152,6 +5202,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // EDHREC cluster 119 — "if you've gained N or more life this turn". No
   // tracker yet is a turn with no life gained, which is what it means.
   if (condition.kind === 'lifeGained') return (state?.lifeGainedThisTurn?.[asSeat(controller, 'ai')] || 0) >= (condition.min ?? 1);
+  // EDHREC cluster 120 — the spell was cast for its alternative cost.
+  if (condition.kind === 'altCostPaid') return !!sourceCard?.pitched;
   if (condition.kind === 'lifeLost') {
     const lost = state?.lifeLostThisTurn;
     // No tracker in the state (a pure parse, the coverage probe) is unknowable,
@@ -5435,6 +5487,16 @@ const parseSentence = (sentence, depth = 0) => {
   // "destroy target creature if it attacked this turn" is a different question
   // about a different subject. This matches the life-lost condition alone, and
   // only when the remainder parses whole.
+  // EDHREC cluster 120 — "If the {1}{B} cost was paid, an opponent draws a
+  // card." (Baleful Mastery): the rider of a spell's alternative cost, read
+  // off the resolving card's `pitched` stamp.
+  const altPaid = sentence.match(/^if the ((?:\{[^}]+\})+) cost was paid, (.+)$/i);
+  if (altPaid) {
+    const then = parseSentence(altPaid[2].trim(), depth + 1);
+    if (then.length > 0 && !then.some(a => a.kind === 'unparsed'))
+      return [{ kind: 'conditional', condition: { kind: 'altCostPaid', cost: altPaid[1] }, then, raw: sentence }];
+    return [{ kind: 'unparsed', raw: sentence }];
+  }
   // EDHREC cluster 119 — the same trailing form on the controller's own life
   // GAIN (Haliya, Guided by Light: "draw a card if you've gained 3 or more
   // life this turn"), read off the life-gain tracker the one applier keeps.
@@ -6400,6 +6462,61 @@ const SPELL_PROPERTY_RE = /^(?:this spell can'?t be countered|this spell costs \
 // player gets the effect for free — hence the two are separate clause kinds.
 const ALT_COST_RE = /\brather than pay (?:this spell'?s|its) mana cost\b|\bcast this spell without paying its mana cost\b/i;
 
+// EDHREC cluster 120 — the PITCH costs: an alternative cost paid with
+// something other than the printed mana, offered where its condition holds.
+//   Force of Will      "You may pay 1 life and exile a blue card from your hand
+//                       rather than pay this spell's mana cost."
+//   Force of Negation  "If it's not your turn, you may exile a blue card …"
+//   Commandeer         "… exile two blue cards from your hand …"
+//   Snuff Out          "If you control a Swamp, you may pay 4 life …"
+//   Mindbreak Trap     "If an opponent cast three or more spells this turn,
+//                       you may pay {0} …"
+//   Blasphemous Edict  "You may pay {B} … if there are thirteen or more
+//                       creatures on the battlefield."
+//   Baleful Mastery    "You may pay {1}{B} …"
+//   the Flares         "You may sacrifice a nontoken white creature …"
+// `{ condition, mana, costs }`: `mana` replaces the printed cost (none is {0});
+// `costs` are cast-cost atoms the additional-cost machinery already pays —
+// life, a filtered sacrifice — and `pitchExile`, cards of a colour exiled from
+// the hand (never the spell itself; an exile, not a discard). A payment or a
+// condition outside this vocabulary returns null, and the card is hard-cast.
+const PITCH_COLORS = ['white', 'blue', 'black', 'red', 'green'];
+const parsePitchCondition = (text) => {
+  const t = String(text || '').toLowerCase().trim();
+  if (/^it['’]s not your turn$/.test(t)) return { kind: 'notYourTurn' };
+  const spells = t.match(/^an opponent cast (\w+) or more spells this turn$/);
+  if (spells && Number.isInteger(toCount(spells[1]))) return { kind: 'opponentSpellsThisTurn', min: toCount(spells[1]) };
+  const creatures = t.match(/^there are (\w+) or more creatures on the battlefield$/);
+  if (creatures && Number.isInteger(toCount(creatures[1]))) return { kind: 'creaturesOnBattlefield', min: toCount(creatures[1]) };
+  const control = parseCastCondition(t);
+  return control && control.kind !== 'controlCommander' ? control : null;
+};
+export const parsePitchCost = (clause) => {
+  const t = String(clause || '').trim().replace(/\.$/, '');
+  const m = t.match(/^(?:if (.+?), )?you may (.+?) rather than pay this spell['’]s mana cost(?: if (.+))?$/i);
+  if (!m || (m[1] && m[3])) return null;
+  const conditionText = m[1] || m[3];
+  const condition = conditionText ? parsePitchCondition(conditionText) : null;
+  if (conditionText && !condition) return null;
+  let mana = null;
+  const costs = [];
+  for (const part of m[2].split(/\s+and\s+/)) {
+    let x;
+    if ((x = part.match(/^pay (\d+) life$/i))) costs.push({ kind: 'life', amount: Number(x[1]) });
+    else if ((x = part.match(/^pay ((?:\{[^}]+\})+)$/i)) && !mana) mana = parseManaCost(x[1]);
+    else if ((x = part.match(/^exile (a|an|one|two|three) (\w+) cards? from your hand$/i)) && PITCH_COLORS.includes(x[2].toLowerCase()))
+      costs.push({ kind: 'pitchExile', count: toCount(x[1]), color: x[2].toLowerCase() });
+    else if ((x = part.match(/^sacrifice a nontoken (\w+) creature$/i)) && PITCH_COLORS.includes(x[1].toLowerCase()))
+      costs.push({ kind: 'sacrifice', count: 1, filter: 'creature', nontoken: true, color: x[1].toLowerCase() });
+    else return null;
+  }
+  if (!mana && !costs.length) return null;
+  return { condition, mana, costs };
+};
+// EDHREC cluster 120 — "Evoke—Exile a white card from your hand." (Solitude,
+// Endurance, Fury, Grief, Subtlety): evoke for no mana, the pitch its cost.
+const EVOKE_PITCH_RE = /^evoke\s*[—-]\s*exile (a|an|one|two) (white|blue|black|red|green) cards? from your hand\.?$/i;
+
 // 0.4.2 Y7 — Overload (Cyclonic Rift, #48 and the highest-ranked card this
 // release can still reach).
 //
@@ -6787,10 +6904,20 @@ const classifyClause = (clause, card, index) => {
   }
   if (ALT_COST_RE.test(clause)) {
     const free = clause.match(FREE_CAST_RE);
+    const pitch = free ? null : parsePitchCost(clause);
     return {
       ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
       confidence: 'exact',
-      freeCastCondition: free ? parseCastCondition(free[1]) : null
+      freeCastCondition: free ? parseCastCondition(free[1]) : null,
+      ...(pitch ? { pitch } : {})
+    };
+  }
+  const evokePitch = clause.match(EVOKE_PITCH_RE);
+  if (evokePitch) {
+    return {
+      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
+      confidence: 'exact', freeCastCondition: null,
+      evokeCost: parseManaCost(''), evokePitch: [{ kind: 'pitchExile', count: toCount(evokePitch[1]), color: evokePitch[2].toLowerCase() }]
     };
   }
 
@@ -7096,8 +7223,10 @@ const classifyClause = (clause, card, index) => {
     if(chosenPlayerCast)triggeredEffects=[{kind:'chosenPlayerMill',raw:effectText}];
     const optionalOtherCounter=/^put (?:a|an|one) ([\w+/-]+) counter on up to one other target creature\.?$/i.exec(effectText);
     if(optionalOtherCounter)triggeredEffects=[{kind:'counter',amount:1,counterType:optionalOtherCounter[1].toLowerCase(),target:'other target creature',raw:effectText}];
-    const dividedDamage=/^(?:it|this creature) deals (\d+) damage divided as you choose among any number of targets\.?$/i.exec(effectText);
-    if(dividedDamage)triggeredEffects=[{kind:'dividedDamage',amount:Number(dividedDamage[1]),raw:effectText}];
+    // EDHREC cluster 120 — and Fury's "among any number of target creatures
+    // and/or planeswalkers": the same division, no player among the targets.
+    const dividedDamage=/^(?:it|this creature) deals (\d+) damage divided as you choose among any number of (targets|target creatures and\/or planeswalkers)\.?$/i.exec(effectText);
+    if(dividedDamage)triggeredEffects=[{kind:'dividedDamage',amount:Number(dividedDamage[1]),...(/creatures/i.test(dividedDamage[2])?{permanentsOnly:true}:{}),raw:effectText}];
     const dragonTargeted = /^whenever a Dragon you control becomes the target of a spell or ability an opponent controls$/i.test(split?.trigger || '') &&
       /^(?:this creature|Thunderbreak Regent) deals 3 damage to that player\.?$/i.test(effectText);
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
@@ -8309,8 +8438,13 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   const spree = spreeModalOf(card);
   const spreeCosts = spree && Array.isArray(modes)
     ? modes.filter(index => spree.modeCosts?.[index]).map(index => ({ kind: 'mana', cost: parseManaCost(spree.modeCosts[index]) })) : [];
+  // EDHREC cluster 120 — a pitched cast pays its pitch atoms (Force of Will's
+  // life and blue card), an evoked Solitude its pitched card, beside anything
+  // the card adds of its own.
+  const pitched = card?.pitched ? pitchOf(card)?.costs || [] : [];
+  const evokePitched = card?.evoked ? evokePitchOf(card) || [] : [];
   let choiceIndex = 0;
-  return [...printed, ...spreeCosts, ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
+  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
     if (atom.kind !== 'choice') return [atom];
     const selected = choices?.[choiceIndex++];
     return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];
@@ -8385,10 +8519,46 @@ export const castExileSelection = (card, state, controller, selectedIds = null, 
     ids.every(id => candidates.some(c => c.instanceId === id)) };
 };
 
+/**
+ * EDHREC cluster 120 — the hand cards a pitch may exile: each of the atom's
+ * colour, never the spell being cast. `pitchCandidatesFor` answers over an
+ * atom list, so the validator can ask without recomputing the costs.
+ */
+const pitchCandidatesFor = (card, state, controller, atoms) => atoms.length
+  ? (state?.[zoneKey(asSeat(controller, 'ai'), 'Hand')] || []).filter(c => c.instanceId !== card?.instanceId &&
+    atoms.every(atom => cardColors(c).has(atom.color)))
+  : [];
+const pitchPick = (card, state, controller, atoms, selectedIds) => {
+  const count = atoms.reduce((n, atom) => n + (atom.count || 0), 0);
+  const candidates = pitchCandidatesFor(card, state, controller, atoms);
+  // The engine's default gives up the cheapest cards of the colour.
+  const ids = selectedIds ?? [...candidates].sort((a, b) => (a.cmc || 0) - (b.cmc || 0)).slice(0, count).map(c => c.instanceId);
+  return { count, candidates, ids, ok: Array.isArray(ids) && ids.length === count && new Set(ids).size === count &&
+    ids.every(id => candidates.some(c => c.instanceId === id)) };
+};
+export const castPitchCandidates = (card, state, controller) =>
+  pitchCandidatesFor(card, state, controller, additionalCastCosts(card, state, controller).filter(a => a.kind === 'pitchExile'));
+export const castPitchSelection = (card, state, controller, selectedIds = null) =>
+  pitchPick(card, state, controller, additionalCastCosts(card, state, controller).filter(a => a.kind === 'pitchExile'), selectedIds);
+
+/**
+ * EDHREC cluster 120 — may `controller` cast `card` for its pitch cost right
+ * now? The condition, and every non-mana payment payable (the mana, if any,
+ * is the caller's solver's question).
+ */
+export const pitchAvailable = (card, state, controller) => {
+  const pitch = pitchOf(card);
+  if (!pitch || !pitchConditionHolds(state, pitch.condition, controller, card)) return false;
+  return validateAdditionalCastPayment({ ...card, pitched: true }, state, controller, {}).ok;
+};
+
 /** Validate non-mana casting costs before any resource is spent. */
 const validateCastCostAtoms = (card, state, controller, costs, selection = {}, payment = null) => {
-  const fail = reason => ({ ok: false, reason, costs, discardIds: [], sacrificeIds: [], tapIds: [], lifeCost: 0 });
+  const fail = reason => ({ ok: false, reason, costs, discardIds: [], sacrificeIds: [], tapIds: [], pitchIds: [], lifeCost: 0 });
   if (costs.some(atom => atom.kind === 'choice')) return fail('Choose one additional cost before casting.');
+  // EDHREC cluster 120 — the cards a pitch exiles from the hand.
+  const pitch = pitchPick(card, state, controller, costs.filter(atom => atom.kind === 'pitchExile'), selection.pitchIds);
+  if (!pitch.ok) return fail(`Exile ${pitch.count} ${costs.find(atom => atom.kind === 'pitchExile')?.color || ''} card(s) from your hand other than this spell to pay its alternative cost.`);
   let lifeCost = 0;
   for (const atom of costs.filter(atom => atom.kind === 'life')) {
     const amount = Number.isFinite(atom.amount) ? atom.amount : Number(selection.xLife ?? selection.xValue);
@@ -8448,7 +8618,9 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
     tapIds.some(id=>!tapCandidates.some(c=>c.instanceId===id)))return fail(`Choose ${tapCount} distinct untapped creature(s) you control for the additional cost.`);
   if((payment?.tapPlan||[]).some(tap=>tapIds.includes(tap.instanceId)&&(!tap.preFloated||tap.sacrifice)))
     return fail('A creature cannot be tapped both for mana and for the additional cost.');
-  return { ok: true, reason: null, costs, discardIds, sacrificeIds, tapIds, lifeCost,
+  // A card pitched cannot also be discarded for the same cast.
+  if (pitch.ids.some(id => discardIds.includes(id))) return fail('A card cannot be both exiled and discarded to pay for one cast.');
+  return { ok: true, reason: null, costs, discardIds, sacrificeIds, tapIds, pitchIds: pitch.ids, lifeCost,
     remainingLife: (Number(state?.[zoneKey(controller, 'Life')]) || 0) - lifeCost - manaLife - manaPain };
 };
 
@@ -10624,7 +10796,7 @@ export const triggerTargetSpec = (ability, source = null) => {
   const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
   const entryDamage=entryDamageTargetSpec(ability,source);if(entryDamage)return entryDamage;
   const sacrificeDamage=sacrificeOrDamageTargetSpec(ability);if(sacrificeDamage)return sacrificeDamage;
-  const player=playerMillTargetSpec(ability);if(player)return player;
+  const player=playerMillTargetSpec(ability)||graveyardBottomTargetSpec(ability);if(player)return player;
   const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
   const targeted = (ability?.effects || []).filter(e => TARGETING_KINDS[e.kind] && e.target);
   if (targeted.length !== 1) return null;
@@ -11553,7 +11725,7 @@ export const toMutations = (ability, ctx = {}) => {
           // to activate it for value.
           out.push({ type: 'DRAW_CARDS', controller: ctx.chosenSeat || controller, amount });
         } else if (e.who === 'opponent') {
-          const seats = seatsFor(e, e, 'draw');
+          const seats = seatsFor(e, e, e.gift ? 'gift' : 'draw');
           if (!seats) break;
           seats.forEach(s => out.push({ type: 'DRAW_CARDS', controller: s, amount }));
         } else {
@@ -13293,6 +13465,13 @@ export const toMutations = (ability, ctx = {}) => {
         if (amount === null) break;
         if (amount === 0) { logX0(); break; }
         out.push({type:'MILL',controller:targetId,amount});
+        break;
+      }
+      // EDHREC cluster 120 — Endurance: the announced player's graveyard, all
+      // of it, onto the bottom of their library in a random order.
+      case 'graveyardToBottom': {
+        if (!targetId || !legalPlayerTargets(state, controller).includes(targetId)) break;
+        out.push({ type: 'GRAVEYARD_TO_LIBRARY_BOTTOM', controller: targetId, sourceName: sourceCard?.name || null });
         break;
       }
       case 'millPlayers': {

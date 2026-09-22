@@ -2683,6 +2683,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         }
         // EDHREC cluster 108 — Midnight Clock's twelfth hour: every card of the
         // named zones goes into its owner's library, which is then shuffled.
+        // EDHREC cluster 120 — Endurance: a player's whole graveyard onto the
+        // bottom of their library in a random order.
+        case 'GRAVEYARD_TO_LIBRARY_BOTTOM': {
+          const seat = asSeat(mut.controller || controller, 'ai');
+          const gyKey = zoneKey(seat, 'Graveyard'), libKey = zoneKey(seat, 'Library');
+          const cards = shuffle(updated[gyKey] || []).map(c => {
+            const clean = { ...c }; delete clean.graveyardObjectId; delete clean.graveyardArrivalId; delete clean.graveyardFromBattlefieldTurn; delete clean.milledTurn; delete clean.castPermission;
+            return clean;
+          });
+          updated[gyKey] = [];
+          updated[libKey] = [...(updated[libKey] || []), ...cards];
+          logs.push(`${labelFor(seat)} puts ${cards.length === 1 ? 'the one card' : `all ${cards.length} cards`} from their graveyard on the bottom of their library in a random order${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         case 'SHUFFLE_ZONES_INTO_LIBRARY': {
           const seat = asSeat(mut.controller || controller, 'ai');
           const zones = Array.isArray(mut.zones) ? mut.zones : ['hand', 'graveyard'];

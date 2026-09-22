@@ -1506,6 +1506,11 @@ const allTargetsInvalid = (state, item) => {
   return ids.every(id => {
     if (onStack(id)) return false; // counterspell targets live on the stack
     if (compiledSpellTargetSpec(item.card)?.zone === 'players') return !legalPlayerTargets(state, item.controller).includes(id);
+    // EDHREC cluster 120 — a trigger or ability aimed at a PLAYER (Endurance's
+    // "up to one target player") names a seat, never a permanent: legal while
+    // that seat may still be targeted.
+    if (isSeatId(id) && (item.card?.isTrigger || item.card?.isAbility) &&
+        (item.card.ability ? triggerTargetSpec(item.card.ability) : null)?.zone === 'players') return !legalPlayerTargets(state, item.controller).includes(id);
     // Wave-1 1E — on ANY seat's battlefield, with the seat that holds it.
     const found = findPermanent(state, id);
     if (!found) return true;
@@ -2958,7 +2963,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           label: `[Trigger] "${original.name}": ${targetedAbility.effectText || targetedAbility.raw}`
         });
       }
-      if (targetId) {
+      // EDHREC cluster 120 — a PLAYER target (Endurance's "up to one target
+      // player"): a seat that may still be targeted, or — up to one — none.
+      if (spec.zone === 'players') {
+        if (!targetId) return declineWith(`[Trigger] "${original.name}": no player chosen — it does nothing.`);
+        if (!legalPlayerTargets(state, controller).includes(targetId) || (spec.opponentOnly && targetId === controller) || (spec.ownSideOnly && targetId !== controller))
+          return declineWith(`[Fizzle] "${original.name}": its chosen target is no longer legal.`);
+      } else if (targetId) {
         const everywhere = allOf(state, 'Battlefield');
         const target = everywhere.find(c => c.instanceId === targetId);
         const tSide = seatOfPermanent(state, targetId) || 'ai';

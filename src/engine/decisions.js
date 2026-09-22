@@ -219,6 +219,11 @@ export const audiencesFor = (e, rawCtx = {}) => {
     if (scope === 'target') {
       return chosenSeat ? named(chosenSeat) : decide(opponentsOf(s, controller), 'target opponent');
     }
+    // EDHREC cluster 120 — "an opponent" the controller chooses on
+    // resolution, untargeted (Baleful Mastery's draw).
+    if (scope === 'chosen') {
+      return chosenSeat ? named(chosenSeat) : decide(opponentsOf(s, controller), 'opponent');
+    }
     if (scope === 'defending' || scope === 'damaged') {
       const stamped = scope === 'damaged' ? (damaged ?? defender) : (defender ?? damaged);
       if (stamped) return named(stamped);

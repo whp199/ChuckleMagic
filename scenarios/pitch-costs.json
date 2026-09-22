@@ -1,0 +1,18 @@
+{
+ "name": "pitch-costs",
+ "note": "EDHREC cluster 120 — the pitch costs through the real table: with its lands tapped, the human answers an engine seat's Shivan Dragon with Force of Will, choosing Pay alternative cost and exiling Brainstorm from hand in the cost picker (1 life, no mana), and the Dragon is countered; on its own turn the human evokes Solitude by exiling Swords to Plowshares, and its entry exiles an opposing Shivan Dragon, whose controller gains 5 life.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "ai",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Island", "Island", "Island", "Island", "Island", "Island"] },
+ "ai": { "library": ["Mountain", "Mountain", "Mountain", "Mountain"] },
+ "ai2": { "library": ["Island", "Island", "Island", "Island"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

@@ -699,7 +699,10 @@ export const loadScenario = async (spec) => {
         ...(item.castDuringOwnMain ? { castDuringOwnMain: true } : {}),
         ...(['exile', 'graveyard', 'command'].includes(item.castFrom) ? { castFrom: item.castFrom } : {}),
         ...(item.dashed ? { dashed: true } : {}),
-        ...(item.warped ? { warped: true } : {}) },
+        ...(item.warped ? { warped: true } : {}),
+        // EDHREC cluster 120 — a spell cast for its pitch cost, or evoked.
+        ...(item.pitched ? { pitched: true } : {}),
+        ...(item.evoked ? { evoked: true } : {}) },
       controller,
       targetCardId,
       countered: !!item.countered,
@@ -1006,7 +1009,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       // EDHREC cluster 58 — a spell cast for its dash cost.
       ...(i.card?.dashed ? { dashed: true } : {}),
       // EDHREC cluster 119 — and one cast for its warp cost.
-      ...(i.card?.warped ? { warped: true } : {})
+      ...(i.card?.warped ? { warped: true } : {}),
+      ...(i.card?.pitched ? { pitched: true } : {}),
+      ...(i.card?.evoked ? { evoked: true } : {})
     }))
   };
 };

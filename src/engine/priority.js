@@ -21,7 +21,7 @@ import { canCastAtInstantSpeed } from './castingTiming';
 import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './priorityCore';
 import { runStateBasedActions } from './sba';
 import { parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
-import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec } from './abilities';
+import { activatableAbilities, graveyardActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec, pitchOf, pitchAvailable } from './abilities';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics } from './statics';
 import { getEffectTargetSpec } from './effects';
@@ -353,6 +353,15 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     }
     if (canPay(state, side, effectiveCost(card, parseManaCost(card.manaCost), state, side), untapped, card)) {
       found.spells.push({ card, free: false });
+      if (firstOnly) return found;
+      continue;
+    }
+    // EDHREC cluster 120 — or for its pitch cost (Force of Will with the
+    // lands tapped out): its condition, its payments, and any mana it names.
+    const pitch = pitchOf(card);
+    if (pitch && pitchAvailable(card, state, side) &&
+        canPay(state, side, effectiveCost(card, pitch.mana || parseManaCost(''), state, side), untapped, card)) {
+      found.spells.push({ card, free: false, pitched: true });
       if (firstOnly) return found;
     }
   }

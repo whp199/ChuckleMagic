@@ -23,7 +23,7 @@ import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
-import { compiledSpellTargetSpec, dashCostOf, warpCostOf } from '../engine/abilities';
+import { compiledSpellTargetSpec, dashCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf } from '../engine/abilities';
 import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
@@ -317,7 +317,7 @@ export const validateAiAction = (state, action) => {
           return {ok:false,action,reason:'CAST_SPELL: choose a currently available graveyard casting cost.'};
       }
       if((state.aiGraveyard||[]).some(c=>c.instanceId===card.instanceId)&&graveyardCastOption(card,state,'ai')?.alternative&&
-        (action.dashed||action.warped||action.bestow||action.evoked||action.isOverloaded||action.impended))
+        (action.dashed||action.warped||action.pitched||action.bestow||action.evoked||action.isOverloaded||action.impended))
         return {ok:false,action,reason:'CAST_SPELL: alternative casting costs cannot be combined.'};
       // EDHREC clusters 113/114 — a split card is cast as ONE face: the half the
       // action names when the card offers a choice (`castFace`, a half it
@@ -344,6 +344,22 @@ export const validateAiAction = (state, action) => {
       if (action.dashed) {
         if (!dashCostOf(card) || (fromExile && card.castPermission?.free)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no dash cost to pay.`, action };
         card = { ...card, dashed: true };
+      }
+      // EDHREC cluster 120 — a pitch cost while its condition holds (the
+      // payments are checked with the other cast costs); an evoke from the hand.
+      if (action.pitched) {
+        const pitch = pitchOf(card);
+        if (!pitch) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no alternative cost to pay.`, action };
+        if (action.dashed || action.warped || action.evoked) return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        if (!pitchConditionHolds(state, pitch.condition, 'ai', card)) return { ok: false, reason: `CAST_SPELL: "${card.name}"'s alternative cost is not available now (${pitchDescription(pitch)} only when its condition holds).`, action };
+        card = { ...card, pitched: true };
+        const pitchCheck = validateAdditionalCastPayment(card, state, 'ai', action);
+        if (!pitchCheck.ok) return { ok: false, reason: `CAST_SPELL: ${pitchCheck.reason}`, action };
+      }
+      if (action.evoked) {
+        if (!evokeCostOf(card) || !fromHand) return { ok: false, reason: `CAST_SPELL: "${card.name}" can be evoked only from your hand.`, action };
+        if (action.dashed || action.warped) return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        card = { ...card, evoked: true };
       }
       // EDHREC cluster 119 — warp: only a card that prints it, only from the
       // hand, and never with dash.
@@ -1116,6 +1132,12 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      is the keep-sacrifice settle's emission; a model
       //                      minting one would lock any creature out of
       //                      attacking it.
+      //   GRAVEYARD_TO_LIBRARY_BOTTOM
+      //                      EDHREC cluster 120: Endurance's "up to one target
+      //                      player puts all the cards from their graveyard on
+      //                      the bottom of their library" is the compiled
+      //                      trigger's emission; a model minting one would
+      //                      empty any graveyard it liked.
       //   SHUFFLE_ZONES_INTO_LIBRARY
       //                      EDHREC cluster 108: Midnight Clock's twelfth hour
       //                      shuffles a hand and a graveyard into a library —

@@ -93,7 +93,7 @@ import { canActivateLoyalty, markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
 import { giftOf, giftRecipients } from './gift';
-import { dashCostOf, warpCostOf } from './abilities';
+import { dashCostOf, warpCostOf, pitchOf, pitchConditionHolds, evokeCostOf } from './abilities';
 import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeats, allOf, findPermanent, labelFor } from './seats';
 import { chooseOpponent } from './threat';
 import { isAura, enchantScope, canEnchant } from './auras';
@@ -296,7 +296,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           }
         }
         if(fromZone==='aiGraveyard'&&graveyardCastOption(card,updated,'ai')?.alternative&&
-          (action.dashed||action.warped||action.bestow||action.evoked||action.isOverloaded||action.impended)){
+          (action.dashed||action.warped||action.pitched||action.bestow||action.evoked||action.isOverloaded||action.impended)){
           logs.push(`[Validator] Blocked "${card.name}": alternative casting costs cannot be combined.`);break;
         }
 
@@ -316,6 +316,20 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (action.dashed) {
           if (!dashCostOf(card) || (fromZone !== 'aiHand' && card.castPermission?.free)) { logs.push(`[Validator] Blocked "${card.name}": it has no dash cost to pay.`); break; }
           card = { ...card, dashed: true };
+        }
+        // EDHREC cluster 120 — a pitch cost (Force of Will) while its condition
+        // holds, or an evoke (Solitude's is paid by pitching a card); one
+        // alternative cost per cast.
+        if (action.pitched) {
+          const pitch = pitchOf(card);
+          if (!pitch || action.dashed || action.warped || action.evoked || !pitchConditionHolds(updated, pitch.condition, 'ai', card)) {
+            logs.push(`[Validator] Blocked "${card.name}": ${pitch ? 'its alternative cost is not available now' : 'it has no alternative cost to pay'}.`); break;
+          }
+          card = { ...card, pitched: true };
+        }
+        if (action.evoked) {
+          if (!evokeCostOf(card) || fromZone !== 'aiHand' || action.dashed || action.warped) { logs.push(`[Validator] Blocked "${card.name}": it can be evoked only from your hand.`); break; }
+          card = { ...card, evoked: true };
         }
         // EDHREC cluster 119 — warp: from the HAND only, never with dash.
         if (action.warped) {
@@ -450,7 +464,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const withAddlMana = base => { const extra = additionalCastManaCost(card, updated, 'ai', action.additionalCostChoices, action); return extra ? addCosts(base, extra) : base; };
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.warped ? warpCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.warped ? warpCostOf(card) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,
@@ -603,6 +617,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
             pendingDiscards.push({ type: 'DISCARD', controller: 'ai', amount: discardChoice.count, cardIds: discardChoice.ids });
           }
           pendingDiscards.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile',...(exileCostLink?{castCostExile:exileCostLink}:{}) })));
+          // EDHREC cluster 120 — the cards a pitch exiles from the hand.
+          if ((castPayment.pitchIds || []).length) {
+            pendingDiscards.push(...castPayment.pitchIds.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile' })));
+            logs.push(`[Cost] AI exiles ${castPayment.pitchIds.map(id => `"${(updated.aiHand || []).find(c => c.instanceId === id)?.name || id}"`).join(', ')} from hand to cast "${card.name}".`);
+          }
         }
 
         // 0.5.2 — a validated modal cast carries chosenModes + targetCardIds

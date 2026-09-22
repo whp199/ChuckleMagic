@@ -70,6 +70,13 @@ export const playerMillTargetSpec = ability => ability?.effects?.length === 1 &&
   ability.effects[0].kind === 'millPlayer'
   ? {zone:'players',hint:'player',legal:()=>false} : null;
 
+// EDHREC cluster 120 — Endurance's entry: up to one target player's
+// graveyard to the bottom of their library. The engine seat aims it at the
+// fullest graveyard it may target (an opponent's first).
+export const graveyardBottomTargetSpec = ability => ability?.effects?.length === 1 &&
+  ability.effects[0].kind === 'graveyardToBottom'
+  ? {zone:'players',min:0,max:1,hint:'player',preferGraveyardSize:true,legal:()=>false} : null;
+
 export const sacrificeOrDamageTargetSpec = ability => ability?.effects?.length === 1 &&
   ability.effects[0].kind === 'damageUnlessSacrifice'
   ? {zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false} : null;
@@ -167,7 +174,8 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   goadTargetSpec(ability,sourceCard) ||
   targetRedirectionSpec(ability,stackItemId) || targetedCopySpec(ability,stackItemId) ||
   (dividedDamageShape(ability)?{zone:'damageTargets',min:0,max:dividedDamageShape(ability).amount,sourceCard,
-    dividedDamage:dividedDamageShape(ability).amount,hint:'any targets'}:null) ||
+    dividedDamage:dividedDamageShape(ability).amount,hint:dividedDamageShape(ability).permanentsOnly?'creatures and/or planeswalkers':'any targets',
+    ...(dividedDamageShape(ability).permanentsOnly?{permanentsOnly:true}:{})}:null) ||
   // EDHREC cluster 110 — Forgotten Ancient's counter division: the other
   // creatures, up to one per counter the source carries; the amount rides
   // the same `dividedDamage` field every branch of the session reads, with
@@ -192,7 +200,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
   randomDiscardSpec(ability) || playerTokenTarget(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
-  drawAfterTargetSpec(ability) || graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
+  drawAfterTargetSpec(ability) || graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || graveyardBottomTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard);
 
 // Mode choices belong to trigger announcement, before any player responds.
 // They use the same pending announcement channel without recording a target.
@@ -252,7 +260,8 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     const statics = computeStatics(state);
     const live = findPermanent(state,spec.sourceCard?.instanceId)?.card;
     const source = live&&(live.enteredAt??null)===(spec.sourceCard?.enteredAt??null)?live:spec.sourceCard;
-    return [...legalPlayerTargets(state,controller).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
+    // EDHREC cluster 120 — Fury's division names creatures and planeswalkers only.
+    return [...(spec.permanentsOnly?[]:legalPlayerTargets(state,controller)).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
       ...liveSeats(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut &&
         /\b(?:creature|planeswalker)\b/i.test(effectiveTypeLine(card,statics)) && canTarget(source,controller,card,side,statics))
         .map(card=>({...card,owner:side})))];
@@ -328,7 +337,7 @@ export const announceZoneTargets = state => {
     if (seatIsHuman(state,item.controller)) stack.push({...item,awaitingZoneTarget:true});
     else {
       const ranked=[...candidates].sort((a,b)=>
-        (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
+        (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(spec.preferGraveyardSize?(state[zoneKey(b.owner,'Graveyard')]||[]).length-(state[zoneKey(a.owner,'Graveyard')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
       // Round-3 game (2026-09-18) — the target a model seat named at cast
       // time for this entry trigger (the executor's entry hint) comes first
       // when it is a legal candidate; the policy's ranking decides the rest.

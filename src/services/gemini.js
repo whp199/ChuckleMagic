@@ -40,7 +40,7 @@ import { playerProfilePrompt } from './preferences';
 import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman, seatPersonaId, isSeatId } from '../engine/seats';
 import { chooseOpponent, threatScores } from '../engine/threat';
 import { attackersAimedAt } from '../engine/attackers';
-import { compiledSpellTargetSpec, warpCostOf, dashCostOf } from '../engine/abilities';
+import { compiledSpellTargetSpec, warpCostOf, dashCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
@@ -192,6 +192,18 @@ const additionalCastPrompt = state => {
       const warp = warpCostOf(card), dash = dashCostOf(card);
       if (warp) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": warp ${formatManaCost(warp)} — add "warped": true to its CAST_SPELL to pay ${formatManaCost(warp)} instead of ${card.manaCost || 'its mana cost'}. It is exiled at the beginning of the next end step; from your next turn on you may cast it from exile for its mana cost.`);
       if (dash) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": dash ${formatManaCost(dash)} — add "dashed": true to its CAST_SPELL to pay ${formatManaCost(dash)} instead of ${card.manaCost || 'its mana cost'}. It has haste and returns to your hand at the beginning of the next end step.`);
+      // EDHREC cluster 120 — a pitch cost while its condition holds, and evoke.
+      const pitch = pitchOf(card);
+      if (pitch && pitchAvailable(card, state, 'ai')) {
+        const exiles = pitch.costs.some(atom => atom.kind === 'pitchExile')
+          ? ` Name the card(s) to exile in "pitchIds" from ${JSON.stringify(castPitchCandidates({ ...card, pitched: true }, state, 'ai').map(c => c.instanceId))}, or omit it and your cheapest eligible card is exiled.` : '';
+        handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": alternative cost — add "pitched": true to its CAST_SPELL to ${pitchDescription(pitch)} instead of paying ${card.manaCost || 'its mana cost'}.${exiles}`);
+      }
+      const evoke = evokeCostOf(card);
+      if (evoke) {
+        const evokePitch = evokePitchOf(card);
+        handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": evoke — add "evoked": true to its CAST_SPELL to ${evokePitch ? pitchDescription({ costs: evokePitch }) : `pay ${formatManaCost(evoke)}`} instead of ${card.manaCost || 'its mana cost'}. It is sacrificed when it enters; its enters ability still happens.${evokePitch ? ` Name the card to exile in "pitchIds" from ${JSON.stringify(castPitchCandidates({ ...card, evoked: true }, state, 'ai').map(c => c.instanceId))}, or omit it.` : ''}`);
+      }
     }
     if(replicateTapCost(card))replicateRows.push(`[ID: ${card.instanceId}] "${card.name}": optional replicate. Include any number of distinct tapIds from ${JSON.stringify(replicateTapCandidates(card,state,'ai').map(c=>c.instanceId))}. Each pays for one copy, with new targets chosen when the replicate trigger resolves. Summoning-sick Horrors may pay; reserve these permanents from mana payment. An empty tapIds array casts without replicating. Additional costs still apply when the spell is free.`);
     // EDHREC cluster 115 — the mana escalate and the spree's per-mode costs.
