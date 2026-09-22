@@ -1,0 +1,18 @@
+{
+ "name": "station-warp",
+ "note": "EDHREC cluster 119 — Station and Warp through the real table: the human stations Evendo, Waking Haven with a Shivan Dragon (five charge counters from its power, twelve with the seven it had) and gets its 12+ mana ability; stations Exploration Broodship to 8 and attacks with it as a 4/4 flying artifact creature; and casts Exalted Sunborn for its warp cost from the Warp/Cast normally choice, sees it exiled at the end step and casts it from exile on the next turn.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Plains", "Plains", "Plains", "Plains", "Plains", "Plains", "Plains", "Plains"] },
+ "ai": { "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain"] },
+ "ai2": { "library": ["Island", "Island", "Island", "Island", "Island", "Island"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

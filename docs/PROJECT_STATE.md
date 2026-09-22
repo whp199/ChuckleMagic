@@ -1,5 +1,25 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.25.0: cluster 119 — Station and Warp
+(2026-09-22).** [The Station and Warp milestone](milestones/edhrec-station-warp.md):
+Station's charge counters from the tapped creature's power, the "N+ |" bands
+as stages the charge counters open (triggers, activated and mana abilities,
+statics, keywords, the extra land), a Spacecraft's creature band through the
+statics layer, and warp's end-step exile with the cast from exile on a later
+turn — for the human (the Warp / Cast normally choice), the engine seat and
+model seats. Fifteen of the sixteen cards whole; Exploration Broodship's
+graveyard cast is left. On the way, tutor restrictions the filter could not
+hold stopped being dropped (Imperial Recruiter, Recruiter of the Guard,
+Protean Hulk's total, Waterlogged Teachings, Moonsilver Key — all read now;
+any other "card with …" refuses). Validation: the full suite passes; the
+fixed audit gains Evendo's two rows (973, 1,774/1,825), the presets and the
+corpus are unchanged, no regressions; the live top 3,000 reads 2,231/3,000
+and 4,405/5,964; three scenes driven in the dev browser through the real
+controls; a fresh four-seat Practice pod passed in 87 s with zero stalls or
+validator refusals. 0.25.0 is the release baseline. Next by frequency: the
+pitch alternative costs, extra turns, toxic, ninjutsu, ward paid other than
+with mana.
+
 **Release 0.25.0 — Mirrors and Mists (2026-09-22).** The desktop app updates
 itself ([the update checker](milestones/update-checker.md): a startup check
 that can be turned off, a manual check on the version number, Download and

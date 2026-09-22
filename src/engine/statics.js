@@ -41,6 +41,7 @@ import {turnOrdinal} from './phases';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
+import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature} from './station';
 import { lifeGainProhibitionOf } from './lifeGainShape';
 import {combatAssignmentShape} from './combatAssignmentShape';
 import {namedActivationProhibitionServed} from './namedActivations';
@@ -771,7 +772,8 @@ export const staticClauses = (card) => {
 
   const out = [];
   let gated = false;
-  String(card?.rulesText || '').split(/\n/).forEach(rawLine => {
+  // EDHREC cluster 119 — a Station card's reached bands only (engine/station.js).
+  liveStationText(card).split(/\n/).forEach(rawLine => {
     const line = rawLine.trim().replace(FRONT_MARKER, '');
     if (!line) return;
     if (BACK_MARKER.test(line)) { gated = true; return; }
@@ -826,7 +828,7 @@ export const staticClauses = (card) => {
 const conditionalGrants = (card) => {
   const out = [];
   let gated = false;
-  for (const raw of String(card?.rulesText || '').split('\n')) {
+  for (const raw of liveStationText(card).split('\n')) {
     if (BACK_MARKER.test(raw) || LEVEL_MARKER.test(raw)) gated = true;
     if (gated) continue;
     const text = raw.trim().replace(ABILITY_WORD_PREFIX, '').replace(/\.$/, '');
@@ -1298,10 +1300,26 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       return {...card,rulesText:'',keywords:[]};
     });
   }
+  // EDHREC cluster 119 — a Station permanent has only the bands its charge
+  // counters have reached: the scan reads that text, and the band keywords
+  // join its keyword list (engine/station.js). The card itself is unchanged.
+  if(allOf(state,'Battlefield').some(hasStationBands)){
+    state={...state};
+    for(const side of seatsOf(state))state[zoneKey(side,'Battlefield')]=(state[zoneKey(side,'Battlefield')]||[]).map(card=>
+      hasStationBands(card)?{...card,rulesText:liveStationText(card),keywords:[...(card.keywords||[]),...liveStationKeywords(card)]}:card);
+  }
 
   // Every seat's battlefield in seat order (the four-seat series, step 1B).
   const allPermanents = allOf(state, 'Battlefield');
 
+  // EDHREC cluster 119 — a Spacecraft with its creature band's charge
+  // counters is an artifact creature (CR 702.184): read derived, so a copy
+  // (no counters) and the card in any other zone are what they print.
+  allPermanents.forEach(card => {
+    if (!card || card.phasedOut || !stationIsCreature(card)) return;
+    const rec = ensure(card.instanceId);
+    if (!rec.addedTypes.includes('Creature')) rec.addedTypes.push('Creature');
+  });
   // Deck D — impending (CR 702.177b): a permanent with time counters that was
   // cast for its impending cost is not a creature. The counters are the marker
   // (a normally cast Overlord has none), so a Proliferate keeps it waiting.
@@ -2049,14 +2067,14 @@ export const computeStatics = (state) => {
   const hit = STATICS_MEMO.get(state);
   if (hit && sameSignature(hit.sig, sig)) return hit.map;
   let map = computeStaticsUncached(state);
-  if ([...map.values()].some(rec=>rec.typeGrants?.length)||allOf(state, 'Battlefield').some(c=>grantsArtifactTypeWithCounters(c)||imprintCharacteristics(c)||everyCreatureTypeSource(c)||creatureLandGrants(c).length||c.tempCharacteristics?.some(e=>e.addTypes?.length||e.addCreatureSubtypes?.length||e.allCreatureTypes))) {
+  if ([...map.values()].some(rec=>rec.typeGrants?.length)||allOf(state, 'Battlefield').some(c=>stationIsCreature(c)||grantsArtifactTypeWithCounters(c)||imprintCharacteristics(c)||everyCreatureTypeSource(c)||creatureLandGrants(c).length||c.tempCharacteristics?.some(e=>e.addTypes?.length||e.addCreatureSubtypes?.length||e.allCreatureTypes))) {
     const typed = { ...state };
     let changed = false;
     for (const side of seatsOf(state)) {
       const key = zoneKey(side, 'Battlefield');
       typed[key] = (state[key] || []).map(c => {
         const typeLine = effectiveTypeLine(c, map);
-        if((map.get(c.instanceId)?.typeGrants?.length||imprintCharacteristics(c)||c.tempCharacteristics?.some(e=>e.addTypes?.length||e.addCreatureSubtypes?.length||e.allCreatureTypes)) && typeLine!==c.typeLine){changed=true;return {...c,typeLine};}
+        if((map.get(c.instanceId)?.typeGrants?.length||stationIsCreature(c)||imprintCharacteristics(c)||c.tempCharacteristics?.some(e=>e.addTypes?.length||e.addCreatureSubtypes?.length||e.allCreatureTypes)) && typeLine!==c.typeLine){changed=true;return {...c,typeLine};}
         if (!(normalizeCounters(c)['+1/+1'] > 0) || /\bartifact\b/i.test(c.typeLine || '') || !/\bartifact\b/i.test(typeLine)) return c;
         changed = true; return { ...c, typeLine };
       });
@@ -2286,8 +2304,10 @@ const SELF_COUNT_BOOST_RE =
 // (Faeburrow Elder): a self-boost whose magnitude is a printed pair TIMES a
 // count. Nighthowler's "+X/+X, where X is" form stays as it was; this one
 // carries the per-unit deltas, and both are answered by `selfCountBoostOf`.
+// EDHREC cluster 119 — and "This Spacecraft gets +1/+0 for each artifact
+// you control" (Uthros Research Craft), which only matters once it is one.
 const SELF_FOR_EACH_RE =
-  /^this (?:creature|token) gets? ([+-]\d+)\/([+-]\d+) for each (.+)$/i;
+  /^this (?:creature|token|spacecraft|vehicle) gets? ([+-]\d+)\/([+-]\d+) for each (.+)$/i;
 
 const selfCountBoostOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');

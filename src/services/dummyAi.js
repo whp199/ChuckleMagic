@@ -36,7 +36,8 @@ import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } fro
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
-import { castableFromExile, castCostUnderPermission, dashCostOf } from '../engine/abilities';
+import { castableFromExile, castCostUnderPermission, dashCostOf, warpCostOf } from '../engine/abilities';
+import { chargeCountersOf, stationThresholds } from '../engine/station';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
@@ -154,7 +155,7 @@ import { castableHalves, splitFaceCard } from '../engine/splitFaces';
 // that target when there is one; a promise that ADDS an effect (Dawn's
 // Truce's indestructible) is always made. The recipient is the opponent
 // with the least life — the seat the gift helps least.
-const giftChoiceOf = (card) => ({ ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}) });
+const giftChoiceOf = (card) => ({ ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.warped ? { warped: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -358,6 +359,13 @@ const abilityValue = (ability,state,source) => {
   if(ability.effects?.length===1&&['massCharacteristics','targetAnimation'].includes(ability.effects[0].kind))return state?.activePlayer==='ai'&&['main1','beginCombat'].includes(normalizeStep(state.currentPhase))?4:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='attackRequirement')return state?.activePlayer!=='ai'&&['main1','beginCombat'].includes(normalizeStep(state?.currentPhase))?1:0;
   if (ability.keyword === 'equip') return 3;
+  // EDHREC cluster 119 — Station: in the seat's own second main phase (the
+  // creature it taps has had its combat), while a threshold is still ahead;
+  // autoCostChoices taps the biggest creature.
+  if (ability.keyword === 'station') {
+    if (!state || state.activePlayer !== 'ai' || normalizeStep(state.currentPhase) !== 'main2') return 0;
+    return chargeCountersOf(source) < (stationThresholds(source).at(-1) || 0) ? 3 : 0;
+  }
   // 0.7.0 P7 — crew. Modest: worth doing when nothing better is available, and
   // gated separately in pickAbility on whether it actually gains any power.
   if (ability.keyword === 'crew') return 2;
@@ -648,6 +656,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // keyword; the return is the price); anywhere else, the printed cost.
       .map(({ card: c, cost }) => dashCostOf(c) && !resolutionCardId && gameState.activePlayer === 'ai' && gameState.currentPhase === 'main1'
         ? { card: { ...c, dashed: true }, cost: effectiveCost(c, dashCostOf(c), gameState, 'ai') } : { card: c, cost })
+      // EDHREC cluster 119 — warp: a second candidate at the warp cost, tried
+      // only after every printed-cost cast (the sort below puts it last), so
+      // the seat warps a card when it cannot afford to cast anything outright
+      // — it comes back from exile to be cast in full on a later turn.
+      .flatMap(entry => warpCostOf(entry.card) && !resolutionCardId && !entry.card.dashed
+        ? [entry, { card: { ...entry.card, warped: true }, cost: effectiveCost(entry.card, warpCostOf(entry.card), gameState, 'ai') }] : [entry])
       // EDHREC cluster 114 — a split card is cast as ONE half, for that half's
       // cost: every half the hand may cast is a candidate of its own, and the
       // action names it (`castFace`, carried on the face).
@@ -686,7 +700,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     }
     if(!resolutionCardId)for(const entry of ghostHandEntries(gameState,'ai').filter(e=>e.zone==='library'&&!e.landPlay&&!heldForResponse(e.card)))
       candidates.push({card:entry.card,cost:effectiveCost(entry.card,parseManaCost(entry.card.manaCost),gameState,'ai')});
-    candidates.sort((a, b) => totalManaCost(a.cost) - totalManaCost(b.cost));
+    candidates.sort((a, b) => Number(!!a.card.warped) - Number(!!b.card.warped) || totalManaCost(a.cost) - totalManaCost(b.cost));
 
     for (const candidate of candidates) {
       const cost = candidate.cost;

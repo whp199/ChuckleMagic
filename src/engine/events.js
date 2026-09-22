@@ -68,7 +68,7 @@ import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
 import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
-import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature } from './abilities';
+import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
@@ -1475,8 +1475,12 @@ export const EVENT_CATALOG = {
     // sacrifices it" (Animate Dead, Necromancy) is the departed card's trigger,
     // read off its last known information (CR 603.10a).
     checkSubject: true,
+    // EDHREC cluster 119 — and a second: Anticausal Vestige's own "When this
+    // creature leaves the battlefield, draw a card, then you may put …", the
+    // draw-then-put rung's shape.
     selfMatches: (card, event) => matchTriggeredAbilities(card, 'leavesBattlefield', { controller: event?.controller,
-      subjectController: event?.controller, subject: card, ...(event?.payload || {}) }).some(a => !!soleSacrificeAttachedCreature(a)),
+      subjectController: event?.controller, subject: card, ...(event?.payload || {}) }).some(a => !!soleSacrificeAttachedCreature(a) ||
+        (!!drawThenPutOneShape(a) && /^when this creature leaves the battlefield$/i.test(String(a.trigger || '')))),
     observes: observesLeavesBattlefield,
     patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i],
     idSuffix: '_leaves_trigger',

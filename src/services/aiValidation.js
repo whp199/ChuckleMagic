@@ -23,7 +23,7 @@ import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
-import { compiledSpellTargetSpec, dashCostOf } from '../engine/abilities';
+import { compiledSpellTargetSpec, dashCostOf, warpCostOf } from '../engine/abilities';
 import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
@@ -317,7 +317,7 @@ export const validateAiAction = (state, action) => {
           return {ok:false,action,reason:'CAST_SPELL: choose a currently available graveyard casting cost.'};
       }
       if((state.aiGraveyard||[]).some(c=>c.instanceId===card.instanceId)&&graveyardCastOption(card,state,'ai')?.alternative&&
-        (action.dashed||action.bestow||action.evoked||action.isOverloaded||action.impended))
+        (action.dashed||action.warped||action.bestow||action.evoked||action.isOverloaded||action.impended))
         return {ok:false,action,reason:'CAST_SPELL: alternative casting costs cannot be combined.'};
       // EDHREC clusters 113/114 — a split card is cast as ONE face: the half the
       // action names when the card offers a choice (`castFace`, a half it
@@ -344,6 +344,13 @@ export const validateAiAction = (state, action) => {
       if (action.dashed) {
         if (!dashCostOf(card) || (fromExile && card.castPermission?.free)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no dash cost to pay.`, action };
         card = { ...card, dashed: true };
+      }
+      // EDHREC cluster 119 — warp: only a card that prints it, only from the
+      // hand, and never with dash.
+      if (action.warped) {
+        if (!warpCostOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no warp cost.`, action };
+        if (!fromHand || action.dashed) return { ok: false, reason: `CAST_SPELL: "${card.name}" can be cast for its warp cost only from your hand.`, action };
+        card = { ...card, warped: true };
       }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);

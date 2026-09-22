@@ -25,6 +25,7 @@
 // reads today's lines byte for byte (§0.4 M14).
 
 import { opponentsOf, labelFor, zoneKey } from '../engine/seats';
+import { liveStationText } from '../engine/station';
 
 /** The live opponent with the lowest life; ties to turn order after the controller. */
 const lowestLifeOpponent = (state, controller) => {
@@ -316,7 +317,8 @@ export const getExtraLandAllowance = (battlefield) =>
 const EXTRA_LANDS_RE = /\byou may play (an|two|three) additional lands? (?:on|during) each of your turns\b/i;
 const LAND_WORDS = { an: 1, two: 2, three: 3 };
 export const extraLandsPerTurnOf = (card) => {
-  const m = EXTRA_LANDS_RE.exec(String(card?.rulesText || ''));
+  // EDHREC cluster 119 — Exploration Broodship's is a station band's (3+).
+  const m = EXTRA_LANDS_RE.exec(liveStationText(card));
   return m ? (LAND_WORDS[m[1].toLowerCase()] || 0) : 0;
 };
 /** The shared answer to "is this sentence the extra-land static?" */

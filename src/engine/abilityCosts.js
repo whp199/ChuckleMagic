@@ -308,10 +308,13 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
 
     // Order the remainder by what a competent opponent would give up first:
     // the least valuable permanent, or the most expensive card in hand.
+    // EDHREC cluster 119 — Station's payoff IS the tapped creature's power,
+    // so it taps the biggest one; every other tap gives up the smallest.
     const rest = candidates
       .filter(c => !legal.includes(c.instanceId))
       .sort((a, b) => need.atom.kind === 'discard'
         ? (b.cmc || 0) - (a.cmc || 0)
+        : ability?.keyword === 'station' ? statPower(b, state) - statPower(a, state)
         : (Number(a.power) || 0) - (Number(b.power) || 0));
 
     chosen[index] = [...legal, ...rest.map(c => c.instanceId)].slice(0, want);
@@ -748,6 +751,11 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
 
       case 'tapOther': {
         const ids = takeChoice(atom).picked;
+        // EDHREC cluster 119 — and each tapped creature's power as it was
+        // paid, the last-known value Station reads if it has left by then.
+        (next[fKey] || []).filter(c => ids.has(c.instanceId)).forEach(c => {
+          paid.tappedPowers = { ...(paid.tappedPowers || {}), [c.instanceId]: statPower(c, state) };
+        });
         next[fKey] = (next[fKey] || []).map(c => ids.has(c.instanceId) ? { ...c, tapped: true } : c);
         ids.forEach(id => paid.tapped.push(id));
         logs.push(`[Cost] ${who} taps ${ids.size} other permanent(s).`);

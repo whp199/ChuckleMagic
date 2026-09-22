@@ -14,11 +14,25 @@
 import { getStats } from '../services/rules';
 import { zoneKey } from './seats';
 
-/** The hand cards a put shape may choose from: any of the printed types. */
+const PERMANENT_TYPES = ['artifact', 'creature', 'enchantment', 'planeswalker', 'land', 'battle'];
+
+/** Does a card carry one of a put's printed types? "permanent" is any permanent type. */
+export const putTypeMatches = (card, types) => {
+  const line = String(card?.typeLine || '').toLowerCase();
+  return (types || []).map(t => String(t).toLowerCase())
+    .some(t => t === 'permanent' ? PERMANENT_TYPES.some(p => line.includes(p)) : line.includes(t));
+};
+
+/**
+ * The hand cards a put shape may choose from: any of the printed types, and
+ * — EDHREC cluster 119, Anticausal Vestige — at most the mana value the
+ * shape caps it at ("less than or equal to the number of lands you control").
+ */
 export const putCandidates = (state, controller, shape) => {
-  const types = (shape?.types || []).map(t => String(t).toLowerCase());
+  const lands = (state[zoneKey(controller, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bland\b/i.test(c.typeLine || '')).length;
+  const cap = shape?.mvMax === 'landsYouControl' ? lands : Infinity;
   return (state[zoneKey(controller, 'Hand')] || [])
-    .filter(c => types.some(t => (c.typeLine || '').toLowerCase().includes(t)));
+    .filter(c => putTypeMatches(c, shape?.types) && (Number(c.cmc) || 0) <= cap);
 };
 
 /** The riders a put shape stamps on the entering card, or null when it prints none. */

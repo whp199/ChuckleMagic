@@ -94,7 +94,7 @@ import {resolveUpkeepPayment} from './upkeepPayments';
 import { allocateMana, automaticManaAllocation } from './manaAllocation';
 import { payManaPool, applyManaTapPlan } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, graveyardExileRiderShape, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
-import { solePutFromHandShape, drawThenPutShape } from './abilities';
+import { solePutFromHandShape, drawThenPutShape, drawThenPutOneShape } from './abilities';
 import { putCandidates, putRidersOf, aiPutPick } from './handPuts';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
 import {graveyardTokenCopyShape} from './graveyardTokenCopy';
@@ -2286,6 +2286,35 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       puts.map(c => ({ type: 'PUT_FROM_HAND', controller, cardId: c.instanceId, types: ['creature'] })),
       controller, { ...ctx, resolvingCard: card }) };
   }
+  // EDHREC cluster 119 — Anticausal Vestige's leave trigger: the draw lands
+  // first (it is what may bring the card), then ONE permanent card from the
+  // drawn hand, its mana value capped by the controller's lands, may go onto
+  // the battlefield tapped. A human picks among exactly the legal cards
+  // (`candidateIds`, read off the drawn hand), or declines.
+  const drawPut = drawThenPutOneShape(zoneAbility);
+  if (drawPut && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
+    const original = card.originalCard || card;
+    const handKey = zoneKey(controller, 'Hand');
+    const drawMutations = toMutations({ effects: [drawPut.draw] }, { controller, sourceCard: card, targetId: null, state });
+    const drawn = drawMutations.length ? applyMutations(state, drawMutations, controller, { ...ctx, resolvingCard: null }) : state;
+    const legal = putCandidates(drawn, controller, drawPut.put);
+    const typeWords = (drawPut.put.types || []).join(' or ');
+    const tappedWord = drawPut.put.tapped ? ' tapped' : '';
+    if (seatIsHuman(state, controller) && legal.length > 0) {
+      return { handled: true, requests: [{
+        type: 'cardPick', zone: handKey, candidateIds: legal.map(c => c.instanceId), count: 1, min: 0,
+        action: 'putToBattlefield', tapped: !!drawPut.put.tapped, preMutations: drawMutations,
+        label: `put a ${typeWords} card${drawPut.put.mvMax === 'landsYouControl' ? ' with mana value up to your land count' : ''} from your hand onto the battlefield${tappedWord}`,
+        sourceCardName: original.name
+      }] };
+    }
+    const popped = popStack(drawn);
+    const pick = seatIsHuman(state, controller) ? null : aiPutPick(legal);
+    return { handled: true, state: applyMutations(
+      { ...popped, logHistory: [...popped.logHistory, `[Resolve] "${original.name}": ${labelFor(controller)} draws ${drawPut.draw.amount === 1 ? 'a card' : `${drawPut.draw.amount} cards`}${pick ? ` and puts "${pick.name}" from hand onto the battlefield${tappedWord}` : ` — no ${typeWords} card in hand it may put onto the battlefield`}.`] },
+      pick ? [{ type: 'PUT_FROM_HAND', controller, cardId: pick.instanceId, types: drawPut.put.types, ...(drawPut.put.tapped ? { tapped: true } : {}) }] : [],
+      controller, { ...ctx, resolvingCard: isRealCard ? card : null }) };
+  }
   const putShape = solePutFromHandShape(zoneAbility);
   if (putShape && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
     const original = card.originalCard || card;
@@ -2337,7 +2366,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner}],owner,ctx)};
     }
     const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut&&(!record.unearthId||c.unearthed?.id===record.unearthId)&&
-      (!record.dashId||c.dashId===record.dashId)&&(!record.putId||c.putId===record.putId)&&
+      (!record.dashId||c.dashId===record.dashId)&&(!record.putId||c.putId===record.putId)&&(!record.warpId||c.warpId===record.warpId)&&
       (record.enteredAt===undefined||(c.enteredAt??null)===record.enteredAt));
     // EDHREC cluster 58 — dash: "it's returned from the battlefield to its
     // owner's hand at the beginning of the next end step." The same object
@@ -2348,6 +2377,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
         `[Dash] "${target.name}" returns to its owner's hand at the beginning of the end step.`] },
         [{ type: 'MOVE_CARD', cardId: target.instanceId, to: 'hand' }], controller, ctx) };
+    }
+    // EDHREC cluster 119 — warp: the same object is exiled, and its OWNER may
+    // cast it from exile on a later turn for as long as it stays there.
+    if (record.warpId) {
+      if (!target) return declineWith(`"${card.name}" has no matching permanent to exile — it already left the battlefield.`);
+      const owner = ownerOf(target, seatOfPermanent(state, target.instanceId) || controller);
+      return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+        `[Warp] "${target.name}" is exiled at the beginning of the end step — ${labelFor(owner)} may cast it from exile on a later turn.`] },
+        [{ type: 'MOVE_CARD', cardId: target.instanceId, to: 'exile' },
+          { type: 'GRANT_EXILED_CAST', cardId: target.instanceId, controller: owner, duration: 'whileExiled', laterTurn: true, sourceName: target.name }],
+        controller, ctx) };
     }
     // EDHREC — Necromancy's cleanup sacrifice names the permanent's CURRENT
     // controller (the record carries no unearth id); a token record keeps its own.

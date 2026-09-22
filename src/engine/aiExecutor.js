@@ -93,7 +93,7 @@ import { canActivateLoyalty, markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
 import { giftOf, giftRecipients } from './gift';
-import { dashCostOf } from './abilities';
+import { dashCostOf, warpCostOf } from './abilities';
 import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeats, allOf, findPermanent, labelFor } from './seats';
 import { chooseOpponent } from './threat';
 import { isAura, enchantScope, canEnchant } from './auras';
@@ -296,7 +296,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           }
         }
         if(fromZone==='aiGraveyard'&&graveyardCastOption(card,updated,'ai')?.alternative&&
-          (action.dashed||action.bestow||action.evoked||action.isOverloaded||action.impended)){
+          (action.dashed||action.warped||action.bestow||action.evoked||action.isOverloaded||action.impended)){
           logs.push(`[Validator] Blocked "${card.name}": alternative casting costs cannot be combined.`);break;
         }
 
@@ -316,6 +316,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (action.dashed) {
           if (!dashCostOf(card) || (fromZone !== 'aiHand' && card.castPermission?.free)) { logs.push(`[Validator] Blocked "${card.name}": it has no dash cost to pay.`); break; }
           card = { ...card, dashed: true };
+        }
+        // EDHREC cluster 119 — warp: from the HAND only, never with dash.
+        if (action.warped) {
+          if (!warpCostOf(card) || fromZone !== 'aiHand' || action.dashed) { logs.push(`[Validator] Blocked "${card.name}": it can be cast for its warp cost only from your hand.`); break; }
+          card = { ...card, warped: true };
         }
         // EDHREC cluster 57 — the gift promise rides the card (engine/gift.js).
         if (action.giftPromised !== undefined) {
@@ -445,7 +450,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const withAddlMana = base => { const extra = additionalCastManaCost(card, updated, 'ai', action.additionalCostChoices, action); return extra ? addCosts(base, extra) : base; };
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.warped ? warpCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,

@@ -75,6 +75,11 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (ability.activationZone === 'graveyard' && source) baseState = {
     ...baseState, playerGraveyard: [...baseState.playerGraveyard, source]
   };
+  // EDHREC cluster 119 — Station charges the permanent it was activated on,
+  // which is on the battlefield whenever the game activates it.
+  if (ability.keyword === 'station' && source) baseState = {
+    ...baseState, playerBattlefield: [...baseState.playerBattlefield, source]
+  };
   const eachFilters = (ability?.effects || [])
     .map(e => (e.kind === 'counter' && typeof e.target === 'string')
       ? (e.target.match(/^each\s+(.+?)(?:\s+you control)?$/i)?.[1] ?? null)
@@ -151,7 +156,9 @@ const probeSourceFor = (card) =>
 // game records the same way, power and toughness included (Greater Good's
 // "the sacrificed creature's power").
 const probeCostPaidFor = (ability, engine) =>
-  engine.abilities.hasVariableCountCost?.(ability)
+  // EDHREC cluster 119 — Station's tap: the creature the game records.
+  ability?.keyword === 'station' ? { sacrificed: [], tapped: ['probe_c1'], tappedPowers: { probe_c1: 2 } }
+  : engine.abilities.hasVariableCountCost?.(ability)
     ? { sacrificed: [{ name: 'Probe', cmc: 2, power: 2, toughness: 2 }, { name: 'Probe', cmc: 2, power: 2, toughness: 2 }], tapped: ['probe_c1', 'probe_t1'] }
     : (ability?.costs || []).some(c => c.kind === 'exile')
       ? { sacrificed: [], tapped: [], exiled: [{ instanceId: 'probe_exiled_cost', name: 'Probe Artifact', typeLine: 'Artifact', manaCost: '{3}', cmc: 3, rulesText: '' }] }

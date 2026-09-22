@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 118
+# EDHREC gaps after cluster 119
 
 The fixed top-1,000 audit has 41 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -225,7 +225,7 @@ rows and by play rank: token copies with riders; the pitch alternative costs
 (Force of Will's family and the evoke elementals, cast only for mana today);
 extra turns; damage prevention ("prevent all combat damage"); ward paid other
 than with mana; equipment granting a quoted ability; ninjutsu; toxic; Station
-and Warp; offspring, foretell, living weapon, reconfigure and umbra armor; and
+and Warp (cluster 119); offspring, foretell, living weapon, reconfigure and umbra armor; and
 the unreachable back faces of transforming cards.
 
 [Cluster 117](milestones/edhrec-token-copies.md) serves the token-copy
@@ -242,7 +242,17 @@ this-turn spells (Obscuring Haze, Arachnogenesis, Galadhrim Ambush, Riot
 Control, Selfless Squire's entry): the live top 3,000 reads 2,226/3,000 and
 4,381/5,971.
 
-The fixed set now has 973 executable buckets and 1,772/1,825 served rows
+[Cluster 119](milestones/edhrec-station-warp.md) serves Station and Warp:
+charge counters from the tapped creature's power, the "N+ |" bands as
+stages, a Spacecraft's creature band through the statics layer, and warp's
+end-step exile with the later-turn cast from exile — fifteen of the sixteen
+cards whole (Exploration Broodship's graveyard cast is left). On the way, a
+tutor restriction the search filter could not hold stopped being dropped:
+power and toughness caps, "legendary", the either-of phrases (Waterlogged
+Teachings, Moonsilver Key) and Protean Hulk's total are read, and any other
+"card with …" refuses. The live top 3,000 reads 2,231/3,000 and 4,405/5,964.
+
+The fixed set now has 973 executable buckets and 1,774/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).

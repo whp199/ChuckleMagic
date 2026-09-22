@@ -1,5 +1,6 @@
 import {counterKeywordsOf} from '../engine/counterKeywords';
 import {conditionalPrintedKeyword} from '../engine/selfStaticShape';
+import {stationBandKeyword,liveStationText} from '../engine/station';
 import {creatureSpellTypeLine} from '../engine/continuousTypes';
 import {spendPermittedManaCost} from '../engine/manaSpendingPermission';
 import {hasDelve,solveDelvePayment} from '../engine/delve';
@@ -134,7 +135,12 @@ export const hasKeyword = (card, keyword) => {
   if (card.tempLostKeywords?.includes(kw)) return false;
   if(counterKeywordsOf(card).includes(kw))return true;
   if(kw==='haste'&&(card.suspendHaste||card.dashHaste||card.putHaste||card.riotHaste))return true;
-  const conditional=conditionalPrintedKeyword(card,kw);
+  // EDHREC cluster 119 — a keyword a station band prints ("8+ | Flying") is
+  // the permanent's only while the band is reached; unreached, it is not
+  // there even if Scryfall's array lists it.
+  const banded=stationBandKeyword(card,kw);
+  if(banded===true)return true;
+  const conditional=conditionalPrintedKeyword(card,kw)||banded===false;
   if (!conditional && Array.isArray(card.keywords) && card.keywords.some(k => String(k).toLowerCase() === kw)) {
     return true;
   }
@@ -552,7 +558,8 @@ export const getManaProduction = (card, ctx = {}) => {
   // EDHREC — plus the lines a static on this side GRANTS this permanent
   // ("Creatures you control have '{T}: Add one mana of any color.'"), stamped
   // by the statics scan as `manaGrants` and read here as the permanent's own.
-  const lines = [...(card.rulesText || '').split('\n'), ...(transformed?.manaGrants || [])];
+  // EDHREC cluster 119 — a Station permanent taps only for the bands it has reached.
+  const lines = [...liveStationText(card).split('\n'), ...(transformed?.manaGrants || [])];
   for (const rawLine of lines) {
     const line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
     const parts = line.split(':');
@@ -702,6 +709,17 @@ export const getManaProduction = (card, ctx = {}) => {
     if (/any of the exiled card'?s colou?rs/.test(clauseLower)) {
       const imprinted = (Array.isArray(card.imprintedColors) ? card.imprintedColors : []).filter(c => ALL_FIVE.includes(c));
       imprinted.forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }, cost, restriction));
+      continue;
+    }
+    // EDHREC cluster 119 — "Add X mana of any one color, where X is the
+    // number of charge counters on The Eternity Elevator": X of one colour,
+    // read off this permanent's own counters (none named elsewhere is read).
+    const xOwnCounters = clauseLower.match(/^x mana of any one colou?r, where x is the number of ([\w+/-]+) counters on (.+)$/);
+    if (xOwnCounters) {
+      const own = ['this artifact', 'this permanent', 'this land', 'it', String(card.name || '').toLowerCase(), String(card.name || '').split(',')[0].toLowerCase()];
+      if (!own.includes(xOwnCounters[2].trim())) continue;
+      const n = normalizeCounters(card)[xOwnCounters[1]] || 0;
+      if (n > 0 || ctx.includeZeroMana) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, cost, restriction));
       continue;
     }
     // "any color", optionally restricted to the commander's color identity

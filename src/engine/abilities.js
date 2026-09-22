@@ -114,6 +114,7 @@ import {equippedAbilityCopyCost,hasOpposingEntryCopy} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
 import {sacrificeArchiveAbility,archiveReturnEffect} from './sacrificeArchiveShape';
 import {classLevelOf} from './classLevels';
+import {STATION_BAND_RE,hasStationBands,chargeCountersOf,stationBandOf} from './station';
 import { parseManaCost, formatManaCost, addCosts, getManaProduction, parseManaRestriction, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
@@ -809,6 +810,8 @@ export const copyExceptionsOf = (text) => {
   };
   let m;
   if (/^(?:it|the token) (?:isn't|is not) legendary$/i.test(t) || /^it's not legendary$/i.test(t)) return { nonLegendary: true };
+  // EDHREC cluster 119 — Adagia, Windswept Bastion: the copy IS legendary.
+  if (/^it's legendary$/i.test(t)) return { legendary: true };
   if ((m = /^(?:it|the token) has (.+?) and (?:it|the token) (?:isn't|is not) legendary$/i.exec(t))) {
     const k = keywordsOf(m[1]);
     return k ? { exceptKeywords: k, nonLegendary: true } : null;
@@ -1357,13 +1360,16 @@ const EFFECT_TEMPLATES = [
   // from your hand onto the battlefield", Dr. Eggman's villainous option).
   // Sits BELOW the land form, which keeps its own kind for the E9a rung.
   // Rung-only: which card is a choice.
+  // EDHREC cluster 119 — and the mana-value cap Anticausal Vestige prints
+  // ("a permanent card with mana value less than or equal to the number of
+  // lands you control"), read at resolution by putCandidates.
   {
-    re: /^put an? ((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) card from your hand onto the battlefield( tapped)?\.?$/i,
+    re: /^put an? ((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) card( with mana value less than or equal to the number of lands you control)? from your hand onto the battlefield( tapped)?\.?$/i,
     build: (m) => {
       const types = m[1].split(/[,\s]+/).map(w => w.toLowerCase())
         .filter(w => w && w !== 'or' && w !== 'a' && w !== 'an');
       if (types.length === 0) return { kind: 'unparsed' };
-      return { kind: 'putFromHand', types, tapped: !!m[2] };
+      return { kind: 'putFromHand', types, tapped: !!m[3], ...(m[2] ? { mvMax: 'landsYouControl' } : {}) };
     }
   },
   // EDHREC cluster 59 — the riders on a hand-to-battlefield put (Sneak
@@ -2463,8 +2469,12 @@ const EFFECT_TEMPLATES = [
       // Split it off; `xCount` is null when the definition is outside the
       // closed vocabulary, and the atom then still refuses on its non-finite
       // amount exactly as before.
-      const { target, xDefinition } = splitXDefinition(m[2].trim());
-      const atom = { kind: 'damage', amount: toCount(m[1]) ?? 1, target };
+      const { target: printedTarget, xDefinition } = splitXDefinition(m[2].trim());
+      // EDHREC cluster 119 — "up to one target creature or planeswalker"
+      // (Dawnsire): the same target, and choosing none is legal.
+      const upToOne = printedTarget.match(/^up to one (target (?:creature|planeswalker|creature or planeswalker))$/i);
+      const target = upToOne ? upToOne[1] : printedTarget;
+      const atom = { kind: 'damage', amount: toCount(m[1]) ?? 1, target, ...(upToOne ? { targetMin: 0 } : {}) };
       if (xDefinition) {
         atom.xDefinition = xDefinition;
         const counted = parseXCount(xDefinition);
@@ -2807,7 +2817,7 @@ const EFFECT_TEMPLATES = [
     // artifact in addition to its other types" (Molten Duplication), a quoted
     // ability (Electroduplicate) and a stat-and-type overlay (The Jolly
     // Balloon Man). A rider outside that vocabulary refuses the sentence.
-    re: /^create (a token that's a copy|(?:two|three|four|five|six|seven|\d+) tokens that are copies) of (another )?target (nonlegendary )?(creature|artifact or creature|nonland permanent|artifact|permanent)( you control)?(?:, except (.+?))?\.?$/i,
+    re: /^create (a token that's a copy|(?:two|three|four|five|six|seven|\d+) tokens that are copies) of (another )?target (nonlegendary )?(creature|artifact or creature|artifact or enchantment|nonland permanent|artifact|permanent)( you control)?(?:, except (.+?))?\.?$/i,
     build: (m) => {
       const amount = /^a token/i.test(m[1]) ? 1 : toCount(m[1].split(' ')[0]);
       if (!amount) return { kind: 'unparsed' };
@@ -4103,6 +4113,12 @@ const parseSearchFilter = (phrase) => {
   if(t==='noncreature, nonland')return {excludedTypes:['creature','land']};
   const colored = t.match(/^(white|blue|black|red|green|colorless) (.+)$/);
   if (colored) { const rest = parseSearchFilter(colored[2]); return rest ? {...rest, color:colored[1]} : null; }
+  // EDHREC cluster 119 — the supertype (The Seriema's "a legendary creature
+  // card"): a conjunctive qualifier, like `basic`, on whatever it qualifies.
+  if (/\blegendary\b/.test(t)) {
+    const rest = parseSearchFilter(t.replace(/\blegendary\b/g, '').replace(/\s+/g, ' ').trim());
+    return rest ? { ...rest, legendary: true } : null;
+  }
 
   // EDHREC — "a land card with a basic land type" (Boseiju): any land whose
   // type line carries one of the five basic types, basic or not.
@@ -4163,10 +4179,21 @@ const parseSearchFilter = (phrase) => {
  *   "…put that card into your hand, then shuffle"
  *   "…then shuffle and put that card on top"
  */
+// EDHREC cluster 119 — two either-of filters, printed as whole phrases the
+// filter-phrase reader cannot split: a card matching ANY member is legal.
+const EITHER_OF_FILTERS = [
+  // Waterlogged Teachings.
+  [/\bfor an instant card or a card with flash\b/, () => ({ anyOf: [{ types: ['instant'] }, { keyword: 'flash' }] })],
+  // Moonsilver Key.
+  [/\bfor an artifact card with a mana ability or a basic land card\b/, () => ({ anyOf: [{ types: ['artifact'], manaAbility: true }, { types: ['land'], basicOnly: true }] })]
+];
+
 function parseSearchSpec(filterPhrase, sentence) {
   const s = String(sentence || '').toLowerCase();
-  const filter = parseSearchFilter(filterPhrase);
+  const eitherOf = EITHER_OF_FILTERS.find(([re]) => re.test(s));
+  const filter = eitherOf ? eitherOf[1]() : parseSearchFilter(filterPhrase);
   if (!filter) return null;
+  if (!eitherOf) {
   // Restrictions after “card” belong to the search filter too. In
   // particular, Chord's chosen X cannot disappear at the template boundary.
   // EDHREC cluster 107 — the restriction ends at " and " as well as at
@@ -4191,6 +4218,21 @@ function parseSearchSpec(filterPhrase, sentence) {
   // EDHREC — "a land card with a basic land type" (Boseiju): the restriction
   // sits past the filter phrase, in the sentence, like the mana-value cap.
   if (/\bland cards? with a basic land type\b/.test(s)) filter.basicLandType = true;
+  // EDHREC cluster 119 — "a creature card with power 2 or less" (Imperial
+  // Recruiter), "with toughness 2 or less" (Recruiter of the Guard): a cap on
+  // the card's printed stat, read like the mana-value cap.
+  const statRestriction = s.match(/\bcards? with (power|toughness) (\d+) or (less|greater)\b/);
+  if (statRestriction) filter[`${statRestriction[1]}${statRestriction[3] === 'less' ? 'Max' : 'Min'}`] = Number(statRestriction[2]);
+  // Any OTHER "card with …" is a restriction this filter cannot hold ("a card
+  // with flash", "an artifact card with a mana ability", "with total mana
+  // value 6 or less"): dropped, it searched for more than the card allows.
+  // EDHREC cluster 119 — "any number of creature cards with total mana value
+  // 6 or less" (Protean Hulk): a cap on the WHOLE pick, read by
+  // searchSelectionLegal, which both seats' picks consult.
+  const total = s.match(/\bcards? with total mana value (\d+) or less\b/);
+  if (total) filter.totalMvMax = Number(total[1]);
+  if (/\bcards? with (?!mana value |converted mana cost |mana cost |a basic land type\b|(?:power|toughness) \d+ or (?:less|greater)\b|total mana value \d+ or less\b)/.test(s)) return null;
+  }
 
   // 0.6.0 E4 — "up to N" cards to ONE destination is expressible (Buried
   // Alive: the modal's slot already takes a count, and taking fewer is the
@@ -4387,6 +4429,7 @@ export const choiceOptionMutations = (choice, index, ctx) =>
 /** Does a library card satisfy a parsed search filter? */
 export const searchSelectionLegal = (cards, filter) => {
   if (filter?.distinctNames && new Set(cards.map(c => c.name)).size !== cards.length) return false;
+  if (filter?.totalMvMax != null && cards.reduce((n, c) => n + (Number(c.cmc ?? c.manaValue) || 0), 0) > filter.totalMvMax) return false;
   if (filter?.sharedLandType && cards.length > 1) {
     const subtypes = c => String(c.typeLine || '').split(/[—–]/)[1]?.trim().toLowerCase().split(/\s+/) || [];
     if (!subtypes(cards[0]).some(type => cards.every(c => subtypes(c).includes(type)))) return false;
@@ -4395,11 +4438,22 @@ export const searchSelectionLegal = (cards, filter) => {
 };
 
 export const matchesSearchFilter = (card, filter, statics=null) => {
+  // EDHREC cluster 119 — an either-of filter: legal when any member admits it.
+  if (Array.isArray(filter?.anyOf)) return filter.anyOf.some(f => matchesSearchFilter(card, f, statics));
+  if (filter?.keyword && !hasKeywordWithStatics(card, filter.keyword, statics)) return false;
+  if (filter?.manaAbility && !compileAbilities(card).some(a => a.kind === 'mana')) return false;
   if(filter?.mvExact!=null&&spellManaValue({...card,xValue:0})!==filter.mvExact)return false;
   if(filter?.manaCosts&&!filter.manaCosts.includes(String(card?.manaCost||'').replace(/\s+/g,'').toUpperCase()))return false;
   if (filter?.color && (filter.color === 'colorless' ? cardColors(card).size !== 0 : !cardColors(card).has(filter.color))) return false;
   if (filter?.mvMax != null && (!Number.isFinite(filter.mvMax) ||
       Number(card?.cmc ?? card?.manaValue ?? 0) > filter.mvMax)) return false;
+  if (filter?.legendary && !/\blegendary\b/i.test(effectiveTypeLine(card, statics))) return false;
+  // EDHREC cluster 119 — the printed-stat caps ("a creature card with power 2 or less").
+  const printedStat = v => /\*/.test(String(v ?? '')) ? 0 : Number(v) || 0;
+  if (filter?.powerMax != null && printedStat(card?.power) > filter.powerMax) return false;
+  if (filter?.powerMin != null && printedStat(card?.power) < filter.powerMin) return false;
+  if (filter?.toughnessMax != null && printedStat(card?.toughness) > filter.toughnessMax) return false;
+  if (filter?.toughnessMin != null && printedStat(card?.toughness) < filter.toughnessMin) return false;
   if (!filter || filter.any) return true;
   const typeLine = effectiveTypeLine(card,statics).toLowerCase();
   const name = String(card?.name || '').toLowerCase();
@@ -4640,6 +4694,10 @@ export const evokeCostOf = (card) =>
 export const dashCostOf = (card) =>
   compileAbilities(card).find(a => a.kind === 'altCast' && a.dashCost)?.dashCost || null;
 
+/** EDHREC cluster 119 — the warp cost, or null. Same shape as `dashCostOf`; offered from the hand only. */
+export const warpCostOf = (card) =>
+  compileAbilities(card).find(a => a.kind === 'altCast' && a.warpCost)?.warpCost || null;
+
 /**
  * Deck D — the impending offer `{ count, cost }`, or null. A PURE TEXT reader,
  * deliberately not `compileAbilities`: the statics scan asks this of every
@@ -4761,6 +4819,8 @@ export const castableFromExile = (card, state, controller) => {
   // that card" (Conduit of Worlds): the window is live only while its holder
   // has cast nothing this turn.
   if (p.onlyIfNoSpellsCastThisTurn && (state?.spellsCastThisTurn?.[asSeat(p.by, 'ai')]?.all || 0) > 0) return false;
+  // EDHREC cluster 119 — warp's "on a later turn": not the turn it was exiled.
+  if (Number.isFinite(p.notBeforeTurn) && turnOrdinal(state) < p.notBeforeTurn) return false;
   // 0.7.21 ZJ — the stamp names its zone. A graveyard window (Emry) is live
   // only while the card is in a GRAVEYARD; every older stamp names none and
   // keeps meaning exile, so nothing that existed before reads differently.
@@ -5036,6 +5096,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'countAtLeast') return condition.phrase;
   if (condition.kind === 'selfTapped') return 'it is tapped';
   if (condition.kind === 'lifeLost') return `an opponent lost ${condition.min}+ life this turn`;
+  if (condition.kind === 'lifeGained') return `you gained ${condition.min}+ life this turn`;
   if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
   if (condition.kind === 'totalPower') return `total power ${condition.min}+`;
   return `${condition.min ?? 1}+ ${condition.filter}${condition.another ? ', another' : ''}`;
@@ -5088,6 +5149,9 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // `state.lifeLostThisTurn`, maintained at the one applier every life change
   // goes through and reset on every turn advance — and nothing came back to
   // collect it, so the clause went on refusing for two more releases.
+  // EDHREC cluster 119 — "if you've gained N or more life this turn". No
+  // tracker yet is a turn with no life gained, which is what it means.
+  if (condition.kind === 'lifeGained') return (state?.lifeGainedThisTurn?.[asSeat(controller, 'ai')] || 0) >= (condition.min ?? 1);
   if (condition.kind === 'lifeLost') {
     const lost = state?.lifeLostThisTurn;
     // No tracker in the state (a pure parse, the coverage probe) is unknowable,
@@ -5371,6 +5435,18 @@ const parseSentence = (sentence, depth = 0) => {
   // "destroy target creature if it attacked this turn" is a different question
   // about a different subject. This matches the life-lost condition alone, and
   // only when the remainder parses whole.
+  // EDHREC cluster 119 — the same trailing form on the controller's own life
+  // GAIN (Haliya, Guided by Light: "draw a card if you've gained 3 or more
+  // life this turn"), read off the life-gain tracker the one applier keeps.
+  const gainedIf = sentence.match(/^(.+?)\s+if you(?:'ve| have)? gained\s+(\w+)\s+or more life this turn\.?$/i);
+  if (gainedIf) {
+    const n = toCount(gainedIf[2]);
+    const then = (n === null || n === 'X') ? null : parseSentence(gainedIf[1].trim(), depth + 1);
+    if (then && then.length > 0 && !then.some(a => a.kind === 'unparsed')) {
+      return [{ kind: 'conditional', condition: { kind: 'lifeGained', min: n }, then, raw: sentence }];
+    }
+    return [{ kind: 'unparsed', raw: sentence }];
+  }
   const trailingIf = sentence.match(/^(.+?)\s+if an opponent lost\s+(\w+)\s+or more life this turn\.?$/i);
   if (trailingIf) {
     const n = toCount(trailingIf[2]);
@@ -6343,6 +6419,7 @@ const EVOKE_RE = /^evoke\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 // EDHREC cluster 58 — "Dash {1}{R}" (Ragavan): an alternative cost whose riders
 // the ENTRY path owns — haste, and a return to hand at the next end step.
 const DASH_RE = /^dash\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
+const WARP_RE = /^warp\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 // Deck D — "Impending 5—{1}{B}" (the Overlords). An alternative cost like
 // evoke; what it adds is a rider the ENTRY path and the statics scan own: the
 // permanent enters with N time counters and is not a creature while it has
@@ -6745,6 +6822,17 @@ const classifyClause = (clause, card, index) => {
       ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
       confidence: 'exact', freeCastCondition: null,
       evokeCost: parseManaCost(evoke[1].replace(/\s+/g, ''))
+    };
+  }
+  // EDHREC cluster 119 — "Warp {1}{W}": cast from the HAND for the warp cost;
+  // the permanent is exiled at the beginning of the next end step and its
+  // owner may cast it from exile on a later turn (mutations.js, the entry).
+  const warp = clause.match(WARP_RE);
+  if (warp) {
+    return {
+      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
+      confidence: 'exact', freeCastCondition: null,
+      warpCost: parseManaCost(warp[1].replace(/\s+/g, ''))
     };
   }
   const dash = clause.match(DASH_RE);
@@ -7338,6 +7426,21 @@ const classifyClause = (clause, card, index) => {
     };
   }
 
+  // EDHREC cluster 119 — "Station" (its reminder is struck): tap another
+  // untapped creature you control, put charge counters equal to its power on
+  // this permanent, as a sorcery. The power is read at resolution, or as the
+  // creature last existed if it has left (costPaid.tappedPowers).
+  if (/^station$/i.test(clause)) {
+    const bands = [...new Set(String(card?.rulesText || '').split('\n').map(stationBandOf).filter(n => n !== null))];
+    return {
+      ...base, kind: 'activated', keyword: 'station',
+      costs: [{ kind: 'tapOther', amount: 1, filter: 'creature' }],
+      effectText: `Put charge counters equal to the tapped creature's power on "${name(card)}".${bands.length ? ` Its station abilities turn on at ${bands.map(n => `${n}+`).join(' and ')} charge counters.` : ''}`,
+      effects: [{ kind: 'stationCharge' }],
+      timing: 'sorcery', targetSpec: null, confidence: 'exact'
+    };
+  }
+
   const crew = clause.match(CREW_RE);
   if (crew) {
     return {
@@ -7692,8 +7795,20 @@ const stagesForClauses = (clauses, card) => {
 
   const stages = new Array(clauses.length).fill(null);
   let level = null;
+  // EDHREC cluster 119 — a station band: "N+ | …" and every line after it
+  // until the next band (engine/station.js). The frame prints the bands last,
+  // so nothing after the first header is unbanded.
+  const station = hasStationBands(card);
+  let band = null;
   clauses.forEach((clause, i) => {
     const raw = typeof clause === 'string' ? clause.trim() : String(clause?.raw || '').trim();
+
+    if (station) {
+      const header = stationBandOf(raw);
+      if (header !== null) band = header;
+      if (band !== null) stages[i] = { kind: 'station', n: band };
+      return;
+    }
 
     if (isClass) {
       const marker = LEVEL_MARKER_RE.exec(raw);
@@ -7761,7 +7876,8 @@ export const STAGE_MACHINERY = {
   mode: true,      // K2 — the as-enters named-mode choice
 
   level: true,     // K3 — the `Level N` atom and LEVEL_UP
-  chapter: true   // K4 — lore counters on entry and after the draw step
+  chapter: true,  // K4 — lore counters on entry and after the draw step
+  station: true   // EDHREC cluster 119 — the Station ability's charge counters
 };
 
 export const stageReachable = (ability) => {
@@ -7797,6 +7913,7 @@ export const abilityIsLive = (card, ability) => {
   const counters = normalizeCounters(card);
   if (stage.kind === 'level') return classLevelOf(card) >= stage.n;
   if (stage.kind === 'chapter') return (counters.lore || 0) === stage.n;
+  if (stage.kind === 'station') return chargeCountersOf(card) >= stage.n;
   if (stage.kind === 'mode') {
     return String(card?.chosenMode || '').toLowerCase() === String(stage.name || '').toLowerCase();
   }
@@ -7843,9 +7960,12 @@ const compilePrintedAbilities = (card) => {
   // it is computed over the whole list before any clause is classified.
   const stages = stagesForClauses(clauses, card);
   const abilities = clauses.map((clause, i) => {
-    const ability = (clause && clause.__modal)
-      ? classifyModal(clause, card, i)
-      : classifyClause(clause, card, i);
+    // EDHREC cluster 119 — a band's "N+ | " is layout, not text: the ability
+    // is classified without it and carries the band as its stage.
+    const printed = stages[i]?.kind === 'station' && typeof clause === 'string' ? clause.replace(STATION_BAND_RE, '') : clause;
+    const ability = (printed && printed.__modal)
+      ? classifyModal(printed, card, i)
+      : classifyClause(printed, card, i);
     return stages[i] ? { ...ability, stage: stages[i] } : ability;
   });
   const ownGrants=a=>{
@@ -10257,7 +10377,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -10316,6 +10436,8 @@ export const decisionServedTrigger = (ability) => {
   // EDHREC clusters 59/60 — the triggered forms of the put and the typed
   // graveyard exile resolve at the same rungs as the activated ones.
   if (ability?.kind === 'triggered' && (solePutFromHandShape(ability) || graveyardExileRiderShape(ability))) return true;
+  // EDHREC cluster 119 — the draw-then-put (Anticausal Vestige's leave trigger).
+  if (ability?.kind === 'triggered' && drawThenPutOneShape(ability)) return true;
   if(ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(ability.effects[0].kind))return true;
   if(selfTapDamage(ability)||selfManaTapToken(ability))return true;
   if(ability?.sacrificeReturn)return true;
@@ -10764,6 +10886,23 @@ export const drawThenPutShape = (ability) => {
   return { draw, put };
 };
 
+/**
+ * EDHREC cluster 119 — Anticausal Vestige: "draw a card, then you may put a
+ * permanent card with mana value less than or equal to the number of lands
+ * you control from your hand onto the battlefield tapped". A fixed draw for
+ * the controller, then ONE optional put, in that order and nothing else: the
+ * put rung (resolution.js) draws first, then asks the human over the drawn
+ * hand and picks for a seat the engine answers for. `{ draw, put }` or null.
+ */
+export const drawThenPutOneShape = (ability) => {
+  const effects = ability?.effects || [];
+  if (!['triggered', 'activated', 'spell'].includes(ability?.kind) || effects.length !== 2) return null;
+  const [draw, put] = effects;
+  if (draw.kind !== 'draw' || !Number.isInteger(draw.amount) || draw.amount < 1 || draw.variable || (draw.who && draw.who !== 'you')) return null;
+  if (put.kind !== 'putFromHand' || put.count !== undefined || !put.optional) return null;
+  return { draw, put };
+};
+
 export const soleAnyColorMana = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1) return null;
@@ -10944,6 +11083,7 @@ const applyCopyExceptions = (spec, e, source) => {
     if (Array.isArray(spec.keywords)) spec.keywords = [...new Set([...spec.keywords, ...e.exceptKeywords])];
   }
   if (e.nonLegendary) spec.typeLine = String(spec.typeLine || '').replace(/\bLegendary\s+/i, '');
+  if (e.legendary && !/\bLegendary\b/i.test(String(spec.typeLine || ''))) spec.typeLine = String(spec.typeLine || '').replace(/^(Token\s+)?/i, m => `${m}Legendary `);
   if (e.addTypes?.length) spec.typeLine = addTypesToLine(spec.typeLine, e.addTypes);
   if (e.addSubtypes?.length) {
     const line = String(spec.typeLine || '');
@@ -12266,6 +12406,22 @@ export const toMutations = (ability, ctx = {}) => {
           if (recipient) out.push({ type: 'ADD_COUNTER', cardId: recipient, counterType: e.counterType, amount: e.amount });
         }
         break;
+      // EDHREC cluster 119 — Station: charge counters equal to the tapped
+      // creature's power, read live while it is on the battlefield and as it
+      // last existed (the payment's snapshot) once it has left. The station
+      // itself must still be the permanent that was activated.
+      case 'stationCharge': {
+        const tappedId = ctx.costPaid?.tapped?.[0];
+        const home = allOf(state || {}, 'Battlefield').find(c => !c.phasedOut && c.instanceId === sourceCard?.instanceId &&
+          (c.enteredAt ?? null) === (sourceCard.enteredAt ?? null));
+        if (!tappedId || !home) break;
+        const tapped = allOf(state || {}, 'Battlefield').find(c => c.instanceId === tappedId);
+        const power = tapped ? effectiveStats(state, tapped).power : ctx.costPaid?.tappedPowers?.[tappedId];
+        const n = Math.max(0, Number(power) || 0);
+        out.push(n > 0 ? { type: 'ADD_COUNTER', cardId: home.instanceId, counterType: 'charge', amount: n }
+          : { type: 'LOG_MESSAGE', message: `"${home.name}": the tapped creature has no power, so no charge counters are put on it.` });
+        break;
+      }
       case 'linkedExilePump': {
         const live=allOf(state||{},'Battlefield').find(c=>!c.phasedOut && c.instanceId===sourceCard?.instanceId && (c.enteredAt??null)===(sourceCard.enteredAt??null));
         const exiled=linkedCastCard(state,sourceCard);

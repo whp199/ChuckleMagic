@@ -40,7 +40,7 @@ import { playerProfilePrompt } from './preferences';
 import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman, seatPersonaId, isSeatId } from '../engine/seats';
 import { chooseOpponent, threatScores } from '../engine/threat';
 import { attackersAimedAt } from '../engine/attackers';
-import { compiledSpellTargetSpec } from '../engine/abilities';
+import { compiledSpellTargetSpec, warpCostOf, dashCostOf } from '../engine/abilities';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
@@ -182,10 +182,17 @@ const additionalCastPrompt = state => {
     ...seatsOf(state).flatMap(side => ['Exile', 'Graveyard'].flatMap(zone =>
       (state[zoneKey(side, zone)] || []).filter(card => castableFromExile(card, state, 'ai') ||
         resolutionCastAllowed(state, card, 'ai') || (side === 'ai' && zone === 'Graveyard' && graveyardCastOption(card,state,'ai')))))];
-  const seen = new Set(), rows = [], escalateRows = [], replicateRows = [], graveRows = [];
+  const seen = new Set(), rows = [], escalateRows = [], replicateRows = [], graveRows = [], handAltRows = [];
   for (const card of cards) {
     if (seen.has(card.instanceId)) continue;
     seen.add(card.instanceId);
+    // EDHREC cluster 119 — warp, and dash beside it: cheaper casts from the
+    // HAND that the model names with a flag on CAST_SPELL.
+    if ((state.aiHand || []).some(c => c.instanceId === card.instanceId)) {
+      const warp = warpCostOf(card), dash = dashCostOf(card);
+      if (warp) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": warp ${formatManaCost(warp)} — add "warped": true to its CAST_SPELL to pay ${formatManaCost(warp)} instead of ${card.manaCost || 'its mana cost'}. It is exiled at the beginning of the next end step; from your next turn on you may cast it from exile for its mana cost.`);
+      if (dash) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": dash ${formatManaCost(dash)} — add "dashed": true to its CAST_SPELL to pay ${formatManaCost(dash)} instead of ${card.manaCost || 'its mana cost'}. It has haste and returns to your hand at the beginning of the next end step.`);
+    }
     if(replicateTapCost(card))replicateRows.push(`[ID: ${card.instanceId}] "${card.name}": optional replicate. Include any number of distinct tapIds from ${JSON.stringify(replicateTapCandidates(card,state,'ai').map(c=>c.instanceId))}. Each pays for one copy, with new targets chosen when the replicate trigger resolves. Summoning-sick Horrors may pay; reserve these permanents from mana payment. An empty tapIds array casts without replicating. Additional costs still apply when the spell is free.`);
     // EDHREC cluster 115 — the mana escalate and the spree's per-mode costs.
     const escalateMana = escalateManaCost(card);
@@ -223,7 +230,8 @@ ${rows.join('\n')}` : '';
   const escalation = escalateRows.length ? `\n\n-- ESCALATE CAST COSTS (AI) --
 Choose useful legal modes first, then include chosenModes, their targetCardIds in printed mode order, and tapIds on CAST_SPELL. For one, two, or three modes with a one-creature escalate cost, provide exactly zero, one, or two distinct tapIds. These creatures must be untapped and under your control; summoning-sick creatures can pay this cost. Do not use the same creature to tap for mana and to pay escalate. Mana already floated remains available. If mana and taps cannot be paid together, choose fewer modes. Escalate is still paid when the spell is cast without paying its mana cost.
 ${escalateRows.join('\n')}` : '';
-  return alternatives + escalation + (graveRows.length?`\n\n-- GRAVEYARD CASTING (AI) --\nUse CAST_SPELL with one listed graveyardMode. Pay its mana and additional costs; exileIds must be other cards in your own graveyard, discardIds must be lands in your hand. Escape and flashback cannot combine with another alternative cost. Retrace and normal permissions follow normal casting timing.\n${graveRows.join('\n')}`:'') + (replicateRows.length?`\n\n-- REPLICATE CAST COSTS (AI) --\n${replicateRows.join('\n')}`:'');
+  const handAlternatives = handAltRows.length ? `\n\n-- CHEAPER CASTS FROM YOUR HAND (AI) --\nOptional: without the flag the card is cast for its mana cost as usual.\n${handAltRows.join('\n')}` : '';
+  return alternatives + escalation + handAlternatives + (graveRows.length?`\n\n-- GRAVEYARD CASTING (AI) --\nUse CAST_SPELL with one listed graveyardMode. Pay its mana and additional costs; exileIds must be other cards in your own graveyard, discardIds must be lands in your hand. Escape and flashback cannot combine with another alternative cost. Retrace and normal permissions follow normal casting timing.\n${graveRows.join('\n')}`:'') + (replicateRows.length?`\n\n-- REPLICATE CAST COSTS (AI) --\n${replicateRows.join('\n')}`:'');
 };
 
 

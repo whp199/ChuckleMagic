@@ -1,5 +1,7 @@
 import {effectiveTypeLine} from '../engine/replacements';
 import {spellManaValue} from '../engine/delayedMana';
+import {compileAbilities} from '../engine/abilities';
+import {hasKeyword} from '../services/rules';
 // What a library search will let the player TAKE (0.6.3 H2).
 //
 // Lifted out of LibrarySearchModal so it can be unit-tested. It was a closure
@@ -40,7 +42,14 @@ const buildPrintedSelectableCheck = ({
   const sourceLower = (sourceCardName || '').toLowerCase();
 
   // 0.3.4 V1: a parsed filter beats every heuristic below.
+  // EDHREC cluster 119 — an either-of filter (Waterlogged Teachings, Moonsilver
+  // Key): selectable when any member admits the card.
+  if (Array.isArray(cardFilter?.anyOf)) {
+    const members = cardFilter.anyOf.map(f => buildPrintedSelectableCheck({ cardFilter: f }));
+    return (card) => members.some(check => check(card));
+  }
   if (cardFilter) {
+    const printedStat = v => /\*/.test(String(v ?? '')) ? 0 : Number(v) || 0;
     return (card) => {
       const type = (card.typeLine || '').toLowerCase();
       const name = (card.name || '').toLowerCase();
@@ -52,6 +61,15 @@ const buildPrintedSelectableCheck = ({
       if (cardFilter.mvMax != null && (!Number.isFinite(cardFilter.mvMax) ||
           Number(card.cmc ?? card.manaValue ?? 0) > cardFilter.mvMax)) return false;
       if(cardFilter.excludedTypes?.some(t=>type.includes(t)))return false;
+      // EDHREC cluster 119 — the supertype, the printed-stat caps, a keyword
+      // and a mana ability: the same qualifiers matchesSearchFilter reads.
+      if (cardFilter.legendary && !type.includes('legendary')) return false;
+      if (cardFilter.powerMax != null && printedStat(card.power) > cardFilter.powerMax) return false;
+      if (cardFilter.powerMin != null && printedStat(card.power) < cardFilter.powerMin) return false;
+      if (cardFilter.toughnessMax != null && printedStat(card.toughness) > cardFilter.toughnessMax) return false;
+      if (cardFilter.toughnessMin != null && printedStat(card.toughness) < cardFilter.toughnessMin) return false;
+      if (cardFilter.keyword && !hasKeyword(card, cardFilter.keyword)) return false;
+      if (cardFilter.manaAbility && !compileAbilities(card).some(a => a.kind === 'mana')) return false;
       if (cardFilter.any) return true;
       if (cardFilter.basicOnly && !type.includes('basic')) return false;
       if (cardFilter.types?.length && !cardFilter.types.some(t => type.includes(t))) return false;

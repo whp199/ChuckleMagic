@@ -216,6 +216,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.unearthed?.id) card.unearthed={...mods.unearthed};
   if (mods.putHaste) card.putHaste=true;
   if (typeof mods.putId==='string') card.putId=mods.putId;
+  // EDHREC cluster 119 — the warped object's id, which its end-step exile names.
+  if (typeof mods.warpId==='string') card.warpId=mods.warpId;
   // EDHREC cluster 61 — the turn's attack tally and attacked seats (Moraug,
   // Port Razer) and the exert stamps (Combat Celebrant).
   if (mods.attacksThisTurn) card.attacksThisTurn = mods.attacksThisTurn;
@@ -535,6 +537,7 @@ export const loadScenario = async (spec) => {
       ...(record.unearthId?{unearthId:record.unearthId}:{}),
       ...(record.dashId?{dashId:record.dashId,enteredAt:candidate?.enteredAt??null}:{}),
       ...(record.putId?{putId:record.putId,enteredAt:candidate?.enteredAt??null}:{}),
+      ...(record.warpId?{warpId:record.warpId,enteredAt:candidate?.enteredAt??null}:{}),
       // EDHREC cluster 64 — the upkeep exile keeps its step, its turn and the object's entry.
       ...(record.at?{at:record.at}:{}), ...(Number.isSafeInteger(record.since)?{since:record.since}:{}),
       ...(record.at==='upkeep'?{enteredAt:candidate?.enteredAt??null}:{}),
@@ -695,7 +698,8 @@ export const loadScenario = async (spec) => {
         // EDHREC cluster 65 — the cast facts a conditional spell reads at resolution.
         ...(item.castDuringOwnMain ? { castDuringOwnMain: true } : {}),
         ...(['exile', 'graveyard', 'command'].includes(item.castFrom) ? { castFrom: item.castFrom } : {}),
-        ...(item.dashed ? { dashed: true } : {}) },
+        ...(item.dashed ? { dashed: true } : {}),
+        ...(item.warped ? { warped: true } : {}) },
       controller,
       targetCardId,
       countered: !!item.countered,
@@ -864,6 +868,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     // EDHREC cluster 59 — the put riders' stamps (Sneak Attack).
     if (card.putHaste) mods.putHaste=true;
     if (card.putId) mods.putId=card.putId;
+    if (card.warpId) mods.warpId=card.warpId;
     // EDHREC cluster 61 — the turn's attack stamps and the exert stamps.
     if (card.attacksThisTurn) mods.attacksThisTurn = card.attacksThisTurn;
     if (card.attackedSeatsThisTurn?.length) mods.attackedSeatsThisTurn = [...card.attackedSeatsThisTurn];
@@ -952,7 +957,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
       const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after,
-        ...(r.unearthId?{unearthId:r.unearthId}:{}), ...(r.dashId?{dashId:r.dashId}:{}), ...(r.putId?{putId:r.putId}:{}),
+        ...(r.unearthId?{unearthId:r.unearthId}:{}), ...(r.dashId?{dashId:r.dashId}:{}), ...(r.putId?{putId:r.putId}:{}), ...(r.warpId?{warpId:r.warpId}:{}),
         ...(r.at?{at:r.at}:{}), ...(Number.isSafeInteger(r.since)?{since:r.since}:{}) };
       if(r.action==='return'){
         const pile=state[zoneKey(r.controller,'Graveyard')]||[],graveyardIndex=pile.findIndex(c=>c.instanceId===r.cardId&&c.graveyardObjectId===r.graveyardObjectId);
@@ -999,7 +1004,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       ...(i.castDuringOwnMain ? { castDuringOwnMain: true } : {}),
       ...(['exile', 'graveyard', 'command'].includes(i.castFrom) ? { castFrom: i.castFrom } : {}),
       // EDHREC cluster 58 — a spell cast for its dash cost.
-      ...(i.card?.dashed ? { dashed: true } : {})
+      ...(i.card?.dashed ? { dashed: true } : {}),
+      // EDHREC cluster 119 — and one cast for its warp cost.
+      ...(i.card?.warped ? { warped: true } : {})
     }))
   };
 };

@@ -11,6 +11,7 @@ import { protectionReplacements } from './playerProtection';
 import { protectionFrom, protectionBlocksSource } from './targeting';
 import { cardColors } from './colors';
 import { isClass, classLevelOf } from './classLevels';
+import { liveStationText } from './station';
 import { computeStatics } from './statics';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import {getStats} from '../services/rules';
@@ -96,6 +97,10 @@ const TOKEN_ONE_OF_EACH =
 // Doubling Season, second clause.
 const COUNTER_MULTIPLY =
   /if an effect would put one or more counters on a permanent you control, it puts (twice|three times) that many/i;
+// EDHREC cluster 119 — Loading Zone: every kind of counter, on the permanent
+// types it names ("a creature, Spacecraft, or Planet you control").
+const TYPED_COUNTER_MULTIPLY =
+  /if one or more counters would be put on an? ((?:[a-z]+, )*[a-z]+,? or [a-z]+|[a-z]+) you control, (twice|three times) that many of each of those kinds of counters are put on it instead/i;
 // EDHREC — Branching Evolution's +1/+1-only wording of the same doubler.
 const PLUS_COUNTER_MULTIPLY =
   /if one or more \+1\/\+1 counters would be put on a creature you control, (twice|three times) that many \+1\/\+1 counters are put on (?:it|that creature) instead/i;
@@ -227,7 +232,8 @@ export const collectReplacements = (state) => {
   seatsOf(state).forEach(side => {
     (state?.[zoneKey(side, 'Battlefield')] || []).forEach(source => {
       if(source.phasedOut||statics.get(source.instanceId)?.losesAbilities)return;
-      const text = String(source?.rulesText || '');
+      // EDHREC cluster 119 — a Station permanent's reached bands only.
+      const text = liveStationText(source);
       if(!source.phasedOut&&!statics.get(source.instanceId)?.losesAbilities&&/(?:^|\n)damage can['’]?t be prevented\.?$/im.test(text))
         out.push({id:source.instanceId+':noPrevention',source:source.name,sourceInstanceId:source.instanceId,side,event:'damage',mode:'cannotPrevent',scope:'all'});
       const protection = protectionFrom(source, statics);
@@ -276,6 +282,15 @@ export const collectReplacements = (state) => {
           id: `${source.instanceId}:counter`, source: source.name, side,
           event: 'counter', mode: 'multiply', factor: FACTORS[counterM[1].toLowerCase()] || 2,
           counterType: null, filter: 'permanent', effectOnly:true
+        });
+      }
+
+      const typedM = text.match(TYPED_COUNTER_MULTIPLY);
+      if (typedM) {
+        out.push({
+          id: `${source.instanceId}:typedCounter`, source: source.name, side,
+          event: 'counter', mode: 'multiply', factor: FACTORS[typedM[2].toLowerCase()] || 2,
+          counterType: null, filter: typedM[1].toLowerCase().split(/,\s*(?:or\s+)?|\s+or\s+/).filter(Boolean).join(' or ')
         });
       }
 
@@ -982,7 +997,7 @@ export const hasReplacementEffect = (card) => {
   if(hasTypeTriggerDoubler(card)||hasSpellTriggerDoubler(card))return true;
   if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;
   if (TOKEN_MULTIPLY_CREATURE.test(text) || TOKEN_ADD_NAMED.test(text) || TOKEN_EXTRA_NAMED.test(text) || TOKEN_ONE_OF_EACH.test(text)) return true;
-  return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) || PUTTER_COUNTER_MULTIPLY.test(text) ||
+  return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) || TYPED_COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) || PUTTER_COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
     text.split('\n').some(line=>powerTriggerDoublerOf(line.trim())) || ESIX_RE.test(text) ||
     DAMAGE_DOUBLE_TO_OPP.test(text) || DAMAGE_PREVENT_HALF.test(text) ||

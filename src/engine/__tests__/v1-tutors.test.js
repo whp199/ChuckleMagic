@@ -16,8 +16,10 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  compileAbilities, compiledSpellEffects, soleSearchSpec, matchesSearchFilter, parseEffectAtoms
+  compileAbilities, compiledSpellEffects, soleSearchSpec, matchesSearchFilter, parseEffectAtoms, searchSelectionLegal
 } from '../abilities';
+import { policySearchPicks } from '../searchPolicy';
+import { buildSelectableCheck } from '../../components/librarySearchFilter';
 import { resolveScriptedItem } from '../resolution';
 
 const sorcery = (name, rulesText) => ({
@@ -113,8 +115,57 @@ describe('the filter', () => {
   });
 
   it('refuses a restriction it cannot represent', () => {
+    // EDHREC cluster 119 — "legendary" and the mana-value cap are both
+    // represented now; a keyword restriction outside the either-of phrases
+    // ("a creature card with flying") and a total of anything but mana
+    // value are not, and refuse.
     expect(parseEffectAtoms('Search your library for a legendary creature card with mana value 3 or less, put it into your hand, then shuffle.')
+      .map(a => [a.kind, a.filter])).toEqual([['search', { types: ['creature'], basicOnly: false, legendary: true, mvMax: 3 }]]);
+    expect(parseEffectAtoms('Search your library for a creature card with flying, reveal it, put it into your hand, then shuffle.')
       .map(a => a.kind)).toEqual(['unparsed']);
+    expect(parseEffectAtoms('Search your library for any number of creature cards with total power 6 or less, put them onto the battlefield, then shuffle.')
+      .map(a => a.kind)).toEqual(['unparsed']);
+    expect(parseEffectAtoms('Search your library for a nonlegendary creature card, put it into your hand, then shuffle.')
+      .map(a => a.kind)).toEqual(['unparsed']);
+  });
+
+  it('reads the either-of filters whole (Waterlogged Teachings, Moonsilver Key), and the picker agrees', () => {
+    const teachings = parseEffectAtoms('Search your library for an instant card or a card with flash, reveal it, put it into your hand, then shuffle.')[0];
+    expect(teachings).toMatchObject({ kind: 'search', destination: 'hand', filter: { anyOf: [{ types: ['instant'] }, { keyword: 'flash' }] } });
+    const bolt = { name: 'Lightning Bolt', typeLine: 'Instant', keywords: [] };
+    const snapcaster = { name: 'Snapcaster Mage', typeLine: 'Creature — Human Wizard', keywords: ['Flash'] };
+    const rites = { name: 'Unburial Rites', typeLine: 'Sorcery', keywords: ['Flashback'] };
+    expect([bolt, snapcaster, rites].map(c => matchesSearchFilter(c, teachings.filter))).toEqual([true, true, false]);
+    expect([bolt, snapcaster, rites].map(c => buildSelectableCheck({ cardFilter: teachings.filter })(c))).toEqual([true, true, false]);
+    const key = parseEffectAtoms('Search your library for an artifact card with a mana ability or a basic land card, reveal it, put it into your hand, then shuffle.')[0];
+    expect(key.filter.anyOf).toHaveLength(2);
+    const ring = { name: 'Sol Ring', typeLine: 'Artifact', rulesText: '{T}: Add {C}{C}.', keywords: [] };
+    const forest = { name: 'Forest', typeLine: 'Basic Land — Forest', rulesText: '({T}: Add {G}.)', keywords: [] };
+    const ornithopter = { name: 'Ornithopter', typeLine: 'Artifact Creature — Thopter', rulesText: 'Flying', keywords: ['Flying'] };
+    const dual = { name: 'Breeding Pool', typeLine: 'Land — Forest Island', rulesText: '({T}: Add {G} or {U}.)', keywords: [] };
+    expect([ring, forest, ornithopter, dual].map(c => matchesSearchFilter(c, key.filter))).toEqual([true, true, false, false]);
+    expect([ring, forest, ornithopter, dual].map(c => buildSelectableCheck({ cardFilter: key.filter })(c))).toEqual([true, true, false, false]);
+  });
+
+  it('caps the whole pick by total mana value (Protean Hulk), for either seat', () => {
+    const hulk = parseEffectAtoms('Search your library for any number of creature cards with total mana value 6 or less, put them onto the battlefield, then shuffle.')[0];
+    expect(hulk).toMatchObject({ kind: 'search', amount: 'any', destination: 'battlefield', filter: { types: ['creature'], totalMvMax: 6 } });
+    const c = (name, cmc) => ({ instanceId: name, name, typeLine: 'Creature — Test', cmc });
+    expect(searchSelectionLegal([c('a', 4), c('b', 2)], hulk.filter)).toBe(true);
+    expect(searchSelectionLegal([c('a', 4), c('b', 3)], hulk.filter)).toBe(false);
+    const picks = policySearchPicks({}, 'ai', [c('big', 7), c('four', 4), c('three', 3), c('two', 2), c('one', 1)], hulk);
+    expect(picks.map(p => p.name)).toEqual(['four', 'two']);
+  });
+
+  it('reads a printed power or toughness cap (Imperial Recruiter, Recruiter of the Guard)', () => {
+    expect(parseEffectAtoms('Search your library for a creature card with power 2 or less, reveal it, put it into your hand, then shuffle.')[0].filter)
+      .toMatchObject({ types: ['creature'], powerMax: 2 });
+    expect(parseEffectAtoms('Search your library for a creature card with toughness 2 or less, reveal it, put it into your hand, then shuffle.')[0].filter)
+      .toMatchObject({ types: ['creature'], toughnessMax: 2 });
+    const filter = { types: ['creature'], powerMax: 2 };
+    expect(matchesSearchFilter({ typeLine: 'Creature — Human', power: '2', toughness: '1' }, filter)).toBe(true);
+    expect(matchesSearchFilter({ typeLine: 'Creature — Dragon', power: '5', toughness: '5' }, filter)).toBe(false);
+    expect(matchesSearchFilter({ typeLine: 'Creature — Avatar', power: '*', toughness: '*' }, filter)).toBe(true);
   });
 });
 

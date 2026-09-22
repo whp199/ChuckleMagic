@@ -31,6 +31,7 @@ import {stackPendingUntapTriggers,stackPendingTappedTriggers} from './events';
 import {collectTappedTriggers,tappedTriggerRecords,queueTappedTriggers,rememberTappedSource} from './tappedTriggers';
 import {rememberCopiedStackItem} from './stackCopies';
 import {classLevelOf,isClass,migrateClassLevels} from './classLevels';
+import { putTypeMatches } from './handPuts';
 // Pure mutation engine: the ONE place game state changes in response to
 // resolved effects — scripted registry entries, trigger registry emissions,
 // and validated LLM-enactor output all funnel through applyMutations.
@@ -592,6 +593,9 @@ const freshOnEntry = (card) => {
     // `dashHaste` and `dashId` are THIS object's (CR 400.7): a dashed Ragavan
     // that returned to hand and was cast again normally has neither.
     'dashed', 'dashHaste', 'dashId',
+    // EDHREC cluster 119 — warp, the same way: `warped` is the cast's fact,
+    // `warpId` names THIS object for its end-step exile.
+    'warped', 'warpId',
     // EDHREC cluster 59 — the put riders are THIS object's the same way.
     'putHaste', 'putId',
     // 0.7.19 — `evoked` is a CAST-time fact like squadCount above, but unlike
@@ -1362,6 +1366,10 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // EDHREC cluster 58 — dash is the same kind of cast-time fact: read here,
   // consumed by this entry (haste and the end-step return), never a later life's.
   const dashed = !!card.dashed;
+  // EDHREC cluster 119 — warp: the same kind of fact, and only a cast that
+  // resolves into this entry carries it (a warped spell countered into the
+  // graveyard and reanimated is not warped).
+  const warped = !!card.warped && !!ctx.castEntry;
   const timesKicked = card.timesKicked;
   // 0.8.4 S16 — an until-end-of-turn copy (Cursed Mirror) is applied onto the
   // SCRUBBED card, so its original* stamps are this entry's own and the
@@ -1414,6 +1422,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const entryRolled = stamped.rolled;
   const dashId = dashed ? generateInstanceId('dash') : null;
   if (dashed) cardToInsert = { ...cardToInsert, dashHaste: true, dashId };
+  const warpId = warped ? generateInstanceId('warp') : null;
+  if (warpId) cardToInsert = { ...cardToInsert, warpId };
   // EDHREC cluster 59 — a hand-to-battlefield put's riders (Sneak Attack,
   // Through the Breach): haste while THIS object stays (`putHaste`, read by
   // hasKeyword like the dash stamp) and a departure at the beginning of the
@@ -1433,6 +1443,13 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     controller: seat, cardId: cardToInsert.instanceId, dashId, enteredAt: cardToInsert.enteredAt ?? null, action: 'hand',
     sourceName: cardToInsert.name, after: endStepKeyOf(state, seat) }],
     logHistory: [...updated.logHistory, `[Dash] "${cardToInsert.name}" was cast for its dash cost — it has haste and returns to its owner's hand at the beginning of the next end step.`] };
+  // EDHREC cluster 119 — "Exile this creature at the beginning of the next
+  // end step, then you may cast it from exile on a later turn." The record
+  // names this object; its resolution grants the owner the later cast.
+  if (warpId) updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), {
+    controller: seat, cardId: cardToInsert.instanceId, warpId, enteredAt: cardToInsert.enteredAt ?? null, action: 'exile',
+    sourceName: cardToInsert.name, after: endStepKeyOf(state, seat) }],
+    logHistory: [...updated.logHistory, `[Warp] "${cardToInsert.name}" was cast for its warp cost — it is exiled at the beginning of the next end step, and its owner may cast it from exile on a later turn.`] };
   if(overrides.unearthed)updated={...updated,delayedDepartures:[...(updated.delayedDepartures||[]),{
     controller:seat,cardId:cardToInsert.instanceId,unearthId:overrides.unearthed.id,action:'exile',
     sourceName:overrides.unearthed.sourceName,after:endStepKeyOf(state,seat)}]};
@@ -3079,11 +3096,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const key = seatsOf(updated).map(s => zoneKey(s, 'Exile'))
             .find(k => (updated[k] || []).some(c => c.instanceId === mut.cardId));
           if (!key) break;
+          // EDHREC cluster 119 — warp's permission: for as long as the card
+          // stays exiled, from the NEXT turn on ("on a later turn").
+          const whileExiled = mut.duration === 'whileExiled';
           const permission = { by: side, free: !!mut.free, includeLands: !!mut.includeLands,
             anyColor: !!mut.anyColor, anyType: !!mut.anyType, sourceName: mut.sourceName,
-            expiresAfterTurn: windowExpiry(updated, side, mut.duration || 'endOfTurn') };
+            ...(whileExiled ? {} : { expiresAfterTurn: windowExpiry(updated, side, mut.duration || 'endOfTurn') }),
+            ...(mut.laterTurn ? { notBeforeTurn: turnOrdinal(updated) + 1 } : {}) };
           updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, castPermission: permission } : c);
-          logs.push(`${labelFor(side)} may cast the exiled card until the end of ${mut.duration === 'endOfNextTurn' ? 'their next' : 'this'} turn.`);
+          logs.push(whileExiled ? `${labelFor(side)} may cast the exiled card${mut.laterTurn ? ' on a later turn' : ''} for as long as it remains exiled.`
+            : `${labelFor(side)} may cast the exiled card until the end of ${mut.duration === 'endOfNextTurn' ? 'their next' : 'this'} turn.`);
           break;
         }
 
@@ -3804,9 +3826,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const handKey = zoneKey(side, 'Hand');
           const hand = updated[handKey] || [];
           const types = (mut.types || []).map(t => String(t).toLowerCase());
-          const legal = types.length
-            ? hand.filter(c => types.some(t => (c.typeLine || '').toLowerCase().includes(t)))
-            : hand;
+          const legal = types.length ? hand.filter(c => putTypeMatches(c, types)) : hand;
           if (legal.length === 0) {
             logs.push(`${labelFor(side)} has nothing matching to put onto the battlefield.`);
             break;
