@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 121
+# EDHREC gaps after cluster 122
 
-The fixed top-1,000 audit has 41 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 40 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -270,7 +270,18 @@ damage modal, an engine seat by the division that loses the least. No
 banding card is in the live top 3,000, so the audits do not move; "bands
 with other" is not read.
 
-The fixed set now has 973 executable buckets and 1,774/1,825 served rows
+[Cluster 122](milestones/edhrec-extra-turns.md) serves **extra turns** (CR
+500.7): a queue taken newest first, the turn order resuming after the chain,
+an ordinal that keeps every earlier duration pointed at the turn it named, and
+the family's sentences — "take an extra turn" (Nexus of Fate, Temporal
+Mastery, Time Sieve, Rise of the Eldrazi, Teferi's −10), "target player takes
+…" (Time Warp), Final Fortune's loss at that turn's end step, Savor the
+Moment's skipped untap step, Perch Protection's extra-turn gift, Trouble in
+Pairs' skip and its three-event draw trigger, and Teferi, Master of Time's
+instant-speed loyalty. Trouble in Pairs leaves the residual table; the live
+top 3,000 reads 2,242/3,000 and 4,421/5,961.
+
+The fixed set now has 974 executable buckets and 1,776/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).
@@ -291,10 +302,9 @@ fully supported.
 - Targets and continuations: conditional removal, modal mixed targets,
   optional repeated
   sacrifices, and combined blink/search.
-- Events and linked state: multi-attacker and
-  combined draw/cast triggers, draw-step replacement with delayed hand
-  returns, discover, extra-turn prevention, temporary mana riders, and
-  linked exile permissions.
+- Events and linked state: multi-attacker triggers, draw-step replacement
+  with delayed hand returns, discover, temporary mana riders, and linked
+  exile permissions.
 
 Each implementation must reach actual payment/target/choice controls and
 resolution before its row is marked served. The residual table is generated
@@ -323,7 +333,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Mangara, the Diplomat | 2/3 |
 | Torment of Hailfire | 0/1 |
 | Archdruid's Charm | 0/1 |
-| Trouble in Pairs | 0/2 |
 | Caretaker's Talent | 4/5 |
 | Windbrisk Heights | 2/4 |
 | Springheart Nantuko | 1/2 |

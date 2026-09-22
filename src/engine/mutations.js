@@ -2380,6 +2380,36 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        case 'ADD_EXTRA_TURN': {
+          // EDHREC cluster 122 — "Take an extra turn after this one" /
+          // "Target player takes two extra turns after this one" (CR 500.7).
+          // Queued at the FRONT: the turn created most recently is taken
+          // first, directly after the turn in progress; the turn wrap
+          // (services/gameEngine.js `upcomingTurn`) begins it. Riders ride the
+          // record: the loss at that turn's end step (Final Fortune, whose
+          // "you" is the caster) and the skipped untap step (Savor the Moment).
+          const seat = asSeat(mut.seat || controller, 'ai');
+          const who = mut.sourceName ? ` ("${mut.sourceName}")` : '';
+          if (!seatsOf(updated).includes(seat) || isEliminated(updated, seat)) {
+            logs.push(`[Turn] No extra turn${who} — that player is not in the game.`);
+            break;
+          }
+          const count = Math.max(1, Math.min(10, Number(mut.count) || 1));
+          if ((updated.extraTurns || []).length + count > 64) {
+            logs.push(`[Turn] No further extra turns${who} — the table's limit of waiting turns is reached.`);
+            break;
+          }
+          const by = asSeat(mut.controller || controller, 'ai');
+          const records = Array.from({ length: count }, () => ({
+            id: generateInstanceId('xturn'), seat, by, source: mut.sourceName || null,
+            ...(mut.loseAtEndStep ? { loseAtEndStep: true, loser: by } : {}),
+            ...(mut.skipUntap ? { skipUntap: true } : {})
+          }));
+          updated.extraTurns = [...records, ...(updated.extraTurns || [])];
+          logs.push(`[Turn] ${labelFor(seat)} will take ${count === 1 ? 'an extra turn' : `${count} extra turns`} after this one${who}${mut.loseAtEndStep ? ` — and ${labelFor(by)} loses the game at the beginning of that turn's end step` : ''}.`);
+          break;
+        }
+
         case 'REMOVE_FROM_COMBAT': {
           // EDHREC cluster 63 — Reconnaissance: the creature is no longer
           // attacking (CR 506.4); blockers that were blocking it stay blocking.

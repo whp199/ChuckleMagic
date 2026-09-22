@@ -13,6 +13,8 @@ import {lifeWardGrantOf} from './wardShape';
 import {commanderEntries, commanderIdentity} from './commandZone';
 import {extraVillainousChoice} from './villainousReplacementShape';
 import {grantsImprovise} from './improvise';
+import {extraTurnSkipClause} from './extraTurnShape';
+import {instantLoyaltyClause} from './loyaltyTiming';
 import {attachedDamageAbilities} from './attachedDamageAbility';
 import {LANDWALK_KEYWORDS} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
@@ -3273,5 +3275,9 @@ export const staticClauseServed = (card, sentence) => {
   if(equipGrantOf(s)||riotGrantOf(s)||everyCreatureTypeGrantOf(s)||creatureLandGrantOf(s))return true;
   if(extraVillainousChoice(s))return true;
   if(grantsImprovise(s))return true;
+  // EDHREC cluster 122 — Trouble in Pairs' skip, read where a turn begins.
+  if(extraTurnSkipClause(s))return true;
+  // …and Teferi, Master of Time's instant-speed loyalty (compiled timing, untap reset).
+  if(instantLoyaltyClause(s))return true;
   return ownsStaticGrant({ ...card, rulesText: s });
 };

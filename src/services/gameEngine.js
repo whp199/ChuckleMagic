@@ -12,7 +12,9 @@ import { ownerOf, revertControlWhere } from '../engine/ownership';
 import {settleLinkedControl} from '../engine/linkedControl';
 // 0.4.0 W1: the turn structure lives in one place now. engine/phases imports
 // only the seats leaf, so this cannot cycle either.
-import { STEPS, COMBAT_STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal } from '../engine/phases';
+import { STEPS, COMBAT_STEPS, normalizeStep, stepGrantsPriority, permissionLapsed, turnOrdinal, nextTurnOf, extraTurnOf } from '../engine/phases';
+import { skipsOpponentsExtraTurns } from '../engine/extraTurnShape';
+import { activatesLoyaltyAtInstantSpeed } from '../engine/loyaltyTiming';
 import {expireAttackRequirementsAtTurn} from '../engine/attackRequirements';
 // 0.7.8 W8: the shared "what is until-end-of-turn residue?" answer, so the
 // end-of-turn sweep and freshOnEntry cannot drift again. engine/temporary has
@@ -29,8 +31,8 @@ import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap
 // seat vocabulary (engine/seats.js, a leaf), the turn wraps to the next LIVE
 // seat, and priority opens for `activeForPriority` (engine/priorityCore.js).
 import {
-  DEFAULT_ORDER, seatsOf, liveSeats, nextSeatAfter,
-  isEliminated, isSeatId, asSeat, zoneKey, labelFor
+  DEFAULT_ORDER, seatsOf,
+  isEliminated, isSeatId, asSeat, zoneKey, labelFor, opponentsOf
 } from '../engine/seats';
 import { activeForPriority } from '../engine/priorityCore';
 import { triggerNextMainMana } from '../engine/delayedMana';
@@ -491,10 +493,38 @@ const stripResidue = (card) => {
 // per seat (see the 0.7.10 note inside `progressPhase`).
 const REST_ZONES_SWEPT_AT_END_OF_TURN = ['Graveyard', 'Exile', 'Hand', 'Library', 'PhasedOut'];
 
+/**
+ * EDHREC cluster 122 — the turn that begins when this one ends
+ * (`engine/phases.js` `nextTurnOf`), with the replacement that skips a
+ * waiting extra turn read here, where the turn would begin: "If an opponent
+ * would begin an extra turn, that player skips that turn instead" (Trouble in
+ * Pairs) — a live copy on any opponent's battlefield. `logs` say which turns
+ * were passed over and why.
+ */
+export const upcomingTurn = (state) => {
+  const skippers = new Map();
+  let statics = null;
+  const skip = (record) => {
+    statics = statics || computeStatics(state);
+    const by = opponentsOf(state, record.seat).flatMap(side => state[zoneKey(side, 'Battlefield')] || [])
+      .find(c => !c.phasedOut && skipsOpponentsExtraTurns(c) && !hasLostAllAbilities(statics, c));
+    if (by) skippers.set(record.id, by);
+    return !!by;
+  };
+  const next = nextTurnOf(state, skip);
+  const logs = next.skipped.map(r => skippers.has(r.id)
+    ? `[Turn] ${labelFor(r.seat)} skips the extra turn${r.source ? ` from "${r.source}"` : ''} ("${skippers.get(r.id).name}").`
+    : `[Turn] ${labelFor(r.seat)}'s extra turn${r.source ? ` from "${r.source}"` : ''} is not taken — that player has left the game.`);
+  return { ...next, logs };
+};
+
 /** End damage and duration effects before cleanup triggers receive priority. */
 export const clearCleanupEffects = (state) => {
-  const seats=seatsOf(state),nextActivePlayer=nextSeatAfter(state,state.activePlayer)||liveSeats(state)[0]||state.activePlayer;
-  const nextTurnNumber=state.turnNumber+(seats.indexOf(nextActivePlayer)<=Math.max(0,seats.indexOf(state.activePlayer))?1:0);
+  // EDHREC cluster 122 — the next turn may be an extra one (or the turn order
+  // resuming after a chain of them); every "the turn about to begin" read
+  // below takes it from the one answer.
+  const upcoming=upcomingTurn(state);
+  const seats=seatsOf(state),nextActivePlayer=upcoming.activePlayer,nextTurnNumber=upcoming.turnNumber;
   const newLogs=[...state.logHistory];let updatedState={...state};
   if(state.attackRequirements?.length)updatedState.attackRequirements=state.attackRequirements.filter(r=>r.duration!=='thisTurn');
     // Cleanup temporary end-of-turn buffs (Heroic Intervention, Overwhelming
@@ -576,7 +606,8 @@ export const clearCleanupEffects = (state) => {
     // seating), so the probe carries `turnOrder` beside the turn about to
     // begin; without it a pod's ordinals would be computed for two seats.
     const bottomed = [];
-    const nextClock = { turnNumber: nextTurnNumber, activePlayer: nextActivePlayer, turnOrder: state.turnOrder };
+    const nextClock = { turnNumber: nextTurnNumber, activePlayer: nextActivePlayer, turnOrder: state.turnOrder,
+      ...(upcoming.currentExtraTurn ? { currentExtraTurn: upcoming.currentExtraTurn } : {}) };
     const sweepWindows = (pile, pileSeat) => {
       if (!(pile || []).some(card => card?.castPermission)) return pile || [];
       return pile.flatMap(card => {
@@ -701,23 +732,31 @@ export const progressPhase = (state) => {
     // End of turn — the turn passes to the next LIVE seat in turn order (2A;
     // CR 800.4a: a departed seat's turns are simply skipped). At two seats
     // that is the other player.
-    nextIndex = 0;
-    nextActivePlayer = nextSeatAfter(state, state.activePlayer) || liveSeats(state)[0] || state.activePlayer;
-    nextHasPlayedLandThisTurn = false;
-
+    //
     // `turnNumber` counts ROUNDS: it ticks when the wrap passes index 0 of
     // the turn order — the next active seat sits at or before the current
     // one. At two seats: when the player becomes active again. The UI shows
     // it and `stepTriggerKey` keys on it; the positional `turnOrdinal`
     // (engine/phases.js) is what orders turns.
-    if (seats.indexOf(nextActivePlayer) <= Math.max(0, seats.indexOf(state.activePlayer))) {
-      nextTurnNumber += 1;
-    }
+    //
+    // EDHREC cluster 122 — unless an extra turn is waiting: its seat takes
+    // it, in the same round, and the turn order resumes after the chain's
+    // slot seat once the queue drains (`upcomingTurn`).
+    nextIndex = 0;
+    const upcoming = upcomingTurn(state);
+    nextActivePlayer = upcoming.activePlayer;
+    nextTurnNumber = upcoming.turnNumber;
+    nextHasPlayedLandThisTurn = false;
 
     const beforeCleanupLog=updatedState.logHistory.length;
     updatedState=clearCleanupEffects(updatedState);
     updatedState=expireAttackRequirementsAtTurn(updatedState,nextActivePlayer);
     newLogs.push(...updatedState.logHistory.slice(beforeCleanupLog));
+    newLogs.push(...upcoming.logs);
+    // Set only now: the sweeps above read the turn that is ending.
+    updatedState.extraTurns = upcoming.extraTurns;
+    if (upcoming.currentExtraTurn) updatedState.currentExtraTurn = upcoming.currentExtraTurn;
+    else delete updatedState.currentExtraTurn;
 
     // Entry-turn eligibility ends only when the turn passes, including after
     // any cleanup priority. Old identical permanents can then group again.
@@ -743,15 +782,24 @@ export const progressPhase = (state) => {
     // EDHREC cluster 110 — "until your next turn" grants (Elspeth, Storm
     // Slayer's flying) end as the turn they name begins: every entry whose
     // recorded ordinal the new turn has reached is dropped, on every field.
+    // EDHREC cluster 122 — and so does anything else "until your next turn"
+    // whose record names the seat, when that seat's next turn is an extra
+    // one the recorded ordinal could not foresee: the grant's own `seat`, a
+    // goad's `controller`.
     {
       const nextOrdinal = turnOrdinal({ ...updatedState, activePlayer: nextActivePlayer, turnNumber: nextTurnNumber });
+      const extraForSeat = upcoming.currentExtraTurn ? nextActivePlayer : null;
       seats.forEach(seat => { updatedState[zoneKey(seat, 'Battlefield')] = mapKeepingIdentity(updatedState[zoneKey(seat, 'Battlefield')], card => {
-        if (!Array.isArray(card.nextTurnGrants) || !card.nextTurnGrants.length) return card;
-        const kept = card.nextTurnGrants.filter(g => Number(g.expiresAtTurn) > nextOrdinal);
-        if (kept.length === card.nextTurnGrants.length) return card;
+        const grants = Array.isArray(card.nextTurnGrants) && card.nextTurnGrants.length ? card.nextTurnGrants : null;
+        const goads = extraForSeat && Array.isArray(card.goads) && card.goads.some(g => g.controller === extraForSeat) ? card.goads : null;
+        if (!grants && !goads) return card;
         const next = { ...card };
-        if (kept.length) next.nextTurnGrants = kept; else delete next.nextTurnGrants;
-        return next;
+        if (grants) {
+          const kept = grants.filter(g => Number(g.expiresAtTurn) > nextOrdinal && (!extraForSeat || g.seat !== extraForSeat));
+          if (kept.length) next.nextTurnGrants = kept; else delete next.nextTurnGrants;
+        }
+        if (goads) next.goads = goads.filter(g => g.controller !== extraForSeat);
+        return (grants && next.nextTurnGrants === card.nextTurnGrants && !goads) ? card : next;
       }); });
     }
     // 0.4.2 Y5 — "their FIRST noncreature spell EACH TURN" (Esper Sentinel).
@@ -797,7 +845,9 @@ export const progressPhase = (state) => {
       updatedState.spellStopIds = [];
     }
 
-    newLogs.push(`--- Turn ${nextTurnNumber}: ${labelFor(nextActivePlayer)}'s Turn ---`);
+    newLogs.push(upcoming.currentExtraTurn
+      ? `--- Turn ${nextTurnNumber} (extra turn): ${labelFor(nextActivePlayer)}'s Turn${upcoming.currentExtraTurn.source ? ` ("${upcoming.currentExtraTurn.source}")` : ''} ---`
+      : `--- Turn ${nextTurnNumber}: ${labelFor(nextActivePlayer)}'s Turn ---`);
   }
 
   const nextPhaseName = phaseOrder[nextIndex];
@@ -883,8 +933,30 @@ export const progressPhase = (state) => {
     newLogs.push("System: Initialized combat field. Declare attackers and blockers.");
   }
 
+  // EDHREC cluster 122 — "Skip the untap step of that turn" (Savor the
+  // Moment): the extra turn's untap step does not happen — nothing untaps
+  // and nothing phases in (CR 502.1) — though the turn is still a new turn
+  // for summoning sickness and once-per-turn loyalty.
+  const skippedUntap = nextPhaseName === 'untap' && extraTurnOf(updatedState)?.skipUntap;
+  if (skippedUntap) {
+    // "Until your next turn" still ends: the turn has begun (0.8.4 S18).
+    if (updatedState.playerProtection?.[nextActivePlayer]) {
+      updatedState = clearPlayerProtection(updatedState, nextActivePlayer);
+      newLogs.push(`[Protection] ${labelFor(nextActivePlayer)}'s protection from everything ends — a new turn has begun.`);
+    }
+    const fieldKey = zoneKey(nextActivePlayer, 'Battlefield');
+    updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => ({ ...card, summoningSickness: false, floatingFrom: undefined, loyaltyActivatedThisTurn: false }));
+    seats.filter(seat => seat !== nextActivePlayer).forEach(seat => {
+      const key = zoneKey(seat, 'Battlefield');
+      updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
+        c.loyaltyActivatedThisTurn && activatesLoyaltyAtInstantSpeed(c) ? { ...c, loyaltyActivatedThisTurn: false } : c);
+    });
+    updatedState[zoneKey(nextActivePlayer, 'ManaPool')] = createEmptyManaPool();
+    newLogs.push(`[Turn] ${labelFor(nextActivePlayer)} skips the untap step of this extra turn${updatedState.currentExtraTurn.source ? ` ("${updatedState.currentExtraTurn.source}")` : ''}.`);
+  }
+
   // Automate certain phases
-  if (nextPhaseName === 'untap') {
+  if (nextPhaseName === 'untap' && !skippedUntap) {
     // 0.8.4 S18 — "until your next turn" ends here, for the player whose
     // turn is beginning: protection from everything and a locked life total
     // lapse (engine/playerProtection.js), and everything that player holds
@@ -950,6 +1022,14 @@ export const progressPhase = (state) => {
       untapAllSources.forEach(source => newLogs.push(`[Untap] ${labelFor(seat)}'s ${untapsAllDuringOthersUntap(source)} untap during ${labelFor(nextActivePlayer)}'s untap step (${source.name}).`));
     });
 
+    // EDHREC cluster 122 — a walker that activates loyalty abilities on any
+    // player's turn (Teferi, Master of Time) gets its once-per-turn mark back
+    // at EVERY untap step, so it may activate once in each player's turn.
+    seats.filter(seat => seat !== nextActivePlayer).forEach(seat => {
+      const key = zoneKey(seat, 'Battlefield');
+      updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
+        c.loyaltyActivatedThisTurn && activatesLoyaltyAtInstantSpeed(c) ? { ...c, loyaltyActivatedThisTurn: false } : c);
+    });
     const untapTriggers=collectUntapTriggers(beforeUntap,updatedState,c=>!hasLostAllAbilities(computeStatics(updatedState),c));
     if (untapTriggers.length) updatedState.pendingUntapTriggers=[...(updatedState.pendingUntapTriggers||[]),...untapTriggers];
 

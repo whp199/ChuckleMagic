@@ -18,9 +18,11 @@
 
 import { opponentsOf, isEliminated, seatsOf, isSeatId, labelFor } from './seats';
 
-export const GIFT_RE = /^gift (?:a|an) (card|tapped fish|fish|food|treasure)\b/i;
+// EDHREC cluster 122 — "Gift an extra turn" (Perch Protection): the promised
+// opponent takes an extra turn after this one.
+export const GIFT_RE = /^gift (?:a|an) (card|tapped fish|fish|food|treasure|extra turn)\b/i;
 
-const KINDS = { card: 'card', 'tapped fish': 'tappedFish', fish: 'fish', food: 'food', treasure: 'treasure' };
+const KINDS = { card: 'card', 'tapped fish': 'tappedFish', fish: 'fish', food: 'food', treasure: 'treasure', 'extra turn': 'extraTurn' };
 
 /** The gift a card prints, or null: `{ kind, label }` from its "Gift a …" line (reminder text ignored). */
 export const giftOf = (card) => {
@@ -43,11 +45,12 @@ export const giftPromisedTo = (state, card) => {
 /** What the promised opponent receives, in words, for the prompt and the log. */
 export const giftDescription = (gift) => ({
   card: 'draws a card', tappedFish: 'creates a tapped 1/1 blue Fish creature token', fish: 'creates a 1/1 blue Fish creature token',
-  food: 'creates a Food token', treasure: 'creates a Treasure token'
+  food: 'creates a Food token', treasure: 'creates a Treasure token', extraTurn: 'takes an extra turn after this one'
 })[gift?.kind] || 'receives the gift';
 
-const recipe = (kind, to) => {
+const recipe = (kind, to, card, controller) => {
   if (kind === 'card') return { type: 'DRAW_CARDS', controller: to, amount: 1 };
+  if (kind === 'extraTurn') return { type: 'ADD_EXTRA_TURN', seat: to, count: 1, controller, sourceName: card?.name || null };
   if (kind === 'tappedFish' || kind === 'fish') return { type: 'CREATE_TOKEN', controller: to, amount: 1, name: 'Fish Token',
     typeLine: 'Token Creature — Fish', power: '1', toughness: '1', color: 'blue', tapped: kind === 'tappedFish' };
   if (kind === 'food') return { type: 'CREATE_TOKEN', controller: to, amount: 1, name: 'Food Token', typeLine: 'Token Artifact — Food' };
@@ -62,7 +65,7 @@ export const giftMutations = (state, card, controller) => {
   const gift = giftOf(card);
   const to = giftPromisedTo(state, card);
   if (!gift || !to) return { mutations: [], logs: [] };
-  return { mutations: [recipe(gift.kind, to)],
+  return { mutations: [recipe(gift.kind, to, card, controller)],
     logs: [`[Gift] "${card.name}": ${labelFor(controller)} promised ${labelFor(to)} a gift — ${labelFor(to)} ${giftDescription(gift)} before the spell's other effects.`] };
 };
 

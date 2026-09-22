@@ -633,7 +633,9 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     next = res.state; fired.push(...res.fired);
   }
   for (const defender of new Set(declared.filter(d => !d.walker).map(d => d.defender))) {
-    const res = emitEvent(next, { type: 'playerAttack', controller: side, payload: { defender } }, triggerCtx);
+    // EDHREC cluster 122 — how many creatures attack that player (Trouble in Pairs' "two or more").
+    const attackerCount = declared.filter(d => !d.walker && d.defender === defender).length;
+    const res = emitEvent(next, { type: 'playerAttack', controller: side, payload: { defender, attackerCount } }, triggerCtx);
     next = res.state; fired.push(...res.fired);
   }
   return { state: stackPendingTappedTriggers(next,{},state.stack), declared: declared.map(d => d.card), refused, fired };

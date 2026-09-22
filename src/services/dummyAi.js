@@ -161,6 +161,8 @@ const giftChoiceOf = (card) => ({ ...(card?.giftPromised !== undefined ? { giftP
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
+  // EDHREC cluster 122 — the practice seat never hands an opponent a turn.
+  if (giftOf(card)?.kind === 'extraTurn') return false;
   const promised = { ...card, giftPromised: recipients[0] };
   const lowestLife = seats => [...seats].sort((a, b) => (state[zoneKey(a, 'Life')] || 0) - (state[zoneKey(b, 'Life')] || 0))[0];
   const candidatesFor = spec => spec && (!spec.zone || spec.zone === 'battlefield')
@@ -714,6 +716,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // from here on, so every spec and target below reads the promised form.
       const card = withAiGiftPromise(gameState, candidate.card);
       if(printedCastTimingProblem(card,castState,'ai'))continue;
+      // EDHREC cluster 122 — an extra turn that ends in a loss (Final
+      // Fortune) is a win-now card the practice seat cannot plan: held.
+      if (compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kind === 'extraTurn' && e.loseAtEndStep))) {
+        thoughts.push(`Holding ${card.name} — its extra turn ends with a lost game.`);
+        continue;
+      }
       if (resolutionCardId && card.instanceId !== resolutionCardId) continue;
       const escalating = escalateTapCost(card);
       const replicateIds=replicateTapCandidates(card,castState,'ai').sort((a,b)=>
@@ -1029,6 +1037,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const target=zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai')[0];
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
+        } else if (compiledSpellTargetSpec(card)?.extraTurn) {
+          // EDHREC cluster 122 — "Target player takes an extra turn": itself.
+          if (!zoneTargetCandidates(gameState, compiledSpellTargetSpec(card), 'ai').some(c => c.instanceId === 'ai')) continue;
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: 'ai', ...castChoices });
         } else if (compiledSpellTargetSpec(card)?.zone === 'players') {
           const candidates = zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai').map(c=>c.instanceId).filter(side => side !== 'ai');
           const target = candidates.sort((a, b) =>

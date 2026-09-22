@@ -128,6 +128,7 @@ import { aftermathFaceIndex, splitFacesOf } from './splitFaces';
 import { candidatesFor as costCandidatesFor } from './abilityCosts';
 import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
 import { GIFT_RE, resolveGiftGates } from './gift';
+import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
 import { resolutionCastAllowed } from './resolutionCastPermission';
@@ -3293,6 +3294,16 @@ const EFFECT_TEMPLATES = [
   { re: /^after this phase, there(?:'s|’s| is) an additional combat phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'phase', main: false }) },
   { re: /^there(?:'s|’s| is) an additional combat phase after this phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'phase', main: false }) },
   { re: /^after the second main phase this turn, there(?:'s|’s| is) an additional combat phase followed by an additional main phase\.?$/i, build: () => ({ kind: 'extraCombat', after: 'secondMain', main: true }) },
+  // EDHREC cluster 122 — extra turns (CR 500.7): "Take an extra turn after
+  // this one" (Time Walk's family, Nexus of Fate, Temporal Mastery, Time
+  // Sieve, Teferi's −10 "two"), "Target player takes an extra turn after this
+  // one" (Time Warp, Time Stretch), and the two riders on "that turn": the
+  // loss at its end step (Final Fortune) and the skipped untap step (Savor
+  // the Moment), folded onto the extra turn before them.
+  { re: new RegExp(`^(?:you )?take ${COUNT_RE} extra turns? after this one\\.?$`, 'i'), build: (m) => toCount(m[1]) ? ({ kind: 'extraTurn', who: 'you', count: toCount(m[1]) }) : ({ kind: 'unparsed' }) },
+  { re: new RegExp(`^target player takes ${COUNT_RE} extra turns? after this one\\.?$`, 'i'), build: (m) => toCount(m[1]) ? ({ kind: 'extraTurn', who: 'target', target: 'player', count: toCount(m[1]) }) : ({ kind: 'unparsed' }) },
+  { re: /^at the beginning of that turn(?:'s|’s) end step, you lose the game\.?$/i, build: () => ({ kind: 'extraTurnLossRider' }) },
+  { re: /^skip the untap step of that turn\.?$/i, build: () => ({ kind: 'extraTurnSkipUntapRider' }) },
   // "At the beginning of that combat, untap all creatures you control /
   // that attacked this turn" (Moraug, World at War) rides the grant.
   { re: /^at the beginning of that combat, untap all (creatures you control|creatures that attacked this turn)\.?$/i, build: (m) => ({ kind: 'combatUntapRider', filter: /attacked/i.test(m[1]) ? 'attacked' : 'creatures' }) },
@@ -5443,6 +5454,16 @@ const parseSentence = (sentence, depth = 0) => {
       { kind: 'phaseOut', all: 'you', raw: sentence }
     ];
   }
+  // EDHREC cluster 122 — Perch Protection's promised half, the same two
+  // atoms in the other order: "all permanents you control phase out, and
+  // until your next turn, your life total can't change and you gain
+  // protection from everything".
+  if (/^all permanents you control phase out, and until your next turn, your life total can'?t change and you (?:gain|have) protection from everything\.?$/i.test(sentence)) {
+    return [
+      { kind: 'phaseOut', all: 'you', raw: sentence },
+      { kind: 'playerProtection', who: 'you', lifeLock: true, raw: sentence }
+    ];
+  }
   // EDHREC cluster 65 — Flare of Fortitude: the life lock for the TURN (the
   // same stamp, lapsing at the cleanup step) beside the mass grant.
   if (/^until end of turn, your life total can'?t change, and permanents you control gain hexproof and indestructible\.?$/i.test(sentence)) {
@@ -6263,6 +6284,21 @@ export const parseEffectAtoms = (right) => {
     }
     atoms = folded;
   }
+  // EDHREC cluster 122 — the riders on "that turn" ride the extra turn before
+  // them; alone they name no turn and re-read unparsed.
+  if (atoms.some(a => a.kind === 'extraTurnLossRider' || a.kind === 'extraTurnSkipUntapRider')) {
+    const folded = [];
+    for (const a of atoms) {
+      const partner = folded.length ? folded[folded.length - 1] : null;
+      if (a.kind === 'extraTurnLossRider' || a.kind === 'extraTurnSkipUntapRider') {
+        if (partner?.kind === 'extraTurn') folded[folded.length - 1] = { ...partner, ...(a.kind === 'extraTurnLossRider' ? { loseAtEndStep: true } : { skipUntap: true }) };
+        else folded.push({ kind: 'unparsed', raw: a.raw });
+        continue;
+      }
+      folded.push(a);
+    }
+    atoms = folded;
+  }
   if (atoms.some(a => a.kind === 'combatUntapRider' || a.kind === 'theyGainRider')) {
     const folded = [];
     for (const a of atoms) {
@@ -6745,6 +6781,7 @@ const castSubtypesOf = (trigger) => {
   return list.length ? list : null;
 };
 
+const OPPONENT_SECOND_EVENT_RE = /^whenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn\b/i;
 const splitTriggerClause = (clause, card) => {
   const cardName = name(card);
   let masked = clause;
@@ -6756,6 +6793,11 @@ const splitTriggerClause = (clause, card) => {
   // draw a card." The list's commas are not the clause boundary. Masked with
   // a same-length placeholder so the slice below still reads the original.
   masked = masked.replace(/\b(?:an?) (?:[A-Z][\w-]+, )+(?:or|and) [A-Z][\w-]+ spell\b/g, (m) => m.replace(/,/g, '\u0001'));
+  // EDHREC cluster 122 — Trouble in Pairs: "Whenever an opponent attacks you
+  // with two or more creatures, draws their second card each turn, or casts
+  // their second spell each turn, you draw a card." The compound's commas
+  // are not the boundary either.
+  masked = masked.replace(OPPONENT_SECOND_EVENT_RE, (m) => m.replace(/,/g, '\u0001'));
   const idx = masked.indexOf(',');
   if (idx === -1) return null;
   return {
@@ -7269,6 +7311,8 @@ const classifyClause = (clause, card, index) => {
       // Shredder's ordinal.
       ...(castSubtypes ? { castSubtypes } : {}),
       ...(/^whenever a player casts their second spell each turn$/i.test(split?.trigger || '') ? { castOrdinal: 2 } : {}),
+      // EDHREC cluster 122 — Trouble in Pairs' three-event compound.
+      ...(OPPONENT_SECOND_EVENT_RE.test(split?.trigger || '') ? { opponentSecondEvent: true } : {}),
       ...(creatureDeath ? {interveningIf:{kind:'creatureDiedThisTurn'}} : {}),
       ...(conditionalWin ? {interveningIf:{kind:'boardCondition',condition:triggeredEffects[0].condition}} : {}),
       ...(triggeredEffects.length===1&&triggeredEffects[0].boardCondition?{interveningIf:{kind:'boardCondition',condition:triggeredEffects[0].boardCondition}}:{}),
@@ -7291,7 +7335,9 @@ const classifyClause = (clause, card, index) => {
       // Without this the log reads "+2: +2: Each player draws a card."
       effectText: loyalty[2].trim(),
       effects,
-      timing: 'sorcery', targetSpec: null,
+      // EDHREC cluster 122 — Teferi, Master of Time's loyalty abilities are
+      // activated any time he could cast an instant, on any player's turn.
+      timing: activatesLoyaltyAtInstantSpeed(card) ? 'instant' : 'sorcery', targetSpec: null,
       confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'partial'
     };
   }
@@ -9086,6 +9132,9 @@ const TARGETING_KINDS = {
   combatShield:e=>e.target?specFor(e):null,
   // EDHREC cluster 63 — Reconnaissance's "target attacking creature you control".
   removeFromCombat: specFor,
+  // EDHREC cluster 122 — "Target player takes an extra turn after this one"
+  // aims at a PLAYER, any player (the caster is the usual choice).
+  extraTurn: e => e.who === 'target' ? { zone: 'players', hint: 'player to take the extra turn', legal: () => false, extraTurn: true } : null,
   pump: specFor,
   // 0.7.19 — the cost-sized shrink exists ONLY for its "Target creature"
   // printing, and its emitter (unlike generic `pump`, which has none) serves
@@ -11976,6 +12025,16 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'ADD_COMBAT_PHASE', after: e.after, main: !!e.main, untapAtCombat: e.untapAtCombat || null,
           sourceName: sourceCard?.name || null, controller: asSeat(controller, 'ai') });
         break;
+      // EDHREC cluster 122 — the extra turn, queued by the applier; "target
+      // player" is the seat the cast or activation named (a probe with no
+      // seat reads the controller, as "target player draws" does).
+      case 'extraTurn': {
+        const self = asSeat(controller, 'ai');
+        const seat = e.who === 'target' ? (state && seatsOf(state).includes(targetId) ? targetId : (ctx.chosenSeat || self)) : self;
+        out.push({ type: 'ADD_EXTRA_TURN', seat, count: e.count || 1, controller: self, sourceName: sourceCard?.name || null,
+          ...(e.loseAtEndStep ? { loseAtEndStep: true } : {}), ...(e.skipUntap ? { skipUntap: true } : {}) });
+        break;
+      }
       case 'exertSelf':
         if (sourceCard?.instanceId) out.push({ type: 'EXERT_CARD', cardId: sourceCard.instanceId });
         break;

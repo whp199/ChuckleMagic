@@ -112,7 +112,7 @@ import { canTarget, hasProtectionFromSource, hasShroud, hasHexproof } from '../e
 import { observeTargetEvents } from '../engine/targetEvents';
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
-import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, phaseTriggerKey as stepTriggerKey, canDeclareAttackersIn, declarationPending } from '../engine/phases';
+import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, phaseTriggerKey as stepTriggerKey, canDeclareAttackersIn, declarationPending, extraTurnTag } from '../engine/phases';
 import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, nextSeatAfter, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent, findPermanentNamed } from '../engine/seats';
 // 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
 // it is answered through the one resume channel and the engine bins the rest.
@@ -2344,7 +2344,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!gameState || gameState.mulliganPhase) return;
     const cur = digestTurnRef.current;
     const seat = gameState.activePlayer;
-    const turn = gameState.turnNumber;
+    // EDHREC cluster 122 — an extra turn of the same seat is a turn of its own.
+    const turn = `${gameState.turnNumber}${extraTurnTag(gameState)}`;
     if (cur.seat === seat && cur.turn === turn) return;
     const logs = gameState.logHistory || [];
     if (cur.seat && cur.seat !== seat && seatsOf(gameState).length > 2 && humanSeat(gameState) && seatIsAi(gameState, cur.seat)) {
@@ -2371,7 +2372,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       toast(`${seatShortIn(gameState, cur.seat)}: ${parts.join(', ')}`, 'info');
     }
     digestTurnRef.current = { seat, turn, logAt: logs.length };
-  }, [gameState?.activePlayer, gameState?.turnNumber]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gameState?.activePlayer, gameState?.turnNumber, gameState?.currentExtraTurn?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 5A (§0.4 P3) — "changed since my last priority": the entry ordinal at
   // the moment the human HANDED priority on. Every permanent that entered
@@ -3408,7 +3409,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // declared with the lens ref above the early return). Dev trace and
   // capture only: the game log never sees a pass that did not happen.
   const noteStalePass = (side, live, prev) => {
-    const key = `${live.turnNumber}/${live.currentPhase}/${side}/${live.passedInSuccession || 0}`;
+    const key = `${live.turnNumber}${extraTurnTag(live)}/${live.currentPhase}/${side}/${live.passedInSuccession || 0}`;
     if (stalePassNotedRef.current === key) return;
     stalePassNotedRef.current = key;
     const at = `${live.currentPhase}/${side}/${live.passedInSuccession || 0}`;
@@ -3478,7 +3479,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const responsePolicy = responsePolicyOf(real, seat);
       const byPolicy = responsePolicy === 'practice-for-responses' && real?.activePlayer !== seat;
       if (!byPolicy) noteLlmCall(seat, 'response');
-      const windowKey = `${seat}:${real?.turnNumber}:${real?.activePlayer}:${real?.currentPhase}:${(real?.stack || []).map(i => i.instanceId).join(',')}`;
+      const windowKey = `${seat}:${real?.turnNumber}${extraTurnTag(real)}:${real?.activePlayer}:${real?.currentPhase}:${(real?.stack || []).map(i => i.instanceId).join(',')}`;
       const asks = (practiceResponseAsksRef.current[windowKey] || 0) + 1;
       practiceResponseAsksRef.current[windowKey] = asks;
       if (byPolicy && asks > 3) {
@@ -10518,6 +10519,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           speeds={SPEEDS}
           onScoop={handleScoop}
           turnNumber={turnNumber}
+          extraTurn={!!gameState.currentExtraTurn}
           onNextPhase={handleProgressPhase}
           onJumpToPhase={handleJumpToPhase}
           onSkipToEnd={handleSkipToEnd}

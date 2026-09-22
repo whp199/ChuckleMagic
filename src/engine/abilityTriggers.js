@@ -27,7 +27,7 @@ import { effectiveTypeLine } from './replacements';
 import { hasKeyword } from '../services/rules';
 import { creatureTypeNames } from './creatureTypeEffects';
 // 2A — the positional turn clock the once-per-turn latch is keyed by.
-import { turnOrdinal, hasSeating, normalizeStep } from './phases';
+import { turnOrdinal, hasSeating, normalizeStep, extraTurnTag } from './phases';
 // 3D — the 'compiledAudience' resumer (plan §9.3): a parked CHOOSE_PLAYER
 // answers through it. `applyMutations` is reached ONLY when a parked choice
 // is answered — never at load — so the import closes a cycle (mutations →
@@ -186,6 +186,9 @@ const ORDINALS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6,
 
 export const triggerEventsOf = (condition) => {
   const text = String(condition || '');
+  // EDHREC cluster 122 — Trouble in Pairs: an opponent attacking you with two
+  // or more creatures, drawing their second card, casting their second spell.
+  if (/^whenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn$/i.test(text)) return ['playerAttack', 'draw', 'cast'];
   if(HOST_DEPARTURE_RETURN.test(text))return ['leavesBattlefield'];
   if(isMagecraftTrigger(text))return ['cast','spellCopied'];
   if(/^whenever you create or sacrifice a token$/i.test(text))return ['tokenCreated','sacrificed'];
@@ -428,6 +431,16 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   if (ability.castSubtypes && (eventType !== 'cast' || !subject ||
       !ability.castSubtypes.some(t => new RegExp(`\\b${t}\\b`, 'i').test(typeOf(subject,ctx.state))))) return false;
+  // EDHREC cluster 122 — Trouble in Pairs: each half by its own measure, and
+  // always an opponent's doing (the attack aimed at the listener's
+  // controller, not at a planeswalker).
+  if (ability.opponentSecondEvent) {
+    if (!subjectController || subjectController === controller) return false;
+    if (eventType === 'playerAttack') return (ctx.defender ?? ctx.payload?.defender) === controller && (ctx.attackerCount ?? ctx.payload?.attackerCount ?? 0) >= 2;
+    if (eventType === 'draw') return drawIndex === 2;
+    if (eventType === 'cast') return (ctx.castOrdinal ?? ctx.payload?.castOrdinal ?? ctx.state?.spellsCastThisTurn?.[subjectController]?.all) === 2;
+    return false;
+  }
   if (ability.entersOrOpponentDraw) {
     if (eventType === 'etb') return !!subject && subject.instanceId === card.instanceId;
     if (eventType === 'draw') return !!subjectController && subjectController !== controller &&
@@ -629,7 +642,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
  */
 export const turnKeyOf = (state) => {
   if (!state || state.turnNumber == null) return null;
-  return hasSeating(state) ? String(turnOrdinal(state)) : `${state.turnNumber}:${state.activePlayer || ''}`;
+  // EDHREC cluster 122 — an extra turn of the same seat in the same round is a new turn.
+  return hasSeating(state) ? String(turnOrdinal(state)) : `${state.turnNumber}:${state.activePlayer || ''}${extraTurnTag(state)}`;
 };
 
 const oncePerTurnSpent = (card, ability, state) => {

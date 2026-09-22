@@ -231,7 +231,7 @@ export const phaseTriggerEventFor = (step) => {
 };
 
 export const phaseTriggerKey = state =>
-  `${state?.turnNumber}:${state?.activePlayer}:${normalizeStep(state?.currentPhase)}${
+  `${state?.turnNumber}:${state?.activePlayer}:${normalizeStep(state?.currentPhase)}${extraTurnTag(state)}${
     normalizeStep(state?.currentPhase) === 'end' && (state?.endStepOrdinal || 1) > 1 ? `:${state.endStepOrdinal}` : ''}${
     // EDHREC cluster 61 — an additional combat phase (and the main phase that
     // follows it) is a new step: its beginning-of-combat triggers fire again.
@@ -308,9 +308,102 @@ export const hasSeating = (state) => Array.isArray(state?.turnOrder) && state.tu
  * (1,ai3)=7, (2,player)=8. An active player that is not a seat reads index 0.
  */
 export const turnOrdinal = (state) => {
+  // EDHREC cluster 122 — an extra turn sits inside the slot of the normal
+  // turn it follows (see "Extra turns" below).
+  const extra = extraTurnOf(state);
+  if (extra) return extra.slot + extra.index * EXTRA_TURN_STEP;
+  return positionalOrdinal(state);
+};
+
+// The ordinal the seating alone gives (round, active seat) — every normal turn's.
+const positionalOrdinal = (state) => {
   const round = Math.max(1, parseInt(state?.turnNumber, 10) || 1);
   const seats = seatsOf(state);
   return round * seats.length + Math.max(0, seats.indexOf(state?.activePlayer));
+};
+
+// ---------------------------------------------------------------------------
+// EDHREC cluster 122 — extra turns (CR 500.7).
+//
+// "Take an extra turn after this one." An extra turn is added directly after
+// the turn in progress, and when several are waiting the one created most
+// recently is taken first. The waiting turns are `state.extraTurns`, its head
+// the next to begin; the turn in progress, when it is one, is
+// `state.currentExtraTurn`:
+//
+//   { id, seat, by, source, slot, slotSeat, index, loseAtEndStep?, skipUntap? }
+//
+// `slot` is the ordinal of the NORMAL turn the chain of extra turns follows
+// and `slotSeat` that turn's seat — the turn order resumes after it once the
+// chain drains, whoever took the extra turns. `index` counts the chain from 1.
+//
+// THE CLOCK. An extra turn keeps its slot's positional ordinal and adds
+// `index / 4096` — an exact binary fraction, so the ordinal is strictly after
+// the slot's turn and every earlier turn of the chain, strictly before the
+// next normal turn, and equal only to itself. Normal turns keep the ordinals
+// the seating gives them, so a duration computed before an extra turn
+// existed still names the turn it named: "until the end of your next turn",
+// granted before an opponent's extra turn, still closes after your own next
+// turn. One such duration an extra turn of YOURS interrupts ("your next
+// turn" is now the extra one) ends at that turn's start where its record
+// carries the seat (the next-turn grants, goad — swept by the turn wrap);
+// otherwise it runs on to your next normal turn: generous, never stingy.
+//
+// The per-turn STRING keys spelled from (round, active seat) — the step
+// trigger latch, the seatless end-step and once-per-turn keys — append
+// `extraTurnTag`, which is empty in a normal turn, so a two-seat save reads
+// exactly as it did.
+// ---------------------------------------------------------------------------
+export const EXTRA_TURN_STEP = 1 / 4096;
+/** At most this many turns in one chain (the fraction must stay below 1). */
+export const MAX_EXTRA_TURN_CHAIN = 4095;
+
+/** The extra turn in progress, or null. */
+export const extraTurnOf = (state) => {
+  const x = state?.currentExtraTurn;
+  return x && Number.isFinite(x.slot) && Number.isFinite(x.index) ? x : null;
+};
+
+/** '' in a normal turn; `:x<slot>.<index>` in an extra turn. */
+export const extraTurnTag = (state) => {
+  const x = extraTurnOf(state);
+  return x ? `:x${x.slot}.${x.index}` : '';
+};
+
+/**
+ * The turn that begins when the turn in progress ends:
+ * `{ activePlayer, turnNumber, currentExtraTurn, extraTurns, skipped }`.
+ *
+ * The head of the queue, when there is one — keeping the round and the slot
+ * of the chain it joins — else the next live seat after the chain's slot seat
+ * (the active seat, in a normal turn), the round ticking when that wraps past
+ * the first seat. `skip(record)` answers whether a waiting extra turn is
+ * skipped instead of begun (Trouble in Pairs, a departed seat); the skipped
+ * records come back in `skipped`, in the order they were passed over.
+ */
+export const nextTurnOf = (state, skip = () => false) => {
+  const seats = seatsOf(state);
+  const current = extraTurnOf(state);
+  const slotSeat = current ? current.slotSeat : state?.activePlayer;
+  const slot = current ? current.slot : positionalOrdinal(state);
+  const queue = [...(state?.extraTurns || [])];
+  const skipped = [];
+  while (queue.length) {
+    const head = queue.shift();
+    const index = (current ? current.index : 0) + 1;
+    if (isEliminated(state, head.seat) || !seats.includes(head.seat) || index > MAX_EXTRA_TURN_CHAIN || skip(head)) { skipped.push(head); continue; }
+    return { activePlayer: head.seat, turnNumber: state.turnNumber, extraTurns: queue, skipped,
+      currentExtraTurn: { ...head, slot, slotSeat, index } };
+  }
+  let activePlayer = slotSeat;
+  const n = seats.length;
+  const from = seats.indexOf(slotSeat);
+  for (let k = 1; k <= n; k += 1) {
+    const candidate = seats[(Math.max(0, from) + k) % n];
+    if (candidate !== slotSeat && !isEliminated(state, candidate)) { activePlayer = candidate; break; }
+  }
+  const tick = seats.indexOf(activePlayer) <= Math.max(0, from);
+  return { activePlayer, turnNumber: (state?.turnNumber || 0) + (tick ? 1 : 0), extraTurns: [], skipped, currentExtraTurn: null };
 };
 
 /**
@@ -356,7 +449,7 @@ export const endStepKeyOf = (state, owner) => {
   const ordinal = state?.endStepOrdinal || 1;
   if (hasSeating(state)) return `${turnOrdinal(state)}:${ordinal}`;
   const turn = parseInt(state?.turnNumber, 10) || 1;
-  return `${turn}:${ordinal}:${state?.activePlayer === owner ? 'own' : 'opp'}`;
+  return `${turn}:${ordinal}:${state?.activePlayer === owner ? 'own' : 'opp'}${extraTurnTag(state)}`;
 };
 
 /**
@@ -375,11 +468,16 @@ export const windowExpiry = (state, controller, duration) => {
   if (duration !== 'endOfNextTurn') return now;
   const seats = seatsOf(state);
   const n = seats.length;
-  if (state?.activePlayer === controller) return now + n;
-  const active = seats.indexOf(state?.activePlayer);
+  // EDHREC cluster 122 — inside an extra turn, "your next turn" is counted
+  // from the chain's slot: the normal turn order resumes after its seat.
+  const extra = extraTurnOf(state);
+  const base = extra ? extra.slot : now;
+  const anchor = extra ? extra.slotSeat : state?.activePlayer;
+  if (anchor === controller) return base + n;
+  const active = seats.indexOf(anchor);
   const idx = seats.indexOf(controller);
   const distance = active >= 0 && idx >= 0 ? (idx - active + n) % n : 1;
-  return now + distance;
+  return base + distance;
 };
 
 /**

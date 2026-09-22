@@ -402,6 +402,9 @@ export const loadScenario = async (spec) => {
     ...(spec.phaseQueue?.length ? { phaseQueue: [...spec.phaseQueue] } : {}),
     ...(spec.combatOrdinal ? { combatOrdinal: spec.combatOrdinal } : {}),
     ...(spec.pendingCombatUntap ? { pendingCombatUntap: { ...spec.pendingCombatUntap } } : {}),
+    // EDHREC cluster 122 — the waiting extra turns and the one in progress.
+    ...(spec.extraTurns?.length ? { extraTurns: spec.extraTurns.map(r => ({ ...r })) } : {}),
+    ...(spec.currentExtraTurn ? { currentExtraTurn: { ...spec.currentExtraTurn } } : {}),
     // EDHREC — the turn's flash permission and cast locks, only when a
     // scenario states them (Borne Upon a Wind, Silence); absent otherwise,
     // as on a played board before either resolves.
@@ -955,6 +958,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.phaseQueue?.length ? { phaseQueue: [...state.phaseQueue] } : {}),
     ...(state.combatOrdinal ? { combatOrdinal: state.combatOrdinal } : {}),
     ...(state.pendingCombatUntap ? { pendingCombatUntap: { ...state.pendingCombatUntap } } : {}),
+    // EDHREC cluster 122 — the waiting extra turns and the one in progress.
+    ...(state.extraTurns?.length ? { extraTurns: state.extraTurns.map(r => ({ ...r })) } : {}),
+    ...(state.currentExtraTurn ? { currentExtraTurn: { ...state.currentExtraTurn } } : {}),
     ...(state.emblems?.length ? {emblems:state.emblems.map(e=>({...e}))} : {}),
     activePlayer: state.activePlayer,
     ...(state.monarch ? { monarch: state.monarch } : {}),

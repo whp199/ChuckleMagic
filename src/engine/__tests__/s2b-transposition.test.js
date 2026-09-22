@@ -128,6 +128,9 @@ const fourSeatState = () => ({
   startingLife: { player: 40, ai: 40, ai2: 40, ai3: 40 },
   playerProtection: { ai2: { everything: true, lifeLocked: false, source: 'ai2_tp' } },
   playerCounters: {ai2:{poison:3},player:{experience:2}},
+  // EDHREC cluster 122 — the extra turn in progress and the waiting ones.
+  currentExtraTurn: { id: 'xt_1', seat: 'ai3', by: 'ai2', slot: 22, slotSeat: 'ai2', index: 1 },
+  extraTurns: [{ id: 'xt_2', seat: 'player', by: 'ai3' }],
   stack: [{
     instanceId: 'stack_1', controller: 'ai2', card: card('ai2', 'fp', { typeLine: 'Instant' }), targetCardId: 'player_k', targetCardIds: ['player_k', 'ai3'], modeTargets:[{mode:1,targetId:'ai3'}],
     triggerContext: { eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's'), payload: { affectedPlayer: 'ai3' } },

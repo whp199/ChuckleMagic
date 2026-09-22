@@ -1132,6 +1132,12 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      is the keep-sacrifice settle's emission; a model
       //                      minting one would lock any creature out of
       //                      attacking it.
+      //   ADD_EXTRA_TURN     EDHREC cluster 122: "take an extra turn after
+      //                      this one" is the compiled atom's emission (Time
+      //                      Warp, Nexus of Fate, Final Fortune …), withheld
+      //                      on ADD_END_STEP's reasoning — turn structure is
+      //                      the engine's alone, and a model minting one would
+      //                      take every turn of the game.
       //   GRAVEYARD_TO_LIBRARY_BOTTOM
       //                      EDHREC cluster 120: Endurance's "up to one target
       //                      player puts all the cards from their graveyard on

@@ -1,10 +1,10 @@
-import {hasSeating,turnOrdinal} from './phases';
+import {hasSeating,turnOrdinal,extraTurnTag} from './phases';
 
 // A choice is spent at announcement, even if the trigger is countered.
 // Keep the history outside the permanent: discard/sacrifice costs can make
 // the source leave before its waiting triggers are announced. A new visit
 // to the battlefield has a different enteredAt and gets fresh choices.
-const turnKey=state=>hasSeating(state)?String(turnOrdinal(state)):`${state.turnNumber}:${state.activePlayer||''}`;
+const turnKey=state=>hasSeating(state)?String(turnOrdinal(state)):`${state.turnNumber}:${state.activePlayer||''}${extraTurnTag(state)}`;
 export const triggerModeSource=item=>{
  const source=item.triggerContext?.sourceLastKnown||item.card.originalCard;
  return {sourceId:source.instanceId,enteredAt:source.enteredAt??null,abilityId:item.card.ability.id};

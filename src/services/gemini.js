@@ -15,7 +15,18 @@ import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/com
 
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
 import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, canActivateSorcerySpeed, formatManaCost } from './rules';
-import { normalizeStep as stepOf, labelOf as stepLabelOf } from '../engine/phases';
+import { normalizeStep as stepOf, labelOf as stepLabelOf, extraTurnOf } from '../engine/phases';
+
+// EDHREC cluster 122 — the extra turn in progress and the ones waiting, for
+// the three prompts' phase header. Empty when there are none.
+const extraTurnNote = (gameState) => {
+  const current = extraTurnOf(gameState);
+  const waiting = gameState?.extraTurns || [];
+  const lines = [];
+  if (current) lines.push(`This is an EXTRA turn for ${labelFor(current.seat)}${current.source ? ` (from "${current.source}")` : ''}${current.loseAtEndStep ? ` — ${labelFor(current.loser || current.seat)} loses the game at the beginning of this turn's end step` : ''}; the normal turn order resumes after it.`);
+  if (waiting.length) lines.push(`Extra turns waiting after this one, in order: ${waiting.map(r => `${labelFor(r.seat)}${r.source ? ` ("${r.source}")` : ''}`).join(', ')}.`);
+  return lines.length ? `\n${lines.join('\n')}` : '';
+};
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
@@ -438,7 +449,7 @@ Your objective is to play your cards strategically, manage your mana correctly, 
 CURRENT GAME STATE
 =========================
 Active Player: ${activeLabel}
-Current Phase: ${currentPhase.toUpperCase()}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
 ${legalNow}
 Has Played Land This Turn: ${hasPlayedLandThisTurn ? 'YES' : 'NO'}
 
@@ -1542,7 +1553,7 @@ Your job is to:
 CURRENT BATTLEFIELD STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
 Stack (top resolving first):
 ${formatStack(stack)}
 
@@ -1789,7 +1800,7 @@ ${targetDetails}
 CURRENT GAME STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}${stack?.length ? `
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}${stack?.length ? `
 
 -- THE ACTIVE STACK (bottom to top; these objects have NOT resolved) --
 ${stack.map(s => `[Stack ID: ${s.instanceId}] [Card ID: ${s.card?.instanceId}] "${s.card?.name}" | Controller: ${s.controller} | Type: ${s.card?.typeLine} | ${s.countered ? 'Countered' : 'Pending'}`).join('\n')}

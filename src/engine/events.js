@@ -60,6 +60,7 @@ export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import {upkeepPaymentTriggersFor} from './upkeepPayments';
 import { departureTriggersFor, upkeepDepartureTriggersFor } from './delayedDepartures';
+import { extraTurnLossTriggersFor } from './extraTurns';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
 import {equippedAbilityCopyCost,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
@@ -596,7 +597,7 @@ const observesDraw = (listener, listenerController, event, state) => {
   // Bowmasters' draw-step exception) is asked the matcher's question here:
   // an observer that says yes when no ability matches stacks a phantom
   // trigger for the enactor, which is the over-fire this bus exists to stop.
-  if (compileAbilities(listener).some(a => a.drawOrdinal || a.entersOrOpponentDraw)) return matchTriggeredAbilities(listener, 'draw', {
+  if (compileAbilities(listener).some(a => a.drawOrdinal || a.entersOrOpponentDraw || a.opponentSecondEvent)) return matchTriggeredAbilities(listener, 'draw', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state, ...event.payload
   }).length > 0;
   // EDHREC — EVERY draw clause on the card, not the first: Sheoldred, the
@@ -640,7 +641,7 @@ const observesCast = (listener, listenerController, event, state = null) => {
   // "their second spell each turn") is asked through it, payload and all: an
   // observer that said yes on the text alone stacked a phantom trigger for
   // the enactor on every unqualified cast (the opponent-draw lesson).
-  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.castOrdinal || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger))) {
+  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.castOrdinal || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger))) {
     return matchTriggeredAbilities(listener, 'cast', { controller: listenerController, subjectController: event.controller,
       subject: event.subject, state, ...(event.payload || {}) }).length > 0;
   }
@@ -1922,7 +1923,9 @@ const emitEventCore = (state, event, ctx = {}) => {
   const draws = upkeepDrawTriggersFor(payments.state, event, generateInstanceId);
   const departures = departureTriggersFor(draws.state, event, generateInstanceId);
   const upkeepDepartures = upkeepDepartureTriggersFor(departures.state, event, generateInstanceId);
-  const emblems = artifactEmblemTriggersFor(upkeepDepartures.state,event,generateInstanceId);
+  // EDHREC cluster 122 — "At the beginning of that turn's end step, you lose the game."
+  const extraTurnLoss = extraTurnLossTriggersFor(upkeepDepartures.state, event, generateInstanceId);
+  const emblems = artifactEmblemTriggersFor(extraTurnLoss.state,event,generateInstanceId);
   const undying=undyingTriggersFor(emblems.state,event,ctx,generateInstanceId);
   let result = insertMonarchTrigger(state, emitCardEvent(undying.state, event, ctx), inherent);
   if(ctx.forceStackTriggers){
@@ -1947,7 +1950,7 @@ const emitEventCore = (state, event, ctx = {}) => {
       Array.from({length:1+extraTriggerTimes(powerState,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.dies,stackName:c=>`${c.name} — ${grant.sourceName}`},event.subject,event.controller,event,deathReturnGrantAbility(grant,index)))):[];
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
-  const extra = [...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

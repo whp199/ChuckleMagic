@@ -19,7 +19,7 @@
 import { seatsOf, liveSeats, seatIsAi, seatIsHuman, isEliminated, apnapOrder, zoneKey, isSeatId } from '../engine/seats';
 import { swapSeats, swapLogLine } from '../engine/mirror';
 import { attackersAimedAt } from '../engine/attackers';
-import { normalizeStep } from '../engine/phases';
+import { normalizeStep, extraTurnTag } from '../engine/phases';
 import {blockChooserFor} from '../engine/blockingControl';
 import { isBudgetedSpellStop, spellStopSpentOn } from '../engine/stops';
 import { PENDING_REQUEST_SLOTS, slotFor, addresseeOf } from '../engine/requests';
@@ -163,6 +163,8 @@ export const passIsStale = (prev, live, side) =>
   prev.currentPhase !== live.currentPhase ||
   prev.turnNumber !== live.turnNumber ||
   prev.activePlayer !== live.activePlayer ||
+  // EDHREC cluster 122 — an extra turn of the same seat in the same round.
+  extraTurnTag(prev) !== extraTurnTag(live) ||
   (prev.passedInSuccession || 0) !== (live.passedInSuccession || 0) ||
   (prev.stack || []).length !== (live.stack || []).length ||
   stackTopIdOf(prev) !== stackTopIdOf(live);
@@ -175,11 +177,16 @@ export const passIsStale = (prev, live, side) =>
 export const stepStillArmed = (prev, armed) =>
   !!prev && !!armed && prev.currentPhase === armed.currentPhase &&
   prev.turnNumber === armed.turnNumber && prev.activePlayer === armed.activePlayer &&
+  extraTurnTag(prev) === (armed.extraTurn || '') &&
   (prev.stack || []).length === 0;
 
-/** The three fields a step-advance timer is armed on. */
+/**
+ * The fields a step-advance timer is armed on — the step, the turn and the
+ * active seat, and (EDHREC cluster 122) which extra turn, if any.
+ */
 export const stepArmedOn = (state) => (state
-  ? { currentPhase: state.currentPhase, turnNumber: state.turnNumber, activePlayer: state.activePlayer }
+  ? { currentPhase: state.currentPhase, turnNumber: state.turnNumber, activePlayer: state.activePlayer,
+    ...(extraTurnTag(state) ? { extraTurn: extraTurnTag(state) } : {}) }
   : null);
 
 /**

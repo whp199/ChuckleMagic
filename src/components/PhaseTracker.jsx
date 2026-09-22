@@ -43,6 +43,8 @@ export default function PhaseTracker({
   activePlayer,
   playerProfile,
   turnNumber,
+  // EDHREC cluster 122 — the turn in progress is an extra turn.
+  extraTurn = false,
   onNextPhase,
   onJumpToPhase,
   onSkipToEnd,
@@ -133,7 +135,7 @@ export default function PhaseTracker({
             {isAI ? `${opponent.short}'s Turn` : 'Your Turn'}
           </div>
           <span style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-            Turn {turnNumber}
+            Turn {turnNumber}{extraTurn ? ' · Extra turn' : ''}
           </span>
           {/* 5A — the PASS-ORDER strip (§10.2): who has passed, who holds
               priority, who is thinking. Under the turn counter, where it

@@ -10,7 +10,7 @@
 // decides what is WANTED. Keeping them apart is why the stop settings can be
 // as opinionated as we like without ever making an illegal game state.
 
-import { normalizeStep } from './phases';
+import { normalizeStep, nextTurnOf } from './phases';
 import { canRespond, respondableOptions } from './priority';
 import { getExtraLandAllowance } from '../services/triggers';
 import { ghostHandEntries } from './abilities';
@@ -409,7 +409,8 @@ const endStepOwed = (state, side, stops) => {
   const policy = stops.endStepStopPolicy;
   if (policy === 'none') return false;
   if (policy === 'every') return true;
-  return nextSeatAfter(state, state?.activePlayer) === side;
+  // EDHREC cluster 122 — the turn that comes next may be an extra one.
+  return (state?.extraTurns?.length || state?.currentExtraTurn ? nextTurnOf(state).activePlayer : nextSeatAfter(state, state?.activePlayer)) === side;
 };
 
 /**

@@ -2003,6 +2003,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isTrigger&&card.artifactEmblemReturn)return {handled:true,state:{...popStack(state),
     delayedDepartures:[...(state.delayedDepartures||[]),{...card.artifactEmblemReturn,action:'return',after:endStepKeyOf(state,controller)}]}};
   if (card.isTrigger && card.delayedDraw) return resolveDelayedDraw(state, item, ctx);
+  // EDHREC cluster 122 — Final Fortune's delayed loss.
+  if (card.isTrigger && card.extraTurnLoss) {
+    const { loser, sourceName } = card.extraTurnLoss;
+    const popped = popStack(state);
+    return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}": the extra turn from "${sourceName}" is ending — ${labelFor(loser)} loses the game.`] },
+      [{ type: 'LOSE_GAME', loser, sourceName }], loser, { ...ctx, resolvingCard: card }) };
+  }
   if (card.isTrigger && card.ability?.attackOrOpponentSpellTargeted) return resolveTectonicGiant(state,item,ctx);
   if (card.isTrigger && card.ability?.dragonTargeted) {
     const snapshot=item.triggerContext?.sourceLastKnown||card.originalCard;

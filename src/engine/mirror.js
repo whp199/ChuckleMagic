@@ -133,7 +133,11 @@ export const SIDE_VALUE_KEYS = new Set([
   // wave-3 3E — the opponent a split search names as its decider ("an
   // opponent chooses one of them": the `search` request's `decidingSeat`,
   // stamped only in a pod). Registered the day it is born (§13.3 rule 3).
-  'decidingSeat', 'startingSeat'
+  'decidingSeat', 'startingSeat',
+  // EDHREC cluster 122 — the seat whose normal turn a chain of extra turns
+  // follows (`currentExtraTurn.slotSeat`); the queued turns' `seat`, `by`
+  // and `loser` are already registered above.
+  'slotSeat'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

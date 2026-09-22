@@ -1,5 +1,25 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.26.0: cluster 122 — extra turns
+(2026-09-22).** [The extra-turns milestone](milestones/edhrec-extra-turns.md):
+a queue of extra turns taken newest first, the turn order resuming after the
+chain, and a clock that gives an extra turn its slot's ordinal plus a fraction
+so every earlier duration still names its turn; the per-turn keys of a
+same-seat, same-round extra turn are tagged apart (its upkeep triggers fire,
+its once-per-turn abilities reset). Served: "take an extra turn" (Nexus of
+Fate, Temporal Mastery, Time Sieve, Rise of the Eldrazi, Teferi's −10), "target
+player takes …" (Time Warp), Final Fortune's loss at that turn's end step,
+Savor the Moment's skipped untap step, Perch Protection's extra-turn gift,
+Trouble in Pairs' skip and its three-event draw trigger, and Teferi, Master of
+Time's instant-speed loyalty. The human sees "Extra turn" on the tracker; the
+engine seat aims Time Warp at itself and holds Final Fortune; model seats are
+told in the phase header. Validation: the full suite passes; the fixed audit
+gains Trouble in Pairs (974 executable buckets, 1,776/1,825 served rows, 40
+gap cards), the presets and the corpus are unchanged, the live top 3,000 reads
+2,242/3,000 and 4,421/5,961, no regressions; three scenes driven in the dev
+browser through the real controls; a fresh four-seat Practice pod passed in
+88 s with zero stalls or validator refusals. Next: toxic, then ninjutsu.
+
 **Release 0.26.0 — Force and Formation (2026-09-22).** Clusters 119–121:
 [Station and Warp](milestones/edhrec-station-warp.md), [the pitch
 costs](milestones/edhrec-pitch-costs.md) and [banding](milestones/edhrec-banding.md)
