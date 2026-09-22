@@ -1,11 +1,14 @@
-import { useState, useRef } from 'react';
-import { RotateCw, RefreshCw, Plus, Minus, Trash2, Play, Shield, CornerUpLeft, Swords, Recycle, Hourglass } from 'lucide-react';
-import {suspendCost} from '../engine/suspend';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { RotateCw, Plus, Minus, Shield, Swords } from 'lucide-react';
 import { normalizeCounters, counterTypeMeta } from '../services/rules';
-import { activatableAbilities, orphanedManaAbilities, handActivatableAbilities, describeCost } from '../engine/abilities';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import {classLevelOf,isClass} from '../engine/classLevels';
 import {modalLandFaces} from '../engine/modalFaces';
+import CardActionMenu from './CardActionMenu';
+import { cardMenuModel } from './cardMenuModel';
+
+// 0.28.0 — the one open card menu: opening another closes this one.
+let closeOpenMenu = null;
 
 export default function CardWidget({ 
   card, 
@@ -17,58 +20,42 @@ export default function CardWidget({
   onAddCounter,
   onRemoveCounter,
   onMoveToZone, // callback: (cardId, from, to)
-  onActivateAbility, // callback: (card)
-  onCycle, // callback: (card) — hand-activated abilities (cycling, typecycling)
+  onActivateAbility, // callback: (card, pick) — pick is { index, id } of the ability
+  onCycle, // callback: (card, pick) — hand-activated abilities (cycling, typecycling)
   onSuspend,
   landPlayOnly = false,
   canPlayLand = true,
-  zone = 'battlefield'
+  zone = 'battlefield',
+  // 0.28.0 — the card menu's context: the seat whose card this is, the live
+  // table (`menuContext()` → { state, sandbox, armedBlockerId, nameOf }),
+  // the permission zone a hand-fan ghost comes from, and sandbox mode (the
+  // counter chip's +/− are manual tools, like the menu's).
+  seat = 'player',
+  menuContext = null,
+  ghostZone = null,
+  sandbox = false
 }) {
   const { name = 'Unknown Card', imageUrl = '', backImageUrl = '', rulesText = '', backRulesText = '', typeLine = 'Unknown', manaCost = '', power = null, toughness = null, tapped = false, instanceId } = card || {};
   const counterMap = normalizeCounters(card);
   const counterEntries = Object.entries(counterMap);
   
-  // 0.3.0 R2: the ability compiler decides what's activatable. It already
-  // classifies mana abilities separately (they resolve immediately and never
-  // use the stack), so the old startsWith('{t}: add') heuristic is gone.
-  // 0.7.3 S5(a) — the WIDGET asks a wider question than canRespond does:
-  // an orphaned mana ability (a Treasure's sac-for-mana, Lotus Petal,
-  // Ashnod's Altar) is activatable BY A CLICK even though it is not a
-  // response. The handler behind this button has unioned the orphan set
-  // since 0.4.2 Y1c; no human control ever reached it. Do not widen
-  // activatableAbilities itself — a mana ability is not a response
-  // (CR 605.3), and canRespond reads that list.
-  const hasActivatedAbility = zone === 'battlefield' &&
-                              (activatableAbilities(card).length > 0 ||
-                               orphanedManaAbilities(card).length > 0);
-  // 0.7.19 — the HAND surface, the exact mirror of the battlefield question
-  // above. `handActivatableAbilities` is its own list on purpose: it never
-  // widens `activatableAbilities`, which `canRespond` reads. A ghost card (a
-  // graveyard/exile entry rendered in the fan) gets no button because the
-  // handler is not passed — it is not in hand to discard.
-  const handAbilities = zone === 'hand' ? handActivatableAbilities(card) : [];
   const backLand=zone==='hand'&&canPlayLand?modalLandFaces(card).find(face=>face.index===1):null;
   const [flipped, setFlipped] = useState(false);
-  const [showMenu, setShowMenu] = useState(false);
+  // 0.28.0 — is the card menu open? Its model (cardMenuModel.js) is built
+  // from the live table on every render while it is, so what it offers
+  // follows the card (it tapped, it was marked to attack); every item's
+  // handler re-checks against the live state anyway.
+  const [menuOpen, setMenuOpen] = useState(false);
   // 0.7.5 U2 — when the menu OPENED, so its buttons can refuse the second
   // click of the very gesture that opened it (see the menu's onClickCapture).
   const menuOpenedAtRef = useRef(0);
+  const containerRef = useRef(null);
 
   const activeImage = flipped && backImageUrl ? backImageUrl : imageUrl;
   // 0.7.12 — `rulesText` is the FRONT face only now (services/scryfall.js), so
   // the text frame follows the flip the way the art already does. Without this
   // the other face would be unreadable in the app for a card with no image.
   const activeRules = flipped && backRulesText ? backRulesText : rulesText;
-
-  const handleTap = (e) => {
-    e.stopPropagation();
-    if (onTapToggle) onTapToggle(instanceId);
-  };
-
-  const handleFlip = (e) => {
-    e.stopPropagation();
-    setFlipped(!flipped);
-  };
 
   const handleIncrement = (e) => {
     e.stopPropagation();
@@ -80,10 +67,61 @@ export default function CardWidget({
     if (onRemoveCounter) onRemoveCounter(instanceId);
   };
 
-  const handleAction = (e, actionType) => {
-    e.stopPropagation();
-    setShowMenu(false);
-    if (onClick) onClick(card, actionType);
+  // What the menu may offer: an action whose handler this widget was not
+  // given (a ghost card cannot be discarded, another seat's permanent has no
+  // activation handler) is dropped rather than drawn dead.
+  const handlerFor = {
+    cast: onClick, play_land: onClick, play_land_back: onClick, attack: onClick, block: onClick,
+    hand_ability: onCycle, suspend: onSuspend, flip: true, tap: onTapToggle,
+    activate: onActivateAbility, counter_add: onAddCounter, counter_remove: onRemoveCounter,
+    move: onMoveToZone, discard: onMoveToZone
+  };
+  const buildMenu = () => {
+    const ctx = menuContext ? menuContext() : null;
+    const model = cardMenuModel(ctx?.state || null, {
+      card, zone, seat, sandbox: !!ctx?.sandbox, ghostZone, landPlayOnly, canPlayLand,
+      armedBlockerId: ctx?.armedBlockerId || null, flipped, nameOf: ctx?.nameOf
+    });
+    const sections = model.sections
+      .map(section => ({ ...section, items: section.items.filter(item => !!handlerFor[item.action.type]) }))
+      .filter(section => section.items.length > 0);
+    return { ...model, sections };
+  };
+
+  // Stable for the widget's life (the first render's function), so the
+  // module's one-open-menu slot can hold it and compare against it.
+  const closeMenu = useCallback(function closeThisMenu() {
+    setMenuOpen(false);
+    if (closeOpenMenu === closeThisMenu) closeOpenMenu = null;
+  }, []);
+  const openMenu = () => {
+    if (!buildMenu().sections.length) return;
+    if (closeOpenMenu && closeOpenMenu !== closeMenu) closeOpenMenu();
+    closeOpenMenu = closeMenu;
+    menuOpenedAtRef.current = performance.now();   // 0.7.5 U2
+    setMenuOpen(true);
+  };
+  useEffect(() => () => { if (closeOpenMenu === closeMenu) closeOpenMenu = null; }, [closeMenu]);
+  const menu = menuOpen && canInteract && showActionsMenu ? buildMenu() : null;
+  const menuShown = !!menu && menu.sections.length > 0;
+
+  const runItem = (item) => {
+    const a = item.action;
+    if (a.type !== 'flip') closeMenu();
+    switch (a.type) {
+      case 'cast': case 'play_land': case 'play_land_back': case 'attack': case 'block':
+        onClick?.(card, a.type); break;
+      case 'hand_ability': onCycle?.(card, { index: a.index, id: a.id }); break;
+      case 'suspend': onSuspend?.(card); break;
+      case 'flip': setFlipped(f => !f); break;
+      case 'tap': onTapToggle?.(instanceId); break;
+      case 'activate': onActivateAbility?.(card, { index: a.index, id: a.id }); break;
+      case 'counter_add': onAddCounter?.(instanceId); break;
+      case 'counter_remove': onRemoveCounter?.(instanceId); break;
+      case 'move': onMoveToZone?.(instanceId, 'battlefield', a.to); break;
+      case 'discard': onMoveToZone?.(instanceId, 'hand', 'graveyard'); break;
+      default: break;
+    }
   };
 
   // Determine what type of card it is to color-code fallback cards
@@ -105,18 +143,24 @@ export default function CardWidget({
       style={{ width: '130px', height: '182px', position: 'relative' }}
       onMouseEnter={() => onHover && onHover({ ...card, activeFaceFlipped: flipped })}
       onMouseLeave={() => onHover && onHover(null)}
-      onClick={() => canInteract && setShowMenu(v => {
-        if (!v) menuOpenedAtRef.current = performance.now();   // 0.7.5 U2
-        return !v;
-      })}
+      ref={containerRef}
+      onClick={() => {
+        if (!canInteract || !showActionsMenu) return;
+        if (menuShown) closeMenu(); else openMenu();
+      }}
       onDoubleClick={(e) => {
         e.stopPropagation();
         if (canInteract) {
-          setShowMenu(false);
+          closeMenu();
           if (zone === 'hand') {
             if (onClick) onClick(card, landPlayOnly && backLand ? 'play_land_back' : (typeLine || '').toLowerCase().includes('land') ? 'play_land' : 'cast');
           } else if (zone === 'battlefield') {
-            if (onTapToggle) onTapToggle(instanceId);
+            // 0.28.0 — the menu's own tap: a mana source's (or its untap,
+            // taking back what it floated), anything in sandbox mode; a
+            // double-click on a creature with the rules on does nothing.
+            const model = menuContext ? buildMenu() : null;
+            const primary = model?.sections.flatMap(section => section.items).find(item => item.key === model.primary);
+            if (primary) runItem(primary);
           }
         }
       }}
@@ -356,7 +400,7 @@ export default function CardWidget({
                   fontFamily: 'Outfit'
                 }} title={`${n} ${type} counter(s)`}>
                   {type === '+1/+1' ? `+${n}` : `${meta.abbrev} ${n}`}
-                  {type === '+1/+1' && (
+                  {type === '+1/+1' && sandbox && onAddCounter && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
                       <button onClick={handleIncrement} style={{ background: 'none', border: 'none', color: 'white', padding: 0, cursor: 'pointer', display: 'flex' }}>
                         <Plus size={8} />
@@ -373,346 +417,19 @@ export default function CardWidget({
         )}
       </div>
 
-      {/* Self-Contained Premium Card Actions Bubble Toolbar */}
-      {canInteract && showMenu && showActionsMenu && (
-        <div
-          // 0.7.5 U2 — the menu mounts UNDER an in-flight double-click: click
-          // 1 opens it, React's discrete flush renders the buttons before
-          // click 2 lands, and for a hand LAND the Discard icon starts 5px
-          // right of the card's centerline — so "I played Arcane Sanctum and
-          // it went to the graveyard" (and 0.7.1's unreproducible Foreboding
-          // Ruins). Reproduced with real CDP double-clicks at a 3ms gap.
-          // Swallowing any menu click within 300ms of the menu's own opening
-          // leaves the button mounted, so the native dblclick bubbles to the
-          // container and the gesture completes as the user INTENDED — the
-          // accidental discard becomes the play. The S8 drag-suppression
-          // disarm is the precedent for time-bounded click swallowing.
-          onClickCapture={(e) => {
-            // 0.7.5 review — swallow ONCE per opening: a double-click has
-            // exactly one trailing click, and eating every click for the
-            // whole window made a deliberate fast press dead twice over.
-            if (menuOpenedAtRef.current !== 0 &&
-                performance.now() - menuOpenedAtRef.current < 250) {
-              menuOpenedAtRef.current = 0;
-              e.stopPropagation();
-            }
-          }}
-          style={{
-          position: 'absolute',
-          bottom: '8px', // Positioned inside the card boundary to prevent container overflow clipping
-          left: '50%',
-          transform: 'translateX(-50%)',
-          backgroundColor: 'rgba(10, 6, 18, 0.96)',
-          backdropFilter: 'blur(8px)',
-          border: '1.5px solid rgba(139, 92, 246, 0.6)',
-          borderRadius: '20px',
-          padding: '4px 8px',
-          display: 'flex',
-          gap: '10px',
-          ...(backLand?{width:'170px',flexWrap:'wrap',justifyContent:'center'}:{}),
-          zIndex: 90,
-          boxShadow: '0 4px 15px rgba(0, 0, 0, 0.65)'
-        }}>
-          {zone === 'hand' ? (
-            <>
-              {/* Play / Cast Button */}
-              {(!landPlayOnly || /\bland\b/i.test(typeLine)) && <button
-                onClick={(e) => handleAction(e, (typeLine || '').toLowerCase().includes('land') ? 'play_land' : 'cast')} 
-                title={(typeLine || '').toLowerCase().includes('land') ? "Play Land" : "Cast Spell"}
-                id={`btn-cast-${instanceId}`}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#34d399',
-                  padding: '2px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center'
-                }}
-              >
-                <Play size={14} />
-              </button>}
-
-              {backLand && (
-                <button onClick={e=>handleAction(e,'play_land_back')}
-                  id={`btn-play-back-${instanceId}`} title={`Play ${backLand.name}`} aria-label={`Play ${backLand.name}`}
-                  style={{background:'none',border:'none',color:'var(--text-main)',padding:'2px 4px',cursor:'pointer',fontSize:'0.7rem',whiteSpace:'normal',flexBasis:'100%',order:-1}}>
-                  Play {backLand.name}
-                </button>
-              )}
-              {/* Flip Button (Double-sided preview in hand) */}
-              {(backImageUrl || backRulesText) && (
-                <button 
-                  onClick={handleFlip} 
-                  title="Preview Back Face"
-                  id={`btn-flip-${instanceId}`}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#38bdf8',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  <RefreshCw size={14} />
-                </button>
-              )}
-
-              {/* 0.7.19 — Cycle / typecycle. The card's own printed cost is on
-                  the tooltip (describeCost reads the compiled atoms), so the
-                  player is never asked to pay a number this button invented. */}
-              {onCycle && handAbilities.length > 0 && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMenu(false);
-                    onCycle(card);
-                  }}
-                  title={`${handAbilities[0].keyword === 'transmute' ? 'Transmute' : handAbilities[0].keyword === 'landcycling' ? 'Landcycle' : handAbilities[0].keyword === 'channel' ? 'Channel' : handAbilities[0].keyword === 'ninjutsu' ? 'Ninjutsu' : handAbilities[0].kind === 'mana' ? 'Exile for mana' : handAbilities[0].keyword === 'cycling' ? 'Cycle' : 'Activate from hand'} — ${describeCost(handAbilities[0]) || 'no cost'}`}
-                  id={`btn-cycle-${instanceId}`}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#c084fc',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  <Recycle size={14} />
-                </button>
-              )}
-
-              {/* Discard Button */}
-              {onSuspend&&suspendCost(card)&&(
-                <button id={`btn-suspend-${instanceId}`} title={`Suspend ${suspendCost(card).count} — ${suspendCost(card).manaCost}`}
-                  onClick={e=>{e.stopPropagation();setShowMenu(false);onSuspend(card);}}
-                  style={{background:'none',border:'none',color:'#fbbf24',padding:'2px',cursor:'pointer',display:'flex',alignItems:'center'}}>
-                  <Hourglass size={14}/>
-                </button>
-              )}
-              {onMoveToZone && (
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMenu(false);
-                    onMoveToZone(instanceId, 'hand', 'graveyard');
-                  }} 
-                  title="Discard Card"
-                  id={`btn-discard-${instanceId}`}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#fb7185',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  <Trash2 size={14} />
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              {/* Tap Button */}
-              <button 
-                onClick={handleTap} 
-                title={tapped ? "Untap Card" : "Tap Card"}
-                id={`btn-tap-${instanceId}`}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#a78bfa',
-                  padding: '2px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center'
-                }}
-              >
-                <RotateCw size={14} />
-              </button>
-
-              {/* Combat Attack Option (Creatures only) */}
-              {(typeLine || '').toLowerCase().includes('creature') && (
-                <button 
-                  onClick={(e) => handleAction(e, 'attack')} 
-                  title={card?.attacking ? "Attacking (declared)" : card?.proposedAttack ? "Unmark attack" : "Mark to attack"}
-                  id={`btn-attack-${instanceId}`}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: card?.attacking ? '#ef4444' : card?.proposedAttack ? '#fbbf24' : '#f43f5e',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  <Swords size={14} />
-                </button>
-              )}
-
-              {/* Combat Block Option (Creatures only) */}
-              {(typeLine || '').toLowerCase().includes('creature') && (
-                <button 
-                  onClick={(e) => handleAction(e, 'block')} 
-                  title={card?.blocking ? "Cancel Block" : "Declare Block"}
-                  id={`btn-block-${instanceId}`}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: card?.blocking ? '#3b82f6' : '#60a5fa',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  <Shield size={14} />
-                </button>
-              )}
-              
-              {/* Flip Button (Double-sided cards only) */}
-              {(backImageUrl || backRulesText) && (
-                <button 
-                  onClick={handleFlip} 
-                  title="Flip Card"
-                  id={`btn-flip-${instanceId}`}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#38bdf8',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  <RefreshCw size={14} />
-                </button>
-              )}
-
-              {/* Activate Ability Button */}
-              {hasActivatedAbility && onActivateAbility && (
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMenu(false);
-                    onActivateAbility(card);
-                  }} 
-                  title="Activate Ability"
-                  id={`btn-activate-${instanceId}`}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#a78bfa',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  <Play size={14} style={{ fill: 'currentColor' }} />
-                </button>
-              )}
-
-              {/* Add Counter Button */}
-              <button 
-                onClick={handleIncrement} 
-                title="Add +1/+1 Counter"
-                id={`btn-counter-${instanceId}`}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#34d399',
-                  padding: '2px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center'
-                }}
-              >
-                <Plus size={14} />
-              </button>
-
-              {/* Return to Hand Button */}
-              {onMoveToZone && (
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMenu(false);
-                    onMoveToZone(instanceId, 'battlefield', 'hand');
-                  }} 
-                  title="Return to Hand"
-                  id={`btn-bounce-${instanceId}`}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--text-soft)',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  <CornerUpLeft size={14} />
-                </button>
-              )}
-
-              {/* Exile Button */}
-              {onMoveToZone && (
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMenu(false);
-                    onMoveToZone(instanceId, 'battlefield', 'exile');
-                  }} 
-                  title="Exile Card"
-                  id={`btn-exile-${instanceId}`}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#fbbf24',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  <Shield size={14} />
-                </button>
-              )}
-
-              {/* Graveyard Button (Destroy) */}
-              {onMoveToZone && (
-                <button 
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowMenu(false);
-                    onMoveToZone(instanceId, 'battlefield', 'graveyard');
-                  }} 
-                  title="Destroy Card"
-                  id={`btn-destroy-${instanceId}`}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#f43f5e',
-                    padding: '2px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                >
-                  <Trash2 size={14} />
-                </button>
-              )}
-            </>
-          )}
-        </div>
+      {/* 0.28.0 — the card menu: labelled, drawn full size beside the card,
+          offering what this card can do here and now (CardActionMenu.jsx,
+          cardMenuModel.js). */}
+      {menuShown && (
+        <CardActionMenu
+          anchorRef={containerRef}
+          model={menu}
+          zone={zone}
+          onRun={runItem}
+          onClose={closeMenu}
+          onPointerEnter={() => onHover && onHover(null)}
+          openedAtRef={menuOpenedAtRef}
+        />
       )}
     </div>
   );

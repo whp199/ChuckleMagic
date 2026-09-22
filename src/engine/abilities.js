@@ -11373,7 +11373,7 @@ export const describeCost = (ability) =>
       case 'untap': return '{Q}';
       case 'life': return `Pay ${c.amount} life`;
       case 'sacrifice': return c.self ? 'Sacrifice this' : `Sacrifice ${c.filter}`;
-      case 'discard': return c.amount === 'hand' ? 'Discard your hand' : `Discard ${c.amount} card(s)`;
+      case 'discard': return c.self ? 'Discard this card' : c.amount === 'hand' ? 'Discard your hand' : `Discard ${c.amount} card(s)`;
       case 'removeCounter': return `Remove ${c.amount} ${c.counterType} counter(s)`;
       case 'tapOther': return `Tap ${c.amount} untapped ${c.filter}`;
       case 'returnToHand': return `Return ${c.filter} to hand`;

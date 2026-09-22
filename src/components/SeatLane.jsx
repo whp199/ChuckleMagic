@@ -294,7 +294,8 @@ function SeatLane({
   newSince = null,         // the entry ordinal the human last held priority at (a pod)
   cmdRows = null,          // the commander-damage popover rows (a pod)
   prompt = null,           // { hotkey, onPick, label } while a choose-player prompt names this seat
-  dropSeat = false         // a pod: the lane is a drop target for "attack this player"
+  dropSeat = false,        // a pod: the lane is a drop target for "attack this player"
+  sandbox = false          // 0.28.0 — sandbox mode: the card menu's manual tools
 }) {
   const mine = variant === 'mine';
   const theme = THEMES[variant];
@@ -419,13 +420,18 @@ function SeatLane({
           key={card.instanceId}
           card={card}
           onHover={handlers.hover}
-          onClick={lands ? undefined : (c, action) => handlers.battlefieldCardAction(c, action, seatId)}
+          // 0.28.0 — the land row too: an animated manland attacks and
+          // blocks from it, and the card menu decides what is offered.
+          onClick={(c, action) => handlers.battlefieldCardAction(c, action, seatId)}
           onTapToggle={(id) => handlers.tapToggle(id, seatId)}
-          onAddCounter={lands ? undefined : (id) => handlers.addCounter(id, seatId)}
-          onRemoveCounter={lands ? undefined : (id) => handlers.removeCounter(id, seatId)}
+          onAddCounter={(id) => handlers.addCounter(id, seatId)}
+          onRemoveCounter={(id) => handlers.removeCounter(id, seatId)}
           onMoveToZone={(id, from, to) => handlers.moveToZone(id, from, to, seatId)}
           onActivateAbility={mine ? handlers.activateAbility : undefined}
           zone="battlefield"
+          seat={seatId}
+          menuContext={handlers.menuContext}
+          sandbox={sandbox}
         />
         )}
         {attached.length > 0 && (

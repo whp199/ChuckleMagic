@@ -1,0 +1,18 @@
+{
+ "name": "card-menu",
+ "note": "0.28.0 — the card menu through the real table: the hand's Play land and Cast, a cycler's Cycling, a land's Tap for mana and Untap, a creature and another seat's permanent opening nothing with the rules on, a planeswalker's loyalty abilities, Equip, Attack in the declare attackers step, Block in the declare blockers step, and the manual tools in sandbox mode.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain"] },
+ "ai": { "library": ["Swamp", "Swamp", "Swamp", "Swamp"] },
+ "ai2": { "library": ["Swamp", "Swamp", "Swamp", "Swamp"] },
+ "ai3": { "library": ["Island", "Island", "Island", "Island"] }
+}

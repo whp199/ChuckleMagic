@@ -347,7 +347,9 @@ const LANE_HANDLER_NAMES = [
   'beginCardDrag', 'setFannedHost', 'setFannedStack', 'openZoneBrowser',
   'lifeChange', 'manualDraw', 'manualShuffle', 'toggleLibraryTools',
   'libraryTool', 'castCommander', 'recoverCommander', 'untapAll', 'exitGame', 'openPreferences',
-  'acceptPracticeFallback', 'dismissPracticeOffer'
+  'acceptPracticeFallback', 'dismissPracticeOffer',
+  // 0.28.0 — the card menu's view of the live table (CardWidget, cardMenuModel.js).
+  'menuContext'
 ];
 
 // 5A fix round 2 (verifier problem 8) — WHAT A LANE'S MEMO COMPARES. Every
@@ -481,6 +483,15 @@ const promptIsOpen = (spec, value) => (spec.open ? !!value?.[spec.open] : !!valu
 // the seat's label for everyone else. Same shape as combatResolve.js's
 // ledger labels, for the same reason.
 const ATTACKER_LABELS = Object.freeze({ player: 'Your', ai: "AI's" });
+
+// 0.28.0 — the ability the card menu listed, found again in the handler's own
+// list (rebuilt from the live card): by its id when it has one, else by its
+// place. An id that matches nothing is null, and the picker asks instead.
+const pickedAbility = (abilities, pick) => {
+  if (!pick) return null;
+  if (pick.id != null) return abilities.find(a => a.id === pick.id) || null;
+  return Number.isInteger(pick.index) ? abilities[pick.index] || null : null;
+};
 
 export default function Tabletop({ setupData, initialGameState, apiKey, onExitGame, sandboxMode = false, onToggleSandbox, playerProfile, onOpenPreferences }) {
   // 0.9.0 W1 1G — when this render began, for `__chuckle.perf.lastCommitMs`
@@ -3998,7 +4009,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           const humanAttacked = attacked.some(s => seatIsHuman(real, s));
           const note = !humanAttacked
             ? `System: ${labelFor(seat)} attackers are declared! The defending AI declares blockers.`
-            : 'System: AI attackers are declared! Declare your blockers (Shield buttons), then press "Resolve Damage & Clash".';
+            : 'System: AI attackers are declared! Declare your blockers (click a creature, then Block…), then press "Resolve Damage & Clash".';
           setGameState(prev => ({
             ...(normalizeStep(prev.currentPhase) === 'declareAttackers' ? progressPhase(prev) : prev),
             logHistory: [...prev.logHistory, note]
@@ -6636,7 +6647,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // this replaced read the whole card, so it taxed cards for words that
   // appeared anywhere in their text.
 
-  const handlePlayerActivateAbility = (card) => {
+  // 0.28.0 — `pick` ({ index, id }) is the ability the card menu listed;
+  // without one, several abilities open the picker as before.
+  const handlePlayerActivateAbility = (card, pick = null) => {
     const found = activationSource(gameStateRef.current || gameState, 'player', card?.instanceId);
     if (!found) { notifyRule('That card is no longer in a zone where you can activate it.'); return; }
     card = found.card;
@@ -6664,6 +6677,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule(`"${card.name}" has no activated ability we can read.`);
       return;
     }
+    const picked = pickedAbility(abilities, pick);
+    if (picked) { beginAbilityActivation(card, picked); return; }
     if (abilities.length > 1) {
       setAbilityPicker({ card, abilities });
       return;
@@ -6697,9 +6712,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return result.ok?result.state:{...prev,logHistory:[...prev.logHistory,`[Rules] ${result.reason}`]};
     });
   };
-  const handlePlayerCycle = (card) => {
+  const handlePlayerCycle = (card, pick = null) => {
     const abilities = handActivatableAbilities(card);
     if (abilities.length === 0) return;
+    const picked = pickedAbility(abilities, pick);
+    if (picked) { beginAbilityActivation(card, picked); return; }
     if (abilities.length > 1) {
       setAbilityPicker({ card, abilities });
       return;
@@ -7954,7 +7971,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 2026-09-20 — `color` is the answer to the multi-colour prompt below,
   // handed back by the mana-colour modal (or the `chooseColor` dev verb).
   const handleCardTapToggle = (cardId, side, { color = null } = {}) => {
-    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    // 0.28.0 — the seat's own field: a pod seat's permanent was looked for on `ai`'s.
+    const fieldKey = zoneKey(side, 'Battlefield');
     const current = gameStateRef.current || gameState;
     const currentCard = current?.[fieldKey]?.find(c => c.instanceId === cardId);
     if (!currentCard) return;
@@ -8101,7 +8119,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   const handleCardAddCounter = (cardId, side) => {
     recordHistory();
-    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    const fieldKey = zoneKey(side, 'Battlefield');
     setGameState(prev => ({
       ...prev,
       [fieldKey]: prev[fieldKey].map(c => {
@@ -8115,7 +8133,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   const handleCardRemoveCounter = (cardId, side) => {
     recordHistory();
-    const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+    const fieldKey = zoneKey(side, 'Battlefield');
     setGameState(prev => ({
       ...prev,
       [fieldKey]: prev[fieldKey].map(c => {
@@ -9622,7 +9640,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       newSince: humanPriorityOrdinalRef.current,
       cmdRows: view.cmdRows,
       prompt: promptFor(seatId),
-      dropSeat: true
+      dropSeat: true,
+      sandbox: sandboxMode
     };
   };
   const activeSeatView = seatViewOf(activePlayer);
@@ -10491,7 +10510,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     exitGame: onExitGame,
     openPreferences: onOpenPreferences,
     acceptPracticeFallback,
-    dismissPracticeOffer: () => setAiFallbackAnswered(true)
+    dismissPracticeOffer: () => setAiFallbackAnswered(true),
+    menuContext: () => {
+      const live = gameStateRef.current || gameState;
+      return { state: live, sandbox: sandboxMode, armedBlockerId: activeBlockingCreatureId, nameOf: (seat) => seatShortIn(live, seat) };
+    }
   };
 
   return (
@@ -10612,6 +10635,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             handlers={laneHandlers}
             hasPriority={!gameState.mulliganPhase && !gameState.gameOver && gameState.priorityPlayer === 'ai'}
             prompt={promptFor('ai')}
+            sandbox={sandboxMode}
           />
           )}
 
@@ -10999,13 +11023,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       ? "Attackers are declared. Cast an instant now if you want to, then let the AI block and resolve damage."
                       : normalizeStep(currentPhase) === 'beginCombat' && !sandboxMode
                         ? "Beginning of combat — the last moment to crew a Vehicle or animate a land before attackers are declared. Next Step opens the declaration."
-                        : "Choose your attackers: click a creature's Swords button to mark it, then Confirm. Nothing taps and no attack trigger fires until you confirm (CR 508.1).")
+                        : "Choose your attackers: click a creature and choose Attack to mark it, then Confirm. Nothing taps and no attack trigger fires until you confirm (CR 508.1).")
                     /* 4A (§6.3) — at two seats every attacker is aimed at you
                        and this is the only thing to say. At a pod it may be
                        aimed at somebody else entirely, and telling you to
                        block it would be telling you to break CR 509.1a. */
                     : (!podTable || combatWindow.attacked.includes('player'))
-                      ? "The AI is attacking! Click the Shield buttons on your creatures to declare blocker assignments."
+                      ? "The AI is attacking! Click one of your creatures, choose Block…, then click the attacker it blocks."
                       : combatWindow.attacked.length === 0
                         ? `${getOpponent(personaFor(activePlayer)).short} is in combat.`
                         : `${getOpponent(personaFor(activePlayer)).short} is attacking ${combatWindow.attacked.map(seat => seatShortIn(gameState, seat)).join(', ')} — nothing is aimed at you, so there is nothing for you to block.`}
@@ -11357,6 +11381,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             newSince={podSized ? humanPriorityOrdinalRef.current : null}
             cmdRows={podSized ? cmdRowsOf('player') : null}
             targetCount={podSized ? targetCountOf('player') : null}
+            sandbox={sandboxMode}
           />
         </div>
 
@@ -11527,6 +11552,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           onCycle={ghostZone ? undefined : handlePlayerCycle}
                           onSuspend={ghostZone ? undefined : handlePlayerSuspend}
                           zone="hand"
+                          seat="player"
+                          menuContext={laneHandlers.menuContext}
+                          ghostZone={ghostZone || null}
+                          sandbox={sandboxMode}
                         />
                       </div>
                     </div>

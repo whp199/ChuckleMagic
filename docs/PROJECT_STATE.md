@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.27.0: the card menu (2026-09-22).**
+[The card menu milestone](milestones/card-menu.md), asked for the next
+release ("ugly and doesn't respect context"): a labelled popover drawn full
+size beside the card (`components/CardActionMenu.jsx`) whose items come from
+`components/cardMenuModel.js`, asking the handlers' own questions — Play land
+and Cast with their gates, hand abilities by their printed keyword, Tap for
+mana / Untap to take back floated mana, each activated ability with its cost
+(activating that one directly), Attack only in the declare attackers step,
+Block only when attacked in the declare blockers step, the back face; a
+disabled item says why; the manual tools are sandbox-only; another seat's
+card offers nothing but its back face. Double-clicking a permanent now only
+taps a mana source with the rules on. Validation: the full suite passes (16
+new tests); five scenes driven in the dev browser; the transmute, channel,
+suspend, modal-land and shared-exile drives pass unchanged. Next: the next
+biggest mechanisms, then release 0.28.0.
+
 **Development checkpoint after 0.27.0: cluster 126 — ward paid other than
 with mana (2026-09-22).** [The ward milestone](milestones/edhrec-ward-costs.md):
 "Ward—Sacrifice …" and "Ward—Discard …" join the ward costs; the human pays by

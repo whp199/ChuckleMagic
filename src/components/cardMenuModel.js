@@ -1,0 +1,336 @@
+// The card menu (0.28.0): what the human can do with ONE card, here, now.
+//
+// Reported: "the tiny little menu when clicking a card — tap, attack, etc —
+// is ugly and doesn't respect context." It was a row of 14px icons drawn
+// inside the card, so it shrank with every lane's scale, and it offered the
+// same row everywhere: Attack and Block on a creature in a main phase, Tap on
+// an opponent's land, and the table's manual tools (+1/+1 counter, return to
+// hand, exile, destroy, discard) with the rules enforced.
+//
+// The model asks the questions the click handlers ask — the land drop, the
+// cast timing, an ability's costs and window, the declare steps — so the
+// menu offers what a click would do, and says why when something it would
+// normally offer cannot be done right now. What never applies here is left
+// out: combat actions outside their step, anything on another seat's card,
+// and the manual tools, which belong to sandbox mode (where the handlers skip
+// their checks, so nothing is disabled either).
+//
+// Pure: the state and the card's place in, sections of items out. Each item
+// names an action (`action.type`); CardWidget's menu maps the type to the
+// handler it was given and drops an item whose handler it does not have.
+
+import { zoneKey, seatIsHuman, isEliminated, opponentsOf, labelFor } from '../engine/seats';
+import { computeStatics } from '../engine/statics';
+import {
+  canPlayLandNow, canCastNow, canActivateSorcerySpeed, canDeclareAttacker,
+  getManaProduction, formatBundle, hasKeywordWithStatics
+} from '../services/rules';
+import { getExtraLandAllowance } from '../services/triggers';
+import { handActivatableAbilities, manuallyActivatedAbilities, describeCost } from '../engine/abilities';
+import { validateCosts } from '../engine/abilityCosts';
+import { canActivateLoyalty } from '../engine/planeswalkers';
+import { declarationPending, normalizeStep } from '../engine/phases';
+import { DECLARE_FIRST_RULE } from '../engine/attackers';
+import { suspendCost } from '../engine/suspend';
+import { suspendActionError } from '../engine/suspendAction';
+import { modalLandFaces } from '../engine/modalFaces';
+import { castFaceOf } from '../engine/splitFaces';
+import { namedActivationLockError } from '../engine/namedActivations';
+import { effectiveTypeLine } from '../engine/replacements';
+import { commanderIdentity } from '../engine/commandZone';
+import { blockWindowOf } from '../services/tableSeats';
+import { blockChooserFor } from '../engine/blockingControl';
+
+const ZONE_WORD = { graveyard: 'graveyard', exile: 'exile', library: 'library' };
+
+const capital = word => word.charAt(0).toUpperCase() + word.slice(1);
+
+/**
+ * A hand ability's name: the printed keyword ("Cycling", "Swampcycling",
+ * "Basic landcycling", "Channel", "Transmute", "Ninjutsu"), "Exile for mana"
+ * for a Spirit Guide. The item's title reads "Name — cost", as the old icon's
+ * tooltip did.
+ */
+export const handAbilityVerb = (ability) => {
+  const keyword = ability?.keyword;
+  if (keyword === 'transmute') return 'Transmute';
+  if (keyword === 'channel') return 'Channel';
+  if (keyword === 'ninjutsu') return 'Ninjutsu';
+  if (ability?.kind === 'mana') return 'Exile for mana';
+  if (keyword === 'cycling' || keyword === 'landcycling') {
+    const printed = /^((?:basic )?[a-z]*cycling)\b/i.exec(String(ability.raw || '').trim())?.[1];
+    return printed ? capital(printed.toLowerCase()) : capital(keyword);
+  }
+  return keyword ? capital(keyword) : 'Activate from hand';
+};
+
+// The seat's land drops, as handlePlayerPlayLand counts them.
+const landDropProblem = (state, seat) => {
+  const now = canPlayLandNow(state, seat);
+  if (!now.ok) return now.reason;
+  if (state.activePlayer !== seat) return 'You can only play lands during your own turn.';
+  const max = 1 + getExtraLandAllowance(state[zoneKey(seat, 'Battlefield')] || []) + (state.extraLandDrops?.[seat] || 0);
+  const played = state.landsPlayedThisTurn || (state.hasPlayedLandThisTurn ? 1 : 0);
+  return played >= max ? `You have already played ${max === 1 ? 'a land' : `${max} lands`} this turn.` : null;
+};
+
+// The cast gate handlePlayerCastSpell applies before any cost is asked.
+const castProblem = (state, card, seat, castZone) => {
+  if (declarationPending(state, seat)) return DECLARE_FIRST_RULE;
+  const timing = canCastNow(castFaceOf(card, castZone), state, seat);
+  return timing.ok ? null : timing.reason;
+};
+
+// An activated ability's gates, in the order handlePlayerActivateAbility and
+// beginAbilityActivation apply them.
+const abilityProblem = (state, card, ability, seat, statics) => {
+  const named = namedActivationLockError(card, statics);
+  if (named) return named;
+  if (card.activationLocked) return `"${card.name}"'s activated abilities can't be activated this turn.`;
+  const check = validateCosts(ability, card, state, seat);
+  if (!check.ok) return check.reason;
+  if (declarationPending(state, seat)) return DECLARE_FIRST_RULE;
+  if (ability.kind === 'loyalty') {
+    const limit = canActivateLoyalty(card);
+    if (!limit.ok) return limit.reason;
+  }
+  if (ability.timing === 'sorcery') {
+    const timing = canActivateSorcerySpeed(state, seat);
+    if (!timing.ok) return `${card.name}'s ability is sorcery-speed — ${timing.reason.replace(/^You can only do that/, 'use it only')}`;
+  }
+  return null;
+};
+
+const manaContext = (state, seat, statics) => ({
+  battlefield: state[zoneKey(seat, 'Battlefield')] || [],
+  opponentBattlefields: opponentsOf(state, seat).map(s => state[zoneKey(s, 'Battlefield')] || []),
+  commanderIdentity: commanderIdentity(state[zoneKey(seat, 'CommandZone')]),
+  staticsMap: statics
+});
+
+/** What a free tap floats: "{G}", "{W} or {U}", "one mana of any color". */
+export const manaOptionsText = (options) => {
+  const texts = [...new Set((options || []).map(o => formatBundle(o.bundle || {})))].filter(t => t !== '{0}');
+  if (texts.length >= 5 && ['W', 'U', 'B', 'R', 'G'].every(c => texts.includes(`{${c}}`))) return 'one mana of any color';
+  return texts.join(' or ');
+};
+
+const floated = (card) => card?.floatingFrom && Object.values(card.floatingFrom).some(n => n > 0);
+
+// The tap a mana source offers in rules mode: tap it to float its mana, or
+// untap it to take back what it floated. A tapped land with nothing floating
+// is not untapped by hand, and a Signet's paid tap is left to the payment,
+// which uses it when a cost needs it.
+const manaTapItem = (state, card, seat, statics) => {
+  const id = card.instanceId;
+  if (card.tapped) {
+    return floated(card)
+      ? { key: 'untap', domId: `btn-tap-${id}`, icon: 'untap', label: 'Untap', detail: `take back ${formatBundle(card.floatingFrom)}`, action: { type: 'tap' } }
+      : null;
+  }
+  const named = namedActivationLockError(card, statics);
+  const unlocked = named ? new Map(statics) : statics;
+  if (named) unlocked.set(id, { ...statics.get(id), namedActivationLockedBy: [] });
+  const production = getManaProduction(card, manaContext(state, seat, unlocked));
+  const free = production ? production.options.filter(o => o.cost === 0) : [];
+  if (!free.length) return null;
+  const sick = !production.usableWhileSick && card.summoningSickness && !hasKeywordWithStatics(card, 'haste', unlocked);
+  return {
+    key: 'tap', domId: `btn-tap-${id}`, icon: 'tap', label: 'Tap for mana', detail: manaOptionsText(free),
+    action: { type: 'tap' },
+    reason: sick ? `"${card.name}" has summoning sickness — it can't tap for mana yet.` : named || null
+  };
+};
+
+// Attack: only in the seat's own declare attackers step, before the
+// declaration (the step and the once-per-combat rule of declarationRefusal).
+const attackItem = (state, card, seat, statics, sandbox) => {
+  const id = card.instanceId;
+  if (card.attacking) return null;
+  if (!sandbox && !declarationPending(state, seat)) return null;
+  if (card.proposedAttack) return { key: 'attack', domId: `btn-attack-${id}`, icon: 'attack', label: 'Remove from attack', action: { type: 'attack' } };
+  const legality = sandbox ? { ok: true } : canDeclareAttacker(card, statics);
+  return { key: 'attack', domId: `btn-attack-${id}`, icon: 'attack', tone: 'attack', label: 'Attack', action: { type: 'attack' }, reason: legality.ok ? null : legality.reason };
+};
+
+// Block: the seat is one of the attacked seats, in the declare blockers step.
+const blockItem = (state, card, statics, { seat, sandbox, armedBlockerId, nameOf }) => {
+  const id = card.instanceId;
+  const step = normalizeStep(state.currentPhase);
+  const win = blockWindowOf(state);
+  if (!sandbox && (step !== 'declareBlockers' || state.activePlayer === seat || !win.attacked.includes(seat))) return null;
+  if (sandbox && !card.blocking && !Object.keys(state).some(k => /Battlefield$/.test(k) && (state[k] || []).some(c => c.attacking))) return null;
+  if (card.blocking) return { key: 'block', domId: `btn-block-${id}`, icon: 'block', label: 'Cancel block', action: { type: 'block' } };
+  if (armedBlockerId === id) return { key: 'block', domId: `btn-block-${id}`, icon: 'block', label: 'Stop choosing a block', action: { type: 'block' } };
+  if (card.attacking) return null;
+  let reason = null;
+  if (!sandbox) {
+    const chooser = blockChooserFor(state, seat);
+    if (card.tapped) reason = `"${card.name}" is tapped and can't block.`;
+    else if (card.cantBlock || statics.get(id)?.cantBlock) reason = `"${card.name}" can't block.`;
+    else if (chooser !== seat) reason = `${nameOf(chooser)} chooses these blockers.`;
+    else if (win.pendingSeat && win.pendingSeat !== seat) reason = `Blocks are declared in turn — ${nameOf(win.pendingSeat)} has not declared yet.`;
+  }
+  return { key: 'block', domId: `btn-block-${id}`, icon: 'block', tone: 'block', label: 'Block…', detail: 'then click the attacker', action: { type: 'block' }, reason };
+};
+
+const handSections = (state, card, ctx) => {
+  const { seat, sandbox, acting, ghostZone, landPlayOnly, canPlayLand } = ctx;
+  const id = card.instanceId;
+  const play = [];
+  const abilities = [];
+  if (acting) {
+    const frontLand = /\bland\b/i.test(card.typeLine || '');
+    const landReason = sandbox ? null : landDropProblem(state, seat);
+    if (frontLand && canPlayLand) {
+      play.push({ key: 'play_land', domId: `btn-cast-${id}`, icon: 'land', tone: 'primary', label: ghostZone ? `Play from ${ZONE_WORD[ghostZone] || ghostZone}` : 'Play land', action: { type: 'play_land' }, reason: landReason });
+    }
+    if (!frontLand && !landPlayOnly) {
+      const castZone = ghostZone === 'graveyard' ? 'graveyard' : 'hand';
+      play.push({
+        key: 'cast', domId: `btn-cast-${id}`, icon: 'cast', tone: 'primary',
+        label: ghostZone ? `Cast from ${ZONE_WORD[ghostZone] || ghostZone}` : 'Cast',
+        detail: card.manaCost || '', action: { type: 'cast' },
+        reason: sandbox ? null : castProblem(state, card, seat, castZone)
+      });
+    }
+    const backLand = canPlayLand ? modalLandFaces(card).find(face => face.index === 1) : null;
+    if (backLand) {
+      play.push({ key: 'play_land_back', domId: `btn-play-back-${id}`, icon: 'land', label: `Play ${backLand.name}`, detail: 'back face', action: { type: 'play_land_back' }, reason: landReason });
+    }
+    if (!ghostZone) {
+      const statics = computeStatics(state);
+      handActivatableAbilities(card).forEach((ability, index) => {
+        const verb = handAbilityVerb(ability);
+        const cost = describeCost(ability) || 'no cost';
+        abilities.push({
+          key: `hand_ability:${index}`, domId: index ? `btn-cycle-${id}-${index}` : `btn-cycle-${id}`,
+          icon: ability.keyword === 'cycling' || ability.keyword === 'landcycling' ? 'cycle' : 'ability',
+          label: verb, detail: cost, title: `${verb} — ${cost}`, action: { type: 'hand_ability', index, id: ability.id },
+          reason: sandbox ? null : abilityProblem(state, card, ability, seat, statics)
+        });
+      });
+      const suspend = suspendCost(card);
+      if (suspend) {
+        abilities.push({
+          key: 'suspend', domId: `btn-suspend-${id}`, icon: 'suspend', label: `Suspend ${suspend.count}`,
+          detail: suspend.manaCost, title: `Suspend ${suspend.count} — ${suspend.manaCost}`, action: { type: 'suspend' },
+          reason: sandbox ? null : suspendActionError(state, card, seat)
+        });
+      }
+    }
+  }
+  return [
+    { key: 'play', items: play },
+    { key: 'hand-abilities', label: 'From hand', items: abilities },
+    ...viewSections(card, ctx),
+    { key: 'manual', label: 'Manual · sandbox', items: sandbox && !ghostZone ? [
+      { key: 'discard', domId: `btn-discard-${id}`, icon: 'discard', label: 'Discard', action: { type: 'discard' } }
+    ] : [] }
+  ];
+};
+
+const viewSections = (card, { flipped }) => [{
+  key: 'view', items: (card.backImageUrl || card.backRulesText)
+    ? [{ key: 'flip', domId: `btn-flip-${card.instanceId}`, icon: 'flip', label: flipped ? 'Show front face' : 'Show back face', action: { type: 'flip' } }]
+    : []
+}];
+
+const battlefieldSections = (state, card, ctx) => {
+  const { seat, viewer, sandbox, acting } = ctx;
+  const id = card.instanceId;
+  const statics = computeStatics(state);
+  const own = seat === viewer && acting;
+  const main = [];
+  const abilities = [];
+  const combat = [];
+  if (own && !sandbox) {
+    const tap = manaTapItem(state, card, seat, statics);
+    if (tap) main.push(tap);
+  }
+  if (own) {
+    // The list is compiled through the statics map, so a permanent that has
+    // lost its abilities (Imprisoned in the Moon) lists only what it was
+    // granted — handlePlayerActivateAbility refuses exactly when it is empty.
+    manuallyActivatedAbilities(card, 'battlefield', statics).forEach((ability, index) => {
+      const cost = describeCost(ability);
+      abilities.push({
+        key: `activate:${index}`, domId: index ? `btn-activate-${id}-${index}` : `btn-activate-${id}`,
+        icon: ability.kind === 'loyalty' ? 'loyalty' : 'ability',
+        label: cost || 'Activate', detail: ability.effectText || ability.raw || '', title: ability.raw || undefined,
+        multiline: true, action: { type: 'activate', index, id: ability.id },
+        reason: sandbox ? null : abilityProblem(state, card, ability, seat, statics)
+      });
+    });
+    if (/\bcreature\b/i.test(effectiveTypeLine(card, statics))) {
+      const attack = attackItem(state, card, seat, statics, sandbox);
+      if (attack) combat.push(attack);
+      const block = blockItem(state, card, statics, ctx);
+      if (block) combat.push(block);
+    }
+  }
+  const manual = [];
+  if (sandbox) {
+    const production = getManaProduction(card, manaContext(state, seat, statics));
+    const free = production ? production.options.filter(o => o.cost === 0) : [];
+    manual.push({ key: 'tap', domId: `btn-tap-${id}`, icon: card.tapped ? 'untap' : 'tap', label: card.tapped ? 'Untap' : 'Tap',
+      detail: !card.tapped && free.length ? `adds ${manaOptionsText(free)}` : '', action: { type: 'tap' } });
+    manual.push({ key: 'counter_add', domId: `btn-counter-${id}`, icon: 'counterAdd', label: 'Add a +1/+1 counter', action: { type: 'counter_add' } });
+    if ((card.counters?.['+1/+1'] || 0) > 0) manual.push({ key: 'counter_remove', domId: `btn-counter-remove-${id}`, icon: 'counterRemove', label: 'Remove a +1/+1 counter', action: { type: 'counter_remove' } });
+    manual.push({ key: 'to_hand', domId: `btn-bounce-${id}`, icon: 'toHand', label: 'Return to hand', action: { type: 'move', to: 'hand' } });
+    manual.push({ key: 'to_exile', domId: `btn-exile-${id}`, icon: 'exile', label: 'Exile', action: { type: 'move', to: 'exile' } });
+    manual.push({ key: 'to_graveyard', domId: `btn-destroy-${id}`, icon: 'graveyard', label: 'Put into graveyard', action: { type: 'move', to: 'graveyard' } });
+  }
+  return [
+    { key: 'main', items: main },
+    { key: 'combat', label: 'Combat', items: combat },
+    { key: 'abilities', label: 'Abilities', items: abilities },
+    ...viewSections(card, ctx),
+    { key: 'manual', label: 'Manual · sandbox', items: manual }
+  ];
+};
+
+/** One line under the name: the type line and what state the permanent is in. */
+const statusOf = (card, zone, statics) => {
+  if (zone !== 'battlefield') return [];
+  const out = [];
+  if (card.attacking) out.push('Attacking');
+  else if (card.proposedAttack) out.push('Marked to attack');
+  if (card.blocking) out.push('Blocking');
+  if (card.tapped) out.push('Tapped');
+  if (card.summoningSickness && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) &&
+      !hasKeywordWithStatics(card, 'haste', statics)) out.push('Summoning sick');
+  return out;
+};
+
+/**
+ * The menu for `card` in `zone` ('hand' — the hand fan, a ghost from a
+ * permission zone included — or 'battlefield'), sitting with `seat`, seen by
+ * `viewer` (the human's chair).
+ *
+ * Returns { title, subtitle, status, sections, primary }: `sections` are
+ * `{ key, label?, items }` with at least one item; an item is `{ key, domId,
+ * icon, label, detail?, title?, tone?, reason?, action }`, disabled when it
+ * has a `reason`. `primary` is the key a double-click on a battlefield card
+ * runs (its tap), or null.
+ */
+export const cardMenuModel = (state, {
+  card, zone = 'battlefield', seat = 'player', viewer = 'player', sandbox = false,
+  ghostZone = null, landPlayOnly = false, canPlayLand = true, armedBlockerId = null, flipped = false,
+  nameOf = labelFor
+} = {}) => {
+  if (!state || !card) return { title: card?.name || '', subtitle: '', status: [], sections: [], primary: null };
+  const acting = sandbox || (seatIsHuman(state, viewer) && !isEliminated(state, viewer) && !state.gameOver && !state.mulliganPhase);
+  const ctx = { seat, viewer, sandbox, acting, ghostZone, landPlayOnly, canPlayLand, armedBlockerId, flipped, nameOf };
+  const statics = zone === 'battlefield' ? computeStatics(state) : null;
+  const raw = zone === 'hand' ? handSections(state, card, ctx) : battlefieldSections(state, card, ctx);
+  const sections = raw.filter(s => s.items.length > 0);
+  const tap = sections.flatMap(s => s.items).find(i => i.action.type === 'tap' && !i.reason);
+  return {
+    title: card.name || 'Unknown Card',
+    subtitle: card.typeLine || '',
+    status: statusOf(card, zone, statics),
+    sections,
+    primary: zone === 'battlefield' && tap ? tap.key : null
+  };
+};

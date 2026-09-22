@@ -176,6 +176,13 @@ on the right.
 
 - Double-click cards in hand to play them; mana is auto-tapped when you cast —
   including Signets, karoo lands, and other multi-color sources.
+- **Click a card** for what it can do right now (0.28.0): Play land, Cast,
+  Cycling, Tap for mana, Attack in your declare attackers step, Block when
+  you are attacked, and each activated ability with its cost. What it can't
+  do yet is shown greyed out with the reason — the land drop is used, the
+  ability is sorcery-speed, the creature has summoning sickness. Another
+  player's card offers only a look at its other face; the manual tools
+  (counters, return to hand, exile, destroy, discard) belong to Sandbox mode.
 - Your opponent's portrait sits above their battlefield, and everything they
   say — reactions to your plays, replies to you, unprompted needling — appears
   in **Table Talk**. It is flavor only and has zero rules authority.
@@ -206,8 +213,8 @@ on the right.
 - **Raise the dead**: Reanimate-class spells open your graveyard and put a
   creature straight back onto the battlefield (life cost included where printed).
 - **Abilities actually work, on any card**: the game now *reads* oracle text
-  instead of recognising a list of card names. Click a permanent's ability
-  button and you get its real abilities with their real costs — `{2}{G}`, tap,
+  instead of recognising a list of card names. Click a permanent and its menu
+  lists its real abilities with their real costs — `{2}{G}`, tap,
   pay 3 life, sacrifice a creature, discard two cards, remove a counter — each
   charged exactly as printed, with a picker when a card has more than one.
 - **The AI uses its board**: sacrifice outlets, mana sinks, pump effects,
