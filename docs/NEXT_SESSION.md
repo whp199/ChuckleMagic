@@ -1,5 +1,21 @@
 # Next session — Commander support remains in progress
 
+**Release 0.27.0 — Turns and Toxins (2026-09-22).** Clusters 122–124:
+[extra turns](milestones/edhrec-extra-turns.md), [toxic and the poison
+family](milestones/edhrec-toxic.md) and [ninjutsu](milestones/edhrec-ninjutsu.md)
+— the three asked for next. See the [release notes](milestones/turns-and-toxins-0270.md).
+
+Validation: 11,713 passing tests plus one expected failure across 645 files;
+lint and the vite build pass with the standing warnings. The fixed audit gains
+Trouble in Pairs (974 executable buckets, 1,776/1,825 served rows, 40 gap
+cards), the seven presets and the supplied corpus (289/310, 521/586) are
+unchanged, no regressions; the live top 3,000 reads 2,252/3,000 cards and
+4,451/5,961 rows. 0.27.0 is the release baseline, offered to 0.26.0 copies by
+the in-app updater. Next by frequency: the one-sided bite (Ram Through, Stump
+Stomp, Bite Down, Soul's Fire, Archdruid's Charm), ward paid other than with
+mana, and the ninjas' combat-damage payoffs. Neither support milestone is
+complete.
+
 **Development checkpoint after 0.26.0: cluster 124 — ninjutsu
 (2026-09-22).** [The ninjutsu milestone](milestones/edhrec-ninjutsu.md): a hand
 ability (commander ninjutsu from the command zone too) open once blockers are

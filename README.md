@@ -10,11 +10,15 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.26.0 — Force and Formation** adds Edge of Eternities' Station
-and Warp (Planets and Spacecraft that grow with charge counters, cheap warped
-casts that come back from exile), the pitch costs (Force of Will, the Forces,
-Snuff Out, Mindbreak Trap, the Flares, evoking Solitude by exiling a card) and
-banding ([release notes](docs/milestones/force-and-formation-0260.md)).
+Version **0.27.0 — Turns and Toxins** adds extra turns (Time Warp, Nexus of
+Fate, Temporal Mastery, Final Fortune, Teferi's −10, Trouble in Pairs), toxic
+and the poison family (Mite tokens, Vraska's Fall, corrupted, infect until end
+of turn) and ninjutsu, Yuriko's commander ninjutsu included
+([release notes](docs/milestones/turns-and-toxins-0270.md)).
+
+Version 0.26.0 — Force and Formation added Edge of Eternities' Station and
+Warp, the pitch costs (Force of Will and its family, the Flares, evoke by
+pitching) and banding ([release notes](docs/milestones/force-and-formation-0260.md)).
 
 Version 0.25.0 — Mirrors and Mists made the desktop app update itself: it
 checks for new releases and, when you choose, downloads and installs them. It
@@ -89,8 +93,8 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.26.0 includes Commander rules clusters 109–121, the fixes from the
-0.24.0 play report and the in-app updater. See the [release notes](docs/milestones/force-and-formation-0260.md).
+Version 0.27.0 includes Commander rules clusters 109–124, the fixes from the
+0.24.0 play report and the in-app updater. See the [release notes](docs/milestones/turns-and-toxins-0270.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
