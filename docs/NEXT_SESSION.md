@@ -1,5 +1,19 @@
 # Next session — Commander support remains in progress
 
+**Release 0.26.0 — Force and Formation (2026-09-22).** Clusters 119–121:
+[Station and Warp](milestones/edhrec-station-warp.md), [the pitch
+costs](milestones/edhrec-pitch-costs.md) and [banding](milestones/edhrec-banding.md)
+(a user's request). See the [release notes](milestones/force-and-formation-0260.md).
+
+Validation: 11,649 passing tests plus one expected failure across 642 files;
+lint and the vite build pass with the standing warnings. The fixed audit gains
+Evendo's two rows (973 executable buckets, 1,774/1,825 served rows, 41 gap
+cards), the seven presets and the supplied corpus (289/310, 521/586) are
+unchanged, no regressions; the live top 3,000 reads 2,235/3,000 cards and
+4,409/5,961 rows. 0.26.0 is the release baseline, offered to 0.25.0 copies by
+the in-app updater. Next by frequency: extra turns, toxic, ninjutsu, ward paid
+other than with mana. Neither support milestone is complete.
+
 **Development checkpoint after 0.25.0: cluster 121 — banding
 (2026-09-22).** [The banding milestone](milestones/edhrec-banding.md), at a
 user's request: bands declared with the attackers (the human's Band button,
