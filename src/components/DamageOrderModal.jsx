@@ -20,6 +20,7 @@ export default function DamageOrderModal({assignments=[],onComplete}){
     const canTrample=answer.blockers.every(b=>b.amount>=row.blockers.find(x=>x.card.instanceId===b.cardId).lethal);
     return <section key={row.attacker.instanceId} style={{padding:20,margin:'20px 0',border:'1px solid #475569',borderRadius:12,background:'#15121e'}}>
      <h3 style={{marginTop:0}}>{row.attacker.name} <span style={{color:total===row.power?'#86efac':'#fca5a5'}}>{total} / {row.power} assigned</span></h3>
+     {row.note&&<p style={{marginTop:-6,color:'#c4b5fd',fontSize:14}}>{row.note}</p>}
      {row.blockers.map(({card,lethal})=><label key={card.instanceId} style={rowStyle}>
       <span>{card.name}<small style={{display:'block',color:'var(--text-secondary)'}}>{lethal} damage would be lethal for assignment</small></span>
       <input aria-label={`Damage from ${row.attacker.name} to ${card.name}`} data-damage-source={row.attacker.instanceId} data-damage-target={card.instanceId}

@@ -177,6 +177,8 @@ const mintCard = (data, owner, mods = {}) => {
   // once the table's seats are known (the defender pass in `loadScenario`);
   // here the creature is simply an attacker either way.
   if (mods.attacking) card.attacking = true;
+  // EDHREC cluster 121 — the band an attacker is in, for the rest of combat.
+  if (mods.attacking && typeof mods.bandId === 'string' && mods.bandId) card.bandId = mods.bandId;
   if(mods.wasBlocked)card.blockedBy=['departed_blocker'];
   if (mods.blocking) card.blocking = mods.blocking;
   if (Number(mods.damageMarked) > 0) card.damageMarked = Number(mods.damageMarked);
@@ -807,6 +809,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.counters) mods.counters = card.counters;
     if(isClass(card))mods.classLevel=classLevelOf(card);
     if (card.attacking) mods.attacking = isSeatId(card.attackingPlayer) ? card.attackingPlayer : true;
+    if (card.attacking && card.bandId) mods.bandId = card.bandId;
     if(card.attacking && card.attackingWalkerId){
       const hit=findPermanent(state,card.attackingWalkerId);
       mods.attackingWalkerRef=hit?{seat:hit.seat,index:(state[zoneKey(hit.seat,'Battlefield')]||[]).findIndex(c=>c.instanceId===hit.card.instanceId),name:hit.card.name}:

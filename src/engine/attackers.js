@@ -54,6 +54,7 @@ import { creatureTypeNames } from './creatureTypeEffects';
 import { chooseOpponent } from './threat';
 import { goadersOf } from './goad';
 import {attackRequirementsFor} from './attackRequirements';
+import { bandProblem } from './banding';
 import {
   zoneKey, asSeat, isSeatId, seatOf, seatIsAi, isEliminated, opponentsOf, liveSeats,
   defaultDefender, nextSeatAfter, findPermanent, seatOfPermanent, labelFor
@@ -212,18 +213,47 @@ export const toggleProposedAttacker = (state, side, cardId, walkerIdOrTarget = u
     : (wantedDefender && opponents.length > 1 ? ` ${labelFor(wantedDefender)}` : '');
   return {
     ...state,
-    [fieldKey]: state[fieldKey].map(c => c.instanceId === cardId
-      ? {
+    [fieldKey]: state[fieldKey].map(c => {
+      if (c.instanceId !== cardId) return c;
+      const next = {
         ...c,
         proposedAttack: marking,
         proposedWalkerId: marking ? (target.walkerId || undefined) : undefined,
         proposedDefender: wantedDefender
-      }
-      : c),
+      };
+      // EDHREC cluster 121 — an unmarked creature leaves its proposed band.
+      if (!marking) delete next.proposedBandId;
+      return next;
+    }),
     logHistory: [...state.logHistory,
       marking
         ? `Combat: ${labelFor(side)} marks "${card.name}" to attack${aimed}.`
         : `Combat: ${labelFor(side)} unmarks "${card.name}".`]
+  };
+};
+
+/**
+ * EDHREC cluster 121 — the marked attackers not yet in a band, as a proposed
+ * band, when they may be one (`bandProblem`): `{ ids, problem }`.
+ */
+export const proposedBandCandidates = (state, side) => {
+  const marked = proposedAttackers(state, side).filter(c => !c.proposedBandId);
+  const statics = computeStatics(state);
+  const problem = bandProblem(marked.map(c => ({ card: c, defender: c.proposedDefender || null, walkerId: c.proposedWalkerId || null })), statics);
+  return { ids: marked.map(c => c.instanceId), problem };
+};
+
+/** Band the marked attackers not yet in a band; the band is formed when they are declared. */
+export const bandProposedAttackers = (state, side) => {
+  const { ids, problem } = proposedBandCandidates(state, side);
+  if (problem) return { ...state, logHistory: [...state.logHistory, `Combat: no band — ${problem}.`] };
+  const fieldKey = fieldKeyFor(side);
+  const label = String(1 + new Set((state[fieldKey] || []).map(c => c.proposedBandId).filter(Boolean)).size);
+  const names = (state[fieldKey] || []).filter(c => ids.includes(c.instanceId)).map(c => `"${c.name}"`);
+  return {
+    ...state,
+    [fieldKey]: state[fieldKey].map(c => ids.includes(c.instanceId) ? { ...c, proposedBandId: label } : c),
+    logHistory: [...state.logHistory, `Combat: ${labelFor(side)} bands ${names.join(', ')} to attack together.`]
   };
 };
 
@@ -233,8 +263,12 @@ export const clearProposedAttackers = (state, side) => {
   if (!(state[fieldKey] || []).some(c => c.proposedAttack)) return state;
   return {
     ...state,
-    [fieldKey]: state[fieldKey].map(c => c.proposedAttack
-      ? { ...c, proposedAttack: false, proposedWalkerId: undefined, proposedDefender: undefined } : c),
+    [fieldKey]: state[fieldKey].map(c => {
+      if (!c.proposedAttack) return c;
+      const next = { ...c, proposedAttack: false, proposedWalkerId: undefined, proposedDefender: undefined };
+      delete next.proposedBandId;
+      return next;
+    }),
     logHistory: [...state.logHistory, `Combat: ${labelFor(side)} clears the marked attackers.`]
   };
 };
@@ -512,6 +546,26 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     working=queueTappedTriggers(working,collectTappedTriggers(beforeAttackTap,{...beforeAttackTap,[fieldKey]:field}));
     declared.push({ card: field.find(c => c.instanceId === cardId), walker, defender });
   });
+
+  // EDHREC cluster 121 — bands (CR 702.22c): the declaration's `band` labels,
+  // each checked whole; a band that is not legal attacks unbanded.
+  const bandLabels = new Map(wanted.filter(e => e.band != null && e.band !== '').map(e => [e.cardId, String(e.band)]));
+  if (bandLabels.size) {
+    const groups = new Map();
+    declared.forEach(d => {
+      const label = bandLabels.get(d.card.instanceId);
+      if (label) groups.set(label, [...(groups.get(label) || []), d]);
+    });
+    for (const [label, members] of groups) {
+      const problem = bandProblem(members.map(m => ({ card: m.card, defender: m.defender, walkerId: m.walker?.instanceId || null })), statics);
+      if (problem) { logs.push(`Combat: no band formed — ${problem}.`); continue; }
+      const bandId = `band_${side}_${turnOrdinal(state)}_${label}`;
+      const ids = new Set(members.map(m => m.card.instanceId));
+      field = field.map(c => ids.has(c.instanceId) ? { ...c, bandId } : c);
+      members.forEach(m => { m.card = { ...m.card, bandId }; });
+      logs.push(`[Banding] ${members.map(m => `"${m.card.name}"`).join(', ')} attack as a band.`);
+    }
+  }
 
   refused.forEach(r => logs.push(`Combat: ${r.reason}`));
   logs.push(declared.length > 0

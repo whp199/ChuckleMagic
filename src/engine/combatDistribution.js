@@ -1,3 +1,4 @@
+import {protectiveDivision} from './banding';
 // CR 510.1c: damage may be divided freely among blockers. Only assigning
 // trample damage to the defender requires lethal assignment to every blocker.
 // Rows contain numbers and card snapshots so pending decisions survive JSON.
@@ -18,6 +19,13 @@ export const validDamageAssignments=(rows,answers)=>Array.isArray(answers)&&answ
   });
 
 export const defaultDamageAssignments=rows=>rows.map(row=>{
+  // EDHREC cluster 121 — a banding division opens on the split that loses the
+  // least for the player dividing (their own creatures take the damage).
+  if(row.protective){
+    const value=c=>(Number(c.power)||0)+(Number(c.toughness)||0)+(Number(c.cmc)||0);
+    const split=protectiveDivision(row.power,row.blockers.map(b=>({cardId:b.card.instanceId,lethal:b.lethal,value:value(b.card)})));
+    return {cardId:row.attacker.instanceId,blockers:split,defenderDamage:0};
+  }
   let remaining=row.power;
   const ordered=[...row.blockers].sort((a,b)=>a.lethal-b.lethal);
   const blockers=ordered.map((b,i)=>{

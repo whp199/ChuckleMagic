@@ -834,15 +834,20 @@ export const progressPhase = (state) => {
     seats.forEach(seat => {
       const key = zoneKey(seat, 'Battlefield');
       if (nextPhaseName === 'main2' && !(updatedState[key] || []).some(c =>
-        c.attacking || c.blocking || c.blockedBy?.length || c.attackingPlayer || c.attackingWalkerId || c.proposedAttack || c.proposedDefender || c.proposedWalkerId || c.cantAttackSeats?.length)) return;
-      updatedState[key] = (updatedState[key] || []).map(card => ({
-        ...withoutDefender(card),
-        attacking: false,
-        proposedAttack: false,
-        proposedWalkerId: undefined,
-        blocking: null,
-        blockedBy: []
-      }));
+        c.attacking || c.blocking || c.blockedBy?.length || c.attackingPlayer || c.attackingWalkerId || c.proposedAttack || c.proposedDefender || c.proposedWalkerId || c.cantAttackSeats?.length || c.bandId || c.proposedBandId)) return;
+      updatedState[key] = (updatedState[key] || []).map(card => {
+        const out = {
+          ...withoutDefender(card),
+          attacking: false,
+          proposedAttack: false,
+          proposedWalkerId: undefined,
+          blocking: null,
+          blockedBy: []
+        };
+        // EDHREC cluster 121 — a band lasts for the rest of combat, no longer.
+        delete out.bandId; delete out.proposedBandId;
+        return out;
+      });
     });
   }
   if (nextPhaseName === 'beginCombat') {

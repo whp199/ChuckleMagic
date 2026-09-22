@@ -142,7 +142,7 @@ import {
   tagQueue, untagAction, queueSeatOf, queueSeatsOf, queueForSeat, adoptUntagged, parkedQueue, runOwnsQueued,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
-import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, attackersAimedAt, defenderOf, attackOptionsFor, DECLARE_FIRST_RULE } from '../engine/attackers';
+import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, proposedBandCandidates, bandProposedAttackers, attackersAimedAt, defenderOf, attackOptionsFor, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { maxHandSizeFor } from '../engine/handSize';
 import {runCleanupStep} from '../engine/cleanupStep';
 import { passPriority, foldPasses, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
@@ -3966,7 +3966,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         action = {
           type: 'DECLARE_ATTACKERS',
           attackers: batch.map(a => ({
-            cardId: a.cardId, target: a.target, defender: a.defender, walkerId: a.walkerId
+            cardId: a.cardId, target: a.target, defender: a.defender, walkerId: a.walkerId,
+            // EDHREC cluster 121 — a band the seat named.
+            ...(a.band != null ? { band: a.band } : {})
           }))
         };
       }
@@ -8680,7 +8682,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // 4A — the mark carries BOTH halves of "what is it attacking": the walker
     // (0.3.0 R5) and, from three seats up, the seat (§6.4's modal answer).
     commitAttackers(side, proposedAttackers(live, side)
-      .map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId, defender: c.proposedDefender })));
+      .map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId, defender: c.proposedDefender,
+        // EDHREC cluster 121 — the band the marked creature was put in.
+        ...(c.proposedBandId ? { band: c.proposedBandId } : {}) })));
+  };
+
+  // EDHREC cluster 121 — "Band" bands the marked attackers not yet in a band.
+  const handleBandAttackers = (side) => {
+    const live = gameStateRef.current || gameState;
+    const { problem } = proposedBandCandidates(live, side);
+    if (problem) { notifyRule(`No band — ${problem}.`); return; }
+    recordHistory();
+    setGameState(prev => bandProposedAttackers(prev, side));
   };
 
   const handleBlockAttacker = (blockerId, attackerId) => {
@@ -9990,6 +10003,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         handleDeclareAttacker(find(name, 'playerBattlefield').instanceId, 'player',
           defender === undefined ? undefined : null, defender),
       confirmAttackers: () => handleConfirmAttackers('player'),
+      band: () => handleBandAttackers('player'),
       // The blocker is YOURS and the attacker is somebody else's — the
       // two-seat meaning this verb has always had, and the only reading that
       // makes sense at a pod either. So the two halves are searched
@@ -11037,6 +11051,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           })()}
                         </button>
 
+                        {(() => {
+                          // EDHREC cluster 121 — offered while the marked,
+                          // unbanded attackers could be a band.
+                          const { ids, problem } = proposedBandCandidates(gameState, 'player');
+                          return ids.length > 1 && !problem ? (
+                            <button onClick={() => handleBandAttackers('player')} id="btn-band-attackers"
+                              title="Any creatures with banding, and up to one without, attack as a band: blocked as a group, and you divide the blockers' damage among them."
+                              style={{ background: 'rgba(167, 139, 250, 0.14)', border: '1px solid rgba(167, 139, 250, 0.5)', color: '#ddd6fe',
+                                borderRadius: '8px', padding: '6px 12px', fontSize: '0.7rem', fontWeight: 700, cursor: 'pointer' }}>
+                              Band ({ids.length})
+                            </button>
+                          ) : null;
+                        })()}
                         <button
                           onClick={() => handleDeclareAllAttackers('player')}
                           id="btn-attack-all"

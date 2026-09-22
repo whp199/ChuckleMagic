@@ -555,6 +555,8 @@ const freshOnEntry = (card) => {
     // nothing repairs it: neither begin-combat reset nor GAIN_CONTROL clears
     // the id when it clears `attacking`.
     'attacking', 'blocking', 'blockedBy', 'attackingWalkerId', 'attackingWalkerEnteredAt',
+    // EDHREC cluster 121 — a band belongs to the object that attacked in it.
+    'bandId', 'proposedBandId',
     // EDHREC cluster 62 — the defender a blinked attacker was declared against (CR 400.7).
     'attackingPlayer', 'proposedDefender',
     // Borrowed control, and mana provenance.

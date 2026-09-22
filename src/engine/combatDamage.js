@@ -20,6 +20,7 @@ import {registerResumer} from './resumers';
 import {defenderOf} from './attackers';
 import {applyMutations} from './mutations';
 import {toMutations} from './abilities';
+import {propagateBandBlocks} from './banding';
 
 registerResumer('combatPreventionOrder',(request,ctx)=>({decide:()=>0,settle:(state,answers)=>{
   const {options,choice}=request.payload,selected=choice.effects[answers.at(-1)?.answer];
@@ -58,16 +59,42 @@ const assignmentOptions=(state,options,continuation)=>{
     choices.push({cardId:card.instanceId,assignAsUnblocked:true});
   }
   const assignAsUnblocked=eligible.filter(({card})=>choices.some(c=>c.cardId===card.instanceId&&c.assignAsUnblocked)).map(({card})=>card.instanceId);
-  const rows=attackers.filter(({card,controller})=>seatIsHuman(state,controller)&&!assignAsUnblocked.includes(card.instanceId)&&
-    strikesInCombatStep(card,step,statics,continuation?.firstStrikeIds)).map(({card,controller})=>{
+  // EDHREC cluster 121 — banding moves who divides: an attacker blocked by a
+  // creature with banding has its damage divided by the DEFENDING player, and
+  // a blocker of a band has its damage divided by the band's controller.
+  const bandingBlockersOf=(card,defender)=>(state[zoneKey(defender,'Battlefield')]||[]).filter(c=>card.blockedBy?.includes(c.instanceId)&&!c.phasedOut&&!(c.regeneratedThisTurn&&!c.blocking));
+  const bandingBlocked=({card,controller})=>bandingBlockersOf(card,defenderOf(state,card,controller)).some(c=>hasKeywordWithStatics(c,'banding',statics));
+  const rowFor=({card,controller},chooser)=>{
     const defender=defenderOf(state,card,controller),power=Math.max(0,getStats(card,statics.get(card.instanceId)).power);
     const trample=hasKeywordWithStatics(card,'trample',statics),deathtouch=hasKeywordWithStatics(card,'deathtouch',statics);
-    const blockers=(state[zoneKey(defender,'Battlefield')]||[]).filter(c=>card.blockedBy?.includes(c.instanceId)&&!c.phasedOut&&!(c.regeneratedThisTurn&&!c.blocking))
+    const blockers=bandingBlockersOf(card,defender)
       .map(c=>({card:c,lethal:lethalAssignment(getStats(c,statics.get(c.instanceId)).toughness,c.damageMarked||0,deathtouch)}));
     const walker=(state[zoneKey(defender,'Battlefield')]||[]).find(c=>c.instanceId===card.attackingWalkerId);
-    return {attacker:card,controller,defender,defenderName:walker?.name||defender.toUpperCase(),power,trample,blockers};
-  }).filter(row=>row.power>0&&row.blockers.length>0&&(row.blockers.length>1||
+    return {attacker:card,controller:chooser,defender,defenderName:walker?.name||defender.toUpperCase(),power,trample,blockers,
+      ...(chooser!==controller?{note:'Banding: you divide this attacking creature’s damage among your blockers.',protective:true}:{})};
+  };
+  const rows=[...attackers.filter(({card,controller})=>seatIsHuman(state,controller)&&!assignAsUnblocked.includes(card.instanceId)&&
+    !bandingBlocked({card,controller})&&strikesInCombatStep(card,step,statics,continuation?.firstStrikeIds)).map(entry=>rowFor(entry,entry.controller)),
+    ...attackers.filter(({card,controller})=>{const defender=defenderOf(state,card,controller);return defender&&seatIsHuman(state,defender)&&
+      !assignAsUnblocked.includes(card.instanceId)&&bandingBlocked({card,controller})&&strikesInCombatStep(card,step,statics,continuation?.firstStrikeIds);})
+      .map(entry=>rowFor(entry,defenderOf(state,entry.card,entry.controller)))
+  ].filter(row=>row.power>0&&row.blockers.length>0&&(row.blockers.length>1||
     (row.trample&&row.power>row.blockers.reduce((n,b)=>n+b.lethal,0))));
+  // …and each blocker of a human's band: its damage among the members.
+  const bandBlockers=new Map();
+  attackers.filter(({card,controller})=>seatIsHuman(state,controller)&&card.bandId).forEach(({card,controller})=>
+    (card.blockedBy||[]).forEach(id=>bandBlockers.set(id,{controller,members:[...(bandBlockers.get(id)?.members||[]),card]})));
+  for(const [blockerId,{controller,members}] of bandBlockers){
+    if(members.length<2)continue;
+    const blocker=allOf(state,'Battlefield').find(c=>c.instanceId===blockerId&&!c.phasedOut);
+    if(!blocker||!strikesInCombatStep(blocker,step,statics,continuation?.firstStrikeIds))continue;
+    const power=Math.max(0,getStats(blocker,statics.get(blocker.instanceId)).power);
+    if(power<=0)continue;
+    const deathtouch=hasKeywordWithStatics(blocker,'deathtouch',statics);
+    rows.push({attacker:blocker,controller,defender:controller,defenderName:controller.toUpperCase(),power,trample:false,
+      blockers:members.map(c=>({card:c,lethal:lethalAssignment(getStats(c,statics.get(c.instanceId)).toughness,c.damageMarked||0,deathtouch)})),
+      note:'Banding: you divide this blocking creature’s damage among your band.',protective:true});
+  }
   if(rows.length&&!validDamageAssignments(rows,options.damageAssignments)){
     const controller=rows[0].controller;
     return {request:{type:'resolutionChoice',kind:'damage',controller,who:controller,audience:controller,
@@ -198,6 +225,9 @@ export const resolveCombatDamageStep = (state, options = {}, ctx = {}) => {
   if (state.combatDamageComplete || state.stack?.length || hasOpenRequest(state)) return state;
   state = finishBlockDeclarations(state, ctx);
   if (state.stack?.length || hasOpenRequest(state)) return state;
+  // EDHREC cluster 121 — a band is blocked as a group however its blocks were
+  // reached (a loaded board, a step walked past the declarations): idempotent.
+  if (!state.pendingCombatDamage) state = propagateBandBlocks(state);
   const continuation = state.pendingCombatDamage || null;
   const assignment=assignmentOptions(state,options,continuation);
   if(assignment.request)return {...state,pendingResolutionChoice:assignment.request};

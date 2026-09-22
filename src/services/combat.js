@@ -8,6 +8,7 @@ import { protectionFrom, protectionBlocksSource, cardColors } from '../engine/ta
 import { replaceDamageAmount, effectiveTypeLine } from '../engine/replacements';
 import { LANDWALK_KEYWORDS, selfBlockingRestriction, hasSelfBlockingRestriction } from '../engine/evasion';
 import {validDamageAssignments,lethalAssignment} from '../engine/combatDistribution';
+import { protectiveDivision } from '../engine/banding';
 
 /**
  * Resolves combat for one attacking side.
@@ -734,6 +735,14 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
   };
 
   const blockingIds = new Set(attackers.flatMap(a => a.blockedBy || []));
+  // EDHREC cluster 121 — banding. A blocker listed on two or more attackers
+  // blocks a BAND (CR 702.22g): it deals its damage once per step, divided
+  // among the members by the band's controller, after the attackers below.
+  const blockCounts = new Map();
+  attackers.forEach(a => (a.blockedBy || []).forEach(id => blockCounts.set(id, (blockCounts.get(id) || 0) + 1)));
+  const bandBlockerIds = [...blockCounts].filter(([, n]) => n > 1).map(([id]) => id);
+  // What a creature is worth keeping, for the division that loses the least.
+  const valueOf = (card) => Math.max(0, statsOf(card).power) + Math.max(0, statsOf(card).toughness) + (Number(card.cmc) || 0) + (card.isCommander ? 20 : 0);
   const anyFirstStrike = [...attackers, ...defenders.filter(c => blockingIds.has(c.instanceId))].some(c =>
     kwOf(c, 'first strike') || kwOf(c, 'double strike'));
   const steps = (anyFirstStrike ? ['first', 'normal'] : ['normal'])
@@ -771,7 +780,21 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
           blockers:livingBlockers.map(card=>({card,lethal:lethalPer(card)}))}],[distribution]);
 
         const throughBlockers=assignAsUnblocked.includes(attacker.instanceId)&&statics?.get(attacker.instanceId)?.assignAsUnblocked;
-        if (blockedBy.length === 0 || throughBlockers) {
+        // EDHREC cluster 121 — blocked by a creature with banding: the
+        // DEFENDING player divides this attacker's damage among its blockers,
+        // and keeps it off themselves (trample or not).
+        const bandingBlocked = !explicit && !throughBlockers && livingBlockers.some(b => kwOf(b, 'banding'));
+        if (bandingBlocked) {
+          const division = protectiveDivision(Math.max(0, remaining), livingBlockers.map(b => ({ cardId: b.instanceId, lethal: lethalPer(b),
+            value: valueOf(b), indestructible: kwOf(b, 'indestructible') })));
+          events.push(`[Banding] The defending player divides "${attacker.name}"'s ${Math.max(0, remaining)} damage among its blockers.`);
+          for (const { cardId, amount } of division) {
+            const blocker = livingBlockers.find(b => b.instanceId === cardId);
+            if (!blocker || amount <= 0) continue;
+            const dealt = markDamage(blocker, amount, attacker, true);
+            if (dealt > 0) events.push(`"${attacker.name}" deals ${dealt} damage to blocker "${blocker.name}".`);
+          }
+        } else if (blockedBy.length === 0 || throughBlockers) {
           if (remaining > 0) {
             const dealt = dealToDefendingPlayer(attacker, remaining);
             if (dealt > 0) {
@@ -829,8 +852,9 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
         }
       }
 
-      // Blockers strike back this step
+      // Blockers strike back this step (a band's blocker below, once).
       for (const blocker of livingBlockers) {
+        if (bandBlockerIds.includes(blocker.instanceId)) continue;
         if (strikesInStep(blocker, step)) {
           const power = statsOf(blocker).power;
           if (power > 0) {
@@ -840,6 +864,30 @@ export const resolveCombatSide = ({ attackers, defenders, statics, damageOrder =
             }
           }
         }
+      }
+    }
+    // EDHREC cluster 121 — each blocker of a band: its damage once, divided
+    // among the living members by the band's controller (their answer when
+    // they gave one, else the division that loses the least).
+    for (const blockerId of bandBlockerIds) {
+      const blocker = defenders.find(d => d.instanceId === blockerId);
+      if (!blocker || dead.has(blocker.instanceId) || regenerated.has(blocker.instanceId) || (blocker.regeneratedThisTurn && !blocker.blocking)) continue;
+      if (!strikesInStep(blocker, step)) continue;
+      const power = statsOf(blocker).power;
+      const band = attackers.filter(a => (a.blockedBy || []).includes(blockerId) && !dead.has(a.instanceId) && !regenerated.has(a.instanceId));
+      if (power <= 0 || !band.length) continue;
+      const lethalFor = (a) => lethalAssignment(statsOf(a).toughness, marked.get(a.instanceId)?.total || 0, kwOf(blocker, 'deathtouch'));
+      const given = damageAssignments.find(x => x.cardId === blockerId);
+      const explicitBand = given && validDamageAssignments([{ attacker: blocker, power, trample: false,
+        blockers: band.map(card => ({ card, lethal: lethalFor(card) })) }], [given]);
+      const division = explicitBand ? given.blockers.map(b => ({ cardId: b.cardId, amount: b.amount }))
+        : protectiveDivision(power, band.map(a => ({ cardId: a.instanceId, lethal: lethalFor(a), value: valueOf(a), indestructible: kwOf(a, 'indestructible') })));
+      events.push(`[Banding] The band's controller divides blocker "${blocker.name}"'s ${power} damage among ${band.map(a => `"${a.name}"`).join(', ')}.`);
+      for (const { cardId, amount } of division) {
+        const target = band.find(a => a.instanceId === cardId);
+        if (!target || amount <= 0) continue;
+        const dealt = markDamage(target, amount, blocker, false);
+        if (dealt > 0) events.push(`Blocker "${blocker.name}" deals ${dealt} damage to "${target.name}".`);
       }
     }
     // All creatures assign this step's damage before its counters change P/T.

@@ -1,0 +1,18 @@
+{
+ "name": "banding",
+ "note": "EDHREC cluster 121 — banding through the real table: the human marks Benalish Hero and Shivan Dragon, bands them with the Band button and attacks; a band blocked by an engine seat's Serra Angel has the Angel's 4 damage divided by the human in the damage modal (all on the Dragon, the Hero lives); and the human's Shield Bearer and Grizzly Bears block an engine seat's Craw Wurm, the human dividing the Wurm's 6 damage so the Bears live.",
+ "turn": 5,
+ "phase": "declareAttackers",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Plains", "Plains", "Plains", "Plains", "Plains", "Plains"] },
+ "ai": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai2": { "library": ["Island", "Island", "Island", "Island"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

@@ -152,7 +152,9 @@ const MOVE_ZONE_SUFFIX = Object.freeze({ hand: 'Hand', battlefield: 'Battlefield
 const attackEntryOf = (a) => ({
   cardId: a.cardId,
   walkerId: a.walkerId || (isSeatId(a.target) ? undefined : (a.target || undefined)),
-  defender: isSeatId(a.defender) ? a.defender : (isSeatId(a.target) ? a.target : undefined)
+  defender: isSeatId(a.defender) ? a.defender : (isSeatId(a.target) ? a.target : undefined),
+  // EDHREC cluster 121 — the band label, checked whole by declareAttackers.
+  ...(a.band != null && a.band !== '' ? { band: String(a.band) } : {})
 });
 
 /**

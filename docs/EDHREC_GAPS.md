@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 120
+# EDHREC gaps after cluster 121
 
 The fixed top-1,000 audit has 41 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -262,9 +262,13 @@ five Flares), and evoke paid by pitching with the elementals' entries
 An alternative cost is not an audit row, so the fixed set does not move; the
 live top 3,000 reads 2,235/3,000 and 4,409/5,961.
 
-Queued next at a user's request: **banding** (CR 702.22) — attacking bands,
-a band blocked as a whole, and the banding side assigning the combat damage.
-No banding card is in the live top 3,000.
+[Cluster 121](milestones/edhrec-banding.md) serves **banding** (CR 702.22),
+added at a user's request: attacking bands (the human's Band button, the
+engine seat's policy, a model seat's `band` label), a band blocked as a
+group, and the banding side dividing the combat damage — the human in the
+damage modal, an engine seat by the division that loses the least. No
+banding card is in the live top 3,000, so the audits do not move; "bands
+with other" is not read.
 
 The fixed set now has 973 executable buckets and 1,774/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

@@ -39,6 +39,7 @@ import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { castableFromExile, castCostUnderPermission, dashCostOf, warpCostOf, pitchOf, pitchAvailable } from '../engine/abilities';
 import { chargeCountersOf, stationThresholds } from '../engine/station';
 import { spellManaValue } from '../engine/delayedMana';
+import { hasBanding } from '../engine/banding';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices } from '../engine/abilityCosts';
@@ -1146,6 +1147,25 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         }
         perSeat.set(seat, (perSeat.get(seat) || 0) + 1);
       });
+      // EDHREC cluster 121 — banding: the attackers with banding band with
+      // the one most valuable attacker without it that goes at the same
+      // target, so this seat divides the blockers' damage among them.
+      {
+        const attacks = actions.filter(a => a.type === 'DECLARE_ATTACK');
+        const byId = id => attackers.find(c => c.instanceId === id);
+        const banders = attacks.filter(a => hasBanding(byId(a.cardId), attackStatics));
+        if (banders.length) {
+          const target = banders[0].target;
+          const members = banders.filter(a => a.target === target);
+          const partner = attacks.filter(a => a.target === target && !hasBanding(byId(a.cardId), attackStatics))
+            .sort((a, b) => getStats(byId(b.cardId)).power - getStats(byId(a.cardId)).power)[0];
+          if (partner) members.push(partner);
+          if (members.length > 1) {
+            members.forEach(a => { a.band = '1'; });
+            thoughts.push(`Banding ${members.map(a => `"${byId(a.cardId).name}"`).join(', ')}.`);
+          }
+        }
+      }
       thoughts.push(atWalker > 0
         ? `Attacking with ${attackers.length} creature(s); ${atWalker} sent at "${namedWalker.name}" (${loyaltyOf(namedWalker)} loyalty).`
         : `Attacking with ${attackers.length} creature(s) totaling ${myPower} power.`);

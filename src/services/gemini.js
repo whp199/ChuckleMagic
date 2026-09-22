@@ -40,6 +40,7 @@ import { playerProfilePrompt } from './preferences';
 import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman, seatPersonaId, isSeatId } from '../engine/seats';
 import { chooseOpponent, threatScores } from '../engine/threat';
 import { attackersAimedAt } from '../engine/attackers';
+import { hasBanding } from '../engine/banding';
 import { compiledSpellTargetSpec, warpCostOf, dashCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
@@ -282,7 +283,11 @@ export const compileGameStatePrompt = (gameState, personality) => {
       ? `Your ${stepNow === 'main1' ? 'FIRST' : 'SECOND'} MAIN PHASE with an empty stack: PLAY_LAND (once per turn), CAST_SPELL of any type, ACTIVATE_ABILITY, and TAP_CARD for the mana to pay for them.${stepNow === 'main1' ? ' To attack, include DECLARE_ATTACK actions — the game moves to combat for you.' : (gameState.extraCombats || []).some(g => g.after === 'main2') ? ' An ADDITIONAL COMBAT PHASE follows this main phase: include DECLARE_ATTACK actions to attack again — the game moves to that combat for you.' : ' Combat is OVER this turn: DECLARE_ATTACK will be refused.'}`
       : ownTurn && stepNow === 'declareAttackers'
         ? 'Your DECLARE ATTACKERS step: DECLARE_ATTACK with each untapped creature that is not summoning sick, or PASS_PHASE to attack with nothing. No lands and no sorcery-speed spells now.'
-        : `A PRIORITY WINDOW${ownTurn ? ` in your ${stepLabelOf(stepNow) || currentPhase} step` : ` on ${labelFor(activePlayer)}'s turn`}${stackEmpty ? '' : ' with something on the stack'}: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. With nothing worth doing, return "actions": [].`);
+        : `A PRIORITY WINDOW${ownTurn ? ` in your ${stepLabelOf(stepNow) || currentPhase} step` : ` on ${labelFor(activePlayer)}'s turn`}${stackEmpty ? '' : ' with something on the stack'}: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. With nothing worth doing, return "actions": [].`)
+    // EDHREC cluster 121 — banding, said only to a seat that has a creature with it.
+    + (ownTurn && ['main1', 'declareAttackers'].includes(stepNow) && (aiBattlefield || []).some(c => hasBanding(c))
+      ? '\nBANDING: creatures with banding may attack in a band — give each member\'s DECLARE_ATTACK the same "band" label (e.g. "band": "1"): any number with banding and at most one without, all attacking the same target. A band is blocked as a group, and you divide each blocker\'s damage among the band.'
+      : '');
 
   // 0.7.12 Z4 — one statics map over EVERY battlefield, so `statNote` can show
   // the P/T an anthem is actually granting. The mana-source block below builds

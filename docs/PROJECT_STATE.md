@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.25.0: cluster 121 — banding
+(2026-09-22).** [The banding milestone](milestones/edhrec-banding.md), at a
+user's request: bands declared with the attackers (the human's Band button,
+the engine seat's policy, a model seat's `band` label), a band blocked as a
+group, a band's blocker dealing its damage once divided by the band's
+controller, and an attacker blocked by a creature with banding having its
+damage divided by the defender — the human in the damage modal (opening on
+the split that loses the least), an engine seat by that same division.
+Validation: the full suite passes; the fixed audit, presets, corpus and live
+top 3,000 are unchanged (no banding card is in it), no regressions; three
+scenes driven in the dev browser through the real controls; a fresh four-seat
+Practice pod passed in 139 s with zero stalls or validator refusals. Next by
+frequency: extra turns, toxic, ninjutsu, ward paid other than with mana.
+
 **Development checkpoint after 0.25.0: cluster 120 — the pitch costs
 (2026-09-22).** [The pitch-costs milestone](milestones/edhrec-pitch-costs.md):
 the alternative costs paid with life, a card of the colour exiled from hand, a
