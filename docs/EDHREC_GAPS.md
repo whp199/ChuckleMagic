@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 113
+# EDHREC gaps after cluster 114
 
 The fixed top-1,000 audit has 43 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -198,6 +198,13 @@ its own cost, Dawn from the graveyard for its own cost and exiled afterwards
 — with the physical card restored whenever a face leaves the stack; the
 audit's face rows learn the aftermath access path.
 
+[Cluster 114](milestones/edhrec-split-halves.md) serves the half choice: a
+split card without aftermath is cast as either half — the human asked, an
+engine seat naming it on the action, the practice seat weighing each half —
+for that half's cost and with that half's targets. No card in the fixed
+audit, the presets or the corpus changes; the gain is for arbitrary
+decklists.
+
 The fixed set now has 971 executable buckets and 1,770/1,828 served rows
 (the dredge and aftermath lines are properties, one row fewer each than
 before clusters 109 and 113).
@@ -208,9 +215,8 @@ fully supported.
 ## Remaining shared mechanisms
 
 - Casting permissions and costs: additional library-casting permissions,
-  harmonize, bargain, Spree, mana escalate, offspring; a split card without
-  aftermath is still cast as its front face (the choice of half is not
-  offered).
+  harmonize, bargain, Spree, mana escalate, offspring; fuse (both halves of
+  a split card at once) is not offered — such a card is cast as one half.
 - Entry and replacements: manifest/face-down objects, Mox Diamond's
   replacement, opening-hand Gemstone Caverns, untapped land entry, umbra
   armor, and Blightsteel's graveyard replacement.

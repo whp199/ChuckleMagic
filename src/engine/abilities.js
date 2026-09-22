@@ -6482,6 +6482,10 @@ const classifyClause = (clause, card, index) => {
   // permission the graveyard-cast options read (engine/splitFaces.js); a
   // property line, so the half's own text stands.
   if(/^aftermath\.?$/i.test(clause))return {...base,kind:'property',property:'aftermath',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 114 — "Fuse" (Wear // Tear): a way to cast both halves at
+  // once that this engine does not offer; a property line, so the half's own
+  // text stands and the card is cast as one half.
+  if(/^fuse\.?$/i.test(clause))return {...base,kind:'property',property:'fuse',costs:[],effects:[],confidence:'exact'};
   if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(/^improvise\.?$/i.test(clause))return {...base,kind:'property',property:'improvise',costs:[],effects:[],confidence:'exact'};
@@ -7931,6 +7935,8 @@ const isCastingModifier = (a) =>
   (a.kind === 'property' && a.property === 'dredge') ||
   // EDHREC cluster 113 — aftermath is how the half is cast, not what it does.
   (a.kind === 'property' && a.property === 'aftermath') ||
+  // EDHREC cluster 114 — fuse likewise.
+  (a.kind === 'property' && a.property === 'fuse') ||
   // This ability functions in the graveyard, independently of the spell.
   (['triggered', 'activated'].includes(a.kind) && isGraveyardReturnAbility(a)) ||
   (a.kind === 'activated' && CASTING_MODIFIER_KEYWORDS.has(String(a.keyword || '').toLowerCase())) ||

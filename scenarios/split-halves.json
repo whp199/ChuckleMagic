@@ -1,0 +1,18 @@
+{
+ "name": "split-halves",
+ "note": "EDHREC cluster 114: the human casts Wear // Tear and is asked which half — Tear for {W} destroys an enchantment (Ghostly Prison), the whole card reaches the graveyard; Cancel casts nothing; Assault // Battery as Battery for {3}{G} makes the Elephant; an engine seat names the half on its action.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Plains", "Plains", "Plains", "Plains", "Plains", "Plains"] },
+ "ai": { "library": ["Plains", "Plains", "Plains", "Plains"] },
+ "ai2": { "library": ["Forest", "Forest", "Forest", "Forest"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest"] }
+}

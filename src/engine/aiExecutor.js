@@ -286,7 +286,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // EDHREC cluster 113 — a split card with an aftermath half is cast as
         // ONE face: the aftermath half from the graveyard, the front from
         // anywhere else (engine/splitFaces.js), exactly as the player's path.
-        card = castFaceOf(card, fromZone);
+        // EDHREC cluster 114 — and a split card without aftermath is the half
+        // the action names (`castFace`), the front when it names none.
+        card = castFaceOf(card, fromZone, action.castFace);
         if(action.graveyardMode!=null){
           card={...card,graveyardMode:action.graveyardMode};
           if(fromZone!=='aiGraveyard'||!graveyardCastOption(card,updated,'ai')){

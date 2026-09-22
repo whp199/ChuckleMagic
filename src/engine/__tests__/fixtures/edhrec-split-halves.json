@@ -1,0 +1,263 @@
+{
+ "source": "Scryfall oracle text via the cached EDHREC top-1000 ranking and the local card cache",
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Wear // Tear",
+   "typeLine": "Instant",
+   "rulesText": "Destroy target artifact.\nFuse (You may cast one or both halves of this card from your hand.)",
+   "manaCost": "{1}{R} // {W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Fuse"
+   ],
+   "colors": [
+    "R",
+    "W"
+   ],
+   "layout": "split",
+   "backRulesText": "Destroy target enchantment.\nFuse (You may cast one or both halves of this card from your hand.)",
+   "cardFaces": [
+    {
+     "name": "Wear",
+     "keywords": [
+      "Fuse"
+     ],
+     "typeLine": "Instant",
+     "rulesText": "Destroy target artifact.\nFuse (You may cast one or both halves of this card from your hand.)",
+     "manaCost": "{1}{R}"
+    },
+    {
+     "name": "Tear",
+     "keywords": [
+      "Fuse"
+     ],
+     "typeLine": "Instant",
+     "rulesText": "Destroy target enchantment.\nFuse (You may cast one or both halves of this card from your hand.)",
+     "manaCost": "{W}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Assault // Battery",
+   "typeLine": "Sorcery",
+   "rulesText": "Assault deals 2 damage to any target.",
+   "manaCost": "{R} // {3}{G}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G",
+    "R"
+   ],
+   "layout": "split",
+   "backRulesText": "Create a 3/3 green Elephant creature token.",
+   "cardFaces": [
+    {
+     "name": "Assault",
+     "keywords": [],
+     "typeLine": "Sorcery",
+     "rulesText": "Assault deals 2 damage to any target.",
+     "manaCost": "{R}"
+    },
+    {
+     "name": "Battery",
+     "keywords": [],
+     "typeLine": "Sorcery",
+     "rulesText": "Create a 3/3 green Elephant creature token.",
+     "manaCost": "{3}{G}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Dusk // Dawn",
+   "typeLine": "Sorcery",
+   "rulesText": "Destroy all creatures with power 3 or greater.",
+   "manaCost": "{2}{W}{W} // {3}{W}{W}",
+   "cmc": 9,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "split",
+   "backRulesText": "Aftermath (Cast this spell only from your graveyard. Then exile it.)\nReturn all creature cards with power 2 or less from your graveyard to your hand.",
+   "cardFaces": [
+    {
+     "name": "Dusk",
+     "keywords": [],
+     "typeLine": "Sorcery",
+     "rulesText": "Destroy all creatures with power 3 or greater.",
+     "manaCost": "{2}{W}{W}"
+    },
+    {
+     "name": "Dawn",
+     "keywords": [
+      "Aftermath"
+     ],
+     "typeLine": "Sorcery",
+     "rulesText": "Aftermath (Cast this spell only from your graveyard. Then exile it.)\nReturn all creature cards with power 2 or less from your graveyard to your hand.",
+     "manaCost": "{3}{W}{W}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Sol Ring",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}{C}.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Rhystic Study",
+   "typeLine": "Enchantment",
+   "rulesText": "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Ghostly Prison",
+   "typeLine": "Enchantment",
+   "rulesText": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Serra Angel",
+   "typeLine": "Creature — Angel",
+   "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  }
+ ]
+}

@@ -1,6 +1,31 @@
 # ChuckleMagic — Project State
 
-**2026-09-22 (after 0.23.0, latest) — EDHREC cluster 113, [Dusk // Dawn's
+**2026-09-22 (after 0.23.0, latest) — EDHREC cluster 114, [the half
+choice](milestones/edhrec-split-halves.md).** A split card without
+aftermath is cast as either half (CR 709.3): engine/splitFaces.js gains
+`castableHalves(card, zone)` (an aftermath card's front from anywhere but a
+graveyard and its aftermath half from one; either half of any other split
+card), `needsHalfChoice`, and `castFaceOf(card, zone, chosen)` (the one
+castable half, or the chosen of two, the front when none). The human gets a
+split-face prompt (`SplitFaceModal`, `#btn-split-face-<i>` /
+`#btn-split-face-cancel`) at `handlePlayerCastSpell`'s entry, the answer
+riding the card back as `chosenHalf`; an engine seat names `castFace` on
+CAST_SPELL — aiValidation refuses a half the card cannot be cast as from
+there and swaps the face in before targets and cost, aiExecutor swaps it
+after the lookup; the practice seat (dummyAi) expands each split card in
+hand into one candidate per castable half and carries `castFace` in its
+cast choices; gemini.js lists the halves of every split card in hand.
+"Fuse" is a casting property (fuse itself is not offered). The audit's face
+rows gain `by:'splitHalf'`. The fixed audit, presets and corpus are
+UNCHANGED (971 / 1,770 of 1,828 / 43; Dusk // Dawn is the only split card
+in any of them) — the gain is for arbitrary decklists. Suite 11,504 + 1
+expected fail / 632 files. Driven in the browser
+(`scripts/drive-split-halves.mjs`, three scenes: the question and Cancel,
+Tear at an enchantment with the artifact refused, Battery's Elephant, an
+engine seat naming the half); a fresh four-seat Practice pod passed in
+79 s with zero stalls or refusals.
+
+**2026-09-22 (after 0.23.0, later) — EDHREC cluster 113, [Dusk // Dawn's
 aftermath half](milestones/edhrec-dusk-dawn.md).** A split card is cast as
 ONE face (engine/splitFaces.js): `castFaceOf(card, zone)` swaps in Dusk
 from the hand ({2}{W}{W}) or the aftermath half Dawn from the graveyard

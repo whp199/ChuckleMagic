@@ -76,7 +76,8 @@ import { fixedSpellTargetSpec } from '../engine/abilities';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf } from '../engine/abilities';
 // EDHREC cluster 113 — a split card with an aftermath half is cast as one face.
-import { castFaceOf } from '../engine/splitFaces';
+import { castFaceOf, castableHalves, needsHalfChoice } from '../engine/splitFaces';
+import SplitFaceModal from './SplitFaceModal';
 import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '../engine/auras';
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
@@ -640,6 +641,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // The closed record is `CLOSED_KICKER` (module level, beside the list): the
   // shape is written once, so the closer and the initial value cannot drift.
   const [kickerPrompt, setKickerPrompt] = useState(CLOSED_KICKER);
+  // EDHREC cluster 114 — which half of a split card the player casts.
+  const [splitFacePrompt, setSplitFacePrompt] = useState(null);
 
   // Manual mana payment overlay (auto-tap fallback / X spells)
   const [manaPayment, setManaPayment] = useState(null); // { card, cost, isKicked, isCommander, reasonHint }
@@ -5491,7 +5494,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // face: the aftermath half from the graveyard, the front from anywhere
     // else (engine/splitFaces.js). Everything below — timing, cost, targets,
     // the stack item — reads the face.
-    const card = castFaceOf(physicalCard, (gameStateRef.current?.playerGraveyard || []).some(c => c.instanceId === physicalCard.instanceId) ? 'graveyard' : 'hand');
+    // EDHREC cluster 114 — a split card with two castable halves asks which
+    // one first; the answer rides the card back through this same entry.
+    const castZone = (gameStateRef.current?.playerGraveyard || []).some(c => c.instanceId === physicalCard.instanceId) ? 'graveyard' : 'hand';
+    if (needsHalfChoice(physicalCard, castZone) && physicalCard.chosenHalf == null) {
+      setSplitFacePrompt({ card: physicalCard, zone: castZone,
+        onChoose: (index) => { setSplitFacePrompt(null); handlePlayerCastSpell({ ...physicalCard, chosenHalf: index }); } });
+      return;
+    }
+    const card = castFaceOf(physicalCard, castZone);
     const timing = !sandboxMode && printedCastTimingProblem(card, gameStateRef.current, 'player');
     if (timing) {
       setGameState(prev => ({...prev, logHistory:[...prev.logHistory, `[Rules] ${card.name}: ${timing}`]}));
@@ -13019,6 +13030,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         </div>
       )}
 
+      {splitFacePrompt && (
+        <SplitFaceModal card={splitFacePrompt.card} halves={castableHalves(splitFacePrompt.card, splitFacePrompt.zone)}
+          onChoose={splitFacePrompt.onChoose} onCancel={() => setSplitFacePrompt(null)} />
+      )}
       {kickerPrompt.isOpen && (
         <div style={{
           position: 'fixed',

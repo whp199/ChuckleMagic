@@ -12,9 +12,14 @@
 // card kept whole underneath (`splitPhysical`), and every filing of a spell
 // off the stack restores it: the card that reaches the graveyard after Dusk
 // resolves is Dusk // Dawn again, with Dawn still to cast; the card Remand
-// returns to a hand is the whole card. Nothing here decides which half of a
-// split card WITHOUT aftermath is cast — that choice is not offered yet, and
-// such a card is still cast as its front face.
+// returns to a hand is the whole card.
+//
+// EDHREC cluster 114 — the half choice. A split card without aftermath may be
+// cast as EITHER half from wherever it is cast (CR 709.3): the human is asked
+// which (Tabletop's split-face prompt), an engine seat names it on the action
+// (`castFace`, the front when it names nothing), and the practice seat weighs
+// each half as its own candidate. Fuse — both halves at once for both costs —
+// is not offered; a fused card is cast as one half.
 import {spellManaValue} from './delayedMana';
 
 export const physicalOf = card => card?.splitPhysical || card;
@@ -44,14 +49,39 @@ export const splitFaceCard = (card, index) => {
     castFace: index, splitPhysical: physical };
   delete next.cardFaces;
   delete next.layout;
+  delete next.chosenHalf;
   return next;
 };
 
-/** The face a cast from `zone` is: the aftermath half from a graveyard, the front from anywhere else; a card without an aftermath half is itself. */
-export const castFaceOf = (card, zone) => {
-  const index = aftermathFaceIndex(card);
-  if (index < 0) return card;
-  return splitFaceCard(card, /graveyard/i.test(String(zone || '')) ? index : 0);
+const fromGraveyard = zone => /graveyard/i.test(String(zone || ''));
+
+/**
+ * The halves a cast from `zone` may be, as face indices: an aftermath card's
+ * front from anywhere but a graveyard and its aftermath half from one; either
+ * half of any other split card; nothing for a card that is not split.
+ */
+export const castableHalves = (card, zone) => {
+  const faces = splitFacesOf(card);
+  if (!faces) return [];
+  const aftermath = aftermathFaceIndex(card);
+  if (aftermath >= 0) return fromGraveyard(zone) ? [aftermath] : [0];
+  return faces.map((_, index) => index);
+};
+
+/** A cast that still needs its half named: a split card with two castable halves that is not yet a face. */
+export const needsHalfChoice = (card, zone) => card?.castFace == null && castableHalves(card, zone).length > 1;
+
+/**
+ * The face a cast from `zone` is: the one castable half, or the chosen one of
+ * two (the front when none is chosen, which is what an engine seat that names
+ * nothing gets). A card that is already a face, or not split, is itself.
+ */
+export const castFaceOf = (card, zone, chosen = card?.chosenHalf) => {
+  if (!card || card.castFace != null) return card;
+  const halves = castableHalves(card, zone);
+  if (halves.length === 0) return card;
+  const index = halves.includes(Number(chosen)) ? Number(chosen) : halves[0];
+  return splitFaceCard(card, index);
 };
 
 /** The physical card again, for a face leaving the stack. */

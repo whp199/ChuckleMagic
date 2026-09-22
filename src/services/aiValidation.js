@@ -38,6 +38,8 @@ import {
   seatsOf, zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
 } from '../engine/seats';
 import { chooseOpponent } from '../engine/threat';
+// EDHREC clusters 113/114 — a split card is cast as one face.
+import { castableHalves, castFaceOf } from '../engine/splitFaces';
 
 const VALID_ZONES = new Set(['hand', 'battlefield', 'graveyard', 'exile', 'library']);
 // MOVE_ZONE's zone words → the AI's own per-seat key suffixes.
@@ -307,6 +309,17 @@ export const validateAiAction = (state, action) => {
       if((state.aiGraveyard||[]).some(c=>c.instanceId===card.instanceId)&&graveyardCastOption(card,state,'ai')?.alternative&&
         (action.dashed||action.bestow||action.evoked||action.isOverloaded||action.impended))
         return {ok:false,action,reason:'CAST_SPELL: alternative casting costs cannot be combined.'};
+      // EDHREC clusters 113/114 — a split card is cast as ONE face: the half the
+      // action names when the card offers a choice (`castFace`, a half it
+      // cannot be cast as from there is refused), else the one half its zone
+      // allows. Swapped in before the targets and the cost are read, so both
+      // are the face's.
+      {
+        const zone = fromHand ? 'hand' : (state.aiGraveyard || []).some(c => c.instanceId === card.instanceId) ? 'graveyard' : 'exile';
+        if (action.castFace != null && !castableHalves(card, zone).includes(Number(action.castFace)))
+          return { ok: false, action, reason: `CAST_SPELL: "${card.name}" cannot be cast as half ${action.castFace} from there (castFace names 0 or 1 among ${JSON.stringify(castableHalves(card, zone))}).` };
+        card = castFaceOf(card, zone, action.castFace);
+      }
       // EDHREC cluster 57 — the gift promise: only a gift spell, only to a
       // live opponent (or false for none); stamped before the target spec is
       // read, since the promised form may aim elsewhere.

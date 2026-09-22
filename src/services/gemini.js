@@ -43,6 +43,8 @@ import { compiledSpellTargetSpec } from '../engine/abilities';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
+// EDHREC cluster 114 — a split card in hand is cast as one half the model names.
+import {castableHalves, splitFacesOf} from '../engine/splitFaces';
 
 /**
  * 4C (plan §8.2) — THE BOARD BUDGET, in characters of rendered prompt.
@@ -508,6 +510,14 @@ ${(() => {
   const spec=suspendCost(card);return `[ID: ${card.instanceId}] "${card.name}": ${spec.manaCost}, ${spec.count} time counters.`;
  });
  return rows.length?'\n-- CARDS YOU CAN SUSPEND --\n'+rows.join('\n')+'\nUse SUSPEND_CARD with cardId. Pay the suspend cost and exile it with time counters immediately. This is a special action, not a spell or activated ability. Upkeep removes counters through triggers; removing the last counter triggers an optional free cast. Do not choose spell targets or pay its spell costs until that cast.':'';
+})()}${(() => {
+  // EDHREC cluster 114 — a split card in hand is cast as ONE half, for that
+  // half's cost and with that half's targets; the model names it.
+  const rows=(aiHand||[]).filter(card=>castableHalves(card,'hand').length>1).map(card=>{
+    const faces=splitFacesOf(card);
+    return `[ID: ${card.instanceId}] "${card.name}": ${castableHalves(card,'hand').map(i=>`castFace ${i} = "${faces[i].name}" ${faces[i].manaCost||'{0}'}: ${String(faces[i].rulesText||'').split('\n').filter(line=>!/^fuse\b/i.test(line)).join(' ')}`).join(' · ')}`;
+  });
+  return rows.length?`\n-- SPLIT CARDS IN YOUR HAND (AI) --\nEach is cast as ONE half for that half's cost: add castFace (0 or 1) to its CAST_SPELL; without it the first half is cast. Its targets are the chosen half's.\n${rows.join('\n')}\n`:'';
 })()}${(() => {
   // 0.6.0 E12a — cards an impulse exile left castable from where they sit.
   // Listed separately because they are NOT in hand: the model must name

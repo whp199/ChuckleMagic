@@ -1,5 +1,22 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.23.0: cluster 114 — the half choice
+(2026-09-22).** [The half-choice milestone](milestones/edhrec-split-halves.md)
+casts a split card without aftermath as either half: the human is asked
+which (with Cancel), an engine seat names it on its action and the validator
+holds it to a half the card can be cast as, the practice seat weighs each
+half, the model's prompt lists both; each half costs and does what it says,
+and the whole card is filed afterwards. Fuse is not offered. Validation:
+11,504 passing tests plus one expected failure across 632 files; lint and
+the vite build pass with the standing warnings; the fixed audit, presets and
+supplied corpus are unchanged (971 executable buckets, 1,770/1,828 served
+rows, 43 gap cards; Dusk // Dawn is the only split card in any of them) with
+no regressions; three scenes driven in the dev browser through the real
+controls; a fresh four-seat Practice pod passed in 79 s with zero
+stalls or validator refusals. Left on the list: the multi-row cards in
+docs/EDHREC_GAPS.md, and fuse. 0.23.0 is still the release baseline; a new
+release needs the user. Neither support milestone is complete.
+
 **Development checkpoint after 0.23.0: cluster 113 — Dusk // Dawn's
 aftermath half (2026-09-22).** [The Dusk // Dawn milestone](milestones/edhrec-dusk-dawn.md)
 casts a split card as one face: Dusk from the hand for its own cost (four

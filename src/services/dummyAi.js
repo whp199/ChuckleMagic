@@ -143,6 +143,8 @@ import { chooseOpponent } from '../engine/threat';
 import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor } from '../engine/seats';
 import { giftOf, giftRecipients } from '../engine/gift';
 import { attackersAimedAt, attackOptionsFor } from '../engine/attackers';
+// EDHREC cluster 114 — each castable half of a split card is its own candidate.
+import { castableHalves, splitFaceCard } from '../engine/splitFaces';
 
 // EDHREC cluster 57 — the practice seat's gift promise (engine/gift.js).
 // A promise that WIDENS the target (Into the Flood Maw's "instead return
@@ -644,7 +646,16 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // casts a dash card for its dash cost (haste is the point of the
       // keyword; the return is the price); anywhere else, the printed cost.
       .map(({ card: c, cost }) => dashCostOf(c) && !resolutionCardId && gameState.activePlayer === 'ai' && gameState.currentPhase === 'main1'
-        ? { card: { ...c, dashed: true }, cost: effectiveCost(c, dashCostOf(c), gameState, 'ai') } : { card: c, cost });
+        ? { card: { ...c, dashed: true }, cost: effectiveCost(c, dashCostOf(c), gameState, 'ai') } : { card: c, cost })
+      // EDHREC cluster 114 — a split card is cast as ONE half, for that half's
+      // cost: every half the hand may cast is a candidate of its own, and the
+      // action names it (`castFace`, carried on the face).
+      .flatMap(({ card: c, cost }) => {
+        const halves = castableHalves(c, 'hand');
+        return halves.length
+          ? halves.map(index => { const face = splitFaceCard(c, index); return { card: face, cost: effectiveCost(face, parseManaCost(face.manaCost), gameState, 'ai') }; })
+          : [{ card: c, cost }];
+      });
     // 0.6.0 E12a — cards an impulse exile left castable for free. Exile is
     // owner-keyed, so the opponent's pile counts too (that is where
     // Villainous Wealth puts them). A free cast sorts to the front below
@@ -729,9 +740,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           if (!proposedPayment.ok) continue;
           const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
           if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
-          return { payment: proposedPayment, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}) } };
+          return { payment: proposedPayment, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
         }
-        return { payment: null, xValue: 0, castChoices: giftChoiceOf(card) };
+        return { payment: null, xValue: 0, castChoices: { ...giftChoiceOf(card), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
       };
       // One mode pays no escalate cost. This is only an initial mana check;
       // the actual subset and every tap are planned jointly below.
