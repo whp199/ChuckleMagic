@@ -31,11 +31,12 @@ export const observeTargetEvents = state => {
       payload:{sourceSide:item.controller,stackItemId:item.instanceId,isSpell:!item.card?.isTrigger && !item.card?.isAbility && !item.isAbility && !item.isTrigger}};
     if (item.controller !== target.seat && !isEliminated(state,target.seat)) {
       for (const cost of wardCosts(target.card,statics)) {
-        const payment=typeof cost==='number'?{cost}:{lifeCost:cost.life},label=wardPaymentText(payment);
+        // EDHREC cluster 126 — the sacrifice and discard wards ride the trigger as their own payment kinds.
+        const payment=typeof cost==='number'?{cost}:cost.sacrifice?{sacrifice:cost.sacrifice}:cost.discard?{discard:cost.discard}:{lifeCost:cost.life},label=wardPaymentText(payment);
         const copies = 1 + extraTriggerTimes(state,target.card,target.seat,event);
         for(let i=0;i<copies;i++) wards.push({instanceId:generateInstanceId('ward'),controller:target.seat,isTrigger:true,
           card:{name:`${target.card.name} Ward ${label}`,typeLine:'Triggered Ability',isTrigger:true,
-            instanceId:generateInstanceId('ward_card'),originalCard:target.card,rulesText:`Ward ${cost.life!==undefined?'— Pay ':''}${label}`},
+            instanceId:generateInstanceId('ward_card'),originalCard:target.card,rulesText:`Ward ${cost.life!==undefined?'— Pay ':cost.sacrifice||cost.discard?'— ':''}${label}`},
           ward:{...payment,who:item.controller,stackItemId:item.instanceId},targetCardId:null,countered:false});
       }
     }

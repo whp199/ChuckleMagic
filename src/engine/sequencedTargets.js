@@ -37,7 +37,7 @@ import {effectiveTypeLine} from './replacements';
 import { findPermanent, opponentsOf, zoneKey } from './seats';
 import { computeStatics, staticsFor, effectiveStats } from './statics';
 import { getStats, hasKeywordWithStatics } from '../services/rules';
-import { canTarget, wardCost } from './targeting';
+import { canTarget, wardCost, wardCosts } from './targeting';
 import { sequencedTargetSpecs, triggerTargetSpec, soleFight, resolveXAmount } from './abilities';
 // 0.9.2 fix pass — WHICH SIDE a single-target ability is aimed at, from the
 // one classifier that already answers it for the modal cast path. Imports
@@ -95,7 +95,8 @@ export const legalSequencedTargets = (state, spec, source, controller, staticsMa
  * creature and nothing charged it.
  */
 export const aiMayAim = (card, seat, controller, staticsMap = null) =>
-  seat === controller || wardCost(card, staticsMap) === 0;
+  // EDHREC cluster 126 — a ward paid with permanents or cards is withheld too.
+  seat === controller || (wardCost(card, staticsMap) === 0 && !wardCosts(card, staticsMap).some(w => w?.sacrifice || w?.discard));
 
 /**
  * What a permanent is worth on its controller's side: a creature's power plus

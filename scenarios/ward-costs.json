@@ -1,0 +1,18 @@
+{
+ "name": "ward-costs",
+ "note": "EDHREC cluster 126 — ward paid other than with mana, through the real table: the human bolts an engine seat's Valgavoth, Terror Eater and pays its ward by picking three nonland permanents in the picker, so the Bolt resolves; the human bolts Vein Ripper and picks nothing, so the Bolt is countered; with the human's Nowhere to Run on the battlefield, bolting Vein Ripper triggers no ward.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain"] },
+ "ai": { "library": ["Swamp", "Swamp", "Swamp", "Swamp"] },
+ "ai2": { "library": ["Swamp", "Swamp", "Swamp", "Swamp"] },
+ "ai3": { "library": ["Island", "Island", "Island", "Island"] }
+}

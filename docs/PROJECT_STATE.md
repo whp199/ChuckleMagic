@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.27.0: cluster 126 — ward paid other than
+with mana (2026-09-22).** [The ward milestone](milestones/edhrec-ward-costs.md):
+"Ward—Sacrifice …" and "Ward—Discard …" join the ward costs; the human pays by
+picking exactly what the ward names (or none, and the spell is countered), an
+engine seat pays with its least valuable permanents or cheapest cards and does
+not aim at such a permanent, model seats are told what targeting a warded
+permanent costs; Gold-Forged Thopteryx's legendary ward and Nowhere to Run's
+hexproof and ward suppression come from the statics layer. Validation: the full
+suite passes; the fixed audit and presets are unchanged, the supplied corpus
+reads 290/310 and 523/586, the live top 3,000 2,262/3,000 and 4,470/5,961, no
+regressions; three scenes driven in the dev browser through the real controls;
+a fresh four-seat Practice pod passed in 99 s with zero stalls or validator
+refusals. Next: the card menu redesign asked for the next release.
+
 **Development checkpoint after 0.27.0: cluster 125 — the bite and the fight
 gaps (2026-09-22).** [The bite and fight milestone](milestones/edhrec-bite-fight.md):
 the one-sided bite as the fight spell's `oneSided` shape (creature or

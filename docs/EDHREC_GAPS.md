@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 125
+# EDHREC gaps after cluster 126
 
 The fixed top-1,000 audit has 40 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -309,6 +309,14 @@ Arsonist, Giggling Skitterspike with a new block event) and Ezuri's Predation.
 The fixed set does not move (Archdruid's Charm's modes are still unread); the
 live top 3,000 reads 2,261/3,000 and 4,463/5,961, the supplied corpus 290/310
 and 522/586.
+
+[Cluster 126](milestones/edhrec-ward-costs.md) serves **ward paid other than
+with mana**: sacrifice wards (Valgavoth, Ulamog, the Defiler, Ygra, Vein
+Ripper) and the discard ward (Maha) — the human picks the permanents or cards
+or lets the spell be countered, an engine seat pays with its least valuable —
+plus Gold-Forged Thopteryx's legendary ward and Nowhere to Run. The fixed set
+does not move; the live top 3,000 reads 2,262/3,000 and 4,470/5,961, the
+supplied corpus 290/310 and 523/586.
 
 The fixed set now has 974 executable buckets and 1,776/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

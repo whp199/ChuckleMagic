@@ -13,7 +13,7 @@ import { staticsFor } from './statics';
 import { spellManaValue } from './delayedMana';
 import {CREATURE_TYPES,creatureTypeNames} from './creatureTypeEffects';
 import {grantedAfterControlLock} from './linkedControl';
-import {lifeWardCost} from './wardShape';
+import {lifeWardCost,sacrificeWardCost,discardWardCost,wardLineServed} from './wardShape';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 
@@ -31,6 +31,8 @@ const text = (card) => (card?.rulesText || '').toLowerCase();
  * reason (0.6.3 H3), so the two agree.
  */
 export const wardCost = (card, staticsMap = null) => {
+  // EDHREC cluster 126 — Nowhere to Run: "Ward abilities of those creatures don't trigger."
+  if (staticsMap && typeof staticsMap.get === 'function' && staticsMap.get(card?.instanceId)?.wardSuppressed) return 0;
   // 0.7.0 P6 — a ward the STATICS layer granted, which the record can now
   // carry with its cost. The note above records why this was withheld before:
   // grantedKeywords held the bare word, and charging {0} is not what the card
@@ -47,14 +49,19 @@ export const wardCost = (card, staticsMap = null) => {
 
 export const wardCosts = (card, staticsMap = null) => {
   const record = staticsMap ? staticsFor(staticsMap, card) : null;
+  // EDHREC cluster 126 — Nowhere to Run suppresses every ward of the creature.
+  if (record?.wardSuppressed) return [];
   const granted = record?.wardCosts || (record?.keywordParams?.ward ? [record.keywordParams.ward] : []);
   const printed = !record?.losesAbilities && hasKeyword(card, 'ward')
     ? [...String(card.rulesText || '').replace(/\([^)]*\)/g, '').matchAll(/^ward\s*\{(\d+)\}/gmi)].map(m=>Number(m[1])) : [];
   const lifePrinted=!record?.losesAbilities&&hasKeyword(card,'ward')?String(card.rulesText||'').split('\n')
     .map(lifeWardCost).filter(n=>n!==null).map(life=>({life})):[];
-  return [...printed, ...granted,...lifePrinted,...(record?.lifeWardCosts||[]).map(life=>({life}))];
+  // EDHREC cluster 126 — ward paid by sacrificing permanents or discarding cards.
+  const otherPrinted=!record?.losesAbilities&&hasKeyword(card,'ward')?String(card.rulesText||'').split('\n')
+    .flatMap(line=>{const sac=sacrificeWardCost(line),dis=discardWardCost(line);return [...(sac?[{sacrifice:sac}]:[]),...(dis?[{discard:dis}]:[])];}):[];
+  return [...printed, ...granted,...lifePrinted,...(record?.lifeWardCosts||[]).map(life=>({life})),...otherPrinted];
 };
-export const wardClauseServed=card=>lifeWardCost(card?.rulesText)!==null;
+export const wardClauseServed=card=>wardLineServed(card?.rulesText);
 
 /**
  * Shroud / hexproof, from the printed keyword OR the continuous-effects layer.
@@ -157,7 +164,10 @@ export const canTarget = (source, sourceController, target, targetController, st
   if (!target) return false;
   const sameSide = sourceController === targetController;
   if (hasShroud(target, staticsMap)) return false;
-  if (!sameSide && hasHexproof(target, staticsMap)) return false;
+  // EDHREC cluster 126 — Nowhere to Run: "Creatures your opponents control can
+  // be the targets of spells and abilities as though they didn't have hexproof."
+  if (!sameSide && hasHexproof(target, staticsMap) &&
+      !(staticsMap && typeof staticsMap.get === 'function' && staticsMap.get(target.instanceId)?.hexproofIgnored)) return false;
   if (hasProtectionFromSource(target, source, staticsMap, { onStack: !source?.wasCast })) return false;
   return true;
 };

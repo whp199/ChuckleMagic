@@ -1582,6 +1582,39 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // have ward {1}" (Innkeeper's Talent's level 2): a keyword-only grant
         // gated on the target carrying a counter of any kind, read live each
         // time the map is built. The Class level gates the sentence upstream.
+        // EDHREC cluster 126 — Nowhere to Run: "Creatures your opponents
+        // control can be the targets of spells and abilities as though they
+        // didn't have hexproof. Ward abilities of those creatures don't
+        // trigger." Stamped on every other seat's creatures; canTarget and
+        // the ward readers (targeting.js) honour the stamps.
+        const hexproofIgnored = /^creatures your opponents control can be the targets of spells and abilities as though they didn'?t have hexproof$/i.test(sentence);
+        const wardSuppressed = /^ward abilities of those creatures don'?t trigger$/i.test(sentence);
+        if (hexproofIgnored || wardSuppressed) {
+          seatsOf(state).filter(s => s !== side).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []).forEach(target => {
+            if (!isCreature(target)) return;
+            const rec = ensure(target.instanceId);
+            if (hexproofIgnored) rec.hexproofIgnored = true;
+            if (wardSuppressed) rec.wardSuppressed = true;
+          });
+          return;
+        }
+        // EDHREC cluster 126 — "Each legendary permanent you control has ward
+        // {2}" (Gold-Forged Thopteryx): the grant path for a legendary subject.
+        const legendaryGrant = sentence.match(/^each legendary (permanent|creature) you control has (.+)$/i);
+        if (legendaryGrant) {
+          if (conditionalTail(legendaryGrant[2])) return;
+          const kws = expressibleKeywords(legendaryGrant[2], parseKeywords(legendaryGrant[2]));
+          const params = keywordParamsFrom(legendaryGrant[2]);
+          if (kws.length === 0 && Object.keys(params).length === 0) return;
+          field.forEach(target => {
+            if (target.phasedOut || !/\blegendary\b/i.test(effectiveTypeLine(target))) return;
+            if (/creature/i.test(legendaryGrant[1]) && !isCreature(target)) return;
+            const rec = ensure(target.instanceId);
+            grantParams(rec, params, source);
+            grantKeywords(rec, kws, source);
+          });
+          return;
+        }
         // EDHREC cluster 123 — "creatures you control with toxic have
         // lifelink" (Skrelv's Hive, corrupted): a keyword-only grant gated on
         // the target having toxic (engine/toxic.js), read live.
@@ -3031,6 +3064,13 @@ export const ownsStaticGrant = (card) => {
     }
     // EDHREC cluster 108 — MIRRORS the scan's countered-permanent grant
     // (Innkeeper's Talent's ward for permanents with counters). Edit both.
+    // EDHREC cluster 126 — MIRRORS the scan's Nowhere to Run stamps and the
+    // legendary grant. Edit both.
+    if (/^creatures your opponents control can be the targets of spells and abilities as though they didn'?t have hexproof$/i.test(sentence) ||
+        /^ward abilities of those creatures don'?t trigger$/i.test(sentence)) return true;
+    const legendaryGrant = sentence.match(/^each legendary (permanent|creature) you control has (.+)$/i);
+    if (legendaryGrant) return !conditionalTail(legendaryGrant[2]) &&
+      (expressibleKeywords(legendaryGrant[2], parseKeywords(legendaryGrant[2])).length > 0 || Object.keys(keywordParamsFrom(legendaryGrant[2])).length > 0);
     // EDHREC cluster 123 — MIRRORS the scan's toxic-gated grant. Edit both.
     const toxicGrant = sentence.match(/^creatures you control with toxic have (.+)$/i);
     if (toxicGrant) return !conditionalTail(toxicGrant[1]) && expressibleKeywords(toxicGrant[1], parseKeywords(toxicGrant[1])).length > 0;
