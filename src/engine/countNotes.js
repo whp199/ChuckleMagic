@@ -26,8 +26,12 @@ const SCOPES = {
 export const describeCount = (xFrom) => {
   switch (xFrom?.kind) {
     case 'count': {
+      if (xFrom.metric === 'sum') return xFrom.parts.map(describeCount).join(' and ');
       if (xFrom.metric) return { lifeTotal: 'your life total', devotion: 'your devotion', colorsAmong: 'colors among your permanents',
-        tribalMax: 'your largest creature type', sameNameMax: 'your largest set of same-named permanents' }[xFrom.metric] || 'the count';
+        tribalMax: 'your largest creature type', sameNameMax: 'your largest set of same-named permanents',
+        attachedToCreature: 'your Auras attached to creatures', greatestMv: `the greatest mana value among your ${xFrom.filter || 'permanents'}`,
+        attachedToSubject: 'Auras and Equipment attached to it', subjectCounters: 'counters on it', sourceCounters: 'counters on the source',
+        sameNameAsSubject: 'others with its name' }[xFrom.metric] || 'the count';
       const noun = [...(xFrom.qualifiers || []).map(q => `${q.neg ? 'non' : ''}${q.word}`),
         Array.isArray(xFrom.filter) ? xFrom.filter.join(' or ') : xFrom.filter || 'cards'].join(' ');
       return `${xFrom.excludeSelf ? 'other ' : ''}${noun} ${SCOPES[`${xFrom.zone}:${xFrom.of}`] || ''}`.trim();

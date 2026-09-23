@@ -177,7 +177,11 @@ const promptTypeLine = (card, statics) => {
 };
 
 const statNote = (c, staticsMap = null) => {
-  const grants = activeAttackGrants(c, staticsMap).map((grant,index) => ` | Until end of turn: ${attackGrantAbility(grant,index).raw}`).join('');
+  // EDHREC cluster 138 — a floor on the blockers' power (Wrecking Ball Arm):
+  // the validator refuses a smaller blocker, so the model is told.
+  const floor = staticsMap?.get?.(c.instanceId)?.minBlockerPower;
+  const grants = activeAttackGrants(c, staticsMap).map((grant,index) => ` | Until end of turn: ${attackGrantAbility(grant,index).raw}`).join('') +
+    (Number.isFinite(floor) ? ` | BLOCK LIMIT: only creatures with power ${floor} or greater can block it` : '');
   if (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined) {
     if(!/\bcreature\b/i.test(effectiveTypeLine(c,staticsMap)))return grants;
     const eff=getStats(c,staticsMap?.get?.(c.instanceId));

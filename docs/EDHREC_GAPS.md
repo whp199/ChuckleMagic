@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 137
+# EDHREC gaps after cluster 138
 
 The fixed top-1,000 audit has 37 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -459,7 +459,22 @@ effect**:
 The fixed set is unchanged; the live top 3,000 reads 2,353/3,000 and
 4,660/5,935.
 
-The fixed set now has 976 executable buckets and 1,782/1,825 served rows
+[Cluster 138](milestones/edhrec-statics-138.md) serves **static power and
+toughness counts**:
+- counting statics (Ethereal Armor, Lion Sash, Sage's Reverie, Jarad, Multani,
+  Kor Spiritdancer, Beanstalk Giant, Haughty Djinn, Daxos, Renata, Karn);
+- per-creature anthems and +X lords (Bruenor, Heroes' Podium, Toxrill, Mirror
+  Box, Jodah);
+- layer-7b base sets (Wrecking Ball Arm, Super State, Aettir and Priwen, Maha,
+  Porcelain Gallery);
+- tokens with a quoted definition (Wrenn and Seven, Thousand Moons Smithy);
+- the legend-rule exemption (Mirror Box, Sakashima).
+
+The audit now refuses attach sentences it half reads (Colossus Hammer,
+Eldrazi Conscription, Dance of the Dead, Blade of Selves). The fixed set reads
+1,781/1,825; the live top 3,000 reads 2,363/3,000 and 4,683/5,935.
+
+The fixed set now has 976 executable buckets and 1,781/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).
@@ -508,22 +523,19 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Opposition Agent | 1/3 |
 | Saw in Half | 0/1 |
 | Tibalt's Trickery | 0/1 |
-
 | Hydroelectric Specimen // Hydroelectric Laboratory | 4/5 |
 | Mangara, the Diplomat | 2/3 |
 | Torment of Hailfire | 0/1 |
 | Archdruid's Charm | 0/1 |
-| Jeska's Will | 0/1 |
 | Caretaker's Talent | 4/5 |
 | Windbrisk Heights | 2/4 |
 | Springheart Nantuko | 1/2 |
 | Curse of Opulence | 1/2 |
 | Spelunking | 0/2 |
 | Chimil, the Inner Sun | 1/2 |
-
 | Coruscation Mage | 1/2 |
 | Liliana, Dreadhorde General | 3/4 |
-
+| Colossus Hammer | 1/2 |
 | Beseech the Mirror | 0/2 |
 | Throne of Eldraine | 2/3 |
 | Bear Umbra | 1/3 |
@@ -531,8 +543,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Blade of Selves | 1/2 |
 | Buster Sword | 2/3 |
 | Nature's Rhythm | 1/2 |
-
-
 | Kodama of the East Tree | 2/3 |
-| Evendo, Waking Haven | 2/4 |
 | The Soul Stone | 3/4 |
+

@@ -1684,6 +1684,10 @@ const entryQualifierReadable = text => {
 };
 export const triggerReachable = (card, ability) => {
   if (/\benters\b/i.test(ability?.trigger || '') && !entryQualifierReadable(ability.trigger)) return false;
+  // EDHREC cluster 138 — "Whenever you cycle or discard another card"
+  // (Archfiend of Ifnir): a discard paid as a cost (cycling's) emits no
+  // discard event yet, so the header is unread rather than half served.
+  if (/\bcycle or discard\b/i.test(String(ability?.trigger || ''))) return false;
   // EDHREC cluster 137 — a header that folds in an optional instruction and a
   // reflexive trigger ("Whenever you attack, you may sacrifice another
   // creature. When you do", Caesar) fires the payoff on the event alone: the

@@ -138,7 +138,9 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   const restrictions=staticsFor(staticsMap,attacker);
   const attackerPower=getStats(attacker,restrictions).power;
   const blockerPower=getStats(blocker,staticsFor(staticsMap,blocker)).power;
-  if(Number.isFinite(restrictions.minBlockerPower)&&blockerPower<restrictions.minBlockerPower)
+  // A blocking restriction is checked as blockers are declared (CR 509.1b),
+  // never again at damage: a block legal then stays.
+  if(!atDamage&&Number.isFinite(restrictions.minBlockerPower)&&blockerPower<restrictions.minBlockerPower)
     return `"${blocker.name}" can't block "${attacker.name}" because its power is less than ${restrictions.minBlockerPower}.`;
   if(restrictions.powerBlockRestrictions?.some(r=>attackerPower<=r.attackerMax&&blockerPower>=r.blockerMin))
     return `"${blocker.name}" can't block "${attacker.name}" because of their power.`;

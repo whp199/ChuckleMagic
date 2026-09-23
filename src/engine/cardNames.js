@@ -2,6 +2,21 @@
 // leaf is shared by entry choices, the lookup UI, and named-card restrictions.
 export const normalizeCardName = name => String(name || '').trim().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').toLowerCase();
 
+/**
+ * EDHREC cluster 138 — the names a card's own text calls it by: its front
+ * face ("Beanstalk Giant" of "Beanstalk Giant // Fertile Footsteps"), the part
+ * before a comma ("Jarad" of "Jarad, Golgari Lich Lord"), and a legendary
+ * card's first name ("Samwise" of "Samwise the Stouthearted"). One rule for
+ * the compiler's `namesCard` and the statics' self subjects.
+ */
+export const selfNamesOf = (card) => {
+  const front = String(card?.name || '').split(' // ')[0].replace(/[‘’]/g, "'").trim();
+  if (!front) return [];
+  const short = front.split(',')[0].trim();
+  const first = /legendary/i.test(card?.typeLine || '') ? short.split(/\s+(?:the|of)\s+/i)[0].trim() : null;
+  return [...new Set([front, short, first].filter(Boolean))];
+};
+
 /** Eligible individual printed names; a combined Scryfall name is not a choice. */
 export const cardNameChoicesForCard = (card, {nonland = false} = {}) => {
   if (!card || card.isToken || card.faceDown || card.isFaceDown) return [];

@@ -1,5 +1,43 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.29.0: cluster 138 — static power and
+toughness counts (2026-09-23).** [The milestone](milestones/edhrec-statics-138.md):
+- **Counts that stay true.** The count vocabulary learns a graveyard union, a
+  sum, Auras attached to a creature and the greatest mana value. The statics
+  read four subject-relative counts (`relativeCountOf`, `evaluateStaticCount`:
+  attached Auras/Equipment, counters on it or on the source, same name). One
+  name rule (`cardNames.selfNamesOf`) backs `namesCard` and the CDA subject.
+  Toughness-only CDAs read.
+- **Per creature.** Per-creature anthems (`perSubjectCountOf`: Bruenor,
+  Heroes' Podium, Toxrill, Mirror Box), "Each … you control gets" lords, and
+  +X/+X lords (`lordXOf`: Jodah).
+- **Layer 7b.** Base sets (`attachBaseOf`, `massBaseOf`: Wrecking Ball Arm,
+  Super State, Aettir, Maha, Porcelain Gallery) are applied after every 7a
+  stamp, in timestamp order, with a toughness-only stamp.
+- **Game bug fixed.** Wrecking Ball Arm's "can't be blocked by creatures with
+  power 2 or less" is a blocker floor, not unblockable.
+- **Honesty.** `attachSentenceRest` makes the audit refuse attach sentences it
+  half reads (Colossus Hammer, Eldrazi Conscription, Dance of the Dead, Blade
+  of Selves).
+- **Also:** tokens with a quoted definition (Wrenn and Seven, the Smithy);
+  Toxrill's sweep on other seats; the legend-rule exemption (Mirror Box,
+  Sakashima).
+
+A review found six defects, fixed with tests:
+- a Ring-bearer was legendary to counts but not to subjects;
+- a later Oko +1 lost to older base sets;
+- Archfiend of Ifnir's cycle-or-discard trigger never fires, so it is left
+  unread;
+- the practice seat's walker budget read printed power;
+- the practice seat put a helpful Aura on an opponent's Kor;
+- the blocker floor was re-checked at damage.
+
+Validation: 12,165 passing tests plus one expected failure across 663 files
+(39 new). The fixed audit reads 976/1,000 and 1,781/1,825 (Colossus Hammer
+honestly partial). The live top 3,000 reads 2,363/3,000 and 4,683/5,935. Eleven
+scenes were driven. Four-seat Practice pods passed in 100 s and 114 s. Next:
+release 0.30.0 (clusters 134–138).
+
 **Development checkpoint after 0.29.0: cluster 137 — counts that size an
 effect (2026-09-23).** [The milestone](milestones/edhrec-counts-137.md):
 - **Vocabulary.** The shared count (`parseCountPhrase`) reads a closed list

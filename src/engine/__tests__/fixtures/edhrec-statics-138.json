@@ -1,0 +1,1706 @@
+{
+ "source": "Scryfall oracle text via the local card cache",
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Ethereal Armor",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +1/+1 for each enchantment you control and has first strike.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Lion Sash",
+   "typeLine": "Artifact Creature — Equipment Cat",
+   "rulesText": "{W}: Exile target card from a graveyard. If it was a permanent card, put a +1/+1 counter on this permanent.\nEquipped creature gets +1/+1 for each +1/+1 counter on this Equipment.\nReconfigure {2} ({2}: Attach to target creature you control; or unattach from a creature. Reconfigure only as a sorcery. While attached, this isn't a creature.)",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Reconfigure"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Sage's Reverie",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nWhen this Aura enters, draw a card for each Aura you control that's attached to a creature.\nEnchanted creature gets +1/+1 for each Aura you control that's attached to a creature.",
+   "manaCost": "{3}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Jarad, Golgari Lich Lord",
+   "typeLine": "Legendary Creature — Zombie Elf",
+   "rulesText": "Jarad gets +1/+1 for each creature card in your graveyard.\n{1}{B}{G}, Sacrifice another creature: Each opponent loses life equal to the sacrificed creature's power.\nSacrifice a Swamp and a Forest: Return this card from your graveyard to your hand.",
+   "manaCost": "{B}{B}{G}{G}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B",
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Multani, Yavimaya's Avatar",
+   "typeLine": "Legendary Creature — Elemental Avatar",
+   "rulesText": "Reach, trample\nMultani gets +1/+1 for each land you control and each land card in your graveyard.\n{1}{G}, Return two lands you control to their owner's hand: Return this card from your graveyard to your hand.",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "0",
+   "toughness": "0",
+   "loyalty": null,
+   "keywords": [
+    "Reach",
+    "Trample"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Kor Spiritdancer",
+   "typeLine": "Creature — Kor Wizard",
+   "rulesText": "This creature gets +2/+2 for each Aura attached to it.\nWhenever you cast an Aura spell, you may draw a card.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": "0",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Beanstalk Giant // Fertile Footsteps",
+   "typeLine": "Creature — Giant",
+   "rulesText": "Beanstalk Giant's power and toughness are each equal to the number of lands you control.",
+   "manaCost": "{6}{G}",
+   "cmc": 7,
+   "power": "*",
+   "toughness": "*",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "adventure",
+   "backRulesText": "Search your library for a basic land card, put it onto the battlefield, then shuffle. (Then exile this card. You may cast the creature later from exile.)",
+   "cardFaces": [
+    {
+     "name": "Beanstalk Giant",
+     "keywords": [],
+     "typeLine": "Creature — Giant",
+     "rulesText": "Beanstalk Giant's power and toughness are each equal to the number of lands you control.",
+     "manaCost": "{6}{G}",
+     "power": "*",
+     "toughness": "*"
+    },
+    {
+     "name": "Fertile Footsteps",
+     "keywords": [],
+     "typeLine": "Sorcery — Adventure",
+     "rulesText": "Search your library for a basic land card, put it onto the battlefield, then shuffle. (Then exile this card. You may cast the creature later from exile.)",
+     "manaCost": "{2}{G}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Haughty Djinn",
+   "typeLine": "Creature — Djinn",
+   "rulesText": "Flying\nHaughty Djinn's power is equal to the number of instant and sorcery cards in your graveyard.\nInstant and sorcery spells you cast cost {1} less to cast.",
+   "manaCost": "{1}{U}{U}",
+   "cmc": 3,
+   "power": "*",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Daxos, Blessed by the Sun",
+   "typeLine": "Legendary Enchantment Creature — Demigod",
+   "rulesText": "Daxos's toughness is equal to your devotion to white. (Each {W} in the mana costs of permanents you control counts toward your devotion to white.)\nWhenever another creature you control enters or dies, you gain 1 life.",
+   "manaCost": "{W}{W}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "*",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Renata, Called to the Hunt",
+   "typeLine": "Legendary Enchantment Creature — Demigod",
+   "rulesText": "Renata's power is equal to your devotion to green. (Each {G} in the mana costs of permanents you control counts toward your devotion to green.)\nEach other creature you control enters with an additional +1/+1 counter on it.",
+   "manaCost": "{2}{G}{G}",
+   "cmc": 4,
+   "power": "*",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Bruenor Battlehammer",
+   "typeLine": "Legendary Creature — Dwarf Warrior",
+   "rulesText": "Each creature you control gets +2/+0 for each Equipment attached to it.\nYou may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.",
+   "manaCost": "{2}{R}{W}",
+   "cmc": 4,
+   "power": "5",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Heroes' Podium",
+   "typeLine": "Legendary Artifact",
+   "rulesText": "Each legendary creature you control gets +1/+1 for each other legendary creature you control.\n{X}, {T}: Look at the top X cards of your library. You may reveal a legendary creature card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+   "manaCost": "{5}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Toxrill, the Corrosive",
+   "typeLine": "Legendary Creature — Slug Horror",
+   "rulesText": "At the beginning of each end step, put a slime counter on each creature you don't control.\nCreatures you don't control get -1/-1 for each slime counter on them.\nWhenever a creature you don't control with a slime counter on it dies, create a 1/1 black Slug creature token.\n{U}{B}, Sacrifice a Slug: Draw a card.",
+   "manaCost": "{5}{B}{B}",
+   "cmc": 7,
+   "power": "7",
+   "toughness": "7",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Mirror Box",
+   "typeLine": "Artifact",
+   "rulesText": "The \"legend rule\" doesn't apply to permanents you control.\nEach legendary creature you control gets +1/+1.\nEach nontoken creature you control gets +1/+1 for each other creature you control with the same name as that creature.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Jodah, the Unifier",
+   "typeLine": "Legendary Creature — Human Wizard",
+   "rulesText": "Legendary creatures you control get +X/+X, where X is the number of legendary creatures you control.\nWhenever you cast a legendary spell from your hand, exile cards from the top of your library until you exile a legendary nonland card with lesser mana value. You may cast that card without paying its mana cost. Put the rest on the bottom of your library in a random order.",
+   "manaCost": "{W}{U}{B}{R}{G}",
+   "cmc": 5,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B",
+    "G",
+    "R",
+    "U",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Wrenn and Seven",
+   "typeLine": "Legendary Planeswalker — Wrenn",
+   "rulesText": "+1: Reveal the top four cards of your library. Put all land cards revealed this way into your hand and the rest into your graveyard.\n0: Put any number of land cards from your hand onto the battlefield tapped.\n−3: Create a green Treefolk creature token with reach and \"This token's power and toughness are each equal to the number of lands you control.\"\n−8: Return all permanent cards from your graveyard to your hand. You get an emblem with \"You have no maximum hand size.\"",
+   "manaCost": "{3}{G}{G}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": "5",
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Thousand Moons Smithy // Barracks of the Thousand",
+   "typeLine": "Legendary Artifact",
+   "rulesText": "When Thousand Moons Smithy enters, create a white Gnome Soldier artifact creature token with \"This token's power and toughness are each equal to the number of artifacts and/or creatures you control.\"\nAt the beginning of your first main phase, you may tap five untapped artifacts and/or creatures you control. If you do, transform Thousand Moons Smithy.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "transform",
+   "backRulesText": "(Transforms from Thousand Moons Smithy.)\n{T}: Add {W}.\nWhenever you cast an artifact or creature spell using mana produced by Barracks of the Thousand, create a white Gnome Soldier artifact creature token with \"This token's power and toughness are each equal to the number of artifacts and/or creatures you control.\"",
+   "cardFaces": [
+    {
+     "name": "Thousand Moons Smithy",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Legendary Artifact",
+     "rulesText": "When Thousand Moons Smithy enters, create a white Gnome Soldier artifact creature token with \"This token's power and toughness are each equal to the number of artifacts and/or creatures you control.\"\nAt the beginning of your first main phase, you may tap five untapped artifacts and/or creatures you control. If you do, transform Thousand Moons Smithy.",
+     "manaCost": "{2}{W}{W}",
+     "colors": [
+      "W"
+     ]
+    },
+    {
+     "name": "Barracks of the Thousand",
+     "keywords": [],
+     "typeLine": "Legendary Artifact Land",
+     "rulesText": "(Transforms from Thousand Moons Smithy.)\n{T}: Add {W}.\nWhenever you cast an artifact or creature spell using mana produced by Barracks of the Thousand, create a white Gnome Soldier artifact creature token with \"This token's power and toughness are each equal to the number of artifacts and/or creatures you control.\"",
+     "manaCost": "",
+     "colors": []
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Karn, Legacy Reforged",
+   "typeLine": "Legendary Artifact Creature — Golem",
+   "rulesText": "Karn's power and toughness are each equal to the greatest mana value among artifacts you control.\nAt the beginning of your upkeep, add {C} for each artifact you control. This mana can't be spent to cast nonartifact spells. Until end of turn, you don't lose this mana as steps and phases end.",
+   "manaCost": "{5}",
+   "cmc": 5,
+   "power": "*",
+   "toughness": "*",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Aettir and Priwen",
+   "typeLine": "Legendary Artifact — Equipment",
+   "rulesText": "Equipped creature has base power and toughness X/X, where X is your life total.\nEquip {5}",
+   "manaCost": "{6}",
+   "cmc": 6,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Dollmaker's Shop // Porcelain Gallery",
+   "typeLine": "Enchantment — Room",
+   "rulesText": "Whenever one or more non-Toy creatures you control attack a player, create a 1/1 white Toy artifact creature token.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)",
+   "manaCost": "{1}{W} // {4}{W}{W}",
+   "cmc": 8,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "split",
+   "backRulesText": "Creatures you control have base power and toughness each equal to the number of creatures you control.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)",
+   "cardFaces": [
+    {
+     "name": "Dollmaker's Shop",
+     "keywords": [],
+     "typeLine": "Enchantment — Room",
+     "rulesText": "Whenever one or more non-Toy creatures you control attack a player, create a 1/1 white Toy artifact creature token.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)",
+     "manaCost": "{1}{W}"
+    },
+    {
+     "name": "Porcelain Gallery",
+     "keywords": [],
+     "typeLine": "Enchantment — Room",
+     "rulesText": "Creatures you control have base power and toughness each equal to the number of creatures you control.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)",
+     "manaCost": "{4}{W}{W}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Maha, Its Feathers Night",
+   "typeLine": "Legendary Creature — Elemental Bird",
+   "rulesText": "Flying, trample\nWard—Discard a card.\nCreatures your opponents control have base toughness 1.",
+   "manaCost": "{3}{B}{B}",
+   "cmc": 5,
+   "power": "6",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Trample",
+    "Ward"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Sakashima of a Thousand Faces",
+   "typeLine": "Legendary Creature — Human Rogue",
+   "rulesText": "You may have Sakashima enter as a copy of another creature you control, except it has Sakashima's other abilities.\nThe \"legend rule\" doesn't apply to permanents you control.\nPartner (You can have two commanders if both have partner.)",
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Partner"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Archfiend of Ifnir",
+   "typeLine": "Creature — Demon",
+   "rulesText": "Flying\nWhenever you cycle or discard another card, put a -1/-1 counter on each creature your opponents control.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+   "manaCost": "{3}{B}{B}",
+   "cmc": 5,
+   "power": "5",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Cycling"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Colossus Hammer",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +10/+10 and loses flying.\nEquip {8} ({8}: Attach to target creature you control. Equip only as a sorcery.)",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Eldrazi Conscription",
+   "typeLine": "Kindred Enchantment — Eldrazi Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +10/+10 and has trample and annihilator 2. (Whenever it attacks, defending player sacrifices two permanents of their choice.)",
+   "manaCost": "{8}",
+   "cmc": 8,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_25",
+   "owner": "player",
+   "name": "Dance of the Dead",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Put enchanted creature card onto the battlefield tapped under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets +1/+1 and doesn't untap during its controller's untap step.\nAt the beginning of the upkeep of enchanted creature's controller, that player may pay {1}{B}. If the player does, untap that creature.",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_26",
+   "owner": "player",
+   "name": "Bloodthirsty Blade",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +2/+0 and is goaded. (It attacks each combat if able and attacks a player other than you if able.)\n{1}: Attach this Equipment to target creature an opponent controls. Activate only as a sorcery.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Goad"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_27",
+   "owner": "player",
+   "name": "Super State",
+   "typeLine": "Legendary Enchantment — Aura",
+   "rulesText": "Enchant creature you control\nEnchanted creature has base power and toughness 9/9 and has flying, first strike, trample, and haste.\nWhenever enchanted creature deals combat damage to an opponent, it deals that much damage to each other opponent.",
+   "manaCost": "{7}",
+   "cmc": 7,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "First strike",
+    "Trample",
+    "Enchant"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_28",
+   "owner": "player",
+   "name": "Wrecking Ball Arm",
+   "typeLine": "Legendary Artifact — Equipment",
+   "rulesText": "Equipped creature has base power and toughness 7/7 and can't be blocked by creatures with power 2 or less.\nEquip legendary creature {3}\nEquip {7}",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_29",
+   "owner": "player",
+   "name": "Shiny Impetus",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +2/+2 and is goaded. (It attacks each combat if able and attacks a player other than you if able.)\nWhenever enchanted creature attacks, you create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Goad",
+    "Treasure",
+    "Enchant"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_30",
+   "owner": "player",
+   "name": "Parasitic Impetus",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +2/+2 and is goaded. (It attacks each combat if able and attacks a player other than you if able.)\nWhenever enchanted creature attacks, its controller loses 2 life and you gain 2 life.",
+   "manaCost": "{2}{B}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Goad",
+    "Enchant"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_31",
+   "owner": "player",
+   "name": "Ghoulish Impetus",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +1/+1, has deathtouch, and is goaded. (It attacks each combat if able and attacks a player other than you if able.)\nWhen enchanted creature dies, return this card to the battlefield at the beginning of the next end step.",
+   "manaCost": "{2}{B}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Goad",
+    "Enchant"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_32",
+   "owner": "player",
+   "name": "Sword of Feast and Famine",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +2/+2 and has protection from black and from green.\nWhenever equipped creature deals combat damage to a player, that player discards a card and you untap all lands you control.\nEquip {2}",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_33",
+   "owner": "player",
+   "name": "Sword of Fire and Ice",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +2/+2 and has protection from red and from blue.\nWhenever equipped creature deals combat damage to a player, this Equipment deals 2 damage to any target and you draw a card.\nEquip {2}",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_34",
+   "owner": "player",
+   "name": "Commander's Plate",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +3/+3 and has protection from each color that's not in your commander's color identity.\nEquip commander {3}\nEquip {5}",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_35",
+   "owner": "player",
+   "name": "Banner of Kinship",
+   "typeLine": "Artifact",
+   "rulesText": "As this artifact enters, choose a creature type. This artifact enters with a fellowship counter on it for each creature you control of the chosen type.\nCreatures you control of the chosen type get +1/+1 for each fellowship counter on this artifact.",
+   "manaCost": "{5}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_36",
+   "owner": "player",
+   "name": "Door of Destinies",
+   "typeLine": "Artifact",
+   "rulesText": "As this artifact enters, choose a creature type.\nWhenever you cast a spell of the chosen type, put a charge counter on this artifact.\nCreatures you control of the chosen type get +1/+1 for each charge counter on this artifact.",
+   "manaCost": "{4}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_37",
+   "owner": "player",
+   "name": "Angelic Destiny",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +4/+4, has flying and first strike, and is an Angel in addition to its other types.\nWhen enchanted creature dies, return this card to its owner's hand.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_38",
+   "owner": "player",
+   "name": "Jetmir, Nexus of Revels",
+   "typeLine": "Legendary Creature — Cat Demon",
+   "rulesText": "Creatures you control get +1/+0 and have vigilance as long as you control three or more creatures.\nCreatures you control also get +1/+0 and have trample as long as you control six or more creatures.\nCreatures you control also get +1/+0 and have double strike as long as you control nine or more creatures.",
+   "manaCost": "{1}{R}{G}{W}",
+   "cmc": 4,
+   "power": "5",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G",
+    "R",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_39",
+   "owner": "player",
+   "name": "Rhythm of the Wild",
+   "typeLine": "Enchantment",
+   "rulesText": "Creature spells you control can't be countered.\nNontoken creatures you control have riot. (They enter with your choice of a +1/+1 counter or haste.)",
+   "manaCost": "{1}{R}{G}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G",
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_40",
+   "owner": "player",
+   "name": "The Reaver Cleaver",
+   "typeLine": "Legendary Artifact — Equipment",
+   "rulesText": "Equipped creature gets +1/+1 and has trample and \"Whenever this creature deals combat damage to a player or planeswalker, create that many Treasure tokens.\"\nEquip {3}",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Treasure",
+    "Equip"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_41",
+   "owner": "player",
+   "name": "Thran Power Suit",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +1/+1 for each Aura and Equipment attached to it and has ward {2}. (Whenever equipped creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {2}.)\nEquip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_42",
+   "owner": "player",
+   "name": "Mantle of the Ancients",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature you control\nWhen this Aura enters, return any number of target Aura and/or Equipment cards from your graveyard to the battlefield attached to enchanted creature.\nEnchanted creature gets +1/+1 for each Aura and Equipment attached to it.",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_43",
+   "owner": "player",
+   "name": "Blackblade Reforged",
+   "typeLine": "Legendary Artifact — Equipment",
+   "rulesText": "Equipped creature gets +1/+1 for each land you control.\nEquip legendary creature {3}\nEquip {7}",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_44",
+   "owner": "player",
+   "name": "Ancestral Mask",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +2/+2 for each other enchantment on the battlefield.",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_45",
+   "owner": "player",
+   "name": "Conqueror's Flail",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +1/+1 for each color among permanents you control.\nAs long as this Equipment is attached to a creature, your opponents can't cast spells during your turn.\nEquip {2}",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_46",
+   "owner": "player",
+   "name": "All That Glitters",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +1/+1 for each artifact and/or enchantment you control.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_47",
+   "owner": "player",
+   "name": "Cultivator Colossus",
+   "typeLine": "Creature — Plant Beast",
+   "rulesText": "Trample\nCultivator Colossus's power and toughness are each equal to the number of lands you control.\nWhen this creature enters, you may put a land card from your hand onto the battlefield tapped. If you do, draw a card and repeat this process.",
+   "manaCost": "{4}{G}{G}{G}",
+   "cmc": 7,
+   "power": "*",
+   "toughness": "*",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_48",
+   "owner": "player",
+   "name": "Psychosis Crawler",
+   "typeLine": "Artifact Creature — Phyrexian Horror",
+   "rulesText": "Psychosis Crawler's power and toughness are each equal to the number of cards in your hand.\nWhenever you draw a card, each opponent loses 1 life.",
+   "manaCost": "{5}",
+   "cmc": 5,
+   "power": "*",
+   "toughness": "*",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_49",
+   "owner": "player",
+   "name": "Adeline, Resplendent Cathar",
+   "typeLine": "Legendary Creature — Human Knight",
+   "rulesText": "Vigilance\nAdeline's power is equal to the number of creatures you control.\nWhenever you attack, for each opponent, create a 1/1 white Human creature token that's tapped and attacking that player or a planeswalker they control.",
+   "manaCost": "{1}{W}{W}",
+   "cmc": 3,
+   "power": "*",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_50",
+   "owner": "player",
+   "name": "Bronze Guardian",
+   "typeLine": "Artifact Creature — Golem",
+   "rulesText": "Double strike\nWard {2} (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {2}.)\nOther artifacts you control have ward {2}.\nBronze Guardian's power is equal to the number of artifacts you control.",
+   "manaCost": "{4}{W}",
+   "cmc": 5,
+   "power": "*",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Ward",
+    "Double strike"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_51",
+   "owner": "player",
+   "name": "Nighthawk Scavenger",
+   "typeLine": "Creature — Vampire Rogue",
+   "rulesText": "Flying, deathtouch, lifelink\nNighthawk Scavenger's power is equal to 1 plus the number of card types among cards in your opponents' graveyards.",
+   "manaCost": "{1}{B}{B}",
+   "cmc": 3,
+   "power": "1+*",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Deathtouch",
+    "Flying",
+    "Lifelink"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_52",
+   "owner": "player",
+   "name": "Moraug, Fury of Akoum",
+   "typeLine": "Legendary Creature — Minotaur Warrior",
+   "rulesText": "Each creature you control gets +1/+0 for each time it has attacked this turn.\nLandfall — Whenever a land you control enters, if it's your main phase, there's an additional combat phase after this phase. At the beginning of that combat, untap all creatures you control.",
+   "manaCost": "{4}{R}{R}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Landfall"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_53",
+   "owner": "player",
+   "name": "Whispersilk Cloak",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature can't be blocked and has shroud. (It can't be the target of spells or abilities.)\nEquip {2}",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_54",
+   "owner": "player",
+   "name": "Aqueous Form",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature can't be blocked.\nWhenever enchanted creature attacks, scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
+   "manaCost": "{U}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant",
+    "Scry"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_55",
+   "owner": "player",
+   "name": "Brotherhood Regalia",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature has ward {2}, is an Assassin in addition to its other types, and can't be blocked.\nEquip legendary creature {1}\nEquip {3} ({3}: Attach to target creature you control. Equip only as a sorcery.)",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_56",
+   "owner": "player",
+   "name": "Silver Shroud Costume",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Flash\nWhen this Equipment enters, attach it to target creature you control. That creature gains shroud until end of turn. (It can't be the target of spells or abilities.)\nEquipped creature can't be blocked.\nEquip {3}",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip",
+    "Flash"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_57",
+   "owner": "player",
+   "name": "Lightning Greaves",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_58",
+   "owner": "player",
+   "name": "Swiftfoot Boots",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature has hexproof and haste. (It can't be the target of spells or abilities your opponents control. It can attack and {T} no matter when it came under your control.)\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_59",
+   "owner": "player",
+   "name": "Coat of Arms",
+   "typeLine": "Artifact",
+   "rulesText": "Each creature gets +1/+1 for each other creature on the battlefield that shares at least one creature type with it. (For example, if two Goblin Warriors and a Goblin Shaman are on the battlefield, each gets +2/+2.)",
+   "manaCost": "{5}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_60",
+   "owner": "player",
+   "name": "Storm-Kiln Artist",
+   "typeLine": "Creature — Dwarf Shaman",
+   "rulesText": "This creature gets +1/+0 for each artifact you control.\nMagecraft — Whenever you cast or copy an instant or sorcery spell, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Treasure",
+    "Magecraft"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_61",
+   "owner": "player",
+   "name": "Faeburrow Elder",
+   "typeLine": "Creature — Treefolk Druid",
+   "rulesText": "Vigilance\nThis creature gets +1/+1 for each color among permanents you control.\n{T}: For each color among permanents you control, add one mana of that color.",
+   "manaCost": "{1}{G}{W}",
+   "cmc": 3,
+   "power": "0",
+   "toughness": "0",
+   "loyalty": null,
+   "keywords": [
+    "Vigilance"
+   ],
+   "colors": [
+    "G",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_62",
+   "owner": "player",
+   "name": "Starfield of Nyx",
+   "typeLine": "Enchantment",
+   "rulesText": "At the beginning of your upkeep, you may return target enchantment card from your graveyard to the battlefield.\nAs long as you control five or more enchantments, each other non-Aura enchantment you control is a creature in addition to its other types and has base power and base toughness each equal to its mana value.",
+   "manaCost": "{4}{W}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_63",
+   "owner": "player",
+   "name": "Druid Class",
+   "typeLine": "Enchantment — Class",
+   "rulesText": "(Gain the next level as a sorcery to add its ability.)\nLandfall — Whenever a land you control enters, you gain 1 life.\n{2}{G}: Level 2\nYou may play an additional land on each of your turns.\n{4}{G}: Level 3\nWhen this Class becomes level 3, target land you control becomes a creature with haste and \"This creature's power and toughness are each equal to the number of lands you control.\" It's still a land.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Landfall"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "class"
+  },
+  {
+   "instanceId": "probe_64",
+   "owner": "player",
+   "name": "Elesh Norn, Grand Cenobite",
+   "typeLine": "Legendary Creature — Phyrexian Praetor",
+   "rulesText": "Vigilance\nOther creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.",
+   "manaCost": "{5}{W}{W}",
+   "cmc": 7,
+   "power": "4",
+   "toughness": "7",
+   "loyalty": null,
+   "keywords": [
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_65",
+   "owner": "player",
+   "name": "Kenrith's Transformation",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nWhen this Aura enters, draw a card.\nEnchanted creature loses all abilities and is a green Elk creature with base power and toughness 3/3. (It loses all other card types and creature types.)",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_66",
+   "owner": "player",
+   "name": "Gold-Forged Thopteryx",
+   "typeLine": "Artifact Creature — Dinosaur Thopter",
+   "rulesText": "Flying, lifelink\nEach legendary permanent you control has ward {2}. (Whenever it becomes the target of a spell or ability an opponent controls, counter it unless that player pays {2}.)",
+   "manaCost": "{W}{U}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Lifelink"
+   ],
+   "colors": [
+    "U",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_67",
+   "owner": "player",
+   "name": "Earthshaker Dreadmaw",
+   "typeLine": "Creature — Dinosaur",
+   "rulesText": "Trample\nWhen this creature enters, draw a card for each other Dinosaur you control.",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_68",
+   "owner": "player",
+   "name": "Llanowar Elves",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_69",
+   "owner": "player",
+   "name": "Wood Elves",
+   "typeLine": "Creature — Elf Scout",
+   "rulesText": "When this creature enters, search your library for a Forest card, put that card onto the battlefield, then shuffle.",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_70",
+   "owner": "player",
+   "name": "Ornithopter",
+   "typeLine": "Artifact Creature — Thopter",
+   "rulesText": "Flying",
+   "manaCost": "{0}",
+   "cmc": 0,
+   "power": "0",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_71",
+   "owner": "player",
+   "name": "Solemn Simulacrum",
+   "typeLine": "Artifact Creature — Golem",
+   "rulesText": "When this creature enters, you may search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.\nWhen this creature dies, you may draw a card.",
+   "manaCost": "{4}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_72",
+   "owner": "player",
+   "name": "Changeling Outcast",
+   "typeLine": "Creature — Shapeshifter",
+   "rulesText": "Changeling (This card is every creature type.)\nThis creature can't block and can't be blocked.",
+   "manaCost": "{B}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Changeling"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_73",
+   "owner": "player",
+   "name": "Craterhoof Behemoth",
+   "typeLine": "Creature — Beast",
+   "rulesText": "Haste\nWhen this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.",
+   "manaCost": "{5}{G}{G}{G}",
+   "cmc": 8,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Haste"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_74",
+   "owner": "player",
+   "name": "Ghalta, Primal Hunger",
+   "typeLine": "Legendary Creature — Elder Dinosaur",
+   "rulesText": "This spell costs {X} less to cast, where X is the total power of creatures you control.\nTrample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+   "manaCost": "{10}{G}{G}",
+   "cmc": 12,
+   "power": "12",
+   "toughness": "12",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_75",
+   "owner": "player",
+   "name": "Thalia, Guardian of Thraben",
+   "typeLine": "Legendary Creature — Human Soldier",
+   "rulesText": "First strike\nNoncreature spells cost {1} more to cast.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "First strike"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_76",
+   "owner": "player",
+   "name": "Ragavan, Nimble Pilferer",
+   "typeLine": "Legendary Creature — Monkey Pirate",
+   "rulesText": "Whenever Ragavan deals combat damage to a player, create a Treasure token and exile the top card of that player's library. Until end of turn, you may cast that card.\nDash {1}{R} (You may cast this spell for its dash cost. If you do, it gains haste, and it's returned from the battlefield to its owner's hand at the beginning of the next end step.)",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": "2",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Treasure",
+    "Dash"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_77",
+   "owner": "player",
+   "name": "Sram, Senior Edificer",
+   "typeLine": "Legendary Creature — Dwarf Advisor",
+   "rulesText": "Whenever you cast an Aura, Equipment, or Vehicle spell, draw a card.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_78",
+   "owner": "player",
+   "name": "Rancor",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen this Aura is put into a graveyard from the battlefield, return it to its owner's hand.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_79",
+   "owner": "player",
+   "name": "Skullclamp",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature gets +1/-1.\nWhenever equipped creature dies, draw two cards.\nEquip {1}",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_80",
+   "owner": "player",
+   "name": "Sol Ring",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}{C}.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_81",
+   "owner": "player",
+   "name": "Opt",
+   "typeLine": "Instant",
+   "rulesText": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+   "manaCost": "{U}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Scry"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_82",
+   "owner": "player",
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_83",
+   "owner": "player",
+   "name": "Arcane Signet",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add one mana of any color in your commander's color identity.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_84",
+   "owner": "player",
+   "name": "Nighthowler",
+   "typeLine": "Enchantment Creature — Horror",
+   "rulesText": "Bestow {2}{B}{B} (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)\nThis creature and enchanted creature each get +X/+X, where X is the number of creature cards in all graveyards.",
+   "manaCost": "{1}{B}{B}",
+   "cmc": 3,
+   "power": "0",
+   "toughness": "0",
+   "loyalty": null,
+   "keywords": [
+    "Bestow"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_85",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_86",
+   "owner": "player",
+   "name": "Glorious Anthem",
+   "typeLine": "Enchantment",
+   "rulesText": "Creatures you control get +1/+1.",
+   "manaCost": "{1}{W}{W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_87",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_88",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_89",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_90",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_91",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  }
+ ]
+}

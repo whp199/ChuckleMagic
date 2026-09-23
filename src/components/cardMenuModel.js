@@ -328,6 +328,9 @@ const statusOf = (card, zone, statics) => {
   if (card.tapped) out.push('Tapped');
   if (card.summoningSickness && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) &&
       !hasKeywordWithStatics(card, 'haste', statics)) out.push('Summoning sick');
+  // EDHREC cluster 138 — Wrecking Ball Arm's floor on the blockers' power.
+  const floor = statics?.get?.(card.instanceId)?.minBlockerPower;
+  if (Number.isFinite(floor)) out.push(`Blockers need power ${floor}+`);
   return out;
 };
 

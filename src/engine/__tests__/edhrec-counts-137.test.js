@@ -53,8 +53,10 @@ describe('137: the count vocabulary', () => {
     expect(parseCountPhrase('nontoken creatures you control').qualifiers).toEqual([{ word: 'token', neg: true }]);
     expect(parseCountPhrase('legendary creatures you control').qualifiers).toEqual([{ word: 'legendary' }]);
     expect(parseCountPhrase('non-Human creatures you control').qualifiers).toEqual([{ word: 'human', neg: true }]);
-    for (const refused of ['instant and sorcery cards in your graveyard', 'nonbasic lands that player controls', 'card types among cards in all graveyards'])
+    for (const refused of ['nonbasic lands that player controls', 'card types among cards in all graveyards'])
       expect(parseCountPhrase(refused)).toBeNull();
+    // Cluster 138 reads the graveyard union (Haughty Djinn).
+    expect(parseCountPhrase('instant and sorcery cards in your graveyard')).toMatchObject({ zone: 'graveyard', filter: ['instant', 'sorcery'] });
   });
   it('leaves every plain count byte-identical: no qualifiers key', () => {
     for (const phrase of ['lands you control', 'Elves you control', 'other Gates you control', 'creature cards in your graveyard', 'artifacts and/or enchantments you control'])

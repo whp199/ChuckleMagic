@@ -53,7 +53,7 @@ import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature} f
 import { lifeGainProhibitionOf } from './lifeGainShape';
 import {combatAssignmentShape} from './combatAssignmentShape';
 import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf} from './namedActivations';
-import {cardHasName} from './cardNames';
+import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated } from './seats';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -106,6 +106,17 @@ const LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you
 // decided (attackers.js canAttackSeat); owned here so the audit credits it.
 const CANT_REATTACK_RE = /^this creature can['’]t attack a player it has already attacked this turn\.?$/i;
 const PER_ATTACK_ANTHEM_RE = /^each creature you control gets ([+-]\d+)\/([+-]\d+) for each time it has attacked this turn\.?$/i;
+// EDHREC cluster 138 — a lord whose size is a count: "Legendary creatures
+// you control get +X/+X, where X is the number of legendary creatures you
+// control" (Jodah). The count is read once per source.
+const LORD_X_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you control get\s+([+-])X\s*\/\s*([+-])X, where X is (.+?)\.?$/i;
+// EDHREC cluster 138 — an anthem sized per creature: "Each creature you
+// control gets +2/+0 for each Equipment attached to it" (Bruenor), "Each
+// legendary creature you control gets +1/+1 for each other legendary creature
+// you control" (Heroes' Podium: "other" than the creature getting it),
+// "Creatures you don't control get -1/-1 for each slime counter on them"
+// (Toxrill), Mirror Box's same-name count.
+const PER_SUBJECT_RE = /^(?:each )?(other )?([\w' -]+?) (you control|you don['’]t control|your opponents control) gets? ([+-]\d+)\/([+-]\d+) for each (.+)$/i;
 const OPP_LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+your opponents control(?:\s+of the chosen (type|color))? get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
 
 // "Equipped creature gets +X/+Y" / "Enchanted creature gets +X/+Y"
@@ -260,7 +271,9 @@ const chosenSubjectOf = (kind, source) => {
   return (target) => cardColors(target).has(chosen);
 };
 
-const matchesSubtype = (card, words) => {
+// EDHREC cluster 138 — `statics` lets a subject read the types the scan has
+// added (a Ring-bearer is legendary), the same reading its counts use.
+const matchesSubtype = (card, words, statics = null) => {
   if (words.length === 0) return true; // no subtype qualifier — anthem
   // 0.7.0 P6 — `commander` is not a type line word, it is a GAME state the
   // engine already stamps. Guardian Augmenter's "Commander creatures you
@@ -272,9 +285,9 @@ const matchesSubtype = (card, words) => {
     if (!card?.isCommander) return false;
     const rest = words.filter(w => !commanderWords.includes(w));
     if (rest.length === 0) return true;
-    return matchesSubtype(card, rest);
+    return matchesSubtype(card, rest, statics);
   }
-  const tl = effectiveTypeLine(card).toLowerCase();
+  const tl = effectiveTypeLine(card, statics).toLowerCase();
   // 0.6.3 H3 — a WORD boundary, not a substring. `tl.includes('rat')` is true
   // of "Creature — Human Pirate", and Planar Portal ships Ogre Slumlord ("Rats
   // you control have deathtouch"), Piper of the Swarm ("Rats you control have
@@ -901,7 +914,7 @@ export const staticClauses = (card) => {
       // Every "for each" but the ones this file can compute (see the constant,
       // and 0.8.0 S5's count-scaled self-boost).
       // EDHREC cluster 61 — and Moraug's per-attack anthem, which the scan reads.
-      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !selfCountBoostOf(sentence) && !PER_ATTACK_ANTHEM_RE.test(sentence)) return;
+      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !selfCountBoostOf(sentence, card) && !PER_ATTACK_ANTHEM_RE.test(sentence) && !perSubjectCountOf(sentence)) return;
       out.push(sentence);
     });
   });
@@ -1022,7 +1035,7 @@ const attachClauses = (card) => {
       if (!sentence) return;
       if (TRIGGER_OPENER.test(sentence)) return;
       if (/until end of turn|until your next turn/i.test(sentence)) return;
-      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_ATTACHED.test(sentence) && !attachForEachOf(sentence)) return;
+      if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_ATTACHED.test(sentence) && !attachForEachOf(sentence)?.count) return;
       out.push(sentence);
     });
   });
@@ -1370,6 +1383,10 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   };
   const out = new Map();
   const keywordGrants=[];
+  // EDHREC cluster 138 — every static that SETS a base power or toughness
+  // (CR 613.4b, layer 7b), collected while the sides are scanned and applied
+  // after every 7a definition in timestamp order: {hostId, ts, power?, toughness}.
+  const baseSets=[];
   const grantKeywords=(rec,keywords,source,fromAbilityLoss=false)=>{
     keywordGrants.push({rec,keywords,timestamp:effectTimestamp(source),fromAbilityLoss});
     keywords.forEach(kw=>{if(!rec.grantedKeywords.includes(kw))rec.grantedKeywords.push(kw);});
@@ -1596,9 +1613,9 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // source itself, and — when bestowed — the host it is attached to. Both
         // subjects of the sentence are served or neither is, so there is no
         // half-claim; a count nobody can evaluate grants nothing at all.
-        const boost = selfCountBoostOf(sentence);
+        const boost = selfCountBoostOf(sentence, source);
         if (boost) {
-          const n = evaluateCount(boost.count, state, side, { statics:out,selfId: source.instanceId });
+          const n = evaluateStaticCount(boost.count, state, side, { statics:out,selfId: source.instanceId, host: source, source });
           if (n === null) return;
           const rec = ensure(source.instanceId);
           rec.powerDelta += n * boost.perPower;
@@ -1627,8 +1644,59 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           });
           return;
         }
-        const own = sentence.match(LORD_RE);
-        const m = own || sentence.match(OPP_LORD_RE);
+        // EDHREC cluster 138 — the per-creature count (PER_SUBJECT_RE), each
+        // target sized by its own count; the lord path below never sees a
+        // "for each" it cannot size.
+        // EDHREC cluster 138 — "Creatures your opponents control have base
+        // toughness 1" (Maha): a 7b set on every target, applied after the
+        // scan in timestamp order.
+        const massBase = zone === 'Battlefield' ? massBaseOf(sentence) : null;
+        if (massBase) {
+          const n = massBase.count ? evaluateCount(massBase.count, state, side, { statics: out, selfId: source.instanceId }) : null;
+          if (massBase.count && !Number.isFinite(n)) return;
+          const targets = massBase.scope === 'own' ? field
+            : seatsOf(state).filter(s => s !== side).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []);
+          targets.forEach(target => {
+            if (target.phasedOut || !isCreature(target)) return;
+            baseSets.push(massBase.count ? { hostId: target.instanceId, ts: effectTimestamp(source), power: n, toughness: n }
+              : { hostId: target.instanceId, ts: effectTimestamp(source), ...(massBase.power !== undefined ? { power: massBase.power } : {}), toughness: massBase.toughness });
+          });
+          return;
+        }
+        const perSubject = zone === 'Battlefield' ? perSubjectCountOf(sentence) : null;
+        if (perSubject) {
+          const targets = perSubject.scope === 'own' ? field
+            : seatsOf(state).filter(s => s !== side).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []);
+          targets.forEach(target => {
+            if (target.phasedOut || !isCreature(target)) return;
+            if (perSubject.other && target.instanceId === source.instanceId) return;
+            if (!matchesSubtype(target, perSubject.words, out)) return;
+            const n = evaluateStaticCount(perSubject.count, state, side, { statics: out, selfId: target.instanceId, host: target, source });
+            if (!n) return;
+            const rec = ensure(target.instanceId);
+            rec.powerDelta += perSubject.p * n;
+            rec.toughnessDelta += perSubject.t * n;
+          });
+          return;
+        }
+        // EDHREC cluster 138 — "Each legendary creature you control gets
+        // +1/+1" (Mirror Box) is the lord's sentence said per creature.
+        const lordText = FOR_EACH_ANY.test(sentence) ? sentence : sentence.replace(/^each (other )?(.+?) you control gets /i, '$1$2 you control get ');
+        const own = lordText.match(LORD_RE);
+        const m = own || lordText.match(OPP_LORD_RE);
+        const lordX = !m && zone === 'Battlefield' ? lordXOf(sentence) : null;
+        if (lordX) {
+          const n = evaluateCount(lordX.count, state, side, { statics: out, selfId: source.instanceId });
+          if (n) field.forEach(target => {
+            if (target.phasedOut || !isCreature(target)) return;
+            if (lordX.other && target.instanceId === source.instanceId) return;
+            if (!matchesSubtype(target, lordX.words, out)) return;
+            const rec = ensure(target.instanceId);
+            rec.powerDelta += lordX.powerSign * n;
+            rec.toughnessDelta += lordX.toughnessSign * n;
+          });
+          return;
+        }
         if (m) {
           const otherOnly = !!m[1];
           const headNoun = m[3] || '';
@@ -1658,7 +1726,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           targets.forEach(target => {
             if (!isCreature(target)) return;
             if (otherOnly && target.instanceId === source.instanceId) return;
-            if (!matchesSubtype(target, words)) return;
+            if (!matchesSubtype(target, words, out)) return;
             if (chosen && !chosen(target)) return;
             const rec = ensure(target.instanceId);
             rec.powerDelta += p;
@@ -1876,20 +1944,25 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // while a parameterised or quoted keyword is dropped as one ITEM and
         // the readable rest survives. Dragonfire Blade really does give +2/+2;
         // "hexproof from monocolored" is the only half nobody can serve.
-        if (conditionalTail(m[4])) return;
-        const kws = expressibleKeywords(m[4], parseKeywords(m[4]));
+        // EDHREC cluster 138 — the keywords may follow the for-each count
+        // ("gets +1/+1 for each enchantment you control and has first
+        // strike", Ethereal Armor).
+        const forEach = attachForEachOf(sentence);
+        const tail = m[4] ?? forEach?.tail;
+        if (conditionalTail(tail)) return;
+        const kws = expressibleKeywords(tail, parseKeywords(tail));
         // The one computable magnitude on this path. Counting the source
         // itself is correct — Thran Power Suit is an Equipment attached to it.
         // 0.8.0 S5 — or a count from the shared vocabulary, evaluated for the
         // SOURCE's controller ("lands you control" are the Equipment owner's,
         // whoever wears it) and excluding the source itself when it says
         // "other". A count nobody can evaluate grants nothing.
-        const forEach = attachForEachOf(sentence);
         let scale = 1;
         if (FOR_EACH_ATTACHED.test(sentence)) {
           scale = allPermanents.filter(c => c.attachedTo === host.instanceId).length;
         } else if (forEach) {
-          const n = evaluateCount(forEach, state, side, { statics:out,selfId: source.instanceId });
+          if (!forEach.count) return;
+          const n = evaluateStaticCount(forEach.count, state, side, { statics:out,selfId: source.instanceId, host, source });
           if (n === null) return;
           scale = n;
         }
@@ -1913,7 +1986,23 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       // anchor can do its work. Cannot double-count with ATTACH_RE: that one
       // requires "creature gets +X/+Y", this one requires the sentence to
       // BEGIN "equipped/enchanted creature has|gains".
+      // EDHREC cluster 138 — "Equipped creature has base power and toughness
+      // 7/7" (Wrecking Ball Arm, Super State), "X/X, where X is your life
+      // total" (Aettir and Priwen): a 7b set on the host, applied after the
+      // scan. X is read now, for the source's controller.
       grantSentences.forEach(sentence => {
+        const base = attachBaseOf(sentence);
+        if (!base) return;
+        const n = base.count ? evaluateCount(base.count, state, side, { statics: out, selfId: source.instanceId }) : null;
+        const value = v => v === 'X' ? n : v;
+        const power = value(base.power), toughness = value(base.toughness);
+        if (!Number.isFinite(power) || !Number.isFinite(toughness)) return;
+        baseSets.push({ hostId: host.instanceId, ts: effectTimestamp(source), power, toughness });
+      });
+      grantSentences.forEach(rawSentence => {
+        // A base set's keywords follow it ("… 9/9 and has flying, …").
+        const base = attachBaseOf(rawSentence);
+        const sentence = base ? (base.tail && /^(?:has|have|gains?)\b/i.test(base.tail) ? `Equipped creature ${base.tail}` : '') : rawSentence;
         const hit = sentence.match(ATTACH_GRANT_SENTENCE);
         if (!hit) return;
         // 0.7.0 P5 — INEXPRESSIBLE_GRANT keeps its conditional and type-grant
@@ -1946,6 +2035,14 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         const except = blockExceptFrom(sentence);
         if (except) rec.blockExcept = except;
         if (!/can't be blocked/i.test(sentence)) return;
+        // EDHREC cluster 138 — "can't be blocked by creatures with power 2 or
+        // less" (Wrecking Ball Arm) is a floor on the blocker's power, never
+        // unblockable; any other "can't be blocked by …" grants nothing.
+        if (/can't be blocked by\b/i.test(sentence)) {
+          const floor = sentence.match(/can't be blocked by creatures with power (\d+) or less/i);
+          if (floor) rec.minBlockerPower = Math.max(rec.minBlockerPower ?? -Infinity, Number(floor[1]) + 1);
+          return;
+        }
         // 0.6.0 E6 — the PLAIN form. `except` is served by blockExcept above;
         // `as long as` reaches here only when its condition already held, and
         // the synthetic sentence carries no such words.
@@ -1966,7 +2063,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       const n = evaluateCount(cda.count, state, side, {statics:out,selfId:cardOnField.instanceId});
       if (n === null) return;
       const rec = ensure(cardOnField.instanceId);
-      rec.basePower = n;
+      if (!cda.toughnessOnly) rec.basePower = n;
       if (!cda.powerOnly) rec.baseToughness = n + (cda.toughnessPlus || 0);
     });
   });
@@ -1979,16 +2076,34 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     const rec=ensure(source.instanceId),cda=parseCdaStats(exiled);
     const count=cda?.readable?evaluateCount(cda.count,state,exiled.owner,{statics:out,selfId:exiled.instanceId}):null;
     const printed=getStats(exiled);
-    rec.basePower=count??printed.power;
+    rec.basePower=count!==null&&!cda.toughnessOnly?count:printed.power;
     rec.baseToughness=count!==null&&!cda.powerOnly?count+(cda.toughnessPlus||0):printed.toughness;
     const head=effectiveTypeLine(source,out).split('—')[0].trim();
     rec.typeSetAt=effectTimestamp(source);
     rec.typeLineOverride=`${head} — ${[...new Set([shape.keepType,...creatureTypeNames(exiled)])].join(' ')}`;
   }
 
+  // EDHREC cluster 138 — the static 7b sets, after every 7a definition, in
+  // timestamp order: a later set wins. A toughness-only set (Maha) keeps its
+  // own stamp so an older full set cannot overwrite it.
+  baseSets.sort((a, b) => a.ts - b.ts).forEach(set => {
+    // A later Oko +1 (a vanilla stamp: base 3/3 written on the card) beats an
+    // older set, as temporaryBaseStats' cutoff already says.
+    const host = allPermanents.find(c => c.instanceId === set.hostId);
+    if (set.ts < (host?.vanillaOf?.abilityLossAt ?? -1)) return;
+    const rec = ensure(set.hostId);
+    if (set.power !== undefined) {
+      if (set.ts < (rec.baseSetAt ?? -1)) return;
+      rec.basePower = set.power; rec.baseToughness = set.toughness; rec.baseSetAt = set.ts;
+      delete rec.baseToughnessSetAt;
+    } else if (set.ts >= Math.max(rec.baseSetAt ?? -1, rec.baseToughnessSetAt ?? -1)) {
+      rec.baseToughness = set.toughness; rec.baseToughnessSetAt = set.ts;
+    }
+  });
   for(const card of allPermanents){
     const effect=temporaryBaseStats(card,out.get(card.instanceId));
-    if(effect){const rec=ensure(card.instanceId);rec.basePower=effect.power;rec.baseToughness=effect.toughness;rec.baseSetAt=effect.timestamp;}
+    if(effect){const rec=ensure(card.instanceId);const keepToughness=(rec.baseToughnessSetAt??-1)>effect.timestamp;
+      rec.basePower=effect.power;if(!keepToughness)rec.baseToughness=effect.toughness;rec.baseSetAt=effect.timestamp;}
   }
 
   // These records are derived again after counter, control, or zone changes.
@@ -2312,7 +2427,7 @@ export const effectiveStats = (state, card) => {
   const cda=parseCdaStats(card);
   const side=state.stack?.find(item=>item.card?.instanceId===card?.instanceId)?.controller||card?.owner;
   const count=cda?.readable?evaluateCount(cda.count,state,side,{statics,selfId:card?.instanceId}):null;
-  return getStats(card,count===null?undefined:{basePower:count,
+  return getStats(card,count===null?undefined:{...(!cda.toughnessOnly?{basePower:count}:{}),
     ...(!cda.powerOnly?{baseToughness:count+(cda.toughnessPlus||0)}:{})});
 };
 
@@ -2447,6 +2562,10 @@ export const parseCountPhrase = (phrase) => {
   // Faeburrow Elder): how many of the five colours the permanents you control
   // span, read off each card's printed colours. A named metric, like devotion.
   if (/^colou?rs? among permanents you control$/i.test(p)) return { kind: 'count', metric: 'colorsAmong' };
+  // EDHREC cluster 138 — "the greatest mana value among artifacts you
+  // control" (Karn, Legacy Reforged): a max over one battlefield, a metric.
+  const greatestMv = p.match(/^the greatest mana value among ([\w']+) you control$/i);
+  if (greatestMv) return { kind: 'count', metric: 'greatestMv', filter: greatestMv[1].toLowerCase() };
   // 0.8.4 S18 — "artifacts you control with the same name as one another"
   // (Mechanized Production's "if you control eight or more artifacts with
   // the same name as one another"): the greatest number of permanents you
@@ -2455,6 +2574,16 @@ export const parseCountPhrase = (phrase) => {
   const sameName = p.match(/^([\w']+) you control with the same name as one another$/i);
   if (sameName) return { kind: 'count', metric: 'sameNameMax', filter: sameName[1].toLowerCase() };
   p = p.replace(/^the number of\s+/i, '');
+  // EDHREC cluster 138 — a SUM of two counts ("land you control and each
+  // land card in your graveyard", Multani); both halves must read.
+  const sum = p.match(/^(.+?) and each (.+)$/i);
+  if (sum) {
+    const parts = [parseCountPhrase(sum[1]), parseCountPhrase(sum[2])];
+    if (parts.every(c => c && !c.metric)) return { kind: 'count', metric: 'sum', parts };
+  }
+  // …and "Aura you control that's attached to a creature" (Sage's Reverie).
+  const attached = p.match(/^([\w']+) you control that['’]s attached to a creature$/i);
+  if (attached) return { kind: 'count', metric: 'attachedToCreature', of: 'you', filter: attached[1].toLowerCase() };
   // 0.8.4 S18 — "creatures named Biovisionary you control" (Biovisionary's
   // "if you control four or more creatures named Biovisionary"): a NAME
   // qualifier on an ordinary battlefield count. Peeled off here, so the
@@ -2499,7 +2628,12 @@ export const parseCountPhrase = (phrase) => {
   // a UNION of two type nouns, each of which must be a single readable word.
   // A plain "and" stays refused — "artifact and enchantment" would mean a
   // permanent that is both, and no count on a printed card says that.
-  const union = noun.match(/^([\w']+) and\/or ([\w']+)$/) || noun.match(/^([\w']+) or ([\w']+)$/);
+  // EDHREC cluster 138 — "instant and sorcery cards in your graveyard"
+  // (Haughty Djinn): off the battlefield, "A and B cards" is either kind of
+  // card. On the battlefield a plain "and" stays refused (a permanent that
+  // is both).
+  const cardsAnd = z.zone !== 'battlefield' ? noun.match(/^([\w']+) and ([\w']+) cards?$/) : null;
+  const union = cardsAnd || noun.match(/^([\w']+) and\/or ([\w']+)$/) || noun.match(/^([\w']+) or ([\w']+)$/);
   const listUnion=/^[\w']+(?:, [\w']+)+,? (?:and\/or|or) [\w']+$/.test(noun)
     ? noun.replace(/,? (?:and\/or|or) /,', ').split(/,\s*/) : null;
   const words = union ? null : noun.split(/\s+/);
@@ -2551,8 +2685,139 @@ const SELF_COUNT_BOOST_RE =
 const SELF_FOR_EACH_RE =
   /^this (?:creature|token|spacecraft|vehicle) gets? ([+-]\d+)\/([+-]\d+) for each (.+)$/i;
 
-const selfCountBoostOf = (sentence) => {
-  const s = String(sentence || '').trim().replace(/\.$/, '');
+// EDHREC cluster 138 — counts only a subject gives meaning to, read by the
+// statics alone and never shared with the atoms: the Auras or Equipment
+// attached to the creature (Kor Spiritdancer, Bruenor), counters on it
+// (Toxrill's slime), counters on the source (Lion Sash), and others of its
+// name (Mirror Box).
+export const relativeCountOf = (tail) => {
+  const t = String(tail || '').trim().replace(/\.$/, '').replace(/[‘’]/g, "'");
+  const attached = t.match(/^(auras?|equipment|auras? and equipment|auras? or equipment) attached to (?:it|them)$/i);
+  if (attached) return { kind: 'count', metric: 'attachedToSubject', filter: attached[1].toLowerCase().split(/\s+(?:and|or)\s+/).map(w => w.replace(/s$/, '')) };
+  const onIt = t.match(/^([\w+/-]+) counters? on (?:it|them)$/i);
+  if (onIt) return { kind: 'count', metric: 'subjectCounters', counter: onIt[1] };
+  const onSource = t.match(/^([\w+/-]+) counters? on this (?:equipment|aura|artifact|enchantment|creature|permanent|vehicle)$/i);
+  if (onSource) return { kind: 'count', metric: 'sourceCounters', counter: onSource[1] };
+  const sameName = t.match(/^other ([\w']+) you control with the same name as that creature$/i);
+  if (sameName) return { kind: 'count', metric: 'sameNameAsSubject', filter: sameName[1].toLowerCase() };
+  return null;
+};
+
+const RELATIVE_METRICS = new Set(['attachedToSubject', 'subjectCounters', 'sourceCounters', 'sameNameAsSubject']);
+
+/**
+ * EDHREC cluster 138 — what an attach sentence says that no arm reads: its
+ * head (a P/T change or a base set), a readable "for each", the keywords,
+ * parameters, quotes, goad, type additions and blocking restrictions are
+ * consumed, and the rest is returned ('' when nothing is left). The audit
+ * refuses a sentence with a rest (Colossus Hammer's "loses flying", Eldrazi
+ * Conscription's annihilator). Conditional and "except" forms keep their own
+ * arms' answers.
+ */
+export const attachSentenceRest = (sentence) => {
+  const whole = String(sentence || '').trim().replace(/\.$/, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+  if (!/^(?:equipped|enchanted) creature\b/i.test(whole)) return '';
+  if (/\b(?:as long as|if|unless|while|except)\b/i.test(whole) || attachedTransformOf(whole) || paraphrasedKeyword(whole)) return '';
+  let s = whole.replace(/^(?:equipped|enchanted) creature\s+/i, '');
+  // Only the grant family is read here: "gets +N/+N", a base set, "has |
+  // gains …". Other verbs (can't attack, can attack as though it had haste,
+  // assigns its damage as though …) are other arms' sentences.
+  if (!/^(?:gets? [+-]\d+\s*\/\s*[+-]\d+|has base power|has |have |gains? )/i.test(s)) return '';
+  s = attachBaseOf(whole)
+    ? s.replace(/^has base power and toughness (?:X|\d+)\/(?:X|\d+)(?:, where X is .+?)?(?=,? and |$)/i, '')
+    : s.replace(/^gets? [+-]\d+\s*\/\s*[+-]\d+/i, '');
+  const readableEach = !!attachForEachOf(whole)?.count || FOR_EACH_ATTACHED.test(whole);
+  s = s.replace(/^\s*for each .+?(?=,? and (?:has|gains?) |$)/i, readableEach ? '' : ' an unread count ');
+  s = s.replace(/^\s*,?\s*(?:and\s+)?(?:has|have|gains?|is)\s+/i, ' ')
+    .replace(/"[^"]*"/g, ' ').replace(/"[^"]*$/, ' ')
+    .replace(/\b(?:protection|hexproof) from [^,]+?(?=,|$|\s+and\s+(?!from\b))/gi, ' ')
+    .replace(/\bward (?:\{[^}]*\}|[—-][^,]+)/gi, ' ')
+    .replace(/\b(?:is )?goaded\b/gi, ' ')
+    .replace(/\b(?:is )?an? [\w' -]+? in addition to its other types\b/gi, ' ')
+    .replace(/\bcan't be blocked(?: by creatures with power \d+ or less)?/gi, ' ');
+  for (const kw of KEYWORD_WORDS) s = s.replace(new RegExp(`\\b${escapeRe(kw)}\\b`, 'gi'), ' ');
+  return s.replace(/\b(?:and|has|have|gains?|is)\b|,/gi, ' ').replace(/\s+/g, ' ').trim();
+};
+
+/** EDHREC cluster 138 — an attach sentence's base P/T: {power, toughness, count?, tail?}, or null. */
+export const attachBaseOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/\.$/, '').replace(/[‘’]/g, "'")
+    .match(/^(?:equipped|enchanted) creature has base power and toughness (X|\d+)\/(X|\d+)(?:, where X is (.+?))?(?:,? and (.+))?$/i);
+  if (!m) return null;
+  const x = m[1] === 'X' || m[2] === 'X';
+  if (x && !(m[1] === 'X' && m[2] === 'X')) return null;
+  const count = x ? parseCountPhrase(m[3] || '') : null;
+  if (x && !count) return null;
+  return { power: x ? 'X' : Number(m[1]), toughness: x ? 'X' : Number(m[2]), ...(count ? { count } : {}), tail: m[4] || null };
+};
+
+/** EDHREC cluster 138 — a mass base set: {scope, count?, power?, toughness}, or null. */
+export const massBaseOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/\.$/, '').replace(/[‘’]/g, "'")
+    .match(/^creatures (you control|your opponents control) have base (?:power and toughness each equal to (.+)|toughness (\d+)|power and toughness (\d+)\/(\d+))$/i);
+  if (!m) return null;
+  const scope = /^you control$/i.test(m[1]) ? 'own' : 'others';
+  if (m[2]) { const count = parseCountPhrase(m[2]); return count ? { scope, count } : null; }
+  if (m[3]) return { scope, toughness: Number(m[3]) };
+  return { scope, power: Number(m[4]), toughness: Number(m[5]) };
+};
+
+/** EDHREC cluster 138 — "The "legend rule" doesn't apply to permanents you control." (sba.js reads it.) */
+export const legendRuleExemptionOf = (line) =>
+  /^the ["“]legend rule["”] doesn['’]t apply to permanents you control\.?$/i.test(String(line || '').trim());
+
+/** EDHREC cluster 138 — PER_SUBJECT_RE's shape with a count that reads, or null. */
+export const perSubjectCountOf = (sentence) => {
+  const s = String(sentence || '').trim().replace(/\.$/, '').replace(/[‘’]/g, "'");
+  if (FOR_EACH_OWN_COUNTER.test(s) || PER_ATTACK_ANTHEM_RE.test(s)) return null;
+  const m = s.match(PER_SUBJECT_RE);
+  if (!m) return null;
+  const count = relativeCountOf(m[6]) || parseCountPhrase(m[6]);
+  const words = subtypeWords(m[2]);
+  if (!count || !expressibleSubject(words)) return null;
+  return { other: !!m[1], words, scope: /^you control$/i.test(m[3]) ? 'own' : 'others', p: toNumber(m[4]), t: toNumber(m[5]), count };
+};
+
+/** EDHREC cluster 138 — LORD_X_RE with a count that reads, or null. */
+export const lordXOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/[‘’]/g, "'").match(LORD_X_RE);
+  if (!m) return null;
+  const count = parseCountPhrase(m[6]);
+  const headNoun = m[3] || '';
+  const words = subtypeWords(((m[2] || '') + (/^creatures?$/i.test(headNoun) ? '' : ` ${headNoun}`)).trim());
+  if (!count || !expressibleSubject(words)) return null;
+  return { other: !!m[1], words, count, powerSign: m[4] === '-' ? -1 : 1, toughnessSign: m[5] === '-' ? -1 : 1 };
+};
+
+/**
+ * EDHREC cluster 138 — a static's count, for one subject (`host`) and one
+ * source: the relative counts here, every other count through evaluateCount.
+ * Null when a relative count has no subject to be relative to.
+ */
+export const evaluateStaticCount = (count, state, side, { statics = null, selfId = null, host = null, source = null } = {}) => {
+  if (!count) return null;
+  if (!RELATIVE_METRICS.has(count.metric)) return evaluateCount(count, state, side, { statics, selfId });
+  if (count.metric === 'sourceCounters') return source ? (normalizeCounters(source)[count.counter] || 0) : null;
+  if (!host) return null;
+  if (count.metric === 'subjectCounters') return normalizeCounters(host)[count.counter] || 0;
+  if (count.metric === 'attachedToSubject') {
+    return allOf(state, 'Battlefield').filter(c => !c.phasedOut && c.attachedTo === host.instanceId &&
+      count.filter.some(w => new RegExp(`\\b${w}\\b`, 'i').test(effectiveTypeLine(c, statics)))).length;
+  }
+  // sameNameAsSubject: the others on the subject's side with its front-face name.
+  const key = normalizeCardName(String(host.name || '').split(' // ')[0]);
+  if (!key || host.faceDown || host.isFaceDown) return 0;
+  return (state[zoneKey(side, 'Battlefield')] || []).filter(c => c.instanceId !== host.instanceId && !c.phasedOut &&
+    !c.faceDown && !c.isFaceDown && countFilterMatches(c, count.filter, statics) &&
+    normalizeCardName(String(c.name || '').split(' // ')[0]) === key).length;
+};
+
+const selfCountBoostOf = (sentence, card = null) => {
+  let s = String(sentence || '').trim().replace(/\.$/, '');
+  // EDHREC cluster 138 — the card called by its name ("Jarad gets +1/+1 for
+  // each creature card in your graveyard"), the same names `namesCard` reads.
+  const names = card ? selfNamesOf(card).map(escapeRe) : [];
+  if (names.length) s = s.replace(new RegExp(`^(?:${names.join('|')}) gets? `, 'i'), 'This creature gets ');
   const m = s.match(SELF_COUNT_BOOST_RE);
   if (m) {
     const count = parseCountPhrase(m[1]);
@@ -2560,7 +2825,7 @@ const selfCountBoostOf = (sentence) => {
   }
   const each = s.match(SELF_FOR_EACH_RE);
   if (!each) return null;
-  const count = parseCountPhrase(each[3]);
+  const count = parseCountPhrase(each[3]) || relativeCountOf(each[3]);
   return count ? { count, alsoHost: false, perPower: toNumber(each[1]), perToughness: toNumber(each[2]) } : null;
 };
 
@@ -2575,10 +2840,15 @@ const selfCountBoostOf = (sentence) => {
  */
 const attachForEachOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
-  const m = s.match(/\bfor each (.+)$/i);
+  // EDHREC cluster 138 — the count stops at ", and has|gains <keywords>"
+  // (Ethereal Armor's first strike), and may be one of the subject-relative
+  // counts (Lion Sash's counters on this Equipment). Returns { count, tail },
+  // or null; a count nobody can read leaves `count` null.
+  const m = s.match(/\bfor each (.+?)(?:,? and (?:has|gains?) (.+))?$/i);
   if (!m) return null;
   if (FOR_EACH_ATTACHED.test(s)) return null;
-  return parseCountPhrase(m[1]);
+  const count = parseCountPhrase(m[1]) || relativeCountOf(m[1]);
+  return count ? { count, tail: m[2] || null } : null;
 };
 
 /**
@@ -2587,7 +2857,7 @@ const attachForEachOf = (sentence) => {
  * contract `attachClauseServed` has, for the same reason (architecture rule 9:
  * the compiler may only CLAIM a clause the scan can actually read).
  */
-export const selfCountBoostServed = (sentence) => !!selfCountBoostOf(sentence);
+export const selfCountBoostServed = (sentence, card = null) => !!selfCountBoostOf(sentence, card);
 
 /**
  * Does this card answer the descriptor's noun? Reads the DERIVED type line, so
@@ -2717,6 +2987,22 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
   if (count.metric === 'sameNameMax') return sameNameMaxFor(state, own, count.filter);
   if (count.metric === 'devotion') return devotionOf(state[zoneKey(own, 'Battlefield')], count.color);
   if (count.metric === 'colorsAmong') return colorsAmong(state[zoneKey(own, 'Battlefield')],statics);
+  // EDHREC cluster 138 — the sum of two counts, the Auras attached to a
+  // creature, the greatest mana value among a kind of permanent.
+  if (count.metric === 'sum') {
+    const values = count.parts.map(part => evaluateCount(part, state, side, { subjectSide, selfId, statics }));
+    return values.some(v => v === null) ? null : values.reduce((n, v) => n + v, 0);
+  }
+  if (count.metric === 'attachedToCreature') {
+    const field = allOf(state, 'Battlefield');
+    return (state[zoneKey(own, 'Battlefield')] || []).filter(c => !c.phasedOut && c.attachedTo &&
+      (!count.filter || countFilterMatches(c, count.filter, statics)) &&
+      field.some(host => host.instanceId === c.attachedTo && !host.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(host, statics)))).length;
+  }
+  if (count.metric === 'greatestMv') {
+    return (state[zoneKey(own, 'Battlefield')] || []).filter(c => !c.phasedOut && (!count.filter || countFilterMatches(c, count.filter, statics)))
+      .reduce((best, c) => Math.max(best, Number(spellManaValue({ ...c, xValue: 0 })) || 0), 0);
+  }
   // "other <noun>" needs to know who is asking; without that it is not knowable.
   if (count.excludeSelf && !selfId) return null;
   // The seats whose piles the count reads. "your opponents'" is every LIVE
@@ -2743,10 +3029,12 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
 // Self-reference: the printed name, the short name legendaries use ("Kagemaro,
 // First to Suffer" self-refs as "Kagemaro"), and BOTH oracle templatings
 // (architecture rule 12) — newer cards say "this creature".
+// EDHREC cluster 138 — the card's own names (front face, short name, a
+// legendary first name: cardNames.selfNamesOf) and "this token" for a
+// token's quoted definition.
 const cdaSubjectRe = (card) => {
-  const parts = [escapeRe(card?.name || ''), escapeRe(String(card?.name || '').split(',')[0].trim())]
-    .filter(Boolean);
-  return `(?:${[...new Set(parts)].join('|')}|this creature|this permanent)`;
+  const parts = selfNamesOf(card).map(escapeRe).filter(Boolean);
+  return `(?:${parts.length ? `${parts.join('|')}|` : ''}this creature|this permanent|this token)`;
 };
 
 /**
@@ -2767,8 +3055,11 @@ export const parseCdaStats = (card, text = null) => {
   const subject = cdaSubjectRe(card);
 
   // "~'s power and toughness are each equal to the number of <count>."
+  // EDHREC cluster 138 — and "equal to <any count the vocabulary reads>"
+  // (Karn's "the greatest mana value among artifacts you control");
+  // parseCountPhrase strips "the number of" itself.
   const each = source.match(new RegExp(
-    `${subject}'s power and toughness are each equal to the number of ([^.\\n]+)`, 'i'));
+    `${subject}'s power and toughness are each equal to ([^.\\n]+)`, 'i'));
   if (each) {
     const count = parseCountPhrase(each[1]);
     return count ? { readable: true, count, toughnessPlus: 0, powerOnly: false, raw: each[0] }
@@ -2793,13 +3084,24 @@ export const parseCdaStats = (card, text = null) => {
   }
 
   // "~'s power is equal to the number of <count>." with a printed toughness
-  // (Soulsurge Elemental, */4). Only the star half is defined.
+  // (Soulsurge Elemental, */4). Only the star half is defined. Cluster 138 —
+  // any readable count ("your devotion to green", Renata).
   const powerOnly = source.match(new RegExp(
-    `${subject}'s power is equal to the number of ([^.\\n]+)`, 'i'));
+    `${subject}'s power is equal to ([^.\\n]+)`, 'i'));
   if (powerOnly) {
     const count = parseCountPhrase(powerOnly[1]);
     return count ? { readable: true, count, toughnessPlus: 0, powerOnly: true, raw: powerOnly[0] }
       : { readable: false, raw: powerOnly[0] };
+  }
+
+  // EDHREC cluster 138 — the toughness half alone ("Daxos's toughness is
+  // equal to your devotion to white", 2/*).
+  const toughnessOnly = source.match(new RegExp(
+    `${subject}'s toughness is equal to ([^.\\n]+)`, 'i'));
+  if (toughnessOnly) {
+    const count = parseCountPhrase(toughnessOnly[1]);
+    return count ? { readable: true, count, toughnessPlus: 0, powerOnly: false, toughnessOnly: true, raw: toughnessOnly[0] }
+      : { readable: false, raw: toughnessOnly[0] };
   }
 
   // Any other self-referential P/T definition: a CDA exists, the shape is not
@@ -2945,6 +3247,8 @@ export const unclaimedStaticRestriction = (card) => {
         if (!params.protection && !params.protectionOutsideCommanderIdentity) return s;
         if (/\b(?:hexproof|shroud)\s+from\b/i.test(s)) return s;
       }
+      // EDHREC cluster 138 — anything else the arms do not read.
+      if (attachSentenceRest(s)) return s;
     }
   }
   return null;
@@ -3259,10 +3563,19 @@ export const ownsStaticGrant = (card) => {
     // cannot tell apart from "granted nothing". The question here is whether
     // the SENTENCE is expressible, not whether it happens to be nonzero on
     // some board — the same distinction `probeHost` exists to preserve.
-    if (selfCountBoostServed(sentence)) return true;
+    if (selfCountBoostServed(sentence, card)) return true;
     // EDHREC cluster 61 — the per-attack anthem the scan above reads.
     if (PER_ATTACK_ANTHEM_RE.test(sentence)) return true;
-    const m = sentence.match(LORD_RE) || sentence.match(OPP_LORD_RE);
+    // EDHREC cluster 138 — MIRRORS the scan: the per-creature count first, no
+    // other "for each" reaches the lord mirror, the "each …" lord said per
+    // creature, and the +X/+X lord. Edit both.
+    if (perSubjectCountOf(sentence)) return true;
+    if (massBaseOf(sentence)) return true;
+    if (legendRuleExemptionOf(sentence)) return true;
+    if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !PER_ATTACK_ANTHEM_RE.test(sentence)) return false;
+    if (lordXOf(sentence)) return true;
+    const lordText = sentence.replace(/^each (other )?(.+?) you control gets /i, '$1$2 you control get ');
+    const m = lordText.match(LORD_RE) || lordText.match(OPP_LORD_RE);
     if (m) {
       const headNoun = m[3] || '';
       const sub = ((m[2] || '') + (/^creatures?$/i.test(headNoun) ? '' : ` ${headNoun}`)).trim();
@@ -3344,7 +3657,7 @@ const selfStaticServed = (card) => {
     playerGraveyard: [], aiGraveyard: [], playerHand: [], aiHand: [],
     playerLife: 40, aiLife: 40
   }).get('__probe_self__');
-  return typeof rec?.basePower === 'number' || grantsAnything(rec);
+  return typeof rec?.basePower === 'number' || typeof rec?.baseToughness === 'number' || grantsAnything(rec);
 };
 
 /**
@@ -3387,6 +3700,7 @@ const probeHost = () => ({
 // Effective type consumers and the local tribal-count projection read typeGrants.
 const grantsAnything = (rec) => !!rec && (
   rec.powerDelta !== 0 || rec.toughnessDelta !== 0 ||
+  typeof rec.basePower === 'number' || typeof rec.baseToughness === 'number' || Number.isFinite(rec.minBlockerPower) ||
   rec.grantedKeywords.length > 0 || rec.typeGrants?.some(grant=>grant.addCreatureSubtypes?.length) ||
   Object.keys(rec.keywordParams || {}).length > 0 || !!rec.blockExcept
 );
@@ -3540,12 +3854,20 @@ export const attachClauseServed = (sentence) => {
   // 0.8.0 S5 — a count-scaled clause is probed on a board where the count is
   // NON-ZERO (a coloured land, an artifact, an enchantment), or the probe
   // would read "nothing granted" for a sentence the scan serves perfectly.
-  const extras = attachForEachOf(s) ? [
+  const forEach = attachForEachOf(s);
+  const extras = forEach ? [
     { instanceId: '__probe_land__', name: 'Probe Land', typeLine: 'Land — Forest', rulesText: '', counters: 0, colors: ['G'] },
     { instanceId: '__probe_artifact__', name: 'Probe Artifact', typeLine: 'Artifact', rulesText: '', counters: 0, manaCost: '{1}{R}' },
-    { instanceId: '__probe_enchantment__', name: 'Probe Enchantment', typeLine: 'Enchantment', rulesText: '', counters: 0, manaCost: '{W}' }
+    { instanceId: '__probe_enchantment__', name: 'Probe Enchantment', typeLine: 'Enchantment', rulesText: '', counters: 0, manaCost: '{W}' },
+    // EDHREC cluster 138 — an Aura attached to the host, for the counts of
+    // Auras attached (Sage's Reverie).
+    ...(['attachedToSubject', 'attachedToCreature'].includes(forEach.count?.metric)
+      ? [{ instanceId: '__probe_aura__', name: 'Probe Aura', typeLine: 'Enchantment — Aura', rulesText: '', counters: 0, attachedTo: host.instanceId }] : [])
   ] : [];
-  return grantsAnything(computeStatics({ playerBattlefield: [source, host, ...extras], aiBattlefield: [] })
+  // …and a counter on the source for "for each +1/+1 counter on this
+  // Equipment" (Lion Sash).
+  if (forEach?.count?.metric === 'sourceCounters') source.counters = { [forEach.count.counter]: 1 };
+  return grantsAnything(computeStatics({ playerBattlefield: [source, host, ...extras], aiBattlefield: [], playerLife: 40, aiLife: 40 })
     .get(host.instanceId));
 };
 

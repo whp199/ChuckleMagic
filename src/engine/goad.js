@@ -9,7 +9,7 @@ export const goadersOf = (state, card, statics = null) => {
   const timed = (card.goads || []).filter(g => turnOrdinal(state) < g.expiresAt).map(g => g.controller);
   const auras = allOf(state, 'Battlefield').filter(a => a.attachedTo === card.instanceId &&
     !a.phasedOut && !hasLostAllAbilities(statics, a) &&
-    /enchanted creature[^.\n]*\bis goaded\b/i.test(a.rulesText || ''));
+    /(?:enchanted|equipped) creature[^.\n]*\bis goaded\b/i.test(a.rulesText || ''));
   return [...new Set([...timed, ...auras.map(a => seatOfPermanent(state, a.instanceId))].filter(Boolean))];
 };
 

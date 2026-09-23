@@ -34,7 +34,7 @@ import { canRegenerate, regenerateCard } from './regeneration';
 import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
-import { computeStatics, staticsFor } from './statics';
+import { computeStatics, staticsFor, legendRuleExemptionOf } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
@@ -320,10 +320,23 @@ const parkLegendPick = (state, side, group, verdict) => {
  * `changed` is true when something LEFT a battlefield (a parked question
  * changes no zone and does not keep the fixed point running).
  */
+// EDHREC cluster 138 — "The "legend rule" doesn't apply to permanents you
+// control." (Mirror Box, Sakashima): the side is exempt while a live source
+// with that line, abilities intact, is on its battlefield. The text is
+// scanned before the statics, because SBAs run often.
+const legendRuleExempt = (state, side) => {
+  const field = state?.[zoneKey(side, 'Battlefield')] || [];
+  const holders = field.filter(c => !c.phasedOut && String(c.rulesText || '').split('\n').some(legendRuleExemptionOf));
+  if (!holders.length) return false;
+  const statics = computeStatics(state);
+  return holders.some(c => !statics.get(c.instanceId)?.losesAbilities);
+};
+
 export const sweepLegendRule = (state, ctx = {}) => {
   let updated = state;
   let changed = false;
   seatsOf(state).forEach(side => {
+    if (legendRuleExempt(updated, side)) return;
     // EDHREC cluster 131 — a Ring-bearer is legendary too.
     const groups = legendGroupsOn(updated[zoneKey(side, 'Battlefield')], c => isLegendaryPermanent(c) || (ringLevel(updated, side) >= 1 && isRingBearer(c, side)));
     groups.forEach(group => {
@@ -363,6 +376,7 @@ const settleLegendPick = (parked, request, batch, ctx = {}) => {
   const seat = request?.rider?.seat || request?.audience;
   const side = isSeatId(seat) ? seat : 'player';
   const name = request?.rider?.name || request?.sourceCardName;
+  if (legendRuleExempt(state, side)) return state;
   const group = legendGroupsOn(state?.[zoneKey(side, 'Battlefield')], c => isLegendaryPermanent(c) || (ringLevel(state, side) >= 1 && isRingBearer(c, side))).find(g => g.name === name);
   if (!group) return state;
   const answered = (batch || []).find(a => a && a.answer !== null && a.answer !== undefined)?.answer;

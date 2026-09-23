@@ -49,7 +49,7 @@ import { allowedModes, modeVeto } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, candidatesFor as candidatesForCost } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
-import { effectiveStats } from '../engine/statics';
+import { effectiveStats, staticClauses } from '../engine/statics';
 import { escalateManaCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
 import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
 import { isLifeLocked } from '../engine/playerProtection';
@@ -246,7 +246,12 @@ const bestAuraHost = (gameState, aura) => {
     if (legal.length === 0) continue;
     // Biggest first, whichever direction: the best thing to buff and the best
     // thing to neutralise are the same creature.
-    return [...legal].sort((a, b) => getStats(b.card).power - getStats(a.card).power)[0].card;
+    // EDHREC cluster 138 — the creature's power as it stands, and, for an
+    // Aura that helps, a creature whose own static counts the Auras on it
+    // first (Kor Spiritdancer).
+    const power = c => getStats(c, statics.get(c.instanceId)).power;
+    const countsAuras = c => side === own && !detrimental && staticClauses(c).some(s => /\bfor each aura\b[^.]*\battached to (?:it|them)\b/i.test(s)) ? 1 : 0;
+    return [...legal].sort((a, b) => countsAuras(b.card) - countsAuras(a.card) || power(b.card) - power(a.card))[0].card;
   }
   return null;
 };
@@ -1360,7 +1365,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     // declines to swing with it, which looks like the AI forgetting its own play.
     const attackStatics = computeStatics(gameState);
     const legalAttackers = aiBattlefield.filter(c => canDeclareAttacker(c, attackStatics).ok);
-    const myPower = legalAttackers.reduce((n, c) => n + getStats(c).power, 0);
+    const myPower = legalAttackers.reduce((n, c) => n + getStats(c, attackStatics.get(c.instanceId)).power, 0);
     // 3C — "the defense" is the LEAST defended live opponent. At two seats
     // that is the one opponent, as it always was; at four the practice
     // opponent swings when SOME seat is open and picks that seat per creature
@@ -1370,7 +1375,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     const opponents = opponentsOf(gameState, 'ai');
     const blockPotentialOf = (seat) => (gameState[zoneKey(seat, 'Battlefield')] || [])
       .filter(c => (c.typeLine || '').toLowerCase().includes('creature') && !c.tapped)
-      .reduce((n, c) => n + getStats(c).toughness, 0);
+      .reduce((n, c) => n + getStats(c, attackStatics.get(c.instanceId)).toughness, 0);
     const theirBlockPotential = opponents.length > 0 ? Math.min(...opponents.map(blockPotentialOf)) : 0;
     const candidatesFor = (c) => [...new Set(attackOptionsFor(gameState, 'ai', c, attackStatics).map(o => o.defender))];
     const attackers = legalAttackers.filter(c => candidatesFor(c).length > 0);
@@ -1419,7 +1424,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             !attackLimitError(limits, aims, { defender: seat, walkerId: plan.walker.instanceId })) {
           actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: plan.walker.instanceId });
           aims.push({ defender: seat, walkerId: plan.walker.instanceId });
-          plan.budget -= getStats(c).power;
+          plan.budget -= getStats(c, attackStatics.get(c.instanceId)).power;
           atWalker += 1;
           namedWalker = namedWalker || plan.walker;
         } else {
@@ -1685,9 +1690,10 @@ export const generateDummyResponse = (gameState) => {
   //    opponent declared them; a creature attacking another opponent is not
   //    this seat's problem and the removal is kept. `canTarget` below is
   //    asked about the attacker's real seat.
+  const removalStatics = computeStatics(gameState);
   const attackers = attackersAimedAt(gameState, 'ai')
     .map(card => ({ card, seat: seatOfPermanent(gameState, card.instanceId) }))
-    .sort((a, b) => getStats(b.card).power - getStats(a.card).power);
+    .sort((a, b) => getStats(b.card, removalStatics.get(b.card.instanceId)).power - getStats(a.card, removalStatics.get(a.card.instanceId)).power);
   if (attackers.length > 0) {
     const removal = options.spells.find(({ card }) =>
       /destroy target|exile target/.test(text(card)));

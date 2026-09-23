@@ -108,6 +108,7 @@ import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 
 import { extortProperty, extortAbility } from './extort';
 import {creatureTypeNames,CREATURE_TYPES,cardHasCreatureSubtype} from './creatureTypeEffects';
+import { selfNamesOf } from './cardNames';
 import {graveyardGrants,canCastSelfFromGraveyard} from './graveyardCasting';
 export {conditionalGraveyardCastOf} from './graveyardCasting';
 import {imprintCharacteristics} from './imprint';
@@ -440,12 +441,10 @@ export const namesCard = (phrase, card) => {
   const p = String(phrase || '').trim().toLowerCase().replace(/[‘’]/g, "'");
   if (!p) return false;
   if (/^(?:this (?:creature|permanent|artifact|enchantment|land|saga)|it)$/.test(p)) return true;
-  const name = String(card?.name || '').split(' // ')[0].toLowerCase().replace(/[‘’]/g, "'");
-  if (!name) return false;
-  if (p === name || p === name.split(',')[0].trim()) return true;
   // EDHREC cluster 131 — a legendary card's text uses its first name: "Samwise"
   // for Samwise the Stouthearted, "Galadriel" for Galadriel of Lothlórien.
-  return /legendary/i.test(card?.typeLine || '') && p === name.split(',')[0].split(/\s+(?:the|of)\s+/)[0].trim();
+  // Cluster 138 — the rule lives in cardNames.js, shared with the statics.
+  return selfNamesOf(card).some(name => name.toLowerCase() === p);
 };
 
 export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null, xValue = null } = {}) => {
@@ -474,7 +473,7 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // is the narrow direction.
     case 'count':
       return evaluateCount(xFrom, state, controller, { subjectSide, selfId: sourceCard?.instanceId ?? null,
-        statics: xFrom.zone==='battlefield'||xFrom.qualifiers ? computeStatics(state) : null });
+        statics: xFrom.zone==='battlefield'||xFrom.qualifiers||['sum','attachedToCreature','greatestMv'].includes(xFrom.metric) ? computeStatics(state) : null });
     case 'subjectMv':
       // An {X} spell's printed cmc excludes its chosen X; the cast subject
       // carries xValue when the cast flow stamped one. A subject without it is
@@ -952,6 +951,23 @@ export const parseTokenSpec = (sentence) => {
   if (damageSpirit) {
     const token = parseTokenSpec(damageSpirit[1]);
     return token ? { ...token, rulesText: damageSpirit[2] } : null;
+  }
+  // EDHREC cluster 138 — a token whose quoted text DEFINES its power and
+  // toughness: "create a green Treefolk creature token with reach and "This
+  // token's power and toughness are each equal to the number of lands you
+  // control."" (Wrenn and Seven), the Smithy's Gnome Soldier. Claimed only
+  // when the statics can read the definition; the token is a */* whose rules
+  // text carries its keywords and the definition.
+  const cdaToken = text.replace(/[“”]/g, '"').match(/^(create (?:a|an|one|two|three|\d+) (.+?) tokens?) with (?:([\w ,]+?) and )?"(This (?:token|creature)'s power and toughness are each equal to [^"]+?)\.?"\.?$/i);
+  if (cdaToken) {
+    const definition = `${cdaToken[4]}.`;
+    if (!parseCdaStats({ name: 'Token', power: '*', toughness: '*', rulesText: definition })?.readable) return null;
+    const inner = parseTokenSpec(cdaToken[1].replace(/^(create (?:a|an|one|two|three|\d+) )/i, '$11/1 '));
+    if (!inner || typeof inner.amount !== 'number') return null;
+    const keywords = cdaToken[3] ? cdaToken[3].trim() : '';
+    if (keywords && !parseKeywordList(keywords)) return null;
+    return { ...inner, power: '*', toughness: '*', keywords: '',
+      rulesText: [keywords && keywords[0].toUpperCase() + keywords.slice(1), definition].filter(Boolean).join('\n'), cdaToken: true };
   }
   const opponentCount = text.match(/^create a number of (.+?) tokens equal to the number of opponents you have$/i);
   if (opponentCount) return parseTokenSpec(`create a ${opponentCount[1]} token for each opponent`);
@@ -8508,7 +8524,7 @@ const classifyClause = (clause, card, index) => {
   // the compiler may only file a clause as `static` when the statics scan can
   // actually read it, and Nighthowler's "+X/+X, where X is …" is a shape
   // STATIC_RE's printed [+-]\d+ cannot see.
-  if ((powerBlockRestrictionOf(clause) || powerTriggerDoublerOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause) || combatLimitClause(clause, card)) &&
+  if ((powerBlockRestrictionOf(clause) || powerTriggerDoublerOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause, card) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause) || combatLimitClause(clause, card)) &&
       !/until end of turn/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
@@ -10320,14 +10336,18 @@ const withOwnRansomOnly = (ability, card) => {
 const COLOUR_WORDS = new Set(['white', 'blue', 'black', 'red', 'green', 'colorless', 'colourless', 'multicolored', 'monocolored']);
 // Counter sweeps use a closed conjunction of card and creature types. A known
 // sweep over an empty board resolves normally; an unknown qualifier refuses.
+// EDHREC cluster 138 — and the other seats' permanents: "each creature you
+// don't control" (Toxrill), "each creature your opponents control" (Archfiend
+// of Ifnir), every other live seat's field.
 const counterSweepOf = target => {
-  const m=String(target||'').trim().replace(/\.$/,'').match(/^each (other )?(.+?)( that entered this turn)?( you control)?$/i);
+  const m=String(target||'').trim().replace(/\.$/,'').replace(/[‘’]/g,"'").match(/^each (other )?(.+?)( that entered this turn)?( you control| you don't control| your opponents control)?$/i);
   if(!m)return null;
   const cardTypes=['permanent','artifact','creature','enchantment','planeswalker','land','battle'];
   const color=m[2].match(/^(white|blue|black|red|green) (.+)$/i),phrase=color?color[2]:m[2];
   const words=phrase.toLowerCase().split(/\s+/).map(w=>cardTypes.includes(w.replace(/s$/,''))?w.replace(/s$/,''):w);
   if(!words.length||words.some(w=>!cardTypes.includes(w)&&!CREATURE_TYPES.some(t=>t.toLowerCase()===w)))return null;
-  return {words,own:!!m[4],excludeSelf:!!m[1],enteredThisTurn:!!m[3],color:color?.[1].toLowerCase()};
+  const others=/don't|opponents/i.test(m[4]||'');
+  return {words,own:!!m[4]&&!others,...(others?{others:true}:{}),excludeSelf:!!m[1],enteredThisTurn:!!m[3],color:color?.[1].toLowerCase()};
 };
 export const massDamageFilterOf = (phrase) => {
   const m = String(phrase || '').trim().match(/^each\s+(other\s+)?((?:non-?[a-z]+\s+)*)creatures?(\s+you control|\s+you don'?t control|\s+your opponents control)?$/i);
@@ -13692,6 +13712,7 @@ export const toMutations = (ability, ctx = {}) => {
             if (!state) break;
             const fields = sweep.own
               ? [state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []]
+              : sweep.others ? opponentsOf(state, asSeat(controller, 'ai')).map(seat => state[zoneKey(seat, 'Battlefield')] || [])
               : [allOf(state, 'Battlefield')];
             // 0.7.5 review — "each OTHER creature" EXCLUDES the source
             // (Thunderwolf Cavalry was buffing itself every combat). The
