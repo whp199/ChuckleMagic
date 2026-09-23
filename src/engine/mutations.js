@@ -4401,6 +4401,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               {amount:mut.amount,controller:mut.controller||controller,sourceName:mut.sourceName||'Blocking cost',untilTurn:turnOrdinal(updated)}]};
           break;
         }
+        // EDHREC cluster 132 — Mirri: "each opponent can't block with more
+        // than one creature this combat", read by combatLimits.blockRoomFor.
+        case 'BLOCK_LIMIT': {
+          if(!Number.isSafeInteger(mut.max)||mut.max<0)break;
+          const ctl=mut.controller||controller;
+          updated={...updated,blockLimits:[...(updated.blockLimits||[]),
+            {controller:ctl,max:mut.max,combat:updated.combatOrdinal||1,sourceName:mut.sourceName||null}]};
+          logs.push(`[Combat] ${mut.sourceName?`"${mut.sourceName}": `:''}each opponent of ${labelFor(ctl)} can't block with more than ${mut.max} creature${mut.max===1?'':'s'} this combat.`);
+          break;
+        }
         case 'REQUIRE_ATTACKS': {
           if(!['thisTurn','untilNextTurn'].includes(mut.duration))break;
           const sourceController=mut.controller||controller;

@@ -387,8 +387,11 @@ Grand Abolisher's ability half on the same stamp, the cast count limits
 (Archon of Emeria, Rule of Law, Deafening Silence, Ethersworn Canonist),
 Teferi, Time Raveler (sorcery timing, its +1 and −3), Void Winnower (even mana
 values, casting and blocking) and the lands that enter tapped (Archon, Kismet).
-The fixed set is unchanged; the live top 3,000 reads 2,294/3,000 and
-4,538/5,938.
+Its second half serves the attack and block limits (Silent Arbiter,
+Crawlspace, The Eternal Wanderer, Mirri, Pathrazer of Ulamog, Troll of
+Khazad-dûm, Moat, Stormtide Leviathan, Sandwurm Convergence, Brazen Borrower).
+The fixed set is unchanged; the live top 3,000 reads 2,299/3,000 and
+4,550/5,938.
 
 The fixed set now has 975 executable buckets and 1,781/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

@@ -81,6 +81,7 @@ import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, graveyardExil
 export { graveyardExileRiderShape };
 import {namedActivationProhibitionServed, activationProhibitionOf} from './namedActivations';
 import { castLimitClause } from './castLimitShape';
+import { blockLimitThisCombatOf, combatLimitClause } from './combatLimitShape';
 import {hasHauntedOneGrant} from './grantedTriggers';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
@@ -5960,6 +5961,9 @@ export const parseEffectAtoms = (right) => {
   right = String(right || '').replace(/(search (?:your|their) library for [^.]+)\.\s+(put that card [^.]+)/i, '$1, $2');
   const blockTax=String(right||'').trim().match(/^this turn, creatures can't block unless their controller pays \{(X|\d+)\} for each blocking creature they control\.?$/i);
   if(blockTax)return [{kind:'blockTax',amount:blockTax[1].toUpperCase()==='X'?'X':Number(blockTax[1]),...(blockTax[1].toUpperCase()==='X'?{xFrom:{kind:'activationX'}}:{})}];
+  // EDHREC cluster 132 — Mirri, Weatherlight Duelist's attack trigger.
+  const blockCap=blockLimitThisCombatOf(right);
+  if(blockCap)return [{kind:'blockLimit',max:blockCap.max}];
   const restrictedMana = String(right || '').match(/^(.+?\.)\s+(Spend this mana only[^.]+\.?)$/i);
   if (restrictedMana) {
     const production = parseEffectAtoms(restrictedMana[1]);
@@ -8019,7 +8023,7 @@ const classifyClause = (clause, card, index) => {
   // the compiler may only file a clause as `static` when the statics scan can
   // actually read it, and Nighthowler's "+X/+X, where X is …" is a shape
   // STATIC_RE's printed [+-]\d+ cannot see.
-  if ((powerBlockRestrictionOf(clause) || powerTriggerDoublerOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause)) &&
+  if ((powerBlockRestrictionOf(clause) || powerTriggerDoublerOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause) || combatLimitClause(clause, card)) &&
       !/until end of turn/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
@@ -13604,6 +13608,9 @@ export const toMutations = (ability, ctx = {}) => {
         if(Number.isSafeInteger(amount)&&amount>=0)out.push({type:'BLOCK_TAX',amount,controller,sourceName:sourceCard?.name});
         break;
       }
+      case 'blockLimit':
+        out.push({type:'BLOCK_LIMIT',max:e.max,controller,sourceName:sourceCard?.name});
+        break;
       case 'goad': {
         const ids = e.allOpponents ? allOf(state, 'Battlefield').filter(c =>
           /\bcreature\b/i.test(c.typeLine || '') && !c.phasedOut && seatOfPermanent(state, c.instanceId) !== controller)

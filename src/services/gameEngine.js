@@ -833,6 +833,7 @@ export const progressPhase = (state) => {
     updatedState.phaseQueue = [];
     updatedState.combatOrdinal = 0;
     updatedState.pendingCombatUntap = null;
+    if (updatedState.blockLimits?.length) updatedState.blockLimits = [];
     // 2A / §0.4 M11 — the human's opponent-spell stops are counted per turn
     // (the table increments `spellStopsThisTurn`, engine/stops.js reads it
     // with `|| 0`). Reset where the counter EXISTS — a pod seeds it, the
@@ -908,6 +909,8 @@ export const progressPhase = (state) => {
     // untap an additional combat's grant asked for "at the beginning of that
     // combat" (Moraug, World at War), landed before the step's triggers.
     updatedState.combatOrdinal = (updatedState.combatOrdinal || 0) + 1;
+    // EDHREC cluster 132 — Mirri's "this combat" block cap ends with it.
+    if (updatedState.blockLimits?.length) updatedState.blockLimits = [];
     const pendingUntap = updatedState.pendingCombatUntap;
     if (pendingUntap) {
       const seat = pendingUntap.controller;

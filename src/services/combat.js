@@ -8,6 +8,7 @@ import { protectionFrom, protectionBlocksSource, cardColors } from '../engine/ta
 import { replaceDamageAmount, effectiveTypeLine } from '../engine/replacements';
 import { LANDWALK_KEYWORDS, selfBlockingRestriction, hasSelfBlockingRestriction } from '../engine/evasion';
 import {validDamageAssignments,lethalAssignment} from '../engine/combatDistribution';
+import { minBlockersOf, blocksOnlyFlyingOf } from '../engine/combatLimitShape';
 import { protectiveDivision } from '../engine/banding';
 import { toxicTotal } from '../engine/toxic';
 
@@ -159,6 +160,12 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
     const winnower = staticsMap?.get?.(blocker.instanceId)?.evenBlockLockBy;
     if (winnower && !atDamage) return `"${blocker.name}" can't block: "${winnower}" — your opponents can't block with creatures with even mana values.`;
   }
+  // EDHREC cluster 132 — Brazen Borrower: "This creature can block only
+  // creatures with flying." A restriction on its own block.
+  if (!staticsFor(staticsMap, blocker).losesAbilities && String(blocker.rulesText || '').split('\n').some(blocksOnlyFlyingOf) &&
+      !hasKeywordWithStatics(attacker, 'flying', staticsMap)) {
+    return `"${blocker.name}" can block only creatures with flying — "${attacker.name}" has none.`;
+  }
 
   // SHADOW is the only restriction that cuts BOTH ways (CR 702.28): a creature
   // with shadow can block or be blocked by only creatures with shadow, so a
@@ -256,10 +263,24 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
  * 0.6.3 gave it the `staticsMap` its two siblings already took — it was the
  * one block-legality answer with no way to see a granted keyword.
  */
-export const menaceError = (attacker, blockerCount, staticsMap = null) =>
-  (hasKeywordWithStatics(attacker, 'menace', staticsMap) && blockerCount === 1)
+export const menaceError = (attacker, blockerCount, staticsMap = null) => {
+  const min = minBlockersFor(attacker, staticsMap);
+  if (!(blockerCount > 0 && blockerCount < min)) return null;
+  return min === 2 && hasKeywordWithStatics(attacker, 'menace', staticsMap)
     ? `"${attacker.name}" has Menace and cannot be blocked by only one creature.`
-    : null;
+    : `"${attacker.name}" can't be blocked except by ${min} or more creatures.`;
+};
+
+/**
+ * EDHREC cluster 132 — how many creatures a block of `attacker` needs: two
+ * for menace, N for "This creature can't be blocked except by N or more
+ * creatures." (Pathrazer of Ulamog, Troll of Khazad-dûm), 0 otherwise.
+ */
+export const minBlockersFor = (attacker, staticsMap = null) => {
+  const printed = staticsFor(staticsMap, attacker).losesAbilities ? 0
+    : Math.max(0, ...String(attacker?.rulesText || '').split('\n').map(minBlockersOf).filter(Boolean));
+  return Math.max(hasKeywordWithStatics(attacker, 'menace', staticsMap) ? 2 : 0, printed);
+};
 
 /**
  * Why this block must be refused AT DECLARATION, or null.
@@ -276,9 +297,10 @@ export const blockDeclarationError = (attacker, blocker, { currentBlockerIds = [
   const pair = blockPairError(attacker, blocker, staticsMap, { defendingField });
   if (pair) return pair;
 
-  if (hasKeywordWithStatics(attacker, 'menace', staticsMap)) {
+  const min = minBlockersFor(attacker, staticsMap);
+  if (min >= 2) {
     const after = new Set([...currentBlockerIds, blocker.instanceId]).size;
-    if (after < 2) {
+    if (after < min) {
       const canJoin = sideCreatures.filter(c =>
         isCreature(c) &&
         !c.tapped &&
@@ -287,8 +309,10 @@ export const blockDeclarationError = (attacker, blocker, { currentBlockerIds = [
         // already committed elsewhere in this combat
         (!c.blocking || c.blocking === attacker.instanceId) &&
         !blockPairError(attacker, c, staticsMap, { defendingField }));
-      if (canJoin.length === 0) {
-        return `"${attacker.name}" has Menace — it cannot be blocked except by two or more creatures, and you have no other creature able to join the block.`;
+      if (canJoin.length < min - after) {
+        return min === 2 && hasKeywordWithStatics(attacker, 'menace', staticsMap)
+          ? `"${attacker.name}" has Menace — it cannot be blocked except by two or more creatures, and you have no other creature able to join the block.`
+          : `"${attacker.name}" can't be blocked except by ${min} or more creatures, and you don't have enough other creatures able to join the block.`;
       }
     }
   }
@@ -324,7 +348,7 @@ export const blockDeclarationError = (attacker, blocker, { currentBlockerIds = [
  *
  * Returns { assignments: { [attackerId]: [blockerId, …] }, logs: [string] }.
  */
-export const assignAiBlocks = ({ attackers = [], blockers = [], defenderLife = undefined, aiLife = 40, staticsMap = null, defendingField = null } = {}) => {
+export const assignAiBlocks = ({ attackers = [], blockers = [], defenderLife = undefined, aiLife = 40, staticsMap = null, defendingField = null, maxBlockers = Infinity } = {}) => {
   // 0.7.1 Q6 — the AI's blocker assignment reads the same legality answer the
   // player's declaration does, and now sees the same evasion. This call site is
   // the one the live report came from: it chose a 3/3 to block a 1/1 with skulk.
@@ -340,28 +364,46 @@ export const assignAiBlocks = ({ attackers = [], blockers = [], defenderLife = u
   const eligibleFor = (attacker) =>
     available.filter(b => !blockPairError(attacker, b, staticsMap, { defendingField: defendingField || blockers }));
 
+  // EDHREC cluster 132 — a block budget (Silent Arbiter, Mirri's attack).
+  let used = 0;
   const take = (blocker) => {
     available = available.filter(b => b.instanceId !== blocker.instanceId);
+    used += 1;
   };
 
   // Menace first: it needs two, so it must claim them before the one-blocker
   // pass spends them. `hasKeywordWithStatics` rather than a substring, so a
   // granted menace counts and a card that merely says "menacing" does not.
-  const isMenace = (a) => hasKeywordWithStatics(a, 'menace', staticsMap);
+  // EDHREC cluster 132 — "can't be blocked except by three or more
+  // creatures" (Pathrazer of Ulamog) joins it: the weakest N team up only
+  // when together they kill it, or the life total is low.
+  const isMenace = (a) => minBlockersFor(a, staticsMap) >= 2;
 
   attackers.filter(isMenace).forEach(attacker => {
+    const min = minBlockersFor(attacker, staticsMap);
     const eligible = eligibleFor(attacker);
-    if (eligible.length < 2) return;
+    if (eligible.length < min || used + min > maxBlockers) return;
     const sorted = [...eligible].sort((a, b) => getStats(a).power - getStats(b).power);
-    const [b1, b2] = sorted;
-    assignments[attacker.instanceId] = [b1.instanceId, b2.instanceId];
-    take(b1); take(b2);
-    logs.push(`AI: "${b1.name}" and "${b2.name}" team up to block menace attacker "${attacker.name}".`);
+    const team = sorted.slice(0, min);
+    if (min > 2) {
+      const { toughness } = getStats(attacker, staticsMap?.get?.(attacker.instanceId));
+      const power = team.reduce((n, b) => n + getStats(b, staticsMap?.get?.(b.instanceId)).power, 0);
+      if (power < toughness && !aLifeIsLow(life, 15)) return;
+    }
+    assignments[attacker.instanceId] = team.map(b => b.instanceId);
+    team.forEach(take);
+    logs.push(min === 2
+      ? `AI: "${team[0].name}" and "${team[1].name}" team up to block menace attacker "${attacker.name}".`
+      : `AI: ${team.map(b => `"${b.name}"`).join(', ')} team up to block "${attacker.name}".`);
   });
 
-  attackers.filter(a => !isMenace(a)).forEach(attacker => {
+  // Under a block budget the biggest threats are answered first.
+  const singles = attackers.filter(a => !isMenace(a));
+  if (Number.isFinite(maxBlockers)) singles.sort((a, b) =>
+    getStats(b, staticsMap?.get?.(b.instanceId)).power - getStats(a, staticsMap?.get?.(a.instanceId)).power);
+  singles.forEach(attacker => {
     const eligible = eligibleFor(attacker);
-    if (eligible.length === 0) return;
+    if (eligible.length === 0 || used >= maxBlockers) return;
     const { power: aPower, toughness: aToughness } = getStats(attacker, staticsMap?.get?.(attacker.instanceId));
 
     let best = null;

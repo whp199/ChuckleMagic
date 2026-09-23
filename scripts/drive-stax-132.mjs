@@ -11,6 +11,10 @@
 // is refused on that seat's turn and resolves in the human's main phase.
 // (7) Void Winnower: Grizzly Bears is refused; Mind Spring with X=2 (mana
 // value 4) is refused at payment and with X=1 (mana value 3) resolves.
+// (8) Silent Arbiter: the second attack mark and the second blocker are
+// refused. (9) Pathrazer of Ulamog: Confirm Blocks with two blockers is
+// refused. (10) Stormtide Leviathan stops the Bears attacking, not the Angel;
+// Brazen Borrower can't block the Bears.
 //
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT (lib/cdp.mjs).
 import assert from 'node:assert/strict';
@@ -158,4 +162,66 @@ try{
  s=await raw();
  assert.equal(s.playerHand.length,2,'Bears and one drawn card');
  console.log('PASS: Void Winnower — Grizzly Bears (2) is refused; Mind Spring with X=2 (4) is refused at payment and with X=1 (3) resolves.');
+ // 8. Silent Arbiter: one attacker, one blocker.
+ await load({battlefield:['Grizzly Bears','Hill Giant']},{phase:'declareAttackers',ai:{...base.ai,battlefield:['Silent Arbiter']}});
+ await cdp.evaluate("window.__chuckle.do.mark('Grizzly Bears','ai');");
+ await cdp.evaluate("window.__chuckle.do.mark('Hill Giant','ai');");
+ await sleep(300);
+ s=await raw();
+ assert.deepEqual(s.playerBattlefield.filter(c=>c.proposedAttack).map(c=>c.name),['Grizzly Bears'],'the second mark is refused');
+ assert.match(await bodyText(),/no more than 1 creature can attack each combat/);
+ await cdp.until("return !!document.getElementById('btn-confirm-attackers');",8000,'Confirm Attackers');
+ await cdp.evaluate("document.getElementById('btn-confirm-attackers').click();");
+ await cdp.until("return window.__chuckle.state.playerBattlefield.some(c=>c.attacking);",8000,'the declaration');
+ assert.deepEqual((await raw()).playerBattlefield.filter(c=>c.attacking).map(c=>c.name),['Grizzly Bears']);
+ await load({battlefield:['Grizzly Bears','Serra Angel']},{phase:'declareBlockers',activePlayer:'ai',priority:'player',
+  ai:{...base.ai,battlefield:['Silent Arbiter',{name:'Hill Giant',attacking:'player',tapped:true},{name:'Llanowar Elves',attacking:'player',tapped:true}]}});
+ await cdp.evaluate("window.__chuckle.do.block('Serra Angel','Hill Giant');");
+ await cdp.until("return !!window.__chuckle.state.playerBattlefield.find(c=>c.name==='Serra Angel')?.blocking;",5000,'the first block');
+ await cdp.evaluate("window.__chuckle.do.block('Grizzly Bears','Llanowar Elves');");
+ await sleep(300);
+ s=await raw();
+ assert.ok(!s.playerBattlefield.find(c=>c.name==='Grizzly Bears').blocking,'the second blocker is refused');
+ assert.match(await bodyText(),/"Silent Arbiter": no more than 1 creature can block this combat/);
+ noFallback(s);
+ console.log('PASS: Silent Arbiter — the second attack mark and the second blocker are refused, naming the Arbiter.');
+
+ // 9. Pathrazer of Ulamog: three or more blockers.
+ await load({battlefield:['Grizzly Bears','Grizzly Bears','Hill Giant']},{phase:'declareBlockers',activePlayer:'ai',priority:'player',
+  ai:{...base.ai,battlefield:[{name:'Pathrazer of Ulamog',attacking:'player',tapped:true}]}});
+ await cdp.evaluate("window.__chuckle.do.block('Grizzly Bears','Pathrazer of Ulamog');");
+ await cdp.until("return window.__chuckle.state.playerBattlefield.filter(c=>c.blocking).length>=1;",5000,'a Bears block');
+ await cdp.evaluate("window.__chuckle.do.block('Hill Giant','Pathrazer of Ulamog');");
+ await cdp.until("return window.__chuckle.state.playerBattlefield.filter(c=>c.blocking).length===2;",5000,'two blockers');
+ await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>/Confirm Blocks/i.test(b.textContent)).click();");
+ await sleep(400);
+ s=await raw();
+ assert.ok(!s.blocksDeclaredBy?.player,'two blockers are not enough');
+ assert.match(await bodyText(),/can.t be blocked except by 3 or more creatures/);
+ const third=await cdp.evaluate("return window.__chuckle.state.playerBattlefield.find(c=>!c.blocking).instanceId;");
+ assert.ok(third,'a third creature is free');
+ await load({battlefield:['Grizzly Bears','Grizzly Bears','Hill Giant']},{phase:'declareBlockers',activePlayer:'ai',priority:'player',
+  ai:{...base.ai,battlefield:['Silent Arbiter',{name:'Pathrazer of Ulamog',attacking:'player',tapped:true}]}});
+ await cdp.evaluate("window.__chuckle.do.block('Grizzly Bears','Pathrazer of Ulamog');");
+ await sleep(300);
+ assert.equal((await raw()).playerBattlefield.filter(c=>c.blocking).length,0,'a block that can never be completed is refused at once');
+ assert.match(await bodyText(),/needs 3 more blockers, and "Silent Arbiter" leaves room for 1 this combat/);
+ console.log('PASS: Pathrazer of Ulamog — Confirm Blocks with two blockers is refused (three or more); under Silent Arbiter even the first blocker is refused.');
+
+ // 10. Stormtide Leviathan; Brazen Borrower.
+ await load({battlefield:['Grizzly Bears','Serra Angel']},{phase:'declareAttackers',ai:{...base.ai,battlefield:['Stormtide Leviathan']}});
+ await cdp.evaluate("window.__chuckle.do.mark('Grizzly Bears','ai');");
+ await sleep(300);
+ s=await raw();
+ assert.ok(!s.playerBattlefield.find(c=>c.name==='Grizzly Bears').proposedAttack,'the Bears cannot attack');
+ assert.match(await bodyText(),/"Grizzly Bears" can.t attack \("Stormtide Leviathan"\)/);
+ await cdp.evaluate("window.__chuckle.do.mark('Serra Angel','ai');");
+ await cdp.until("return !!window.__chuckle.state.playerBattlefield.find(c=>c.name==='Serra Angel')?.proposedAttack;",5000,'the Angel may attack');
+ await load({battlefield:['Brazen Borrower']},{phase:'declareBlockers',activePlayer:'ai',priority:'player',
+  ai:{...base.ai,battlefield:[{name:'Grizzly Bears',attacking:'player',tapped:true}]}});
+ await cdp.evaluate("window.__chuckle.do.block('Brazen Borrower // Petty Theft','Grizzly Bears');");
+ await sleep(300);
+ assert.ok(!(await raw()).playerBattlefield[0].blocking,'the Borrower cannot block the Bears');
+ assert.match(await bodyText(),/can block only creatures with flying/);
+ console.log('PASS: Stormtide Leviathan stops the Bears attacking and not the Angel; Brazen Borrower cannot block the Bears.');
 }finally{cdp.close();}

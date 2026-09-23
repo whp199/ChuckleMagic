@@ -1498,7 +1498,11 @@ export { checkGameEnd } from '../engine/elimination';
 export const canDeclareAttacker = (card, staticsMap = null) => {
   if(card?.phasedOut)return {ok:false,reason:'A phased-out permanent cannot attack.'};
   if (!card) return { ok: false, reason: 'No creature selected.' };
-  if(card.cantAttack||staticsMap?.get(card.instanceId)?.cantAttack)return {ok:false,reason:`"${card.name}" can't attack.`};
+  if(card.cantAttack||staticsMap?.get(card.instanceId)?.cantAttack){
+    // EDHREC cluster 132 — Moat, Stormtide Leviathan: the source is named.
+    const by=staticsMap?.get(card.instanceId)?.cantAttackBy;
+    return {ok:false,reason:by?`"${card.name}" can't attack ("${by}").`:`"${card.name}" can't attack.`};
+  }
   // 0.7.12 Z7 — through effectiveTypeLine, so a permanent a static has stopped
   // being a creature cannot attack. Arixmethes, Slumbering Isle with slumber
   // counters on it is a land; it read as a 12/12 Kraken here. Callers that pass

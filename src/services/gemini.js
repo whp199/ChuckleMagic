@@ -50,6 +50,7 @@ import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { computeStatics, castRestrictionsFor } from '../engine/statics';
+import { liveAttackLimits, blockRoomFor } from '../engine/combatLimits';
 import { wardCosts } from '../engine/targeting';
 import { record } from './debugLog';
 import { getOpponent, personaKnobs } from './opponents';
@@ -325,6 +326,14 @@ const castLimitNote = (gameState) => {
   }).join('');
 };
 
+const combatLimitNote = (gameState) => {
+  const attack = liveAttackLimits(gameState);
+  const { room, name } = blockRoomFor(gameState, 'ai');
+  const rows = attack.map(l => `\n- "${l.name}": no more than ${l.max} creature${l.max > 1 ? 's' : ''} can attack ${l.scope === 'all' ? '' : l.scope === 'you' ? `${labelFor(l.defender)} ` : `"${l.name}" `}each combat — extra DECLARE_ATTACK actions are refused.`);
+  if (Number.isFinite(room)) rows.push(`\n- "${name}": you may block with at most ${room} more creature${room === 1 ? '' : 's'} this combat.`);
+  return rows.length ? '\nATTACK AND BLOCK LIMITS:' + rows.join('') : '';
+};
+
 export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'chatty' } = {}) => {
   const {
     aiHand,
@@ -358,8 +367,10 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       : ownTurn && stepNow === 'declareAttackers'
         ? 'Your DECLARE ATTACKERS step: DECLARE_ATTACK with each untapped creature that is not summoning sick, or PASS_PHASE to attack with nothing. No lands and no sorcery-speed spells now.'
         : `A PRIORITY WINDOW${ownTurn ? ` in your ${stepLabelOf(stepNow) || currentPhase} step` : ` on ${labelFor(activePlayer)}'s turn`}${stackEmpty ? '' : ' with something on the stack'}: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. With nothing worth doing, return "actions": [].`)
-    // EDHREC cluster 132 — the printed cast limits that bind this seat.
+    // EDHREC cluster 132 — the printed cast limits that bind this seat, and
+    // the attack and block caps in force.
     + castLimitNote(gameState)
+    + combatLimitNote(gameState)
     // EDHREC cluster 121 — banding, said only to a seat that has a creature with it.
     + (ownTurn && ['main1', 'declareAttackers'].includes(stepNow) && (aiBattlefield || []).some(c => hasBanding(c))
       ? '\nBANDING: creatures with banding may attack in a band — give each member\'s DECLARE_ATTACK the same "band" label (e.g. "band": "1"): any number with banding and at most one without, all attacking the same target. A band is blocked as a group, and you divide each blocker\'s damage among the band.'
@@ -432,6 +443,7 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       if (c.summoningSickness && /\bcreature\b/i.test(c.permanentAddedTypes ? effectiveTypeLine(c, boardStatics) : (c.typeLine || '')) && !hasKeywordWithStatics(c, 'haste', boardStatics)) desc += ' | SUMMONING SICK: cannot attack or use {T} abilities this turn';
       // EDHREC cluster 132 — Void Winnower's even-mana-value creatures.
       if (boardStatics?.get?.(c.instanceId)?.evenBlockLockBy) desc += ` | CAN'T BLOCK ("${boardStatics.get(c.instanceId).evenBlockLockBy}")`;
+      if (boardStatics?.get?.(c.instanceId)?.cantAttackBy) desc += ` | CAN'T ATTACK ("${boardStatics.get(c.instanceId).cantAttackBy}")`;
       if (c.tapped) desc += ' (TAPPED)';
       if(c.mustBlockThisTurn)desc+=' (MUST BLOCK THIS TURN IF ABLE)';
       desc += counterNote(c);

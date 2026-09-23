@@ -40,6 +40,7 @@ import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { castableFromExile, castCostUnderPermission, dashCostOf, warpCostOf, pitchOf, pitchAvailable } from '../engine/abilities';
 import { chargeCountersOf, stationThresholds } from '../engine/station';
 import { spellManaValue } from '../engine/delayedMana';
+import { liveAttackLimits, attackLimitError } from '../engine/combatLimits';
 import { hasBanding } from '../engine/banding';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes, modeVeto } from './modeChoice';
@@ -147,7 +148,7 @@ import { aimSeats, aimedPolarity, POLARITY } from '../engine/polarity';
 import { chooseOpponent } from '../engine/threat';
 import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor } from '../engine/seats';
 import { giftOf, giftRecipients } from '../engine/gift';
-import { attackersAimedAt, attackOptionsFor } from '../engine/attackers';
+import { attackersAimedAt, attackOptionsFor, defenderOf } from '../engine/attackers';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
 import { castableFaces, faceForCast } from '../engine/castFaces';
 
@@ -1239,19 +1240,31 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       const perSeat = new Map();
       let atWalker = 0;
       let namedWalker = null;
-      attackers.forEach(c => {
+      // EDHREC cluster 132 — the attack caps (Silent Arbiter, Crawlspace, The
+      // Eternal Wanderer, a tapped Mirri): the strongest attackers first, each
+      // aimed only where a slot is left.
+      const limits = liveAttackLimits(gameState, attackStatics);
+      const aims = limits.length ? aiBattlefield.filter(c => c.attacking)
+        .map(c => ({ defender: defenderOf(gameState, c, 'ai'), walkerId: c.attackingWalkerId || null })) : [];
+      const ordered = limits.length ? [...attackers].sort((a, b) => getStats(b, attackStatics.get(b.instanceId)).power - getStats(a, attackStatics.get(a.instanceId)).power) : attackers;
+      ordered.forEach(c => {
+        const open = candidatesFor(c).filter(s => !attackLimitError(limits, aims, { defender: s, walkerId: null }));
+        if (!open.length) return;
         const seat = chooseOpponent(gameState, 'ai', {
-          purpose: 'attack', attacker: c, staticsMap: attackStatics, candidates: candidatesFor(c)
+          purpose: 'attack', attacker: c, staticsMap: attackStatics, candidates: open
         });
         const plan = budgetFor(seat);
         const options = attackOptionsFor(gameState, 'ai', c, attackStatics);
-        if (plan.walker && plan.budget > 0 && options.some(o => o.walkerId === plan.walker.instanceId)) {
+        if (plan.walker && plan.budget > 0 && options.some(o => o.walkerId === plan.walker.instanceId) &&
+            !attackLimitError(limits, aims, { defender: seat, walkerId: plan.walker.instanceId })) {
           actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: plan.walker.instanceId });
+          aims.push({ defender: seat, walkerId: plan.walker.instanceId });
           plan.budget -= getStats(c).power;
           atWalker += 1;
           namedWalker = namedWalker || plan.walker;
         } else {
           actions.push({ type: 'DECLARE_ATTACK', cardId: c.instanceId, target: ATTACK_TOKEN[seat] || seat });
+          aims.push({ defender: seat, walkerId: null });
         }
         perSeat.set(seat, (perSeat.get(seat) || 0) + 1);
       });

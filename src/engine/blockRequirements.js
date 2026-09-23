@@ -3,7 +3,8 @@ import {blockTaxFor} from './blockCosts';
 import {attackersAimedAt} from './attackers';
 import {computeStatics} from './statics';
 import {effectiveTypeLine} from './replacements';
-import {blockPairError,menaceError} from '../services/combat';
+import {blockPairError,menaceError,minBlockersFor} from '../services/combat';
+import {blockRoomFor,blockRoomError} from './combatLimits';
 
 export const blockingContext=(state,defender)=>{
  const map=computeStatics(state),field=state[zoneKey(defender,'Battlefield')]||[];
@@ -21,6 +22,7 @@ const weight=card=>Math.max(0,Number(card.mustBlockThisTurn)||0);
 // Stop as soon as every satisfiable individual requirement is obeyed.
 export const requiredBlockPlan=(state,defender)=>{
  const {blockers,attackers,legal,map}=blockingContext(state,defender);
+ const {room}=blockRoomFor(state,defender,map);
  // CR 509.1c: no obligation to pay a blocking cost, including for a helper.
  if(blockTaxFor(state)>0)return {score:0,assignments:[]};
  const eligible=blockers.map(card=>({card,targets:attackers.filter(a=>legal(card,a))}));
@@ -29,7 +31,9 @@ export const requiredBlockPlan=(state,defender)=>{
  const complete=(plan,remaining=[])=>{
   const used=new Set(plan.map(p=>p.blockerId)),counts=new Map();
   for(const p of plan)counts.set(p.attackerId,(counts.get(p.attackerId)||0)+1);
-  const single=attackers.filter(a=>menaceError(a,counts.get(a.instanceId)||0,map));
+  // EDHREC cluster 132 — a block that needs N creatures (menace: 2; Pathrazer
+  // of Ulamog: 3) short of them asks for one helper per missing slot.
+  const single=attackers.flatMap(a=>{const n=counts.get(a.instanceId)||0;return menaceError(a,n,map)?Array(Math.max(0,minBlockersFor(a,map)-n)).fill(a):[];});
   const helpers=eligible.filter(e=>(!weight(e.card)||remaining.includes(e))&&!used.has(e.card.instanceId));
   const assigned=new Map();
   const match=(index,seen=new Set())=>{
@@ -38,7 +42,9 @@ export const requiredBlockPlan=(state,defender)=>{
    }return false;
   };
   if(single.some((_,index)=>!match(index)))return null;
-  return [...plan,...[...assigned].map(([blockerId,index])=>({blockerId,attackerId:single[index].instanceId}))];
+  const result=[...plan,...[...assigned].map(([blockerId,index])=>({blockerId,attackerId:single[index].instanceId}))];
+  // EDHREC cluster 132 — within the combat's block room (Silent Arbiter, Mirri).
+  return result.length>room?null:result;
  };
  const visit=(index,plan,score)=>{
   if(best.score===upper)return;
@@ -63,6 +69,7 @@ export const blockPlanProblem=(state,defender,plan)=>{
  for(const p of plan){const blocker=blockers.find(c=>c.instanceId===p.blockerId),attacker=attackers.find(c=>c.instanceId===p.attackerId);
   if(!blocker||!attacker||!legal(blocker,attacker))return 'Choose only untapped creatures that can legally block an attacker aimed at their controller.';
  }
+ {const capped=blockRoomError(state,defender,plan.length);if(capped)return capped;}
  for(const attacker of attackers){const error=menaceError(attacker,plan.filter(p=>p.attackerId===attacker.instanceId).length,map);if(error)return error;}
  const score=plan.reduce((n,p)=>n+weight(blockers.find(c=>c.instanceId===p.blockerId)),0);
  if(score<requiredBlockPlan(state,defender).score)return 'More creatures are required to block if able. Assign blocks that satisfy as many blocking requirements as possible.';

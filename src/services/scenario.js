@@ -757,6 +757,11 @@ export const loadScenario = async (spec) => {
     .map(({subject,bonus,sourceName})=>({subject,bonus,sourceName,untilTurn:turnOrdinal(state)}));
   if(Array.isArray(spec.blockTaxes))state.blockTaxes=spec.blockTaxes.filter(t=>Number.isSafeInteger(t.amount)&&t.amount>=0&&sides.includes(t.controller))
     .map(t=>({amount:t.amount,controller:t.controller,sourceName:t.sourceName||'War Cadence',untilTurn:turnOrdinal(state)}));
+  // EDHREC cluster 132 — Mirri's block cap for this combat; Teferi's +1.
+  if(Array.isArray(spec.blockLimits))state.blockLimits=spec.blockLimits.filter(r=>Number.isSafeInteger(r.max)&&r.max>=0&&sides.includes(r.controller))
+    .map(r=>({controller:r.controller,max:r.max,combat:Number.isSafeInteger(r.combat)?r.combat:1,sourceName:r.sourceName||null}));
+  if(Array.isArray(spec.flashUntilNextTurn))state.flashUntilNextTurn=spec.flashUntilNextTurn.filter(g=>sides.includes(g.seat))
+    .map(g=>({seat:g.seat,scope:typeof g.scope==='string'?g.scope:'spells',source:g.source||null}));
   if(spec.blockChooser&&sides.includes(spec.blockChooser.controller))state.blockChooser={controller:spec.blockChooser.controller,
     sourceName:spec.blockChooser.sourceName||"Berserker's Frenzy",untilTurn:turnOrdinal(state)};
   const damageRecords=allOf(state,'Battlefield').flatMap(card=>(card.scenarioCombatDamage||[]).map(hit=>({
@@ -945,6 +950,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     turn: state.turnNumber,
     ...((state.temporaryManaBonuses||[]).some(b=>b.untilTurn===turnOrdinal(state))?{temporaryManaBonuses:state.temporaryManaBonuses.filter(b=>b.untilTurn===turnOrdinal(state)).map(({subject,bonus,sourceName})=>({subject,bonus,sourceName}))}:{}),
     ...((state.blockTaxes||[]).some(t=>t.untilTurn===turnOrdinal(state))?{blockTaxes:state.blockTaxes.filter(t=>t.untilTurn===turnOrdinal(state)).map(({amount,controller,sourceName})=>({amount,controller,sourceName}))}:{}),
+    ...(state.blockLimits?.length?{blockLimits:state.blockLimits.map(({controller,max,combat,sourceName})=>({controller,max,combat,sourceName}))}:{}),
+    ...(state.flashUntilNextTurn?.length?{flashUntilNextTurn:state.flashUntilNextTurn.map(({seat,scope,source})=>({seat,scope,source}))}:{}),
     ...(state.blockChooser?.untilTurn===turnOrdinal(state)?{blockChooser:{controller:state.blockChooser.controller,sourceName:state.blockChooser.sourceName}}:{}),
     ...(state.entryOrdinal!==undefined?{entryOrdinal:state.entryOrdinal}:{}),
     ...(state.upkeepsBegun?{upkeepsBegun:state.upkeepsBegun}:{}),

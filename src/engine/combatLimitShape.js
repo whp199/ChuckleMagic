@@ -1,0 +1,66 @@
+// EDHREC cluster 132 — the attack and block limits a permanent prints, read
+// from one printed line (a leaf: statics, the declarations, the practice
+// seat, the compiler and the model's prompt ask it).
+const norm = line => String(line || '').trim().replace(/[‘’]/g, "'").replace(/\.$/, '');
+const COUNT = { one: 1, two: 2, three: 3, four: 4 };
+
+// A card's own name as its text says it: the full name, or the part before
+// the comma (the same rule as abilities.js namesCard, kept here as a leaf).
+const namesSelf = (phrase, card) => {
+  const p = String(phrase || '').trim().toLowerCase();
+  const name = String(card?.name || '').split(' // ')[0].toLowerCase();
+  return !!name && (p === name || p === name.split(',')[0].trim() || /^this (?:creature|planeswalker|permanent)$/.test(p));
+};
+
+/**
+ * "No more than one creature can attack each combat." (Silent Arbiter) ->
+ * { max, scope: 'all' }; "…can attack you each combat." (Crawlspace) ->
+ * scope 'you'; "…can attack The Eternal Wanderer each combat." -> scope
+ * 'self'; "As long as Mirri is tapped, …" -> whileSelfTapped.
+ */
+export const attackLimitOf = (line, card) => {
+  const m = /^(?:as long as (.+?) is tapped, )?no more than (one|two|three|four) creatures? can attack (?:(you) |(.+?) )?each combat$/i.exec(norm(line));
+  if (!m) return null;
+  if (m[1] && !namesSelf(m[1], card)) return null;
+  if (m[4] && !namesSelf(m[4], card)) return null;
+  return { max: COUNT[m[2].toLowerCase()], scope: m[3] ? 'you' : m[4] ? 'self' : 'all', ...(m[1] ? { whileSelfTapped: true } : {}) };
+};
+
+/** "No more than one creature can block each combat." (Silent Arbiter) -> { max } */
+export const blockLimitOf = line => {
+  const m = /^no more than (one|two|three|four) creatures? can block each combat$/i.exec(norm(line));
+  return m ? { max: COUNT[m[1].toLowerCase()] } : null;
+};
+
+/**
+ * "Creatures without flying can't attack." (Moat), "Creatures without flying
+ * or islandwalk can't attack." (Stormtide Leviathan) -> { kind: 'without',
+ * keywords }; "Creatures with flying can't attack you or planeswalkers you
+ * control." (Sandwurm Convergence) -> { kind: 'with', keywords }.
+ */
+export const keywordAttackRestrictionOf = line => {
+  const s = norm(line);
+  const without = /^creatures without ([a-z ]+?) can't attack$/i.exec(s);
+  if (without) return { kind: 'without', keywords: without[1].toLowerCase().split(/\s+or\s+/).map(k => k.trim()).filter(Boolean) };
+  const withKw = /^creatures with ([a-z ]+?) can't attack you or planeswalkers you control$/i.exec(s);
+  if (withKw) return { kind: 'with', keywords: withKw[1].toLowerCase().split(/\s+or\s+/).map(k => k.trim()).filter(Boolean) };
+  return null;
+};
+
+/** "Each opponent can't block with more than one creature this combat." (Mirri's attack trigger) */
+export const blockLimitThisCombatOf = line => {
+  const m = /^each opponent can't block with more than (one|two|three) creatures? this combat$/i.exec(norm(line));
+  return m ? { max: COUNT[m[1].toLowerCase()] } : null;
+};
+
+/** "This creature can't be blocked except by three or more creatures." (Pathrazer of Ulamog, Troll of Khazad-dûm) -> N */
+export const minBlockersOf = line => {
+  const m = /^this creature can't be blocked except by (two|three|four) or more creatures$/i.exec(norm(line));
+  return m ? COUNT[m[1].toLowerCase()] : null;
+};
+
+/** "This creature can block only creatures with flying." (Brazen Borrower) */
+export const blocksOnlyFlyingOf = line => /^this creature can block only creatures with flying$/i.test(norm(line));
+
+export const combatLimitClause = (line, card) => !!attackLimitOf(line, card) || !!blockLimitOf(line) || !!keywordAttackRestrictionOf(line) ||
+  !!minBlockersOf(line) || blocksOnlyFlyingOf(line);

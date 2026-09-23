@@ -31,7 +31,7 @@ import {damageTokenGrant} from './damageTokenShape';
 // silently ignored — continuous effects can never be delegated to the
 // enactor, so a card we can't parse simply grants nothing.
 
-import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts } from '../services/rules';
+import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts, hasKeywordWithStatics } from '../services/rules';
 import {counterAnthemOf,powerBlockRestrictionOf,sharedCreatureTypeAnthemOf} from './powerStaticShape';
 import {requiredFlashCost} from './castingTiming';
 import { effectiveTypeLine } from './replacements';
@@ -45,6 +45,7 @@ import {effectTimestamp} from './effectTimestamps';
 import {turnOrdinal, normalizeStep, isMainPhase} from './phases';
 import { spellManaValue } from './delayedMana';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause } from './castLimitShape';
+import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
@@ -595,7 +596,10 @@ const BACK_MARKER = /^\[Back\]/i;
  * Returns the granted basic land type, capitalised, or null.
  */
 export const landTypeGrantOf = (sentence) => {
-  const m = String(sentence || '').trim().replace(/\.$/, '').match(/^each land is an? (plains|island|swamp|mountain|forest) in addition to its other land types$/i);
+  const t = String(sentence || '').trim().replace(/\.$/, '');
+  // EDHREC cluster 132 — Stormtide Leviathan: "All lands are Islands in addition to their other types."
+  const m = t.match(/^each land is an? (plains|island|swamp|mountain|forest) in addition to its other land types$/i) ||
+    t.match(/^all lands are (plains|island|swamp|mountain|forest)s? in addition to their other types$/i);
   return m ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : null;
 };
 /**
@@ -2201,6 +2205,21 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       }
     }
   }
+  // EDHREC cluster 132 — Moat, Stormtide Leviathan ("Creatures without
+  // flying [or islandwalk] can't attack.") and Sandwurm Convergence
+  // ("Creatures with flying can't attack you or planeswalkers you control."),
+  // read after every keyword grant so a granted flier may attack.
+  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+    for(const shape of printedLines(source).map(keywordAttackRestrictionOf).filter(Boolean)){
+      for(const other of seatsOf(state))for(const c of state?.[zoneKey(other,'Battlefield')]||[]){
+        if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
+        const has=shape.keywords.some(k=>hasKeywordWithStatics(c,k,out));
+        if(shape.kind==='without'&&!has){const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||source.name;}
+        if(shape.kind==='with'&&has&&other!==side){const rec=ensure(c.instanceId);rec.cantAttackSeats=[...new Set([...(rec.cantAttackSeats||[]),side])];}
+      }
+    }
+  }
   // EDHREC cluster 132 — Void Winnower: "Your opponents can't block with
   // creatures with even mana values." A face-down creature or a token that
   // copies nothing has mana value 0, which is even.
@@ -3125,7 +3144,7 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;
   // EDHREC cluster 132 — the type locks, read by the stamp in computeStatics;
   // the cast limits, read by castForbiddenBySource and the block stamp.
-  if (printedLines(card).some(s => !!activationProhibitionOf(s) || castLimitClause(s))) return true;
+  if (printedLines(card).some(s => !!activationProhibitionOf(s) || castLimitClause(s) || combatLimitClause(s, card))) return true;
   if (printedLines(card).some(line => CANT_REATTACK_RE.test(line.trim()))) return true;
   // Deck D — "Your opponents can't gain life." (Archfiend of Despair) and
   // its siblings, read by every life-gain writer through lifeGain.js.

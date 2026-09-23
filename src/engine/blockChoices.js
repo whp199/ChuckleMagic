@@ -9,6 +9,7 @@ import {applyManaTapPlan,payManaPool} from './manaPool';
 import {applyTapPlanSacrifices,applyMutations} from './mutations';
 import {orderSimultaneousTriggers} from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
+import {blockRoomFor} from './combatLimits';
 
 const commit=(state,defender,plan,controller)=>({...applyBlockPlan(state,defender,plan),...recordBlocksDeclared(state,defender),
  logHistory:[...state.logHistory,`[Combat] ${labelFor(controller)} chooses ${plan.length} blocker(s) for ${labelFor(defender)}.`,
@@ -46,7 +47,7 @@ export const beginChosenBlocks=(state,defender,ctx={})=>{
  if(seatIsHuman(state,controller))return request(state,{defender,controller,stage:'actions',plan:[]});
  const {attackers,blockers,map,field}=blockingContext(state,defender);
  let plan=[];
- if(controller===defender){const chosen=assignAiBlocks({attackers,blockers,defenderLife:state[zoneKey(defender,'Life')],staticsMap:map,defendingField:field}).assignments;
+ if(controller===defender){const chosen=assignAiBlocks({attackers,blockers,defenderLife:state[zoneKey(defender,'Life')],staticsMap:map,defendingField:field,maxBlockers:blockRoomFor(state,defender,map).room}).assignments;
   plan=Object.entries(chosen).flatMap(([attackerId,ids])=>ids.map(blockerId=>({blockerId,attackerId})));
  }
  if(blockPlanProblem(state,defender,plan))plan=requiredBlockPlan(state,defender).assignments;

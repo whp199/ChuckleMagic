@@ -1280,6 +1280,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      one for itself would be the cheapest cheat on the
       //                      list, and the compiled rung serves every printing.
       //   BLOCK_TAX          only a compiled blocking-cost effect may impose the tax;
+      //   BLOCK_LIMIT        EDHREC cluster 132: Mirri's attack trigger only; a model minting it would cap the defenders' blocks at will.
       //   GOAD               only compiled goad effects may impose the status;
       //                      the engine derives its controller and duration.
       //   BECOME_MONARCH     the designation changes through printed effects

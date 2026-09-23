@@ -76,11 +76,12 @@ describe('4A — the block refusals reach the screen, exactly once (§6.3)', () 
     expect(updaterBody(body), 'handleBlockAttacker toasts inside its updater').not.toMatch(/\btoast\(/);
   });
 
-  it('all three refusals are hoisted into the one variable and toasted after the flush', () => {
-    // CR 509.1a, CR 101.4b, and the illegal-block message — one channel:
-    // the `let` that declares it, and three assignments.
+  it('all four refusals are hoisted into the one variable and toasted after the flush', () => {
+    // CR 509.1a, CR 101.4b, the illegal-block message and (EDHREC cluster
+    // 132) the combat's block room — one channel: the `let` that declares
+    // it, and four assignments.
     expect(body).toContain('let refusal = null;');
-    expect((body.match(/(?<!let )\brefusal = /g) || []).length).toBe(3);
+    expect((body.match(/(?<!let )\brefusal = /g) || []).length).toBe(4);
     expect(body).toContain('refusal = declErr;');
     expect(body).toContain("if (refusal) toast(refusal, 'error');");
     // The read is AFTER the flush closes, or it reads the value it had before
@@ -89,7 +90,7 @@ describe('4A — the block refusals reach the screen, exactly once (§6.3)', () 
     expect(body.indexOf("if (refusal) toast(refusal, 'error');")).toBeGreaterThan(flushEnd);
     // Every refusal also puts its reason in the game log — the drivers read
     // the log, a person reads the toast, and they say the same sentence.
-    expect((body.match(/Combat: (illegal )?block refused/g) || []).length).toBe(3);
+    expect((body.match(/Combat: (illegal )?block refused/g) || []).length).toBe(4);
   });
 
   it('the idiom is the one commitAttackers already used — this is a copy, not an invention', () => {

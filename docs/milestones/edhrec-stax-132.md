@@ -103,4 +103,59 @@ cards is in it but Grand Abolisher, already served); the live top 3,000 reads
 presets unchanged.
 
 Deferred: Drana and Linvala's borrowed abilities, Karn's +1 and −2, Sorcerous
-Spyglass's look at a hand, and the attack and block limits (next).
+Spyglass's look at a hand.
+
+## Attack and block limits (the second commit)
+
+`engine/combatLimitShape.js` reads the printed limits and
+`engine/combatLimits.js` keeps the ones in force:
+
+- **Attack caps**: "No more than one creature can attack each combat." (Silent
+  Arbiter), "…can attack you…" (Crawlspace — the player, not their
+  planeswalkers), "…can attack The Eternal Wanderer…", and Mirri, Weatherlight
+  Duelist's cap while it is tapped. A declaration past a cap is refused before
+  anything is taxed or tapped; a creature that must attack takes a slot first
+  and is sent to a target with room (CR 508.1d); the creatures already
+  attacking this combat count. The human's mark is refused at once for a cap
+  on the whole combat.
+- **Block caps**: Silent Arbiter's one blocker a combat (across every
+  defender of a pod), and Mirri's attack trigger ("each opponent can't block
+  with more than one creature this combat", kept for that combat). A new
+  blocker past the room is refused at the click; Confirm Blocks, the engine
+  seat and the practice seat (which answers the biggest threat first) obey it.
+- **Three or more blockers**: Pathrazer of Ulamog and Troll of Khazad-dûm
+  ("can't be blocked except by three or more creatures") share menace's
+  checks, generalized to N — the declaration, Confirm Blocks, the required-block
+  plan (one helper per missing slot) and the engine seat's blocks (the weakest
+  N only when together they kill it, or life is low). Under a block cap that
+  can never fit N, even the first blocker is refused.
+- **Keyword attack restrictions**: Moat and Stormtide Leviathan ("Creatures
+  without flying [or islandwalk] can't attack.", naming the source; Stormtide
+  makes every land an Island), and Sandwurm Convergence ("Creatures with flying
+  can't attack you or planeswalkers you control.").
+- **Brazen Borrower** blocks only fliers.
+
+The model's prompt lists the attack and block limits in force and marks a
+creature that can't attack.
+
+A second adversarial review found seven defects (five distinct), all fixed with
+tests: a creature that must attack lost its slot when it was named in the
+declaration; one aimed at a full target was refused instead of sent to an
+open one; a second declaration in the same combat ignored the creatures
+already attacking; Mirri's cap was keyed on a turn number a seat-swapped view
+could not match (it now lives for its combat and the step machine clears it);
+the practice seat spent a single block on the first attacker listed instead of
+the biggest; and a first blocker on Pathrazer was accepted under a cap that
+could never fit three.
+
+Validation: seventeen more tests (`edhrec-combat-limits-132.test.js`); the
+block-refusal source pin counts the new refusal; the drive gains three scenes
+(ten, three runs): Silent Arbiter refusing a second attack mark and a second
+blocker, Pathrazer's Confirm Blocks refused with two blockers and its first
+blocker refused under Silent Arbiter, Stormtide Leviathan stopping the Bears
+and not the Angel, Brazen Borrower refusing to block the Bears. A four-seat
+Practice pod passed in 100 s with no stalls or refusals. The fixed top 1,000
+is unchanged; the live top 3,000 reads 2,299/3,000 and 4,550/5,938 (five cards
+and twelve rows more).
+
+Deferred: The Eternal Wanderer's −4.

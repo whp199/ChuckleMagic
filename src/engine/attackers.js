@@ -55,6 +55,7 @@ import { chooseOpponent } from './threat';
 import { goadersOf } from './goad';
 import {attackRequirementsFor} from './attackRequirements';
 import { bandProblem } from './banding';
+import { liveAttackLimits, attackLimitError } from './combatLimits';
 import {
   zoneKey, asSeat, isSeatId, seatOf, seatIsAi, isEliminated, opponentsOf, liveSeats,
   defaultDefender, nextSeatAfter, findPermanent, seatOfPermanent, labelFor
@@ -364,10 +365,11 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     !hasLostAllAbilities(statics, src) && othersMustAttackTypeOf(src) && creatureTypeNames(c, statics).includes(othersMustAttackTypeOf(src)));
   const effectRequirements=attackRequirementsFor(state,side);
   const playerRequirement=c=>goadersOf(state,c,statics).length>0||effectRequirements.some(r=>r.otherPlayer);
+  // Under a requirement (CR 508.1d) — named in the entries or not.
+  const underRequirement = c => (mustAttackEachCombat(c) && !hasLostAllAbilities(statics, c)) || !!c.mustAttackThisTurn || othersCompel(c) ||
+    effectRequirements.length>0 || goadersOf(state, c, statics).length > 0;
   const compelled = sandbox ? [] : (state[fieldKey] || []).filter(c =>
-    !c.attacking && !seen.has(c.instanceId) &&
-    ((mustAttackEachCombat(c) && !hasLostAllAbilities(statics, c)) || !!c.mustAttackThisTurn || othersCompel(c) || effectRequirements.length>0 || goadersOf(state, c, statics).length > 0) &&
-    canDeclareAttacker(c, statics).ok);
+    !c.attacking && !seen.has(c.instanceId) && underRequirement(c) && canDeclareAttacker(c, statics).ok);
   compelled.forEach(c => {
     seen.add(c.instanceId);
     if (goadersOf(state, c, statics).length||effectRequirements.length) {
@@ -447,6 +449,19 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     return taxes.get(key);
   };
   const attackerIds = new Set(wanted.map(e => e.cardId));
+  // EDHREC cluster 132 — the attack caps (Silent Arbiter, Crawlspace, The
+  // Eternal Wanderer, a tapped Mirri): a creature required to attack takes
+  // a slot first (CR 508.1d, requirements obeyed within the restrictions);
+  // an overflow is refused before anything is taxed or tapped.
+  const limits = sandbox ? [] : liveAttackLimits(state, statics);
+  // A creature already attacking this combat holds its slot (a second
+  // declaration by a seat whose actions arrive in two batches).
+  const placed = limits.length ? (state[fieldKey] || []).filter(c => c.attacking)
+    .map(c => ({ defender: defenderOf(state, c, side), walkerId: c.attackingWalkerId || null })) : [];
+  if (limits.length) {
+    const required = new Set((state[fieldKey] || []).filter(c => wanted.some(e => e.cardId === c.instanceId) && underRequirement(c)).map(c => c.instanceId));
+    wanted.sort((a, b) => Number(required.has(b.cardId)) - Number(required.has(a.cardId)));
+  }
 
   wanted.forEach((entry) => {
     const { cardId } = entry;
@@ -480,6 +495,23 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         logs.push(`Combat: "${card.name}" must satisfy its attack requirements — its attack is redirected to ${walker ? `"${walker.name}"` : labelFor(defender)}.`);
       }
     }
+
+    let aim = { defender, walkerId: walker ? walker.instanceId : null };
+    let capped = attackLimitError(limits, placed, aim);
+    // A creature under a requirement that meets a full target goes where a
+    // slot is left (CR 508.1d: requirements obeyed within the restrictions).
+    if (capped && !sandbox && underRequirement(card)) {
+      const open = attackOptionsFor(state, side, card, statics)
+        .find(o => o.tax === 0 && !attackLimitError(limits, placed, { defender: o.defender, walkerId: o.walkerId || null }));
+      if (open) {
+        defender = open.defender;
+        walker = open.walkerId ? findPermanent(state, open.walkerId)?.card || null : null;
+        aim = { defender, walkerId: walker ? walker.instanceId : null };
+        capped = null;
+        logs.push(`Combat: "${card.name}" must attack — ${walker ? `"${walker.name}"` : labelFor(defender)} has room under the attack limits.`);
+      }
+    }
+    if (capped) { refused.push({ card, reason: capped }); return; }
 
     const { tax, taxNames } = taxFor(defender,!!walker);
     if (tax > 0) {
@@ -518,6 +550,8 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       field = working[fieldKey];
       pool = working[poolKey];
     }
+
+    placed.push(aim);
 
     // Vigilance through statics: the creature an Equipment just granted it
     // to stays untapped too.

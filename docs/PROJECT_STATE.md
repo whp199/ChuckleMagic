@@ -1,5 +1,23 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.28.0: cluster 132, second half — the attack
+and block limits (2026-09-23).** [The milestone](milestones/edhrec-stax-132.md):
+`engine/combatLimitShape.js` and `engine/combatLimits.js` — attack caps
+(Silent Arbiter, Crawlspace, The Eternal Wanderer, a tapped Mirri) refused
+before the tax with required attackers first and redirected to room, block
+caps (Silent Arbiter across a pod, Mirri's attack trigger for its combat),
+"three or more blockers" (Pathrazer of Ulamog, Troll of Khazad-dûm) on
+menace's generalized checks, keyword attack restrictions (Moat, Stormtide
+Leviathan and its Islands, Sandwurm Convergence), Brazen Borrower's block
+restriction — at every declaration surface, the practice seat and the model's
+prompt. A review found seven defects (requirements within the caps, a second
+declaration, Mirri's key under a seat swap, the practice seat's block order, an
+uncompletable first blocker) — fixed with tests. Validation: 11,924 passing
+tests plus one expected failure across 657 files (17 new); the fixed audit
+unchanged, the live top 3,000 2,299/3,000 and 4,550/5,938; ten scenes driven in
+the dev browser three times; a four-seat Practice pod passed in 100 s with no
+stalls or refusals. Next: cluster 133 (flashback grants), then release 0.29.0.
+
 **Development checkpoint after 0.28.0: cluster 132 — the stax locks and cast
 limits (2026-09-23).** [The milestone](milestones/edhrec-stax-132.md): the type
 activation locks stamped by the statics scan on the battlefield permanents they

@@ -48,7 +48,8 @@ import GameOverScreen from './GameOverScreen';
 import CommanderZoneModal from './CommanderZoneModal';
 import TokenCreatorModal from './TokenCreatorModal';
 import { validateAiAction, validateEnactorMutations, unappliedClauseNotes } from '../services/aiValidation';
-import { blockDeclarationError, blockPairError, menaceError, assignAiBlocks } from '../services/combat';
+import { blockDeclarationError, blockPairError, menaceError, assignAiBlocks, minBlockersFor } from '../services/combat';
+import { blockRoomFor, blockLimitLive, blockRoomError, liveAttackLimits, attackLimitError } from '../engine/combatLimits';
 import { resolveCombatDamageStep } from '../engine/combatDamage';
 import { finishBlockDeclarations } from '../engine/combatDeclarations';
 import { finishResolutionCast } from '../engine/resolutionCast';
@@ -8750,6 +8751,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           notifyRule(legality.reason);
           return;
         }
+        // EDHREC cluster 132 — a cap on the whole combat (Silent Arbiter)
+        // refuses the mark; a cap on one target is checked as it is declared.
+        const capped = attackLimitError(liveAttackLimits(live).filter(l => l.scope === 'all'),
+          (live[fieldKey] || []).filter(c => c.proposedAttack).map(() => ({ defender: null, walkerId: null })), { defender: null, walkerId: null });
+        if (capped) {
+          notifyRule(capped);
+          return;
+        }
       }
       // 0.3.0 R5 / 4A §6.4 — WHAT is it attacking? One question, asked
       // whenever there is more than one answer: a planeswalker on the sole
@@ -8907,6 +8916,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             ...prev,
             logHistory: [...prev.logHistory, `Combat: illegal block refused — ${declErr}`]
           };
+        }
+        // EDHREC cluster 132 — the combat's block room (Silent Arbiter,
+        // Mirri): a NEW blocker past it is refused; moving one is not.
+        if (!blocker.blocking) {
+          const mine = (prev[blockerFieldKey] || []).filter(c => c.blocking).length;
+          let capped = blockRoomError(prev, blockerAt.seat, mine + 1);
+          // A block that needs N creatures (menace, Pathrazer of Ulamog) the
+          // room can never complete is refused at its first blocker.
+          if (!capped) {
+            const { room, name } = blockRoomFor(prev, blockerAt.seat);
+            const need = minBlockersFor(attacker, computeStatics(prev)) - (attacker.blockedBy || []).length;
+            if (Number.isFinite(room) && need > room - mine)
+              capped = `"${attacker.name}" needs ${need} more blocker${need === 1 ? '' : 's'}, and "${name}" leaves room for ${Math.max(0, room - mine)} this combat.`;
+          }
+          if (capped) {
+            refusal = capped;
+            return { ...prev, logHistory: [...prev.logHistory, `Combat: illegal block refused — ${capped}`] };
+          }
         }
 
         // Update blocker
@@ -9131,10 +9158,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // WHOLE battlefield and not just the creatures it could block with.
         // `potentialBlockers` is filtered to untapped creatures; a Swamp is
         // neither, and swampwalk is about the Swamp.
-        defendingField: prev.aiBattlefield
+        defendingField: prev.aiBattlefield,
+        // EDHREC cluster 132 — Silent Arbiter, Mirri: the combat's block room.
+        maxBlockers: blockRoomFor(prev, 'ai', blockStatics).room
       });
       logs.push(...blockLogs);
-      if(prev.aiBattlefield.some(c=>c.mustBlockThisTurn)){
+      if(prev.aiBattlefield.some(c=>c.mustBlockThisTurn)||blockLimitLive(prev,'ai')){
         const plan=Object.entries(attackerBlockers).flatMap(([attackerId,ids])=>ids.map(blockerId=>({blockerId,attackerId})));
         if(blockPlanProblem(prev,'ai',plan)){
           attackerBlockers={};for(const pair of requiredBlockPlan(prev,'ai').assignments)(attackerBlockers[pair.attackerId]||=[]).push(pair.blockerId);
@@ -9205,7 +9234,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
 
     for(const seat of blockWindowOf(live).attacked){
-      if(!(live[zoneKey(seat,'Battlefield')]||[]).some(c=>c.mustBlockThisTurn))continue;
+      if(!(live[zoneKey(seat,'Battlefield')]||[]).some(c=>c.mustBlockThisTurn)&&!blockLimitLive(live,seat))continue;
       const problem=blockPlanProblem(live,seat,currentBlockPlan(live,seat));
       if(problem&&!live.blocksDeclared){notifyRule(problem);return;}
     }
