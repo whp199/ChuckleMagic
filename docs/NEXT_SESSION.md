@@ -1,5 +1,31 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.28.0: cluster 129 — the other face, and
+how much the table talks (2026-09-22).** [The milestone](milestones/edhrec-other-face.md):
+an adventurer cast as its Adventure (exiled on an adventure when it resolves,
+its card cast from exile afterwards, a Town's land played from there;
+countered or fizzled it goes to the graveyard, a copy ceases to exist) and a
+modal double-faced card cast as its nonland back face (Birgi's Harnfel,
+Tergrid's Lantern, Halvar's Sword of the Realms, Esika's Prismatic Bridge,
+Explore the Vastlands) — one face answer (`engine/castFaces.js`) for the
+human's prompt, card menu and commander button, the engine seat, the practice
+seat, the priority walk and the model's prompt. **A real-play bug under it:**
+the deck importer dropped every card's faces, so split halves, aftermath,
+modal land backs and transforming cards had only ever worked in scenarios and
+tests; it keeps them now. And [the table-talk level](milestones/table-talk-level.md)
+asked for this release: chatty, "only when it matters" (the default — the
+model is asked to stay quiet unless a play is worth a remark, and the table
+posts only remarks that rode a spell, an ability or an attack, two per seat a
+turn) or quiet. An adversarial review found five more face reads (mana-value
+caps, top-of-library permissions, the practice land drop, old cached records,
+an adventuring AI commander) — fixed with tests. Validation: 11,819 passing
+tests plus one expected failure across 652 files; lint and build pass with the standing warnings; the fixed
+audit gains Harnfel (976/1,000, 1,781/1,825, 38 gap cards), the live top 3,000
+reads 2,277/3,000 and 4,511/5,955 (24 rows gained; the Towns' and Westvale
+Abbey's false land credit corrected), the corpus 291/310 and 526/586, presets
+unchanged; five scenes driven three times in the dev browser; a four-seat
+Practice pod passed in 93 s with no stalls or refusals.
+
 **Release 0.28.0 — Titans and Wards (2026-09-22).** The new [card
 menu](milestones/card-menu.md) and clusters 125–128: [the bite and the
 fight](milestones/edhrec-bite-fight.md), [ward paid with permanents or

@@ -1,0 +1,653 @@
+{
+ "source": "Scryfall oracle text via the local card cache",
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Murderous Rider // Swift End",
+   "typeLine": "Creature — Zombie Knight",
+   "rulesText": "Lifelink\nWhen this creature dies, put it on the bottom of its owner's library.",
+   "manaCost": "{1}{B}{B}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Lifelink"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "adventure",
+   "backRulesText": "Destroy target creature or planeswalker. You lose 2 life. (Then exile this card. You may cast the creature later from exile.)",
+   "cardFaces": [
+    {
+     "name": "Murderous Rider",
+     "keywords": [
+      "Lifelink"
+     ],
+     "typeLine": "Creature — Zombie Knight",
+     "rulesText": "Lifelink\nWhen this creature dies, put it on the bottom of its owner's library.",
+     "manaCost": "{1}{B}{B}",
+     "power": "2",
+     "toughness": "3"
+    },
+    {
+     "name": "Swift End",
+     "keywords": [],
+     "typeLine": "Instant — Adventure",
+     "rulesText": "Destroy target creature or planeswalker. You lose 2 life. (Then exile this card. You may cast the creature later from exile.)",
+     "manaCost": "{1}{B}{B}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Brazen Borrower // Petty Theft",
+   "typeLine": "Creature — Faerie Rogue",
+   "rulesText": "Flash\nFlying\nThis creature can block only creatures with flying.",
+   "manaCost": "{1}{U}{U}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Flash"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "adventure",
+   "backRulesText": "Return target nonland permanent an opponent controls to its owner's hand.",
+   "cardFaces": [
+    {
+     "name": "Brazen Borrower",
+     "keywords": [
+      "Flying",
+      "Flash"
+     ],
+     "typeLine": "Creature — Faerie Rogue",
+     "rulesText": "Flash\nFlying\nThis creature can block only creatures with flying.",
+     "manaCost": "{1}{U}{U}",
+     "power": "3",
+     "toughness": "1"
+    },
+    {
+     "name": "Petty Theft",
+     "keywords": [],
+     "typeLine": "Instant — Adventure",
+     "rulesText": "Return target nonland permanent an opponent controls to its owner's hand.",
+     "manaCost": "{1}{U}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Beanstalk Giant // Fertile Footsteps",
+   "typeLine": "Creature — Giant",
+   "rulesText": "Beanstalk Giant's power and toughness are each equal to the number of lands you control.",
+   "manaCost": "{6}{G}",
+   "cmc": 7,
+   "power": "*",
+   "toughness": "*",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "adventure",
+   "backRulesText": "Search your library for a basic land card, put it onto the battlefield, then shuffle. (Then exile this card. You may cast the creature later from exile.)",
+   "cardFaces": [
+    {
+     "name": "Beanstalk Giant",
+     "keywords": [],
+     "typeLine": "Creature — Giant",
+     "rulesText": "Beanstalk Giant's power and toughness are each equal to the number of lands you control.",
+     "manaCost": "{6}{G}",
+     "power": "*",
+     "toughness": "*"
+    },
+    {
+     "name": "Fertile Footsteps",
+     "keywords": [],
+     "typeLine": "Sorcery — Adventure",
+     "rulesText": "Search your library for a basic land card, put it onto the battlefield, then shuffle. (Then exile this card. You may cast the creature later from exile.)",
+     "manaCost": "{2}{G}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Virtue of Loyalty // Ardenvale Fealty",
+   "typeLine": "Enchantment",
+   "rulesText": "At the beginning of your end step, put a +1/+1 counter on each creature you control. Untap those creatures.",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "adventure",
+   "backRulesText": "Create a 2/2 white Knight creature token with vigilance. (Then exile this card. You may cast the enchantment later from exile.)",
+   "cardFaces": [
+    {
+     "name": "Virtue of Loyalty",
+     "keywords": [],
+     "typeLine": "Enchantment",
+     "rulesText": "At the beginning of your end step, put a +1/+1 counter on each creature you control. Untap those creatures.",
+     "manaCost": "{3}{W}{W}"
+    },
+    {
+     "name": "Ardenvale Fealty",
+     "keywords": [],
+     "typeLine": "Instant — Adventure",
+     "rulesText": "Create a 2/2 white Knight creature token with vigilance. (Then exile this card. You may cast the enchantment later from exile.)",
+     "manaCost": "{1}{W}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Midgar, City of Mako // Reactor Raid",
+   "typeLine": "Land — Town",
+   "rulesText": "This land enters tapped.\n{T}: Add {B}.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "adventure",
+   "backRulesText": "You may sacrifice an artifact or creature. If you do, draw two cards. (Then exile this card. You may play the land later from exile.)",
+   "cardFaces": [
+    {
+     "name": "Midgar, City of Mako",
+     "keywords": [],
+     "typeLine": "Land — Town",
+     "rulesText": "This land enters tapped.\n{T}: Add {B}.",
+     "manaCost": ""
+    },
+    {
+     "name": "Reactor Raid",
+     "keywords": [],
+     "typeLine": "Sorcery — Adventure",
+     "rulesText": "You may sacrifice an artifact or creature. If you do, draw two cards. (Then exile this card. You may play the land later from exile.)",
+     "manaCost": "{2}{B}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Birgi, God of Storytelling // Harnfel, Horn of Bounty",
+   "typeLine": "Legendary Creature — God",
+   "rulesText": "Whenever you cast a spell, add {R}. Until end of turn, you don't lose this mana as steps and phases end.\nCreatures you control can boast twice during each of your turns rather than once.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "modal_dfc",
+   "backRulesText": "Discard a card: Exile the top two cards of your library. You may play those cards this turn.",
+   "cardFaces": [
+    {
+     "name": "Birgi, God of Storytelling",
+     "keywords": [],
+     "typeLine": "Legendary Creature — God",
+     "rulesText": "Whenever you cast a spell, add {R}. Until end of turn, you don't lose this mana as steps and phases end.\nCreatures you control can boast twice during each of your turns rather than once.",
+     "manaCost": "{2}{R}",
+     "colors": [
+      "R"
+     ],
+     "power": "3",
+     "toughness": "3"
+    },
+    {
+     "name": "Harnfel, Horn of Bounty",
+     "keywords": [],
+     "typeLine": "Legendary Artifact",
+     "rulesText": "Discard a card: Exile the top two cards of your library. You may play those cards this turn.",
+     "manaCost": "{4}{R}",
+     "colors": [
+      "R"
+     ]
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Wandering Archaic // Explore the Vastlands",
+   "typeLine": "Creature — Avatar",
+   "rulesText": "Whenever an opponent casts an instant or sorcery spell, they may pay {2}. If they don't, you may copy that spell. You may choose new targets for the copy.",
+   "manaCost": "{5}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "modal_dfc",
+   "backRulesText": "Each player looks at the top five cards of their library and may reveal a land card and/or an instant or sorcery card from among them. Each player puts the cards they revealed this way into their hand and the rest on the bottom of their library in a random order. Each player gains 3 life.",
+   "cardFaces": [
+    {
+     "name": "Wandering Archaic",
+     "keywords": [],
+     "typeLine": "Creature — Avatar",
+     "rulesText": "Whenever an opponent casts an instant or sorcery spell, they may pay {2}. If they don't, you may copy that spell. You may choose new targets for the copy.",
+     "manaCost": "{5}",
+     "colors": [],
+     "power": "4",
+     "toughness": "4"
+    },
+    {
+     "name": "Explore the Vastlands",
+     "keywords": [],
+     "typeLine": "Sorcery",
+     "rulesText": "Each player looks at the top five cards of their library and may reveal a land card and/or an instant or sorcery card from among them. Each player puts the cards they revealed this way into their hand and the rest on the bottom of their library in a random order. Each player gains 3 life.",
+     "manaCost": "{3}",
+     "colors": []
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Halvar, God of Battle // Sword of the Realms",
+   "typeLine": "Legendary Creature — God",
+   "rulesText": "Creatures you control that are enchanted or equipped have double strike.\nAt the beginning of each combat, you may attach target Aura or Equipment attached to a creature you control to target creature you control.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "modal_dfc",
+   "backRulesText": "Equipped creature gets +2/+0 and has vigilance.\nWhenever equipped creature dies, return it to its owner's hand.\nEquip {1}{W}",
+   "cardFaces": [
+    {
+     "name": "Halvar, God of Battle",
+     "keywords": [],
+     "typeLine": "Legendary Creature — God",
+     "rulesText": "Creatures you control that are enchanted or equipped have double strike.\nAt the beginning of each combat, you may attach target Aura or Equipment attached to a creature you control to target creature you control.",
+     "manaCost": "{2}{W}{W}",
+     "colors": [
+      "W"
+     ],
+     "power": "4",
+     "toughness": "4"
+    },
+    {
+     "name": "Sword of the Realms",
+     "keywords": [
+      "Equip"
+     ],
+     "typeLine": "Legendary Artifact — Equipment",
+     "rulesText": "Equipped creature gets +2/+0 and has vigilance.\nWhenever equipped creature dies, return it to its owner's hand.\nEquip {1}{W}",
+     "manaCost": "{1}{W}",
+     "colors": [
+      "W"
+     ]
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Esika, God of the Tree // The Prismatic Bridge",
+   "typeLine": "Legendary Creature — God",
+   "rulesText": "Vigilance\n{T}: Add one mana of any color.\nOther legendary creatures you control have vigilance and \"{T}: Add one mana of any color.\"",
+   "manaCost": "{1}{G}{G}",
+   "cmc": 3,
+   "power": "1",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Vigilance"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "modal_dfc",
+   "backRulesText": "At the beginning of your upkeep, reveal cards from the top of your library until you reveal a creature or planeswalker card. Put that card onto the battlefield and the rest on the bottom of your library in a random order.",
+   "cardFaces": [
+    {
+     "name": "Esika, God of the Tree",
+     "keywords": [
+      "Vigilance"
+     ],
+     "typeLine": "Legendary Creature — God",
+     "rulesText": "Vigilance\n{T}: Add one mana of any color.\nOther legendary creatures you control have vigilance and \"{T}: Add one mana of any color.\"",
+     "manaCost": "{1}{G}{G}",
+     "colors": [
+      "G"
+     ],
+     "power": "1",
+     "toughness": "4"
+    },
+    {
+     "name": "The Prismatic Bridge",
+     "keywords": [],
+     "typeLine": "Legendary Enchantment",
+     "rulesText": "At the beginning of your upkeep, reveal cards from the top of your library until you reveal a creature or planeswalker card. Put that card onto the battlefield and the rest on the bottom of your library in a random order.",
+     "manaCost": "{W}{U}{B}{R}{G}",
+     "colors": [
+      "B",
+      "G",
+      "R",
+      "U",
+      "W"
+     ]
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Shatterskull Smashing // Shatterskull, the Hammer Pass",
+   "typeLine": "Sorcery",
+   "rulesText": "Shatterskull Smashing deals X damage divided as you choose among up to two target creatures and/or planeswalkers. If X is 6 or more, Shatterskull Smashing deals twice X damage divided as you choose among them instead.",
+   "manaCost": "{X}{R}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "modal_dfc",
+   "backRulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {R}.",
+   "cardFaces": [
+    {
+     "name": "Shatterskull Smashing",
+     "keywords": [],
+     "typeLine": "Sorcery",
+     "rulesText": "Shatterskull Smashing deals X damage divided as you choose among up to two target creatures and/or planeswalkers. If X is 6 or more, Shatterskull Smashing deals twice X damage divided as you choose among them instead.",
+     "manaCost": "{X}{R}{R}",
+     "colors": [
+      "R"
+     ]
+    },
+    {
+     "name": "Shatterskull, the Hammer Pass",
+     "keywords": [],
+     "typeLine": "Land",
+     "rulesText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {R}.",
+     "manaCost": "",
+     "colors": []
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Wear // Tear",
+   "typeLine": "Instant",
+   "rulesText": "Destroy target artifact.\nFuse (You may cast one or both halves of this card from your hand.)",
+   "manaCost": "{1}{R} // {W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Fuse"
+   ],
+   "colors": [
+    "R",
+    "W"
+   ],
+   "layout": "split",
+   "backRulesText": "Destroy target enchantment.\nFuse (You may cast one or both halves of this card from your hand.)",
+   "cardFaces": [
+    {
+     "name": "Wear",
+     "keywords": [
+      "Fuse"
+     ],
+     "typeLine": "Instant",
+     "rulesText": "Destroy target artifact.\nFuse (You may cast one or both halves of this card from your hand.)",
+     "manaCost": "{1}{R}"
+    },
+    {
+     "name": "Tear",
+     "keywords": [
+      "Fuse"
+     ],
+     "typeLine": "Instant",
+     "rulesText": "Destroy target enchantment.\nFuse (You may cast one or both halves of this card from your hand.)",
+     "manaCost": "{W}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Sol Ring",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}{C}.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Counterspell",
+   "typeLine": "Instant",
+   "rulesText": "Counter target spell.",
+   "manaCost": "{U}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Llanowar Elves",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Bonecrusher Giant // Stomp",
+   "typeLine": "Creature — Giant",
+   "rulesText": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": "4",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "adventure",
+   "backRulesText": "Damage can't be prevented this turn. Stomp deals 2 damage to any target.",
+   "cardFaces": [
+    {
+     "name": "Bonecrusher Giant",
+     "keywords": [],
+     "typeLine": "Creature — Giant",
+     "rulesText": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.",
+     "manaCost": "{2}{R}",
+     "power": "4",
+     "toughness": "3"
+    },
+    {
+     "name": "Stomp",
+     "keywords": [],
+     "typeLine": "Instant — Adventure",
+     "rulesText": "Damage can't be prevented this turn. Stomp deals 2 damage to any target.",
+     "manaCost": "{1}{R}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Shivan Dragon",
+   "typeLine": "Creature — Dragon",
+   "rulesText": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+   "manaCost": "{4}{R}{R}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Vizier of the Menagerie",
+   "typeLine": "Creature — Snake Cleric",
+   "rulesText": "You may look at the top card of your library any time.\nYou may cast creature spells from the top of your library.\nYou can spend mana of any type to cast creature spells.",
+   "manaCost": "{3}{G}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

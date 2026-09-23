@@ -333,7 +333,8 @@ export const toEngineCard = (c, index) => {
     name: c.name,
     typeLine: face?.type_line || c.type_line || '',
     rulesText: c.oracle_text ?? face?.oracle_text ?? '',
-    manaCost: c.mana_cost ?? face?.mana_cost ?? '',
+    // EDHREC cluster 129 — an adventurer is its main face outside the stack (CR 715.4).
+    manaCost: c.layout === 'adventure' ? (face?.mana_cost ?? '') : (c.mana_cost ?? face?.mana_cost ?? ''),
     cmc: c.cmc ?? 0,
     power: c.power ?? face?.power ?? null,
     toughness: c.toughness ?? face?.toughness ?? null,
@@ -350,7 +351,7 @@ export const toEngineCard = (c, index) => {
 /** Loads the engine modules through Vite (Node can't resolve src/'s extensionless imports). */
 export const loadEngine = async () => {
   const { createServer } = await import('vite');
-  const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' });
+  const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error' });
   const engine = {
     abilities: await server.ssrLoadModule('/src/engine/abilities.js'),
     planeswalkers: await server.ssrLoadModule('/src/engine/planeswalkers.js'),
@@ -365,6 +366,8 @@ export const loadEngine = async () => {
     modalFaces: await server.ssrLoadModule('/src/engine/modalFaces.js'),
     // EDHREC cluster 113 — the aftermath half of a split card is a face the graveyard reaches.
     splitFaces: await server.ssrLoadModule('/src/engine/splitFaces.js'),
+    // EDHREC cluster 129 — adventure faces and modal back faces.
+    castFaces: await server.ssrLoadModule('/src/engine/castFaces.js'),
     transform: await server.ssrLoadModule('/src/engine/transform.js'),
     // getManaProduction / hasKeyword are rungs too — coverage-report scores
     // against them so mana rocks and vanilla creatures aren't called "silent".

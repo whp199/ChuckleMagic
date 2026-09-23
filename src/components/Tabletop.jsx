@@ -76,7 +76,7 @@ import { fixedSpellTargetSpec } from '../engine/abilities';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf } from '../engine/abilities';
 // EDHREC cluster 113 — a split card with an aftermath half is cast as one face.
-import { castFaceOf, castableHalves, needsHalfChoice } from '../engine/splitFaces';
+import { castFaceOf, needsFaceChoice, faceChoicesOf, faceForCast, castableFaces, resolvedSpellFiling } from '../engine/castFaces';
 import SplitFaceModal from './SplitFaceModal';
 import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '../engine/auras';
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
@@ -154,7 +154,7 @@ import { delayFor as pacedDelay, normalizeSpeed, SPEEDS } from '../services/paci
 // 5A (plan §10.4) — one table, four voices: the addressee resolver, the
 // per-turn caps and the cooldown, the witness rule for taunts, the reply
 // delay. Pure; this file holds the transcripts and the timers.
-import { talkAllowance, noteTalkLine, emptyTalkRecord, resolveAddressee, witnessFor, replyDelay, TABLE_LINE_CAP, REPLY_COOLDOWN_MS } from '../services/tableTalk';
+import { talkAllowance, noteTalkLine, emptyTalkRecord, resolveAddressee, witnessFor, replyDelay, TABLE_LINE_CAP, REPLY_COOLDOWN_MS, talkLevelFrom, nextTalkLevel, playLineAllowed } from '../services/tableTalk';
 import { record, recordGameLogs, summarizeState, isDebugCapture, setDebugCapture, initDebugCapture, recordDecks, save as saveDebugLog, snapshot as debugSnapshot } from '../services/debugLog';
 import { saveMatch, clearMatch } from '../services/matchPersistence';
 import { loadScenario, toScenario } from '../services/scenario';
@@ -473,7 +473,10 @@ const COMPONENT_PROMPTS = Object.freeze([
   { state: 'reanimatePick', closed: null },
   { state: 'overloadChoice', closed: null },
   { state: 'evokeChoice', closed: null },
-  { state: 'giftChoice', closed: null }
+  { state: 'giftChoice', closed: null },
+  // EDHREC cluster 129 — which face to cast (split, adventure, modal
+  // double-faced), a cast-time choice like the six above.
+  { state: 'splitFacePrompt', closed: null }
 ]);
 /** Is one COMPONENT_PROMPTS entry open, given its current value? */
 const promptIsOpen = (spec, value) => (spec.open ? !!value?.[spec.open] : !!value);
@@ -617,14 +620,26 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 0.7.4 T5 — persisted (the sandbox_mode precedent: '!== false' keeps the
   // default ON), and mirrored into a ref so the async continuations that
   // call sayInChat honor a mute clicked mid-AI-turn, not a stale closure.
-  const [tauntsEnabled, setTauntsEnabled] = useState(() => {
-    try { return localStorage.getItem('taunts_enabled') !== 'false'; } catch { return true; }
+  // 0.29.0 — the mute became a LEVEL (services/tableTalk.js): chatty,
+  // "only when it matters" (the default) or quiet. `tauntsEnabled` is every
+  // level but quiet, so each older gate reads as it did; the old switch's
+  // stored 'false' is read as quiet.
+  const [talkLevel, setTalkLevel] = useState(() => {
+    try { return talkLevelFrom(localStorage.getItem('table_talk_level'), localStorage.getItem('taunts_enabled')); } catch { return talkLevelFrom(null); }
   });
+  const tauntsEnabled = talkLevel !== 'quiet';
   const tauntsEnabledRef = useRef(tauntsEnabled);
+  const talkLevelRef = useRef(talkLevel);
   useEffect(() => {
-    tauntsEnabledRef.current = tauntsEnabled;
-    try { localStorage.setItem('taunts_enabled', String(tauntsEnabled)); } catch { /* full */ }
-  }, [tauntsEnabled]);
+    tauntsEnabledRef.current = talkLevel !== 'quiet';
+    talkLevelRef.current = talkLevel;
+    try {
+      localStorage.setItem('table_talk_level', talkLevel);
+      localStorage.setItem('taunts_enabled', String(talkLevel !== 'quiet'));
+    } catch { /* full */ }
+  }, [talkLevel]);
+  // Play lines posted per seat this turn, for the selective level's cap.
+  const playLinesRef = useRef({ turn: null, bySeat: {} });
   const lastTauntTurnRef = useRef(-1);
   const [aiActionQueue, setAiActionQueue] = useState([]);
 
@@ -1043,7 +1058,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     reanimatePick: [reanimatePick, setReanimatePick],
     overloadChoice: [overloadChoice, setOverloadChoice],
     evokeChoice: [evokeChoice, setEvokeChoice],
-    giftChoice: [giftChoice, setGiftChoice]
+    giftChoice: [giftChoice, setGiftChoice],
+    splitFacePrompt: [splitFacePrompt, setSplitFacePrompt]
   };
   /** Is any prompt in `COMPONENT_PROMPTS` open? `only` narrows it (the loop's gates). */
   const anyComponentPrompt = (only = null) => COMPONENT_PROMPTS.some(spec =>
@@ -3501,11 +3517,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
       const res = byPolicy
         ? generateDummyResponse(live)
-        : await queryAiResponse(apiKey, promptViewOf(live, seat), persona, { seat, persona, responsePolicy, signal: matchAbortRef.current.signal });
+        : await queryAiResponse(apiKey, promptViewOf(live, seat), persona, { seat, persona, responsePolicy, talkLevel: talkLevelRef.current, signal: matchAbortRef.current.signal });
       if (tableGenRef.current !== gen) return;   // the replacement board owns its own flags
       const actions = (res.actions || []).filter(Boolean);
       announceAiHealth(res.failure);
-      sayInChat(res.dialogue, seat);
+      sayPlayLine(res.dialogue, seat, actions);
       if (actions.length > 0) {
         addLog(`${labelFor(seat)} responds!`);
         aiRespondingRef.current = false;
@@ -4194,7 +4210,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
   const noteRefused = (seat, reason) => {
     const st = gameStateRef.current || gameState;
-    chatAuditRef.current.refused.push({ turn: chatTurn(st), seat, reason, at: Date.now() });
+    const refused = chatAuditRef.current.refused;
+    refused.push({ turn: chatTurn(st), seat, reason, at: Date.now() });
+    if (refused.length > 400) refused.splice(0, refused.length - 400);
   };
   // One transcript entry (§10.4): `speaker` is left OUT for the human (the
   // panel's fallback names the chair, as it always has) and is the persona's
@@ -4248,6 +4266,25 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       acting: st.activePlayer
     });
     if (target) replyAcrossTable(target, line, { from: seat });
+  };
+
+  // 0.29.0 — a remark that rode a decision, posted only if the table-talk
+  // level lets it through (every one when chatty; when selective, only one
+  // that rode a spell, an ability or an attack, at most
+  // SELECTIVE_PLAY_LINES_PER_TURN per seat per turn; none when quiet).
+  const sayPlayLine = (text, seat, actions) => {
+    if (!String(text || '').trim()) return;
+    const st = gameStateRef.current || gameState;
+    // A TURN, not the round `chatTurn` counts: each seat's own turn and an
+    // extra turn start the tally again.
+    const turn = `${st?.turnNumber ?? 0}:${st?.activePlayer ?? ''}${st ? extraTurnTag(st) : ''}`;
+    const tally = playLinesRef.current.turn === turn ? playLinesRef.current : (playLinesRef.current = { turn, bySeat: {} });
+    if (!playLineAllowed(talkLevelRef.current, { actions, linesThisTurn: tally.bySeat[seat] || 0 })) {
+      noteRefused(seat, `table talk ${talkLevelRef.current}: nothing worth a remark`);
+      return;
+    }
+    tally.bySeat[seat] = (tally.bySeat[seat] || 0) + 1;
+    sayInChat(text, seat);
   };
 
   // 0.8.0 S4 — each AI seat keeps its OWN transcript: its lines as `ai`, the
@@ -4443,7 +4480,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const persona = personaFor(seat);
       noteLlmCall(seat, 'actor');
       const response = await queryGeminiAi(apiKey, promptViewOf(currentState, seat), persona,
-        { seat, persona, responsePolicy: responsePolicyOf(gameStateRef.current || currentState, seat), signal: matchAbortRef.current.signal });
+        { seat, persona, responsePolicy: responsePolicyOf(gameStateRef.current || currentState, seat), talkLevel: talkLevelRef.current, signal: matchAbortRef.current.signal });
       if (tableGenRef.current !== gen) return;
       // 0.7.16 — the outage reaches the GAME LOG, which is the surface a player
       // scrolls back through. The toast raised in gemini.js is gone in 4.2s and
@@ -4452,7 +4489,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // only — `announce` is null for the second and later failures of one
       // outage, so nine failed calls put ONE line in the log, not nine.
       announceAiHealth(response.failure);
-      sayInChat(response.dialogue, seat);
+      sayPlayLine(response.dialogue, seat, response.actions);
 
       // Execute response list sequentially.
       // Triage pass, 0.9.2 — `.filter(Boolean)`, the guard `runAiResponse`
@@ -4658,9 +4695,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 3. Move the search spell card to the player's graveyard if it's not a virtual ability/trigger
       // 0.8.4 S16 — nor a COPY of a spell, which ceases to exist (CR 707.10a).
       if (card && !card.isTrigger && !card.isAbility && !card.isCopy && card.typeLine !== "Triggered Ability" && card.typeLine !== "Activated Ability") {
-        const graveKey = 'playerGraveyard';
-        updated[graveKey] = [...(updated[graveKey] || []), card];
-        logs.push(`[Stack Resolve] "${card.name}" resolves and moves to Graveyard.`);
+        // EDHREC cluster 129 — an Adventure (Fertile Footsteps) goes on an adventure.
+        const filed = resolvedSpellFiling(card, 'player');
+        const fileKey = filed.zone === 'Exile' ? 'playerExile' : 'playerGraveyard';
+        updated[fileKey] = [...(updated[fileKey] || []), filed.card];
+        logs.push(filed.line);
       } else if (card?.isCopy) {
         logs.push(`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`);
       } else {
@@ -5382,9 +5421,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (card.isCopy) {
         logs.push(`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`);
       } else {
-        const graveKey = 'playerGraveyard';
-        updated[graveKey] = [...updated[graveKey], card];
-        logs.push(`[Stack Resolve] "${card.name}" resolves and moves to Graveyard.`);
+        const filed = resolvedSpellFiling(card, 'player');
+        const fileKey = filed.zone === 'Exile' ? 'playerExile' : 'playerGraveyard';
+        updated[fileKey] = [...(updated[fileKey] || []), filed.card];
+        logs.push(filed.line);
       }
 
       // Update stack
@@ -5510,6 +5550,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     });
   };
 
+  // EDHREC cluster 129 — where the human's cast comes from, as the one word
+  // the face rules read ('graveyard', 'exile', 'library', 'hand').
+  const castZoneOf = (live, physicalCard) => {
+    const id = physicalCard?.instanceId;
+    if (!live || !id) return 'hand';
+    const has = key => (live[key] || []).some(c => c.instanceId === id);
+    if (has('playerGraveyard')) return 'graveyard';
+    if (seatsOf(live).some(seat => has(zoneKey(seat, 'Exile')))) return 'exile';
+    if (has('playerLibrary')) return 'library';
+    return 'hand';
+  };
+
   const handlePlayerCastSpell = (physicalCard) => {
     // EDHREC cluster 113 — a split card with an aftermath half is cast as ONE
     // face: the aftermath half from the graveyard, the front from anywhere
@@ -5517,8 +5569,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // the stack item — reads the face.
     // EDHREC cluster 114 — a split card with two castable halves asks which
     // one first; the answer rides the card back through this same entry.
-    const castZone = (gameStateRef.current?.playerGraveyard || []).some(c => c.instanceId === physicalCard.instanceId) ? 'graveyard' : 'hand';
-    if (needsHalfChoice(physicalCard, castZone) && physicalCard.chosenHalf == null) {
+    // EDHREC cluster 129 — and an adventurer (the permanent or its Adventure)
+    // or a modal double-faced card with a nonland back face. The zone decides
+    // what may be cast: an adventurer exiled ON AN ADVENTURE is only ever its
+    // permanent face, so an exile cast must be seen as one.
+    const castZone = castZoneOf(gameStateRef.current, physicalCard);
+    if (needsFaceChoice(physicalCard, castZone) && physicalCard.chosenHalf == null) {
       setSplitFacePrompt({ card: physicalCard, zone: castZone,
         onChoose: (index) => { setSplitFacePrompt(null); handlePlayerCastSpell({ ...physicalCard, chosenHalf: index }); } });
       return;
@@ -5610,7 +5666,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // it here is what keeps the resolved (or countered, or later dead)
     // card from carrying a free-cast stamp into the graveyard, where the
     // review drove an unlimited re-cast loop off exactly that.
-    delete castCard.castPermission;
+    delete castCard.castPermission; delete castCard.zoneChoiceMade;
+    // EDHREC cluster 129 — the face question's answer rode the card in; the
+    // spell on the stack is the face itself.
+    delete castCard.chosenHalf;
     delete castCard.linkedExile;
     // 0.7.19 — and the same for evoke: the decision belongs to THIS cast, so it
     // travels on the stack item below and never on the card. See the note at
@@ -6510,16 +6569,24 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     spell, abilitySource
   });
 
-  const handlePlayerCastCommander = (cardId) => {
+  const handlePlayerCastCommander = (cardId, face = null) => {
     if (gameState?.isSearchingLibrary) return;
     const state = gameStateRef.current || gameState;
     const entry = cardId ? commanderEntry(state.playerCommandZone,cardId) : commandersInZone(state.playerCommandZone)[0];
     if (!entry?.inZone) return;
-    const cmd = entry.commander;
     // EDHREC cluster 124 — commander ninjutsu (Yuriko): once blockers are
     // declared the command zone button activates it rather than casting.
-    const ninjutsu = !sandboxMode && handActivatableAbilities(cmd).find(a => a.commanderNinjutsu && validateCosts(a, cmd, state, 'player').ok);
-    if (ninjutsu) { beginAbilityActivation(cmd, ninjutsu); return; }
+    const ninjutsu = !sandboxMode && handActivatableAbilities(entry.commander).find(a => a.commanderNinjutsu && validateCosts(a, entry.commander, state, 'player').ok);
+    if (ninjutsu) { beginAbilityActivation(entry.commander, ninjutsu); return; }
+    // EDHREC cluster 129 — a modal double-faced commander (Esika, Birgi,
+    // Halvar) or an adventurer may be cast as either face from the command
+    // zone; the tax is on the chosen face's cost (CR 903.8).
+    if (face == null && needsFaceChoice(entry.commander, 'command')) {
+      setSplitFacePrompt({ card: entry.commander, zone: 'command',
+        onChoose: (index) => { setSplitFacePrompt(null); handlePlayerCastCommander(entry.commander.instanceId, index); } });
+      return;
+    }
+    const cmd = castFaceOf(entry.commander, 'command', face);
 
     if (sandboxMode) {
       castWithPayment(cmd, { isCommander: true });
@@ -7656,10 +7723,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // 0.8.4 S16 — and a COPY of a spell is no more a card than a
             // wrapper is: it ceases to exist (CR 707.10a).
             const wrapper = card.isTrigger || card.isAbility;
+            // EDHREC cluster 129 — an Adventure goes on an adventure instead.
+            const filed = wrapper || card.isCopy ? null : resolvedSpellFiling(card, itemToResolve.controller);
+            const fileKey = filed?.zone === 'Exile' ? graveKey.replace(/Graveyard$/, 'Exile') : graveKey;
             return {
               ...prev,
               stack: newStack,
-              [graveKey]: (wrapper || card.isCopy) ? (prev[graveKey] || []) : [...(prev[graveKey] || []), card],
+              [graveKey]: prev[graveKey] || [],
+              ...(filed ? { [fileKey]: [...(prev[fileKey] || []), filed.card] } : {}),
               logHistory: [...prev.logHistory,
                 ...(wrapper ? [`[Ability/Trigger] "${card.name}" resolves and is removed from the Stack.`] : []),
                 ...(!wrapper && card.isCopy ? [`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`] : []),
@@ -7768,13 +7839,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               ? applyMutations({ ...prev, stack: newStack }, request.preMutations,
                 itemToResolve.controller, { tokensData })
               : { ...prev, stack: newStack };
+            // EDHREC cluster 129 — an Adventure goes on an adventure instead.
+            const chooseFiled = binned ? resolvedSpellFiling(card, itemToResolve.controller) : null;
+            const chooseFileKey = chooseFiled?.zone === 'Exile' ? chooseGraveKey.replace(/Graveyard$/, 'Exile') : chooseGraveKey;
             return {
               ...chooseBase,
               isBrainstorming: true,
-              ...(binned ? { [chooseGraveKey]: [...(chooseBase[chooseGraveKey] || []), card] } : {}),
+              ...(binned ? { [chooseFileKey]: [...(chooseBase[chooseFileKey] || []), chooseFiled.card] } : {}),
               logHistory: [...chooseBase.logHistory,
                 `${wrapper ? '[Trigger]' : '[Spell]'} "${request.sourceCardName || card.name}" resolves. PLAYER chooses...`,
-                ...(binned ? [`[Stack Resolve] "${card.name}" moves to Graveyard.`]
+                ...(binned ? [chooseFiled.zone === 'Exile' ? chooseFiled.line : `[Stack Resolve] "${card.name}" moves to Graveyard.`]
                   : card.isCopy ? [`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`] : [])]
             };
           });
@@ -9961,11 +10035,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const ghost = ghostHandEntries(live(), 'player')
         .find(g => g.card.name?.toLowerCase() === wanted);
       if (ghost) return ghost.card;
+      // EDHREC cluster 129 — a face's own name finds its card, with the face
+      // chosen: cast('Stomp') is Bonecrusher Giant cast as its Adventure.
+      for (const c of [...hand, ...ghostHandEntries(live(), 'player').map(g => g.card)]) {
+        const face = (c.cardFaces || []).findIndex(f => f?.name?.toLowerCase() === wanted);
+        if (face >= 0) return { ...c, chosenHalf: face };
+      }
       throw new Error(`No "${name}" in hand or castable from another zone. Holding: ${hand.map(c => c.name).join(', ') || '(empty)'}`);
     };
     const api = {
       // — playing from hand, or a ghost castable from another zone —
-      cast: (name) => handlePlayerCastSpell(findPlayable(name)),
+      // EDHREC cluster 129 — `face` names the face to cast (no question asked).
+      cast: (name, face = null) => { const c = findPlayable(name); handlePlayerCastSpell(face == null ? c : { ...c, chosenHalf: face }); },
+      // The open face question (split, adventure, modal double-faced), answered by face index.
+      chooseFace: (index) => {
+        if (!splitFacePrompt) throw new Error('No face choice is open.');
+        splitFacePrompt.onChoose(index);
+      },
       resolutionChoice: answer => setGameState(prev=>resumeAiQueueIfIdle(answerResolutionChoice(prev,answer,{tokensData}))),
       chooseAttachment: attachment => {
         if (live()?.pendingAsEntersChoice?.kind !== 'auraAttachment') throw new Error('No Aura attachment choice is open.');
@@ -9986,7 +10072,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }
         handleReorderBattlefield(dragged.instanceId, beforeId);
       },
-      castCommander: name => handlePlayerCastCommander(name ? commanderEntries(gameStateRef.current.playerCommandZone).find(e=>e.commander.name===name||e.commander.instanceId===name)?.commander.instanceId || name : undefined),
+      castCommander: (name, face = null) => handlePlayerCastCommander(name ? commanderEntries(gameStateRef.current.playerCommandZone).find(e=>e.commander.name===name||e.commander.instanceId===name)?.commander.instanceId || name : undefined, face),
       // 0.7.19 — cycling/typecycling, by name, through the same handler the
       // hand card's Cycle button calls. The 0.7.2 R1 note above applies: a
       // harness that cannot reach a new surface cannot test it.
@@ -10255,6 +10341,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         };
         if(live()?.pendingResolutionChoice)return {...live().pendingResolutionChoice,kind:'resolutionChoice',choiceKind:live().pendingResolutionChoice.kind};
         if (giftChoice) return { kind: 'giftChoice', source: giftChoice.card.name, gift: giftChoice.gift.label, recipients: giftChoice.recipients };
+        if (splitFacePrompt) return { kind: 'faceChoice', card: splitFacePrompt.card.name,
+          faces: faceChoicesOf(splitFacePrompt.card, splitFacePrompt.zone).map(f => ({ index: f.index, name: f.name, adventure: f.adventure })) };
         if (evokeChoice) return { kind: evokeChoice.keyword === 'bestow' ? 'bestowChoice' : 'evokeChoice', source: evokeChoice.card.name, keyword: evokeChoice.keyword || 'evoke' };
         if (castCostChoice) return { kind: 'castCost', mode: castCostChoice.mode,
           options: castCostChoice.options?.map(({ optionIndex, label, available }) => ({ optionIndex, label, available })),
@@ -11543,8 +11631,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           landPlayOnly={landPlayOnly}
                           canPlayLand={!ghostZone||landPlayOnly||!!card.castPermission?.includeLands}
                           onHover={setHoveredCard}
-                          onClick={(c, action) => {
-                            if (action === 'play_land_back' || action === 'play_land' || (c.typeLine || '').toLowerCase().includes('land')) {
+                          onClick={(c, action, item) => {
+                            // EDHREC cluster 129 — a face picked in the menu is
+                            // cast as that face, before the land check (a Town's
+                            // Adventure is a spell).
+                            if (action === 'cast_face') {
+                              handlePlayerCastSpell({ ...c, chosenHalf: item?.index });
+                            } else if (action === 'play_land_back' || action === 'play_land' || (c.typeLine || '').toLowerCase().includes('land')) {
                               handlePlayerPlayLand(c,action==='play_land_back'?1:undefined);
                             } else {
                               handlePlayerCastSpell(c);
@@ -12020,7 +12113,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             isPlaying={isAiThinking}
             onSend={handleChatSend}
             tauntsEnabled={tauntsEnabled}
-            onToggleTaunts={() => setTauntsEnabled(v => !v)}
+            talkLevel={talkLevel}
+            onToggleTaunts={() => setTalkLevel(level => nextTalkLevel(level))}
             table={talkTable}
             typingSeats={typingSeats}
             onToggleMute={podSized ? toggleMute : null}
@@ -12828,7 +12922,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               // loud (notifyRule) rather than silently — which is why this
               // offers the land and lets that handler have the last word.
               if (/land/i.test(c.typeLine || '')) return true;
-              return canCastNow(c, live, 'player').ok;
+              // EDHREC cluster 129 — any castable face will do (the entry asks
+              // which); an adventurer on an adventure is only its permanent.
+              const faces = castableFaces(c, 'exile');
+              return faces.length ? faces.some(i => canCastNow(faceForCast(c, i), live, 'player').ok) : canCastNow(c, live, 'player').ok;
             },
             onCast: (c) => {
               setZoneBrowser(null);
@@ -13174,7 +13271,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       )}
 
       {splitFacePrompt && (
-        <SplitFaceModal card={splitFacePrompt.card} halves={castableHalves(splitFacePrompt.card, splitFacePrompt.zone)}
+        <SplitFaceModal card={splitFacePrompt.card} faces={faceChoicesOf(splitFacePrompt.card, splitFacePrompt.zone).map(face => ({
+            ...face, reason: sandboxMode ? null : splitFacePrompt.zone === 'library' && !canCastFromTop(gameStateRef.current || gameState, faceForCast(splitFacePrompt.card, face.index), 'player')
+              ? 'Casting from the top of your library does not cover this face.'
+              : printedCastTimingProblem(faceForCast(splitFacePrompt.card, face.index), gameStateRef.current || gameState, 'player') || null }))}
           onChoose={splitFacePrompt.onChoose} onCancel={() => setSplitFacePrompt(null)} />
       )}
       {kickerPrompt.isOpen && (

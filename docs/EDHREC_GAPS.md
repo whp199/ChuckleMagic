@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 128
+# EDHREC gaps after cluster 129
 
 The fixed top-1,000 audit has 38 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -339,7 +339,20 @@ Emrakul's departure and Conduit's first-creature discount. The fixed set does
 not move; the live top 3,000 reads 2,277/3,000 and 4,498/5,961, the supplied
 corpus 291/310 and 524/586.
 
-The fixed set now has 976 executable buckets and 1,779/1,825 served rows
+[Cluster 129](milestones/edhrec-other-face.md) serves **the other face**: an
+adventurer cast as its Adventure (exiled on an adventure when it resolves, its
+card cast from exile afterwards; a Town's land played from there) and a modal
+double-faced card cast as its nonland back face (Birgi's Harnfel, Tergrid's
+Lantern, Halvar's Sword of the Realms, Esika's Prismatic Bridge, Wandering
+Archaic's Explore the Vastlands) — for the human, the engine seat, the
+practice seat and model seats. It also fixes the deck importer, which dropped
+every card's faces: split halves, aftermath, modal land backs and transforming
+cards had never worked in a real game. The audit stops crediting a Town's (and
+Westvale Abbey's) back face with the front land's rows. The fixed set gains
+Harnfel (1,781/1,825); the live top 3,000 reads 2,277/3,000 and 4,511/5,955;
+the supplied corpus 291/310 and 526/586.
+
+The fixed set now has 976 executable buckets and 1,781/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).
@@ -350,7 +363,7 @@ fully supported.
 ## Remaining shared mechanisms
 
 - Casting permissions and costs: additional library-casting permissions,
-  harmonize, bargain, offspring; fuse (both halves of a split card at once)
+  harmonize, bargain, offspring, the "prepare" layout; fuse (both halves of a split card at once)
   is not offered — such a card is cast as one half; a spree whose modes are
   decisions (Return the Favor) is cast with one mode.
 - Entry and replacements: manifest/face-down objects, Mox Diamond's
@@ -377,7 +390,7 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Braids, Arisen Nightmare | 0/1 |
 | Arena of Glory | 2/3 |
 | Disciple of Freyalise // Garden of Freyalise | 3/4 |
-| Birgi, God of Storytelling // Harnfel, Horn of Bounty | 1/4 |
+| Birgi, God of Storytelling // Harnfel, Horn of Bounty | 3/4 |
 | Necropotence | 0/3 |
 | Terror of the Peaks | 2/3 |
 | Veil of Summer | 0/1 |

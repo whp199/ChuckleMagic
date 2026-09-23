@@ -231,7 +231,10 @@ export const extractCardProperties = (scryfallData) => {
     toughness = frontFace.toughness || toughness;
     // A walker on the back face (Jace, Vryn's Prodigy) carries loyalty there
     loyalty = frontFace.loyalty || backFace.loyalty || loyalty;
-    manaCost = frontFace.mana_cost || manaCost;
+    // EDHREC cluster 129 — an adventurer's characteristics outside the stack
+    // are its main face's alone (CR 715.4): a Town's land face has no mana
+    // cost, not the Adventure's joined one Scryfall prints at the top level.
+    manaCost = scryfallData.layout === 'adventure' ? (frontFace.mana_cost ?? '') : (frontFace.mana_cost || manaCost);
     typeLine = frontFace.type_line || typeLine;
   }
   
@@ -308,8 +311,12 @@ export const fetchCardDetails = async (cardName) => {
   return pending;
 };
 
+// EDHREC cluster 129 — and any multi-face record whose faces lack their own
+// cost or text (the 0.12-0.14 cache kept names and type lines only): the table
+// casts faces now, and a face without its cost would be free.
 const needsFaceRefresh=card=>card?.name?.includes(' // ')&&(!card.layout||!card.cardFaces?.length||
- card.layout==='modal_dfc'&&card.cardFaces.some(face=>typeof face.rulesText!=='string')&&!card.backRulesText);
+ card.layout==='modal_dfc'&&card.cardFaces.some(face=>typeof face.rulesText!=='string')&&!card.backRulesText||
+ card.cardFaces.some(face=>typeof face?.manaCost!=='string'||typeof face?.rulesText!=='string'));
 
 // Naming a card can choose either face, independently of which face the game
 // currently represents. Refresh legacy combined-name records that predate the

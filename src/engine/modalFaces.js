@@ -1,14 +1,19 @@
 import {restoreTransformFront} from './transform';
+import {spellManaValue} from './delayedMana';
+import {restoreSplitFace} from './splitFaces';
 // Printed face choice is a play decision. Previewing a face never changes it.
 // This leaf is shared by the UI, land plays and zone-change restoration.
 const CHARACTERISTICS=['name','typeLine','rulesText','manaCost','cmc','power','toughness','loyalty','colors','color','keywords',
- 'imageUrl','backImageUrl','backRulesText'];
+ 'imageUrl','backImageUrl','backRulesText','isLegendary'];
 
 export const restoreModalFront=card=>{
  card=restoreTransformFront(card);
  if(!card?.modalFront)return card;
  const restored={...card};for(const key of CHARACTERISTICS)delete restored[key];
  Object.assign(restored,card.modalFront);delete restored.modalFront;delete restored.modalFaceIndex;
+ // EDHREC cluster 129 — a back face that was CAST carries its cast stamps;
+ // the front a zone sees again was never cast.
+ delete restored.castFace;delete restored.chosenHalf;
  return restored;
 };
 
@@ -41,13 +46,36 @@ export const landFaceForPlay=(card,index)=>{
 
 export const hasLandFace=card=>!!landFaceForPlay(card);
 
+// EDHREC cluster 129 — a modal double-faced card's NONLAND face as the card
+// (CR 712.12): its own name, cost, mana value, type, text, stats and colours,
+// with the front kept in `modalFront` exactly as a played land face keeps it —
+// so a Harnfel on the battlefield stays Harnfel, and every zone sweep and
+// departure turns it back into Birgi. `cast` stamps the face index for the
+// cast paths (the executor re-derives the face from it).
+export const modalFaceCard=(card,index,{cast=false}={})=>{
+ if(!card||card.layout!=='modal_dfc'||card.cardFaces?.length!==2)return null;
+ const front=restoreModalFront(card),face=front.cardFaces[index];
+ if(!face)return null;
+ if(index===0)return front;
+ const typeLine=face.typeLine||'',manaCost=face.manaCost||'';
+ return {...front,name:face.name,typeLine,rulesText:face.rulesText??front.backRulesText??'',manaCost,
+  cmc:spellManaValue({manaCost,xValue:0}),power:face.power??null,toughness:face.toughness??null,loyalty:face.loyalty??null,
+  colors:face.colors||[],color:'',keywords:[...(face.keywords||[])],isLegendary:/\blegendary\b/i.test(typeLine),
+  imageUrl:face.imageUrl||front.backImageUrl||front.imageUrl,
+  backImageUrl:front.imageUrl,backRulesText:front.rulesText,
+  modalFaceIndex:index,...(cast?{castFace:index}:{}),
+  modalFront:Object.fromEntries(CHARACTERISTICS.filter(k=>Object.hasOwn(front,k)).map(k=>[k,front[k]]))};
+};
+
 // Direct bulk moves do not always pass through MOVE_CARD. Public/hidden zones
 // contain only the front face, regardless of the face previously played.
 export const restoreModalZoneFaces=state=>{
  let next=state;
  for(const [key,cards] of Object.entries(state)){
-  if(!/^(player|ai\d*)(Hand|Library|Graveyard|Exile|CommandZone)$/.test(key)||!Array.isArray(cards)||!cards.some(c=>c.modalFront||c.transformFront))continue;
-  next={...next,[key]:cards.map(restoreModalFront)};
+  // EDHREC cluster 129 — a split half or an Adventure filed raw by a path
+  // that forgot to restore it is the whole card again here too.
+  if(!/^(player|ai\d*)(Hand|Library|Graveyard|Exile|CommandZone)$/.test(key)||!Array.isArray(cards)||!cards.some(c=>c.modalFront||c.transformFront||c.splitPhysical))continue;
+  next={...next,[key]:cards.map(c=>c.splitPhysical?restoreSplitFace(c):restoreModalFront(c))};
  }
  return next;
 };

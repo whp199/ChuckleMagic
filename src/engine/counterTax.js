@@ -24,7 +24,7 @@ export const soleCounterUnlessPay = (abilities) => {
 const finish = ({ state, card, controller, ctx, popStack, line, mutations = [] }) => {
   const popped = popStack(state);
   return { handled: true, state: applyMutations(
-    { ...popped, logHistory: [...popped.logHistory, line] }, mutations, controller, { ...ctx, resolvingCard: card }) };
+    { ...popped, logHistory: [...popped.logHistory, line] }, mutations, controller, { ...ctx, resolvingCard: card, ...(/^\[Fizzle\]/.test(line) ? { fizzled: true } : {}) }) };
 };
 
 export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, popStack, tax }) => {

@@ -500,7 +500,10 @@ const main = async () => {
     // two-seat screen). The E2E also forgets the extra chairs' remembered
     // decks and personas, so its click path starts from the defaults.
     await openApp(cdp, {
-      ...(flags.chatAudit ? { taunts_enabled: 'true' } : {}),
+      // 0.29.0 — the table-talk LEVEL is the setting now (taunts_enabled is
+      // its old mute, read only when no level is stored); the audit runs the
+      // default, "only when it matters".
+      ...(flags.chatAudit ? { taunts_enabled: 'true', table_talk_level: 'selective' } : {}),
       ai_config: JSON.stringify(aiConfig),
       player_seat_ai: '1',
       player_seat_persona: flags.myPersona,

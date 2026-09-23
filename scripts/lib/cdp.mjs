@@ -116,6 +116,11 @@ export const connect = async ({ port = CDP_PORT } = {}) => {
  * — JSON-encode an object before passing it.
  */
 export const openApp = async (cdp, storage, { url = APP_URL } = {}) => {
+  // 0.29.0 — the table-talk LEVEL outranks the old `taunts_enabled` mute once
+  // stored, and a reused profile keeps whatever the last drive stored. A drive
+  // that names only the old key means that key: its level is written with it.
+  if (storage && storage.taunts_enabled != null && storage.table_talk_level == null)
+    storage = { ...storage, table_talk_level: String(storage.taunts_enabled) === 'false' ? 'quiet' : 'selective' };
   await cdp.navigate(url);
   await sleep(1500);
   await cdp.evaluate(`const entries = ${JSON.stringify(Object.entries(storage))};

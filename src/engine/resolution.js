@@ -115,6 +115,7 @@ import { counterTargetSpec } from './counterTargets';
 //                                       mutations applied, spell placed
 //                                       (graveyard/battlefield fallback)
 
+import { restoreCastFace, isAdventureSpell } from './castFaces';
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
 import {commanderHandShape} from './commanderHandShape';
 import {resolveCommanderToHand} from './commanderHandResolution';
@@ -1867,21 +1868,27 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // returning to the graveyard is castable again, which is the same
     // unbounded loop by a quieter route.
     const owner = ownerOf(card, controller);
+    // EDHREC cluster 129 — a split half, an Adventure or a modal back face is
+    // the whole card again once it leaves the stack.
     if (item.exileOnResolve) {
       const exKey = zoneKey(owner, 'Exile');
-      return { [exKey]: [...(popped[exKey] || []), endBestow(card)] };
+      return { [exKey]: [...(popped[exKey] || []), restoreCastFace(endBestow(card))] };
     }
     const graveKey = zoneKey(owner, 'Graveyard');
-    return observeGraveyardArrivals(popped,{...popped,[graveKey]: [...(popped[graveKey] || []), endBestow(card)]},ctx);
+    return observeGraveyardArrivals(popped,{...popped,[graveKey]: [...(popped[graveKey] || []), restoreCastFace(endBestow(card))]},ctx);
   };
   const graveNote = card?.isCopy ? ' The copy ceases to exist.'
     : isRealCard ? (item.exileOnResolve ? ' Is exiled by its casting permission.' : ' Moves to Graveyard.') : '';
   // 3E — a rung that declines WHOLE with one line: pop, log, dispose of the card.
+  // EDHREC cluster 129 — a decline that is a FIZZLE (CR 608.2b: no legal
+  // target left) says so, and the disposal then files an Adventure in its
+  // owner's graveyard instead of sending it on an adventure.
   const declineWith = (line) => {
     const popped = popStack(state);
+    const fizzled = /\[Fizzle\]|does not resolve|no legal\b[^.]*\btargets?\b/i.test(line);
     return {
       handled: true,
-      state: applyMutations({ ...popped, logHistory: [...popped.logHistory, line] }, [], controller, { ...ctx, resolvingCard: isRealCard ? card : null })
+      state: applyMutations({ ...popped, logHistory: [...popped.logHistory, line] }, [], controller, { ...ctx, resolvingCard: isRealCard ? card : null, ...(fizzled ? { fizzled: true } : {}) })
     };
   };
   if (!item.countered && card?.isTrigger && card.ability?.interveningIf && !interveningConditionHolds(card.ability, {
@@ -6767,10 +6774,13 @@ export const resolveWithFallback = (state, item, ctx = {}) => {
       logHistory: [...entered.logHistory, `[Stack Resolve] "${card.name}" resolves and enters the Battlefield.`]
     };
   }
+  // EDHREC cluster 129 — an Adventure that resolves here goes on an adventure
+  // through the applier's disposal, like every other resolution.
+  if (isAdventureSpell(card)) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card });
   const graveKey = zoneKey(ownerOf(card, controller), 'Graveyard');
   return {
     ...popped,
-    [graveKey]: [...(popped[graveKey] || []), card],
+    [graveKey]: [...(popped[graveKey] || []), restoreCastFace(card)],
     logHistory: [...popped.logHistory, `[Stack Resolve] "${card.name}" resolves and moves to Graveyard.`]
   };
 };

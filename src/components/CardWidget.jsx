@@ -71,7 +71,7 @@ export default function CardWidget({
   // given (a ghost card cannot be discarded, another seat's permanent has no
   // activation handler) is dropped rather than drawn dead.
   const handlerFor = {
-    cast: onClick, play_land: onClick, play_land_back: onClick, attack: onClick, block: onClick,
+    cast: onClick, cast_face: onClick, play_land: onClick, play_land_back: onClick, attack: onClick, block: onClick,
     hand_ability: onCycle, suspend: onSuspend, flip: true, tap: onTapToggle,
     activate: onActivateAbility, counter_add: onAddCounter, counter_remove: onRemoveCounter,
     move: onMoveToZone, discard: onMoveToZone
@@ -111,6 +111,8 @@ export default function CardWidget({
     switch (a.type) {
       case 'cast': case 'play_land': case 'play_land_back': case 'attack': case 'block':
         onClick?.(card, a.type); break;
+      // EDHREC cluster 129 — one face of a card with a face to choose.
+      case 'cast_face': onClick?.(card, a.type, a); break;
       case 'hand_ability': onCycle?.(card, { index: a.index, id: a.id }); break;
       case 'suspend': onSuspend?.(card); break;
       case 'flip': setFlipped(f => !f); break;

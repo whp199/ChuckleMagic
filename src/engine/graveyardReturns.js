@@ -114,7 +114,7 @@ const finish=(state,item,accept,ctx,ability=item.card.ability,copyId=undefined)=
    accept?`[Resolve] "${source}" returns "${target.name}" to ${label} if possible.`:`[Trigger] "${source}": return declined.`]};
  const returned=applyMutations(next,accept&&target?[{type:'MOVE_CARD',cardId:target.instanceId,to:destination,controller:current.controller,
   ...(destination==='library'?{position:'top'}:{})}]:[],
-  current.controller,{...ctx,resolvingCard:current.card});
+  current.controller,{...ctx,resolvingCard:current.card,...(!target?{fizzled:true}:{})});
  if(!accept||!target||!shape.returnedPowerDrain||!evaluateCondition(returned,shape.returnedPowerDrain,current.controller,current.card.originalCard))return returned;
  // Characteristics in the new zone; graveyard/battlefield counters and pumps
  // are not part of a card's power in hand. CDAs still apply there.

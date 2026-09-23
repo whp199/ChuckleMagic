@@ -1,0 +1,223 @@
+// EDHREC cluster 129 — the other face: which face of a card a cast is.
+//
+// Three layouts put two castable faces on one physical card, and this leaf is
+// the one answer every cast path asks (the human's entry and card menu, the
+// engine seat, the validator and executor, the model's prompt, the audit):
+//
+//   split      either half, or an aftermath card's own half by zone
+//              (engine/splitFaces.js, clusters 113-114);
+//   adventure  the permanent face, or its Adventure (CR 715). An Adventure
+//              that RESOLVES is exiled "on an adventure" instead of going to a
+//              graveyard, and while it stays there its caster may cast the
+//              permanent face — never the Adventure again. A card exiled on an
+//              adventure carries `castPermission.adventure`; a Town's land
+//              face is played from there (`includeLands`), not cast;
+//   modal_dfc  either face that is not a land (CR 712.12: Birgi's Harnfel,
+//              Wandering Archaic's Explore the Vastlands). Land faces keep
+//              their own play path (engine/modalFaces.js landFaceForPlay).
+//
+// A cast face is built for the STACK: a split half or an Adventure is the card
+// as that face with the physical card underneath (`splitPhysical`), restored
+// whenever it leaves the stack; an MDFC back face is the `modalFront` shape the
+// land faces already use, because it may stay on the battlefield as that face
+// and every zone sweep already restores it. The FRONT of an adventurer or an
+// MDFC is the physical card itself.
+import { spellManaValue } from './delayedMana';
+import { castableHalves, physicalOf, restoreSplitFace, splitFaceCard, splitFacesOf } from './splitFaces';
+import { modalFaceCard, restoreModalFront } from './modalFaces';
+
+const COST_LETTERS = ['W', 'U', 'B', 'R', 'G'];
+const isLandType = typeLine => /\bland\b/i.test(String(typeLine || ''));
+
+/** The physical layout that carries castable faces, or null. */
+// A face record the table can cast carries its own cost (Scryfall's faces
+// always do; a record cached by an older build kept only names and type lines,
+// and a face without its cost would be cast for nothing). Such a card is cast
+// as itself, as it always was.
+const wellFormed = faces => faces.every(face => typeof face?.manaCost === 'string');
+export const faceLayoutOf = card => {
+  const physical = physicalOf(restoreModalFront(card));
+  const layout = physical?.layout;
+  return ['split', 'adventure', 'modal_dfc'].includes(layout) && Array.isArray(physical.cardFaces) && physical.cardFaces.length === 2 &&
+    wellFormed(physical.cardFaces) ? layout : null;
+};
+
+const facesOf = card => physicalOf(restoreModalFront(card))?.cardFaces || [];
+
+/** The index of an adventurer's Adventure face, or -1. */
+export const adventureFaceIndex = card => {
+  if (faceLayoutOf(card) !== 'adventure') return -1;
+  const index = facesOf(card).findIndex((face, i) => i > 0 && /\badventure\b/i.test(String(face?.typeLine || '')));
+  return index > 0 ? index : 1;
+};
+
+/** Is this card an adventurer? */
+export const isAdventurer = card => faceLayoutOf(card) === 'adventure';
+
+/** The indices of a modal double-faced card's faces that are cast rather than played. */
+export const modalSpellFaces = card => faceLayoutOf(card) === 'modal_dfc'
+  ? facesOf(card).flatMap((face, index) => isLandType(face?.typeLine || (index === 0 ? restoreModalFront(card).typeLine : '')) ? [] : [index])
+  : [];
+
+/**
+ * One word for where a cast comes from, out of every spelling the cast paths
+ * use: 'hand' / 'graveyard' / 'exile' / 'library' / 'command', and zone keys
+ * such as 'aiExile', 'playerGraveyard', 'aiCommandZone'.
+ */
+export const castZoneWord = zone => {
+  const z = String(zone || 'hand');
+  if (/graveyard/i.test(z)) return 'graveyard';
+  if (/exile/i.test(z)) return 'exile';
+  if (/library/i.test(z)) return 'library';
+  if (/command/i.test(z)) return 'command';
+  return 'hand';
+};
+
+/** Exiled on an adventure: only the permanent face may be cast (CR 715.4). */
+export const onAdventure = (card, zone) => castZoneWord(zone) === 'exile' && !!card?.castPermission?.adventure;
+
+/**
+ * The faces a cast from `zone` may be, as face indices. A land face is never
+ * cast. Empty for a card with one face (it is cast as itself).
+ */
+/** A face's own mana value (CR 715.3b, 712.12, 709.3a — the face on the stack, not the card). */
+export const faceManaValue = (card, index) => spellManaValue({ manaCost: facesOf(card)[index]?.manaCost || '', xValue: 0 });
+
+const facesByLayout = (card, zone, layout) => {
+  if (layout === 'split') return castableHalves(card, zone);
+  if (layout === 'modal_dfc') return modalSpellFaces(card);
+  const front = isLandType(facesOf(card)[0]?.typeLine || card.typeLine) ? [] : [0];
+  if (onAdventure(card, zone)) return front;
+  return [...front, adventureFaceIndex(card)];
+};
+
+export const castableFaces = (card, zone) => {
+  const layout = faceLayoutOf(card);
+  if (!layout || card?.castFace != null) return [];
+  const faces = facesByLayout(card, zone, layout);
+  // A permission capped by mana value (Villainous Wealth's "mana value X or
+  // less") is judged face by face: Harnfel is five, however cheap Birgi is.
+  const cap = castZoneWord(zone) === 'exile' ? card?.castPermission?.maxMv : null;
+  return Number.isFinite(cap) ? faces.filter(index => faceManaValue(card, index) <= cap) : faces;
+};
+
+/**
+ * May a mana-value-capped exile permission reach this card at all — the card
+ * itself, or any face it may be cast as (an Adventure cheaper than its card)?
+ */
+export const withinManaValueCap = (card, maxMv) => {
+  if (!Number.isFinite(maxMv)) return true;
+  const layout = faceLayoutOf(card);
+  if (!layout) return (card?.cmc || 0) <= maxMv;
+  return facesByLayout(card, 'exile', layout).some(index => faceManaValue(card, index) <= maxMv);
+};
+
+/** A cast that still needs its face named: two castable faces and none chosen yet. */
+export const needsFaceChoice = (card, zone) => card?.castFace == null && !card?.modalFront && castableFaces(card, zone).length > 1;
+
+const costColors = cost => {
+  const letters = new Set();
+  for (const symbol of String(cost || '').match(/\{[^}]+\}/g) || []) {
+    for (const letter of symbol.slice(1, -1).toUpperCase().split('/')) if (COST_LETTERS.includes(letter)) letters.add(letter);
+  }
+  return COST_LETTERS.filter(letter => letters.has(letter));
+};
+
+const withoutChoice = card => {
+  if (!card || (card.chosenHalf == null && card.castFace == null)) return card;
+  const next = { ...card };
+  delete next.chosenHalf;
+  delete next.castFace;
+  return next;
+};
+
+/** The adventurer's permanent face: the physical card, its cost its own (the audit's card carries the joined one). */
+const adventurerFront = card => {
+  const physical = withoutChoice(card);
+  const cost = facesOf(card)[0]?.manaCost;
+  return typeof cost === 'string' && /\/\//.test(String(physical.manaCost || '')) ? { ...physical, manaCost: cost } : physical;
+};
+
+/** An Adventure as the spell on the stack: its own name, cost, colours and text; the card's art and owner. */
+export const adventureFaceCard = (card, index = adventureFaceIndex(card)) => {
+  const face = facesOf(card)[index];
+  if (!face) return card;
+  const physical = { ...withoutChoice(physicalOf(card)) };
+  delete physical.castPermission;
+  const next = { ...card, name: face.name, typeLine: face.typeLine || '', manaCost: face.manaCost || '',
+    cmc: spellManaValue({ manaCost: face.manaCost || '', xValue: 0 }), rulesText: face.rulesText || '',
+    keywords: [...(face.keywords || [])], colors: Array.isArray(face.colors) && face.colors.length ? [...face.colors] : costColors(face.manaCost),
+    power: face.power ?? null, toughness: face.toughness ?? null, loyalty: face.loyalty ?? null,
+    castFace: index, splitPhysical: physical };
+  delete next.cardFaces;
+  delete next.layout;
+  delete next.chosenHalf;
+  delete next.color;
+  return next;
+};
+
+/** The card as face `index` for a cast. The front of an adventurer or an MDFC is the physical card. */
+export const faceForCast = (card, index) => {
+  const layout = faceLayoutOf(card);
+  if (layout === 'split') return splitFaceCard(card, index);
+  if (layout === 'adventure') return index === adventureFaceIndex(card) ? adventureFaceCard(card, index) : adventurerFront(card);
+  if (layout === 'modal_dfc') return index > 0 ? modalFaceCard(card, index, { cast: true }) : withoutChoice(card);
+  return card;
+};
+
+/**
+ * The face a cast from `zone` is: the one castable face, or the chosen of two
+ * (the FIRST castable face when none is chosen — the front, which is what an
+ * engine seat that names nothing gets). A card already a face is itself.
+ */
+export const castFaceOf = (card, zone, chosen = card?.chosenHalf) => {
+  if (!card || card.castFace != null || card.modalFront) return card;
+  const faces = castableFaces(card, zone);
+  if (faces.length === 0) return withoutChoice(card);
+  const index = faces.includes(Number(chosen)) ? Number(chosen) : faces[0];
+  return faceForCast(card, index);
+};
+
+/** Each castable face as a row for a prompt or a menu: index, name, cost, type, text. */
+export const faceChoicesOf = (card, zone) => castableFaces(card, zone).map(index => {
+  const face = facesOf(card)[index] || {};
+  return { index, name: face.name || card.name, manaCost: face.manaCost || '', typeLine: face.typeLine || '',
+    rulesText: String(face.rulesText || '').replace(/\s*\([^)]*\)/g, '').trim(),
+    adventure: faceLayoutOf(card) === 'adventure' && index === adventureFaceIndex(card) };
+});
+
+/** The whole card again, for any face leaving the stack: no cast stamps, no permission it was cast under. */
+export const restoreCastFace = card => {
+  if (!card) return card;
+  const restored = restoreModalFront(restoreSplitFace(card));
+  return restored === card ? withoutChoice(card) : restored;
+};
+
+/** A resolving Adventure spell — the face of an adventurer, not a copy (CR 707.10a). */
+export const isAdventureSpell = card => !!card && !card.isCopy && card.castFace != null && card.splitPhysical?.layout === 'adventure' &&
+  card.castFace === adventureFaceIndex(card.splitPhysical);
+
+/**
+ * The card an Adventure that resolved puts into exile (CR 715.4): the whole
+ * card, and the permission for the spell's controller to cast its permanent
+ * face — or play its land face — from there for as long as it stays.
+ */
+export const adventureExileCard = (card, controller) => {
+  const physical = restoreCastFace(card);
+  const front = facesOf(physical)[0];
+  return { ...physical, castPermission: { by: controller, adventure: true, sourceName: card.name,
+    ...(isLandType(front?.typeLine || physical.typeLine) ? { includeLands: true } : {}) } };
+};
+
+export { physicalOf, splitFacesOf };
+
+/**
+ * Where a resolved spell is filed by a path that files it by hand rather than
+ * through the applier's disposal (the human's library search, Brainstorm, the
+ * graveyard pick, the choose-one intake): an Adventure goes on an adventure,
+ * anything else is the whole card in the graveyard.
+ */
+export const resolvedSpellFiling = (card, controller) => isAdventureSpell(card)
+  ? { zone: 'Exile', card: adventureExileCard(card, controller),
+    line: `[Stack Resolve] "${card.name}" resolves and goes on an adventure.` }
+  : { zone: 'Graveyard', card: restoreCastFace(card), line: `[Stack Resolve] "${card.name}" resolves and moves to Graveyard.` };

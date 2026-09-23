@@ -40,7 +40,8 @@ import {
 } from '../engine/seats';
 import { chooseOpponent } from '../engine/threat';
 // EDHREC clusters 113/114 — a split card is cast as one face.
-import { castableHalves, castFaceOf } from '../engine/splitFaces';
+import { castableFaces, castFaceOf, faceLayoutOf } from '../engine/castFaces';
+import { modalLandFaces } from '../engine/modalFaces';
 
 const VALID_ZONES = new Set(['hand', 'battlefield', 'graveyard', 'exile', 'library']);
 // MOVE_ZONE's zone words → the AI's own per-seat key suffixes.
@@ -324,11 +325,27 @@ export const validateAiAction = (state, action) => {
       // cannot be cast as from there is refused), else the one half its zone
       // allows. Swapped in before the targets and the cost are read, so both
       // are the face's.
+      // EDHREC cluster 129 — and an adventurer (the permanent, or its Adventure;
+      // only the permanent once it is exiled on an adventure) or a modal
+      // double-faced card's nonland face. `faceIndex` — the land play's word —
+      // is read as the same thing.
       {
-        const zone = fromHand ? 'hand' : (state.aiGraveyard || []).some(c => c.instanceId === card.instanceId) ? 'graveyard' : 'exile';
-        if (action.castFace != null && !castableHalves(card, zone).includes(Number(action.castFace)))
-          return { ok: false, action, reason: `CAST_SPELL: "${card.name}" cannot be cast as half ${action.castFace} from there (castFace names 0 or 1 among ${JSON.stringify(castableHalves(card, zone))}).` };
-        card = castFaceOf(card, zone, action.castFace);
+        const zone = fromHand ? 'hand' : isCommander ? 'command' : fromLibrary ? 'library'
+          : (state.aiGraveyard || []).some(c => c.instanceId === card.instanceId) ? 'graveyard' : 'exile';
+        const named = action.castFace ?? action.faceIndex;
+        const faces = castableFaces(card, zone);
+        if (named != null && !(faces.length ? faces : [0]).includes(Number(named))) {
+          const why = card.castPermission?.adventure && zone === 'exile'
+            ? `it is on an adventure — only its permanent face may be cast from exile; omit castFace`
+            : modalLandFaces(card).some(face => face.index === Number(named))
+              ? `face ${named} is a land — play it with PLAY_LAND and faceIndex ${named}`
+              : `castFace names one of ${JSON.stringify(faces.length ? faces : [0])} for this ${faceLayoutOf(card) || 'card'} from there`;
+          return { ok: false, action, reason: `CAST_SPELL: "${card.name}" cannot be cast as ${faceLayoutOf(card) === 'split' ? 'half' : 'face'} ${named} — ${why}.` };
+        }
+        card = castFaceOf(card, zone, named);
+        // A top-of-library permission is read for the FACE cast.
+        if (fromLibrary && !canCastFromTop(state, card, 'ai'))
+          return { ok: false, action, reason: `CAST_SPELL: "${card.name}" cannot be cast from the top of your library — the permission does not cover it.` };
       }
       // EDHREC cluster 57 — the gift promise: only a gift spell, only to a
       // live opponent (or false for none); stamped before the target spec is

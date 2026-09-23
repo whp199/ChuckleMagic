@@ -52,7 +52,7 @@ import { computeStatics } from '../engine/statics';
 import { wardCosts } from '../engine/targeting';
 import { record } from './debugLog';
 import { getOpponent, personaKnobs } from './opponents';
-import { practicePick } from './tableTalk';
+import { practicePick, talkLevelFrom } from './tableTalk';
 import { personaPromptOf } from './personas';
 import { playerProfilePrompt } from './preferences';
 // 3C (the four-seat series, plan §8.2) — the prompts seat every opponent.
@@ -69,7 +69,7 @@ import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
 // EDHREC cluster 114 — a split card in hand is cast as one half the model names.
-import {castableHalves, splitFacesOf} from '../engine/splitFaces';
+import {faceChoicesOf, faceLayoutOf} from '../engine/castFaces';
 import { targetedReanimateSpell } from '../engine/effects';
 
 /**
@@ -103,7 +103,7 @@ import { targetedReanimateSpell } from '../engine/effects';
  * prompt whatever its length (the byte-identity pin).
  */
 export const PROMPT_BUDGET_CHARS = 60_000;
-const archiveNote=c=>c.sacrificeArchive?` (Exiled with: ${c.sacrificeArchive.sourceName}; link ${c.sacrificeArchive.key})`:c.castPermission?.sharedSource?` (Shared exile: ${c.castPermission.sourceName}; link ${c.castPermission.sharedSource})`:'';
+const archiveNote=c=>c.castPermission?.adventure?` (on an adventure: castable only as "${c.cardFaces?.[0]?.name||c.name}", no castFace)`:c.sacrificeArchive?` (Exiled with: ${c.sacrificeArchive.sourceName}; link ${c.sacrificeArchive.key})`:c.castPermission?.sharedSource?` (Shared exile: ${c.castPermission.sourceName}; link ${c.castPermission.sharedSource})`:'';
 
 /** The first pass over the actor prompt: nothing summarised. */
 const NO_BRIEF = new Set();
@@ -274,7 +274,17 @@ ${escalateRows.join('\n')}` : '';
 /**
  * Builds the comprehensive prompt detailing the current game state and instructions
  */
-export const compileGameStatePrompt = (gameState, personality) => {
+// 0.29.0 — what the "dialogue" field asks for, by the player's table-talk
+// level (services/tableTalk.js). The table filters again after the reply; this
+// is so a model that has nothing to say is not asked to invent something.
+export const dialogueInstruction = (talkLevel) => {
+  const level = talkLevelFrom(talkLevel);
+  if (level === 'quiet') return 'Leave this empty (""). The table is quiet.';
+  if (level === 'selective') return 'Usually empty (""). Speak only when this decision is worth a remark at the table: a spell or attack that matters, an answer to a threat, a big swing, a line someone said to you. Passing priority, moving to the next step, tapping mana or playing a land is not worth one. One short sentence when you do speak.';
+  return 'A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.';
+};
+
+export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'chatty' } = {}) => {
   const {
     aiHand,
     aiBattlefield,
@@ -590,11 +600,18 @@ ${(() => {
 })()}${(() => {
   // EDHREC cluster 114 — a split card in hand is cast as ONE half, for that
   // half's cost and with that half's targets; the model names it.
-  const rows=(aiHand||[]).filter(card=>castableHalves(card,'hand').length>1).map(card=>{
-    const faces=splitFacesOf(card);
-    return `[ID: ${card.instanceId}] "${card.name}": ${castableHalves(card,'hand').map(i=>`castFace ${i} = "${faces[i].name}" ${faces[i].manaCost||'{0}'}: ${String(faces[i].rulesText||'').split('\n').filter(line=>!/^fuse\b/i.test(line)).join(' ')}`).join(' · ')}`;
-  });
-  return rows.length?`\n-- SPLIT CARDS IN YOUR HAND (AI) --\nEach is cast as ONE half for that half's cost: add castFace (0 or 1) to its CAST_SPELL; without it the first half is cast. Its targets are the chosen half's.\n${rows.join('\n')}\n`:'';
+  // EDHREC cluster 129 — and an adventurer (the card or its Adventure) or a
+  // modal double-faced card with a nonland face, from the hand or the command
+  // zone (the commander's face costs its own mana plus the tax).
+  const faceRow=(card,zone,note='')=>{
+    const faces=faceChoicesOf(card,zone);
+    if(!(faces.length>1||(faces.length===1&&faces[0].index!==0)))return null;
+    return `[ID: ${card.instanceId}] "${card.name}"${note}: ${faces.map(f=>`castFace ${f.index} = "${f.name}"${f.adventure?' (Adventure)':''} ${f.manaCost||'{0}'} ${f.typeLine}: ${f.rulesText.split('\n').filter(line=>!/^fuse\b/i.test(line)).join(' ')}`).join(' · ')}`;
+  };
+  const rows=[...(aiHand||[]).map(card=>faceRow(card,'hand')),
+    ...commandersInZone(gameState.aiCommandZone||{}).map(entry=>faceRow(entry.commander,'command',` (your commander${entry.taxCount?`, +{${2*entry.taxCount}} tax`:''})`))].filter(Boolean);
+  const adventure=[...(aiHand||[]),...commandersInZone(gameState.aiCommandZone||{}).map(e=>e.commander)].some(card=>faceLayoutOf(card)==='adventure');
+  return rows.length?`\n-- CARDS WITH A FACE TO CHOOSE (AI) --\nEach is cast as ONE face for that face's cost: add castFace to its CAST_SPELL; without it the first listed face is cast. Its targets are the chosen face's.${adventure?' An Adventure that resolves is exiled instead of going to your graveyard; later cast the card itself from exile (same id, no castFace) for its own cost.':''}\n${rows.join('\n')}\n`:'';
 })()}${(() => {
   // 0.6.0 E12a — cards an impulse exile left castable from where they sit.
   // Listed separately because they are NOT in hand: the model must name
@@ -714,7 +731,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
 
 {
   "thoughtProcess": "A SHORT rules checklist (land drop limit [max 1 per turn], mana math, summoning sickness, card starting zones, Stack status), then your plan — under 120 words in total, a summary for the table rather than your private reasoning. A long thoughtProcess gets your reply cut off before its actions.",
-  "dialogue": "A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.",
+  "dialogue": ${JSON.stringify(dialogueInstruction(talkLevel))},
   "actions": [
     {
       "type": "TAP_CARD",
@@ -1408,7 +1425,7 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
     return generateDummyActions(gameState);
   }
 
-  const prompt = compileGameStatePrompt(gameState, personality);
+  const prompt = compileGameStatePrompt(gameState, personality, { talkLevel: options.talkLevel });
   try {
     const callOpts = {
       systemMessage: 'You are playing Magic: The Gathering Commander tabletop against a human player. Return strictly valid JSON conforming exactly to the requested MtG format instruction.',

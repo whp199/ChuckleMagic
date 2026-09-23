@@ -110,7 +110,7 @@ const finish = ({ state, item, card, controller, ctx, shape, popStack, line }) =
     : [];
   const popped = popStack(state);
   return { handled: true, state: applyMutations(
-    { ...popped, logHistory: [...popped.logHistory, line] }, riders, controller, { ...ctx, resolvingCard: card }) };
+    { ...popped, logHistory: [...popped.logHistory, line] }, riders, controller, { ...ctx, resolvingCard: card, ...(/^\[Fizzle\]/.test(line) ? { fizzled: true } : {}) }) };
 };
 
 const settle = ({ state, item, card, controller, ctx, shape, popStack, option }) => {

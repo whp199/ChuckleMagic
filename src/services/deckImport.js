@@ -11,6 +11,10 @@ import { bulkFetchCards, autocompleteCardName } from './scryfall';
 import { parseDecklist } from './decklist';
 import {canLeadDeck} from '../engine/commanderPermission';
 
+/** Faces that carry their own cost and text (Scryfall's always do). */
+const completeFaces = faces => Array.isArray(faces) && faces.length > 1 &&
+  faces.every(face => typeof face?.manaCost === 'string' && typeof face?.rulesText === 'string');
+
 /** Builds a complete engine card object from a Scryfall payload. */
 export const buildCompleteCard = (cardName, scryfallData = {}) => {
   const data = scryfallData || {};
@@ -32,6 +36,21 @@ export const buildCompleteCard = (cardName, scryfallData = {}) => {
     colorIdentity: data.colorIdentity || [],
     keywords: data.keywords || [],
     isLegendary: data.isLegendary || false,
+    // EDHREC cluster 129 — the faces. Without them every imported card was its
+    // front face alone: a modal double-faced card's land back, a split card's
+    // halves, an aftermath half, a transforming card's back and an
+    // adventurer's Adventure worked in scenarios and tests but never in a real
+    // game.
+    // A face record from an older cache kept only names and type lines (no
+    // cost, no text): such faces would be cast for nothing, so they are left
+    // off and the card plays as its front, as it did before.
+    ...(data.layout ? { layout: data.layout } : {}),
+    ...(completeFaces(data.cardFaces) ? { cardFaces: data.cardFaces } : {}),
+    ...(data.backRulesText ? { backRulesText: data.backRulesText } : {}),
+    ...(data.oracleId ? { oracleId: data.oracleId } : {}),
+    // An adventurer outside the stack is its main face alone (CR 715.4) — a
+    // record cached before that was read carries the Adventure's cost.
+    ...(data.layout === 'adventure' ? { manaCost: completeFaces(data.cardFaces) ? data.cardFaces[0].manaCost : String(data.manaCost || '').split(' // ')[0] } : {}),
     tapped: false,
     counters: 0
   };

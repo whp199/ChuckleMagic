@@ -102,6 +102,6 @@ export const resolveOpponentSequence=(state,item,shape,ctx={})=>{
  if(shape.targeted&&(item.targetCardId===item.controller||!legalPlayerTargets(state,item.controller).includes(item.targetCardId)))
   return {handled:true,state:applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),
    logHistory:[...state.logHistory,`[Fizzle] "${item.card.originalCard?.name||item.card.name}" has no legal opponent target.`]},[],
-   item.controller,{...ctx,resolvingCard:item.card})};
+   item.controller,{...ctx,resolvingCard:item.card,fizzled:true})};
  return {handled:true,state:beginStage(state,{item,shape,stage:'sacrifice',previousStack:state.stack},ctx)};
 };

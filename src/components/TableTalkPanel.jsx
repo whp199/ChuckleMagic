@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Megaphone, MegaphoneOff } from 'lucide-react';
+import { Send, Megaphone, MegaphoneOff, MessageCircle } from 'lucide-react';
+import { TALK_LEVEL_LABELS, nextTalkLevel, talkLevelFrom } from '../services/tableTalk';
 import OpponentPortrait from './OpponentPortrait';
 
 // Table Talk (0.2.2 Q6, rebuilt 0.6.1; ONE panel for the whole table from 5A
@@ -34,6 +35,9 @@ import OpponentPortrait from './OpponentPortrait';
 export default function TableTalkPanel({
   history = [], onSend, isThinking = false, isPlaying = false,
   opponent, playerPersona = null, playerProfile = null, tauntsEnabled = true, onToggleTaunts,
+  // 0.29.0 — how much the table talks: 'chatty', 'selective' or 'quiet'. The
+  // header button cycles it; without it the button is the old mute.
+  talkLevel = null,
   // 5A — the OTHER seats' views, in turn order: [{ id, short, name, accent,
   // portraitUrl, persona, eliminated, muted }]. Two or more = a pod.
   table = null,
@@ -130,7 +134,32 @@ export default function TableTalkPanel({
             </div>
           </>
         )}
-        {onToggleTaunts && (
+        {onToggleTaunts && talkLevel && (() => {
+          const level = talkLevelFrom(talkLevel);
+          const next = nextTalkLevel(level);
+          const who = pod ? 'The table' : 'Your opponent';
+          const now = level === 'chatty' ? `${who} remarks on every play`
+            : level === 'selective' ? `${who} speaks only when a play is worth a remark`
+            : `${who} stays quiet unless you speak to them`;
+          return (
+            <button
+              id="btn-table-talk-level"
+              data-talk-level={level}
+              onClick={onToggleTaunts}
+              title={`Table talk: ${TALK_LEVEL_LABELS[level]} — ${now}. Click for ${TALK_LEVEL_LABELS[next]}.`}
+              aria-label={`Table talk: ${TALK_LEVEL_LABELS[level]}`}
+              style={{
+                background: 'none', border: 'none', cursor: 'pointer', padding: 0, gap: '3px',
+                color: level === 'quiet' ? 'var(--text-subtle)' : accent, display: 'flex', alignItems: 'center',
+                fontSize: '0.55rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em'
+              }}
+            >
+              {level === 'chatty' ? <Megaphone size={13} /> : level === 'selective' ? <MessageCircle size={13} /> : <MegaphoneOff size={13} />}
+              <span>{level === 'chatty' ? 'Chatty' : level === 'selective' ? 'Selective' : 'Quiet'}</span>
+            </button>
+          );
+        })()}
+        {onToggleTaunts && !talkLevel && (
           <button
             onClick={onToggleTaunts}
             title={tauntsEnabled ? (pod ? 'Mute every unprompted remark at the table' : 'Mute their unprompted remarks') : (pod ? 'Unmute the table' : 'Unmute their unprompted remarks')}

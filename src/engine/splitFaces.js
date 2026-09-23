@@ -84,7 +84,18 @@ export const castFaceOf = (card, zone, chosen = card?.chosenHalf) => {
   return splitFaceCard(card, index);
 };
 
-/** The physical card again, for a face leaving the stack. */
-export const restoreSplitFace = card => card?.splitPhysical
-  ? { ...card.splitPhysical, instanceId: card.instanceId, owner: card.owner ?? card.splitPhysical.owner }
-  : card;
+/**
+ * The physical card again, for a face leaving the stack. EDHREC cluster 129 —
+ * without the permission it was cast under or any cast stamp: the physical
+ * card was snapshot before the cast spent its permission, and a card that
+ * leaves the stack is a new object (an impulse-cast half countered into exile
+ * must not come back castable).
+ */
+export const restoreSplitFace = card => {
+  if (!card?.splitPhysical) return card;
+  const restored = { ...card.splitPhysical, instanceId: card.instanceId, owner: card.owner ?? card.splitPhysical.owner };
+  delete restored.castPermission;
+  delete restored.castFace;
+  delete restored.chosenHalf;
+  return restored;
+};

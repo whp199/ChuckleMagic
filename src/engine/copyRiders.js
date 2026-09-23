@@ -24,7 +24,7 @@ const isLand = c => /\bland\b/i.test(c?.typeLine || '');
 const nameOf = item => item.card.originalCard?.name || item.card.name;
 const popped = (state, item) => ({ ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) });
 const dispose = (state, item, ctx, line) => applyMutations(
-  { ...popped(state, item), logHistory: [...state.logHistory, ...(line ? [line] : [])] }, [], item.controller, { ...ctx, resolvingCard: item.card });
+  { ...popped(state, item), logHistory: [...state.logHistory, ...(line ? [line] : [])] }, [], item.controller, { ...ctx, resolvingCard: item.card, ...(/^\[Fizzle\]/.test(line || '') ? { fizzled: true } : {}) });
 const landsOf = (state, seat) => (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && isLand(c));
 const copyTargetsFor = (state, item, payer) => zoneTargetCandidates(state, compiledSpellTargetSpec(item.card), payer);
 const sameCards = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((c, i) => c?.instanceId === b[i]?.instanceId && c?.name === b[i]?.name);

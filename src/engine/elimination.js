@@ -1,4 +1,5 @@
 import {playerCountersOf} from './playerCounters';
+import {restoreCastFace} from './castFaces';
 import {sharedExileLossTriggers} from './sharedExile';
 import {generateInstanceId} from '../services/gameEngine';
 import {commanderEntry} from './commandZone';
@@ -383,7 +384,7 @@ const departStampedSeat = (state, seat, { reason, detail, sourceName }) => {
   ceased.forEach(name => logs.push(`"${name}" on the Stack ceases to exist — ${label} has left the game.`));
   exiledSpells.forEach(({ card, owner }) => {
     const exKey = zoneKey(owner, 'Exile');
-    updated[exKey] = [...(updated[exKey] || []), asExiled(card)];
+    updated[exKey] = [...(updated[exKey] || []), asExiled(restoreCastFace(card))];
     logs.push(`"${card.name}" on the Stack is exiled — ${label} controlled it and has left the game.`);
   });
 

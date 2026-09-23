@@ -1,4 +1,5 @@
 import {canCastFromTop} from './libraryCasting';
+import { castableFaces, faceForCast } from './castFaces';
 import {commanderIdentity,commandersInZone} from './commandZone';
 import {suspendActionError,suspendPayment} from './suspendAction';
 // Priority — who may act, and what happens when nobody wants to.
@@ -342,7 +343,16 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     }
   }
 
-  for (const card of castable) {
+  // EDHREC cluster 129 — per castable FACE: an instant Adventure (Stomp,
+  // Petty Theft) or a modal back face is a response of its own while its
+  // creature is not. A face carries `castFace` for whoever casts it.
+  const castableFacesOf = (card, zone) => { const faces = castableFaces(card, zone); return faces.length ? faces.map(i => faceForCast(card, i)) : [card]; };
+  // A top-of-library permission is re-read per face: "creature spells" does
+  // not reach an instant Adventure or a noncreature back face.
+  const castFaces = castable.flatMap(card => card === top
+    ? castableFacesOf(card, 'library').filter(face => canCastFromTop(state, face, side))
+    : castableFacesOf(card, 'hand'));
+  for (const card of castFaces) {
     if (!anySpeed && !canCastAtInstantSpeed(card, state, side)) continue;
     if (anySpeed && /\bland\b/i.test(String(card?.typeLine || ''))) continue;   // played, not cast
     if (ruledOutByTargeting(card, state, side)) continue;
@@ -366,7 +376,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     }
   }
 
-  for (const {commander,taxCount} of commandersInZone(state[z.cmd])) {
+  for (const {commander:physicalCommander,taxCount} of commandersInZone(state[z.cmd])) for (const commander of castableFacesOf(physicalCommander, 'command')) {
     if ((!anySpeed && !canCastAtInstantSpeed(commander, state, side)) || ruledOutByTargeting(commander, state, side)) continue;
     const cost = effectiveCost(commander,
       getCommanderCost(commander, taxCount), state, side);

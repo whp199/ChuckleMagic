@@ -1276,7 +1276,12 @@ export const classifyPerAbility = (card, engine) => {
   const rows=[...front.rows];
   for(const [i,face] of card.cardFaces.entries()){
     if(i===0)continue;
-    const land=engine.modalFaces?.landFaceForPlay(card,i);
+    // EDHREC cluster 129 — a land face is reached by playing it only on a
+    // modal double-faced card: landFaceForPlay hands back the WHOLE card for
+    // any other card whose front is a land, which credited a Town's Adventure
+    // (and Westvale Abbey's back) with the front land's rows.
+    const landFace=engine.modalFaces?.landFaceForPlay(card,i);
+    const land=card.layout==='modal_dfc'&&landFace?.modalFaceIndex===i?landFace:null;
     const transformed=engine.transform?.canTransform(card)&&engine.abilities.compileAbilities(card).some(a=>
       ['activated','triggered'].includes(a.kind)&&a.effects?.length===1&&
       (a.effects[0].kind==='transformSelf'||a.effects[0].kind==='returnDepartedSelf'&&a.effects[0].transformed))
@@ -1286,10 +1291,15 @@ export const classifyPerAbility = (card, engine) => {
     const aftermath=engine.splitFaces?.aftermathFaceIndex?.(card)===i?engine.splitFaces.splitFaceCard(card,i):null;
     // EDHREC cluster 114 — either half of a split card without aftermath is cast from the hand by choice.
     const half=!aftermath&&engine.splitFaces?.castableHalves?.(card,'hand').includes(i)?engine.splitFaces.splitFaceCard(card,i):null;
-    const access=!!(land||transformed||aftermath||half);
-    rows.push({text:`[${face.name}] Play or reach this face`,served:access,by:land?'modalLand':transformed?'transform':aftermath?'aftermath':half?'splitHalf':null,face:face.name});
+    // EDHREC cluster 129 — an adventurer's Adventure and a modal double-faced
+    // card's nonland face are cast from the hand by choice (engine/castFaces.js).
+    const castable=engine.castFaces?.castableFaces?.(card,'hand')||[];
+    const adventure=card.layout==='adventure'&&engine.castFaces.adventureFaceIndex(card)===i&&castable.includes(i)?engine.castFaces.faceForCast(card,i):null;
+    const modalFace=card.layout==='modal_dfc'&&!land&&castable.includes(i)?engine.castFaces.faceForCast(card,i):null;
+    const access=!!(land||transformed||aftermath||half||adventure||modalFace);
+    rows.push({text:`[${face.name}] Play or reach this face`,served:access,by:land?'modalLand':transformed?'transform':aftermath?'aftermath':half?'splitHalf':adventure?'adventure':modalFace?'modalFace':null,face:face.name});
     const other={...card,...face,name:face.name,cardFaces:undefined,layout:undefined};
-    const measured=classifyFaceAbilities(land||transformed||aftermath||half||other,engine);
+    const measured=classifyFaceAbilities(land||transformed||aftermath||half||adventure||modalFace||other,engine);
     rows.push(...measured.rows.map(row=>({...row,text:`[${face.name}] ${row.text}`,face:face.name,
       served:access&&row.served,by:access?row.by:null})));
   }

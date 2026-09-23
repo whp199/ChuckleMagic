@@ -148,7 +148,7 @@ import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor } from '../en
 import { giftOf, giftRecipients } from '../engine/gift';
 import { attackersAimedAt, attackOptionsFor } from '../engine/attackers';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
-import { castableHalves, splitFaceCard } from '../engine/splitFaces';
+import { castableFaces, faceForCast } from '../engine/castFaces';
 
 // EDHREC cluster 57 — the practice seat's gift promise (engine/gift.js).
 // A promise that WIDENS the target (Into the Flood Maw's "instead return
@@ -655,7 +655,11 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     // 1. Play a land
     const virtualBattlefield = [...aiBattlefield];
     if (!resolutionCardId && landsPlayedThisTurn < 1) {
-      const land = [...playableExiledLands(gameState,'ai'),...aiHand,...ghostHandEntries(gameState,'ai').filter(e=>e.landPlay).map(e=>e.card)].map(c=>landFaceForPlay(c)).find(Boolean);
+      // EDHREC cluster 129 — a card whose FRONT is a land first: the land back of a
+      // spell-front modal card (Agadeem's Awakening) is the drop only when no
+      // real land is at hand, so the spell is kept to cast.
+      const landFaces = [...playableExiledLands(gameState,'ai'),...aiHand,...ghostHandEntries(gameState,'ai').filter(e=>e.landPlay).map(e=>e.card)].map(c=>landFaceForPlay(c)).filter(Boolean);
+      const land = landFaces.find(face => !(face.modalFaceIndex > 0)) || landFaces[0];
       if (land) {
         // Entry can tap the land, pay life, return another land, or stack a
         // landfall ability. Replan while retaining priority after those real
@@ -692,7 +696,16 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     // Floated mana remains bound to its source for restrictions and paid
     // colors; omitting a tapped source would turn it into anonymous pool mana.
     const availableSources = virtualBattlefield.filter(c => !c.tapped || Object.values(c.floatingFrom || {}).some(n => n > 0));
+    // EDHREC clusters 114/129 — a card with a face to choose (a split card's
+    // halves, an adventurer and its Adventure, a modal double-faced card's
+    // nonland faces) is a candidate per face, each for its own cost, and the
+    // action names the face (`castFace`, carried on the face). Expanded FIRST,
+    // so the land filter and the held-for-response rule judge the face: a
+    // Town's Adventure is a spell, and an instant Adventure is held while its
+    // creature is cast.
+    const expandFaces = (c, zone) => { const faces = castableFaces(c, zone); return faces.length ? faces.map(index => faceForCast(c, index)) : [c]; };
     const candidates = aiHand
+      .flatMap(c => expandFaces(c, 'hand'))
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
       .filter(c => resolutionCardId || !heldForResponse(c))
       .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : c.manaCost), gameState, 'ai') }))
@@ -710,34 +723,31 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // EDHREC cluster 120 — a pitch cost the same way (Blasphemous Edict for
       // {B}, a Flare for a creature): tried after every printed-cost cast.
       .flatMap(entry => !resolutionCardId && !entry.card.dashed && !entry.card.warped && pitchOf(entry.card) && pitchAvailable(entry.card, gameState, 'ai')
-        ? [entry, { card: { ...entry.card, pitched: true }, cost: effectiveCost(entry.card, pitchOf(entry.card).mana || parseManaCost(''), gameState, 'ai') }] : [entry])
-      // EDHREC cluster 114 — a split card is cast as ONE half, for that half's
-      // cost: every half the hand may cast is a candidate of its own, and the
-      // action names it (`castFace`, carried on the face).
-      .flatMap(({ card: c, cost }) => {
-        const halves = castableHalves(c, 'hand');
-        return halves.length
-          ? halves.map(index => { const face = splitFaceCard(c, index); return { card: face, cost: effectiveCost(face, parseManaCost(face.manaCost), gameState, 'ai') }; })
-          : [{ card: c, cost }];
-      });
+        ? [entry, { card: { ...entry.card, pitched: true }, cost: effectiveCost(entry.card, pitchOf(entry.card).mana || parseManaCost(''), gameState, 'ai') }] : [entry]);
     // 0.6.0 E12a — cards an impulse exile left castable for free. Exile is
     // owner-keyed, so the opponent's pile counts too (that is where
     // Villainous Wealth puts them). A free cast sorts to the front below
     // because its cost is empty. 3C — every live opponent's pile.
+    // EDHREC cluster 129 — per face too: an adventurer on an adventure is its
+    // permanent face only.
     [...(gameState.aiExile || []), ...opponentsOf(gameState, 'ai').flatMap(s => gameState[zoneKey(s, 'Exile')] || [])]
       .filter(c => castableFromExile(c, gameState, 'ai'))
+      .flatMap(c => expandFaces(c, 'exile'))
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
       .filter(c => resolutionCardId || !heldForResponse(c))
       .forEach(c => candidates.push({ card: c, cost: castCostUnderPermission(c, gameState, 'ai',
         effectiveCost(c, parseManaCost(c.castPermission.free ? '' : c.manaCost), gameState, 'ai')) }));
     if (resolutionCardId && gameState.pendingResolutionCast?.sourceZone==='Graveyard')
       resolutionCastCandidates(gameState).forEach(card=>candidates.push({card,cost:effectiveCost(card,parseManaCost(''),gameState,'ai')}));
+    // EDHREC cluster 129 — a modal double-faced commander (or an adventurer)
+    // is a candidate per face, each at its own cost plus the tax.
     for (const entry of commandersInZone(aiCommandZone)) {
-      candidates.push({
-        card: entry.commander,
-        cost: effectiveCost(entry.commander,
-          getCommanderCost(entry.commander, entry.taxCount), gameState, 'ai')
-      });
+      for (const face of expandFaces(entry.commander, 'command')) {
+        candidates.push({
+          card: face,
+          cost: effectiveCost(face, getCommanderCost(face, entry.taxCount), gameState, 'ai')
+        });
+      }
     }
     const castState = gameState;
     if (!resolutionCardId) {
@@ -1269,6 +1279,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
 // executor refuses it. The first plan this seat can pay in full, in the
 // planner's order: the mana branch when the mana is there, the life when it
 // is not and the life is; null when neither is, and the spell is kept.
+// EDHREC cluster 129 — a response cast as one FACE (an instant Adventure, a
+// modal back face) names it on the action, as the main-phase casts do.
+const faceOf = card => card?.castFace != null ? { castFace: card.castFace } : {};
 const responseCastChoices = (state, card) => {
   if (!additionalCastCostOptions(card, state, 'ai').length) return {};
   const sources = state.aiBattlefield || [];
@@ -1300,12 +1313,12 @@ export const generateDummyResponse = (gameState) => {
   // priority window like any other: ninjutsu is decided here as well.
   const ninja = aiNinjutsuPlan(gameState);
   if (ninja) return { thoughtProcess: `Ninjutsu: returning ${ninja.returned.name} for ${ninja.card.name}.`, dialogue: '',
-    actions: [{ type: 'CYCLE_CARD', cardId: ninja.card.instanceId, abilityId: ninja.ability.id, returnCardId: ninja.returned.instanceId }] };
+    actions: [{ type: 'CYCLE_CARD', cardId: ninja.card.instanceId, ...faceOf(ninja.card), abilityId: ninja.ability.id, returnCardId: ninja.returned.instanceId }] };
 
   const options = respondableOptions(gameState, 'ai');
   if(options.specialActions?.length){
     const option=options.specialActions[0];
-    return {thoughtProcess:`Suspending ${option.card.name}.`,dialogue:'',actions:[{type:option.type,cardId:option.card.instanceId}]};
+    return {thoughtProcess:`Suspending ${option.card.name}.`,dialogue:'',actions:[{type:option.type,cardId: option.card.instanceId, ...faceOf(option.card)}]};
   }
   if (options.spells.length === 0 && options.abilities.length === 0) {
     return pass('Nothing I can cast at instant speed.');
@@ -1320,7 +1333,7 @@ export const generateDummyResponse = (gameState) => {
     if(stack.some(item=>!item.countered&&targetRedirectionShape(item.card?.ability)&&
       item.card.originalCard?.instanceId===card.instanceId&&item.targetCardId===top.instanceId))continue;
     return {thoughtProcess:`Protecting another permanent with ${card.name}.`,dialogue:'',
-      actions:[{type:'ACTIVATE_ABILITY',cardId:card.instanceId,abilityId:ability.id,targetCardId:top.instanceId}]};
+      actions:[{type:'ACTIVATE_ABILITY',cardId:card.instanceId,...faceOf(card),abilityId:ability.id,targetCardId:top.instanceId}]};
   }
 
   // EDHREC — a change-the-target spell (Bolt Bend, Deflecting Swat, Imp's
@@ -1338,7 +1351,7 @@ export const generateDummyResponse = (gameState) => {
         protectiveChangeTarget(gameState, top, 'ai') && responseCastChoices(gameState, option.card) !== null;
     });
     if (deflect) {const mode=redirectMode(deflect.card);return { thoughtProcess: `Redirecting "${top.card?.name || 'that object'}" with ${deflect.card.name}.`, dialogue: '',
-      actions: [{ type: 'CAST_SPELL', cardId: deflect.card.instanceId, targetCardId: top.instanceId,
+      actions: [{ type: 'CAST_SPELL', cardId: deflect.card.instanceId, ...faceOf(deflect.card), targetCardId: top.instanceId,
         ...(mode>=0?{chosenModes:[mode],targetCardIds:[top.instanceId]}:{}),...responseCastChoices(gameState, deflect.card) }] };}
 
   }
@@ -1352,7 +1365,7 @@ export const generateDummyResponse = (gameState) => {
         /\bexploits a creature\b/i.test(a.trigger||'')&&counterTargetSpec(a)?.legal(top,null,gameState));
     });
     if(exploiter)return {thoughtProcess:`Flashing in ${exploiter.card.name} to exploit and counter "${top.card?.name||'that object'}".`,
-      dialogue:'',actions:[{type:'CAST_SPELL',cardId:exploiter.card.instanceId}]};
+      dialogue:'',actions:[{type:'CAST_SPELL',cardId: exploiter.card.instanceId, ...faceOf(exploiter.card)}]};
   }
 
   // 1. Counter an opponent's spell (3C: any seat but this one — the spell of
@@ -1384,7 +1397,7 @@ export const generateDummyResponse = (gameState) => {
         dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 1),
         actions: [{
           type: 'CAST_SPELL',
-          cardId: counter.card.instanceId,
+          cardId: counter.card.instanceId, ...faceOf(counter.card),
           ...(counterMode === null ? {targetCardId:top.instanceId} : {chosenModes:[counterMode],targetCardIds:[top.instanceId]}),
           ...(counter.pitched ? { pitched: true } : responseCastChoices(gameState, counter.card))
         }]
@@ -1402,7 +1415,7 @@ export const generateDummyResponse = (gameState) => {
       if (mode < 0) continue;
       const target = zoneTargetCandidates(gameState, specs[mode], 'ai').find(c => ids.includes(c.instanceId));
       return { thoughtProcess:`Exiling "${target.name}" before the opponent's ability can use it.`, dialogue:'',
-        actions:[{type:'CAST_SPELL',cardId:card.instanceId,chosenModes:[mode],targetCardIds:[target.instanceId]}] };
+        actions:[{type:'CAST_SPELL',cardId:card.instanceId,...faceOf(card),chosenModes:[mode],targetCardIds:[target.instanceId]}] };
     }
   }
 
@@ -1434,7 +1447,7 @@ export const generateDummyResponse = (gameState) => {
         return {
           thoughtProcess: `Removing "${aimable.name}" before damage.`,
           dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
-          actions: [{ type: 'CAST_SPELL', cardId: removal.card.instanceId, targetCardIds: [aimable.instanceId], targetCardId: aimable.instanceId }]
+          actions: [{ type: 'CAST_SPELL', cardId: removal.card.instanceId, ...faceOf(removal.card), targetCardIds: [aimable.instanceId], targetCardId: aimable.instanceId }]
         };
       }
       // 0.5.2 — a MODAL removal spell (Casualties of War) must choose its
@@ -1463,7 +1476,7 @@ export const generateDummyResponse = (gameState) => {
             dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
             actions: [{
               type: 'CAST_SPELL',
-              cardId: removal.card.instanceId,
+              cardId: removal.card.instanceId, ...faceOf(removal.card),
               chosenModes: [creatureMode],
               targetCardIds: [aimable.instanceId]
             }]
@@ -1477,7 +1490,7 @@ export const generateDummyResponse = (gameState) => {
         dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
         actions: [{
           type: 'CAST_SPELL',
-          cardId: removal.card.instanceId,
+          cardId: removal.card.instanceId, ...faceOf(removal.card),
           targetCardId: aimable.instanceId,
           // EDHREC cluster 120 — Snuff Out for 4 life with the lands tapped.
           ...(removal.pitched ? { pitched: true } : {})

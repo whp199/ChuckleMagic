@@ -34,7 +34,8 @@ import { DECLARE_FIRST_RULE } from '../engine/attackers';
 import { suspendCost } from '../engine/suspend';
 import { suspendActionError } from '../engine/suspendAction';
 import { modalLandFaces } from '../engine/modalFaces';
-import { castFaceOf } from '../engine/splitFaces';
+import { castFaceOf, faceForCast, faceChoicesOf, castZoneWord } from '../engine/castFaces';
+import { canCastFromTop } from '../engine/libraryCasting';
 import { namedActivationLockError } from '../engine/namedActivations';
 import { effectiveTypeLine } from '../engine/replacements';
 import { commanderIdentity } from '../engine/commandZone';
@@ -75,9 +76,9 @@ const landDropProblem = (state, seat) => {
 };
 
 // The cast gate handlePlayerCastSpell applies before any cost is asked.
-const castProblem = (state, card, seat, castZone) => {
+const castProblem = (state, card, seat, castZone, face = null) => {
   if (declarationPending(state, seat)) return DECLARE_FIRST_RULE;
-  const timing = canCastNow(castFaceOf(card, castZone), state, seat);
+  const timing = canCastNow(face == null ? castFaceOf(card, castZone) : faceForCast(card, face), state, seat);
   return timing.ok ? null : timing.reason;
 };
 
@@ -185,8 +186,22 @@ const handSections = (state, card, ctx) => {
     if (frontLand && canPlayLand) {
       play.push({ key: 'play_land', domId: `btn-cast-${id}`, icon: 'land', tone: 'primary', label: ghostZone ? `Play from ${ZONE_WORD[ghostZone] || ghostZone}` : 'Play land', action: { type: 'play_land' }, reason: landReason });
     }
-    if (!frontLand && !landPlayOnly) {
-      const castZone = ghostZone === 'graveyard' ? 'graveyard' : 'hand';
+    // EDHREC cluster 129 — a card with a face to choose (an adventurer and its
+    // Adventure, a split card's halves, a modal double-faced card's nonland
+    // faces) offers each castable face as its own item, with its own cost and
+    // its own timing: Brazen Borrower's Petty Theft is an instant while the
+    // Faerie is not, and a Town's Adventure is cast while its land is played.
+    const castZone = castZoneWord(ghostZone || 'hand');
+    const faces = landPlayOnly ? [] : faceChoicesOf(card, castZone);
+    if (faces.length > 1 || (faces.length === 1 && faces[0].index !== 0)) {
+      faces.forEach(face => play.push({
+        key: `cast_face:${face.index}`, domId: face.index === 0 ? `btn-cast-${id}` : `btn-cast-face-${id}-${face.index}`, icon: 'cast', tone: 'primary',
+        label: `Cast ${face.name}${face.adventure ? ' — Adventure' : ''}${ghostZone ? ` from ${ZONE_WORD[ghostZone] || ghostZone}` : ''}`,
+        detail: face.manaCost || '', action: { type: 'cast_face', index: face.index },
+        reason: sandbox ? null : castZone === 'library' && !canCastFromTop(state, faceForCast(card, face.index), seat)
+          ? 'Casting from the top of your library does not cover this face.' : castProblem(state, card, seat, castZone, face.index)
+      }));
+    } else if (!frontLand && !landPlayOnly) {
       play.push({
         key: 'cast', domId: `btn-cast-${id}`, icon: 'cast', tone: 'primary',
         label: ghostZone ? `Cast from ${ZONE_WORD[ghostZone] || ghostZone}` : 'Cast',

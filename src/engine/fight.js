@@ -69,7 +69,9 @@ export const fightMutations = (state, a, b, { bonusA = 0 } = {}) => {
 const finish = (state, item, controller, ctx, card, mutations, lines) =>
   applyMutations({ ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId),
     logHistory: [...state.logHistory, ...lines] }, mutations, controller,
-  { ...ctx, resolvingCard: card, ...(mutations.some(m => m.type === 'DAMAGE_CREATURE') ? { simultaneousDamage: true } : {}) });
+  { ...ctx, resolvingCard: card, ...(mutations.some(m => m.type === 'DAMAGE_CREATURE') ? { simultaneousDamage: true } : {}),
+    // EDHREC cluster 129 — a fizzle files an Adventure in the graveyard.
+    ...(lines.some(line => /^\[Fizzle\]/.test(line)) ? { fizzled: true } : {}) });
 
 /**
  * The activated fight (Brash Taunter). The target was announced at activation

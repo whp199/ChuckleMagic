@@ -1,5 +1,5 @@
 import {playerCountersOf} from '../engine/playerCounters';
-import {landFaceForPlay} from '../engine/modalFaces';
+import {landFaceForPlay, modalFaceCard} from '../engine/modalFaces';
 import {sharedExileKey} from '../engine/sharedExileShape';
 import {annihilatorCount,annihilatorDefender} from '../engine/annihilator';
 // Scenarios (0.4.2 Y2a) — author a board state instead of playing to it.
@@ -159,7 +159,8 @@ import {abilityLossKey} from '../engine/grantedTriggers';
 const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities', 'cardFaces', 'layout'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
 const mintCard = (data, owner, mods = {}) => {
-  const faceData=mods.modalFaceIndex!==undefined?landFaceForPlay(data,mods.modalFaceIndex):null;
+  // EDHREC cluster 129 — a nonland back face (Harnfel on the battlefield) too.
+  const faceData=mods.modalFaceIndex!==undefined?(landFaceForPlay(data,mods.modalFaceIndex)||modalFaceCard(data,mods.modalFaceIndex)):null;
   const card = {
     ...(faceData||data),
     ...(mods.isToken && mods.tokenCopy ? copyCharacteristics(mods.tokenCopy) : {}),

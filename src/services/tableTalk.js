@@ -448,3 +448,56 @@ export const replyDelay = (seed, options = {}) => {
   if (base <= 0) return 0;
   return base + Math.round(base * REPLY_JITTER_FACTOR * ((hashOf(seed) % 1000) / 1000));
 };
+
+// ─── How much the table talks ───────────────────────────────────────────────
+//
+// 0.29.0 — every decision a seat makes carries a `dialogue` line, and the
+// table used to post every one of them: a seat passing priority through each
+// step of its turn narrated each step. The player now chooses how much the
+// opponents talk:
+//
+//   'chatty'    every remark, as before;
+//   'selective' only remarks that ride a decision worth one — a spell cast, an
+//               ability activated, an attack — and at most
+//               SELECTIVE_PLAY_LINES_PER_TURN of them per seat per turn. The
+//               model is also asked to leave the line empty otherwise (see
+//               `dialogueInstruction` in gemini.js); this is the backstop for a
+//               model that talks anyway;
+//   'quiet'     no unprompted remarks at all (the old mute).
+//
+// Replies to the player's own messages are never gated: someone who speaks to
+// the table is answered at every level.
+
+export const TALK_LEVELS = ['chatty', 'selective', 'quiet'];
+export const DEFAULT_TALK_LEVEL = 'selective';
+export const SELECTIVE_PLAY_LINES_PER_TURN = 2;
+export const TALK_LEVEL_LABELS = { chatty: 'Chatty', selective: 'Only when it matters', quiet: 'Quiet' };
+
+/** The stored level, or the old mute switch's answer ('taunts_enabled' = 'false' is 'quiet'). */
+export const talkLevelFrom = (stored, legacyEnabled = null) => {
+  if (TALK_LEVELS.includes(stored)) return stored;
+  return String(legacyEnabled) === 'false' ? 'quiet' : DEFAULT_TALK_LEVEL;
+};
+
+/** The level one click on the header button moves to. */
+export const nextTalkLevel = (level) => TALK_LEVELS[(TALK_LEVELS.indexOf(talkLevelFrom(level)) + 1) % TALK_LEVELS.length];
+
+const NOTEWORTHY_ACTIONS = new Set(['CAST_SPELL', 'ACTIVATE_ABILITY', 'DECLARE_ATTACK', 'CYCLE_CARD', 'SUSPEND_CARD']);
+
+/**
+ * Did this decision DO something worth a remark? A land drop, a mana tap and a
+ * pass are not; a spell, an ability, an attack, a cycle or a suspend is.
+ */
+export const isNoteworthyDecision = (actions) => (Array.isArray(actions) ? actions : [])
+  .some(action => action && NOTEWORTHY_ACTIONS.has(action.type));
+
+/**
+ * May a seat's remark that rode a decision be posted? `linesThisTurn` is how
+ * many of that seat's play lines the table has already posted this turn.
+ */
+export const playLineAllowed = (level, { actions = [], linesThisTurn = 0 } = {}) => {
+  const current = talkLevelFrom(level);
+  if (current === 'chatty') return true;
+  if (current === 'quiet') return false;
+  return isNoteworthyDecision(actions) && linesThisTurn < SELECTIVE_PLAY_LINES_PER_TURN;
+};

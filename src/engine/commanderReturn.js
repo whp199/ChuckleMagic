@@ -17,7 +17,14 @@ export const canRestoreCommanderChoice=(state,choice)=>!!choice&&seatIsHuman(sta
 
 export const returnAiCommanders=state=>{
  let next=state;
- for(const choice of commanderReturnChoices(state).filter(c=>seatIsAi(state,c.controller))){
+ // EDHREC cluster 129 — an adventurer commander exiled ON AN ADVENTURE stays:
+ // casting it from exile is the point of the Adventure, and pays no tax. The
+ // choice is made (so no other seat's return waits behind it).
+ for(const choice of commanderReturnChoices(state).filter(c=>seatIsAi(state,c.controller)&&c.fromZone==='exile'&&c.card.castPermission?.adventure)){
+  const key=zoneKey(choice.controller,'Exile');
+  next={...next,[key]:(next[key]||[]).map(c=>c.instanceId===choice.card.instanceId?{...c,zoneChoiceMade:true}:c)};
+ }
+ for(const choice of commanderReturnChoices(state).filter(c=>seatIsAi(state,c.controller)&&!(c.fromZone==='exile'&&c.card.castPermission?.adventure))){
   const {controller,card,fromZone}=choice,key=zoneKey(controller,fromZone==='graveyard'?'Graveyard':'Exile'),cz=zoneKey(controller,'CommandZone');
   next={...next,[key]:next[key].filter(c=>c.instanceId!==card.instanceId),[cz]:updateCommander(next[cz],card,{inZone:true}),
    logHistory:[...next.logHistory,`${labelFor(controller)} returns Commander "${card.name}" to the Command Zone.`]};

@@ -98,7 +98,7 @@ import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeat
 import { chooseOpponent } from './threat';
 import { isAura, enchantScope, canEnchant } from './auras';
 // EDHREC cluster 113 — a split card with an aftermath half is cast as one face.
-import { castFaceOf } from './splitFaces';
+import { castFaceOf } from './castFaces';
 
 // Every live opponent's battlefield, one array per seat — what the mana
 // solver counts "for each … on the battlefield" over (rules.js unions the
@@ -290,7 +290,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // anywhere else (engine/splitFaces.js), exactly as the player's path.
         // EDHREC cluster 114 — and a split card without aftermath is the half
         // the action names (`castFace`), the front when it names none.
-        card = castFaceOf(card, fromZone, action.castFace);
+        // EDHREC cluster 129 — an adventurer or a modal double-faced card too
+        // (castFaces.js); the zone KEY reads as its zone ('aiCommandZone' is
+        // the command zone), and `faceIndex` is the same word as `castFace`.
+        card = castFaceOf(card, fromZone, action.castFace ?? action.faceIndex);
+        if (fromZone === 'aiLibrary' && !canCastFromTop(updated, card, 'ai')) {
+          logs.push(`[Validator] Blocked "${card.name}": the top-of-library permission does not cover that face.`);break;
+        }
         if(action.graveyardMode!=null){
           card={...card,graveyardMode:action.graveyardMode};
           if(fromZone!=='aiGraveyard'||!graveyardCastOption(card,updated,'ai')){
@@ -660,7 +666,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         delete castCard.castCostExile;
         delete castCard.exileCostLink;
         if(exileCostLink)castCard.exileCostLink=exileCostLink;
-        delete castCard.castPermission;
+        delete castCard.castPermission; delete castCard.zoneChoiceMade;
         delete castCard.linkedExile;
         if (graveOption?.keyword === 'escape') castCard.escaped = true;
         else delete castCard.escaped;
