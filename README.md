@@ -10,7 +10,14 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.28.0 — Titans and Wards** brings a new card menu — click a card
+Version **0.29.0 — Rings and Restraints** adds a table-talk setting (chatty,
+only when it matters, or quiet), adventures and modal back faces, the modal
+spells' leftovers, the Ring tempting you, the stax pieces (Cursed Totem,
+Archon of Emeria, Teferi, Void Winnower, Silent Arbiter, Moat and more) and
+flashback granted by Snapcaster Mage, Past in Flames and Lier
+([release notes](docs/milestones/rings-and-restraints-0290.md)).
+
+Version 0.28.0 — Titans and Wards brought a new card menu — click a card
 to see what it can do right now, labelled and full size — plus the bite and the
 fight, ward paid with permanents or cards, the "instead of the graveyard"
 replacements (Blightsteel Colossus, Rest in Peace, Dauthi Voidwalker) and the
@@ -97,8 +104,9 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.28.0 includes Commander rules clusters 109–128, the new card menu,
-the fixes from the 0.24.0 play report and the in-app updater. See the [release notes](docs/milestones/titans-and-wards-0280.md).
+Version 0.29.0 includes Commander rules clusters 109–133, the card menu, the
+table-talk setting, the fixes from the 0.24.0 play report and the in-app
+updater. See the [release notes](docs/milestones/rings-and-restraints-0290.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

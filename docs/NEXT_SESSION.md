@@ -1,5 +1,16 @@
 # Next session — Commander support remains in progress
 
+**Release 0.29.0 — Rings and Restraints (2026-09-23).** [The release
+notes](milestones/rings-and-restraints-0290.md): clusters 129 (the other face,
+and the table-talk level asked for from the last play-through), 130 (the modal
+leftovers, modal credit made honest), 131 (the Ring tempts you), 132 (the stax
+locks, cast limits, and attack and block limits) and 133 (flashback granted,
+and flashback exiled on every path). 11,946 passing tests plus one expected
+failure across 658 files; the fixed audit 975/1,000 and 1,781/1,825, the live
+top 3,000 2,303/3,000 and 4,562/5,938, the corpus 292/310 and 527/586. 0.29.0
+is the release baseline; running copies of 0.28.0 are offered it by the
+in-app updater.
+
 **Development checkpoint after 0.28.0: cluster 133 — flashback, granted and
 on every path (2026-09-23).** [The milestone](milestones/edhrec-flashback-133.md):
 the stack's exile rides the card (`castExile`, honoured by every filing,
