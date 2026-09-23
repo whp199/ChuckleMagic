@@ -238,7 +238,9 @@ export const parseXCount = (definition) => {
   // CONTROLLER'S BATTLEFIELD — `anyTargetDamageAmount` picks that field before
   // it asks — so anything wider stays refused here even though the shared
   // vocabulary can now express it.
-  return c && c.zone === 'battlefield' && c.of === 'you' && !c.attacking ? c : null;
+  // EDHREC cluster 137 — nor "other" or an adjective: countXPermanents
+  // counts a plain list and knows neither who is asking nor the qualifiers.
+  return c && c.zone === 'battlefield' && c.of === 'you' && !c.attacking && !c.excludeSelf && !c.qualifiers ? c : null;
 };
 
 /**
@@ -268,8 +270,8 @@ export const countXPermanents = (descriptor, battlefield) =>
 export const parseXDescriptor = (definition) => {
   const t = String(definition || '').trim();
   if (/^(?:the number of )?opponents(?: you have)?$/i.test(t)) return { kind: 'opponents' };
-  const powerCount = t.match(/^(?:the number of )?creatures? you control with power (\d+) or greater$/i);
-  if (powerCount) return { kind: 'creaturesWithPower', min: Number(powerCount[1]) };
+  const powerCount = t.match(/^(?:the number of )?creatures? you control with power (\d+) or (greater|less)$/i);
+  if (powerCount) return /^less$/i.test(powerCount[2]) ? { kind: 'creaturesWithPower', max: Number(powerCount[1]) } : { kind: 'creaturesWithPower', min: Number(powerCount[1]) };
   // 0.7.19 — the ZONE-COUNT half of this vocabulary is statics.js's
   // `parseCountPhrase`, which the CDA parser also calls. There is exactly one
   // list of countable phrases in the engine, and it is that one; the kinds
@@ -282,9 +284,22 @@ export const parseXDescriptor = (definition) => {
   // The name is carried on the descriptor and checked against the SOURCE at
   // resolution; a name that is not the source's refuses (it would be some
   // other permanent's tally, which this descriptor cannot read).
-  const selfCounters = /^the number of ([\w+/-]+) counters on (?:(this creature|this permanent|this artifact|it)|([A-Z][\w' ,-]*?))$/.exec(t);
+  const selfCounters = /^the number of ([\w+/-]+) counters on (?:(this creature|this permanent|this artifact|this enchantment|this land|it)|([A-Z][\w' ,-]*?))$/.exec(t);
   if (selfCounters) return { kind: 'selfCounters', counterType: selfCounters[1], ...(selfCounters[3] ? { on: selfCounters[3].trim() } : {}) };
+  // EDHREC cluster 137 — the "for each" forms of the same tally: "for each
+  // +1/+1 counter on this creature" (Mycoloth), "for each muster counter on
+  // this enchantment" (Assemble the Legion), and "for each counter on it" of
+  // any kind.
+  const eachCounter = /^(?:an? )?(?:([\w+/-]+) )?counter on (?:(this creature|this permanent|this artifact|this enchantment|this land|it)|([A-Z][\w' ,-]*?))$/.exec(t);
+  if (eachCounter) return { kind: 'selfCounters', counterType: eachCounter[1] || '*', ...(eachCounter[3] ? { on: eachCounter[3].trim() } : {}) };
   if (/^its power$/i.test(t)) return { kind: 'selfPower' };
+  // "this creature's power" (Ouroboroid), "Halana and Alena's power": the
+  // source's own power; a name that is not the source's refuses.
+  if (/^this creature['’]s power$/i.test(t)) return { kind: 'selfPower' };
+  const namedPower = /^([A-Z][\w' ,-]*?)['’]s power$/.exec(t);
+  if (namedPower) return { kind: 'selfPower', on: namedPower[1].trim() };
+  if (/^(?:the number of )?cards? you['’]ve drawn this turn$/i.test(t)) return { kind: 'drawsThisTurn' };
+  if (/^the number of tokens you['’]ve created this turn$|^the number of tokens you created this turn$/i.test(t)) return { kind: 'tokensCreatedThisTurn' };
   // EDHREC cluster 118 — the fogs that pay for themselves: "the number of
   // creatures attacking you" (Arachnogenesis) and "the number of attacking
   // creatures" (Galadhrim Ambush), read when the spell resolves.
@@ -306,6 +321,26 @@ export const parseXDescriptor = (definition) => {
   const withCounter = t.match(/^creatures? you control with an? ([\w+/-]+) counter on (?:it|them)$/i);
   if (withCounter) return { kind: 'creaturesWithCounter', counterType: withCounter[1] };
   return null;
+};
+
+// EDHREC cluster 137 — a target pump-and-grant sized by X: "gains <keywords>
+// and gets +X/+X …, where X is <def>" or "… gets +1/+0 for each <count>".
+// "that creature's power" is the target's (template-local, never the shared
+// vocabulary); a fixed half stays a number.
+const targetPumpGrantX = (targetPhrase, keywordText, powerText, toughnessText, where, forEach) => {
+  const parsed = parseKeywordList(keywordText);
+  if (!parsed || parsed.protection?.includes('chosen')) return { kind: 'unparsed' };
+  const xFrom = where ? (/^that creature['’]s power$/i.test(where) ? { kind: 'targetPower' } : parseXDescriptor(where))
+    : forEach ? parseXDescriptor(forEach) : null;
+  const half = text => /X/i.test(text) ? { value: 'X', sign: text[0] === '-' ? -1 : 1 } : forEach && Number(text) ? { value: 'X', sign: Number(text) } : { value: Number(text) };
+  const power = half(powerText), toughness = half(toughnessText);
+  const sized = power.value === 'X' || toughness.value === 'X';
+  if (sized && !xFrom) return { kind: 'unparsed' };
+  const another = /^another\b/i.test(targetPhrase), own = /you control$/i.test(targetPhrase);
+  return { kind: 'targetPumpGrant', target: `${another ? 'another ' : ''}creature${own ? ' you control' : ''}`,
+    power: power.value, toughness: toughness.value,
+    ...(sized ? { xFrom, ...(power.sign !== undefined ? { powerSign: power.sign } : {}), ...(toughness.sign !== undefined ? { toughnessSign: toughness.sign } : {}) } : {}),
+    keywords: parsed.keywords, protection: parsed.protection };
 };
 
 /**
@@ -417,9 +452,13 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
   switch (xFrom?.kind) {
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
-    case 'creaturesWithPower':
-      return state ? (state[zoneKey(controller, 'Battlefield')] || [])
-        .filter(c => /creature/i.test(c.typeLine || '') && effectiveStats(state, c).power >= xFrom.min).length : null;
+    case 'creaturesWithPower': {
+      if (!state) return null;
+      const statics = computeStatics(state);
+      return (state[zoneKey(controller, 'Battlefield')] || [])
+        .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
+        .filter(c => { const power = effectiveStats(state, c).power; return xFrom.max !== undefined ? power <= xFrom.max : power >= xFrom.min; }).length;
+    }
     case 'spellX': {
       const x = Number(sourceCard?.xValue);
       return Number.isFinite(x) ? Math.max(0, x) : null;
@@ -434,7 +473,8 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // a subject-scoped count returns null and the whole ability refuses, which
     // is the narrow direction.
     case 'count':
-      return evaluateCount(xFrom, state, controller, { subjectSide, statics: xFrom.zone==='battlefield' ? computeStatics(state) : null });
+      return evaluateCount(xFrom, state, controller, { subjectSide, selfId: sourceCard?.instanceId ?? null,
+        statics: xFrom.zone==='battlefield'||xFrom.qualifiers ? computeStatics(state) : null });
     case 'subjectMv':
       // An {X} spell's printed cmc excludes its chosen X; the cast subject
       // carries xValue when the cast flow stamped one. A subject without it is
@@ -447,15 +487,23 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       const live = state
         ? allOf(state, 'Battlefield').find(c => c.instanceId === sourceCard?.instanceId)
         : null;
-      if (live) return normalizeCounters(live)[xFrom.counterType] || 0;
+      const tally = card => xFrom.counterType === '*'
+        ? Object.values(normalizeCounters(card)).reduce((n, v) => n + (Number(v) > 0 ? Number(v) : 0), 0)
+        : normalizeCounters(card)[xFrom.counterType] || 0;
+      if (live) return tally(live);
       // The departing copy keeps its counters by design (the freshOnEntry
       // comment in mutations.js): Chasm Skulker counts what it died with.
-      return sourceCard ? (normalizeCounters(sourceCard)[xFrom.counterType] || 0) : null;
+      return sourceCard ? tally(sourceCard) : null;
     }
     case 'selfPower': {
       if (!state || !sourceCard) return null;
-      const live = allOf(state, 'Battlefield')
-        .find(c => c.instanceId === sourceCard.instanceId) || sourceCard;
+      if (xFrom.on && !namesCard(xFrom.on, sourceCard)) return null;
+      const onField = allOf(state, 'Battlefield').find(c => c.instanceId === sourceCard.instanceId);
+      // EDHREC cluster 137 — a source that has left is read as it last
+      // existed on the battlefield (CR 608.2h): the power stamped as it left,
+      // anthems and equipment included (Elenda's Vampires).
+      if (!onField && Number.isFinite(sourceCard.lastKnownPower)) return Math.max(0, sourceCard.lastKnownPower);
+      const live = onField || sourceCard;
       const p = effectiveStats(state, live).power;
       return Number.isFinite(p) ? Math.max(0, p) : null;
     }
@@ -477,6 +525,30 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       if (!found) return null;
       const mv = found.cmc ?? found.manaValue ?? found.convertedManaCost;
       return typeof mv === 'number' && Number.isFinite(mv) ? mv : null;
+    }
+    // EDHREC cluster 137 — the per-turn tallies gameEngine keeps per seat
+    // (reset at the turn wrap; an unseeded board reads 0, as drawCard does).
+    case 'drawsThisTurn':
+      return state ? (state.drawsThisTurn?.[controller] || 0) : null;
+    case 'tokensCreatedThisTurn':
+      return state ? (state.tokensCreatedThisTurn?.[controller] || 0) : null;
+    // Template-local sizes (never from parseXDescriptor): the power of the
+    // atom's own subject ("counters equal to its power" on the entering
+    // creature) and of its target ("+X/+X, where X is that creature's
+    // power"), live; a negative power sizes nothing (CR 107.1b).
+    case 'subjectPower':
+    case 'targetPower': {
+      const id = xFrom.kind === 'targetPower' ? targetId : subject?.instanceId;
+      if (!state || !id) return null;
+      // The subject as it last existed when it has already gone (the
+      // source's own power does the same); a target that has gone is no
+      // target at all.
+      const onField = allOf(state, 'Battlefield').find(c => c.instanceId === id);
+      if (!onField && xFrom.kind === 'subjectPower' && Number.isFinite(subject?.lastKnownPower)) return Math.max(0, subject.lastKnownPower);
+      const live = onField || (xFrom.kind === 'subjectPower' ? subject : null);
+      if (!live) return null;
+      const p = effectiveStats(state, live).power;
+      return Number.isFinite(p) ? Math.max(0, p) : null;
     }
     case 'spellsCastThisTurn':
       // Null without the tally (a board that never seeded it) rather than a
@@ -894,6 +966,19 @@ export const parseTokenSpec = (sentence) => {
     const token = parseTokenSpec(perOpponent[1]);
     return token ? { ...token, amount: 'X', xFrom: { kind: 'opponents' } } : null;
   }
+  // EDHREC cluster 137 — "create N <token> for each <count>" (Brass's
+  // Bounty's lands, Elven Ambush's Elves, Garruk's Wurms, Mycoloth's and
+  // Hangarback Walker's counters): N per unit of a count the shared
+  // vocabulary reads. Peeled before the keyword capture below, which took
+  // "flying for each +1/+1 counter on …" for a keyword list and made ONE
+  // token. A count it cannot read refuses.
+  const perCount = text.match(/^(create (?:a|an|one|two|three|four|\d+) .+?) for each (?!opponent\b)(.+?)\.?$/i);
+  if (perCount) {
+    const xFrom = parseXDescriptor(perCount[2]);
+    const inner = xFrom ? parseTokenSpec(perCount[1]) : null;
+    if (!inner || typeof inner.amount !== 'number') return null;
+    return { ...inner, amount: 'X', per: inner.amount, xFrom };
+  }
   // 0.7.19 — a ", where X is <definition>" tail is a fact about the AMOUNT
   // (or the P/T), not part of the token phrase — the same split the damage
   // template made in 0.6.4 J3b. Peeled BEFORE the rider guard so "that
@@ -1165,6 +1250,22 @@ const EFFECT_TEMPLATES = [
   }},
   {re:/^double the power and toughness of each creature you control until end of turn\.?$/i,
     build:()=>({kind:'doubleCreatureStats'})},
+  // EDHREC cluster 137 — "Target creature gets +X/+X until end of turn,
+  // where X is the number of Gates you control." (Basilisk Gate): one sign
+  // for both halves, sized by the closed X vocabulary.
+  {re:/^target creature gets ([+-])X\/([+-])X until end of turn, where X is (.+?)\.?$/i,
+    build:m=>{const xFrom=m[1]===m[2]?parseXDescriptor(m[3]):null;return xFrom?
+      {kind:'pumpX',target:'creature',sign:m[1]==='-'?-1:1,xFrom}:{kind:'unparsed'};}},
+  // EDHREC cluster 137 — doubling a power (CR 701.9: it gets +X/+0 where X
+  // is its power, a negative power doubled going further down): the target's
+  // (Bulk Up, Unleash Fury, The Skullspore Nexus), the attacking equipped
+  // creature's (Two-Handed Axe), the source's own by name (Tifa Lockhart),
+  // and each of a type you control (Thrakkus the Butcher).
+  {re:/^double (?:target creature's power|the power of target creature) until end of turn\.?$/i,
+    build:()=>({kind:'doublePower',who:'target',target:'target creature'})},
+  {re:/^double its power until end of turn\.?$/i,build:()=>({kind:'doublePower',who:'subject'})},
+  {re:/^[Dd]ouble ([A-Z][\w' ,-]*?)'s power until end of turn\.?$/,build:m=>({kind:'doublePower',who:'self',on:m[1].trim()})},
+  {re:/^double the power of each ([\w-]+) you control until end of turn\.?$/i,build:m=>({kind:'doublePower',who:'each',filter:m[1]})},
   {re:/^target creature gets -1\/-1 until end of turn for each (.+?) you control\.?$/i,
     build:m=>{const xFrom=parseXDescriptor(`the number of ${m[1]} you control`);return xFrom?
       {kind:'pumpX',target:'creature',sign:-1,xFrom}:{kind:'unparsed'};}},
@@ -1666,6 +1767,17 @@ const EFFECT_TEMPLATES = [
       const amount = toCount(m[2]);
       return typeof amount === 'number'
         ? { kind: 'millPlayers', who: m[1].toLowerCase(), scope: /opponent/i.test(m[1]) ? 'each' : 'all', amount }
+        : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 137 — "Each opponent mills cards equal to the number of
+  // cards in your hand" (The Water Crystal): the same audience, sized by a
+  // count the closed vocabulary reads.
+  {
+    re: /^each (opponent|player) mills cards equal to (.+?)\.?$/i,
+    build: (m) => {
+      const xFrom = parseXDescriptor(m[2].trim());
+      return xFrom ? { kind: 'millPlayers', who: m[1].toLowerCase(), scope: /opponent/i.test(m[1]) ? 'each' : 'all', amount: 'X', xFrom }
         : { kind: 'unparsed' };
     }
   },
@@ -2534,6 +2646,21 @@ const EFFECT_TEMPLATES = [
       return atom;
     }
   },
+  // EDHREC cluster 137 — "deals damage equal to the number of creatures you
+  // control to target creature or planeswalker" (Kabira Takedown): an amount
+  // the closed X vocabulary reads, aimed at a named target or at each
+  // opponent. Anchored at "deals", so no earlier instruction is swallowed.
+  {
+    // The subject is a name or "this <type>": no comma and no leading
+    // condition word, so an intervening "if …, this Class deals" (Alchemist's
+    // Talent) stays unread rather than losing its condition.
+    re: /^(?!(?:if|when|whenever|unless|as long as)\b)(?:[\w'-]+(?: [\w'-]+)* )?deals? damage equal to (.+?) to (target creature or planeswalker|target creature|target planeswalker|target player|target opponent|each opponent)\.?$/i,
+    build: (m) => {
+      if (/^twice\b|that player controls/i.test(m[1])) return { kind: 'unparsed' };
+      const xFrom = parseXDescriptor(m[1].trim());
+      return xFrom ? { kind: 'damage', amount: 'X', xFrom, target: m[2] } : { kind: 'unparsed' };
+    }
+  },
   {
     re: new RegExp(`deals? ${COUNT_RE} damage to (.+)$`, 'i'),
     build: (m) => {
@@ -2544,6 +2671,17 @@ const EFFECT_TEMPLATES = [
       // choice is not this template's to claim.
       if (/faces a villainous choice/i.test(m.input || '')) return { kind: 'unparsed' };
       if (/,\s*or\b/i.test(m[2])) return { kind: 'unparsed' };
+      // EDHREC cluster 137 — nor a sentence whose earlier instruction it would
+      // swallow: "each player creates X Treasure tokens and this enchantment
+      // deals X damage to each player" (Descent into Avernus), "put a +1/+1
+      // counter on Vivi Ornitier and it deals 1 damage" — an instruction verb,
+      // then "and", in the stretch before "deals" — nor damage inside a quoted
+      // ability ('create a … token with "Whenever …, this token deals 1 damage
+      // to each opponent."'). Trigger text before a comma (Syr Konrad) is not
+      // an instruction.
+      const before = (m.input || '').slice(0, m.index);
+      if (/"/.test(before) || /\b(?:creates?|draws?|gains?|loses?|mills?|puts?|returns?|exiles|destroys?|sacrifices?|discards?|searches?|scry|surveil)\b[^,]*\band\b[^,]*$/i.test(before))
+        return { kind: 'unparsed' };
       // 0.6.4 J3b — "X damage to any target, WHERE X IS the number of Dragons
       // you control" put the whole definition inside the target phrase, so the
       // target read as `any target, where X is …` and matched nothing. The tail
@@ -2561,6 +2699,12 @@ const EFFECT_TEMPLATES = [
         atom.xDefinition = xDefinition;
         const counted = parseXCount(xDefinition);
         if (counted) atom.xCount = counted;
+        // EDHREC cluster 137 — an X aimed anywhere but "any target" (whose
+        // rung sizes it off `xCount`) is read by the damage emitter itself.
+        if (atom.amount === 'X' && !/^any target$/i.test(target)) {
+          const xFrom = parseXDescriptor(xDefinition);
+          if (xFrom) atom.xFrom = xFrom;
+        }
       }
       return atom;
     }
@@ -2595,15 +2739,36 @@ const EFFECT_TEMPLATES = [
     // its own atom. G8 stays exactly as it is; it simply stops firing here.
     re: new RegExp(`^put ${COUNT_RE} ([\\w+/-]+) counters? on (.+?)(?=${SWALLOWED_RE.source}|$)`, 'i'),
     build: (m) => {
-      if (/\btarget player\b/i.test(m[3]) || /^each\b/i.test(m[3]) && !counterSweepOf(m[3])) return {kind:'unparsed'};
+      // EDHREC cluster 137 — "put a +1/+1 counter on target creature FOR EACH
+      // Elf you control" (Immaculate Magistrate): the count is not part of the
+      // recipient. A count this vocabulary cannot read ("for each permanent
+      // destroyed this way", Bane of Progress) refuses the sentence.
+      const perEach = m[3].match(/^(.*?) for each (.+)$/i);
+      if (perEach) {
+        const target = perEach[1].trim(), xFrom = parseXDescriptor(perEach[2].trim());
+        if (!xFrom || /^X$/i.test(m[1]) || /\btarget player\b/i.test(target) || /^each\b/i.test(target) && !counterSweepOf(target)) return { kind: 'unparsed' };
+        return { kind: 'counter', amount: 'X', per: toCount(m[1]) ?? 1, xFrom, counterType: m[2], target };
+      }
+      if (/\btarget player\b/i.test(m[3]) || /^each\b/i.test(m[3]) && !counterSweepOf(splitXDefinition(m[3]).target)) return {kind:'unparsed'};
       // EDHREC cluster 130 — "Put X +1/+1 counters on target creature, where X
       // is the number of lands you control." (Will of the Sultai): the
       // where-tail is X's definition, not part of the target.
       const { target, xDefinition } = splitXDefinition(m[3]);
-      if (xDefinition && /^X$/i.test(m[1]) && /^(?:another )?target\b/i.test(target)) {
-        const xFrom = parseXDescriptor(xDefinition);
+      if (xDefinition && /^X$/i.test(m[1])) {
+        // EDHREC cluster 137 — the same tail on the source ("put X +1/+1
+        // counters on this creature, where X is …"), on a sweep ("… on each
+        // creature you control, where X is this creature's power",
+        // Ouroboroid), and "on it, where X is its power" (Railway Brawler:
+        // the ENTERING creature's power, template-local).
+        const aimed = /^(?:another )?target\b/i.test(target);
+        const self = /^this (?:creature|permanent|artifact|enchantment|land)$/i.test(target) || !!counterSweepOf(target);
+        const xFrom = aimed || self ? parseXDescriptor(xDefinition)
+          : /^it$/i.test(target) && /^its power$/i.test(xDefinition) ? { kind: 'subjectPower' } : null;
         return xFrom ? { kind: 'counter', amount: 'X', xFrom, counterType: m[2], target } : { kind: 'unparsed' };
       }
+      // A bare X is the activation's or the spell's own X (Blast Zone, Black
+      // Sun's Zenith), bound by the remaps; nothing else defines it.
+      if (/^X$/i.test(m[1])) return { kind: 'counter', amount: 'X', xFrom: { kind: 'costX' }, counterType: m[2], target: m[3].trim() };
       return { kind: 'counter', amount: toCount(m[1]) ?? 1, counterType: m[2], target: m[3].trim() };
     }
   },
@@ -3582,6 +3747,39 @@ const EFFECT_TEMPLATES = [
     re: /^((?:[A-Z][\w-]+, )+(?:and|or) [A-Z][\w-]+) you control get ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/,
     build: (m) => ({ kind: 'massPump', filter: null, subtypes: m[1].split(/\s*,\s*(?:and|or)?\s*|\s+(?:and|or)\s+/).filter(Boolean),
       power: parseInt(m[2], 10), toughness: parseInt(m[3], 10) })
+  },
+  // EDHREC cluster 137 — the mass pumps sized by a count: "Creatures you
+  // control get +X/+X until end of turn, where X is …" (Night of the Sweets'
+  // Revenge, Tyvar), "All creatures get -1/-1 until end of turn for each
+  // Swamp you control" (Mutilate: the printed pair per unit, a zero half
+  // fixed), "Each non-Vampire creature gets -X/-X …, where X is …" (Olivia's
+  // Wrath). The count is read as the effect applies — before the pump.
+  {
+    re: /^creatures you control get \+X\/\+X until end of turn, where X is (.+?)\.?$/i,
+    build: m => { const xFrom = parseXDescriptor(m[1]); return xFrom ? { kind: 'massPump', filter: null, power: 'X', toughness: 'X', xFrom } : { kind: 'unparsed' }; }
+  },
+  {
+    re: /^all creatures get ([+-]\d+)\/([+-]\d+) until end of turn for each (.+?)\.?$/i,
+    build: m => {
+      const xFrom = parseXDescriptor(m[3]), p = Number(m[1]), t = Number(m[2]);
+      return xFrom ? { kind: 'massPump', audience: 'all', filter: null, power: p ? 'X' : 0, toughness: t ? 'X' : 0,
+        ...(p ? { powerSign: p } : {}), ...(t ? { toughnessSign: t } : {}), xFrom } : { kind: 'unparsed' };
+    }
+  },
+  {
+    re: /^each (non-?[\w-]+ )?creature gets ([+-])X\/([+-])X until end of turn, where X is (.+?)\.?$/i,
+    build: m => {
+      const xFrom = parseXDescriptor(m[4]);
+      return xFrom ? { kind: 'massPump', audience: 'all', filter: m[1] ? m[1].trim().toLowerCase() : null, power: 'X', toughness: 'X',
+        powerSign: m[2] === '-' ? -1 : 1, toughnessSign: m[3] === '-' ? -1 : 1, xFrom } : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 137 — the target pump-and-grant with an X: "another target
+  // creature you control gains haste and gets +X/+X until end of turn, where
+  // X is that creature's power" (Xenagos: the TARGET's power, template-local).
+  {
+    re: /^((?:another )?target creature(?: you control)?) gains (.+?) and gets \+X\/\+X until end of turn, where X is (.+?)\.?$/i,
+    build: m => targetPumpGrantX(m[1], m[2], '+X', '+X', m[3], null)
   },
   {
     re: /^(?!target\b)(?:(.+?)\s+)?creatures? you control gets? ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
@@ -5446,6 +5644,25 @@ export const conditionDescription = (condition) => {
 // same-ability conditional printed after them counts (Mechanized Production).
 const MINT_ATOM_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'tokenCopyOfSubject', 'tokenCopyOfSelf', 'tokenCopyEachToken'];
 
+// EDHREC cluster 137 — the late-bound count (COUNT_SIZED): the counts a
+// sibling can change, the siblings that change them, the atoms whose emitters
+// honour a unit X (`xUnit`), and the fields of each mutation that X sizes.
+export const LIVE_COUNT_KINDS = new Set(['count', 'selfCounters', 'drawsThisTurn', 'tokensCreatedThisTurn', 'greatestStat', 'creaturesWithPower', 'creaturesWithCounter', 'selfPower']);
+const COUNT_CHANGER_KINDS = ['wipe', 'counter', 'draw', 'token', 'destroyAll'];
+const COUNT_SIZED_KINDS = new Set(['token', 'counter', 'damage', 'draw', 'life', 'millPlayers', 'massPump', 'pumpX', 'targetPumpGrant']);
+const countScaleOf = (atom, m) => {
+  const pick = fields => Object.fromEntries(fields.filter(f => Number.isFinite(m[f])).map(f => [f, m[f]]));
+  switch (m.type) {
+    case 'CREATE_TOKEN': return pick(['amount', 'power', 'toughness'].filter(f => atom[f] === 'X'));
+    case 'DRAW_CARDS': case 'MILL': case 'ADD_COUNTER': case 'CHANGE_LIFE': case 'DAMAGE_CREATURE':
+      return pick(['amount']);
+    case 'GRANT_TEMP': return pick([
+      ...(atom.power === 'X' || atom.kind === 'pumpX' ? ['tempPower'] : []),
+      ...(atom.toughness === 'X' || atom.kind === 'pumpX' ? ['tempToughness'] : [])]);
+    default: return {};
+  }
+};
+
 export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (!condition) return false;
   // EDHREC cluster 60 — the exiled card is the rung's to know (resolution.js
@@ -5637,6 +5854,64 @@ const parseSentence = (sentence, depth = 0) => {
   // twelfth hour), the exile sibling of the self-sacrifice: the source
   // permanent leaves for exile when it is still the object that triggered.
   if (/^exile (?:this (?:artifact|creature|permanent|enchantment|land|planeswalker)|~)$/i.test(sentence)) return [{ kind: 'exileSelfPermanent', raw: sentence }];
+  // EDHREC cluster 137 — the duration said first on a target pump-and-grant:
+  // "Until end of turn, another target creature you control gains trample
+  // and gets +X/+X, where X is …" (Summon: Titan III), "Until end of turn,
+  // target creature gains trample and gets +1/+0 for each card you've drawn
+  // this turn." (Fists of Flame).
+  const leadingPumpGrant = sentence.match(/^until end of turn, ((?:another )?target creature(?: you control)?) gains (.+?) and gets ([+-](?:X|\d+))\/([+-](?:X|\d+))(?:, where X is (.+?)| for each (.+?))?\.?$/i);
+  if (leadingPumpGrant) {
+    const [, target, keywords, power, toughness, where, forEach] = leadingPumpGrant;
+    return [{ ...targetPumpGrantX(target, keywords, power, toughness, where || null, forEach || null), raw: sentence }];
+  }
+  // "Until end of turn, double target creature's power and it gains first
+  // strike." (Legion Leadership)
+  const doubleAndGain = sentence.match(/^until end of turn, double target creature['’]s power and it gains (.+?)\.?$/i);
+  if (doubleAndGain) {
+    const parsed = parseKeywordList(doubleAndGain[1]);
+    return parsed && !parsed.protection?.length ? [{ kind: 'doublePower', who: 'target', target: 'target creature', raw: sentence },
+      { kind: 'grantKeywordsIt', keywords: parsed.keywords, protection: parsed.protection, raw: sentence }] : [{ kind: 'unparsed', raw: sentence }];
+  }
+  // EDHREC cluster 137 — "put a +1/+1 counter on Vivi Ornitier and it deals
+  // 1 damage to each opponent": two instructions, the second's subject the
+  // same permanent. Each half must read as one atom, or the sentence stays
+  // unparsed (the damage template no longer swallows the counter).
+  const counterThenDeals = sentence.match(/^(put (?:a|an|one|two|three|\d+) [\w+/-]+ counters? on (?:this creature|this permanent|~|[A-Z][\w' ,-]*?)) and (?:it|~|this creature) (deals \d+ damage to .+?)\.?$/);
+  if (counterThenDeals) {
+    const placed = parseSentence(counterThenDeals[1], depth + 1), dealt = parseSentence(`~ ${counterThenDeals[2]}`, depth + 1);
+    if (placed.length === 1 && placed[0].kind === 'counter' && dealt.length === 1 && dealt[0].kind === 'damage')
+      return [{ ...placed[0], raw: sentence }, { ...dealt[0], raw: sentence }];
+  }
+  // EDHREC cluster 137 — "For each land you control, create a Treasure
+  // token." (Brass's Bounty): the count said first. Taken only when it reads
+  // as a per-count mint; otherwise the sentence goes on as before, so Second
+  // Harvest, Ezuri's Predation and Adeline keep their own shapes.
+  const leadingEach = sentence.match(/^for each (.+?), create (.+?)\.?$/i);
+  if (leadingEach) {
+    const spec = parseTokenSpec(`create ${leadingEach[2]} for each ${leadingEach[1]}`);
+    if (spec) return [{ ...spec, raw: sentence }];
+  }
+  // EDHREC cluster 137 — "… deals X damage to target creature or
+  // planeswalker and you gain X life, where X is …" (Consuming Corruption,
+  // Arabella): one X for the damage and the life (`sharedX`), read once.
+  const damageAndGain = sentence.match(/^(.+? deals X damage to .+?) and you gain X life, where X is (.+?)\.?$/i);
+  if (damageAndGain) {
+    const hit = parseSentence(`${damageAndGain[1]}, where X is ${damageAndGain[2]}`, depth + 1);
+    if (hit.length === 1 && hit[0].kind === 'damage' && hit[0].xFrom)
+      return [{ ...hit[0], sharedX: 'damageAndGain', raw: sentence },
+        { kind: 'life', who: 'you', sign: 1, per: 1, xFrom: hit[0].xFrom, sharedX: 'damageAndGain', raw: sentence }];
+  }
+  // EDHREC cluster 137 — Descent into Avernus: "each player creates X
+  // Treasure tokens and this enchantment deals X damage to each player,
+  // where X is …" — one X for both halves (`sharedX`), read once.
+  const descent = sentence.match(/^(?:then )?each player creates X (.+?) tokens? and (this \w+|~) deals X damage to each player, where X is (.+?)\.?$/i);
+  if (descent) {
+    const token = parseTokenSpec(`create X ${descent[1]} tokens, where X is ${descent[3]}`);
+    const xFrom = parseXDescriptor(descent[3]);
+    return token && xFrom ? [{ ...token, who: 'eachPlayer', sharedX: 'eachPlayerX', raw: sentence },
+      { kind: 'damage', amount: 'X', target: 'each player', xFrom, sharedX: 'eachPlayerX', raw: sentence }]
+      : [{ kind: 'unparsed', raw: sentence }];
+  }
   // EDHREC cluster 136 — Westvale Abbey's "Transform this land, then untap
   // it.": one atom, the untap bound to the same object.
   const transformUntap = sentence.match(/^transform (this (?:land|creature|artifact|permanent|enchantment)|~), then untap it\.?$/i);
@@ -9816,6 +10091,8 @@ const TARGETING_KINDS = {
   // for a clause that literally begins "Target creature", which is why it takes
   // the plain builder rather than the declining one.
   targetPumpGrant: specFor,
+  // EDHREC cluster 137 — only the target form of a doubling is aimed.
+  doublePower: e => e.who === 'target' ? specFor({ ...e, target: 'creature' }) : null,
   // 0.7.19 — Underdark Rift's tuck. Rung-only for the EFFECT (the depth is a
   // die result that does not exist at compile time) and aimable for the TARGET:
   // the two are separate questions, and the activation ask-flow must gather the
@@ -9833,7 +10110,10 @@ const TARGETING_KINDS = {
   // Other phrases need their own player choices, qualifiers, or timing gates.
   // EDHREC — "target attacking or blocking creature" (Eiganjo, Seat of the
   // Empire's Channel) joins the closed list; legalForFilter reads both flags.
-  damage: e => Number.isFinite(e.amount) && /^target (?:attacking creature|blocking creature|attacking or blocking creature|creature|planeswalker|creature or planeswalker)$/i.test(e.target || '')
+  // EDHREC cluster 137 — and an amount sized by X (Kabira Takedown,
+  // Consuming Corruption), which the emitter reads as it resolves.
+  damage: e => (Number.isFinite(e.amount) || (e.amount === 'X' && !!e.xFrom)) &&
+    /^target (?:attacking creature|blocking creature|attacking or blocking creature|creature|planeswalker|creature or planeswalker)$/i.test(e.target || '')
     ? specFor(e) : null,
 };
 
@@ -11833,6 +12113,9 @@ export const soleAnyColorMana = (ability) => {
   // would have this rung swallow abilities it cannot serve — the multi-member
   // lesson E12b and G1 each paid for.
   if (!e.anyColor || e.variable || e.produces) return null;
+  // EDHREC cluster 137 — "X mana of any one color, where X is …" is sized by
+  // the board (services/rules.js reads it); never the one mana a guess makes.
+  if (e.anyColor === 'X') return null;
   return { amount: Number(e.anyColor) || 1 };
 };
 
@@ -11890,6 +12173,7 @@ const computeManaAbilityProduction = (ability, context = {}) => {
   }
   if (e.differentColors === 2) return { anyColor: true, options: colors.flatMap((first, i) =>
     colors.slice(i + 1).map(second => ({ key: first + second, mana: { [first]: 1, [second]: 1 } }))) };
+  if (e.anyColor === 'X') return null;               // sized by the board, read above with a state
   if (e.anyColor) return Number(e.anyColor) === 1 ? { anyColor: true } : {
     anyColor: true, options: colors.map(c => ({ key: c, mana: { [c]: Number(e.anyColor) } })) };
   if (e.choice) return { anyColor: true, options: e.choice.map(symbol => {
@@ -12417,7 +12701,9 @@ export const toMutations = (ability, ctx = {}) => {
           const best = (state[fieldKey] || [])
             .filter(c => String(c.typeLine || '').toLowerCase().includes('artifact'))
             .reduce((n, c) => Math.max(n, c.cmc || 0), 0);
+          // EDHREC cluster 137 — no artifact is a deliberate nothing, logged.
           if (best > 0) out.push({ type: 'DRAW_CARDS', controller, amount: best });
+          else logX0();
           break;
         }
         // 0.7.19 — "draw cards equal to ITS power" (Prime Speaker Zegana):
@@ -12457,7 +12743,8 @@ export const toMutations = (ability, ctx = {}) => {
         // since 0.6.2: 'X' must never reach DRAW_CARDS.
         let amount = e.amount;
         if (amount === 'X') {
-          amount = resolveXAmount(xFromOf(e), xctx);
+          // EDHREC cluster 137 — a unit when COUNT_SIZED sizes it as it applies.
+          amount = e.xUnit ? 1 : resolveXAmount(xFromOf(e), xctx);
           if (amount === null) break;
           if (amount === 0) { logX0(); break; }
         }
@@ -12586,7 +12873,7 @@ export const toMutations = (ability, ctx = {}) => {
             // unresolvable, so a null here would be a contradiction; it is
             // re-checked anyway because a refusal costs nothing and a NaN
             // life total costs a game (0.4.2 Y10).
-            const n = resolveXAmount(e.xFrom, { ...xctxFor(e), subjectSide: side });
+            const n = e.xUnit ? 1 : resolveXAmount(e.xFrom, { ...xctxFor(e), subjectSide: side });
             if (n === null) return null;
             // A resolved ZERO is emitted rather than skipped: it is a real
             // answer, not a refusal, and the applier ignores a zero amount,
@@ -12797,9 +13084,13 @@ export const toMutations = (ability, ctx = {}) => {
           if (e.subtypes) return e.subtypes.some(t => new RegExp(`\\b${singularTypeWord(t)}\\b`, 'i').test(tl));
           if (!e.filter) return true;
           if (e.filter === 'attacking') return !!c.attacking;
-          // "Non-Human creatures you control" and friends.
+          // "Non-Human creatures you control" and friends. EDHREC cluster 137 —
+          // a creature type through the catalog, so a Changeling is a
+          // Vampire and "each non-Vampire creature" spares it (CR 702.73a).
           const neg = e.filter.match(/^non-?(.+)$/);
-          if (neg) return !tl.includes(neg[1].toLowerCase());
+          const isType = word => CREATURE_TYPES.some(t => t.toLowerCase() === word)
+            ? creatureTypeNames(c, statics).some(t => t.toLowerCase() === word) : tl.includes(word);
+          if (neg) return !isType(neg[1].toLowerCase());
           return tl.includes(e.filter);
         }).map(c => c.instanceId);
         if (ids.length === 0) {
@@ -12813,7 +13104,7 @@ export const toMutations = (ability, ctx = {}) => {
         // source whose X is unknowable emits nothing, and X=0 is a nothing.
         let power = e.power, toughness = e.toughness;
         if (e.power === 'X' || e.toughness === 'X') {
-          const x = resolveXAmount(e.xFrom, xctx);
+          const x = e.xUnit ? 1 : resolveXAmount(e.xFrom, xctx);
           if (x === null) break;
           // EDHREC cluster 107 — Finale of Devastation's "If X is 10 or more".
           if (e.xMin != null && x < e.xMin) {
@@ -12936,7 +13227,7 @@ export const toMutations = (ability, ctx = {}) => {
       // them together).
       case 'targetPumpGrant':
         if (targetId) {
-          const x=e.xFrom ? resolveXAmount(e.xFrom,xctx) : null;
+          const x=e.xFrom ? (e.xUnit ? 1 : resolveXAmount(e.xFrom,xctx)) : null;
           const power=e.power==='X' ? x*(e.powerSign ?? 1) : e.power;
           const toughness=e.toughness==='X' ? x*(e.toughnessSign ?? 1) : e.toughness;
           if((e.xFrom && x===null)||!Number.isFinite(power)||!Number.isFinite(toughness))break;
@@ -12956,6 +13247,34 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
+      // EDHREC cluster 137 — double a power (CR 701.9): +X/+0 where X is the
+      // power as it stands now, signed. A creature with no power, or no
+      // creature, is logged, never silent.
+      case 'doublePower': {
+        if (!state) break;
+        const statics = computeStatics(state), field = allOf(state, 'Battlefield');
+        const live = id => field.find(c => c.instanceId === id && !c.phasedOut);
+        let found = [];
+        if (e.who === 'target') found = targetId ? [live(targetId)] : [];
+        else if (e.who === 'subject') found = [live(ctx.subject?.instanceId || sourceCard?.attachedTo)];
+        else if (e.who === 'self') {
+          const own = live(sourceCard?.instanceId);
+          found = e.on && !namesCard(e.on, sourceCard) ? [] : own && (own.enteredAt ?? null) === (sourceCard.enteredAt ?? null) ? [own] : [];
+        } else if (e.who === 'each') {
+          const word = singularTypeWord(e.filter).toLowerCase();
+          found = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut &&
+            /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+            (creatureTypeNames(c, statics).some(t => t.toLowerCase() === word) || new RegExp(`\\b${word}\\b`, 'i').test(effectiveTypeLine(c, statics))));
+        }
+        found = found.filter(Boolean);
+        if (!found.length) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The effect'}: no creature to double.` }); break; }
+        for (const c of found) {
+          const power = effectiveStats(state, c).power;
+          if (!Number.isFinite(power) || power === 0) { out.push({ type: 'LOG_MESSAGE', message: `"${c.name}" has no power to double.` }); continue; }
+          out.push({ type: 'GRANT_TEMP', cardIds: [c.instanceId], tempPower: power, tempToughness: 0 });
+        }
+        break;
+      }
       case 'doubleCreatureStats': {
         if(!state)break;
         const map=computeStatics(state);
@@ -13011,7 +13330,7 @@ export const toMutations = (ability, ctx = {}) => {
       // same seam every targeted emitter here uses.
       case 'pumpX': {
         if (!targetId) break;
-        const x = resolveXAmount(e.xFrom, xctx);
+        const x = e.xUnit ? 1 : resolveXAmount(e.xFrom, xctx);
         if (x === null) break;
         if (x === 0) { logX0(); break; }
         const sign = e.sign ?? 1;
@@ -13204,7 +13523,11 @@ export const toMutations = (ability, ctx = {}) => {
           const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
           return Math.max(0, live ? effectiveStats(state, live).power : Number(sourceCard?.power) || 0);
         };
-        const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : e.amount === 'sourcePower' ? livePower() : Number(e.amount);
+        // EDHREC cluster 137 — an X read from its where-tail or "equal to" (a
+        // unit when a COUNT_SIZED wrapper sizes it as it applies).
+        const countedX = e.amount === 'X' && e.xFrom ? (e.xUnit ? 1 : resolveXAmount(e.xFrom, xctxFor(e))) : null;
+        if (e.amount === 'X' && e.xFrom && countedX === 0) { logX0(); break; }
+        const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : e.amount === 'sourcePower' ? livePower() : e.amount === 'X' && e.xFrom ? countedX : Number(e.amount);
         if (!Number.isFinite(dmgAmount) || (e.amount === 'thatMuch' && !(dmgAmount > 0))) break;
         if (e.amount === 'sourcePower' && dmgAmount <= 0) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The source'}" has no power — no damage is dealt.` }); break; }
         // 0.6.2 G3 — "deal N damage to ITSELF" (Vrondiss) is damage to the
@@ -13360,6 +13683,11 @@ export const toMutations = (ability, ctx = {}) => {
         // ctx emits nothing rather than guessing.
         {
           const sweep = counterSweepOf(e.target);
+          // EDHREC cluster 137 — a sweep's X (Black Sun's Zenith's spell X,
+          // Ouroboroid's own power), per recipient.
+          const sweepAmount = e.amount === 'X' ? (e.per ?? 1) * (e.xUnit ? 1 : resolveXAmount(e.xFrom, xctx)) : e.amount;
+          if (sweep && e.amount === 'X' && !Number.isFinite(sweepAmount)) break;
+          if (sweep && sweepAmount === 0) { logX0(); break; }
           if (sweep) {
             if (!state) break;
             const fields = sweep.own
@@ -13375,7 +13703,7 @@ export const toMutations = (ability, ctx = {}) => {
               if(sweep.color && !cardColors(c,statics).has(sweep.color))return;
               const tl = effectiveTypeLine(c,statics).toLowerCase().split(/[\s—–]+/),subtypes=creatureTypeNames(c,statics).map(t=>t.toLowerCase());
               if (sweep.words.every(w => w==='permanent' || tl.includes(w) || subtypes.includes(w))) {
-                out.push({ type: 'ADD_COUNTER', cardId: c.instanceId, counterType: e.counterType, amount: e.amount });
+                out.push({ type: 'ADD_COUNTER', cardId: c.instanceId, counterType: e.counterType, amount: sweepAmount });
               }
             });
             if(out.length===before)out.push({type:'LOG_MESSAGE',message:`${sourceCard?.name||'This effect'}: no matching permanents receive counters.`});
@@ -13386,8 +13714,11 @@ export const toMutations = (ability, ctx = {}) => {
         {
           const subjectRef = /^(?:it|that (?:creature|artifact|permanent|token)|(?:equipped|enchanted) creature)$/i.test(e.target || '');
           const recipient = targetId || (subjectRef ? ctx.subject?.instanceId || sourceCard?.attachedTo : sourceCard?.instanceId);
-          // EDHREC cluster 130 — an X read from its where-tail.
-          const amount = e.amount === 'X' && e.xFrom ? resolveXAmount(e.xFrom, xctx) : e.amount;
+          // EDHREC cluster 130 — an X read from its where-tail; cluster 137 —
+          // per unit of a "for each" count, and the entering creature's power
+          // for "it" (the subject).
+          const x = e.amount === 'X' && e.xFrom ? (e.xUnit ? 1 : resolveXAmount(e.xFrom, { ...xctx, subject: ctx.subject || null })) : null;
+          const amount = e.amount === 'X' ? (Number.isFinite(x) ? (e.per ?? 1) * x : null) : e.amount;
           if (amount === null) break;
           if (amount === 0) { logX0(); break; }
           if (recipient) out.push({ type: 'ADD_COUNTER', cardId: recipient, counterType: e.counterType, amount });
@@ -13445,7 +13776,9 @@ export const toMutations = (ability, ctx = {}) => {
       case 'token': {
         // 0.3.4 V3: "Its controller creates …" aims the token at the countered
         // spell's controller, not at whoever cast this one.
-        const tokenSide = sideFor(e);
+        // EDHREC cluster 137 — "each player creates X Treasure tokens"
+        // (Descent into Avernus): one mint per live seat, below.
+        const tokenSide = e.who === 'eachPlayer' ? controller : sideFor(e);
         if (!tokenSide) break;
         // 0.7.19 — an X amount or an X/X body resolves against the live board
         // (the pre-scan already guaranteed resolvability). X=0 is a deliberate
@@ -13455,10 +13788,11 @@ export const toMutations = (ability, ctx = {}) => {
         let power = e.power;
         let toughness = e.toughness;
         if (amount === 'X' || power === 'X' || toughness === 'X') {
-          const x = resolveXAmount(e.xFrom, xctx);
+          const x = e.xUnit ? 1 : resolveXAmount(e.xFrom, xctx);
           if (x === null) break;
           if (x === 0) { logX0(); break; }
-          if (amount === 'X') amount = x;
+          // EDHREC cluster 137 — N per unit of a "for each" count.
+          if (amount === 'X') amount = (e.per ?? 1) * x;
           if (power === 'X') power = x;
           if (toughness === 'X') toughness = x;
         }
@@ -13497,6 +13831,10 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.perOpponent && state) {
           const minted = out.pop();
           opponentsOf(state, asSeat(controller, 'ai')).forEach(seat => out.push({ ...minted, amount: 1, defender: seat }));
+        }
+        if (e.who === 'eachPlayer') {
+          const minted = out.pop();
+          if (state) liveSeats(state).forEach(seat => out.push({ ...minted, controller: seat }));
         }
         break;
       }
@@ -14373,6 +14711,16 @@ export const toMutations = (ability, ctx = {}) => {
           ? seatsFor(e, e, 'mill')
           : seatsFor(e, { who: 'each', scope: 'all' }, 'mill');
         if (!sides) break;
+        // EDHREC cluster 137 — an amount read off the board (The Water
+        // Crystal's hand), each seat's own when the count says "their".
+        if (e.amount === 'X') {
+          sides.forEach(side => {
+            const n = e.xUnit ? 1 : resolveXAmount(e.xFrom, { ...xctx, subjectSide: side });
+            if (Number.isFinite(n) && n > 0) out.push({ type: 'MILL', controller: side, amount: n });
+            else if (n === 0) logX0();
+          });
+          break;
+        }
         sides.forEach(side => out.push({ type: 'MILL', controller: side, amount: e.amount }));
         break;
       }
@@ -14515,12 +14863,40 @@ export const toMutations = (ability, ctx = {}) => {
     }
   };
 
+  // EDHREC cluster 137 — a count read as the effect applies (CR 608.2h).
+  // An atom sized by a live count, printed after a sibling that changes what
+  // is counted (Assemble the Legion's counter, then its Soldiers; The Battle
+  // of Bywater's wipe, then its Foods; Fists of Flame's draw, then its pump),
+  // is emitted once at a unit X and wrapped in COUNT_SIZED, whose applier
+  // reads the count on the board as it stands and scales the X fields.
+  // Atoms sharing one printed X (`sharedX`) ride one wrapper, so the count is
+  // read once (Descent into Avernus's Treasures and damage).
+  const lateCount = (e, idx, atoms) => idx > 0 && COUNT_SIZED_KINDS.has(e.kind) && e.xFrom &&
+    LIVE_COUNT_KINDS.has(e.xFrom.kind) && atoms.slice(0, idx).some(a => COUNT_CHANGER_KINDS.includes(a.kind));
+  const emitLate = (atoms, idx) => {
+    const first = atoms[idx];
+    let end = idx + 1;
+    if (first.sharedX) while (end < atoms.length && atoms[end].sharedX === first.sharedX) end += 1;
+    const parts = [];
+    for (let k = idx; k < end; k += 1) {
+      const before = out.length;
+      emitOne({ ...atoms[k], xUnit: true }, k, atoms);
+      parts.push(...out.splice(before).map(mutation => ({ mutation, scale: countScaleOf(atoms[k], mutation) })));
+    }
+    if (parts.length) out.push({ type: 'COUNT_SIZED', xFrom: first.xFrom, controller,
+      sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name, power: sourceCard.power,
+        counters: sourceCard.counters, typeLine: sourceCard.typeLine, enteredAt: sourceCard.enteredAt ?? null } : null,
+      ...(targetId ? { targetId } : {}), ...(xctxFor(first).subjectSide ? { subjectSide: xctxFor(first).subjectSide } : {}), parts });
+    return end - 1;
+  };
+
   // Step 3D — a list stops at the atom that PARKED a player choice: every
   // atom after it, in this list and (as the calls unwind) in each enclosing
   // list, rides the carrier and is re-run once the seat is chosen.
   const emit = (atoms) => {
     for (let idx = 0; idx < atoms.length; idx += 1) {
       if (parked) break;
+      if (lateCount(atoms[idx], idx, atoms)) { idx = emitLate(atoms, idx); continue; }
       emitOne(atoms[idx], idx, atoms);
       if (parked && !parked.claimed.has(atoms)) {
         parked.mutation.payload.atoms.push(...atoms.slice(idx + 1));

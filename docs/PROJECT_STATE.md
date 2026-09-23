@@ -1,5 +1,50 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.29.0: cluster 137 — counts that size an
+effect (2026-09-23).** [The milestone](milestones/edhrec-counts-137.md):
+- **Vocabulary.** The shared count (`parseCountPhrase`) reads a closed list
+  of adjectives (colour, colorless, legendary, basic, snow, token/nontoken,
+  non-types). "Tokens" is the token flag. `parseXDescriptor` reads the "for
+  each" counter tallies, "this creature's power", "<Name>'s power", draws and
+  tokens this turn. "Other" counts know their source. `creatureTypeNames`
+  builds no regular expression per call.
+- **Read as it applies.** `COUNT_SIZED` wraps a count-sized atom that follows
+  a sibling changing its count (Assemble the Legion, The Battle of Bywater,
+  Fists of Flame). A shared X rides one wrapper (Descent into Avernus). Saves
+  holding a wrapper are shape-checked.
+- **Honesty.** Fixed:
+  - a counter's "for each" (Immaculate Magistrate; Bane of Progress refuses);
+  - a bare or tailed X on counters (Blast Zone, Black Sun's Zenith, Railway
+    Brawler);
+  - a token's "for each" (Hangarback Walker);
+  - X mana of one colour (Sanctum Weaver, Kami, Baldur's Gate, Arbor Adherent;
+    The Core makes none);
+  - Cabal Stronghold;
+  - the damage template swallowing an earlier instruction (Descent, Vivi).
+- **New atoms.** Count-sized tokens, damage ("equal to"), shared-X damage and
+  life, mill, pumps, and `doublePower` (CR 701.9).
+- **Seats.** `engine/countNotes.js` gives the model's "Now: X = n" note and the
+  card menu's. The practice seat values a count by its current value, holds
+  shrinks that hurt it, and pumps an attacker before combat.
+- **Audit.** Modal credit on both measures requires a reachable trigger, and
+  a "… When you do" header is not one (Caesar).
+
+A review found six defects, fixed with tests:
+- a late-bound draw squared its X;
+- Elenda's last known power;
+- zero dropping Fists of Flame's trample;
+- the practice seat holding The Battle of Bywater;
+- activated pumps aimed at a creature that could not attack;
+- the exile-castable note's seat.
+
+Validation: 12,125 passing tests plus one expected failure across 662 files
+(61 new). The fixed audit and the presets are unchanged. The live top 3,000
+reads 2,353/3,000 and 4,660/5,935 (+21 cards, +30 rows). The losses are honest
+refusals: Bane of Progress, Circle of Power and Transpose. Ten scenes were
+driven. Four-seat Practice pods passed in 123 s and 108 s. Next: cluster 138,
+static power/toughness counts, then release
+0.30.0.
+
 **Development checkpoint after 0.29.0: cluster 136 — transforming
 double-faced cards (2026-09-23).** [The milestone](milestones/edhrec-transform-136.md):
 - **Back-face access.** The audit reaches a back face through any front

@@ -26,7 +26,8 @@ import {
   getManaProduction, formatBundle, hasKeywordWithStatics
 } from '../services/rules';
 import { getExtraLandAllowance } from '../services/triggers';
-import { handActivatableAbilities, manuallyActivatedAbilities, describeCost } from '../engine/abilities';
+import { handActivatableAbilities, manuallyActivatedAbilities, describeCost, compiledSpellEffects } from '../engine/abilities';
+import { countNoteFor } from '../engine/countNotes';
 import { validateCosts } from '../engine/abilityCosts';
 import { canActivateLoyalty } from '../engine/planeswalkers';
 import { declarationPending, normalizeStep } from '../engine/phases';
@@ -204,10 +205,13 @@ const handSections = (state, card, ctx) => {
           ? 'Casting from the top of your library does not cover this face.' : castProblem(state, card, seat, castZone, face.index)
       }));
     } else if (!frontLand && !landPlayOnly) {
+      // EDHREC cluster 137 — a spell sized by a count says the count now
+      // (Brass's Bounty's lands); information, never a refusal.
+      const spellNote = compiledSpellEffects(card).map(a => countNoteFor(state, a, card, seat)).find(Boolean);
       play.push({
         key: 'cast', domId: `btn-cast-${id}`, icon: 'cast', tone: 'primary',
         label: ghostZone ? `Cast from ${ZONE_WORD[ghostZone] || ghostZone}` : 'Cast',
-        detail: card.manaCost || '', action: { type: 'cast' },
+        detail: [card.manaCost || '', spellNote].filter(Boolean).join(' — '), action: { type: 'cast' },
         reason: sandbox ? null : castProblem(state, card, seat, castZone)
       });
     }
@@ -276,10 +280,12 @@ const battlefieldSections = (state, card, ctx) => {
     // granted — handlePlayerActivateAbility refuses exactly when it is empty.
     manuallyActivatedAbilities(card, 'battlefield', statics).forEach((ability, index) => {
       const cost = describeCost(ability);
+      // EDHREC cluster 137 — and an ability sized by a count (Basilisk Gate).
+      const countNote = countNoteFor(state, ability, card, seat);
       abilities.push({
         key: `activate:${index}`, domId: index ? `btn-activate-${id}-${index}` : `btn-activate-${id}`,
         icon: ability.kind === 'loyalty' ? 'loyalty' : 'ability',
-        label: cost || 'Activate', detail: ability.effectText || ability.raw || '', title: ability.raw || undefined,
+        label: cost || 'Activate', detail: [ability.effectText || ability.raw || '', countNote].filter(Boolean).join(' — '), title: ability.raw || undefined,
         multiline: true, action: { type: 'activate', index, id: ability.id },
         reason: sandbox ? null : abilityProblem(state, card, ability, seat, statics)
       });

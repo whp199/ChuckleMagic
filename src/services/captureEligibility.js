@@ -50,7 +50,7 @@ import {blockingContext,blockPlanProblem} from '../engine/blockRequirements';
 import {blockChooserFor} from '../engine/blockingControl';
 import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
-import {compiledSpellEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast,isTransformRider} from '../engine/abilities';
+import {compiledSpellEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast,isTransformRider,LIVE_COUNT_KINDS} from '../engine/abilities';
 import {imprintCandidates} from '../engine/imprintHand';
 import {matchTriggeredAbilities} from '../engine/abilityTriggers';
 import {tapAttackCandidates} from '../engine/tapAttackResolution';
@@ -141,8 +141,15 @@ const knownRequest = (state, key, request) => {
       request.answers.every(a=>!request.remainingSeats.includes(a.seat));
   }
   const stackItem = id => (state.stack || []).find(item => item.instanceId === id);
+  // EDHREC cluster 137 — a count-sized effect saved inside a continuation:
+  // a live count, one to eight concrete parts (never another wrapper), and a
+  // finite unit for every scaled field.
+  const countSized = mutation => record(mutation.xFrom) && LIVE_COUNT_KINDS.has(mutation.xFrom.kind) && atTable(mutation.controller) &&
+    Array.isArray(mutation.parts) && mutation.parts.length >= 1 && mutation.parts.length <= 8 &&
+    mutation.parts.every(part => record(part) && record(part.mutation) && text(part.mutation.type) && part.mutation.type !== 'COUNT_SIZED' &&
+      (part.scale === undefined || (record(part.scale) && Object.values(part.scale).every(Number.isFinite))));
   const mutationStep = step => record(step) && atTable(step.controller) && Array.isArray(step.mutations) &&
-    step.mutations.every(mutation => record(mutation) && text(mutation.type)) &&
+    step.mutations.every(mutation => record(mutation) && text(mutation.type) && (mutation.type !== 'COUNT_SIZED' || countSized(mutation))) &&
     (step.context === undefined || record(step.context));
   const attachmentRef = value => record(value) && (value.kind === 'player' ? atTable(value.controller) :
     value.kind === 'permanent' && text(value.cardId) && (value.enteredAt === null || Number.isFinite(value.enteredAt)));

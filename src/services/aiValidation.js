@@ -1795,6 +1795,7 @@ export const unappliedClauseNotes = (card, accepted) => {
 
 // TRANSFORM requires the announced source incarnation and transformation count; only compiled abilities emit it.
 // EXILE_RETURN_SELF exiles and returns the announced source incarnation; only compiled abilities emit it.
+// COUNT_SIZED sizes a compiled effect by a count read as it applies; only compiled abilities emit it, and its parts would smuggle any mutation.
 // ATTACH_EQUIPMENT resolves a paid, announced Equip ability; the enactor cannot attach Equipment directly.
 // ATTACH_AURA is the reanimation registry's own attach (Necromancy); the enactor cannot attach an Aura directly.
 // DISCARD_SELECTED applies choices already validated by the ordered opponent effect; the model cannot choose another player's discard.

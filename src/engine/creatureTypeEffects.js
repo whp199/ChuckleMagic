@@ -12,12 +12,23 @@ const isType = (card, type, statics) => {
   return new RegExp(`(?:^|\\s)${type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|\\s)`, 'i').test(subtype);
 };
 
+// The catalog by lower-case name (EDHREC cluster 137: counts ask this per
+// counted card, so no RegExp is built per call). Whitespace-separated words of
+// the subtype line, and adjacent pairs for "Time Lord"; catalog order kept.
+const TYPE_INDEX = new Map(CREATURE_TYPES.map((type, i) => [type.toLowerCase(), i]));
+
 export const creatureTypeNames = (card, statics = null) => {
   if (!card) return [];
   if (card.lastKnownChangeling ?? hasKeywordWithStatics(card, 'changeling', statics)) return CREATURE_TYPES;
   const line = card.lastKnownTypeLine || effectiveTypeLine(card, statics);
-  const subtype = line.split(/\s[—–-]\s|—/)[1] || '';
-  return CREATURE_TYPES.filter(type => new RegExp(`(?:^|\\s)${type}(?:$|\\s)`, 'i').test(subtype));
+  const words = (line.split(/\s[—–-]\s|—/)[1] || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = [];
+  words.forEach((word, k) => {
+    const one = TYPE_INDEX.get(word), two = k ? TYPE_INDEX.get(`${words[k - 1]} ${word}`) : undefined;
+    if (one !== undefined) hits.push(one);
+    if (two !== undefined) hits.push(two);
+  });
+  return [...new Set(hits)].sort((a, b) => a - b).map(i => CREATURE_TYPES[i]);
 };
 
 // A search filter's subtype, when it is a creature type: the catalog's answer,

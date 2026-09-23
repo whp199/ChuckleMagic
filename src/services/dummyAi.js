@@ -13,7 +13,9 @@ import { protectiveChangeTarget } from '../engine/changeTarget';
 import { spellCantBeCountered } from '../engine/uncounterable';
 import { opponentImpulseChoice, playableExiledLands, ghostHandEntries } from '../engine/abilities';
 import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from '../engine/zoneTargets';
-import { solePutFromHandShape, resolveXAmount } from '../engine/abilities';
+import { solePutFromHandShape, resolveXAmount, LIVE_COUNT_KINDS } from '../engine/abilities';
+import { liveCountAtoms } from '../engine/countNotes';
+import { creatureTypeNames } from '../engine/creatureTypeEffects';
 import { putCandidates, aiPutPick } from '../engine/handPuts';
 import {graveyardReturnShape,graveyardReturnTargetSpec} from '../engine/graveyardReturns';
 import {counterTargetSpec} from '../engine/counterTargets';
@@ -313,6 +315,47 @@ const transformWorth = (source) => {
   return /\bcreature\b/i.test(other.typeLine||'')&&creaturePower(other)>creaturePower(source)?6:0;
 };
 
+// EDHREC cluster 137 — the counts an effect is sized by, weighed now: a
+// creature that can attack this turn (the pumps are worth it only before an
+// attack), and what a shrink sized by a count kills on each side (Mutilate,
+// Olivia's Wrath — opposing deaths minus the seat's own).
+const attackReady = (state, needsPower = false) => {
+  const statics = computeStatics(state);
+  return (state?.aiBattlefield || []).some(c => /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && !c.tapped &&
+    canDeclareAttacker(c, statics).ok && (!needsPower || effectiveStats(state, c).power >= 1));
+};
+const attackReadyCard = (state, card) => {
+  const statics = computeStatics(state);
+  return card.owner === 'ai' && !card.tapped && canDeclareAttacker(card, statics).ok;
+};
+export const massShrinkWorth = (state, atom, source) => {
+  const x = atom.xFrom ? resolveXAmount(atom.xFrom, { state, controller: 'ai', sourceCard: source }) : 1;
+  if (!Number.isFinite(x) || x < 1) return 0;
+  const drop = atom.toughness === 'X' ? -(atom.toughnessSign ?? 1) * x : -(Number(atom.toughness) || 0);
+  if (drop <= 0) return 0;
+  const statics = computeStatics(state);
+  const neg = String(atom.filter || '').match(/^non-?(.+)$/)?.[1]?.toLowerCase();
+  const kills = seat => (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut &&
+    /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+    !(neg && creatureTypeNames(c, statics).some(t => t.toLowerCase() === neg)) &&
+    effectiveStats(state, c).toughness <= drop).length;
+  const theirs = atom.audience === 'all' || atom.audience === 'opponents' ? opponentsOf(state, 'ai').reduce((n, seat) => n + kills(seat), 0) : 0;
+  const mine = atom.audience === 'opponents' ? 0 : kills('ai');
+  return theirs - mine;
+};
+// EDHREC cluster 137 — a card whose every effect is sized by one live count
+// is worth nothing at zero; one that also does something else (The Battle of
+// Bywater's wipe, a fixed draw beside a counted one) is weighed as usual.
+const countOnlyZero = (effects, state, source) => {
+  const live = (effects || []).filter(e => e.kind !== 'unparsed');
+  if (!live.length || !live.every(e => e.xFrom && LIVE_COUNT_KINDS.has(e.xFrom.kind) && e.xFrom.kind !== 'drawsThisTurn')) return false;
+  const x = resolveXAmount(live[0].xFrom, { state, controller: 'ai', sourceCard: source });
+  return x !== null && x < 1;
+};
+const sizedPumpOf = effects => (effects || []).find(e => e.kind === 'doublePower' ||
+  (['pumpX', 'targetPumpGrant', 'massPump'].includes(e.kind) && e.xFrom && LIVE_COUNT_KINDS.has(e.xFrom.kind) || ['pumpX', 'targetPumpGrant'].includes(e.kind) && e.xFrom?.kind === 'targetPower'));
+const isShrink = e => e.kind === 'massPump' && ((e.powerSign ?? 1) < 0 || (e.toughnessSign ?? 1) < 0) || e.kind === 'pumpX' && (e.sign ?? 1) < 0;
+
 const abilityValue = (ability,state,source) => {
   if(ability.effects?.length===1&&ability.effects[0].kind==='moveCounter')return 3;
   // EDHREC cluster 108 — The Earth Crystal's distribution: counters on the
@@ -333,6 +376,22 @@ const abilityValue = (ability,state,source) => {
     if (combatGrant.after === 'phase' && COMBAT_STEPS.includes(step)) return field.filter(c => c.attacking).length >= 2 ? 7 : 0;
     const attacked = state.attackedCreatureRefsThisTurn || [];
     return step === 'main2' && field.some(c => !c.phasedOut && attacked.some(r => r.controller === 'ai' && r.cardId === c.instanceId && r.enteredAt === (c.enteredAt ?? null))) ? 8 : 0;
+  }
+  // EDHREC cluster 137 — an effect sized by a count is worth nothing at a
+  // count of zero (Garruk's Wurms with no land, Night of the Sweets'
+  // Revenge with no Food) — a count the ability's own draw raises aside. A
+  // pump sized by a count or a doubled power is worth it in the seat's own
+  // turn before combat, with a creature that can attack; a shrink when it
+  // kills more of theirs; a count-sized mill when it mills three or more.
+  if (state) {
+    const counted = liveCountAtoms(ability).find(e => e.xFrom.kind !== 'drawsThisTurn');
+    const x = counted ? resolveXAmount(counted.xFrom, { state, controller: 'ai', sourceCard: source }) : null;
+    if (countOnlyZero(ability.effects, state, source)) return 0;
+    const pump = sizedPumpOf(ability.effects);
+    if (pump && isShrink(pump)) return pump.kind === 'massPump' ? (massShrinkWorth(state, pump, source) >= 1 ? 5 : 0) : 3;
+    if (pump) return state.activePlayer === 'ai' && ['main1', 'beginCombat'].includes(normalizeStep(state.currentPhase)) &&
+      attackReady(state, pump.kind === 'doublePower') ? 4 : 0;
+    if ((ability.effects || []).some(e => e.kind === 'millPlayers' && e.xFrom)) return x !== null && x >= 3 ? 3 : 0;
   }
   // EDHREC cluster 136 — a transform (or an exile-and-return transformed)
   // is worth what the other face is worth; beside it, Venat's exile and
@@ -563,8 +622,20 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       // The ranking bonus stays the NAMED policies' alone — legality is not
       // worth, so an ability aimed here ranks exactly where it always did and
       // no pick order moves.
-      const aim = aimed ? policy : aiSingleTargetFor(gameState, 'ai', ability, card);
+      let aim = aimed ? policy : aiSingleTargetFor(gameState, 'ai', ability, card);
       if (aim === null) return;
+      // EDHREC cluster 137 — a pump sized by a count, or a doubled power,
+      // goes on a creature that can attack this turn, the biggest first
+      // (Basilisk Gate, The Skullspore Nexus); none, and it is kept.
+      const sizedPump = sizedPumpOf(ability.effects);
+      if (sizedPump && !isShrink(sizedPump) && aim.targetCardId) {
+        const spec = triggerTargetSpec(ability, card), statics = computeStatics(gameState);
+        const ready = battlefield.filter(c => attackReadyCard(gameState, c) && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+          (!spec || spec.legal(c, statics, gameState)) && (sizedPump.kind !== 'doublePower' || effectiveStats(gameState, c).power >= 1))
+          .sort((a, b) => effectiveStats(gameState, b).power - effectiveStats(gameState, a).power);
+        if (!ready.length) return;
+        aim = { ...aim, targetCardId: ready[0].instanceId };
+      }
       options.push({ card, ability, value: value + aimed, aim:{...aim,...(cost?.x?{xValue}:{})} });
     });
   });
@@ -1174,6 +1245,23 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana) on ${host.name}.`);
           break;
         }
+        // EDHREC cluster 137 — a spell sized by a count: held at a count of
+        // zero (its own draw aside), a shrink held unless it kills more of
+        // theirs (Mutilate, Olivia's Wrath), a pump sized by a count or a
+        // doubled power (Bulk Up, Fists of Flame) cast in the seat's own
+        // turn before combat, on a creature that can attack.
+        const countedEffects = compiledSpellEffects(card).flatMap(a => a.effects || []);
+        const sizedPump = sizedPumpOf(countedEffects);
+        {
+          if (countOnlyZero(countedEffects, gameState, card)) { thoughts.push(`Holding ${card.name} — X is 0 right now.`); continue; }
+          if (sizedPump?.kind === 'massPump' && isShrink(sizedPump) && massShrinkWorth(gameState, sizedPump, card) < 1) {
+            thoughts.push(`Holding ${card.name} — it would not kill more of their creatures than mine.`); continue;
+          }
+          if (sizedPump && !isShrink(sizedPump) && !(gameState.activePlayer === 'ai' &&
+            ['main1', 'beginCombat'].includes(normalizeStep(gameState.currentPhase)) && attackReady(gameState, sizedPump.kind === 'doublePower'))) {
+            thoughts.push(`Holding ${card.name} for its own attack.`); continue;
+          }
+        }
         const singleSpec=compiledSpellTargetSpec(card);
         // EDHREC — the target-power sweep (Chandra's Ignition): its own
         // creature by policy, and only when the sweep kills more than it costs.
@@ -1189,6 +1277,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const target=zoneTargetCandidates(gameState,{...singleSpec,zone:'battlefield',sourceCard:card},'ai')
             .filter(c=>(!singleSpec.ownSideOnly||c.owner==='ai')&&
               (polarity===POLARITY.HARM?c.owner!=='ai':polarity===POLARITY.GIFT?c.owner==='ai':true))
+            // EDHREC cluster 137 — a sized pump goes on a creature that attacks.
+            .filter(c=>!sizedPump||isShrink(sizedPump)||attackReadyCard(gameState,c))
             .sort((a,b)=>effectiveStats(gameState,b).power-effectiveStats(gameState,a).power||(b.cmc||0)-(a.cmc||0))[0];
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});

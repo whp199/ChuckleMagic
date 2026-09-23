@@ -68,6 +68,8 @@ import { attackersAimedAt } from '../engine/attackers';
 import { hasBanding } from '../engine/banding';
 import { canTransform, transformFace } from '../engine/transform';
 import { compileAbilities, compiledSpellTargetSpec, warpCostOf, dashCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
+import { countNoteFor } from '../engine/countNotes';
+import { seatOfPermanent } from '../engine/seats';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
@@ -427,7 +429,9 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
   if (activePlayer !== 'ai') activeLabel = legacy ? 'OPPONENT (Player)' : `OPPONENT (${seatShortOf(gameState, activePlayer)}, seat "${activePlayer}")`;
 
   // Format Helper: list cards in a zone
-  const formatZone = (cards, hideOracle = false) => {
+  // `asSeat`: the seat that would cast these cards (the AI's hand, a card it
+  // may cast from someone's exile); the count notes read from that seat.
+  const formatZone = (cards, hideOracle = false, asSeat = null) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
@@ -472,6 +476,13 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       // EDHREC cluster 136 — a transforming card's other face, so the model
       // knows what a transform turns it into.
       if (!hideOracle && canTransform(c)) desc += otherFaceNote(c);
+      // EDHREC cluster 137 — an ability sized by a count says the count as
+      // it stands (Basilisk Gate's Gates, Brass's Bounty's lands).
+      if (!hideOracle) {
+        const seat = asSeat || seatOfPermanent(gameState, c.instanceId) || c.owner || 'ai';
+        const notes = [...new Set(compileAbilities(c).map(a => countNoteFor(gameState, a, c, seat)).filter(Boolean))];
+        if (notes.length) desc += `\n   Now: ${notes.join('; ')}`;
+      }
       return desc;
     }).join('\n');
   };
@@ -605,8 +616,10 @@ ${(() => {
         let spendingHint = '';
         if(allocatedManaShape(ability))spendingHint=' (optional manaAllocation: {W:0,U:0,B:0,R:0,G:0}, with counts totaling X before mana multipliers; omit for automatic colors)';
         if (ability.borrowedGrant?.blueAsAnyColor && ability.borrowedGrant.controller === 'ai') spendingHint = ' (you may spend blue mana as mana of any color for this ability)';
+        const countNote = countNoteFor(gameState, ability, card, 'ai');
         rows.push(
           `[abilityId: ${ability.id}] on [ID: ${card.instanceId}] "${card.name}" — Cost: ${describeCost(ability) || 'none'} → ${ability.effectText || ability.raw}` +
+          (countNote ? ` [${countNote}]` : '') +
           (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '') + aimHint +
           spendingHint
         );
@@ -644,7 +657,7 @@ Casting your commander is often a strong play — do it when you can afford the 
   : `Commander "${commander.name}" is on the battlefield or elsewhere (NOT castable from the Command Zone right now).`)).join('\n\n') : 'Commander: None'}
 
 -- YOUR PRIVATE HAND (AI) --
-${formatZone(aiHand, false)}${additionalCastPrompt(gameState)}${opponents.flatMap(side => zoneOf(side, 'Hand').filter(c => isDrawRevealed(gameState, c)).map(c =>
+${formatZone(aiHand, false, 'ai')}${additionalCastPrompt(gameState)}${opponents.flatMap(side => zoneOf(side, 'Hand').filter(c => isDrawRevealed(gameState, c)).map(c =>
   `\nRevealed card in ${labelFor(side)}'s hand: ${c.name} (ID: ${c.instanceId}). Other cards in that hand remain private.`)).join('\n')}
 ${(() => {
   // 0.7.19 — cycling and typecycling. The ability list above walks the
@@ -703,7 +716,7 @@ ${(() => {
   return `
 -- CASTABLE FROM EXILE OR YOUR GRAVEYARD (AI) --
 These are NOT in your hand. ${castable.some(hasLandFace)?'Spells use CAST_SPELL and lands use PLAY_LAND, using the card id':'Each may be cast with CAST_SPELL using its id'}${castable.some(c => c.castPermission.free) ? ', and the free ones cost no mana' : ''}:
-${formatZone(castable, false)}`;
+${formatZone(castable, false, 'ai')}`;
 })()}
 ${(() => {
   // 0.7.22 ZM — "You may play lands from your graveyard" (Ramunap Excavator,
@@ -726,7 +739,7 @@ ${(() => {
   const playable = canPlayLandsFromTop(gameState.aiBattlefield) && hasLandFace(top);
   return `
 -- TOP CARD OF YOUR LIBRARY (AI, revealed by a permanent you control) --
-${formatZone([top], false)}${playable ? '\nIt is a land you may PLAY_LAND from the top of your library (counts as your land drop); use its id.' : ''}`;
+${formatZone([top], false, 'ai')}${playable ? '\nIt is a land you may PLAY_LAND from the top of your library (counts as your land drop); use its id.' : ''}`;
 })()}
 
 -- YOUR BATTLEFIELD (AI) --

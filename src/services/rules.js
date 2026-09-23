@@ -20,6 +20,7 @@ import { canCastAtInstantSpeed,printedCastTimingProblem } from '../engine/castin
 // types, 0.7.12 Z7's removed ones).
 import { effectiveTypeLine } from '../engine/replacements';
 import { cardColors, COLOR_LETTERS } from '../engine/colors';
+import { parseCountPhrase, countMatching } from '../engine/statics';
 import { activationRestrictionError, namedActivationLockError, withoutActivationLocks } from '../engine/namedActivations';
 
 /**
@@ -423,6 +424,23 @@ const colorsAmongPermanents = (cards,statics) => {
   });
   return seen;
 };
+// EDHREC cluster 137 — the X of "X mana of any one color, where X is …":
+// the source's power, the greatest power or toughness among the other
+// creatures you control, or a count of your permanents. Null when unreadable.
+const variableManaCount = (card, definition, ctx) => {
+  const own = [String(card.name || '').toLowerCase(), String(card.name || '').split(',')[0].toLowerCase()];
+  const power = definition.match(/^(.+)'s power$/);
+  if (power) return power[1] === 'this creature' || own.includes(power[1])
+    ? Math.max(0, getStats(card, ctx.staticsMap?.get(card.instanceId)).power) : null;
+  const greatest = definition.match(/^the greatest (power|toughness) among other creatures you control$/);
+  if (greatest) return (ctx.battlefield || [])
+    .filter(c => c.instanceId !== card.instanceId && !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, ctx.staticsMap)))
+    .reduce((best, c) => Math.max(best, Number(getStats(c, ctx.staticsMap?.get(c.instanceId))[greatest[1]]) || 0), 0);
+  const count = parseCountPhrase(definition);
+  if (!count || count.metric || count.zone !== 'battlefield' || count.of !== 'you') return null;
+  return countMatching((ctx.battlefield || []).filter(c => !count.excludeSelf || c.instanceId !== card.instanceId), count, ctx.staticsMap);
+};
+
 const countedManaType = (card,word,statics) => {
   if(card.phasedOut)return false;
   const creatureType=CREATURE_TYPES.find(t=>t.toLowerCase()===word.toLowerCase());
@@ -722,6 +740,17 @@ export const getManaProduction = (card, ctx = {}) => {
       if (n > 0 || ctx.includeZeroMana) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, cost, restriction));
       continue;
     }
+    // EDHREC cluster 137 — "Add X mana of any one color, where X is <a size>"
+    // (Sanctum Weaver's enchantments, Kami of Whispered Hopes's power,
+    // Baldur's Gate's other Gates, Arbor Adherent's greatest toughness). An X
+    // this cannot read (The Core's graveyard) adds NOTHING — never the one
+    // mana the any-colour arm below would make of it.
+    const xWhere = clauseLower.match(/^x mana of any one colou?r, where x is (.+)$/);
+    if (xWhere) {
+      const n = variableManaCount(card, xWhere[1], ctx);
+      if (n !== null && (n > 0 || ctx.includeZeroMana)) ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: n }, cost, restriction));
+      continue;
+    }
     // "any color", optionally restricted to the commander's color identity
     if (clauseLower.includes('any color') || clauseLower.includes('any one color')) {
       const colors = clauseLower.includes("commander's color identity") && Array.isArray(ctx.commanderIdentity)
@@ -757,6 +786,15 @@ export const getManaProduction = (card, ctx = {}) => {
         : own;
       const count = both.filter(c => word==='permanent'?!c.phasedOut:countedManaType(c,word,ctx.staticsMap)).length;
       pushOption({ ...emptyBundle(), [color]: count }, cost, restriction);
+      continue;
+    }
+    // EDHREC cluster 137 — a count with an adjective ("{B} for each basic
+    // Swamp you control", Cabal Stronghold), through the shared vocabulary.
+    const forEachCount = !forEachMatch && clauseLower.match(/^\{([wubrgc])\}\s+for each (.+ you control)$/);
+    if (forEachCount) {
+      const count = parseCountPhrase(forEachCount[2]);
+      if (!count || count.metric || count.zone !== 'battlefield' || count.of !== 'you' || count.excludeSelf) continue;
+      pushOption({ ...emptyBundle(), [forEachCount[1].toUpperCase()]: countMatching(ctx.battlefield || [], count, ctx.staticsMap) }, cost, restriction);
       continue;
     }
     if (equalPowerMatch) {

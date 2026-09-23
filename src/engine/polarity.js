@@ -84,6 +84,19 @@ export const atomPolarity = (e) => {
     // kind with Pia Nalaar (+1/+0). The numbers decide, not the name.
     case 'pump':
       return ((e.power ?? 0) < 0 || (e.toughness ?? 0) < 0) ? POLARITY.HARM : POLARITY.GIFT;
+    // EDHREC cluster 137 — the X-sized pumps by their sign, a doubled power
+    // as a gift, and damage aimed at a creature as harm (Kabira Takedown).
+    case 'pumpX':
+      return (e.sign ?? 1) < 0 ? POLARITY.HARM : POLARITY.GIFT;
+    case 'targetPumpGrant': {
+      const sign = h => h === 'X' ? 1 : Number(h) || 0;
+      const p = e.power === 'X' ? (e.powerSign ?? 1) : sign(e.power), t = e.toughness === 'X' ? (e.toughnessSign ?? 1) : sign(e.toughness);
+      return p < 0 || t < 0 ? POLARITY.HARM : POLARITY.GIFT;
+    }
+    case 'doublePower':
+      return POLARITY.GIFT;
+    case 'damage':
+      return POLARITY.HARM;
     // Rite of Replication's copy belongs to the CASTER, so the best aim is the
     // biggest creature ANYWHERE and opponent-first is already right. Deliberate
     // UNKNOWN rather than a fourth verdict nothing else would use.

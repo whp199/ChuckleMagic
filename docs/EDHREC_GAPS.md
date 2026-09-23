@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 136
+# EDHREC gaps after cluster 137
 
 The fixed top-1,000 audit has 37 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -442,6 +442,22 @@ The fixed set is unchanged; the supplied corpus gains Kefka. The live top
 3,000 reads 2,332/3,000 and 4,630/5,935 (The Core's X mana is credited but
 makes one mana — the X-mana family is a known over-credit). Rooms are next
 in line for this family.
+
+[Cluster 137](milestones/edhrec-counts-137.md) serves **counts that size an
+effect**:
+- the shared count's adjectives and the X vocabulary's tallies and powers;
+- counts read as their effect applies (`COUNT_SIZED`);
+- count-sized tokens, damage, life, mill and pumps (Brass's Bounty, Elven
+  Ambush, Garruk, Mycoloth, Thalisse, The Battle of Bywater, Kabira Takedown,
+  Consuming Corruption, Arabella, The Water Crystal, Basilisk Gate, Tyvar,
+  Olivia's Wrath, Mutilate, Summon: Titan, Fists of Flame, Xenagos);
+- doubled powers (Bulk Up, Unleash Fury, Legion Leadership, The Skullspore
+  Nexus, Two-Handed Axe, Tifa Lockhart, Thrakkus);
+- the counts the audit credited while the game made the wrong amount
+  (counters, tokens, X mana, the swallowing damage template).
+
+The fixed set is unchanged; the live top 3,000 reads 2,353/3,000 and
+4,660/5,935.
 
 The fixed set now has 976 executable buckets and 1,782/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

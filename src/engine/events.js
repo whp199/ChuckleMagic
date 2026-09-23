@@ -1684,6 +1684,11 @@ const entryQualifierReadable = text => {
 };
 export const triggerReachable = (card, ability) => {
   if (/\benters\b/i.test(ability?.trigger || '') && !entryQualifierReadable(ability.trigger)) return false;
+  // EDHREC cluster 137 — a header that folds in an optional instruction and a
+  // reflexive trigger ("Whenever you attack, you may sacrifice another
+  // creature. When you do", Caesar) fires the payoff on the event alone: the
+  // instruction is never asked. Unreachable until something reads it.
+  if (/\.\s*when you do$/i.test(String(ability?.trigger || '').trim())) return false;
   // Tap records capture this compiled ability through every payment and tap path.
   if(selfTapDamage(ability)||selfManaTapToken(ability))return true;
   if(ability.sacrificeReturn)return true;

@@ -2406,7 +2406,23 @@ const COUNT_SCOPE_ALT = Object.keys(COUNT_ZONES).map(escapeRe).join('|');
 // Tarmogoyf's "card types among cards in all graveyards" out: its noun
 // tokenizes to four words and single-noun discipline refuses it.
 const COUNT_PHRASE_RE =
-  new RegExp(`^(attacking |tapped |untapped )?([\\w'/, ]+?)\\s+(${COUNT_SCOPE_ALT})$`, 'i');
+  new RegExp(`^(attacking |tapped |untapped )?([\\w'/, -]+?)\\s+(${COUNT_SCOPE_ALT})$`, 'i');
+
+// EDHREC cluster 137 — the closed list of adjectives a count may put before
+// its noun: a colour ("green creature", Freyalise), "colorless" (Tomb of the
+// Spirit Dragon), "legendary", "basic" (Cabal Stronghold's "basic Swamp"),
+// "snow", "token"/"nontoken", "non<card type>", "non-<creature type>". Each is
+// checked by matchesCount; any other leading word stays part of the noun,
+// which the single-noun discipline below then refuses.
+const COUNT_QUALIFIER_WORDS = new Set(['white', 'blue', 'black', 'red', 'green', 'colorless', 'multicolored', 'legendary', 'basic', 'snow', 'token']);
+const COUNT_NON_TYPES = new Set(['land', 'creature', 'artifact', 'enchantment', 'planeswalker']);
+const CREATURE_TYPE_LOWER = new Set(creatureTypeCatalog.types.map(type => type.toLowerCase()));
+const countQualifierOf = (word) => {
+  if (COUNT_QUALIFIER_WORDS.has(word)) return { word };
+  if (word === 'nontoken') return { word: 'token', neg: true };
+  const non = word.match(/^non-?([a-z'-]+)$/);
+  return non && (COUNT_NON_TYPES.has(non[1]) || CREATURE_TYPE_LOWER.has(non[1])) ? { word: non[1], neg: true } : null;
+};
 
 // Skemfar Shadowsage's X. Not a zone count at all — a max over the subtypes of
 // one battlefield — so it is a named metric rather than a scope, and it is
@@ -2468,6 +2484,17 @@ export const parseCountPhrase = (phrase) => {
     if (z.zone !== 'battlefield') return null;
     noun = noun.replace(/^other\s+/, '');
   }
+  const qualifiers = [];
+  for (;;) {
+    const [head, ...rest] = noun.split(/\s+/);
+    const q = rest.length ? countQualifierOf(head) : null;
+    if (!q) break;
+    qualifiers.push(q);
+    noun = rest.join(' ');
+  }
+  // "creature tokens" (and "Treasure tokens"): the noun, as tokens.
+  const tokenTail = noun.match(/^([\w'-]+) tokens?$/);
+  if (tokenTail && !/^cards?$/.test(tokenTail[1])) { qualifiers.push({ word: 'token' }); noun = tokenTail[1]; }
   // 0.8.0 S5 — "artifact and/or enchantment you control" (All That Glitters):
   // a UNION of two type nouns, each of which must be a single readable word.
   // A plain "and" stays refused — "artifact and enchantment" would mean a
@@ -2496,6 +2523,7 @@ export const parseCountPhrase = (phrase) => {
     filter,
     excludeSelf: excludeSelf || undefined,
     ...(named ? { name: named } : {}),
+    ...(qualifiers.length ? { qualifiers } : {}),
     tapped: qualifier === 'tapped' ? true : qualifier === 'untapped' ? false : null,
     attacking: qualifier === 'attacking' ? true : null
   };
@@ -2569,10 +2597,26 @@ export const selfCountBoostServed = (sentence) => !!selfCountBoostOf(sentence);
  */
 const countFilterMatches = (card, word, statics = null) => {
   if (/^permanents?$/i.test(word)) return true; // typeLines never say "permanent"
+  // EDHREC cluster 137 — a token copy carries the copied type line, so
+  // "tokens" is the token flag, never a type-line word.
+  if (/^tokens?$/i.test(word)) return !!card?.isToken;
   const tl = effectiveTypeLine(card,statics).toLowerCase();
+  const candidates = singularCandidates(String(word).toLowerCase());
+  if (candidates.some(cand => new RegExp(`\\b${escapeRe(cand)}s?\\b`, 'i').test(tl))) return true;
+  // The type catalog (a Changeling is every creature type) only for a noun
+  // that is a creature type: nothing else can be in its answer.
+  if (!candidates.some(cand => CREATURE_TYPE_LOWER.has(cand))) return false;
   const types=creatureTypeNames(card,statics).map(t=>t.toLowerCase());
-  return singularCandidates(String(word).toLowerCase())
-    .some(cand => types.includes(cand)||new RegExp(`\\b${escapeRe(cand)}s?\\b`, 'i').test(tl));
+  return candidates.some(cand => types.includes(cand));
+};
+
+const countQualifierHolds = (card, { word }, statics) => {
+  if (word === 'token') return !!card?.isToken;
+  if (COLOR_LETTER[word]) return cardColors(card, statics).has(word);
+  if (word === 'colorless') return cardColors(card, statics).size === 0;
+  if (word === 'multicolored') return cardColors(card, statics).size > 1;
+  if (CREATURE_TYPE_LOWER.has(word) && !COUNT_NON_TYPES.has(word)) return creatureTypeNames(card, statics).some(type => type.toLowerCase() === word);
+  return new RegExp(`\\b${escapeRe(word)}\\b`, 'i').test(effectiveTypeLine(card, statics));
 };
 
 const sameText = (a, b) => String(a || '').toLowerCase().replace(/[‘’]/g, "'").trim() ===
@@ -2585,6 +2629,7 @@ const matchesCount = (card, count, statics = null) => {
   } else if (count.filter && !countFilterMatches(card, count.filter, statics)) return false;
   // 0.8.4 S18 — "creatures named Biovisionary": the whole name, as printed.
   if (count.name && !sameText(card?.name, count.name)) return false;
+  if (count.qualifiers && !count.qualifiers.every(q => countQualifierHolds(card, q, statics) !== !!q.neg)) return false;
   if (count.tapped === true && !card.tapped) return false;
   if (count.tapped === false && card.tapped) return false;
   if (count.attacking && card.attacking !== true) return false;

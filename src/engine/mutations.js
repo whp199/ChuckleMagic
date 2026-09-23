@@ -95,7 +95,7 @@ import { canRegenerate, regenerateCard } from './regeneration';
 import { endBestow } from './bestow';
 import {deathDestination,deathExileCard} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter } from './abilities';
+import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount } from './abilities';
 import { policySearchPicks } from './searchPolicy';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
@@ -2768,6 +2768,35 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
           updated = applyMutations(withLogs, mut.then || [], who, { ...ctx, resolvingCard: null });
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
+
+        // EDHREC cluster 137 — an effect sized by a count read NOW (CR
+        // 608.2h): the parts were emitted at a unit X, and each listed field
+        // is scaled by the count on the board as it stands, after the
+        // ability's earlier instructions (Assemble the Legion's new muster
+        // counter, The Battle of Bywater's wipe, Fists of Flame's draw).
+        // Zero is a deliberate nothing, logged; an unreadable count applies
+        // nothing.
+        case 'COUNT_SIZED': {
+          const who = mut.controller || controller;
+          const name = mut.sourceCard?.name || 'This ability';
+          const x = resolveXAmount(mut.xFrom, { state: updated, controller: who, sourceCard: mut.sourceCard || null,
+            targetId: mut.targetId ?? null, subjectSide: mut.subjectSide ?? null });
+          if (!Number.isFinite(x)) { logs.push(`${name}: its count cannot be read — no effect.`); break; }
+          const parts = (mut.parts || []).filter(p => p?.mutation && p.mutation.type !== 'COUNT_SIZED');
+          // At zero, only what X does not size still happens: Fists of
+          // Flame's trample at +0/+0, a fixed half of a pump.
+          const kept = x > 0 ? parts : parts.filter(p => p.mutation.type === 'GRANT_TEMP' &&
+            ((p.mutation.flags || []).length || (p.mutation.protection || []).length ||
+              ['tempPower', 'tempToughness'].some(f => !(f in (p.scale || {})) && Number(p.mutation[f]))));
+          if (x <= 0) logs.push(`${name}: X=0${kept.length ? '.' : ' — no effect.'}`);
+          if (!kept.length) break;
+          const sized = kept.map(p => ({ ...p.mutation, ...Object.fromEntries(Object.entries(p.scale || {}).map(([field, unit]) => [field, unit * Math.max(0, x) + 0])) }));
+          const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+          updated = applyMutations(withLogs, sized, who, { ...ctx, resolvingCard: null });
           logs.push(...(updated.logHistory || []));
           updated = { ...updated, logHistory: [] };
           break;

@@ -482,7 +482,10 @@ const classify = (card, engine) => {
   // is the shared answer, refusals included: a card with one unreadable mode
   // returns null and stays honestly silent, which is three of the four modal
   // abilities in the shipped decks.
-  if (compileAbilities(card).some(a => engine.abilities.modalAbilityClause?.(a))) {
+  // EDHREC cluster 137 — and only a trigger whose event the bus delivers
+  // (Caesar's reflexive header is not).
+  if (compileAbilities(card).some(a => engine.abilities.modalAbilityClause?.(a) &&
+    (a.kind !== 'triggered' || (engine.events?.triggerReachable ? engine.events.triggerReachable(card, a) : true)))) {
     return { bucket: 'abilityExecutes', executable: true };
   }
 
@@ -1102,7 +1105,9 @@ const classifyFaceAbilities = (card, engine) => {
     if (engine.auras?.isAura?.(card) && /^enchant\b/i.test((a.raw || '').trim())) {
       return { text, served: true, by: 'auras' };
     }
-    if (A.modalAbilityClause?.(a)) return { text, served: true, by: 'modal' };
+    // EDHREC cluster 137 — a modal trigger is served only when its event is
+    // (Caesar's "you may sacrifice another creature. When you do" header).
+    if (A.modalAbilityClause?.(a) && (a.kind !== 'triggered' || triggerIsReachable(card, a))) return { text, served: true, by: 'modal' };
     // 0.6.5 K2 — the SAME reachability gate the card-level measure applies. A
     // decision rung is keyed off the trigger's event, so a trigger the bus can
     // never deliver is not served by it however well its text compiles.
