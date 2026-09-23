@@ -2561,6 +2561,16 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   if(isCast&&compiledSpellTargetSpec(stackItem.card)?.battlefieldIdentity)stackItem={...stackItem,
     spellTargetEnteredAt:findPermanent(state,stackItem.targetCardId)?.card.enteredAt??null};
   if(isCast&&(stackItem.card.graveyardArrivalId||stackItem.card.sacrificeReturn)){const card={...stackItem.card};delete card.graveyardArrivalId;delete card.sacrificeReturn;stackItem={...stackItem,card};}
+  // EDHREC cluster 133 — a cast spell is a new object: a granted flashback and
+  // a graveyard cast window are spent (the stack item carries exileOnResolve).
+  if(isCast&&(stackItem.card.flashbackGrant||stackItem.card.castPermission?.zone==='graveyard')){const card={...stackItem.card};delete card.flashbackGrant;if(card.castPermission?.zone==='graveyard')delete card.castPermission;stackItem={...stackItem,card};}
+  // EDHREC cluster 133 — Torrential Gearhulk's cast: exiled only instead of the graveyard.
+  if(isCast&&state.pendingResolutionCast?.exileCast&&state.pendingResolutionCast.cardIds.includes(stackItem.card.instanceId))
+    stackItem={...stackItem,exileOnResolve:true,exileScope:'graveyard'};
+  // EDHREC cluster 133 — the exile rides the CARD while it is on the stack
+  // (castFaces.castExileFor), so every filing handed it honours it.
+  if(isCast&&stackItem.exileOnResolve&&!stackItem.card?.isCopy)
+    stackItem={...stackItem,card:{...stackItem.card,castExile:stackItem.exileScope==='graveyard'?'graveyard':'any'}};
   if(isCast&&state.pendingResolutionCast?.suspendHaste&&state.pendingResolutionCast.cardIds.includes(stackItem.card.instanceId)&&
     /\bcreature\b/i.test(stackItem.card.typeLine||''))stackItem={...stackItem,card:{...stackItem.card,suspendHaste:{controller:stackItem.controller}}};
   if(isCast&&stackItem.castFrom==='exile'){

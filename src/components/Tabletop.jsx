@@ -167,7 +167,7 @@ import {
   canActivateLoyalty, markLoyaltyActivated,
   planeswalkersOn
 } from '../engine/planeswalkers';
-import { resolveScriptedItem, resolveWithFallback, resolveAutomaticCastChoice, legalTargetsForSpec, keepSacrificePolicy } from '../engine/resolution';
+import { resolveScriptedItem, resolveWithFallback, applyEnactorResolution, resolveAutomaticCastChoice, legalTargetsForSpec, keepSacrificePolicy } from '../engine/resolution';
 import { getEffectTargetSpec } from '../engine/effects';
 import { isAiHandRevealed, isPlayerHandRevealed } from '../engine/visibility';
 import { resolveLandChoice } from '../engine/landEntry';
@@ -4697,7 +4697,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.8.4 S16 — nor a COPY of a spell, which ceases to exist (CR 707.10a).
       if (card && !card.isTrigger && !card.isAbility && !card.isCopy && card.typeLine !== "Triggered Ability" && card.typeLine !== "Activated Ability") {
         // EDHREC cluster 129 — an Adventure (Fertile Footsteps) goes on an adventure.
-        const filed = resolvedSpellFiling(card, 'player');
+        const filed = resolvedSpellFiling(card, 'player', { exileOnResolve: !!librarySearch.exileOnResolve });
         const fileKey = filed.zone === 'Exile' ? 'playerExile' : 'playerGraveyard';
         updated[fileKey] = [...(updated[fileKey] || []), filed.card];
         logs.push(filed.line);
@@ -5435,7 +5435,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (card.isCopy) {
         logs.push(`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`);
       } else {
-        const filed = resolvedSpellFiling(card, 'player');
+        const filed = resolvedSpellFiling(card, 'player', { exileOnResolve: !!brainstormState?.resolveItem?.exileOnResolve });
         const fileKey = filed.zone === 'Exile' ? 'playerExile' : 'playerGraveyard';
         updated[fileKey] = [...(updated[fileKey] || []), filed.card];
         logs.push(filed.line);
@@ -5739,6 +5739,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // stamp that outlives its zone drove an unlimited re-cast loop. This one
       // is consumed by disposal and dies with the item.
       ...((exileOnResolve || card.castPermission?.exileOnResolve) ? { exileOnResolve: true } : {}),
+      // EDHREC cluster 133 — the creatures sacrificed to cast it (Dread
+      // Return's flashback): chosen after its target, never its target.
+      ...(addlChoice?.sacrificeIds?.length ? { costSacrificedIds: [...addlChoice.sacrificeIds] } : {}),
+      // EDHREC cluster 133 — Dire Fleet Daredevil's exile replaces only the graveyard.
+      ...(!exileOnResolve && card.castPermission?.exileOnResolve && card.castPermission.exileScope ? { exileScope: card.castPermission.exileScope } : {}),
       ...(wasEvoked ? { evoked: true } : {}),
       ...(wasImpended ? { impended: true } : {}),
       // EDHREC cluster 109 — a cast through Conduit of Worlds' window locks
@@ -5982,12 +5987,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   const executeCastSpell = (card, isKicked = false, explicitTargetId = null, addlChoice = null, { isOverloaded = false, skipOverload = false } = {}) => {
     const castState = gameStateRef.current || gameState;
-    const fromGraveyard=castState.playerGraveyard?.some(c=>c.instanceId===card.instanceId);
+    // EDHREC cluster 133 — a resolution cast from the graveyard (Torrential
+    // Gearhulk's free cast) is its own permission: no flashback route.
+    const fromGraveyard=castState.playerGraveyard?.some(c=>c.instanceId===card.instanceId)&&!resolutionCastAllowed(castState,card,'player');
     const graveRoutes=fromGraveyard?graveyardCastOptions(card,castState,'player'):[];
+    // EDHREC cluster 133 — every additional cost said (Deep Analysis's life, Dread Return's sacrifice).
+    const routeCost=c=>c.kind==='exile'?` + exile ${c.count} ${c.other?'other ':''}graveyard card${c.count===1?'':'s'}`:
+      c.kind==='discard'?` + discard ${c.amount||1} ${c.filter||'card'}${(c.amount||1)===1?'':'s'}`:c.kind==='life'?` + pay ${c.amount} life`:
+      c.kind==='sacrifice'?` + sacrifice ${c.count||1} ${c.filter||'permanent'}`:'';
     if(fromGraveyard&&!card.graveyardMode&&graveRoutes.length>1){
       setCastCostChoice({mode:'graveyard',card,isKicked,explicitTargetId,addlChoice,
         options:graveRoutes.map((option,optionIndex)=>({ ...option,optionIndex,available:true,
-          label:`${option.id.startsWith('granted-')?'Granted ':''}${option.keyword}: ${formatManaCost(option.cost)}${option.additionalCosts?.map(c=>c.kind==='exile'?` + exile ${c.count} other graveyard cards`:c.kind==='discard'?' + discard a land':'').join('')||''}` }))});
+          label:`${option.id.startsWith('granted-')?'Granted ':''}${option.keyword}: ${formatManaCost(option.cost)}${option.additionalCosts?.map(routeCost).join('')||''}` }))});
       return;
     }
     if(fromGraveyard&&!card.graveyardMode&&graveRoutes.length===1)card={...card,graveyardMode:graveRoutes[0].id};
@@ -7744,7 +7755,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // wrapper is: it ceases to exist (CR 707.10a).
             const wrapper = card.isTrigger || card.isAbility;
             // EDHREC cluster 129 — an Adventure goes on an adventure instead.
-            const filed = wrapper || card.isCopy ? null : resolvedSpellFiling(card, itemToResolve.controller);
+            const filed = wrapper || card.isCopy ? null : resolvedSpellFiling(card, itemToResolve.controller, { exileOnResolve: !!itemToResolve.exileOnResolve });
             const fileKey = filed?.zone === 'Exile' ? graveKey.replace(/Graveyard$/, 'Exile') : graveKey;
             return {
               ...prev,
@@ -7860,7 +7871,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 itemToResolve.controller, { tokensData })
               : { ...prev, stack: newStack };
             // EDHREC cluster 129 — an Adventure goes on an adventure instead.
-            const chooseFiled = binned ? resolvedSpellFiling(card, itemToResolve.controller) : null;
+            const chooseFiled = binned ? resolvedSpellFiling(card, itemToResolve.controller, { exileOnResolve: !!itemToResolve.exileOnResolve }) : null;
             const chooseFileKey = chooseFiled?.zone === 'Exile' ? chooseGraveKey.replace(/Graveyard$/, 'Exile') : chooseGraveKey;
             return {
               ...chooseBase,
@@ -7998,8 +8009,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       setGameState(prev => {
         if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-        const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
-        let nextState = applyEnactorMutations({ ...prev, stack: newStack }, accepted, itemToResolve.controller, card);
+        // EDHREC cluster 133 — the engine helper, which honours exile-on-resolve.
+        let nextState = applyEnactorResolution(prev, itemToResolve, accepted, { tokensData });
         rejected.forEach(r => {
           nextState = { ...nextState, logHistory: [...nextState.logHistory, `[Validator] Rejected enactor mutation: ${r.reason}`] };
         });

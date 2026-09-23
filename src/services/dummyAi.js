@@ -758,8 +758,24 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     }
     const castState = gameState;
     if (!resolutionCardId) {
+      // EDHREC cluster 133 — the graveyard routes, judged like the hand: a
+      // counterspell waits for a response; a route that sacrifices creatures
+      // (Dread Return) only when the creature it brings back is worth more
+      // than the ones it costs; a life cost (Deep Analysis) only with a
+      // cushion of 10 life after it.
+      const graveCreatures = (gameState.aiGraveyard || []).filter(c => /\bcreature\b/i.test(c.typeLine || ''));
+      const bestReturn = Math.max(0, ...graveCreatures.map(c => spellManaValue({ ...c, xValue: 0 })));
+      const worthRoute = option => (option.additionalCosts || []).every(c => {
+        if (c.kind === 'life') return (Number(gameState.aiLife) || 0) - c.amount >= 10;
+        if (c.kind !== 'sacrifice') return true;
+        const pool = (gameState.aiBattlefield || []).filter(p => /\bcreature\b/i.test(p.typeLine || '') && !p.phasedOut)
+          .map(p => p.isToken ? 0 : spellManaValue({ ...p, xValue: 0 })).sort((a, b) => a - b);
+        return pool.length >= (c.count || 1) && graveCreatures.length > 0 && bestReturn > pool.slice(0, c.count || 1).reduce((n, v) => n + v, 0);
+      });
       (gameState.aiGraveyard || []).forEach(card => {
+        if (held(card)) return;
         for(const option of graveyardCastOptions(card,gameState,'ai')) {
+          if (!worthRoute(option)) continue;
           candidates.push({card:{...card,graveyardMode:option.id},cost:effectiveCost(card,option.cost,gameState,'ai')});
         }
       });

@@ -1,0 +1,522 @@
+{
+ "source": "Scryfall oracle text via the local card cache",
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Snapcaster Mage",
+   "typeLine": "Creature — Human Wizard",
+   "rulesText": "Flash\nWhen this creature enters, target instant or sorcery card in your graveyard gains flashback until end of turn. The flashback cost is equal to its mana cost. (You may cast that card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Flash"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Flashback",
+   "typeLine": "Instant",
+   "rulesText": "Target instant or sorcery card in your graveyard gains flashback until end of turn. The flashback cost is equal to its mana cost. (You may cast that card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Past in Flames",
+   "typeLine": "Sorcery",
+   "rulesText": "Each instant and sorcery card in your graveyard gains flashback until end of turn. The flashback cost is equal to its mana cost.\nFlashback {4}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Lier, Disciple of the Drowned",
+   "typeLine": "Legendary Creature — Human Wizard",
+   "rulesText": "Spells can't be countered.\nEach instant and sorcery card in your graveyard has flashback. The flashback cost is equal to that card's mana cost.",
+   "manaCost": "{3}{U}{U}",
+   "cmc": 5,
+   "power": "3",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Deep Analysis",
+   "typeLine": "Sorcery",
+   "rulesText": "Target player draws two cards.\nFlashback—{1}{U}, Pay 3 life. (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Dread Return",
+   "typeLine": "Sorcery",
+   "rulesText": "Return target creature card from your graveyard to the battlefield.\nFlashback—Sacrifice three creatures. (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{2}{B}{B}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Momentary Blink",
+   "typeLine": "Instant",
+   "rulesText": "Exile target creature you control, then return it to the battlefield under its owner's control.\nFlashback {3}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Bulk Up",
+   "typeLine": "Instant",
+   "rulesText": "Double target creature's power until end of turn.\nFlashback {4}{R}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback",
+    "Double"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Army of the Damned",
+   "typeLine": "Sorcery",
+   "rulesText": "Create thirteen tapped 2/2 black Zombie creature tokens.\nFlashback {7}{B}{B}{B} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{5}{B}{B}{B}",
+   "cmc": 8,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Echo of Eons",
+   "typeLine": "Sorcery",
+   "rulesText": "Each player shuffles their hand and graveyard into their library, then draws seven cards.\nFlashback {2}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{4}{U}{U}",
+   "cmc": 6,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Galvanic Iteration",
+   "typeLine": "Instant",
+   "rulesText": "When you next cast an instant or sorcery spell this turn, copy that spell. You may choose new targets for the copy.\nFlashback {1}{U}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{U}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "R",
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Torrential Gearhulk",
+   "typeLine": "Artifact Creature — Construct",
+   "rulesText": "Flash\nWhen this creature enters, you may cast target instant card from your graveyard without paying its mana cost. If that spell would be put into your graveyard, exile it instead.",
+   "manaCost": "{4}{U}{U}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Flash"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Think Twice",
+   "typeLine": "Instant",
+   "rulesText": "Draw a card.\nFlashback {2}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{1}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Faithless Looting",
+   "typeLine": "Sorcery",
+   "rulesText": "Draw two cards, then discard two cards.\nFlashback {2}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Counterspell",
+   "typeLine": "Instant",
+   "rulesText": "Counter target spell.",
+   "manaCost": "{U}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Opt",
+   "typeLine": "Instant",
+   "rulesText": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+   "manaCost": "{U}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Scry"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Fire // Ice",
+   "typeLine": "Instant",
+   "rulesText": "Fire deals 2 damage divided as you choose among one or two targets.",
+   "manaCost": "{1}{R} // {1}{U}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R",
+    "U"
+   ],
+   "layout": "split",
+   "backRulesText": "Tap target permanent.\nDraw a card.",
+   "cardFaces": [
+    {
+     "name": "Fire",
+     "keywords": [],
+     "typeLine": "Instant",
+     "rulesText": "Fire deals 2 damage divided as you choose among one or two targets.",
+     "manaCost": "{1}{R}"
+    },
+    {
+     "name": "Ice",
+     "keywords": [],
+     "typeLine": "Instant",
+     "rulesText": "Tap target permanent.\nDraw a card.",
+     "manaCost": "{1}{U}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Unburial Rites",
+   "typeLine": "Sorcery",
+   "rulesText": "Return target creature card from your graveyard to the battlefield.\nFlashback {3}{W} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+   "manaCost": "{4}{B}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Flashback"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Hill Giant",
+   "typeLine": "Creature — Giant",
+   "rulesText": "",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Serra Angel",
+   "typeLine": "Creature — Angel",
+   "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_25",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_26",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_27",
+   "owner": "player",
+   "name": "Divination",
+   "typeLine": "Sorcery",
+   "rulesText": "Draw two cards.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

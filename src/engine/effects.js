@@ -1369,7 +1369,10 @@ export const EFFECT_REGISTRY = [
       const own = asSeat(controller, 'ai');
       const piles = reanimatePiles(state, source, controller);
       const pileOf = (seat) => (state[zoneKey(seat, 'Graveyard')] || []);
-      const creatures = reanimateCandidates(state, source, controller);
+      // EDHREC cluster 133 — a creature sacrificed to cast this spell was on
+      // the battlefield when its target was chosen (CR 601.2c before 601.2h).
+      const sacrificedForCast = new Set(item.costSacrificedIds || []);
+      const creatures = reanimateCandidates(state, source, controller).filter(c => !sacrificedForCast.has(c.instanceId));
 
       if (creatures.length === 0) {
         const where = piles.length > 2 ? 'any' : 'either';

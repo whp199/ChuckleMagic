@@ -1287,6 +1287,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      and its inherent triggers, never actor narration.
       //   RING_TEMPTS        EDHREC cluster 131: emitted only by the compiled atom; a model minting one would level its own Ring and pick any bearer.
       //   GRANT_FLASH_UNTIL_NEXT_TURN  EDHREC cluster 132: Teferi's +1 only; a model minting it would cast sorceries at instant speed for free.
+      //   GRANT_FLASHBACK    EDHREC cluster 133: Snapcaster Mage, Flashback and Past in Flames only; a model minting it would recast its graveyard.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,
       //                     controller, mana permission, and expiry window.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine

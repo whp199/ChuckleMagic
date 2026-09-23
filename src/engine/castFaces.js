@@ -190,7 +190,26 @@ export const faceChoicesOf = (card, zone) => castableFaces(card, zone).map(index
 export const restoreCastFace = card => {
   if (!card) return card;
   const restored = restoreModalFront(restoreSplitFace(card));
-  return restored === card ? withoutChoice(card) : restored;
+  const out = restored === card ? withoutChoice(card) : restored;
+  // EDHREC cluster 133 — the stack-only exile mark never leaves the stack.
+  if (out?.castExile === undefined) return out;
+  const clean = { ...out };
+  delete clean.castExile;
+  return clean;
+};
+
+/**
+ * EDHREC cluster 133 — the exile a cast spell carries while it is on the
+ * stack (`card.castExile`, stamped as it is pushed): 'any' for flashback
+ * (CR 702.34a: every departure), 'graveyard' for "if that spell would be put
+ * into a graveyard, exile it instead" (Torrential Gearhulk, Dire Fleet
+ * Daredevil). On the CARD, so every filing that is handed the resolving
+ * card honours it without being told; restoreCastFace strips it.
+ */
+export const castExileFor = (card, to = 'graveyard') => {
+  const mark = card?.castExile;
+  if (!mark || card?.isCopy) return false;
+  return mark === 'any' ? to !== 'exile' : to === 'graveyard';
 };
 
 /** A resolving Adventure spell — the face of an adventurer, not a copy (CR 707.10a). */
@@ -217,7 +236,12 @@ export { physicalOf, splitFacesOf };
  * graveyard pick, the choose-one intake): an Adventure goes on an adventure,
  * anything else is the whole card in the graveyard.
  */
-export const resolvedSpellFiling = (card, controller) => isAdventureSpell(card)
+// EDHREC cluster 133 — `exileOnResolve`: a spell cast by flashback (or
+// another permission that exiles it) is exiled as it resolves (CR 702.34a),
+// on this filing path as on every other.
+export const resolvedSpellFiling = (card, controller, { exileOnResolve = castExileFor(card) } = {}) => isAdventureSpell(card)
   ? { zone: 'Exile', card: adventureExileCard(card, controller),
     line: `[Stack Resolve] "${card.name}" resolves and goes on an adventure.` }
-  : { zone: 'Graveyard', card: restoreCastFace(card), line: `[Stack Resolve] "${card.name}" resolves and moves to Graveyard.` };
+  : exileOnResolve
+    ? { zone: 'Exile', card: restoreCastFace(card), line: `[Stack Resolve] "${card.name}" resolves and is exiled by its casting permission.` }
+    : { zone: 'Graveyard', card: restoreCastFace(card), line: `[Stack Resolve] "${card.name}" resolves and moves to Graveyard.` };

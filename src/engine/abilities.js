@@ -5157,25 +5157,13 @@ export const needsVariableTargets = (card) => {
  * it is", so a graveyard card with printed flashback is invisible by
  * construction.
  *
- * DELIBERATELY NARROW, and the narrowness is a loop guard, not timidity.
- * Flashback exiles the card on resolution (CR 702.34a); miss that and the card
- * returns to the graveyard castable again, forever. Disposal happens at seven
- * different sites in this codebase, and only ONE of them — the compiled-spell
- * path — is patched by this change. So the option is offered only for a card
- * whose disposal provably goes through that path:
- *
- *   `compiledSpellEffects(card).length > 0`
- *
- * Measured over the corpus, that admits exactly Faithless Looting. Unburial
- * Rites and Momentary Blink are excluded because a REGISTRY entry serves them
- * and returns a request, so their disposal is the UI handler's unconditional
- * graveyard push — flashback there would be unbounded {3}{W} reanimation.
- * Ignite the Future is excluded because it falls to the enactor. Widening this
- * gate means patching the other six sites first; the countered-fizzle path is
- * the one a reviewer finds and the graveyardPick handler is the one that bites.
- *
- * A flashback line carrying any NON-mana cost also refuses — "Flashback—{1}{B},
- * Sacrifice a creature" is a cost this returns no shape for.
+ * EDHREC cluster 133 — the loop guard that once admitted only a compiled
+ * spell is retired. Flashback exiles the card as it resolves (CR 702.34a),
+ * and every disposal path now honours the stack item's `exileOnResolve`: the
+ * resolved-spell filing on the table's request handlers, the applier, the
+ * fallback, the enactor, a countered or fizzled spell and a copy's return to
+ * hand. A flashback cost with a non-mana part (Deep Analysis's life, Dread
+ * Return's sacrifice) is paid as additional costs.
  */
 export const escapeCostOf = card => {
   const line = String(card?.rulesText || '').split('\n').map(stripReminder)
@@ -5187,6 +5175,17 @@ export const escapeCostOf = card => {
   return { keyword: 'escape', cost: parseManaCost(match[1]), exileOnResolve: false,
     additionalCosts: [{ kind: 'exile', count, filter: 'card', zone: 'graveyard', other: true }],
     counters: counters ? toCount(counters[1]) || 0 : 0 };
+};
+
+/** EDHREC cluster 133 — who grants `card` flashback right now (the source's name), or null. */
+export const grantedFlashbackSource = (card,state,controller) => {
+  if(!state||!controller||!card)return null;
+  const live=(state[zoneKey(asSeat(controller,'ai'),'Graveyard')]||[]).find(c=>c.instanceId===card.instanceId);
+  if(!live||!/\b(?:instant|sorcery)\b/i.test(live.typeLine||'')||!live.manaCost||(splitFacesOf(live)||[]).length>1)return null;
+  const g=live.flashbackGrant;
+  if(g&&g.by===controller&&!permissionLapsed(g,state)&&live.graveyardObjectId===g.objectId)return g.sourceName||'a flashback grant';
+  const lier=graveyardGrants(state,live,controller).find(x=>x.keyword==='flashback');
+  return lier?'a flashback grant':null;
 };
 
 export const graveyardCastOptions = (card,state=null,controller=null) => {
@@ -5208,13 +5207,30 @@ export const graveyardCastOptions = (card,state=null,controller=null) => {
     options.push({ id: 'printed-aftermath', keyword: 'aftermath', cost: parseManaCost(face.manaCost || ''), exileOnResolve: true, alternative: true,
       face: aftermathIndex, faceName: face.name, faceText: String(face.rulesText || '').split('\n').filter(line => !/^aftermath\b/i.test(line)).join(' ') });
   }
+  // EDHREC cluster 133 — printed flashback on any instant or sorcery: every
+  // disposal path now honours `exileOnResolve` (the resolved-spell filing,
+  // the applier, the fallback, the enactor, a countered or fizzled spell, a
+  // copy's return to hand), so the loop guard that admitted only a compiled
+  // spell is retired. A non-mana flashback cost rides as additional costs.
   const fb=compileAbilities(card).find(a=>a.kind==='activated'&&a.keyword==='flashback');
-  const costs=fb?.costs||[];
-  if(costs.length===1&&costs[0].kind==='mana'&&costs[0].cost&&compiledSpellEffects(card).length>0)
-    options.push({id:'printed-flashback',keyword:'flashback',cost:costs[0].cost,exileOnResolve:true,alternative:true});
-  for(const grant of graveyardGrants(state,card,controller))options.push({id:`granted-${grant.keyword}`,keyword:grant.keyword,
-    cost:parseManaCost(card.manaCost),exileOnResolve:false,...(grant.keyword==='escape'?{alternative:true}:{}),
-    additionalCosts:grant.keyword==='escape'?[{kind:'exile',count:grant.exile,filter:'card',zone:'graveyard',other:true}]:[{kind:'discard',amount:1,filter:'land'}]});
+  if(fb&&fb.confidence!=='unparsed'&&/\b(?:instant|sorcery)\b/i.test(card.typeLine||'')){
+    const mana=(fb.costs||[]).find(c=>c.kind==='mana'&&c.cost),rest=(fb.costs||[]).filter(c=>c.kind!=='mana');
+    options.push({id:'printed-flashback',keyword:'flashback',cost:mana?.cost||parseManaCost(''),exileOnResolve:true,alternative:true,
+      ...(rest.length?{additionalCosts:rest}:{})});
+  }
+  for(const grant of graveyardGrants(state,card,controller)){
+    if(grant.keyword==='flashback')continue;
+    options.push({id:`granted-${grant.keyword}`,keyword:grant.keyword,
+      cost:parseManaCost(card.manaCost),exileOnResolve:false,...(grant.keyword==='escape'?{alternative:true}:{}),
+      additionalCosts:grant.keyword==='escape'?[{kind:'exile',count:grant.exile,filter:'card',zone:'graveyard',other:true}]:[{kind:'discard',amount:1,filter:'land'}]});
+  }
+  // EDHREC cluster 133 — a granted flashback (Snapcaster Mage's or Past in
+  // Flames' stamp until end of turn, Lier's standing grant): the card's own
+  // mana cost, exiled as it resolves; one route whichever grants it. A split
+  // card has no one mana cost to cast it for and gets no route.
+  const granted=grantedFlashbackSource(card,state,controller);
+  if(granted&&!options.some(o=>o.id==='granted-flashback'))
+    options.push({id:'granted-flashback',keyword:'flashback',cost:parseManaCost(card.manaCost),exileOnResolve:true,alternative:true,sourceName:granted});
   return options;
 };
 
@@ -6292,6 +6308,17 @@ export const parseEffectAtoms = (right) => {
   if (chain) return [{kind:'bounce',target:chain[1].toLowerCase(),raw:`Return target ${chain[1]} to its owner's hand`},
     {kind:'chainSacrifice',who:'targetController',what:'land',raw:wholeText},{kind:'chainCopy',mayRetarget:true,raw:wholeText}];
   if (/^exile target instant or sorcery card from an opponent'?s graveyard\. you may cast it this turn, and mana of any type can be spent to cast that spell\. if that spell would be put into a graveyard, exile it instead\.?$/i.test(wholeText)) return [{kind:'graveyardSpell',action:'borrowExile',audience:'opponent',raw:wholeText}];
+  // EDHREC cluster 133 — the flashback grants. Snapcaster Mage's entry and
+  // the Flashback instant: one target card of the caster's own; Past in
+  // Flames: every instant and sorcery card there as it resolves (CR 611.2c).
+  if (/^target instant or sorcery card in your graveyard gains flashback until end of turn\. the flashback cost is equal to its mana cost\.?$/i.test(wholeText))
+    return [{kind:'graveyardSpell',action:'grantFlashback',audience:'own',raw:wholeText}];
+  if (/^each instant and sorcery card in your graveyard gains flashback until end of turn\. the flashback cost is equal to its mana cost\.?$/i.test(wholeText))
+    return [{kind:'grantFlashbackAll',raw:wholeText}];
+  // EDHREC cluster 133 — Torrential Gearhulk: a free cast of the caster's own
+  // instant, exiled only in place of the graveyard (a bounce still goes home).
+  const gearhulk = wholeText.match(/^(?:you may )?cast target (instant|instant or sorcery) card from your graveyard without paying its mana cost\. if that spell would be put into your graveyard, exile it instead\.?$/i);
+  if (gearhulk) return [{kind:'graveyardSpell',action:'cast',audience:'own',types:gearhulk[1].toLowerCase().split(/\s+or\s+/),exileIfGraveyard:true,raw:wholeText}];
   if (/^return all artifact cards from your graveyard to the battlefield\. They gain haste until end of turn\.?$/i.test(wholeText)) return [{kind:'returnAllArtifacts',haste:true,raw:wholeText}];
   // EDHREC cluster 64 — the symmetric mass reanimation. "Each player returns
   // all creature cards from their graveyard" (Twilight's Call; Balthor with a
@@ -7706,6 +7733,25 @@ const classifyClause = (clause, card, index) => {
       targetSpec: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? { scope: 'ownCreature' } : null,
       confidence: 'exact'
     };
+  }
+
+  // EDHREC cluster 133 — flashback with a non-mana cost, written with a dash:
+  // "Flashback—{1}{U}, Pay 3 life." (Deep Analysis), "Flashback—Sacrifice
+  // three creatures." (Dread Return). The costs are paid as the card is cast
+  // from the graveyard (graveyardCastOptions: the mana as its cost, the rest
+  // as additional costs); a cost this engine cannot pay stays unparsed.
+  {
+    const fb = /^flashback\s*[—-]\s*(.+?)\.?$/i.exec(clause);
+    if (fb && !KEYWORD_COST_RE.test(clause)) {
+      const atoms = parseCostAtoms(fb[1]) || [];
+      // A count this engine can charge: an integer, never X ("Exile X blue
+      // cards", "Discard X cards" stay unparsed), and an exile with a number.
+      const counted = a => a.kind === 'mana' || (a.kind === 'life' || a.kind === 'discard' ? Number.isInteger(a.amount) && a.amount > 0 : Number.isInteger(a.count) && a.count > 0);
+      const ok = atoms.length > 0 && atoms.filter(a => a.kind === 'mana').length <= 1 &&
+        atoms.every(a => ['mana', 'life', 'sacrifice', 'discard', 'exile'].includes(a.kind) && !a.self && counted(a));
+      return { ...base, kind: 'activated', keyword: 'flashback', activationZone: 'graveyard', costs: ok ? atoms : [],
+        effects: [{ kind: 'flashback', raw: clause }], timing: 'instant', targetSpec: null, confidence: ok ? 'exact' : 'unparsed' };
+    }
   }
 
   // 0.7.19 — TYPECYCLING ("Basic landcycling {1}", "Plainscycling {2}",
@@ -12545,6 +12591,9 @@ export const toMutations = (ability, ctx = {}) => {
       // per-turn state the cast-timing check reads.
       case 'flashThisTurn':
         out.push({ type: 'GRANT_FLASH_THIS_TURN', controller, sourceName: sourceCard?.name || null });
+        break;
+      case 'grantFlashbackAll':
+        out.push({ type: 'GRANT_FLASHBACK', all: true, controller, sourceName: sourceCard?.name || null });
         break;
       case 'flashUntilNextTurn':
         out.push({ type: 'GRANT_FLASH_UNTIL_NEXT_TURN', controller, scope: e.scope, sourceName: sourceCard?.name || null });

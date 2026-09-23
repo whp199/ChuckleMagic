@@ -110,7 +110,7 @@ import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTy
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 // EDHREC cluster 113 — a split card's face leaving the stack is the whole card again.
-import { restoreCastFace, isAdventureSpell, adventureExileCard, withinManaValueCap } from './castFaces';
+import { restoreCastFace, isAdventureSpell, adventureExileCard, withinManaValueCap, castExileFor } from './castFaces';
 import { temptRing, RING_ABILITY_TEXT } from './theRing';
 import { ringBearerCandidates } from './ringPolicy';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, cardNameOptions, queueAsEntersChoices, nextAsEntersChoice, COLORS, CARD_TYPES } from './asEnters';
@@ -118,6 +118,7 @@ import { cardNameChoicesForCard, normalizeCardName } from './cardNames';
 import { goadStamp } from './goad';
 import {nextEffectTimestamp} from './effectTimestamps';
 import { becomeMonarch } from './monarch';
+import { leaveGraveyard } from './graveyardObject';
 // 0.7.19 — MILL stamps the turn it moved a card, which is the only memory this
 // engine has of "put there from their library this turn" (Captain N'ghathrod).
 import { turnOrdinal, windowExpiry, endStepKeyOf, phaseTriggerEventFor, phaseTriggerKey, normalizeStep, COMBAT_STEPS } from './phases';
@@ -586,6 +587,8 @@ const freshOnEntry = (card) => {
     // a blinked Morbid Opportunist is a new one and may trigger again.
     'oncePerTurnFired',
     'activationLimits',
+    // EDHREC cluster 133 — the stack's exile mark (a spell that became a permanent).
+    'castExile',
     // EDHREC — a hand imprint's stamps (Chrome Mox's colours) belong to the object
     // that exiled the card; a re-entering artifact has nothing imprinted (CR 400.7).
     'imprintedColors', 'imprintedName',
@@ -2030,7 +2033,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; return stripped;
           });
           if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
-          if (foundZone?.endsWith('Graveyard')) {foundCard={...foundCard};delete foundCard.graveyardObjectId;delete foundCard.graveyardArrivalId;delete foundCard.graveyardFromBattlefieldTurn;}
+          if (foundZone?.endsWith('Graveyard')) foundCard=leaveGraveyard(foundCard);
+          // EDHREC cluster 133 — read the stack card's exile mark before the filing strips it.
+          const stackCastExile = (foundZone === 'stack' || foundZone === 'resolving') && !foundCard.isCopy ? foundCard.castExile : undefined;
           if (to !== 'battlefield' && (foundZone === 'stack' || foundZone === 'resolving')) foundCard = restoreCastFace(endBestow(foundCard));
           if (foundZone?.endsWith('Exile') && foundCard.reboundId) {
             foundCard = { ...foundCard }; delete foundCard.reboundId;
@@ -2070,9 +2075,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           // Flashback replaces every departure from the stack, including a
           // spell's own instruction to return or shuffle itself elsewhere.
-          if ((foundZone === 'stack' || foundZone === 'resolving') && !foundCard.isCopy &&
-            ((ctx.exileOnResolve && resolvingCard?.instanceId === foundCard.instanceId) ||
-              (foundZone === 'stack' && updated.stack[foundIndex]?.exileOnResolve)) && to !== 'exile') {
+          // EDHREC cluster 133 — Torrential Gearhulk's exile replaces only the
+          // graveyard (`exileScope: 'graveyard'`): its spell bounced goes home.
+          const onlyGraveyard = (ctx.exileScope === 'graveyard' && resolvingCard?.instanceId === foundCard.instanceId) ||
+            (foundZone === 'stack' && updated.stack[foundIndex]?.exileScope === 'graveyard');
+          const markExile = stackCastExile && (stackCastExile === 'any' ? to !== 'exile' : to === 'graveyard');
+          if ((foundZone === 'stack' || foundZone === 'resolving') && !foundCard.isCopy && (markExile ||
+            (((ctx.exileOnResolve && resolvingCard?.instanceId === foundCard.instanceId) ||
+              (foundZone === 'stack' && updated.stack[foundIndex]?.exileOnResolve)) && to !== 'exile' && (!onlyGraveyard || to === 'graveyard')))) {
             to='exile';logs.push(`"${foundCard.name}" is exiled by its casting permission instead of leaving for another zone.`);
           }
           if(foundZone?.endsWith('Battlefield')&&to==='graveyard'&&deathDestination(updated,foundCard,zoneSide)==='Exile'){
@@ -2340,7 +2350,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const returning = (updated[graveKey] || []).filter(wanted);
           const ids = new Set(returning.map(c => c.instanceId));
           updated[graveKey] = (updated[graveKey] || []).filter(c => !ids.has(c.instanceId));
-          updated[handKey] = [...(updated[handKey] || []), ...returning];
+          updated[handKey] = [...(updated[handKey] || []), ...returning.map(leaveGraveyard)];
           const name = mut.sourceName ? `"${mut.sourceName}": ` : '';
           logs.push(returning.length
             ? `${name}${labelFor(seat)} returns ${returning.map(c => `"${c.name}"`).join(', ')} from their graveyard to their hand.`
@@ -2803,7 +2813,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const seat = asSeat(mut.controller || controller, 'ai');
           const gyKey = zoneKey(seat, 'Graveyard'), libKey = zoneKey(seat, 'Library');
           const cards = shuffle(updated[gyKey] || []).map(c => {
-            const clean = { ...c }; delete clean.graveyardObjectId; delete clean.graveyardArrivalId; delete clean.graveyardFromBattlefieldTurn; delete clean.milledTurn; delete clean.castPermission;
+            const clean = leaveGraveyard(c); delete clean.milledTurn; delete clean.castPermission;
             return clean;
           });
           updated[gyKey] = [];
@@ -2821,7 +2831,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             const cards = updated[key] || [];
             if (!cards.length) continue;
             moved += cards.length;
-            updated[libKey] = [...(updated[libKey] || []), ...cards.map(c => ({ ...c, tapped: false }))];
+            updated[libKey] = [...(updated[libKey] || []), ...cards.map(c => ({ ...(zone === 'graveyard' ? leaveGraveyard(c) : c), tapped: false }))];
             updated[key] = [];
           }
           updated[libKey] = shuffle(updated[libKey] || []);
@@ -3197,6 +3207,30 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // this turn ends (Emry, Lurker of the Loch). The permission travels on
         // the CARD (the E12a rule) and every read site asks castableFromExile,
         // which reads the stamp and its window, never the pile it sits in.
+        // EDHREC cluster 133 — "gains flashback until end of turn. The
+        // flashback cost is equal to its mana cost." (Snapcaster Mage,
+        // Flashback, Past in Flames with `all`: every instant and sorcery
+        // card in the controller's graveyard as it applies). The stamp names
+        // the graveyard object, so the card leaving and coming back is new.
+        case 'GRANT_FLASHBACK': {
+          const who = mut.controller || controller;
+          const expiresAfterTurn = windowExpiry(updated, who, 'endOfTurn');
+          const ids = new Set(mut.cardIds || []);
+          const granted = [];
+          for (const gyKey of graveyardKeys(updated)) {
+            if (mut.all && gyKey !== zoneKey(who, 'Graveyard')) continue;
+            updated[gyKey] = (updated[gyKey] || []).map(c => {
+              if (mut.all ? !/\b(?:instant|sorcery)\b/i.test(c.typeLine || '') : !ids.has(c.instanceId)) return c;
+              const objectId = c.graveyardObjectId || generateInstanceId('graveyard');
+              granted.push(c.name);
+              return { ...c, graveyardObjectId: objectId, flashbackGrant: { by: who, objectId, expiresAfterTurn, sourceName: mut.sourceName || resolvingCard?.name || null } };
+            });
+          }
+          logs.push(granted.length
+            ? `${mut.sourceName ? `"${mut.sourceName}": ` : ''}${granted.map(n => `"${n}"`).join(', ')} gain${granted.length === 1 ? 's' : ''} flashback until end of turn (${labelFor(who)}).`
+            : `${mut.sourceName ? `"${mut.sourceName}": ` : ''}no instant or sorcery card in ${labelFor(who)}'s graveyard gains flashback.`);
+          break;
+        }
         case 'GRANT_CAST_WINDOW': {
           const who = mut.controller || controller;
           const gyKey = graveyardKeys(updated).find(k => (updated[k] || []).some(c => c.instanceId === mut.cardId));
@@ -4554,7 +4588,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             const owner = ownerOf(card, target.controller);
             if (!isEliminated(updated, owner)) {
               // EDHREC — Force of Negation's rider exiles the countered spell.
-              const toExile = target.exileOnResolve || mut.exileInstead === true;
+              const toExile = target.exileOnResolve || castExileFor(target.card) || mut.exileInstead === true;
               const destination = zoneKey(owner, toExile ? 'Exile' : 'Graveyard');
               updated[destination] = [...(updated[destination] || []), restoreCastFace(endBestow(card))];
             }
@@ -4637,8 +4671,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               // hand is not kicked, has no X and is not overloaded.
               const back = { ...restoreCastFace(endBestow(src.card)) };
               ['xValue', 'isKicked', 'isOverloaded', 'timesKicked', 'squadCount'].forEach(k => { delete back[k]; });
-              updated[handKey] = [...(updated[handKey] || []), back];
-              logs.push(`"${src.card.name}" is returned to ${labelFor(owner)}'s hand.`);
+              // EDHREC cluster 133 — a spell cast by flashback that would
+              // leave the stack goes to exile instead (CR 702.34a).
+              if ((src.exileOnResolve && src.exileScope !== 'graveyard') || castExileFor(src.card, 'hand')) {
+                const exKey = zoneKey(owner, 'Exile');
+                updated[exKey] = [...(updated[exKey] || []), back];
+                logs.push(`"${src.card.name}" would leave the stack — it is exiled instead (its casting permission).`);
+              } else {
+                updated[handKey] = [...(updated[handKey] || []), back];
+                logs.push(`"${src.card.name}" is returned to ${labelFor(owner)}'s hand.`);
+              }
             }
           }
           updated=emitSpellCopy({...updated,stack:nextStack,logHistory:[]},copy,ctx);
@@ -5511,12 +5553,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       updated = fireCardsExiled({ ...updated, logHistory: [] }, owner, ctx);
       logs.push(...(updated.logHistory || []));
       updated = { ...updated, logHistory: [] };
-    } else if (ctx.rebound && !ctx.exileOnResolve && !exileResolvingSpell) {
+    } else if (ctx.rebound && !ctx.exileOnResolve && !exileResolvingSpell && !castExileFor(resolvingCard)) {
       updated = exileForRebound({ ...updated, logHistory: [] }, resolvingCard, controller, generateInstanceId);
       updated = fireCardsExiled(updated, owner, ctx);
       logs.push(...updated.logHistory);
       updated = { ...updated, logHistory: [] };
-    } else if (ctx.exileOnResolve || exileResolvingSpell) {
+    } else if (ctx.exileOnResolve || exileResolvingSpell || castExileFor(resolvingCard)) {
       // 0.7.9 X6 — CR 702.34a: a spell cast for its flashback cost is EXILED
       // instead of going to the graveyard. This is the LOOP GUARD, not a
       // flourish — without it the card lands back in the graveyard castable

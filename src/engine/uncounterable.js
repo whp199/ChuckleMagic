@@ -8,7 +8,7 @@
 //      be countered"), matched against the spell's type line and skipped for
 //      a source that has lost its abilities or is phased out.
 // The counter still resolves; the applier logs the shield and moves on.
-import { zoneKey } from './seats';
+import { zoneKey, seatsOf } from './seats';
 import { computeStatics, staticClauses, hasLostAllAbilities } from './statics';
 import { uncounterableSpellsOf, printedCantBeCountered, uncounterableTypesMatch } from './uncounterableShape';
 
@@ -22,10 +22,12 @@ export const spellCantBeCountered = (state, item) => {
   const seat = item.controller;
   if (!seat) return null;
   let statics = null;
-  for (const source of state[zoneKey(seat, 'Battlefield')] || []) {
+  // EDHREC cluster 133 — a grant for everyone (Lier) is read on every seat's
+  // battlefield; "spells you control" only on the caster's own.
+  for (const side of seatsOf(state)) for (const source of state[zoneKey(side, 'Battlefield')] || []) {
     if (!source || source.phasedOut) continue;
     const grant = staticClauses(source).map(uncounterableSpellsOf).find(Boolean);
-    if (!grant || !uncounterableTypesMatch(grant.types, card.typeLine)) continue;
+    if (!grant || (side !== seat && !grant.everyone) || !uncounterableTypesMatch(grant.types, card.typeLine)) continue;
     if (statics === null) statics = computeStatics(state);
     if (hasLostAllAbilities(statics, source)) continue;
     return { source: source.name, reason: 'static' };

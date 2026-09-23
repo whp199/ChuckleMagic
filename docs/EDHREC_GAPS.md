@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 132
+# EDHREC gaps after cluster 133
 
 The fixed top-1,000 audit has 37 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -392,6 +392,14 @@ Crawlspace, The Eternal Wanderer, Mirri, Pathrazer of Ulamog, Troll of
 Khazad-dûm, Moat, Stormtide Leviathan, Sandwurm Convergence, Brazen Borrower).
 The fixed set is unchanged; the live top 3,000 reads 2,299/3,000 and
 4,550/5,938.
+
+[Cluster 133](milestones/edhrec-flashback-133.md) serves **flashback, granted
+and on every path**: a card cast by flashback is exiled however it leaves the
+stack (the exile rides the card), so printed flashback is offered on every
+instant and sorcery; flashback with life or sacrifice costs (Deep Analysis,
+Dread Return); Snapcaster Mage, Flashback, Past in Flames and Lier's grants;
+Lier's "Spells can't be countered."; Torrential Gearhulk's free cast. The
+fixed set is unchanged; the live top 3,000 reads 2,303/3,000 and 4,562/5,938.
 
 The fixed set now has 975 executable buckets and 1,781/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

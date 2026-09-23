@@ -939,6 +939,12 @@ const classifyFaceAbilities = (card, engine) => {
   const rows = abilities.map((a, i) => {
     const text = (a.raw || a.effectText || '').split('\n')[0].slice(0, 70);
     if (a.grantsExtort) return {text,served:true,by:'extort grant'};
+    // EDHREC cluster 133 — a flashback row is served only when the card really
+    // has that graveyard route, even under a rung that owns the card (a
+    // registry entry does not cast it from the graveyard).
+    if (a.kind === 'activated' && String(a.keyword).toLowerCase() === 'flashback')
+      return (A.graveyardCastOptions?.(card) || []).some(o => o.id === 'printed-flashback')
+        ? { text, served: true, by: 'flashback' } : { text, served: false, by: null };
     if (wholeCardRung) return { text, served: true, by: wholeCardRung };
     // 0.7.0 P2 — this ability's own wrapper, which is what the engine puts on
     // the stack for it.
@@ -1201,16 +1207,6 @@ const classifyFaceAbilities = (card, engine) => {
     // all along; this row was scored dead while the search modal opened.
     if (a.kind === 'activated' && A.soleSearchSpec?.([a])) {
       return { text, served: true, by: 'search' };
-    }
-    // 0.7.19 — Flashback. The ENGINE has served this since 0.7.9 X6
-    // (graveyardCastOption -> ghostHandEntries -> the fan's ghost card ->
-    // exileOnResolve); only this report had no arm asking, so every flashback
-    // row scored dead. Report-truth fix, no engine change — and asked of the
-    // owning rung, so widening or narrowing graveyardCastOption moves the score
-    // with it instead of against it.
-    if (a.kind === 'activated' && String(a.keyword).toLowerCase() === 'flashback' &&
-        A.graveyardCastOption?.(card)) {
-      return { text, served: true, by: 'flashback' };
     }
     if (a.kind === 'altCast' && a.bestowCost && A.bestowCostOf?.(card)) return { text, served: true, by: 'bestow' };
     // EDHREC cluster 58 — dash: the alternative cost the cast asks, the haste and the return the entry path owns.

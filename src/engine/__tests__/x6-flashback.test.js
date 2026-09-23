@@ -61,42 +61,31 @@ describe('X6 — Faithless Looting is visibly castable from the graveyard', () =
   });
 });
 
-describe('X6 — THE LOOP GUARD: which cards are deliberately refused, and why', () => {
-  // Each of these has printed flashback and is EXCLUDED, because its disposal
-  // does not go through the patched path. Shipping any of them without first
-  // patching its own disposal site is an unbounded re-cast.
-  it('refuses Unburial Rites — a registry entry owns its disposal', () => {
-    // `reanimate` returns a REQUEST, so applyMutations never sees the
-    // resolving card and the UI handler pushes it to the graveyard
-    // unconditionally. Flashback here is unbounded {3}{W} reanimation, on a
-    // card in the user's own deck.
-    expect(graveyardCastOption(mk('unburial rites', 'ur'))).toBeNull();
+describe('X6 — THE LOOP GUARD, retired (EDHREC cluster 133)', () => {
+  // These were excluded while only one disposal path honoured the stack
+  // item's exile marker. Every path honours it now (the resolved-spell filing
+  // on the table's request handlers, the applier, the fallback, the enactor,
+  // a countered or fizzled spell, a copy's return to hand — pinned in
+  // edhrec-flashback-grants-133.test.js), so printed flashback is offered on
+  // any instant or sorcery.
+  it('offers Unburial Rites — its disposal honours the exile now', () => {
+    expect(graveyardCastOption(mk('unburial rites', 'ur'))).toMatchObject({ keyword: 'flashback', exileOnResolve: true });
   });
 
-  it('refuses Momentary Blink — same shape, different registry entry', () => {
-    expect(graveyardCastOption(mk('momentary blink', 'mb'))).toBeNull();
+  it('offers Momentary Blink — same shape, different registry entry', () => {
+    expect(graveyardCastOption(mk('momentary blink', 'mb'))).toMatchObject({ keyword: 'flashback', exileOnResolve: true });
   });
 
-  // 0.7.19 — WAS "refuses Ignite the Future — it falls to the LLM enactor".
-  // The refusal was never about this card; it was the X6 gate stated exactly
-  // once — the option is offered only for a card whose disposal PROVABLY goes
-  // through the compiled-spell path, `compiledSpellEffects(card).length > 0`.
-  // Ignite the Future failed that gate because its graveyard rider was
-  // unreadable. The impulse cluster taught the compiler that rider, so the card
-  // now passes the SAME gate, unchanged, and the offer follows automatically.
-  //
-  // That is the shape this milestone wanted: the flashback option is a
-  // consequence of the card compiling, not a second decision to get wrong.
-  it('now OFFERS Ignite the Future, whose disposal goes through the compiled path', () => {
+  it('offers Ignite the Future, whose disposal goes through the compiled path', () => {
     const option = graveyardCastOption(mk('ignite the future', 'itf'));
     expect(option).toMatchObject({ keyword: 'flashback', exileOnResolve: true });
   });
 
-  it('and the two registry-owned cards still do not reach the ghost hand', () => {
+  it('and the two registry-owned cards reach the ghost hand', () => {
     const s = state({
       playerGraveyard: [mk('unburial rites', 'ur'), mk('momentary blink', 'mb')]
     });
-    expect(ghostHandEntries(s, 'player')).toEqual([]);
+    expect(ghostHandEntries(s, 'player').map(e => e.card.instanceId).sort()).toEqual(['mb', 'ur']);
   });
 
   it('refuses a card with no flashback at all', () => {

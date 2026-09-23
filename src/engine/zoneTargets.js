@@ -153,9 +153,14 @@ export const graveyardTargetSpec = (ability,triggerContext=null) => {
   const shape = graveyardSpellShape(ability) || graveyardCopyShape(ability);
   if (!shape) return null;
   const creature = shape.kind === 'graveyardTokenCopy';
-  return { zone:'graveyard', ...(shape.action==='copyCast'?{graveyardIdentity:true}:{}), ownSideOnly:shape.audience==='own', opponentOnly:shape.audience==='opponent',
-    hint:`${creature?'creature':'instant or sorcery'} card in ${shape.audience==='own'?'your':shape.audience==='opponent'?"an opponent's":'a'} graveyard`,
-    legal:card=>(creature?/\bcreature\b/i:/\b(?:instant|sorcery)\b/i).test(card?.typeLine||'') };
+  // EDHREC cluster 133 — a narrower printed type list (Torrential Gearhulk: "instant card").
+  const types = !creature && Array.isArray(shape.types) && shape.types.length ? shape.types : null;
+  const typeRe = creature ? /\bcreature\b/i : types ? new RegExp(`\\b(?:${types.join('|')})\\b`, 'i') : /\b(?:instant|sorcery)\b/i;
+  return { zone:'graveyard', ...(shape.action==='copyCast'?{graveyardIdentity:true}:{}),
+    // EDHREC cluster 133 — Snapcaster's grant is worth most on a card its controller can pay for now.
+    ...(shape.action==='grantFlashback'?{preferAffordable:true}:{}), ownSideOnly:shape.audience==='own', opponentOnly:shape.audience==='opponent',
+    hint:`${creature?'creature':types?types.join(' or '):'instant or sorcery'} card in ${shape.audience==='own'?'your':shape.audience==='opponent'?"an opponent's":'a'} graveyard`,
+    legal:card=>typeRe.test(card?.typeLine||'') };
 };
 
 export const sameNameTargetSpec = (ability,sourceCard) => ability?.effects?.length===1 && ability.effects[0].kind==='destroySameName'
@@ -347,7 +352,11 @@ export const announceZoneTargets = state => {
     }
     if (seatIsHuman(state,item.controller)) stack.push({...item,awaitingZoneTarget:true});
     else {
-      const ranked=[...candidates].sort((a,b)=>
+      // EDHREC cluster 133 — a flashback grant: the biggest card the seat can pay for now first.
+      const budget=spec.preferAffordable?(state[zoneKey(item.controller,'Battlefield')]||[]).filter(c=>!c.tapped&&!c.phasedOut&&/\bland\b/i.test(c.typeLine||'')).length+
+        Object.values(state[zoneKey(item.controller,'ManaPool')]||{}).reduce((n,v)=>n+(Number(v)||0),0):0;
+      const fits=c=>Number((c.cmc||0)<=budget);
+      const ranked=[...candidates].sort((a,b)=>(spec.preferAffordable?fits(b)-fits(a):0)||
         (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(spec.preferGraveyardSize?(state[zoneKey(b.owner,'Graveyard')]||[]).length-(state[zoneKey(a.owner,'Graveyard')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
       // Round-3 game (2026-09-18) — the target a model seat named at cast
       // time for this entry trigger (the executor's entry hint) comes first

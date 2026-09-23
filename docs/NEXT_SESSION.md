@@ -1,5 +1,23 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.28.0: cluster 133 — flashback, granted and
+on every path (2026-09-23).** [The milestone](milestones/edhrec-flashback-133.md):
+the stack's exile rides the card (`castExile`, honoured by every filing,
+stripped by `restoreCastFace`), so the flashback loop guard is retired and
+printed flashback is offered on every instant and sorcery; a card leaving the
+graveyard sheds its stamps (`engine/graveyardObject.js`); flashback with life
+or sacrifice costs; Snapcaster Mage, Flashback, Past in Flames and Lier's
+granted flashback (one route, the card's mana cost) and Lier's uncounterable
+spells; Torrential Gearhulk's free cast exiled only in place of the graveyard.
+A review found eighteen defects (handlers filing flashback spells to the
+graveyard, Gearhulk charged the flashback cost, X-count costs, Daredevil's
+scope, the named save, Dread Return's own sacrifice, the practice seat's
+graveyard routes) — fixed with tests. Validation: 11,946 passing tests plus
+one expected failure across 658 files (21 new); the fixed audit unchanged, the
+live top 3,000 2,303/3,000 and 4,562/5,938; six scenes driven in the dev
+browser three times; a four-seat Practice pod passed in 81 s with no stalls or
+refusals. Next: release 0.29.0.
+
 **Development checkpoint after 0.28.0: cluster 132, second half — the attack
 and block limits (2026-09-23).** [The milestone](milestones/edhrec-stax-132.md):
 `engine/combatLimitShape.js` and `engine/combatLimits.js` — attack caps

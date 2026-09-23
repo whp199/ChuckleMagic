@@ -1864,7 +1864,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // loop). Folding it into ctx here means every `applyMutations` call below
   // carries it without each one having to remember, and the disposal fallback
   // in mutations.js is the single place that reads it.
-  const ctx = { ...rawCtx, ...(item.exileOnResolve ? { exileOnResolve: true } : {}),
+  const ctx = { ...rawCtx, ...(item.exileOnResolve ? { exileOnResolve: true } : {}), ...(item.exileScope ? { exileScope: item.exileScope } : {}),
     ...(reboundsOnResolution(item) ? { rebound: true } : {}) };
 
   // 0.6.3 H5 — an ability on the stack is not a CARD. Its stack item wraps a
@@ -2532,12 +2532,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       next=beginExiledResolutionCast(next,{...item,exileOnResolve:item.exileOnResolve||exileSelf},[copy],{cleanup:'removeCopies'});
       return {handled:true,state:seatIsAi(next,controller)?resolveAutomaticCastChoice(next,ctx):next};
     }
-    if (graveyardShape.action==='cast') return {handled:true,state:(seatIsAi(state,controller)?resolveAutomaticCastChoice(beginGraveyardResolutionCast(state,item,[target]),ctx):beginGraveyardResolutionCast(state,item,[target]))};
+    // EDHREC cluster 133 — Snapcaster Mage / Flashback: the target gains
+    // flashback until end of turn (a stamp keyed to its graveyard object).
+    if (graveyardShape.action==='grantFlashback') return {handled:true,state:applyMutations(popStack(state),
+      [{type:'GRANT_FLASHBACK',cardIds:[target.instanceId],controller,sourceName:card.originalCard?.name||card.name}],controller,{...ctx,resolvingCard:card})};
+    if (graveyardShape.action==='cast') {
+      const begun=beginGraveyardResolutionCast(state,item,[target],{exileCast:!!graveyardShape.exileIfGraveyard});
+      return {handled:true,state:seatIsAi(state,controller)?resolveAutomaticCastChoice(begun,ctx):begun};
+    }
     let next=applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:target.instanceId,to:'exile'}],controller,{...ctx,resolvingCard:card});
     for(const side of seatsOf(next)) next[zoneKey(side,'Exile')]=(next[zoneKey(side,'Exile')]||[]).map(c=>c.instanceId!==target.instanceId?c:
       graveyardShape.action==='linkedExile'?{...c,linkedExile:linkedExileKey(card.originalCard||card)}:
       {...c,castPermission:{by:controller,free:false,anyColor:true,anyType:true,expiresAfterTurn:windowExpiry(state,controller,'endOfTurn'),
-        exileOnResolve:true,sourceName:card.originalCard?.name||card.name}});
+        // EDHREC cluster 133 — "if that spell would be put into a graveyard, exile it instead": the graveyard only.
+        exileOnResolve:true,exileScope:'graveyard',sourceName:card.originalCard?.name||card.name}});
     return {handled:true,state:next};
   }
   if (card.ability?.effects?.length===1 && card.ability.effects[0].kind==='castLinkedExile') {
@@ -6764,6 +6772,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
  * Standard cleanup used when the enactor is unavailable or fails:
  * pop the item and apply the default placement.
  */
+/**
+ * EDHREC cluster 133 — the enactor's accepted mutations for `item`, applied
+ * with the item as the resolving card and its exile-on-resolve honoured (a
+ * flashback spell a model resolved is exiled like any other).
+ */
+export const applyEnactorResolution = (state, item, accepted, ctx = {}) => applyMutations(
+  { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) },
+  accepted, item.controller, { ...ctx, resolvingCard: item.card, ...(item.exileOnResolve ? { exileOnResolve: true } : {}) });
+
 export const resolveWithFallback = (state, item, ctx = {}) => {
   const popped = {
     ...state,
@@ -6812,6 +6829,9 @@ export const resolveWithFallback = (state, item, ctx = {}) => {
   // EDHREC cluster 129 — an Adventure that resolves here goes on an adventure
   // through the applier's disposal, like every other resolution.
   if (isAdventureSpell(card)) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card });
+  // EDHREC cluster 133 — flashback (and every permission that exiles the
+  // spell) is honoured here too: the applier's exile branch files it.
+  if (item.exileOnResolve) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card, exileOnResolve: true });
   const graveKey = zoneKey(ownerOf(card, controller), 'Graveyard');
   return {
     ...popped,

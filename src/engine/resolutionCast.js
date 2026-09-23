@@ -97,9 +97,11 @@ export const beginHandResolutionCast = (state, item, maxManaValue) => {
   return cardIds.length ? next : finishResolutionCast(next);
 };
 
-export const beginGraveyardResolutionCast = (state,item,cards) => ({...state,pendingResolutionCast:{
+export const beginGraveyardResolutionCast = (state,item,cards,{exileCast=false}={}) => ({...state,pendingResolutionCast:{
   controller:item.controller,sourceItemId:item.instanceId,sourceCardName:item.card.name,
   sourceZone:'Graveyard',cardIds:cards.map(c=>c.instanceId),exiledIds:[],cleanup:'stay',
+  // EDHREC cluster 133 — Torrential Gearhulk: the spell cast is exiled in place of the graveyard.
+  ...(exileCast?{exileCast:true}:{}),
   ...(!item.card.isCopy?{finishCard:item.card,finishZone:item.exileOnResolve?'Exile':'Graveyard'}:{})
 }});
 

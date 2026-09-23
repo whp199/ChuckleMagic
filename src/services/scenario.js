@@ -190,6 +190,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.activationLimits) card.activationLimits={...mods.activationLimits};
   if(Number.isSafeInteger(mods.mustBlockThisTurn)&&mods.mustBlockThisTurn>0)card.mustBlockThisTurn=mods.mustBlockThisTurn;
   if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
+  // EDHREC cluster 133 — a granted flashback, keyed to that graveyard object.
+  if (mods.flashbackGrant && isSeatId(mods.flashbackGrant.by)) card.flashbackGrant={...mods.flashbackGrant};
   if (Number.isSafeInteger(mods.graveyardFromBattlefieldTurn)) card.graveyardFromBattlefieldTurn=mods.graveyardFromBattlefieldTurn;
   if (isSeatId(mods.suspendHaste?.controller)) card.suspendHaste={controller:mods.suspendHaste.controller};
   // EDHREC cluster 131 — the Ring-bearer stamp.
@@ -839,6 +841,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
     if(card.mustBlockThisTurn)mods.mustBlockThisTurn=card.mustBlockThisTurn;
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
+    if (card.flashbackGrant) mods.flashbackGrant={...card.flashbackGrant};
     if (Number.isSafeInteger(card.graveyardFromBattlefieldTurn)) mods.graveyardFromBattlefieldTurn=card.graveyardFromBattlefieldTurn;
     if (card.suspendHaste) mods.suspendHaste={...card.suspendHaste};
     if (card.ringBearer) mods.ringBearer={...card.ringBearer};

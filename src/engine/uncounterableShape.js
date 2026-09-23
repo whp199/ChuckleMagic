@@ -9,6 +9,8 @@ const SPELL_TYPES = ['creature', 'artifact', 'enchantment', 'instant', 'sorcery'
 /** `{ types }` — null types is every spell; a list is any-of — or null when the sentence is something else. */
 export const uncounterableSpellsOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
+  // EDHREC cluster 133 — Lier, Disciple of the Drowned: every player's spells.
+  if (/^spells can'?t be countered$/i.test(s)) return { types: null, everyone: true };
   const m = s.match(/^(?:(.+?)\s+)?spells you control can'?t be countered$/i);
   if (!m) return null;
   if (!m[1]) return { types: null };

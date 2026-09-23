@@ -415,7 +415,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
           logs.push(`[Validator] Blocked AI casting "${card.name}": additional cost is to discard ${discardChoice.count} eligible card(s).`);
           break;
         }
-        const graveOption = fromZone === 'aiGraveyard' ? graveyardCastOption(card,updated,'ai') : null;
+        // EDHREC cluster 133 — a resolution cast from the graveyard (Torrential
+        // Gearhulk's free cast) is its own permission: no flashback route.
+        const graveOption = fromZone === 'aiGraveyard' && !resolutionCastAllowed(updated, card, 'ai') ? graveyardCastOption(card,updated,'ai') : null;
 
 
         // 0.3.4 V2 — free cast. The AI gets the same discount the player does,
@@ -721,6 +723,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
             : parseZoneKey(fromZone)?.zone === 'Exile' ? 'exile'
               : fromZone.endsWith('Graveyard') ? 'graveyard' : fromZone==='aiLibrary' ? 'library' : 'hand',
           ...((graveOption?.exileOnResolve || card.castPermission?.exileOnResolve) ? { exileOnResolve: true } : {}),
+          ...(!graveOption?.exileOnResolve && card.castPermission?.exileOnResolve && card.castPermission.exileScope ? { exileScope: card.castPermission.exileScope } : {}),
+          ...(castPayment?.sacrificeIds?.length ? { costSacrificedIds: [...castPayment.sacrificeIds] } : {}),
           // EDHREC cluster 109 — Conduit of Worlds' window locks the seat's casts.
           ...(card.castPermission?.lockAfter ? { castLockAfter: card.castPermission.sourceName || true } : {}),
           isCommander: fromZone === 'aiCommandZone'

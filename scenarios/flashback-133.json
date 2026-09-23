@@ -1,0 +1,18 @@
+{
+ "name": "flashback-133",
+ "note": "EDHREC cluster 133 — flashback grants through the real table: Snapcaster Mage grants Lightning Bolt flashback and it is exiled after its cast; Think Twice offers its printed and granted routes; Deep Analysis pays 3 life; Dread Return sacrifices three creatures; Lier makes Bolt uncounterable; Torrential Gearhulk casts Bolt free and exiles it.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Island", "Island", "Island", "Island", "Island", "Island", "Island", "Island"] },
+ "ai": { "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain"] },
+ "ai2": { "library": ["Island", "Island", "Island", "Island", "Island", "Island"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest", "Forest"] }
+}
