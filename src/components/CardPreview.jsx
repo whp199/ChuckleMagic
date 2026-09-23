@@ -127,6 +127,11 @@ export default function CardPreview({ card, statics }) {
           Granted creature types: {card.permanentAddedTypes.join(', ')}
         </div>
       )}
+      {statics?.get?.(card.instanceId)?.ringBearerLevel>=1&&(
+        <div data-ring-preview="1" style={{background:'#2a1d05',border:'1px solid #fcd34d',borderRadius:8,padding:'8px 12px',color:'#fde68a',fontSize:'.85rem'}}>
+          Ring-bearer — it has the abilities of its controller's Ring (see the Ring on the scoreboard).
+        </div>
+      )}
       {card.mustBlockThisTurn>0&&(
         <div style={{background:'#2f1d10',border:'1px solid #ac8060',borderRadius:8,padding:'8px 12px',color:'#ffe3c5',fontSize:'.85rem'}}>
           Must block this turn if able.

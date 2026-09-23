@@ -6,6 +6,7 @@ import {classLevelOf,isClass} from '../engine/classLevels';
 import {modalLandFaces} from '../engine/modalFaces';
 import CardActionMenu from './CardActionMenu';
 import { cardMenuModel } from './cardMenuModel';
+import { isRingBearer } from '../engine/theRing';
 
 // 0.28.0 — the one open card menu: opening another closes this one.
 let closeOpenMenu = null;
@@ -274,6 +275,14 @@ export default function CardWidget({
               background: 'rgba(30,16,48,.96)', color: '#e9d5ff', fontSize: 9, fontWeight: 700,
               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', zIndex: 4 }}>
             Named: {card.chosenCardName}
+          </div>
+        )}
+        {/* EDHREC cluster 131 — the seat's Ring-bearer. */}
+        {zone==='battlefield'&&isRingBearer(card,seat)&&(
+          <div data-ring-bearer={card.ringBearer.controller} title="Ring-bearer: it carries the Ring's abilities for its controller."
+            style={{position:'absolute',left:'50%',transform:'translateX(-50%)',top:4,padding:'1px 6px',borderRadius:8,
+              background:'rgba(120,80,10,.95)',border:'1px solid #fcd34d',color:'#fde68a',fontSize:9,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
+            RING
           </div>
         )}
         {activeImage&&zone==='battlefield'&&card.permanentAddedTypes?.length>0&&(

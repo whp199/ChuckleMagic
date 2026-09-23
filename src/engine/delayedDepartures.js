@@ -6,7 +6,7 @@ import { endStepKeyOf, turnOrdinal } from './phases';
 export const departureTriggersFor = (state, event, makeId) => {
   if (event.type !== 'endStep' || !state.delayedDepartures?.length) return { state, items: [] };
   const live = state.delayedDepartures.filter(r => seatsOf(state).includes(r.controller) && !isEliminated(state, r.controller));
-  const due = live.filter(r => r.at !== 'cleanup' && r.at !== 'upkeep' && (!r.after || r.after !== endStepKeyOf(state, r.controller)));
+  const due = live.filter(r => r.at !== 'cleanup' && r.at !== 'upkeep' && r.at !== 'endCombat' && (!r.after || r.after !== endStepKeyOf(state, r.controller)));
   if (!due.length && live.length === state.delayedDepartures.length) return { state, items: [] };
   return {
     state: { ...state, delayedDepartures: live.filter(r => !due.includes(r)) },
@@ -46,5 +46,21 @@ export const cleanupDepartureTriggersFor = (state, makeId) => {
     items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
       card: { instanceId: makeId('trigger'), name: `${r.sourceName} Cleanup Sacrifice`, typeLine: 'Triggered Ability', isTrigger: true,
         delayedDeparture: r, rulesText: 'Its controller sacrifices it.' } }))
+  };
+};
+
+// EDHREC cluster 131 — "at end of combat" (the Ring's third ability: the
+// creature that blocked the Ring-bearer is sacrificed). Collected by the
+// endCombat step event, this turn's records only; a stale one is dropped.
+export const endCombatDepartureTriggersFor = (state, event, makeId) => {
+  if (event.type !== 'endCombat' || !state.delayedDepartures?.length) return { state, items: [] };
+  const mine = state.delayedDepartures.filter(r => r.at === 'endCombat');
+  if (!mine.length) return { state, items: [] };
+  const due = mine.filter(r => r.turn === turnOrdinal(state) && seatsOf(state).includes(r.controller) && !isEliminated(state, r.controller));
+  return {
+    state: { ...state, delayedDepartures: state.delayedDepartures.filter(r => r.at !== 'endCombat') },
+    items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
+      card: { instanceId: makeId('trigger'), name: `${r.sourceName} End of Combat Sacrifice`, typeLine: 'Triggered Ability', isTrigger: true,
+        delayedDeparture: r, rulesText: "That creature's controller sacrifices it." } }))
   };
 };

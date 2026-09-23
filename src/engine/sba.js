@@ -24,6 +24,7 @@
 // Returns a new state. Pure; loops until stable (an SBA death can orphan an
 // aura, which is itself an SBA).
 
+import { ringLevel, isRingBearer } from './theRing';
 import { isInstructionParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
 import {settleLinkedControl} from './linkedControl';
@@ -139,10 +140,10 @@ export const isLegendaryPermanent = (card) => LEGENDARY_RE.test(String(card?.typ
  * `[{ name, cards }]` — every name under which `field` holds two or more
  * legendary permanents, the cards in battlefield order.
  */
-export const legendGroupsOn = (field) => {
+export const legendGroupsOn = (field, isLegend = isLegendaryPermanent) => {
   const byName = new Map();
   (field || []).forEach(card => {
-    if (!card || !isLegendaryPermanent(card)) return;
+    if (!card || !isLegend(card)) return;
     const name = String(card.name || '');
     if (!name) return;
     if (!byName.has(name)) byName.set(name, []);
@@ -323,7 +324,8 @@ export const sweepLegendRule = (state, ctx = {}) => {
   let updated = state;
   let changed = false;
   seatsOf(state).forEach(side => {
-    const groups = legendGroupsOn(updated[zoneKey(side, 'Battlefield')]);
+    // EDHREC cluster 131 — a Ring-bearer is legendary too.
+    const groups = legendGroupsOn(updated[zoneKey(side, 'Battlefield')], c => isLegendaryPermanent(c) || (ringLevel(updated, side) >= 1 && isRingBearer(c, side)));
     groups.forEach(group => {
       const verdict = legendKeepFor(updated, group.cards, side);
       if (seatIsAi(updated, side) || !verdict.distinguishable) {
@@ -361,7 +363,7 @@ const settleLegendPick = (parked, request, batch, ctx = {}) => {
   const seat = request?.rider?.seat || request?.audience;
   const side = isSeatId(seat) ? seat : 'player';
   const name = request?.rider?.name || request?.sourceCardName;
-  const group = legendGroupsOn(state?.[zoneKey(side, 'Battlefield')]).find(g => g.name === name);
+  const group = legendGroupsOn(state?.[zoneKey(side, 'Battlefield')], c => isLegendaryPermanent(c) || (ringLevel(state, side) >= 1 && isRingBearer(c, side))).find(g => g.name === name);
   if (!group) return state;
   const answered = (batch || []).find(a => a && a.answer !== null && a.answer !== undefined)?.answer;
   const first = Array.isArray(answered) ? answered[0] : answered;

@@ -2051,6 +2051,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if(loyaltyChoice.kind==='sacrificeReanimate'&&!zoneTargetLegal(state,graveyardTargetSpec(card.ability),controller,item.targetCardId))return declineWith(`[Fizzle] "${card.name}" has no legal graveyard target; no artifact is sacrificed.`);
     return {handled:true,state:resolveLoyaltyChoice(state,item,loyaltyChoice,ctx)};
   }
+  // EDHREC cluster 131 — the Ring's third ability: the creature that blocked
+  // the Ring-bearer is sacrificed at end of combat by its controller then.
+  if(card.isTrigger&&card.ringBlockSacrifice){
+    const r=card.ringBlockSacrifice;
+    return {handled:true,state:{...popStack(state),
+      delayedDepartures:[...(state.delayedDepartures||[]),{controller,cardId:r.cardId,enteredAt:r.enteredAt,action:'sacrifice',at:'endCombat',turn:turnOrdinal(state),sourceName:'The Ring'}],
+      logHistory:[...state.logHistory,`[Ring] "${r.blockerName}" blocked the Ring-bearer — its controller sacrifices it at end of combat.`]}};
+  }
   if(card.isTrigger&&card.artifactEmblemReturn)return {handled:true,state:{...popStack(state),
     delayedDepartures:[...(state.delayedDepartures||[]),{...card.artifactEmblemReturn,action:'return',after:endStepKeyOf(state,controller)}]}};
   if (card.isTrigger && card.delayedDraw) return resolveDelayedDraw(state, item, ctx);
@@ -2454,7 +2462,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
     // EDHREC — Necromancy's cleanup sacrifice names the permanent's CURRENT
     // controller (the record carries no unearth id); a token record keeps its own.
-    const sacrificer = record.action === 'sacrifice' && record.at === 'cleanup' && target ? seatOfPermanent(state, target.instanceId) : controller;
+    const sacrificer = record.action === 'sacrifice' && (record.at === 'cleanup' || record.at === 'endCombat') && target ? seatOfPermanent(state, target.instanceId) : controller;
     if (!target || (record.action === 'sacrifice' && !(state[zoneKey(sacrificer, 'Battlefield')] || []).includes(target))) {
       return declineWith(`"${card.name}" has no matching permanent its controller can ${record.action}.`);
     }
@@ -2464,7 +2472,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       `[Put] "${target.name}" is ${record.action === 'exile' ? 'exiled' : 'sacrificed'} at the beginning of the end step — "${record.sourceName}" put it onto the battlefield.`] }
       // EDHREC cluster 64 — Rally the Ancestors' upkeep exile says so.
       : record.at === 'upkeep' ? { ...popStack(state), logHistory: [...state.logHistory,
-      `[Return] "${target.name}" is ${record.action === 'exile' ? 'exiled' : 'sacrificed'} at the beginning of the upkeep — "${record.sourceName}" returned it.`] } : popStack(state);
+      `[Return] "${target.name}" is ${record.action === 'exile' ? 'exiled' : 'sacrificed'} at the beginning of the upkeep — "${record.sourceName}" returned it.`] }
+      : record.at === 'endCombat' ? { ...popStack(state), logHistory: [...state.logHistory,
+      `[Ring] "${target.name}" is sacrificed at end of combat — it blocked the Ring-bearer.`] } : popStack(state);
     return { handled: true, state: applyMutations(popped, [{ type:'MOVE_CARD', cardId:target.instanceId,
       to:record.action === 'exile' ? 'exile' : 'graveyard', ...(record.action === 'sacrifice' ? { sacrifice: true } : {}) }], sacrificer, ctx) };
   }
@@ -3381,6 +3391,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const gateCost = shape.gate.manaCost ? parseManaCost(shape.gate.manaCost) : null;
       const costLabel = shape.gate.manaCost
         ? `pay ${shape.gate.manaCost}`
+        : shape.gate.life ? `pay ${shape.gate.life} life`
         : `discard ${shape.gate.discard} card(s)`;
 
       if (seatIsHuman(state, controller)) {
@@ -3396,6 +3407,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             sourceCard,
             manaCost: shape.gate.manaCost || null,
             discard: shape.gate.discard || null,
+            life: shape.gate.life || null,
             costLabel,
             preMutations,
             thenEffects: shape.then,
@@ -3428,11 +3440,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         }
       } else if (shape.gate.discard) {
         paid = (state[zoneKey(controller, 'Hand')] || []).length >= shape.gate.discard;
+      } else if (shape.gate.life) {
+        // EDHREC cluster 131 — a life payment: the seat pays while it keeps
+        // a cushion of 10 life after paying.
+        paid = (Number(state[zoneKey(controller, 'Life')]) || 0) - shape.gate.life >= 10;
       }
       const muts = [...preMutations];
       if (paid && shape.gate.discard) {
         muts.push({ type: 'DISCARD', controller, amount: shape.gate.discard });
       }
+      if (paid && shape.gate.life) muts.push({ type: 'CHANGE_LIFE', target: controller, amount: -shape.gate.life });
       if (paid) muts.push(...toMutations({ effects: shape.then }, mctx));
       const line = paid
         ? `[Pay-gate] "${sourceCard.name}": ${labelFor(controller)} pays (${costLabel}).`

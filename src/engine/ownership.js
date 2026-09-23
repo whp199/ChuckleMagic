@@ -172,7 +172,7 @@ export const revertControlWhere = (state, shouldRevert) => {
         const exKey = zoneKey(home, 'Exile');
         const gone = { ...clean };
         ['tapped', 'attacking', 'attackingPlayer', 'attackingWalkerId', 'blocking', 'blockedBy',
-          'counters', 'attachedTo', 'attachedToName', 'summoningSickness', 'floatingFrom']
+          'counters', 'attachedTo', 'attachedToName', 'summoningSickness', 'floatingFrom', 'ringBearer']
           .forEach(k => delete gone[k]);
         exiles[exKey] = [...(exiles[exKey] || []), gone];
         exiled.push({ card, from: side });
@@ -181,6 +181,8 @@ export const revertControlWhere = (state, shouldRevert) => {
       // A permanent returning to its owner is newly under their control, so it
       // is summoning sick again and cannot be mid-combat.
       delete clean.suspendHaste;
+      // EDHREC cluster 131 — another player controls it: no longer a Ring-bearer.
+      delete clean.ringBearer;
       returning[home].push({
         ...clean,
         controlledSinceUpkeep:state.upkeepsBegun?.[home]||0,

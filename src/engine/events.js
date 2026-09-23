@@ -59,9 +59,10 @@ import {orderSimultaneousTriggers} from './simultaneousTriggers';
 export {orderSimultaneousTriggers} from './simultaneousTriggers';
 import { upkeepDrawTriggersFor } from './delayedDraw';
 import {upkeepPaymentTriggersFor} from './upkeepPayments';
-import { departureTriggersFor, upkeepDepartureTriggersFor } from './delayedDepartures';
+import { departureTriggersFor, upkeepDepartureTriggersFor, endCombatDepartureTriggersFor } from './delayedDepartures';
 import { extraTurnLossTriggersFor } from './extraTurns';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
+import {ringTriggersFor} from './theRing';
 import {equippedAbilityCopyCost,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
@@ -1025,7 +1026,37 @@ const gatedAttackTriggerOff = (card, event, state) => {
     subject: card, state, ...(event.payload || {}) }).length === 0;
 };
 
+// EDHREC cluster 131 — a Ring listener's matching abilities, less the ones
+// that return the card from a graveyard when it is on the battlefield
+// (Ringwraiths' return functions only in the graveyard, CR 113.6m).
+const ringListenerMatches = (listener, side, event, state, eventType) => {
+  const onField = (state?.[zoneKey(side, 'Battlefield')] || []).some(c => c.instanceId === listener.instanceId);
+  return matchTriggeredAbilities(listener, eventType, {
+    controller: side, subjectController: event.controller, subject: null, state, ...(event.payload || {})
+  }).some(a => !onField || !isGraveyardReturnAbility(a));
+};
+
 export const EVENT_CATALOG = {
+  // EDHREC cluster 131 — "Whenever the Ring tempts you" (Nazgûl, Ringwraiths)
+  // and "Whenever you choose a creature as your Ring-bearer" (Call of the Ring).
+  ringTempts: {
+    mode:'observed', forceStack:true,
+    patterns:[/^when(?:ever)? the ring tempts you/i],
+    observes:(listener,side,event,state)=>ringListenerMatches(listener,side,event,state,'ringTempts'),
+    idSuffix:'_ring_tempts',
+    stackName:card=>`${card.name} Ring Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')} Ring trigger(s) pushed onto the Stack.`
+  },
+  ringBearerChosen: {
+    mode:'observed', forceStack:true,
+    patterns:[/^whenever you choose a creature as your ring-bearer/i],
+    observes:(listener,side,event,state)=>ringListenerMatches(listener,side,event,state,'ringBearerChosen'),
+    idSuffix:'_ring_bearer',
+    stackName:card=>`${card.name} Ring-bearer Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.join(', ')} Ring-bearer trigger(s) pushed onto the Stack.`
+  },
   librarySearched: {
     mode:'observed', forceStack:true,
     patterns:[/^whenever (?:an opponent|a player|you) searches? (?:their|your) library/i],
@@ -1947,11 +1978,16 @@ const emitEventCore = (state, event, ctx = {}) => {
   const payments=upkeepPaymentTriggersFor(suspend.state,event,generateInstanceId);
   const draws = upkeepDrawTriggersFor(payments.state, event, generateInstanceId);
   const departures = departureTriggersFor(draws.state, event, generateInstanceId);
-  const upkeepDepartures = upkeepDepartureTriggersFor(departures.state, event, generateInstanceId);
+  const upkeepDepartures0 = upkeepDepartureTriggersFor(departures.state, event, generateInstanceId);
+  // EDHREC cluster 131 — the end-of-combat sacrifices (the Ring's third ability).
+  const endCombatDepartures = endCombatDepartureTriggersFor(upkeepDepartures0.state, event, generateInstanceId);
+  const upkeepDepartures = { state: endCombatDepartures.state, items: [...upkeepDepartures0.items, ...endCombatDepartures.items] };
   // EDHREC cluster 122 — "At the beginning of that turn's end step, you lose the game."
   const extraTurnLoss = extraTurnLossTriggersFor(upkeepDepartures.state, event, generateInstanceId);
   const emblems = artifactEmblemTriggersFor(extraTurnLoss.state,event,generateInstanceId);
-  const undying=undyingTriggersFor(emblems.state,event,ctx,generateInstanceId);
+  // EDHREC cluster 131 — the Ring emblem's own triggers (levels 2-4).
+  const ring = ringTriggersFor(emblems.state,event,generateInstanceId);
+  const undying=undyingTriggersFor(ring.state,event,ctx,generateInstanceId);
   let result = insertMonarchTrigger(state, emitCardEvent(undying.state, event, ctx), inherent);
   if(ctx.forceStackTriggers){
     const old=new Set((state.stack||[]).map(i=>i.instanceId));
@@ -1975,7 +2011,7 @@ const emitEventCore = (state, event, ctx = {}) => {
       Array.from({length:1+extraTriggerTimes(powerState,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.dies,stackName:c=>`${c.name} — ${grant.sourceName}`},event.subject,event.controller,event,deathReturnGrantAbility(grant,index)))):[];
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
-  const extra = [...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

@@ -19,7 +19,7 @@ import {chapterReached} from './sagaShape';
 // Anything this module can't read returns no match, so the card falls through
 // to the enactor exactly as before. Silence is the safe answer.
 
-import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition} from './abilities';
+import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition, namesCard} from './abilities';
 import { zoneKey, asSeat, opponentsOf, findPermanent, liveSeats } from './seats';
 import { goadersOf } from './goad';
 import { computeStatics, effectiveStats } from './statics';
@@ -46,6 +46,9 @@ const typeOf = (card,state=null) => lower(state?effectiveTypeLine(card,computeSt
  * "enters" case, and combat damage before the bare "deals damage".
  */
 const EVENT_PATTERNS = [
+  // EDHREC cluster 131 — the Ring (CR 701.54).
+  [/^when(?:ever)? the ring tempts you$/i,'ringTempts'],
+  [/^whenever you choose a creature as your ring-bearer$/i,'ringBearerChosen'],
   [/^whenever (?:an opponent|a player|you) searches? (?:their|your) library$/i,'librarySearched'],
   [/^whenever (?:an opponent|a player|you) plays? a land$/i,'landPlayed'],
   [/\bexploits a creature\b/i,'exploited'],
@@ -255,6 +258,8 @@ export const triggerScopeOf = (condition, card) => {
   // anything either player casts. "This spell" is a self reference exactly as
   // "this creature" is, and is checked ahead of the rule that swallowed it.
   if (/\bwhen(?:ever)?\s+you\s+cast\s+this\s+spell\b/i.test(text)) return 'self';
+  // EDHREC cluster 131 — "whenever the Ring tempts you" is the listener's own seat.
+  if (/\bthe ring tempts you\b/i.test(text)) return 'ownSide';
   // 0.6.2 audit — "whenever YOU discard a creature card" (Wharf Infiltrator)
   // is your side, not anybody's. Without this it fell to 'any' and fired on
   // the opponent's discards too, which is a trigger the card does not have.
@@ -262,8 +267,13 @@ export const triggerScopeOf = (condition, card) => {
 
   const cardName = String(card?.name || '').split(' // ')[0];
   const shortName = cardName.split(',')[0];
+  // EDHREC cluster 131 — an epithet name ("Samwise the Stouthearted") says
+  // its first name in its own text ("When Samwise enters"); a legendary "X of
+  // Y" too ("Galadriel of Lothlórien" says "Galadriel").
+  const epithet = shortName.split(/\s+the\s+/i)[0];
+  const firstName = /legendary/i.test(card?.typeLine || '') ? epithet.split(/\s+of\s+/i)[0] : epithet;
   const selfRe = new RegExp(
-    `when(?:ever)?\\s+(?:${escapeRe(cardName)}|${escapeRe(shortName)}|this\\s+\\w+)\\b`, 'i');
+    `when(?:ever)?\\s+(?:${escapeRe(cardName)}|${escapeRe(shortName)}|${escapeRe(firstName)}|this\\s+\\w+)\\b`, 'i');
   if (cardName && selfRe.test(text)) return 'self';
 
   return 'any';
@@ -274,9 +284,13 @@ const escapeRe = (s) => String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** "another creature" excludes the listener itself — UNLESS the compound
  * names the listener first ("this creature dies OR another artifact…",
  * Scrap Trawler): there the self half is explicit. 0.6.0 E11b. */
-const excludesSelf = (condition) => {
+const excludesSelf = (condition, card = null) => {
   const text = String(condition || '');
   if (/(?:dies|enters|attacks)\s+or\s+another\b/i.test(text)) return false;
+  // EDHREC cluster 131 — "Whenever Frodo Baggins or another legendary
+  // creature you control enters": the named source is the first half.
+  const named = /^when(?:ever)?\s+(.+?)\s+or\s+another\b/i.exec(text);
+  if (named && card && namesCard(named[1], card)) return false;
   return /\banother\b/i.test(text);
 };
 
@@ -311,6 +325,12 @@ export const subjectTypeOf = (condition) => {
  */
 export const interveningConditionHolds = (ability, ctx = {}) => {
   if (!ability?.interveningIf) return true;
+  // EDHREC cluster 131 — "if you chose a creature other than ~ as your
+  // Ring-bearer": a creature was chosen this time, and not this one.
+  if (ability.interveningIf.kind === 'ringBearerOther') {
+    const chosen = ctx.chosenId ?? ctx.payload?.chosenId ?? null;
+    return !!chosen && chosen !== ctx.sourceCard?.instanceId;
+  }
   if(ability.interveningIf.kind==='echo')return (ctx.sourceCard?.controlledSinceUpkeep??0)>=(ctx.state?.upkeepsBegun?.[ctx.controller]||1)-1;
   if(ability.interveningIf.kind==='departedCounters')return Object.keys(normalizeCounters(ctx.subjectLastKnown||ctx.subject)).length>0;
   if(ability.interveningIf.kind==='sourceHasCounters')return Object.keys(normalizeCounters(sourceForCondition(ctx))).length>0;
@@ -482,6 +502,25 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // controls the arriving creature.
   if (ability.entersFromGraveyard) return eventType === 'etb' && ctx.from?.zone === 'Graveyard' && ctx.from?.seat === controller &&
     !!subject && /\bcreature\b/i.test(effectiveTypeLine(subject, ctx.state && computeStatics(ctx.state)));
+  // EDHREC cluster 131 — subject qualifiers the event scopes did not read,
+  // which the Ring cards print (each refuses only; the rest of the gate runs):
+  // "Whenever Frodo Baggins or another legendary creature you control enters",
+  // "Whenever an Army you control deals combat damage to a player" (Sauron,
+  // the Dark Lord), "Whenever a commander an opponent controls dies" (Sauron,
+  // Lord of the Rings).
+  {
+    const t = String(ability.trigger || '');
+    const statics = ctx.state && computeStatics(ctx.state);
+    if (eventType === 'etb' && /^whenever (.+?) or another legendary creature you control enters(?: the battlefield)?$/i.test(t) &&
+        !(controller === subjectController && subject && (subject.instanceId === card.instanceId || /\blegendary\b/i.test(effectiveTypeLine(subject, statics)))))
+      return false;
+    const subtypeHit = /^whenever (?:a|an|another) ([a-z][\w-]*) you control deals combat damage to a player$/i.exec(t);
+    if (eventType === 'combatDamageToPlayer' && subtypeHit && !['creature', 'permanent', 'artifact', 'token'].includes(subtypeHit[1].toLowerCase()) &&
+        !(subject && creatureTypeNames(subject, statics).some(n => n.toLowerCase() === subtypeHit[1].toLowerCase())))
+      return false;
+    if (eventType === 'dies' && /^whenever a commander an opponent controls dies$/i.test(t) && !(subject?.isCommander || ctx.subjectLastKnown?.isCommander))
+      return false;
+  }
   if (ability.entrySelfOrType) return eventType === 'etb' && controller === subjectController &&
     (subject?.instanceId === card.instanceId || (subject && creatureTypeNames(subject, ctx.state && computeStatics(ctx.state)).includes(ability.entrySelfOrType)));
   if (ability.entrySelfOrCardType) return eventType === 'etb' && controller === subjectController &&
@@ -609,7 +648,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (scope === 'ownSide' && subjectController !== controller) return false;
   if (scope === 'opponent' && subjectController === controller) return false;
 
-  if (excludesSelf(ability.trigger) && subject?.instanceId === card.instanceId) return false;
+  if (excludesSelf(ability.trigger, card) && subject?.instanceId === card.instanceId) return false;
 
   // 0.8.4 S16 — "whenever you cast a spell OF THE CHOSEN TYPE" (Reflections
   // of Littjara) reads the card type its as-enters choice stamped. No choice

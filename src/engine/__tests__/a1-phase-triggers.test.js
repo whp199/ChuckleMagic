@@ -30,12 +30,13 @@ describe('phaseTriggerEventFor', () => {
     expect(phaseTriggerEventFor('end')).toBe('endStep');
   });
 
-  it('is null for every other step, including all five combat steps', () => {
+  it('is null for every other step, including the middle combat steps', () => {
     // 0.8.0 S7 added the draw step (Mana Vault's "at the beginning of your
     // draw step"); the combat steps still owe nothing.
     // 0.8.3 S15 added the beginning of combat (Helm of the Host).
+    // EDHREC cluster 131 added the end of combat (the Ring's blocker sacrifice).
     const owed = STEPS.filter(s => phaseTriggerEventFor(s));
-    expect(owed.sort()).toEqual(['beginCombat', 'draw', 'end', 'main1', 'upkeep']);
+    expect(owed.sort()).toEqual(['beginCombat', 'draw', 'end', 'endCombat', 'main1', 'upkeep']);
   });
 
   it('accepts the legacy combat step name without throwing', () => {

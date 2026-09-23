@@ -1,3 +1,4 @@
+import { ringLevel, isRingBearer } from './theRing';
 import {counterKeywordsOf} from './counterKeywords';
 import creatureTypeCatalog from './creatureTypes.json';
 import {equipGrantOf} from './equipGrantShape';
@@ -1491,6 +1492,15 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     for(const emblem of liveEmblems(state||{}).filter(e=>e.controller===side&&e.kind==='creatureAnthem'))for(const target of field){
       if(target.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(target,out)))continue;
       const rec=ensure(target.instanceId);rec.powerDelta+=emblem.power;rec.toughnessDelta+=emblem.toughness;grantKeywords(rec,emblem.keywords,emblem);
+    }
+    // EDHREC cluster 131 — the Ring's first ability: the seat's Ring-bearer is
+    // legendary (and, read by combat, can't be blocked by greater power). The
+    // ability is the emblem's, so it holds for a bearer that lost its own.
+    {
+      const level=ringLevel(state,side);
+      const bearer=level>=1?field.find(c=>isRingBearer(c,side)&&/\bcreature\b/i.test(effectiveTypeLine(c,out))):null;
+      if(bearer){const rec=ensure(bearer.instanceId);rec.ringBearerLevel=level;
+        if(!/\blegendary\b/i.test(bearer.typeLine||''))rec.addedTypes=[...(rec.addedTypes||[]),'Legendary'];}
     }
 
     // ---- Anthem/lord sources on this side ----

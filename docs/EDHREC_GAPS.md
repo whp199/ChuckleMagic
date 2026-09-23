@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 130
+# EDHREC gaps after cluster 131
 
-The fixed top-1,000 audit has 38 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 37 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -366,7 +366,19 @@ Beating's combat-only timing. The fixed set reads 975/1,000 and 1,780/1,825;
 the live top 3,000 2,282/3,000 and 4,515/5,939; the supplied corpus 292/310 and
 527/586.
 
-The fixed set now has 975 executable buckets and 1,780/1,825 served rows
+[Cluster 131](milestones/edhrec-ring-131.md) serves **the Ring tempts you**: the
+Ring emblem and its level, the Ring-bearer (asked of the human, chosen by policy
+for an engine seat), the four Ring abilities (legendary and the power block
+restriction, the attack loot, the blocker sacrificed at end of combat, the
+drain), "whenever the Ring tempts you" and "whenever you choose a creature as
+your Ring-bearer", the "other than X" condition, and a life pay-gate ("you may
+pay 2 life. If you do"). Boromir, Warden of the Tower's sacrifice line, Fiery
+Inscription, Call of the Ring, There and Back Again's first chapter and Nazgûl
+are served; Nazgûl's "up to nine" is a deckbuilding property. The fixed set
+reads 975/1,000 and 1,781/1,825; the live top 3,000 2,284/3,000 and
+4,522/5,938; the supplied corpus 292/310 and 527/586.
+
+The fixed set now has 975 executable buckets and 1,781/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).
@@ -430,7 +442,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 
 | Coruscation Mage | 1/2 |
 | Liliana, Dreadhorde General | 3/4 |
-| Boromir, Warden of the Tower | 2/3 |
 
 | Beseech the Mirror | 0/2 |
 | Throne of Eldraine | 2/3 |

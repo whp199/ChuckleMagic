@@ -192,6 +192,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.graveyardObjectId) card.graveyardObjectId=mods.graveyardObjectId;
   if (Number.isSafeInteger(mods.graveyardFromBattlefieldTurn)) card.graveyardFromBattlefieldTurn=mods.graveyardFromBattlefieldTurn;
   if (isSeatId(mods.suspendHaste?.controller)) card.suspendHaste={controller:mods.suspendHaste.controller};
+  // EDHREC cluster 131 — the Ring-bearer stamp.
+  if (isSeatId(mods.ringBearer?.controller)) card.ringBearer={controller:mods.ringBearer.controller};
   if (mods.postControlLockGrants) card.postControlLockGrants=mods.postControlLockGrants;
   if (mods.tempTriggeredAbilities) card.tempTriggeredAbilities=mods.tempTriggeredAbilities;
   if (mods.tempActivatedAbilities) card.tempActivatedAbilities=mods.tempActivatedAbilities;
@@ -546,7 +548,8 @@ export const loadScenario = async (spec) => {
       ...(record.warpId?{warpId:record.warpId,enteredAt:candidate?.enteredAt??null}:{}),
       // EDHREC cluster 64 — the upkeep exile keeps its step, its turn and the object's entry.
       ...(record.at?{at:record.at}:{}), ...(Number.isSafeInteger(record.since)?{since:record.since}:{}),
-      ...(record.at==='upkeep'?{enteredAt:candidate?.enteredAt??null}:{}),
+      ...(record.at==='upkeep'||record.at==='endCombat'?{enteredAt:candidate?.enteredAt??null}:{}),
+      ...(Number.isSafeInteger(record.turn)?{turn:record.turn}:{}),
       ...(record.action==='return'?{graveyardObjectId:record.graveyardObjectId}:{}),
       ...(record.action==='returnFromExile'&&record.owner?{owner:record.owner}:{})
     }];
@@ -833,6 +836,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;
     if (Number.isSafeInteger(card.graveyardFromBattlefieldTurn)) mods.graveyardFromBattlefieldTurn=card.graveyardFromBattlefieldTurn;
     if (card.suspendHaste) mods.suspendHaste={...card.suspendHaste};
+    if (card.ringBearer) mods.ringBearer={...card.ringBearer};
     if (card.postControlLockGrants) mods.postControlLockGrants=card.postControlLockGrants;
     if (card.modalFaceIndex!==undefined)mods.modalFaceIndex=card.modalFaceIndex;
     if (card.tempKeywordGrants) mods.tempKeywordGrants=card.tempKeywordGrants;
@@ -971,7 +975,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
       const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after,
         ...(r.unearthId?{unearthId:r.unearthId}:{}), ...(r.dashId?{dashId:r.dashId}:{}), ...(r.putId?{putId:r.putId}:{}), ...(r.warpId?{warpId:r.warpId}:{}),
-        ...(r.at?{at:r.at}:{}), ...(Number.isSafeInteger(r.since)?{since:r.since}:{}) };
+        ...(r.at?{at:r.at}:{}), ...(Number.isSafeInteger(r.since)?{since:r.since}:{}),
+        // EDHREC cluster 131 — the Ring's end-of-combat sacrifice is this turn's only.
+        ...(Number.isSafeInteger(r.turn)?{turn:r.turn}:{}) };
       if(r.action==='return'){
         const pile=state[zoneKey(r.controller,'Graveyard')]||[],graveyardIndex=pile.findIndex(c=>c.instanceId===r.cardId&&c.graveyardObjectId===r.graveyardObjectId);
         return {...base,graveyardIndex,card:pile[graveyardIndex]?.name,graveyardObjectId:r.graveyardObjectId};

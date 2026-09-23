@@ -943,6 +943,9 @@ export const effectiveTypeLine = (card, staticsMap = null) => {
   const withAdded = added.reduce((line, t) => {
     if(new RegExp(`\\b${String(t)}\\b`,'i').test(line))return line;
     const [head,tail]=line.split(/\s*[—–]\s*/);
+    // EDHREC cluster 131 — a SUPERTYPE goes in front (the Ring-bearer is
+    // legendary: "Legendary Creature — Bear", not "Creature — Bear Legendary").
+    if (/^(legendary|basic|snow|world)$/i.test(t)) return `${t} ${head}${tail?` — ${tail}`:''}`;
     return /^(artifact|battle|creature|enchantment|kindred|land|planeswalker)$/i.test(t)
       ? `${head} ${t}${tail?` — ${tail}`:''}` : `${head} — ${[tail,t].filter(Boolean).join(' ')}`;
   }, base);

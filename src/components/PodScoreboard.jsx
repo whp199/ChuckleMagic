@@ -1,3 +1,6 @@
+import { RING_ABILITY_TEXT } from '../engine/theRing';
+// EDHREC cluster 131 — the Ring's level and the abilities its Ring-bearer has.
+const ringTitle = e => `The Ring tempted this seat ${e.tempted || 0} time(s). ${[1,2,3,4].filter(n => n <= (e.tempted || 0)).map(n => RING_ABILITY_TEXT[n]).join(' ')}`;
 import React from 'react';
 
 // 5A (the four-seat series, plan §10.2) — THE SCOREBOARD, one row per seat.
@@ -53,7 +56,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
                 {row.label}
               </span>
               {row.cityBlessing && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
-              {(row.emblems||[]).map(e=><span key={e.id} data-emblem-seat={row.id} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>)}
+              {(row.emblems||[]).map(e=>(e.kind==='theRing'?<span key={e.id} data-emblem-seat={row.id} data-ring-seat={row.id} data-ring-level={Math.min(4,e.tempted||0)} title={ringTitle(e)} style={{color:'#fcd34d',fontSize:'0.65rem'}}>The Ring {Math.min(4,e.tempted||0)}/4</span>:<span key={e.id} data-emblem-seat={row.id} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>))}
               {row.monarch && <span data-monarch-seat={row.id} style={{ color: '#fde68a', fontSize: '0.65rem' }}>♛ Monarch</span>}
               {curses.length > 0 && (
                 <span
@@ -134,7 +137,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
               {row.model && <small data-cm-score-model={row.id} title={row.model} style={{display:'block',fontSize:'.59rem',fontWeight:500,color:'var(--text-secondary)',overflow:'hidden',textOverflow:'ellipsis'}}>{row.model}</small>}
             </span>
             {row.cityBlessing && !out && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
-            {!out&&(row.emblems||[]).map(e=><span key={e.id} data-emblem-seat={row.id} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>)}
+            {!out&&(row.emblems||[]).map(e=>(e.kind==='theRing'?<span key={e.id} data-emblem-seat={row.id} data-ring-seat={row.id} data-ring-level={Math.min(4,e.tempted||0)} title={ringTitle(e)} style={{color:'#fcd34d',fontSize:'0.65rem'}}>The Ring {Math.min(4,e.tempted||0)}/4</span>:<span key={e.id} data-emblem-seat={row.id} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>))}
             {row.monarch && !out && <span data-monarch-seat={row.id} style={{ color: '#fde68a', fontSize: '0.65rem' }}>♛ Monarch</span>}
             {curses.length > 0 && !out && (
               <span

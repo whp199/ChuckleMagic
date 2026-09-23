@@ -226,6 +226,8 @@ export const phaseTriggerEventFor = (step) => {
   // 0.8.3 S15 — "At the beginning of combat on your turn" (Helm of the Host,
   // Innkeeper's Talent, Loyal Apprentice).
   if (s === 'beginCombat') return 'beginCombat';
+  // EDHREC cluster 131 — "at end of combat" (the Ring's blocker sacrifice).
+  if (s === 'endCombat') return 'endCombat';
   if (s === 'end') return 'endStep';
   return null;
 };

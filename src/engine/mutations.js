@@ -111,6 +111,8 @@ import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLog
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 // EDHREC cluster 113 — a split card's face leaving the stack is the whole card again.
 import { restoreCastFace, isAdventureSpell, adventureExileCard, withinManaValueCap } from './castFaces';
+import { temptRing, RING_ABILITY_TEXT } from './theRing';
+import { ringBearerCandidates } from './ringPolicy';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, cardNameOptions, queueAsEntersChoices, nextAsEntersChoice, COLORS, CARD_TYPES } from './asEnters';
 import { cardNameChoicesForCard, normalizeCardName } from './cardNames';
 import { goadStamp } from './goad';
@@ -262,7 +264,7 @@ export const fireUpkeepEndTriggers = (state, event, controller, ctx = {}) =>
 export const beginPhaseTriggers = (state, ctx = {}) => {
   if (!state || state.gameOver || state.mulliganPhase) return state;
   const event = phaseTriggerEventFor(state.currentPhase);
-  if (!['upkeep', 'beginCombat', 'endStep', 'firstMain'].includes(event)) return state;
+  if (!['upkeep', 'beginCombat', 'endStep', 'firstMain', 'endCombat'].includes(event)) return state;
   const key = phaseTriggerKey(state);
   if (state.phaseTriggersFiredFor === key) return state;
   const latched = { ...state, phaseTriggersFiredFor: key };
@@ -636,7 +638,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn'
+    'wasCast', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn','ringBearer'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -2145,9 +2147,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               // as the enters-line refusal path expects, and the departure
               // snapshot `foundCard`, emitted below, keeps everything for its
               // leave triggers.
-              const unattached = fromZone?.zone === 'Battlefield' && (foundCard.attachedTo || foundCard.attachedToGraveyardCardId)
+              let unattached = fromZone?.zone === 'Battlefield' && (foundCard.attachedTo || foundCard.attachedToGraveyardCardId)
                 ? (() => { const bare = { ...foundCard }; delete bare.attachedTo; delete bare.attachedToGraveyardCardId; if (!bare.attachedToPlayer) delete bare.attachedToName; return bare; })()
                 : foundCard;
+              // EDHREC cluster 131 — a new object is no Ring-bearer (CR 400.7).
+              if (fromZone?.zone === 'Battlefield' && unattached.ringBearer) { unattached = { ...unattached }; delete unattached.ringBearer; }
               const placedCard = deathMarks && to === 'exile'
                 ? { ...unattached, ...Object.fromEntries(['counters', 'replacementCounters', 'exiledWith', 'exiledWithName', 'replacementGain'].filter(k => k in deathMarks).map(k => [k, deathMarks[k]])) }
                 : unattached;
@@ -4339,6 +4343,42 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 131 — "the Ring tempts you" (CR 701.54): the seat
+        // chooses a creature it controls as its Ring-bearer (a human with two
+        // or more is asked; an engine or model seat, or one already mid-choice,
+        // takes the policy's pick), the Ring's level rises even with no
+        // creature, and "whenever the Ring tempts you" listeners hear it.
+        case 'RING_TEMPTS': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          if (!seatsOf(updated).includes(seat) || isEliminated(updated, seat)) break;
+          const name = mut.sourceName || resolvingCard?.name || 'The Ring';
+          const cands = ringBearerCandidates(updated, seat, computeStatics(updated));
+          let bearerId = cands.some(c => c.instanceId === mut.bearerId) ? mut.bearerId : null;
+          if (!bearerId && cands.length > 1 && seatIsHuman(updated, seat) &&
+              !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            updated.pendingResolutionChoice = {
+              type: 'resolutionChoice', kind: 'cards', controller: seat, who: seat, audience: seat,
+              sourceCardName: name, cards: cands, min: 1, max: 1, resumeKey: 'ringBearer', remainingSeats: [], answers: [],
+              prompt: 'The Ring tempts you. Choose a creature you control as your Ring-bearer.',
+              payload: { controller: seat, index: generateInstanceId('ringBearer'), candidateIds: cands.map(c => c.instanceId),
+                candidateEnteredAt: Object.fromEntries(cands.map(c => [c.instanceId, c.enteredAt ?? null])),
+                continuations: [], previousStack: state.stack || [], sourceName: name }
+            };
+            logs.push(`"${name}": the Ring tempts ${labelFor(seat)} — ${labelFor(seat)} chooses a Ring-bearer.`);
+            break;
+          }
+          bearerId = bearerId || cands[0]?.instanceId || null;
+          const res = temptRing({ ...updated, logHistory: [] }, seat, bearerId, generateInstanceId);
+          const bearer = bearerId ? (res.state[zoneKey(seat, 'Battlefield')] || []).find(c => c.instanceId === bearerId) : null;
+          logs.push(`[Ring] The Ring tempts ${labelFor(seat)} ("${name}") — level ${res.level}: ${RING_ABILITY_TEXT[res.level]}${
+            bearer ? ` "${bearer.name}" is ${labelFor(seat)}'s Ring-bearer.` : ` ${labelFor(seat)} controls no creature.`}`);
+          let tempted = { ...res.state, logHistory: [] };
+          const payload = { chosenId: bearerId, previousBearerId: res.previousBearerId, tempted: res.tempted, level: res.level };
+          if (bearerId) tempted = emitEvent(tempted, { type: 'ringBearerChosen', controller: seat, subject: null, payload }, ctx).state;
+          tempted = emitEvent(tempted, { type: 'ringTempts', controller: seat, subject: null, payload }, ctx).state;
+          logs.push(...tempted.logHistory); updated = { ...tempted, logHistory: updated.logHistory };
+          break;
+        }
         case 'BECOME_MONARCH': {
           const changed = becomeMonarch({ ...updated, logHistory: [] }, mut.controller || controller);
           logs.push(...changed.logHistory); updated = { ...changed, logHistory: updated.logHistory };
@@ -5037,6 +5077,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             delete next.controlSourceId;
             delete next.attackingWalkerId;
             delete next.suspendHaste;
+            delete next.ringBearer;
             return next;
           };
           const keyA = zoneKey(a.seat, 'Battlefield');
@@ -5095,6 +5136,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
           // Combat flags do not survive a change of controller.
           if(found.seat!==taker)delete taken.suspendHaste;
+          // EDHREC cluster 131 — another player gaining control of a Ring-bearer ends it.
+          if(found.seat!==taker)delete taken.ringBearer;
           if(found.seat!==taker)taken.controlledSinceUpkeep=updated.upkeepsBegun?.[taker]||0;
           taken.attacking = false;
           taken.blocking = null;
@@ -5759,6 +5802,22 @@ const finishProliferateChoice = (state, request, data, ctx) => {
   return orderNewControllerTriggers(orderSimultaneousTriggers(next,data.previousStack),data.previousStack);
 };
 const validChoiceIds = (ids, data) => Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(id=>data.candidateIds.includes(id));
+// EDHREC cluster 131 — the human's Ring-bearer: the chosen creature, still
+// the same object; a stale or invalid answer asks again with the same
+// continuations.
+registerResumer('ringBearer', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0])) return {...state,pendingResolutionChoice:request};
+  const live = (state[zoneKey(seat,'Battlefield')]||[]).find(c => c.instanceId === ids[0] && !c.phasedOut);
+  if (!live || (live.enteredAt ?? null) !== (data.candidateEnteredAt?.[ids[0]] ?? null)) {
+    const cands = ringBearerCandidates(state, seat, computeStatics(state));
+    if (cands.length > 1) return {...state,pendingResolutionChoice:{...request, cards:cands, answers:[],
+      payload:{...data, candidateIds:cands.map(c=>c.instanceId), candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null]))}}};
+  }
+  const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
+  const next = applyMutations(state,[{type:'RING_TEMPTS',controller:seat,bearerId:live?ids[0]:null,sourceName:data.sourceName}],seat,deferred);
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
 registerResumer('proliferate', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
   const ids = answers.at(-1)?.answer, data = request.payload;
   if (!validChoiceIds(ids, data)) return {...state,pendingResolutionChoice:request};

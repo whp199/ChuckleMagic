@@ -1,5 +1,27 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.28.0: cluster 131 — the Ring tempts you
+(2026-09-23).** [The milestone](milestones/edhrec-ring-131.md): the Ring
+(`engine/theRing.js`) as an emblem whose level counts the tempts, the
+Ring-bearer (asked of the human through the card modal, chosen by
+`engine/ringPolicy.js` for an engine or model seat; the stamp moves on the next
+tempt and comes off on a change of control or zone), the four Ring abilities
+(legendary and the power block restriction at declaration, the attack loot, the
+blocker sacrificed at a new end-of-combat step event by its controller, the
+3-life drain), "whenever the Ring tempts you" / "whenever you choose a creature
+as your Ring-bearer" / "other than X", a life pay-gate ("you may pay 2 life. If
+you do") and deckbuilding rules as properties. A legendary card's first name
+now reads as itself (Samwise, Galadriel). An adversarial review found eight
+defects (a phased-out bearer losing its stamp, the end-of-combat record lost
+in a save, stale RING badges, Frodo's own entry, a battlefield Ringwraiths'
+phantom trigger) — fixed with tests. Validation: 11,870 passing tests plus one
+expected failure across 654 files (22 new); the fixed audit reads 975/1,000 and
+1,781/1,825, the live top 3,000 2,284/3,000 and 4,522/5,938, the corpus
+292/310 and 527/586; six scenes driven in the dev browser three times; a
+four-seat Practice pod passed in 88 s with no stalls or refusals. Next: cluster
+132 (stax statics — activation locks, cast limits, attack and block limits),
+cluster 133 (flashback grants), then release 0.29.0.
+
 **Development checkpoint after 0.28.0: cluster 130 — the modal leftovers
 (2026-09-23).** [The milestone](milestones/edhrec-modal-130.md): modal credit
 made honest (a mode whose atom only a dedicated rung serves did nothing when

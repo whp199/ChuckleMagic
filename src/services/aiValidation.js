@@ -1278,6 +1278,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      the engine derives its controller and duration.
       //   BECOME_MONARCH     the designation changes through printed effects
       //                      and its inherent triggers, never actor narration.
+      //   RING_TEMPTS        EDHREC cluster 131: emitted only by the compiled atom; a model minting one would level its own Ring and pick any bearer.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,
       //                     controller, mana permission, and expiry window.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine

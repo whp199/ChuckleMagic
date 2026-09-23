@@ -403,7 +403,10 @@ export const namesCard = (phrase, card) => {
   if (/^(?:this (?:creature|permanent|artifact|enchantment|land|saga)|it)$/.test(p)) return true;
   const name = String(card?.name || '').split(' // ')[0].toLowerCase().replace(/[‘’]/g, "'");
   if (!name) return false;
-  return p === name || p === name.split(',')[0].trim();
+  if (p === name || p === name.split(',')[0].trim()) return true;
+  // EDHREC cluster 131 — a legendary card's text uses its first name: "Samwise"
+  // for Samwise the Stouthearted, "Galadriel" for Galadriel of Lothlórien.
+  return /legendary/i.test(card?.typeLine || '') && p === name.split(',')[0].split(/\s+(?:the|of)\s+/)[0].trim();
 };
 
 export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null, xValue = null } = {}) => {
@@ -634,7 +637,9 @@ const parseCostSegment = (segment, card) => {
   m = seg.match(new RegExp(`^sacrifice (?:${COUNT_RE} )?(.+)$`, 'i'));
   if (m) {
     const filter = m[2].trim();
-    const self = filter.toLowerCase() === name(card).toLowerCase() ||
+    // EDHREC cluster 131 — a legendary's short name is itself too ("Sacrifice
+    // Boromir", Boromir, Warden of the Tower).
+    const self = filter.toLowerCase() === name(card).toLowerCase() || namesCard(filter, card) ||
       /^(this|it)\b/i.test(filter) ||
       filter.toLowerCase() === 'this permanent' ||
       filter.toLowerCase() === 'this creature';
@@ -3244,6 +3249,8 @@ const EFFECT_TEMPLATES = [
   { re: /^goad all creatures you don'?t control\.?$/i,
     build: () => ({ kind: 'goad', allOpponents: true }) },
   { re: /^you become the monarch\.?$/i, build: () => ({ kind: 'becomeMonarch' }) },
+  // EDHREC cluster 131 — "the Ring tempts you" (CR 701.54).
+  { re: /^the ring tempts you\.?$/i, build: () => ({ kind: 'ringTempts' }) },
   // Control change (0.3.2 T3). Two printed shapes and no more.
   //
   // Silence is the safe answer here more than anywhere else in the compiler: a
@@ -4336,6 +4343,10 @@ const EITHER_OF_FILTERS = [
 
 function parseSearchSpec(filterPhrase, sentence) {
   const s = String(sentence || '').toLowerCase();
+  // EDHREC cluster 131 — "a card that shares a color with a legendary creature
+  // you control" (Ringsight) is a restriction the filter cannot hold; read as
+  // "a card" it would be a tutor for anything.
+  if (/\bcards? that shares? a colou?r with\b/.test(s)) return null;
   const eitherOf = EITHER_OF_FILTERS.find(([re]) => re.test(s));
   const filter = eitherOf ? eitherOf[1]() : parseSearchFilter(filterPhrase);
   if (!filter) return null;
@@ -5754,6 +5765,12 @@ const parseSentence = (sentence, depth = 0) => {
   if (payGateDiscard) {
     return [{ kind: 'payGate', discard: toCount(payGateDiscard[1]) ?? 1, raw: sentence }];
   }
+  // EDHREC cluster 131 — "you may pay 2 life. If you do, draw a card." (Call
+  // of the Ring): a life payment, legal only while the life total covers it.
+  const payGateLife = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+pay\s+(one|two|three|four|five|\d+)\s+life\.?$/i);
+  if (payGateLife && toCount(payGateLife[1]) > 0) {
+    return [{ kind: 'payGate', life: toCount(payGateLife[1]), raw: sentence }];
+  }
   // 0.7.19 — "you may tap X untapped Myr you control" (Myr Battlesphere).
   // A tap-your-own-permanents COST whose X the CONTROLLER chooses; rung-only
   // (the resolution rung opens a picker for the player, taps everything for
@@ -7060,6 +7077,10 @@ const classifyClause = (clause, card, index) => {
     return {...base,kind:'triggered',keyword:'annihilator',trigger:'Whenever this creature attacks',costs:[],
       effects:[{kind:'defenderSacrifice',amount:'X',amountFrom:{kind:'selfCounters',counterType:'+1/+1'}}],confidence:'exact'};
   if(STRIVE_LINE.test(clause))return {...base,kind:'property',property:'strive',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 131 — "A deck can have up to nine cards named Nazgûl." (and
+  // "any number of cards named …"): a deckbuilding rule, not a game ability;
+  // the decklist importer repeats a card by its quantity without a singleton check.
+  if(/^a deck can have (?:any number of|up to \w+) cards named [^.]+\.?$/i.test(clause))return {...base,kind:'property',property:'deckRule',costs:[],effects:[],confidence:'exact'};
   if(GRAVEYARD_PILE_LINE.test(clause))return {...base,kind:'triggered',graveyardPile:true,trigger:'Self graveyard pile',costs:[],effects:[{kind:'graveyardPile'}],confidence:'exact'};
   if(MIRACLE_LINE.test(clause))return {...base,kind:'property',property:'miracle',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 59 — "Splice onto Arcane {2}{R}{R}" (Through the Breach): a
@@ -7441,8 +7462,12 @@ const classifyClause = (clause, card, index) => {
     const mainPhaseCondition = effectText.match(/^if it['’]s your main phase,\s*(.+)$/i);
     const firstCombatCondition = effectText.match(/^if it['’]s the first combat phase of the turn,\s*(.+)$/i);
     const mostLifeCondition = effectText.match(/^if it['’]s attacking the player with the most life or tied for most life,\s*(.+)$/i);
+    // EDHREC cluster 131 — "if you chose a creature other than Gandalf as your
+    // Ring-bearer" (Gandalf, Galadriel, Faramir), read off the event.
+    const ringOtherMatch = effectText.match(/^if you chose a creature other than (.+?) as your ring-bearer,\s*(.+)$/i);
+    const ringOther = ringOtherMatch && namesCard(ringOtherMatch[1], card) ? ringOtherMatch : null;
     let triggeredEffects = parseEffectAtoms(boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
-      : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : effectText);
+      : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : effectText);
     const namedPump=/^(.+?) gets \+(\d+)\/\+(\d+) until end of turn\.?$/i.exec(effectText);
     if(namedPump&&namesCard(namedPump[1],card))triggeredEffects=[{kind:'selfPump',power:Number(namedPump[2]),toughness:Number(namedPump[3]),raw:effectText}];
     const castSubtypes = castSubtypesOf(split?.trigger);
@@ -7495,6 +7520,7 @@ const classifyClause = (clause, card, index) => {
       effectText,
       effects: triggeredEffects,
       ...(linkedPump?{interveningIf:{kind:'linkedCastCard'}}:{}),
+      ...(ringOther?{interveningIf:{kind:'ringBearerOther'}}:{}),
       ...(chosenPlayerCast?{chosenPlayerCast:true}:{}),
       ...(optionalOtherCounter?{optionalOtherCounter:true}:{}),
       ...(dragonTargeted ? {dragonTargeted:true} : {}),
@@ -10916,7 +10942,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -13577,6 +13603,10 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'becomeMonarch':
         out.push({ type: 'BECOME_MONARCH', controller });
+        break;
+      // EDHREC cluster 131 — the Ring tempts the ability's controller.
+      case 'ringTempts':
+        out.push({ type: 'RING_TEMPTS', controller, sourceName: sourceCard?.name || null });
         break;
       case 'attackerDamagesController':
         if (ctx.subject && ctx.subjectController) out.push({ type: 'CHANGE_LIFE', target: ctx.subjectController,

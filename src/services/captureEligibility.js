@@ -484,6 +484,17 @@ const knownRequest = (state, key, request) => {
         request.cards.every(c=>pool.some(live=>live.instanceId===c.instanceId&&live.name===c.name)) &&
         Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
     }
+    // EDHREC cluster 131 — the human's Ring-bearer: one of its own creatures
+    // still on its battlefield, the continuations well-formed.
+    if (request.resumeKey === 'ringBearer') {
+      const data = request.payload, field = state[zoneKey(request.controller, 'Battlefield')] || [];
+      return human(request.controller) && request.who === request.controller && request.audience === request.controller &&
+        request.kind === 'cards' && request.min === 1 && request.max === 1 &&
+        request.remainingSeats?.length === 0 && request.answers?.length === 0 && record(data) &&
+        data.controller === request.controller && distinct(data.candidateIds) && choiceCards(request) &&
+        request.cards.every(c => field.some(live => live.instanceId === c.instanceId && live.name === c.name)) &&
+        Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
+    }
     // EDHREC cluster 112 — the mill-then-reanimate pick (Extract from Darkness;
     // Breach the Multiverse one graveyard at a time): every offered card sits
     // in a live seat's graveyard, the per-player walk's payload is well-formed.

@@ -1204,7 +1204,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const firePhaseTriggers = (state, event, controller) => {
     const { state: after, fired } = fireUpkeepEndTriggers(state, event, controller, { tokensData });
     if (fired.length > 0) {
-      const label = event === 'upkeep' ? 'Upkeep' : 'End step';
+      const label = event === 'upkeep' ? 'Upkeep' : event === 'endCombat' ? 'End of combat' : event === 'beginCombat' ? 'Beginning of combat' : 'End step';
       toast(`${label}: ${fired.map(n => `"${n}"`).join(', ')} trigger${fired.length > 1 ? 's' : ''} resolve${fired.length > 1 ? '' : 's'}.`, 'trigger');
     }
     return after;
@@ -4980,6 +4980,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
         return applyMutations(updated, thenMuts, 'player', { tokensData });
       }
+      // EDHREC cluster 131 — a life gate: payable only while the life total
+      // covers it (CR 119.4).
+      if (req.life) {
+        if ((Number(prev.playerLife) || 0) < req.life) {
+          return { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER cannot pay ${req.life} life — declined.`] };
+        }
+        const updated = applyMutations(
+          { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER pays ${req.life} life for "${req.sourceCardName}".`] },
+          [{ type: 'CHANGE_LIFE', target: 'player', amount: -req.life }], 'player', { tokensData });
+        const thenMuts = toMutations({ effects: req.thenEffects },
+          { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
+        return applyMutations(updated, thenMuts, 'player', { tokensData });
+      }
       // Discard gate. When the hand is not bigger than the cost there is no
       // choice — the DISCARD applier's whole-hand fast path skips the picker
       // (and with it the pending request), so the payoff applies right here.
@@ -7508,10 +7521,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                   : declined;
               }
             }
+            // EDHREC cluster 131 — a life gate the life total can't cover.
+            if (request.life && (Number(base.playerLife) || 0) < request.life) {
+              return { ...base, logHistory: [...base.logHistory,
+                `[Pay-gate] "${request.sourceCardName}": PLAYER cannot ${request.costLabel} — declined.`] };
+            }
             setPayGatePrompt({
               sourceCardName: request.sourceCardName,
               sourceCard: request.sourceCard || null,   // 0.7.4 review
-              manaCost: request.manaCost, discard: request.discard,
+              manaCost: request.manaCost, discard: request.discard, life: request.life || null,
               costLabel: request.costLabel,
               thenEffects: request.thenEffects || [],
               subject: request.subject || null,
@@ -9230,7 +9248,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         blockerIds.forEach(blockerId => {
           const blocker = blockerField.find(c => c.instanceId === blockerId);
           if (!blocker) return;
-          const pair = blockPairError(attacker, blocker, resolveStatics, { defendingField: blockerField });
+          const pair = blockPairError(attacker, blocker, resolveStatics, { defendingField: blockerField, atDamage: true });
           if (pair) blockErrors.push(`${label} ${pair}`);
         });
       });
@@ -10047,6 +10065,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // — playing from hand, or a ghost castable from another zone —
       // EDHREC cluster 129 — `face` names the face to cast (no question asked).
       cast: (name, face = null) => { const c = findPlayable(name); handlePlayerCastSpell(face == null ? c : { ...c, chosenHalf: face }); },
+      // EDHREC cluster 131 — the open Ring-bearer question, answered by name;
+      // and a seat's Ring (tempted count, level, bearer name).
+      chooseRingBearer: (name) => {
+        const req = live()?.pendingResolutionChoice;
+        if (req?.resumeKey !== 'ringBearer') throw new Error('No Ring-bearer choice is open.');
+        const hit = (req.cards || []).find(c => c.name?.toLowerCase() === String(name).toLowerCase());
+        if (!hit) throw new Error(`"${name}" is not offered as a Ring-bearer: ${(req.cards || []).map(c => c.name).join(', ')}`);
+        setGameState(prev => resumeAiQueueIfIdle(answerResolutionChoice(prev, [hit.instanceId], { tokensData })));
+      },
+      ring: (seat = 'player') => {
+        const state = live(), e = (state?.emblems || []).find(x => x.kind === 'theRing' && x.controller === seat);
+        const bearer = (state?.[zoneKey(seat, 'Battlefield')] || []).find(c => c.ringBearer?.controller === seat && !c.phasedOut);
+        return { tempted: e?.tempted || 0, level: Math.min(4, e?.tempted || 0), bearer: bearer?.name || null };
+      },
       // The open face question (split, adventure, modal double-faced), answered by face index.
       chooseFace: (index) => {
         if (!splitFacePrompt) throw new Error('No face choice is open.');

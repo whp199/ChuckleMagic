@@ -129,7 +129,7 @@ const landwalkTypes = (attacker,staticsMap) => LANDWALK_KEYWORDS
  * landwalk is simply not checked — an unwired call site under-enforces rather
  * than inventing an answer from a board it cannot see.
  */
-export const blockPairError = (attacker, blocker, staticsMap = null, { defendingField = null } = {}) => {
+export const blockPairError = (attacker, blocker, staticsMap = null, { defendingField = null, atDamage = false } = {}) => {
   if (!attacker || !blocker) return null;
   if (isUnblockableAttacker(attacker, staticsMap)) {
     return `"${attacker.name}" can't be blocked.`;
@@ -167,6 +167,13 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // SKULK (CR 702.72) — the reported bug. Power read THROUGH the statics
   // layer, so an anthem on the blocker counts and an Equipment on the attacker
   // counts: skulk is about current power, not printed power.
+  // EDHREC cluster 131 — the Ring's first ability: a Ring-bearer can't be
+  // blocked by creatures with greater power. A block restriction is checked as
+  // blocks are declared (CR 509.1b); a pump afterwards does not undo a block,
+  // so the damage-time re-check skips it.
+  if (!atDamage && staticsFor(staticsMap, attacker).ringBearerLevel >= 1 && blockerPower > attackerPower) {
+    return `"${attacker.name}" is a Ring-bearer and can't be blocked by "${blocker.name}" — power ${blockerPower} is greater than ${attackerPower}.`;
+  }
   if (hasKeywordWithStatics(attacker, 'skulk', staticsMap)) {
     const attackerPower = getStats(attacker, staticsMap?.get?.(attacker.instanceId)).power;
     const blockerPower = getStats(blocker, staticsMap?.get?.(blocker.instanceId)).power;
