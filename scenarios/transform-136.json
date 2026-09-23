@@ -1,0 +1,85 @@
+{
+ "name": "transform-136",
+ "note": "EDHREC cluster 136 — transforming double-faced cards through the real table: Bloodline Keeper's Vampire condition and transform; Westvale Abbey's five-creature cost, transform and untap; Urabrask after three instants and sorceries; Fable of the Mirror-Breaker's chapter III; Dowsing Dagger's optional transform on combat damage; an engine seat's Kefka making the human sacrifice before it transforms.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  {
+   "id": "player",
+   "kind": "human"
+  },
+  {
+   "id": "ai",
+   "kind": "ai",
+   "personaId": "chandra"
+  },
+  {
+   "id": "ai2",
+   "kind": "ai",
+   "personaId": "jace"
+  },
+  {
+   "id": "ai3",
+   "kind": "ai",
+   "personaId": "liliana"
+  }
+ ],
+ "player": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai2": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai3": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ }
+}

@@ -1,5 +1,38 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.29.0: cluster 136 — transforming
+double-faced cards (2026-09-23).** [The milestone](milestones/edhrec-transform-136.md):
+- **Back-face access.** The audit reaches a back face through any front
+  activated or triggered ability that carries a transform, and only when that
+  ability's own row is served. A permanent turned back has the full card name
+  (`transformFace`), so the legend rule groups it with a fresh copy.
+- **Activation conditions.** A generic "Activate only if …" template reads six
+  bodies (a creature-type count, permanents, permanent types in the graveyard,
+  a player's small hand, an opponent's graveyard, instants and sorceries cast
+  this turn; `spellsCastThisTurn[seat].instantSorcery`).
+- **Routes.** Westvale Abbey's transform-then-untap (`TAP_UNTAP_CARD` learns an
+  `enteredAt` guard); Dowsing Dagger's "this Equipment"; `EXILE_RETURN_SELF`
+  for Urabrask, Sheoldred and Fable's chapter III (a new object, same-object
+  checked, one deferred context); Kefka's edict with the transform as an
+  `after` rider on the keep-sacrifice walk (`completeTwoSeatKeepSacrifice`).
+- **Seats.** The practice seat never takes a Saga back face, guards Westvale's
+  sacrifice, values Venat and Kefka, and weighs a transform beside another
+  effect by that effect; the model is told the other face; the card menu and a
+  chip show a transformed permanent.
+
+A review found four defects (the practice seat's Westvale check crashing on
+the keyed cost choices, the exile-and-return triggers never ordered or
+announced — Phthisis's destroy-and-drain too — the practice seat dropping
+Arlinn Kord's transform-beside-a-Wolf, the chip under the counter chips),
+fixed with tests.
+
+Validation: 12,063 passing tests plus one expected failure across 661 files
+(27 new). The fixed audit is unchanged at 976/1,000 and 1,782/1,825; the
+supplied corpus gains Kefka (532/586). The live top 3,000 reads 2,332/3,000
+and 4,630/5,935 (+29 rows, no regressions; The Core's mana row is a known
+over-credit and not claimed). Six scenes were driven; four-seat Practice pods
+passed in 105 s and 78 s. Next: cluster 137, count expressions.
+
 **Development checkpoint after 0.29.0: cluster 135 — modal spells and
 triggers, second pass (2026-09-23).** [The milestone](milestones/edhrec-modal-135.md):
 - **The collapse.** A one-mode trigger whose modes each resolve alone collapses

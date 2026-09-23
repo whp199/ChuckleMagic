@@ -2653,6 +2653,9 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   }
   const isCreature = /\bcreature\b/i.test(stackItem.card?.typeLine || '');
   const isArtifact = /\bartifact\b/i.test(stackItem.card?.typeLine || '');
+  // EDHREC cluster 136 — Urabrask counts instants and sorceries (the stack
+  // card is the cast face, so a split half or an Adventure counts as cast).
+  const isInstantSorcery = /\b(?:instant|sorcery)\b/i.test(stackItem.card?.typeLine || '');
   // Seeded for every seat at the table (the four-seat series, step 1B) —
   // `{ player, ai }` in that order at two seats, as before.
   const counts = withSpell.spellsCastThisTurn
@@ -2676,7 +2679,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
         noncreature: (counts[side]?.noncreature || 0) + (isCreature ? 0 : 1),
         ...((fromExile || counts[side]?.fromExile) ? { fromExile: (counts[side]?.fromExile || 0) + (fromExile ? 1 : 0) } : {}),
         // EDHREC cluster 132 — Ethersworn Canonist counts the nonartifact spells.
-        ...((isArtifact || counts[side]?.artifact) ? { artifact: (counts[side]?.artifact || 0) + (isArtifact ? 1 : 0) } : {})
+        ...((isArtifact || counts[side]?.artifact) ? { artifact: (counts[side]?.artifact || 0) + (isArtifact ? 1 : 0) } : {}),
+        ...((isInstantSorcery || counts[side]?.instantSorcery) ? { instantSorcery: (counts[side]?.instantSorcery || 0) + (isInstantSorcery ? 1 : 0) } : {})
       }
     }
   };

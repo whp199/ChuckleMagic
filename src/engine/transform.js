@@ -17,7 +17,10 @@ export const canTransform = card => {
 export const transformFace = (card,index) => {
   if (!canTransform(card) || ![0,1].includes(index)) return null;
   const base=physical(card),front=card.transformFront || snapshot(base),face=base.cardFaces[index];
-  const values={name:face.name,typeLine:face.typeLine,rulesText:face.rulesText,manaCost:face.manaCost || '',
+  // EDHREC cluster 136 — the front face keeps the whole card's name ("Front
+  // // Back", as a fresh copy is named), so a permanent transformed back and a
+  // fresh copy are grouped by the legend rule.
+  const values={name:index===0 ? (front.name ?? face.name) : face.name,typeLine:face.typeLine,rulesText:face.rulesText,manaCost:face.manaCost || '',
     cmc:front.cmc ?? base.cmc,power:face.power ?? null,toughness:face.toughness ?? null,loyalty:face.loyalty ?? null,
     colors:face.colors || [],color:'',keywords:face.keywords,imageUrl:face.imageUrl ?? (index ? front.backImageUrl : front.imageUrl),
     backImageUrl:index ? front.imageUrl : front.backImageUrl,backRulesText:base.cardFaces[1-index].rulesText,

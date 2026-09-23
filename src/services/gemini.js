@@ -66,6 +66,7 @@ import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman
 import { chooseOpponent, threatScores } from '../engine/threat';
 import { attackersAimedAt } from '../engine/attackers';
 import { hasBanding } from '../engine/banding';
+import { canTransform, transformFace } from '../engine/transform';
 import { compileAbilities, compiledSpellTargetSpec, warpCostOf, dashCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
@@ -122,6 +123,12 @@ const digNote = (state, seat = 'ai') => {
   const cards = [...(state?.[zoneKey(seat, 'Hand')] || []), ...(state?.[zoneKey(seat, 'Battlefield')] || [])];
   return cards.some(c => compileAbilities(c).some(a => a.effects?.some(e => e.kind === 'libraryDig')))
     ? '\nLibrary digs (look at or reveal the top cards of your library and pick some): the engine makes the picks for your seat when the dig resolves.' : '';
+};
+// EDHREC cluster 136 — a transforming permanent's other face.
+const otherFaceNote = (c) => {
+  const other = transformFace(c, c.transformFaceIndex === 1 ? 0 : 1);
+  if (!other) return '';
+  return `\n   Other face${c.transformFaceIndex === 1 ? ' (it is TRANSFORMED; this is the front)' : ' (transforms into)'}: "${other.name}" — ${other.typeLine}: ${String(other.rulesText || '').replace(/\n/g, ' ')}`;
 };
 const archiveNote=c=>c.castPermission?.adventure?` (on an adventure: castable only as "${c.cardFaces?.[0]?.name||c.name}", no castFace)`:c.sacrificeArchive?` (Exiled with: ${c.sacrificeArchive.sourceName}; link ${c.sacrificeArchive.key})`:c.castPermission?.sharedSource?` (Shared exile: ${c.castPermission.sourceName}; link ${c.castPermission.sharedSource})`:'';
 
@@ -462,6 +469,9 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       if (!hideOracle && c.rulesText) {
         desc += `\n   Rules: ${c.rulesText.replace(/\n/g, ' ')}`;
       }
+      // EDHREC cluster 136 — a transforming card's other face, so the model
+      // knows what a transform turns it into.
+      if (!hideOracle && canTransform(c)) desc += otherFaceNote(c);
       return desc;
     }).join('\n');
   };

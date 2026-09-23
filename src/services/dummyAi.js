@@ -29,7 +29,7 @@ import {allocatedManaShape} from '../engine/allocatedMana';
 import {requestAllocatedMana,automaticManaAllocation,manaAllocationYield} from '../engine/manaAllocation';
 import {applyManaTapPlan,payManaPool} from '../engine/manaPool';
 import {manuallyActivatedAbilities,manaAbilityChoices,matchesSearchFilter} from '../engine/abilities';
-import { cloneShapeOf, compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOptions, castDiscardSelection, graveyardVariableSpec, soleKeepSacrifice, sacrificePool } from '../engine/abilities';
+import { cloneShapeOf, compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOptions, castDiscardSelection, graveyardVariableSpec, soleKeepSacrifice, sacrificePool, keepSacrificeRiderShape } from '../engine/abilities';
 import { soleCounterUnlessPay } from '../engine/counterTax';
 import { graveyardVariablePicks } from '../engine/graveyardVariable';
 import { fixedTargetLegal, fixedTargetCandidates } from '../engine/fixedTargets';
@@ -302,6 +302,17 @@ const heldForResponse = (card) => {
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
 const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection','fight','libraryDig']);
 
+// EDHREC cluster 136 — what transforming is worth: a creature face that hits
+// harder than this one (a land counts as power 0). Never a Saga face, whose
+// chapters the engine cannot yet play (Urabrask, Sheoldred).
+const otherFaceOf = (source) => canTransform(source)&&transformFace(source,source.transformFaceIndex===1?0:1);
+const transformWorth = (source) => {
+  const other=otherFaceOf(source);
+  if(!other||/\bsaga\b/i.test(other.typeLine||''))return 0;
+  const creaturePower=c=>/\bcreature\b/i.test(c?.typeLine||'')?Number(c.power)||0:0;
+  return /\bcreature\b/i.test(other.typeLine||'')&&creaturePower(other)>creaturePower(source)?6:0;
+};
+
 const abilityValue = (ability,state,source) => {
   if(ability.effects?.length===1&&ability.effects[0].kind==='moveCounter')return 3;
   // EDHREC cluster 108 — The Earth Crystal's distribution: counters on the
@@ -323,9 +334,17 @@ const abilityValue = (ability,state,source) => {
     const attacked = state.attackedCreatureRefsThisTurn || [];
     return step === 'main2' && field.some(c => !c.phasedOut && attacked.some(r => r.controller === 'ai' && r.cardId === c.instanceId && r.enteredAt === (c.enteredAt ?? null))) ? 8 : 0;
   }
-  if(ability.effects?.length===1&&ability.effects[0].kind==='transformSelf'){
-    const other=canTransform(source)&&transformFace(source,source.transformFaceIndex===1?0:1);
-    return other&&Number(other.power)>Number(source.power||0)?6:0;
+  // EDHREC cluster 136 — a transform (or an exile-and-return transformed)
+  // is worth what the other face is worth; beside it, Venat's exile and
+  // Kefka's edict are worth doing on their own. Never into a Saga face. Any
+  // other effect beside a transform (Arlinn Kord's Wolf) is weighed as usual.
+  const transformAtom=(ability.effects||[]).find(e=>e.kind==='transformSelf'||(e.kind==='exileReturnSelf'&&e.transformed));
+  if(transformAtom){
+    if(/\bsaga\b/i.test(otherFaceOf(source)?.typeLine||''))return 0;
+    const worth=transformWorth(source),rest=(ability.effects||[]).filter(e=>e!==transformAtom);
+    if(!rest.length)return worth;
+    if(rest.length===1&&rest[0].kind==='exileTarget')return Math.max(worth,4);
+    if(keepSacrificeRiderShape(ability))return opponentsOf(state,'ai').some(seat=>sacrificePool(state[zoneKey(seat,'Battlefield')]||[],'permanent').length)?Math.max(worth,6):worth;
   }
   if(graveyardReturnShape(ability))return zoneTargetCandidates(state,graveyardReturnTargetSpec(ability),'ai').length?6:0;
   // EDHREC cluster 59 — the hand-to-battlefield put: worth its cost for a card
@@ -482,6 +501,18 @@ const pickAbility = (gameState, battlefield, availableSources) => {
         if (wouldTap.length === 0) return;
         const given = wouldTap.reduce((n, c) => n + getStats(c).power, 0);
         if (getStats(card).power <= given) return;
+      }
+      // EDHREC cluster 136 — a transform paid for with several creatures
+      // (Westvale Abbey's five): only in the seat's own first main phase, and
+      // only when what it gives up hits for less than the face it becomes
+      // (five 1/1 Clerics for a 9/7 Ormendahl, not five Bears). Asked of
+      // `autoCostChoices` like crew; its picks are keyed by cost.
+      if ((ability.effects || []).some(e => e.kind === 'transformSelf') &&
+          (ability.costs || []).some(c => c.kind === 'sacrifice' && (Number(c.count ?? c.amount) || 0) >= 2)) {
+        if (normalizeStep(gameState.currentPhase) !== 'main1') return;
+        const given = Object.values(autoCostChoices(gameState, ability, card, 'ai')).flat()
+          .map(id => battlefield.find(c => c.instanceId === id)).filter(Boolean);
+        if (!given.length || given.reduce((n, c) => n + getStats(c).power, 0) >= (Number(otherFaceOf(card)?.power) || 0)) return;
       }
       const cost = manaCostOf(ability, gameState, 'ai');
       let xValue=0;

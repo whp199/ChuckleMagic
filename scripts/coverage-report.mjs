@@ -1275,6 +1275,16 @@ export const classifyPerAbility = (card, engine) => {
   const front=classifyFaceAbilities(card,engine);
   if(!card.cardFaces?.length)return front;
   const rows=[...front.rows];
+  // EDHREC cluster 136 — a transforming card's back face is reached through
+  // a front activated or triggered ability that transforms it (anywhere in its
+  // effects, inside "if you do" and conditionals too), and only when that
+  // ability's own row is served: a transform beside an unread clause, or
+  // behind an unread activation condition, reaches nothing.
+  const transformsSelf=e=>e?.kind==='transformSelf'||(['returnDepartedSelf','exileReturnSelf'].includes(e?.kind)&&e.transformed)||
+    (['ifYouDo','conditional'].includes(e?.kind)&&(e.then||[]).some(transformsSelf));
+  const fronts=abilitiesOf(card,engine);
+  const reachesBack=!!engine.transform?.canTransform(card)&&fronts.some((a,k)=>
+    ['activated','triggered'].includes(a.kind)&&(a.effects||[]).some(transformsSelf)&&front.rows[k]?.served);
   for(const [i,face] of card.cardFaces.entries()){
     if(i===0)continue;
     // EDHREC cluster 129 — a land face is reached by playing it only on a
@@ -1283,10 +1293,7 @@ export const classifyPerAbility = (card, engine) => {
     // (and Westvale Abbey's back) with the front land's rows.
     const landFace=engine.modalFaces?.landFaceForPlay(card,i);
     const land=card.layout==='modal_dfc'&&landFace?.modalFaceIndex===i?landFace:null;
-    const transformed=engine.transform?.canTransform(card)&&engine.abilities.compileAbilities(card).some(a=>
-      ['activated','triggered'].includes(a.kind)&&a.effects?.length===1&&
-      (a.effects[0].kind==='transformSelf'||a.effects[0].kind==='returnDepartedSelf'&&a.effects[0].transformed))
-      ?engine.transform.transformFace(card,i):null;
+    const transformed=reachesBack?engine.transform.transformFace(card,i):null;
     // EDHREC cluster 113 — an aftermath half is reached by casting it from the
     // graveyard (engine/splitFaces.js); its rows are measured as that face.
     const aftermath=engine.splitFaces?.aftermathFaceIndex?.(card)===i?engine.splitFaces.splitFaceCard(card,i):null;

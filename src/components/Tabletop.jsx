@@ -167,7 +167,7 @@ import {
   canActivateLoyalty, markLoyaltyActivated,
   planeswalkersOn
 } from '../engine/planeswalkers';
-import { resolveScriptedItem, resolveWithFallback, applyEnactorResolution, resolveAutomaticCastChoice, legalTargetsForSpec, keepSacrificePolicy } from '../engine/resolution';
+import { resolveScriptedItem, resolveWithFallback, applyEnactorResolution, resolveAutomaticCastChoice, legalTargetsForSpec, keepSacrificePolicy, completeTwoSeatKeepSacrifice } from '../engine/resolution';
 import { getEffectTargetSpec } from '../engine/effects';
 import { isAiHandRevealed, isPlayerHandRevealed } from '../engine/visibility';
 import { resolveLandChoice } from '../engine/landEntry';
@@ -5026,18 +5026,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 3A (§9.4) — a walk's request (4B): the picks go back through
       // `resumeRequest`; the settle sacrifices for every seat at once.
       if (req.resumeKey) return resumeAiQueueIfIdle(resumeRequest(prev, req, [...picked], { tokensData }).state);
-      // 0.6.7 M2 — what the selection MEANS depends on which printing asked.
-      // Archfiend's picks what stays; "sacrifices a creature of their choice"
-      // picks what goes, and reading one as the other sacrifices the board.
-      const pool = sacrificePool(prev.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken, staticsMap:computeStatics(prev) });
-      const doomed = Number.isFinite(req.sacrifice)
-        ? pool.filter(c => picked.has(c.instanceId))
-        : pool.filter(c => !picked.has(c.instanceId));
-      const muts = doomed.length?[{type:'SACRIFICE_ALL',filter:{side:'player',cardIds:doomed.map(c=>c.instanceId)}}]:[];
-      return applyMutations(
-        { ...prev, pendingKeepSacrifice: null,
-          logHistory: [...prev.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER sacrifices ${doomed.length} ${req.filter || 'creature'}(s).`] },
-        muts, 'player', { tokensData, resolvingCard: req.payload?.resolvingCard || null });
+      // EDHREC cluster 136 — the two-seat completion is the engine's, which
+      // also applies what rides the request (Kefka's transform).
+      return completeTwoSeatKeepSacrifice(prev, req, [...picked], { tokensData });
     });
   };
 
@@ -7460,7 +7451,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 // EDHREC — the nontoken pool (Accursed Marauder) and the parked
                 // SPELL to file (Blasphemous Edict) travel with the request.
                 ...(request.nontoken ? { nontoken: true } : {}),
-                ...(request.payload?.resolvingCard ? { payload: { resolvingCard: request.payload.resolvingCard } } : {}),
+                ...((request.payload?.resolvingCard || request.payload?.after?.length) ? { payload: {
+                  ...(request.payload.resolvingCard ? { resolvingCard: request.payload.resolvingCard } : {}),
+                  // EDHREC cluster 136 — Kefka's transform after the sacrifice.
+                  ...(request.payload.after?.length ? { after: request.payload.after } : {}) } } : {}),
                 keep: Number.isFinite(request.keep) ? Math.min(request.keep, pool.length) : null,
                 sacrifice: Number.isFinite(request.sacrifice) ? Math.min(request.sacrifice, pool.length) : null
               },

@@ -12,7 +12,7 @@ import { applyMutations } from '../mutations';
 import { emitEvent } from '../events';
 import { compiledTriggerMutations } from '../abilityTriggers';
 import { matchEffect } from '../effects';
-import { compileAbilities, revealRouteShape, decisionServedTrigger, compiledSpellEffects } from '../abilities';
+import { compileAbilities, revealRouteShape, compiledSpellEffects } from '../abilities';
 
 const ORACLE_TEXT = "When this creature enters, reveal the top card of your library. If it's a land card, put it onto the battlefield. Otherwise, put that card into your hand.";
 const REEF_TEXT = "Whenever this creature or another Elemental you control enters, look at the top card of your library. If it's a land card, you may put it onto the battlefield tapped. If you don't put the card onto the battlefield, put it into your hand.";

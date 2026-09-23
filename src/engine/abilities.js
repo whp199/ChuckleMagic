@@ -2873,6 +2873,15 @@ const EFFECT_TEMPLATES = [
     re: new RegExp(`^activate only if you attacked with ${COUNT_RE} or more creatures this turn( and only as a sorcery)?\\.?$`, 'i'),
     build: m => { const n = toCount(m[1]); return Number.isFinite(n) ? { kind: 'activationCondition', condition: { kind: 'attackedWithAtLeast', min: n },...(m[2]?{sorcery:true}:{}) } : { kind: 'unparsed' }; }
   },
+  // EDHREC cluster 136 — the transforming cards' conditions (Bloodline Keeper,
+  // Matzalantli, the Temples, Urabrask, Sheoldred), "as a sorcery" first or
+  // last. After every specific form above; a body outside the closed list in
+  // activationConditionBody stays unread.
+  {
+    re: /^activate only (as a sorcery and only )?if (.+?)( and only as a sorcery)?\.?$/i,
+    build: m => { const condition = activationConditionBody(m[2]);
+      return condition ? { kind: 'activationCondition', condition, ...((m[1] || m[3]) ? { sorcery: true } : {}) } : { kind: 'unparsed' }; }
+  },
   {
     // 0.8.4 S16 — copying a SPELL on the stack: "copy target instant or
     // sorcery spell" (Dualcaster Mage, Twincast), "… , then return it to its
@@ -5628,6 +5637,17 @@ const parseSentence = (sentence, depth = 0) => {
   // twelfth hour), the exile sibling of the self-sacrifice: the source
   // permanent leaves for exile when it is still the object that triggered.
   if (/^exile (?:this (?:artifact|creature|permanent|enchantment|land|planeswalker)|~)$/i.test(sentence)) return [{ kind: 'exileSelfPermanent', raw: sentence }];
+  // EDHREC cluster 136 — Westvale Abbey's "Transform this land, then untap
+  // it.": one atom, the untap bound to the same object.
+  const transformUntap = sentence.match(/^transform (this (?:land|creature|artifact|permanent|enchantment)|~), then untap it\.?$/i);
+  if (transformUntap) return [{ kind: 'transformSelf', subjectName: transformUntap[1], untap: true, raw: sentence }];
+  // EDHREC cluster 136 — "Exile Urabrask, then return it to the battlefield
+  // transformed under its owner's control" (Sheoldred; Fable of the
+  // Mirror-Breaker's chapter III "under your control"). The subject must name
+  // the card itself (ownGrants), so no targeted blink reads as this.
+  const exileReturn = sentence.match(/^exile (.+?), then return it to the battlefield transformed under (its owner['’]s|your) control\.?$/i);
+  if (exileReturn) return [{ kind: 'exileReturnSelf', subjectName: exileReturn[1], transformed: true,
+    control: /^your$/i.test(exileReturn[2]) ? 'you' : 'owner', raw: sentence }];
   if (/^Ferocious — /i.test(sentence)) return parseSentence(sentence.replace(/^Ferocious — /i, ''), depth + 1);
   // Deck D — the noun phrase grew a closed adjective slot and a scope tail:
   // "each NONLEGENDARY creature" (Piru, the Volatile's death trigger), "each
@@ -7140,6 +7160,27 @@ const CHAPTER_CLAUSE_RE = CHAPTER_LINE;
  * types stay with subjectTypeOf. Null when the trigger names none.
  */
 /** "Otters" → "Otter", "Elves" → "Elf": the type word a plural names. */
+// EDHREC cluster 136 — the "Activate only if …" bodies the generic condition
+// rule reads: a creature-type count ("five or more Vampires", the type
+// capitalised as printed), permanents, permanent types in your graveyard, a
+// player's small hand, an opponent's graveyard, and instants and sorceries
+// cast this turn.
+const activationConditionBody = (text) => {
+  const t = String(text || '').trim();
+  let m = t.match(/^you control (\S+) or more ([A-Z][a-z-]+s)$/);
+  if (m) {
+    const n = toCount(m[1]), singular = singularTypeWord(m[2]);
+    return Number.isFinite(n) && CREATURE_TYPES.includes(singular) ? { kind: 'controlsCount', subtype: singular, min: n } : null;
+  }
+  const count = (re, build) => { const hit = t.match(new RegExp(re, 'i')); const n = hit && toCount(hit[1]); return Number.isFinite(n) ? build(n) : undefined; };
+  return count(`^you control ${COUNT_RE} or more permanents$`, n => ({ kind: 'controlsCount', type: 'permanent', min: n }))
+    ?? count(`^there are ${COUNT_RE} or more permanent types among cards in your graveyard$`, n => ({ kind: 'graveyardCardTypes', min: n, permanentTypes: true }))
+    ?? count(`^a player has ${COUNT_RE} or fewer cards in (?:their )?hand$`, n => ({ kind: 'anyPlayerHandAtMost', max: n }))
+    ?? count(`^an opponent has ${COUNT_RE} or more cards in their graveyard$`, n => ({ kind: 'opponentGraveyardAtLeast', min: n }))
+    ?? count(`^you['’]ve cast ${COUNT_RE} or more instant and/or sorcery spells this turn$`, n => ({ kind: 'instantSorceryCastAtLeast', min: n }))
+    ?? null;
+};
+
 const singularTypeWord = (plural) => String(plural || '')
   .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   .replace(/ves$/, 'f').replace(/ies$/, 'y').replace(/s$/, '');
@@ -8642,7 +8683,11 @@ const compilePrintedAbilities = (card) => {
   });
   const ownGrants=a=>{
     const effects=a.effects?.map(e=>{
-      const invalidSelf=['grantSelfActivated','transformSelf','landThresholdTokenCopy'].includes(e.kind)&&!namesCard(e.target||e.subjectName,card);
+      // EDHREC cluster 136 — "you may transform this Equipment" (Dowsing
+      // Dagger): the Equipment names itself, for a transform only.
+      const selfNamed=(phrase,kind)=>namesCard(phrase,card)||(kind==='transformSelf'&&/^this equipment$/i.test(String(phrase||'').trim())&&
+        /\bequipment\b/i.test(card?.typeLine||''));
+      const invalidSelf=['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind);
       const death=e.kind==='returnDepartedSelf'&&e.transformed&&/^when (.+?) dies$/i.exec(a.trigger||'');
       return invalidSelf || e.kind==='returnDepartedSelf'&&e.transformed&&(!death||!namesCard(death[1],card))?{kind:'unparsed',raw:e.raw}:e;
     });
@@ -10107,6 +10152,25 @@ export const soleMayGateShape = (ability) => {
  * 0.6.0 E8b — the keep-N-sacrifice-the-rest shape (Archfiend of Depravity),
  * as the ability's ONLY effect. The audience is the step player.
  */
+// EDHREC cluster 136 — an edict, then a transform of the source (Kefka,
+// Court Mage's "{8}: Each opponent sacrifices a permanent of their choice.
+// Transform Kefka."): the edict walks as it always does, and the transform
+// rides the walk as `after`, applied once the walk settles (CR 608.2c).
+export const keepSacrificeRiderShape = (ability) => {
+  if (!['activated', 'loyalty'].includes(ability?.kind)) return null;
+  const effects = ability.effects || [];
+  if (effects.length < 2 || effects[0].kind !== 'keepSacrifice') return null;
+  const after = effects.slice(1);
+  if (!after.every(e => e.kind === 'transformSelf' && !e.optional && !e.untap)) return null;
+  if (!/^each (?:opponent|player)\b/i.test(String(effects[0].raw || '').trim())) return null;
+  return { edict: effects[0], after };
+};
+// The only mutation an edict's `after` may carry: a transform of the source
+// as announced. A save or a resumed walk cannot smuggle anything else in.
+export const isTransformRider = m => m?.type === 'TRANSFORM' && typeof m.cardId === 'string' &&
+  (m.enteredAt === null || Number.isFinite(m.enteredAt)) && Number.isInteger(m.count) && m.count >= 0 &&
+  Object.keys(m).every(k => ['type', 'cardId', 'enteredAt', 'count'].includes(k));
+
 export const soleKeepSacrifice = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1 || effects[0].kind !== 'keepSacrifice') return null;
@@ -10827,6 +10891,8 @@ export const soleVoidPlay = (ability) => ability?.kind === 'activated' && (abili
   ability.effects[0].kind === 'voidPlay' ? ability.effects[0] : null;
 
 export const decisionServedActivated = (ability) => {
+  // EDHREC cluster 136 — Kefka's edict, then its transform.
+  if (keepSacrificeRiderShape(ability)) return true;
   if(counterMovementShape(ability))return true;
   if(soleVoidPlay(ability))return true;
   // EDHREC cluster 108 — The Earth Crystal's distribution: the announced
@@ -11224,7 +11290,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -11899,7 +11965,9 @@ export const describeCost = (ability) =>
       case 'tap': return '{T}';
       case 'untap': return '{Q}';
       case 'life': return `Pay ${c.amount} life`;
-      case 'sacrifice': return c.self ? 'Sacrifice this' : `Sacrifice ${c.filter}`;
+      // EDHREC cluster 136 — the count, when there is more than one
+      // (Westvale Abbey's "Sacrifice five creatures" read "Sacrifice creatures").
+      case 'sacrifice': return c.self ? 'Sacrifice this' : Number(c.count) > 1 ? `Sacrifice ${c.count} ${c.filter}` : `Sacrifice ${c.filter}`;
       case 'discard': return c.self ? 'Discard this card' : c.amount === 'hand' ? 'Discard your hand' : `Discard ${c.amount} card(s)`;
       case 'removeCounter': return `Remove ${c.amount} ${c.counterType} counter(s)`;
       case 'tapOther': return `Tap ${c.amount} untapped ${c.filter}`;
@@ -13916,6 +13984,14 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'transformSelf':
         if(sourceCard?.instanceId)out.push({type:'TRANSFORM',cardId:sourceCard.instanceId,enteredAt:sourceCard.enteredAt??null,count:sourceCard.transformCount||0});
+        // EDHREC cluster 136 — Westvale's untap, for the same object only.
+        if(e.untap&&sourceCard?.instanceId)out.push({type:'TAP_UNTAP_CARD',cardId:sourceCard.instanceId,tapped:false,enteredAt:sourceCard.enteredAt??null});
+        break;
+      // EDHREC cluster 136 — exile it, then return it transformed (a new
+      // object, CR 400.7): the applier checks it is still this object first.
+      case 'exileReturnSelf':
+        if(sourceCard?.instanceId)out.push({type:'EXILE_RETURN_SELF',cardId:sourceCard.instanceId,enteredAt:sourceCard.enteredAt??null,
+          transformed:!!e.transformed,...(e.control==='you'?{controller}:{})});
         break;
       case 'untapSelf':
         if (sourceCard?.instanceId) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });

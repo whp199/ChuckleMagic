@@ -222,9 +222,9 @@ export const extractCardProperties = (scryfallData) => {
     // Fixed HERE rather than at the ~40 readers because a reader-side fix has
     // to be repeated in every future reader, and the four sites the first sweep
     // missed (attachClauses, combat.js's can't-block and unblockable checks,
-    // seedEnterCounters, sagas' finalChapter) are the argument. The engine
-    // implements no transform, so the front face is the only face a permanent
-    // can ever have — see the note at statics.js:467.
+    // seedEnterCounters, sagas' finalChapter) are the argument. A permanent
+    // enters front face up; transforming swaps the fields to the other face
+    // (engine/transform.js), so readers still see one face's text at a time.
     rulesText = frontFace.oracle_text || '';
     backRulesText = backFace.oracle_text || '';
     power = frontFace.power || power;

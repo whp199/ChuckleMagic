@@ -139,7 +139,7 @@ import {resolveSacrificeReturn} from './sacrificeReturnResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
-import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive } from './abilities';
+import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider } from './abilities';
 import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
 import { modalRecordLegal } from './modalTargets';
@@ -883,8 +883,31 @@ const keepSacrificeShapeOf = (request) => {
     ...(src?.counter ? { counter: String(src.counter), ...(src.attackLock ? { attackLock: true } : {}) } : {}),
     // EDHREC cluster 123 — Vraska's Fall's poison rider.
     ...(Number(src?.poison) > 0 ? { poison: Number(src.poison) } : {}),
-    ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 })
+    ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 }),
+    // EDHREC cluster 136 — Kefka's transform after the edict: TRANSFORM
+    // riders only, at most four; anything else a request carries is dropped.
+    ...(Array.isArray(src?.after) && src.after.length <= 4 && src.after.every(isTransformRider) ? { after: src.after } : {})
   };
+};
+
+/**
+ * EDHREC cluster 136 — the two-seat keep-sacrifice completion (a request with
+ * no walk continuation): what the picks mean follows the printing, the
+ * sacrifice lands, then whatever rides the request (Kefka's transform — TRANSFORM
+ * riders only). Extracted from the table so the engine and its tests share it.
+ */
+export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) => {
+  const picked = new Set(pickedIds || []);
+  const pool = sacrificePool(state.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken, staticsMap: computeStatics(state) });
+  // 0.6.7 M2 — Archfiend's picks what stays; "sacrifices a creature of their
+  // choice" picks what goes, and reading one as the other sacrifices the board.
+  const doomed = Number.isFinite(req.sacrifice) ? pool.filter(c => picked.has(c.instanceId)) : pool.filter(c => !picked.has(c.instanceId));
+  const after = Array.isArray(req.payload?.after) && req.payload.after.length <= 4 && req.payload.after.every(isTransformRider) ? req.payload.after : [];
+  const muts = [...(doomed.length ? [{ type: 'SACRIFICE_ALL', filter: { side: 'player', cardIds: doomed.map(c => c.instanceId) } }] : []), ...after];
+  return applyMutations(
+    { ...state, pendingKeepSacrifice: null,
+      logHistory: [...state.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER sacrifices ${doomed.length} ${req.filter || 'creature'}(s).`] },
+    muts, 'player', { ...ctx, resolvingCard: req.payload?.resolvingCard || null });
 };
 
 /** What a seat may give up, and how many of them go. */
@@ -959,6 +982,9 @@ const keepSacrificeDecide = (shape, sourceCardName) => (state, seat) => {
     sacrifice: Number.isFinite(shape.sacrifice) ? shape.sacrifice : null,
     filter: shape.filter,
     ...(shape.nontoken ? { nontoken: true } : {}),
+    // EDHREC cluster 136 — what runs after the sacrifice (Kefka's transform),
+    // for the table's two-seat completion.
+    ...(shape.after?.length ? { payload: { after: shape.after } } : {}),
     sourceCardName
   });
 };
@@ -1075,7 +1101,7 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
   const line = clauses.length ? clauses.join(' ') : NO_SACRIFICER_LINE;
   return applyMutations(
     { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${line}`] },
-    [...extras, ...(muts.length?[{type:'SACRIFICE_ALL',filter:{cardIds:muts.map(m=>m.cardId)}}]:[])], controller, ctx);
+    [...extras, ...(muts.length?[{type:'SACRIFICE_ALL',filter:{cardIds:muts.map(m=>m.cardId)}}]:[]), ...(shape.after || [])], controller, ctx);
 };
 
 // The item is ALREADY off the stack by the time a resumer runs: a walk only
@@ -1099,7 +1125,7 @@ const walkKeepSacrifice = ({ state, card, controller, ctx, shape, sourceCardName
       handled: true,
       state: applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[${emptyLabel}] "${sourceCardName}": ${NO_SACRIFICER_LINE}`] },
-        [], controller, { ...ctx, resolvingCard: card })
+        shape.after || [], controller, { ...ctx, resolvingCard: card })
     };
   }
   const walked = askEachSeat(state, audiences, {
@@ -1859,7 +1885,7 @@ const resolveEachImpulse = (state, item, shape, ctx) => {
 // The printed-audience edict ("Each player / Each opponent sacrifices …") of a
 // spell, an activated ability or one chosen MODE (EDHREC cluster 130), walked
 // seat by seat; null when the printing names no such audience.
-const keepSacrificeSpellArm = ({ state, card, controller, ctx, popStack, ksAbility }) => {
+const keepSacrificeSpellArm = ({ state, card, controller, ctx, popStack, ksAbility, after = [] }) => {
   const ks = soleKeepSacrifice(ksAbility);
   if (!ks) return null;
   const printed = String(ks.raw || ksAbility.effectText || '').trim().toLowerCase();
@@ -1867,7 +1893,7 @@ const keepSacrificeSpellArm = ({ state, card, controller, ctx, popStack, ksAbili
     : /^each opponent\b/.test(printed) ? opponentsOf(state, controller) : null;
   if (!printedAudience) return null;
   return walkKeepSacrifice({
-    state, card, controller, ctx, shape: { ...ks, filter: ks.filter || 'creature' },
+    state, card, controller, ctx, shape: { ...ks, filter: ks.filter || 'creature', ...(after.length ? { after } : {}) },
     sourceCardName: (card.originalCard || card).name, popStack,
     label: card.isAbility ? 'Ability/Trigger' : 'Spell',
     audiences: printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s))
@@ -3775,7 +3801,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     } else if (card.isAbility && card.ability && soleKeepSacrifice(card.ability)) {
       ksAbility = card.ability;
     }
-    const walked = ksAbility ? keepSacrificeSpellArm({ state, card, controller, ctx, popStack, ksAbility }) : null;
+    // EDHREC cluster 136 — Kefka: the edict walks, the transform rides it,
+    // built from the activation's snapshot (a Kefka blinked in response is a
+    // new object and does not transform).
+    let after = [];
+    const rider = !ksAbility && card.isAbility ? keepSacrificeRiderShape(card.ability) : null;
+    if (rider) {
+      ksAbility = { ...card.ability, effects: [rider.edict] };
+      after = toMutations({ effects: rider.after }, { controller, sourceCard: card.originalCard || card, state });
+    }
+    const walked = ksAbility ? keepSacrificeSpellArm({ state, card, controller, ctx, popStack, ksAbility, after }) : null;
     if (walked) return walked;
   }
 

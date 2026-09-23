@@ -50,7 +50,7 @@ import {blockingContext,blockPlanProblem} from '../engine/blockRequirements';
 import {blockChooserFor} from '../engine/blockingControl';
 import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
-import {compiledSpellEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast} from '../engine/abilities';
+import {compiledSpellEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast,isTransformRider} from '../engine/abilities';
 import {imprintCandidates} from '../engine/imprintHand';
 import {matchTriggeredAbilities} from '../engine/abilityTriggers';
 import {tapAttackCandidates} from '../engine/tapAttackResolution';
@@ -126,9 +126,12 @@ const knownRequest = (state, key, request) => {
       request.options.every(o=>text(o.label)&&(o.disabled===undefined||typeof o.disabled==='boolean'));
   }
   if(key==='pendingKeepSacrifice'){
+    // EDHREC cluster 136 — Kefka's transform after the sacrifice: TRANSFORM
+    // riders only, at most four, on the two-seat payload and on a walk's shape.
+    const validAfter=after=>after===undefined||(Array.isArray(after)&&after.length<=4&&after.every(isTransformRider));
     const validShape=shape=>record(shape)&&['creature','permanent','artifact','enchantment','land'].includes(shape.filter||'creature')&&
-      (count(shape.sacrifice)!==count(shape.keep))&&(shape.nontoken===undefined||typeof shape.nontoken==='boolean');
-    if(!human('player')||!text(request.sourceCardName)||!validShape(request)||
+      (count(shape.sacrifice)!==count(shape.keep))&&(shape.nontoken===undefined||typeof shape.nontoken==='boolean')&&validAfter(shape.after);
+    if(!human('player')||!text(request.sourceCardName)||!validShape(request)||!validAfter(request.payload?.after)||
       (request.payload?.resolvingCard!==undefined&&!card(request.payload.resolvingCard)))return false;
     if(request.resumeKey===undefined)return request.audience===undefined&&request.remainingSeats===undefined&&request.answers===undefined;
     return request.resumeKey==='keepSacrifice'&&request.audience==='player'&&atTable(request.controller)&&

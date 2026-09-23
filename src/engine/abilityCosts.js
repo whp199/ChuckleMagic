@@ -19,7 +19,10 @@ import { computeStatics, effectiveStats } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
-import { zoneKey, asSeat, labelFor, opponentsOf, isSeatId, seatOfPermanent, defaultDefender, nextSeatAfter } from './seats';
+import { zoneKey, asSeat, labelFor, opponentsOf, isSeatId, seatOfPermanent, defaultDefender, nextSeatAfter, liveSeats } from './seats';
+import { creatureTypeNames } from './creatureTypeEffects';
+
+const PERMANENT_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
 import { playerCountersOf } from './playerCounters';
 import { normalizeStep, labelOf,turnOrdinal, COMBAT_STEPS } from './phases';
 import { activationRestrictionError } from './namedActivations';
@@ -379,12 +382,33 @@ export const activationConditionHolds = (condition, state, side) => {
     {ok:false,reason:`Activate only with ${condition.min} or more cards in your graveyard.`};
   if (condition.kind === 'graveyardCardTypes') {
     const grave = state?.[zoneKey(asSeat(side, 'ai'), 'Graveyard')] || [];
-    const types = distinctCardTypes(grave.map(c => c.typeLine));
+    // EDHREC cluster 136 — "permanent types" (Matzalantli): kindred is a card
+    // type but not a permanent type.
+    const types = distinctCardTypes(grave.map(c => c.typeLine))
+      .filter(type => !condition.permanentTypes || PERMANENT_TYPES.includes(String(type).toLowerCase()));
     if (types.length >= condition.min) return { ok: true, reason: null };
     return {
       ok: false,
-      reason: `Activate only if there are ${condition.min} or more card types among cards in your graveyard (you have ${types.length}).`
+      reason: `Activate only if there are ${condition.min} or more ${condition.permanentTypes ? 'permanent' : 'card'} types among cards in your graveyard (you have ${types.length}).`
     };
+  }
+  // EDHREC cluster 136 — a player's small hand (Temple of the Dead), an
+  // opponent's graveyard (Sheoldred), instants and sorceries cast this turn
+  // (Urabrask).
+  if (condition.kind === 'anyPlayerHandAtMost') {
+    const least = Math.min(...liveSeats(state).map(seat => (state[zoneKey(seat, 'Hand')] || []).length));
+    return least <= condition.max ? { ok: true, reason: null }
+      : { ok: false, reason: `Activate only if a player has ${condition.max} or fewer cards in hand (the fewest is ${least}).` };
+  }
+  if (condition.kind === 'opponentGraveyardAtLeast') {
+    const most = Math.max(0, ...opponentsOf(state, side).map(seat => (state[zoneKey(seat, 'Graveyard')] || []).length));
+    return most >= condition.min ? { ok: true, reason: null }
+      : { ok: false, reason: `Activate only if an opponent has ${condition.min} or more cards in their graveyard (the most is ${most}).` };
+  }
+  if (condition.kind === 'instantSorceryCastAtLeast') {
+    const n = state?.spellsCastThisTurn?.[asSeat(side, 'ai')]?.instantSorcery || 0;
+    return n >= condition.min ? { ok: true, reason: null }
+      : { ok: false, reason: `Activate only if you've cast ${condition.min} or more instant and/or sorcery spells this turn (you have cast ${n}).` };
   }
   // EDHREC — a board type, a power threshold, and the two per-turn facts the
   // engine tracks (tokenEntry.js counts tokens created; attackers.js counts
@@ -403,10 +427,16 @@ export const activationConditionHolds = (condition, state, side) => {
   // EDHREC — Inventors' Fair's "three or more artifacts", by effective type.
   if (condition.kind === 'controlsCount') {
     const statics = computeStatics(state);
-    const n = (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut &&
-      new RegExp(`\\b${condition.type}\\b`, 'i').test(effectiveTypeLine(c, statics))).length;
+    // EDHREC cluster 136 — every permanent (Temple of Cultivation), or a
+    // creature type read through the catalog, Changeling included (Bloodline
+    // Keeper's Vampires).
+    const counts = c => condition.type === 'permanent' ? true
+      : condition.subtype ? creatureTypeNames(c, statics).includes(condition.subtype)
+      : new RegExp(`\\b${condition.type}\\b`, 'i').test(effectiveTypeLine(c, statics));
+    const n = (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut && counts(c)).length;
+    const noun = condition.subtype ? `${condition.subtype}s` : `${condition.type}s`;
     return n >= condition.min ? { ok: true, reason: null }
-      : { ok: false, reason: `Activate only if you control ${condition.min} or more ${condition.type}s (you control ${n}).` };
+      : { ok: false, reason: `Activate only if you control ${condition.min} or more ${noun} (you control ${n}).` };
   }
   if (condition.kind === 'creaturePowerAtLeast') {
     const statics = computeStatics(state);

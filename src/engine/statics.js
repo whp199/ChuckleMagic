@@ -576,8 +576,9 @@ const LEVEL_MARKER = /^(?:\{.*\}\s*:\s*Level\s+\d|LEVEL\s+\d|\d+\+\s*\|)/i;
 // The marker has to come OFF the front line or it sits in front of the subject
 // and defeats the anchor — that alone refused Thranduil, Sindarin Liege, an
 // Elf lord, which is precisely the 0.3.0 R1 failure mode. And the BACK half
-// has to be dropped: this engine implements no transform, so that face can
-// never be the one on the battlefield.
+// has to be dropped: a transformed permanent carries its back face's text as
+// its own rulesText (engine/transform.js swaps the fields), so a folded
+// "[Back]" block is never the face on the battlefield.
 const FRONT_MARKER = /^\[Front\]\s*/i;
 const BACK_MARKER = /^\[Back\]/i;
 

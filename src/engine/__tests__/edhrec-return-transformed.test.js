@@ -57,7 +57,7 @@ describe('Ojer Taq and Temple of Civilization',()=>{
   const pending=await capture(die(setup())),done=resolve(pending),saved=await capture(done);expect(saved.ai2Battlefield).toEqual(done.ai2Battlefield);for(const side of SEATS)expect(fromView(viewFor(saved,side),side)).toEqual(saved);
  });
  it.each(SEATS)('%s actually attacks with three creatures, pays and taps Temple, then gets its token multiplier back',side=>{
-  let s=resolve(die(setup(side)));s=mutate(s,[{type:'TAP_UNTAP_CARD',cardId:s[side+'Battlefield'][0].instanceId,tapped:false}]);s=afterCombat(s,side);s={...s,[side+'ManaPool']:{C:2,W:1}};const pending=activate(s);expect(pending.stack).toHaveLength(1);expect(pending[side+'ManaPool'].W).toBe(0);expect(pending[side+'Battlefield'][0].tapped).toBe(true);const done=resolve(pending);expect(done[side+'Battlefield'][0].name).toBe('Ojer Taq, Deepest Foundation');expect(done[side+'Battlefield'][0].tapped).toBe(true);expect(token(done,side)[side+'Battlefield'].filter(c=>c.isToken)).toHaveLength(3);
+  let s=resolve(die(setup(side)));s=mutate(s,[{type:'TAP_UNTAP_CARD',cardId:s[side+'Battlefield'][0].instanceId,tapped:false}]);s=afterCombat(s,side);s={...s,[side+'ManaPool']:{C:2,W:1}};const pending=activate(s);expect(pending.stack).toHaveLength(1);expect(pending[side+'ManaPool'].W).toBe(0);expect(pending[side+'Battlefield'][0].tapped).toBe(true);const done=resolve(pending);expect(done[side+'Battlefield'][0].name).toBe('Ojer Taq, Deepest Foundation // Temple of Civilization');expect(done[side+'Battlefield'][0].tapped).toBe(true);expect(token(done,side)[side+'Battlefield'].filter(c=>c.isToken)).toHaveLength(3);
  });
  it('Temple can produce white after untapping, without any attack restriction',()=>{
   let s=resolve(die(setup()));s=mutate(s,[{type:'TAP_UNTAP_CARD',cardId:card().instanceId,tapped:false}]);const done=act(s,{type:'TAP_CARD',cardId:card().instanceId,addMana:'W'});expect(done.ai2ManaPool.W).toBe(1);expect(done.stack).toEqual([]);
@@ -67,7 +67,7 @@ describe('Ojer Taq and Temple of Civilization',()=>{
   for(const extra of [{attackedWithThisTurn:{ai2:2}},{currentPhase:'upkeep'},{activePlayer:'ai3'},{stack:[{instanceId:'other',card:{name:'Spell'}}]},{ai2ManaPool:{C:2}},{ai2Battlefield:[{...land,tapped:true}]}]){const done=activate({...s,...extra},'ai2');expect(done.ai2Battlefield[0].name).toBe(temple);expect(done.ai2ManaPool).toEqual(extra.ai2ManaPool||s.ai2ManaPool);}
  });
  it('does not recheck the attack condition while resolving an already-paid activation',()=>{
-  const land=transformFace(card(),1),s=setup('ai2',{ai2Battlefield:[land],ai2ManaPool:{C:2,W:1},attackedWithThisTurn:{ai2:3}}),pending=activate(s);expect(resolve({...pending,attackedWithThisTurn:{ai2:0}}).ai2Battlefield[0].name).toBe('Ojer Taq, Deepest Foundation');
+  const land=transformFace(card(),1),s=setup('ai2',{ai2Battlefield:[land],ai2ManaPool:{C:2,W:1},attackedWithThisTurn:{ai2:3}}),pending=activate(s);expect(resolve({...pending,attackedWithThisTurn:{ai2:0}}).ai2Battlefield[0].name).toBe('Ojer Taq, Deepest Foundation // Temple of Civilization');
  });
  it('retains mana and tapping when its transform ability is countered',()=>{
   const land=transformFace(card(),1),s=setup('ai2',{ai2Battlefield:[land],ai2ManaPool:{C:2,W:1},attackedWithThisTurn:{ai2:3}}),pending=activate(s),done=resolve({...pending,stack:pending.stack.map(i=>({...i,countered:true}))});expect(done.ai2Battlefield[0].name).toBe(temple);expect(done.ai2Battlefield[0].tapped).toBe(true);expect(done.ai2ManaPool.W).toBe(0);
@@ -77,7 +77,7 @@ describe('Ojer Taq and Temple of Civilization',()=>{
   const land=transformFace(card(),1);expect(validateCosts(activation(land),land,{...s,ai2Battlefield:[land],ai2ManaPool:{C:2,W:1},currentPhase:'main2'},'ai2').ok).toBe(false);
  });
  it('Practice activates Temple once three attackers have been recorded',()=>{
-  const land=transformFace(card(),1),s=setup('ai2',{ai2Battlefield:[land],ai2ManaPool:{C:2,W:1},attackedWithThisTurn:{ai2:3}}),action=generateDummyActions(viewFor(s,'ai2')).actions.find(a=>a.type==='ACTIVATE_ABILITY');expect(action).toBeTruthy();expect(resolve(applyAiAction(viewFor(s,'ai2'),action).state).aiBattlefield[0].name).toBe('Ojer Taq, Deepest Foundation');
+  const land=transformFace(card(),1),s=setup('ai2',{ai2Battlefield:[land],ai2ManaPool:{C:2,W:1},attackedWithThisTurn:{ai2:3}}),action=generateDummyActions(viewFor(s,'ai2')).actions.find(a=>a.type==='ACTIVATE_ABILITY');expect(action).toBeTruthy();expect(resolve(applyAiAction(viewFor(s,'ai2'),action).state).aiBattlefield[0].name).toBe('Ojer Taq, Deepest Foundation // Temple of Civilization');
  });
  it('does not credit a different creature’s death or an unparsed transformed-entry rider',()=>{
   expect(compileAbilities(card()).some(departureReturnShape)).toBe(true);for(const text of ['When another creature dies, return it to the battlefield tapped and transformed under its owner’s control.','When Ojer Taq dies, return it to the battlefield tapped and transformed under its owner’s control with three time counters on it.'])expect(compileAbilities({...card(),rulesText:text}).some(departureReturnShape)).toBe(false);

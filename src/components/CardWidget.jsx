@@ -277,6 +277,16 @@ export default function CardWidget({
             Named: {card.chosenCardName}
           </div>
         )}
+        {/* EDHREC cluster 136 — a transformed permanent says so, and names its
+            front. Middle right: the corners carry the tapped, combat, counter
+            and loyalty badges, and a Saga back face always has a counter. */}
+        {zone==='battlefield'&&card.transformFaceIndex===1&&(
+          <div data-transformed="true" title={`Transformed — front: ${card.transformFront?.name || 'its front face'}`}
+            style={{position:'absolute',right:4,top:'50%',transform:'translateY(-50%)',padding:'1px 5px',borderRadius:6,
+              background:'rgba(15,40,70,.95)',border:'1px solid #7dd3fc',color:'#bae6fd',fontSize:9,fontWeight:800,zIndex:11}}>
+            ⇄
+          </div>
+        )}
         {/* EDHREC cluster 131 — the seat's Ring-bearer. */}
         {zone==='battlefield'&&isRingBearer(card,seat)&&(
           <div data-ring-bearer={card.ringBearer.controller} title="Ring-bearer: it carries the Ring's abilities for its controller."

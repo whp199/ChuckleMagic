@@ -1794,6 +1794,7 @@ export const unappliedClauseNotes = (card, accepted) => {
 // ADD_TEMPORARY_MANA_BONUS is emitted by the compiled turn-wide mana trigger; its duration and mana calculation are engine-owned.
 
 // TRANSFORM requires the announced source incarnation and transformation count; only compiled abilities emit it.
+// EXILE_RETURN_SELF exiles and returns the announced source incarnation; only compiled abilities emit it.
 // ATTACH_EQUIPMENT resolves a paid, announced Equip ability; the enactor cannot attach Equipment directly.
 // ATTACH_AURA is the reanimation registry's own attach (Necromancy); the enactor cannot attach an Aura directly.
 // DISCARD_SELECTED applies choices already validated by the ordered opponent effect; the model cannot choose another player's discard.

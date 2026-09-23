@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 135
+# EDHREC gaps after cluster 136
 
 The fixed top-1,000 audit has 37 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -425,6 +425,23 @@ pass**:
 
 The fixed set gains Jeska's Will. The live top 3,000 reads 2,331/3,000 and
 4,601/5,935.
+
+[Cluster 136](milestones/edhrec-transform-136.md) serves **transforming
+double-faced cards' paths to the back face**:
+- the audit reaches a back face through any served front ability that carries
+  a transform (Venat);
+- six activation conditions (Bloodline Keeper, Matzalantli, Temple of
+  Cultivation, Temple of the Dead, Urabrask, Sheoldred);
+- Westvale Abbey's transform-then-untap and Dowsing Dagger's "this
+  Equipment";
+- exile, then return transformed (Urabrask, Sheoldred, Fable of the
+  Mirror-Breaker's chapter III);
+- Kefka's edict followed by its transform.
+
+The fixed set is unchanged; the supplied corpus gains Kefka. The live top
+3,000 reads 2,332/3,000 and 4,630/5,935 (The Core's X mana is credited but
+makes one mana — the X-mana family is a known over-credit). Rooms are next
+in line for this family.
 
 The fixed set now has 976 executable buckets and 1,782/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

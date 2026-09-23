@@ -1983,17 +1983,45 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(`"${source.name}" gains a regeneration shield until end of turn.`);
           break;
         }
+        // EDHREC cluster 136 — "Exile Urabrask, then return it to the
+        // battlefield transformed" (Sheoldred, Fable chapter III). Only the
+        // object the ability named: gone, phased out or a new object, nothing
+        // happens. The two moves run with state-based actions and trigger
+        // announcements deferred, so no commander choice or other check lands
+        // between the exile and the return; a card that did not reach exile
+        // (a token ceased to exist, a replacement sent it elsewhere) stays
+        // where it went.
+        case 'EXILE_RETURN_SELF': {
+          const hit=findPermanent(updated,mut.cardId);
+          if(!hit||hit.card.phasedOut||(hit.card.enteredAt??null)!==(mut.enteredAt??null)){
+            logs.push(`[Return] "${hit?.card.name||'That permanent'}" is no longer the same object — nothing is exiled.`);break;
+          }
+          // Both moves hold their triggers back, so the leave and the entry
+          // (a Saga's chapter I) are ordered and announced together after.
+          const deferred={...ctx,resolvingCard:null,deferStateBasedActions:true,deferTriggerAnnouncement:true,forceStackTriggers:true};
+          const before=updated.stack||[];
+          let next=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'MOVE_CARD',cardId:mut.cardId,to:'exile'}],controller,deferred);
+          const landed=seatsOf(next).some(seat=>(next[zoneKey(seat,'Exile')]||[]).some(c=>c.instanceId===mut.cardId));
+          if(landed)next=applyMutations(next,[{type:'MOVE_CARD',cardId:mut.cardId,to:'battlefield',transformed:!!mut.transformed,
+            ...(mut.controller?{controller:mut.controller}:{})}],controller,deferred);
+          const ordered=orderSimultaneousTriggers(next,before);
+          next=ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,before);
+          logs.push(...next.logHistory);updated={...next,logHistory:[]};break;
+        }
         case 'DESTROY_AND_LOSE_STATS': {
           const hit=findPermanent(updated,mut.cardId);
           if(!hit)break;
           const lastStats=effectiveStats(updated,hit.card);
           const deferred={...ctx,resolvingCard:null,deferStateBasedActions:true,deferTriggerAnnouncement:true,forceStackTriggers:true};
+          const before=updated.stack||[];
           let next=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'MOVE_CARD',cardId:mut.cardId,to:'graveyard',destroy:true}],controller,deferred);
           const remaining=findPermanent(next,mut.cardId);
           const same=remaining&&(remaining.card.enteredAt??null)===(hit.card.enteredAt??null);
           const stats=same?effectiveStats(next,remaining.card):lastStats;
           const loss=Math.max(0,stats.power+stats.toughness);
           next=applyMutations(next,[{type:'CHANGE_LIFE',target:same?remaining.seat:hit.seat,amount:-loss}],controller,deferred);
+          const ordered=orderSimultaneousTriggers(next,before);
+          next=ctx.deferTriggerAnnouncement?ordered:orderNewControllerTriggers(ordered,before);
           logs.push(...next.logHistory);updated={...next,logHistory:[]};break;
         }
         case 'MOVE_CARD': {
@@ -4574,7 +4602,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           let hitName = '';
           for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
-              if (c.instanceId === cardId) {
+              // EDHREC cluster 136 — with `enteredAt`, only that object
+              // (Westvale's untap never reaches a blinked Abbey's new object).
+              if (c.instanceId === cardId && (!Object.hasOwn(mut, 'enteredAt') || (c.enteredAt ?? null) === mut.enteredAt)) {
                 hitName = c.name;
                 return {
                   ...c,

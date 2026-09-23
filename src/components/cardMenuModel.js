@@ -247,9 +247,14 @@ const handSections = (state, card, ctx) => {
   ];
 };
 
+// EDHREC cluster 136 — a transformed permanent shows its back face; the other
+// face in view is its front, and flipping back shows it as it is now.
+const flipLabel = (card, flipped) => card?.transformFaceIndex === 1
+  ? (flipped ? 'Show current face' : 'Show front face')
+  : (flipped ? 'Show front face' : 'Show back face');
 const viewSections = (card, { flipped }) => [{
   key: 'view', items: (card.backImageUrl || card.backRulesText)
-    ? [{ key: 'flip', domId: `btn-flip-${card.instanceId}`, icon: 'flip', label: flipped ? 'Show front face' : 'Show back face', action: { type: 'flip' } }]
+    ? [{ key: 'flip', domId: `btn-flip-${card.instanceId}`, icon: 'flip', label: flipLabel(card, flipped), action: { type: 'flip' } }]
     : []
 }];
 
