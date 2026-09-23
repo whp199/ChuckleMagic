@@ -2,6 +2,7 @@ import {effectiveTypeLine} from '../engine/replacements';
 import {spellManaValue} from '../engine/delayedMana';
 import {compileAbilities} from '../engine/abilities';
 import {hasKeyword} from '../services/rules';
+import {cardHasCreatureSubtype} from '../engine/creatureTypeEffects';
 // What a library search will let the player TAKE (0.6.3 H2).
 //
 // Lifted out of LibrarySearchModal so it can be unit-tested. It was a closure
@@ -62,7 +63,7 @@ const buildPrintedSelectableCheck = ({
           Number(card.cmc ?? card.manaValue ?? 0) > cardFilter.mvMax)) return false;
       // EDHREC cluster 128 — "with mana value 7 or greater" (Conduit of Ruin).
       if (cardFilter.mvMin != null && Number(card.cmc ?? card.manaValue ?? 0) < cardFilter.mvMin) return false;
-      if(cardFilter.excludedTypes?.some(t=>type.includes(t)))return false;
+      if(cardFilter.excludedTypes?.some(t=>type.includes(t)||cardHasCreatureSubtype(card,t)))return false;
       // EDHREC cluster 119 — the supertype, the printed-stat caps, a keyword
       // and a mana ability: the same qualifiers matchesSearchFilter reads.
       if (cardFilter.legendary && !type.includes('legendary')) return false;
@@ -81,7 +82,7 @@ const buildPrintedSelectableCheck = ({
       // picker deciding differently from the engine is how a player is
       // offered a card the rung would then refuse.
       const pool = [
-        ...(cardFilter.subtypes || []).map(sub => () => type.includes(sub) || name === sub),
+        ...(cardFilter.subtypes || []).map(sub => () => type.includes(sub) || name === sub || cardHasCreatureSubtype(card, sub)),
         ...(cardFilter.names || []).map(n => () => name.includes(String(n).toLowerCase()))
       ];
       if (pool.length > 0 && !pool.some(test => test())) return false;

@@ -1107,6 +1107,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      minting it breaks the invariant the solver needs
       //   LOOK_TOP           opens a player REQUEST the enactor cannot answer
       //   FINISH_LOOK        applies an ordered, private library choice owned by the engine
+      //   LIBRARY_DIG        opens a private player REQUEST the enactor cannot answer
+      //   FINISH_DIG         applies an engine-owned private library choice
       //   GRANT_PERMANENT_ABILITIES carries parsed, timestamped abilities supplied by a resolving engine effect
       //   REVEAL_TOP_ROUTE   same
       //   LEVEL_UP           needs card-specific state the model cannot see

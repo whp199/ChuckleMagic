@@ -29,7 +29,7 @@ export const RESUMERS = new Map();
 export const isDrawParkKey = (key) => key === 'firstDrawReveal' || key === 'emptyLibraryDraw' || key === 'dredgeDraw';
 // EDHREC cluster 111 — and the phase-out choice that follows Ripples of Potential's proliferate.
 // EDHREC cluster 131 — and the Ring-bearer choice.
-export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'lookOrder' || key === 'proliferate' || key === 'phaseOutProliferated' || key === 'ringBearer';
+export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'lookOrder' || key === 'libraryDig' || key === 'proliferate' || key === 'phaseOutProliferated' || key === 'ringBearer';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

@@ -13,7 +13,7 @@ import { protectiveChangeTarget } from '../engine/changeTarget';
 import { spellCantBeCountered } from '../engine/uncounterable';
 import { opponentImpulseChoice, playableExiledLands, ghostHandEntries } from '../engine/abilities';
 import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from '../engine/zoneTargets';
-import { solePutFromHandShape } from '../engine/abilities';
+import { solePutFromHandShape, resolveXAmount } from '../engine/abilities';
 import { putCandidates, aiPutPick } from '../engine/handPuts';
 import {graveyardReturnShape,graveyardReturnTargetSpec} from '../engine/graveyardReturns';
 import {counterTargetSpec} from '../engine/counterTargets';
@@ -300,7 +300,7 @@ const heldForResponse = (card) => {
 // included to attach available Equipment to a legal creature; anything
 // it can't read is skipped rather than fired blindly.
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
-const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection','fight']);
+const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection','fight','libraryDig']);
 
 const abilityValue = (ability,state,source) => {
   if(ability.effects?.length===1&&ability.effects[0].kind==='moveCounter')return 3;
@@ -376,6 +376,22 @@ const abilityValue = (ability,state,source) => {
   // gated separately in pickAbility on whether it actually gains any power.
   if (ability.keyword === 'crew') return 2;
   const kinds = (ability.effects || []).map(e => e.kind);
+  // EDHREC cluster 134 — two digs the practice seat leaves alone: one sized by
+  // the creatures its cost taps (Belisarius Cawl would tap the whole team), and
+  // a reveal-until whose misses go to the graveyard (Hermit Druid would mill a
+  // deck light on its target away).
+  if ((ability.effects || []).some(e => e.kind === 'libraryDig' && (e.xFrom?.kind === 'costPaid.tapped' || (e.until && e.rest?.to === 'graveyard')))) return 0;
+  // …and a dig whose X is a board count read now (Fomori Vault's artifacts):
+  // nothing to look at is not worth its tap, and one card not worth a discard
+  // or a sacrifice.
+  {
+    const counted = (ability.effects || []).find(e => e.kind === 'libraryDig' && e.amount === 'X' && e.xFrom && !['activationX', 'costPaid.tapped', 'costX', 'spellX'].includes(e.xFrom.kind));
+    if (counted) {
+      const x = resolveXAmount(counted.xFrom, { state, controller: 'ai', sourceCard: source });
+      const pays = (ability.costs || []).some(c => c.kind === 'sacrifice' || c.kind === 'discard');
+      if (!Number.isFinite(x) || x < 1 || (x <= 1 && pays)) return 0;
+    }
+  }
   // Loyalty abilities are free value once per turn; a plus ability that also
   // grows the walker is the best thing a planeswalker can be doing (R5).
   if (ability.kind === 'loyalty' && kinds.some(k => WANTED.has(k))) {
@@ -469,7 +485,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       }
       const cost = manaCostOf(ability, gameState, 'ai');
       let xValue=0;
-      if(ability.effects?.some(e=>(e.kind==='token'||e.kind==='massCharacteristics')&&e.xFrom?.kind==='activationX')){
+      if(ability.effects?.some(e=>(e.kind==='token'||e.kind==='massCharacteristics'||e.kind==='libraryDig')&&e.xFrom?.kind==='activationX')){
         xValue=largestAffordableX(x=>solveManaPayment(cost,gameState.aiManaPool,
           manaSourcesFor(availableSources,ability,card),x,{battlefield,abilitySource:card,staticsMap:computeStatics(gameState),...activationLifePaymentContext(gameState,'ai',ability)}).ok);
         if(!xValue)return;

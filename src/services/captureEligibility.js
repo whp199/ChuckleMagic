@@ -6,6 +6,7 @@ import {riotChoices} from '../engine/riotShape';
 import {chosenTypeEntryCounterOf} from '../engine/counterAnthemShape';
 import {CREATURE_TYPES} from '../engine/creatureTypeEffects';
 import {validMillSelectionRequest} from '../engine/millSelectionResolution';
+import {validLibraryDigRequest} from '../engine/libraryDig';
 import {cloneCandidates} from '../engine/mutations';
 import {cloneShapeOf} from '../engine/abilities';
 import {allOf,seatsOf,zoneKey,findPermanent} from '../engine/seats';
@@ -852,6 +853,20 @@ const knownRequest = (state, key, request) => {
         (data.stage!=='choose'||!data.movedIds.length&&!data.topOrder.length&&!data.movedOrder.length)&&
         (data.stage!=='top'||!data.topOrder.length&&!data.movedOrder.length)&&
         (data.stage!=='moved'||data.topOrder.length+data.movedIds.length===data.lookedIds.length&&!data.movedOrder.length);
+    }
+    // EDHREC cluster 134 — a library dig's pick or bottom order.
+    if(request.resumeKey==='libraryDig')return validLibraryDigRequest(state,request,seatIsHuman)&&data.continuations.every(mutationStep);
+    if(request.resumeKey==='lookChooseGraveyard'){
+      // The saved look must still be this seat's library top, in order.
+      const item=stackItem(data?.item?.instanceId),library=state[request.controller+'Library']||[],ids=data?.targetCardIds;
+      const shape=item&&(item.card?.ability?[item.card.ability]:compiledSpellEffects(item.card))
+        .find(a=>a.effects?.length===1&&a.effects[0].kind==='lookChooseGraveyard')?.effects[0];
+      return !!shape&&item.controller===request.controller&&data.item.controller===item.controller&&human(request.who)&&
+        request.who===request.controller&&request.audience===request.controller&&request.kind==='cards'&&choiceCards(request)&&
+        data.stage==='lookChoose'&&request.min===1&&request.max===1&&Array.isArray(ids)&&distinct(ids)&&ids.length>0&&
+        ids.length===Math.min(shape.amount,library.length)&&ids.every((id,i)=>library[i]?.instanceId===id)&&
+        request.cards.length===ids.length&&request.cards.every((c,i)=>c.instanceId===ids[i])&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
     }
     if(request.resumeKey==='scryOrder'){
       const item=stackItem(data?.itemId),library=state[item?.controller+'Library']||[];

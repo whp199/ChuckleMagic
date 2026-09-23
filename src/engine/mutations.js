@@ -18,6 +18,8 @@ import {answerAiDrawPark} from './drawResolution';
 import {isDrawParkKey,isInstructionParkKey} from './resumers';
 import {lookData,lookChoice,aiLookOrder,commitLookOrder} from './lookTop';
 import './lookResolution';
+import './libraryDigResolution';
+import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digRequest,validDigSpec} from './libraryDig';
 import {consumeDrawEvents} from './events';
 import {updateCommander, commanderEntry} from './commandZone';
 import {resolveEquipAttachment} from './equipment';
@@ -1190,6 +1192,76 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
       asEntersAnswer:entryAnswer(preparedMutation.asEntersAnswers,key)}});
   }
   return {state,ready,blocked,mutation:preparedMutation,pending:false};
+};
+// EDHREC cluster 134 — a library dig's finish. Its data names every pick, so a
+// replay after an as-enters choice or an Aura's host choice (both park before
+// anything moves) is this same finish. The picks go to the battlefield
+// together — one entry batch, so "one or more" and landfall triggers see them
+// as simultaneous — and to hand; the rest go where the card says.
+const finishDig = (state, mut, controller, ctx) => {
+  const data = mut.data, side = data.controller, spec = data.spec, libKey = zoneKey(side, 'Library'), label = labelFor(side);
+  const say = (s, line) => ({ ...s, logHistory: [...(s.logHistory || []), line] });
+  if (!validDigSpec(spec) || !Array.isArray(data.picks) || !digStillLooked(state, data))
+    return say(state, `"${data.sourceName}": the looked-at cards are no longer on top of the library — nothing moves.`);
+  const library = state[libKey] || [], byId = new Map(library.map(c => [c.instanceId, c])), statics = computeStatics(state);
+  const seen = new Set();
+  const picked = spec.slots.flatMap((slot, i) => (data.picks[i] || []).filter(id => {
+    const card = byId.get(id);
+    if (seen.has(id) || !data.lookedIds.includes(id) || !card || !digCardMatches(card, slot, statics)) return false;
+    seen.add(id);
+    return true;
+  }).map(id => ({ card: byId.get(id), slot })));
+  const toField = picked.filter(p => p.slot.to === 'battlefield'), toHand = picked.filter(p => p.slot.to === 'hand');
+  let entering = [], entryOverrides = { summoningSickness: true };
+  let next = state;
+  if (toField.length) {
+    const entries = toField.map(({ card, slot }) => ({ card, controller: side, origin: entryOriginOf(state, card, libKey),
+      overrides: { summoningSickness: true, ...(slot.tapped ? { tapped: true } : {}),
+        ...(slot.entryCounters && (Number(card.cmc) || 0) <= slot.entryCounters.mvMax ? { entryCounters: { '+1/+1': slot.entryCounters.amount } } : {}) } }));
+    const prep = preflightMutationEntries(state, entries, mut, controller, ctx);
+    if (prep.pending) return prep.state;
+    entering = prep.ready.map(entry => entry.card);
+    for (const entry of prep.blocked) next = say(next, `[Aura] "${entry.card.name}" stays with the rest — it cannot enter attached.`);
+    entryOverrides = { ...entryOverrides, auraAttachments: prep.mutation.auraAttachments, asEntersAnswers: prep.mutation.asEntersAnswers,
+      eligibleHosts: prep.mutation.entryEligibleHosts,
+      preparedEntries: prep.ready.map(entry => ({ ...entry, overrides: { ...entry.overrides, summoningSickness: true } })) };
+  }
+  const enteringIds = new Set(entering.map(c => c.instanceId)), handIds = new Set(toHand.map(p => p.card.instanceId));
+  const rest = data.lookedIds.filter(id => !enteringIds.has(id) && !handIds.has(id)).map(id => byId.get(id));
+  // "Otherwise, put it into your hand" (Fecund Greenshell): a card the pick
+  // could not have taken; one it could have taken and did not stays on top.
+  const nonMatching = spec.rest.nonMatchingTo === 'hand' ? rest.filter(c => !digCardMatches(c, spec.slots[0], statics)) : [];
+  const restToHand = spec.rest.to === 'hand' ? rest : nonMatching;
+  const restStays = rest.filter(c => !restToHand.includes(c));
+  const bottom = spec.rest.to === 'bottom' ? restStays : [];
+  const bottomIds = new Set(bottom.map(c => c.instanceId));
+  const ordered = spec.rest.order === 'random' ? shuffle(bottom) :
+    Array.isArray(data.restOrder) && data.restOrder.length === bottom.length && data.restOrder.every(id => bottomIds.has(id)) &&
+      new Set(data.restOrder).size === bottom.length ? data.restOrder.map(id => byId.get(id)) : bottom;
+  const leaving = new Set([...enteringIds, ...handIds, ...restToHand.map(c => c.instanceId), ...bottomIds]);
+  next = { ...next, [libKey]: [...(next[libKey] || []).filter(c => !leaving.has(c.instanceId)), ...ordered] };
+  // The hand: the picks, then whatever the rest clause sends there.
+  const handCards = [...toHand.map(p => p.card), ...restToHand];
+  for (const card of handCards) {
+    const key = zoneKey(ownerOf(card, side), 'Hand');
+    next = { ...next, [key]: [...(next[key] || []), card] };
+  }
+  if (toHand.length) next = say(next, spec.reveal === 'none'
+    ? `${label} puts ${toHand.length} card${toHand.length === 1 ? '' : 's'} into their hand ("${data.sourceName}").`
+    : `${label} puts ${toHand.map(p => `"${p.card.name}"`).join(', ')} into their hand ("${data.sourceName}").`);
+  if (restToHand.length) next = say(next, `${label} puts ${restToHand.length === 1 ? 'the other card' : `${restToHand.length} other cards`} into their hand.`);
+  if (!picked.length) next = say(next, `${label} takes nothing ("${data.sourceName}").`);
+  if (entering.length) {
+    next = say(next, `${label} puts ${entering.map(c => `"${c.name}"`).join(', ')} onto the battlefield ("${data.sourceName}").`);
+    next = enterBattlefieldBatch(next, entering, side, ctx, entryOverrides);
+  }
+  if (bottom.length) next = say(next, `${bottom.length} card${bottom.length === 1 ? '' : 's'} go${bottom.length === 1 ? 'es' : ''} to the bottom of ${label}'s library${spec.rest.order === 'random' ? ' in a random order' : ''}.`);
+  // The graveyard through MOVE_CARD, so Rest in Peace and the graveyard
+  // observers see each card arrive. Putting cards there is not milling.
+  const toGraveyard = spec.rest.to === 'graveyard' ? restStays : [];
+  if (toGraveyard.length) next = applyMutations(next, toGraveyard.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side })),
+    controller, { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+  return next;
 };
 const hasDeferredClone = state => {const rider=state?.pendingCardPick?.rider;return !!(rider?.entryDeferred||rider?.entryTransaction||rider?.batchEntry);};
 const hasDeferredEntry = state => deferredEntryChoice(state?.pendingAsEntersChoice)||hasDeferredClone(state);
@@ -4248,6 +4320,30 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             updated=commitLookOrder({...updated,logHistory:logs.splice(0)},aiLookOrder(updated,data));
             logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           }
+          break;
+        }
+        // EDHREC cluster 134 — look at or reveal the top cards and pick
+        // (libraryDig.js). A human parks on each choice the dig asks; an
+        // engine seat decides by policy and finishes here.
+        case 'LIBRARY_DIG': {
+          const side=asSeat(mut.controller||controller,'ai'),spec=mut.spec;
+          if(!validDigSpec(spec))break;
+          const sourceName=mut.sourceName||resolvingCard?.name||'Effect',libKey=zoneKey(side,'Library');
+          const lookedIds=digLookedIds(updated,side,spec);
+          if(!lookedIds.length){logs.push(`${labelFor(side)} has no cards in their library ("${sourceName}").`);break;}
+          const looked=lookedIds.map(id=>(updated[libKey]||[]).find(c=>c.instanceId===id));
+          logs.push(spec.reveal==='all'?`${labelFor(side)} reveals ${looked.map(c=>`"${c.name}"`).join(', ')} ("${sourceName}").`:
+            `${labelFor(side)} looks at the top ${looked.length} card${looked.length===1?'':'s'} of their library ("${sourceName}").`);
+          const data=nextDigStage(updated,{controller:side,sourceName,spec,lookedIds,picks:[],restOrder:null,stage:null,continuations:[],previousStack:updated.stack||[]});
+          const human=seatIsHuman(updated,side);
+          if(human&&data.stage!=='finish'){updated={...updated,pendingResolutionChoice:digRequest(updated,data)};break;}
+          updated=finishDig({...updated,logHistory:logs.splice(0)},{type:'FINISH_DIG',data:human?data:digPolicy(updated,data)},controller,ctx);
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
+        case 'FINISH_DIG': {
+          updated=finishDig({...updated,logHistory:logs.splice(0)},mut,controller,ctx);
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
         }
         case 'FINISH_LOOK': {

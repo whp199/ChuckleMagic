@@ -1,6 +1,6 @@
 import {applyMutations,continueEntryInstructions} from './mutations';
 import {registerResumer} from './resumers';
-import {lookChoice} from './lookTop';
+import {lookChoice,aiLookOrder} from './lookTop';
 import {orderNewControllerTriggers} from './triggerOrder';
 import {orderSimultaneousTriggers} from './events';
 
@@ -17,7 +17,9 @@ const advance=(state,data,ctx)=>{
  return orderNewControllerTriggers(orderSimultaneousTriggers(next,data.previousStack),data.previousStack);
 };
 registerResumer('lookOrder',(request,ctx)=>({decide:()=>null,settle:(state,answers)=>{
- const data=request.payload,ids=answers.at(-1).answer;
+ const data=request.payload,ids=answers.at(-1)?.answer;
+ // No answer: the deciding seat left the game; the engine's order finishes it.
+ if(!Array.isArray(ids))return advance(state,{...aiLookOrder(state,{...data,movedIds:[],topOrder:[],movedOrder:[]}),stage:'finish'},ctx);
  return advance(state,data.stage==='choose'?{...data,movedIds:ids,stage:'top'}:
   data.stage==='top'?{...data,topOrder:ids,stage:'moved'}:{...data,movedOrder:ids,stage:'finish'},ctx);
 }}));

@@ -207,7 +207,7 @@ const observesEtb = (listener, listenerController, event, state) => {
     // a closed vocabulary: power/toughness/mana-value comparisons and a keyword.
     // Anything else after "with" is a qualifier nobody can check, and a
     // qualifier that cannot be checked must refuse (the 0.5.0 rule).
-    const withM = c.match(/\bwith\s+([^,]+?)\s+(?:you control\s+)?enters\b/i);
+    const withM = c.match(ENTRY_QUALIFIER);
     if (withM) {
       const q = withM[1].trim();
       const subject = event.subject;
@@ -1671,7 +1671,19 @@ const matchesPatterns = (entry, card) =>
  * from trigger text — the catalog's own patterns are what decide this, and a
  * second copy of them in the report is exactly how the two would drift.
  */
+// The "with …" qualifier on an entry trigger, and the closed vocabulary the
+// matcher below can check (0.7.23 ZP). EDHREC cluster 134 — shared with
+// triggerReachable, which called Fecund Greenshell's "with toughness greater
+// than its power" reachable while the matcher refused it every time.
+const ENTRY_QUALIFIER = /\bwith\s+([^,]+?)\s+(?:you control\s+)?enters\b/i;
+const entryQualifierReadable = text => {
+  const m = String(text || '').match(ENTRY_QUALIFIER);
+  if (!m) return true;
+  const q = m[1].trim();
+  return /^(power|toughness|mana value)\s+(\d+)\s+or\s+(greater|less)$/i.test(q) || /^[a-z]+$/i.test(q);
+};
 export const triggerReachable = (card, ability) => {
+  if (/\benters\b/i.test(ability?.trigger || '') && !entryQualifierReadable(ability.trigger)) return false;
   // Tap records capture this compiled ability through every payment and tap path.
   if(selfTapDamage(ability)||selfManaTapToken(ability))return true;
   if(ability.sacrificeReturn)return true;

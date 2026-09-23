@@ -66,7 +66,7 @@ import { seatsOf, liveSeats, opponentsOf, zoneKey, asSeat, labelFor, seatIsHuman
 import { chooseOpponent, threatScores } from '../engine/threat';
 import { attackersAimedAt } from '../engine/attackers';
 import { hasBanding } from '../engine/banding';
-import { compiledSpellTargetSpec, warpCostOf, dashCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
+import { compileAbilities, compiledSpellTargetSpec, warpCostOf, dashCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
@@ -115,6 +115,13 @@ const ringNote = (state) => {
     const bearer = (state[zoneKey(e.controller, 'Battlefield')] || []).find(c => c.ringBearer?.controller === e.controller && !c.phasedOut);
     return `\nThe Ring: ${e.controller} tempted ${e.tempted} time(s), level ${level} (${[1,2,3,4].filter(n => n <= level).map(n => RING_ABILITY_TEXT[n]).join(' ')}); Ring-bearer: ${bearer ? `[ID: ${bearer.instanceId}] "${bearer.name}"` : 'none'}.`;
   }).join('') + '\nWhen the Ring tempts a seat, the engine chooses that seat\'s Ring-bearer.';
+};
+// EDHREC cluster 134 — a seat holding a library dig learns who picks: the
+// engine chooses its cards when the dig resolves, as it does for scry.
+const digNote = (state, seat = 'ai') => {
+  const cards = [...(state?.[zoneKey(seat, 'Hand')] || []), ...(state?.[zoneKey(seat, 'Battlefield')] || [])];
+  return cards.some(c => compileAbilities(c).some(a => a.effects?.some(e => e.kind === 'libraryDig')))
+    ? '\nLibrary digs (look at or reveal the top cards of your library and pick some): the engine makes the picks for your seat when the dig resolves.' : '';
 };
 const archiveNote=c=>c.castPermission?.adventure?` (on an adventure: castable only as "${c.cardFaces?.[0]?.name||c.name}", no castFace)`:c.sacrificeArchive?` (Exiled with: ${c.sacrificeArchive.sourceName}; link ${c.sacrificeArchive.key})`:c.castPermission?.sharedSource?` (Shared exile: ${c.castPermission.sourceName}; link ${c.castPermission.sharedSource})`:'';
 
@@ -528,7 +535,7 @@ Your objective is to play your cards strategically, manage your mana correctly, 
 CURRENT GAME STATE
 =========================
 Active Player: ${activeLabel}
-Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
 ${legalNow}
 Has Played Land This Turn: ${hasPlayedLandThisTurn ? 'YES' : 'NO'}
 
@@ -1648,7 +1655,7 @@ Your job is to:
 CURRENT BATTLEFIELD STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
 Stack (top resolving first):
 ${formatStack(stack)}
 
@@ -1895,7 +1902,7 @@ ${targetDetails}
 CURRENT GAME STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}${stack?.length ? `
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}${stack?.length ? `
 
 -- THE ACTIVE STACK (bottom to top; these objects have NOT resolved) --
 ${stack.map(s => `[Stack ID: ${s.instanceId}] [Card ID: ${s.card?.instanceId}] "${s.card?.name}" | Controller: ${s.controller} | Type: ${s.card?.typeLine} | ${s.countered ? 'Countered' : 'Pending'}`).join('\n')}

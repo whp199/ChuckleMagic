@@ -81,8 +81,10 @@ export const sacrificeOrDamageTargetSpec = ability => ability?.effects?.length =
   ability.effects[0].kind === 'damageUnlessSacrifice'
   ? {zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false} : null;
 
+// Scourge of Valkas's X: the number of creatures of the trigger's type (the
+// rung counts them), so only the X form of the damage takes this route.
 export const entryDamageTargetSpec = (ability, sourceCard = null) => ability?.entrySelfOrType &&
-  ability.effects?.length === 1 && ability.effects[0].kind === 'damage' && ability.effects[0].target === 'any target'
+  ability.effects?.length === 1 && ability.effects[0].kind === 'damage' && ability.effects[0].target === 'any target' && ability.effects[0].amount === 'X'
   ? {zone:'damageTargets',hint:'any target',sourceCard,legal:()=>false} : null;
 
 export const activatedDamageTargetSpec = (ability,sourceCard=null) =>

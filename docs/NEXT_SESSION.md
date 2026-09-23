@@ -1,5 +1,24 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.29.0: cluster 134 — library digs
+(2026-09-23).** [The milestone](milestones/edhrec-digs-134.md): one
+`libraryDig` atom folded at parse time from a dig's head, picks and rest
+(`engine/libraryDigShape.js`). `LIBRARY_DIG` parks a human per slot and for
+the bottom order, the way scry does, and an engine seat decides by policy
+(`engine/libraryDig.js`, `engine/libraryDigResolution.js`). `FINISH_DIG`
+enters every battlefield pick in one batch and replays whole after an Aura or
+Clone choice. The old look-pick trio reads back unchanged through
+`soleLookPick`. The search vocabulary learns typed creature cards, historic
+and permanent, and reads creature subtypes through the type catalog
+(Changeling). A review found three defects (counts in a single pick,
+Changeling, the practice seat's Fomori Vault), fixed with tests; the routing
+sweep found gains past the plan and two audit over-claims, now honest.
+Validation: 11,996 passing tests plus one expected failure across 659 files
+(49 new); the fixed audit unchanged; the live top 3,000 2,320/3,000 and
+4,591/5,938 (+17 cards, +29 rows, no regressions); seven scenes driven three
+times; four-seat Practice pods passed in 111 s and 120 s with no stalls or
+refusals. Next: cluster 135, the modal second pass.
+
 **Release 0.29.0 — Rings and Restraints (2026-09-23).** [The release
 notes](milestones/rings-and-restraints-0290.md): clusters 129 (the other face,
 and the table-talk level asked for from the last play-through), 130 (the modal

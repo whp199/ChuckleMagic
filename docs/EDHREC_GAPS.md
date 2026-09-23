@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 133
+# EDHREC gaps after cluster 134
 
 The fixed top-1,000 audit has 37 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -400,6 +400,17 @@ instant and sorcery; flashback with life or sacrifice costs (Deep Analysis,
 Dread Return); Snapcaster Mage, Flashback, Past in Flames and Lier's grants;
 Lier's "Spells can't be countered."; Torrential Gearhulk's free cast. The
 fixed set is unchanged; the live top 3,000 reads 2,303/3,000 and 4,562/5,938.
+
+[Cluster 134](milestones/edhrec-digs-134.md) serves **library digs**: one
+`libraryDig` atom folded from the printed head, picks and rest (Grisly
+Salvage, Satyr Wayfinder, Malevolent Rumble, Professor Onyx, Wrenn and Seven,
+Experimental Augury, Sleight of Hand, Planar Genesis, Turntimber Symbiosis,
+Genesis Wave, Gishath, Ojer Kaslem, Risen Reef, Explorer's Scope, The Regalia,
+Clifftop Lookout, Hermit Druid, The Prismatic Bridge, Heroes' Podium, Fomori
+Vault, Icon of Ancestry); the search vocabulary's "Dragon creature",
+"non-Human creature", "historic" and "permanent" (Kinnan, Ureni, Weatherlight,
+Monumental Henge); Wrenn and Realmbreaker's mill-pick. The fixed set is
+unchanged; the live top 3,000 reads 2,320/3,000 and 4,591/5,938.
 
 The fixed set now has 975 executable buckets and 1,781/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

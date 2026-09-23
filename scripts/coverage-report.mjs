@@ -532,7 +532,9 @@ const classify = (card, engine) => {
   // `emits` therefore sees nothing, exactly like search and the impulse pair,
   // and without this the cards read as silent while working perfectly.
   // Taught in the SAME commit as the rung — the whole of G0.
-  if (compileAbilities(card).some(a => soleLookPick?.(a))) {
+  // EDHREC cluster 134 — never a SPELL's trio: the look-pick rung serves
+  // triggers and activations only (Once Upon a Time was over-claimed).
+  if (compileAbilities(card).some(a => a.kind !== 'spell' && soleLookPick?.(a))) {
     return { bucket: 'abilityExecutes', executable: true };
   }
 
@@ -581,6 +583,8 @@ const classify = (card, engine) => {
     // announced targets have been rechecked (Return to Dust, Hex).
     if (engine.abilities.fixedSpellTargetSpec?.(card, PROBE_STATE, 'player')) return { bucket: 'spellExecutes', executable: true };
     if(compiled.length===1&&engine.abilities.librarySelectionShape?.(compiled[0]))return {bucket:'spellExecutes',executable:true};
+    // EDHREC cluster 134 — Forbidden Alchemy's look-choose-graveyard rung.
+    if(compiled.length===1&&compiled[0].effects?.length===1&&compiled[0].effects[0].kind==='lookChooseGraveyard')return {bucket:'spellExecutes',executable:true};
     // EDHREC cluster 66 — the card-selection spells' decision rungs (Valakut
     // Awakening's hand choice, Gitaxian Probe's look), asked of the shared shapes.
     if (engine.abilities.soleHandBottomDraw?.(compiled) || engine.abilities.lookHandSpellShape?.(compiled)) return { bucket: 'spellExecutes', executable: true };
@@ -1115,6 +1119,7 @@ const classifyFaceAbilities = (card, engine) => {
     }
     if (A.decisionServedActivated?.(a)) return { text, served: true, by: 'decision' };
     if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.librarySelectionShape?.(A.compiledSpellEffects(card)[0]))return {text,served:true,by:'decision'};
+    if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.compiledSpellEffects(card)[0].effects?.length===1&&A.compiledSpellEffects(card)[0].effects[0].kind==='lookChooseGraveyard')return {text,served:true,by:'decision'};
     // EDHREC cluster 66 — Valakut Awakening's hand choice and Gitaxian Probe's look row (its draw row emits).
     if (a.kind === 'spell' && (A.soleHandBottomDraw?.(A.compiledSpellEffects(card)) || (a.effects?.[0]?.kind === 'lookTargetHand' && A.lookHandSpellShape?.(A.compiledSpellEffects(card))))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 67 — Chain of Vapor's chain.

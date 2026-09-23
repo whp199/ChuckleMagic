@@ -5,6 +5,7 @@ export {counterMovementShape} from './counterMovementShape';
 import {everyCreatureTypeGrantOf,creatureLandGrantOf} from './continuousTypeShape';
 import {attackRequirementOf} from './attackRequirements';
 import {parseMillSelection,millSelectionShape} from './millSelectionShape';
+import {foldLibraryDigs} from './libraryDigShape';
 export {millSelectionShape} from './millSelectionShape';
 import {parseAnthemEmblem,anthemEmblemShape} from './anthemEmblem';
 import {attackTaxShape} from './attackTaxShape';
@@ -106,7 +107,7 @@ import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // rule: there stays exactly one state applier.
 
 import { extortProperty, extortAbility } from './extort';
-import {creatureTypeNames,CREATURE_TYPES} from './creatureTypeEffects';
+import {creatureTypeNames,CREATURE_TYPES,cardHasCreatureSubtype} from './creatureTypeEffects';
 import {graveyardGrants,canCastSelfFromGraveyard} from './graveyardCasting';
 export {conditionalGraveyardCastOf} from './graveyardCasting';
 import {imprintCharacteristics} from './imprint';
@@ -4262,7 +4263,7 @@ const TUTOR_SUBTYPES = [
  *   "an artifact or enchantment"          -> { types: ['artifact','enchantment'] }
  *   "a Plains, Island, Swamp, or Mountain"-> { subtypes: [...] }
  */
-const parseSearchFilter = (phrase) => {
+export const parseSearchFilter = (phrase) => {
   // The article strip needs a word BOUNDARY, not trailing whitespace: Demonic
   // Tutor's filter phrase is the single word "a" ("search your library for a
   // card"), and requiring a space after the article refused the two most
@@ -4292,6 +4293,20 @@ const parseSearchFilter = (phrase) => {
   t = t.replace(/\bbasic\b/g, '').trim();
   if (basicLandType && t === 'land') return { types: ['land'], basicLandType: true };
   if (!t) return { types: ['land'], basicOnly: true };
+
+  // EDHREC cluster 134 — the dig filters: "a Dragon creature card" (Ureni),
+  // "a non-Human creature card" (Kinnan), "a historic card" (Monumental
+  // Henge, Weatherlight: artifacts, legendaries and Sagas), "a permanent card"
+  // and "a nonland permanent card". Closed vocabulary, as everywhere here.
+  {
+    const typedCreature = t.match(/^(\w+) creature$/);
+    if (typedCreature && TUTOR_SUBTYPES.includes(typedCreature[1])) return { types: ['creature'], subtypes: [typedCreature[1]], basicOnly };
+    const notTyped = t.match(/^non-?(\w+) creature$/);
+    if (notTyped && TUTOR_SUBTYPES.includes(notTyped[1])) return { types: ['creature'], excludedTypes: [notTyped[1]] };
+    if (t === 'historic') return { anyOf: [{ types: ['artifact'] }, { legendary: true }, { subtypes: ['saga'] }] };
+    if (t === 'permanent') return { types: ['artifact', 'creature', 'enchantment', 'planeswalker', 'land', 'battle'] };
+    if (t === 'nonland permanent') return { types: ['artifact', 'creature', 'enchantment', 'planeswalker', 'battle'], excludedTypes: ['land'] };
+  }
 
   // Split on the printed "or" / comma list.
   const parts = t.split(/,|\bor\b/).map(s => s.trim()).filter(Boolean);
@@ -4403,6 +4418,9 @@ function parseSearchSpec(filterPhrase, sentence) {
   const total = s.match(/\bcards? with total mana value (\d+) or less\b/);
   if (total) filter.totalMvMax = Number(total[1]);
   if (/\bcards? with (?!mana value |converted mana cost |mana cost |a basic land type\b|(?:power|toughness) \d+ or (?:less|greater)\b|total mana value \d+ or less\b)/.test(s)) return null;
+  // EDHREC cluster 134 — an either-of filter ("a historic card") returns
+  // before any cap in matchesSearchFilter: a cap beside it would be dropped.
+  if (Array.isArray(filter.anyOf) && ['mvExact','mvMin','mvMax','manaCosts','basicLandType','powerMax','powerMin','toughnessMax','toughnessMin','totalMvMax'].some(k => filter[k] !== undefined)) return null;
   }
 
   // 0.6.0 E4 — "up to N" cards to ONE destination is expressible (Buried
@@ -4636,7 +4654,9 @@ export const matchesSearchFilter = (card, filter, statics=null) => {
   if (!filter || filter.any) return true;
   const typeLine = effectiveTypeLine(card,statics).toLowerCase();
   const name = String(card?.name || '').toLowerCase();
-  if(filter.excludedTypes?.some(type=>typeLine.includes(type)))return false;
+  // EDHREC cluster 134 — a creature subtype is also read through the creature
+  // type catalog, so a Changeling is a Human ("non-Human") and a Dragon.
+  if(filter.excludedTypes?.some(type=>typeLine.includes(type)||cardHasCreatureSubtype(card,type,statics)))return false;
   if (filter.basicOnly && !typeLine.includes('basic')) return false;
   // EDHREC — a land with a basic land type (Boseiju's fetch for its victim).
   if (filter.basicLandType && !LAND_SUBTYPES.some(t => new RegExp(`\\b${t}\\b`).test(typeLine))) return false;
@@ -4649,7 +4669,7 @@ export const matchesSearchFilter = (card, filter, statics=null) => {
   // ("a basic LAND card" is both). With no `names` — every filter written
   // before this — the pool is exactly the old subtype check.
   const pool = [
-    ...(filter.subtypes || []).map(sub => () => typeLine.includes(sub) || name === sub),
+    ...(filter.subtypes || []).map(sub => () => typeLine.includes(sub) || name === sub || cardHasCreatureSubtype(card, sub, statics)),
     ...(filter.names || []).map(n => () => name.includes(n))
   ];
   if (pool.length > 0 && !pool.some(test => test())) return false;
@@ -6425,7 +6445,10 @@ export const parseEffectAtoms = (right) => {
     .map(s => s.trim().replace(/\.$/, ''))
     .filter(Boolean);
 
-  let atoms = sentences.flatMap(sentence => parseSentence(sentence));
+  // EDHREC cluster 134 — a library dig (a head, its picks and its rest) is one
+  // atom, folded before the sentences are read one by one.
+  let atoms = foldLibraryDigs(sentences, { parseFilter: parseSearchFilter, parseX: parseXDescriptor })
+    .flatMap(sentence => typeof sentence === 'string' ? parseSentence(sentence) : [sentence]);
 
   // EDHREC cluster 117 — the token riders with a bare pronoun. "It gains
   // haste." after a token copy is about the TOKEN (Orthion); so is "It gains
@@ -7553,6 +7576,11 @@ const classifyClause = (clause, card, index) => {
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
     const oncePerTurn = triggeredEffects.some(e => e.kind === 'oncePerTurn');
     if (oncePerTurn) triggeredEffects = triggeredEffects.filter(e => e.kind !== 'oncePerTurn');
+    // EDHREC cluster 134 — a trigger's search capped at "mana value X or less"
+    // has no X to read (the search rung reads a spell's, and a trigger's
+    // wrapper has none), so it stays unread (Invasion of Ikoria).
+    triggeredEffects = triggeredEffects.map(e => e.kind === 'search' && e.filter?.mvMax === 'X' && e.filter.mvFromSacrifice == null
+      ? { kind: 'unparsed', raw: e.raw } : e);
     const conditionalWin=/^if\b/i.test(effectText) && triggeredEffects.length===1 && triggeredEffects[0].kind==='conditional' &&
       triggeredEffects[0].then?.length===1 && triggeredEffects[0].then[0].kind==='winGame';
     return {
@@ -7565,7 +7593,9 @@ const classifyClause = (clause, card, index) => {
       ...(chosenPlayerCast?{chosenPlayerCast:true}:{}),
       ...(optionalOtherCounter?{optionalOtherCounter:true}:{}),
       ...(dragonTargeted ? {dragonTargeted:true} : {}),
-      ...(/^whenever this creature or another Dragon you control enters$/i.test(split?.trigger || '') ? {entrySelfOrType:'Dragon'} : {}),
+      // EDHREC cluster 134 — any creature type, not only Dragons (Risen Reef's
+      // Elementals, Pantlaza's Dinosaurs).
+      ...(entrySelfOrTypeOf(split?.trigger) ? {entrySelfOrType:entrySelfOrTypeOf(split?.trigger)} : {}),
       ...(/^whenever this creature or another artifact you control enters$/i.test(split?.trigger || '') ? {entrySelfOrCardType:'artifact'} : {}),
       ...(/^whenever this creature or another creature enters from your graveyard$/i.test(split?.trigger || '') ? { entersFromGraveyard: 'selfOrAnother' } : {}),
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
@@ -7972,8 +8002,12 @@ const classifyClause = (clause, card, index) => {
     }
     if (costs) {
       const effectText = clause.slice(colon + 1).trim();
+      // EDHREC cluster 134 — a dig's X may be the creatures the cost tapped
+      // (Belisarius Cawl's "Tap X untapped creatures you control").
       let effects = parseEffectAtoms(effectText).map(e=>e.xFrom?.kind==='costX'
-        ? costs.some(c=>c.kind==='mana'&&c.cost.x>0) ? {...e,xFrom:{kind:'activationX'}} : {kind:'unparsed',raw:e.raw} : e);
+        ? costs.some(c=>c.kind==='mana'&&c.cost.x>0) ? {...e,xFrom:{kind:'activationX'}}
+          : e.kind==='libraryDig'&&costs.some(c=>c.kind==='tapOther'&&c.amount==='X') ? {...e,xFrom:{kind:'costPaid.tapped'}}
+          : {kind:'unparsed',raw:e.raw} : e);
       const activationLimit=effects.find(e=>e.kind==='activationLimit');
       if(activationLimit)effects=effects.filter(e=>e.kind!=='activationLimit');
       // 0.7.19 — "Activate only as a sorcery" is a fact about the ABILITY,
@@ -10206,8 +10240,27 @@ export const soleRollTwoChoose = (ability) => {
  * cost payment knows X and this rung does not, and G1 already paid for
  * learning that a silent 0 reads as executable.
  */
+// "Whenever this creature or another Elemental you control enters": the
+// creature type, as the catalog spells it, or null.
+const entrySelfOrTypeOf = trigger => {
+  const m = String(trigger || '').match(/^whenever this creature or another ([\w'-]+) you control enters$/i);
+  return m ? CREATURE_TYPES.find(type => type.toLowerCase() === m[1].toLowerCase()) || null : null;
+};
 export const soleLookPick = (ability) => {
   const effects = ability?.effects || [];
+  // EDHREC cluster 134 — the trio is folded into a `libraryDig` now; its one-
+  // slot, bottom-in-a-random-order form reads back as the same object, so the
+  // look-pick rungs and their human picker keep serving it.
+  if (effects.length === 1 && effects[0].kind === 'libraryDig') {
+    const dig = effects[0], slot = dig.slots?.[0];
+    if (dig.slots.length !== 1 || dig.until || dig.reveal === 'all' || slot.max !== 1 || ![0, 1].includes(slot.min) ||
+      !['hand', 'battlefield'].includes(slot.to) || slot.ifPreviousNone || slot.entryCounters || slot.chosenType ||
+      slot.mvMax !== undefined || dig.rest.to !== 'bottom' || dig.rest.order !== 'random' || dig.rest.nonMatchingTo) return null;
+    const pick = { filter: slot.filter, to: slot.to, tapped: Boolean(slot.tapped), optional: slot.min === 0 };
+    if (dig.amount === 'X') return dig.xFrom?.kind === 'costPaid.tapped' &&
+      (ability?.costs || []).some(c => c.kind === 'tapOther' && c.amount === 'X') ? { amountFromCost: 'tappedCount', ...pick } : null;
+    return Number.isInteger(dig.amount) && dig.amount > 0 ? { amount: dig.amount, ...pick } : null;
+  }
   if (effects.length !== 3) return null;
   if (effects[0].kind !== 'lookTopN') return null;
   if (effects[1].kind !== 'takeLooked') return null;
@@ -10614,6 +10667,8 @@ export const decisionServedActivated = (ability) => {
   if (ability?.kind === 'activated' && distributeCountersShape(ability)) return true;
   if (['activated','loyalty'].includes(ability?.kind) && targetedCopyShape(ability)) return true;
   if(['activated','loyalty'].includes(ability?.kind)&&librarySelectionShape(ability))return true;
+  // EDHREC cluster 134 — Wrenn and Realmbreaker's −2 (the mill-pick rung serves loyalty items).
+  if(['activated','loyalty'].includes(ability?.kind)&&millSelectionShape(ability))return true;
   if(commanderHandShape(ability))return true;
   if(['activated','loyalty'].includes(ability?.kind)&&Number.isFinite(soleLookPick(ability)?.amount))return true;
   if(drawAfterShape(ability))return true;
@@ -11028,7 +11083,12 @@ export const stackedEffectRequired = ability => !!counterStorageShape(ability) |
   !!ability?.effects?.some(e => e.kind === 'life' && e.amount === 'thatMuch') ||
   // EDHREC cluster 63 — mentor aims at an attacking creature with lesser
   // power: a target the announcement chooses, never the source itself.
-  !!ability?.mentor;
+  !!ability?.mentor ||
+  // EDHREC cluster 134 — a library dig is a choice made on the stack; only
+  // with nothing unread beside it (the whole ability then resolves there), and
+  // on a trigger only with an X some payment does not have to supply.
+  (!!ability?.effects?.some(e => e.kind === 'libraryDig') && !ability.effects.some(e => e.kind === 'unparsed' ||
+    (e.kind === 'libraryDig' && ability.kind === 'triggered' && /^(?:costX|activationX|spellX|costPaid\.)/.test(e.xFrom?.kind || ''))));
 
 /**
  * EDHREC cluster 58 — Ragavan: "Whenever ~ deals combat damage to a player,
@@ -14172,6 +14232,24 @@ export const toMutations = (ability, ctx = {}) => {
           amount: e.amount ?? 1, sourceName: sourceCard?.name
         });
         break;
+      // EDHREC cluster 134 — a library dig, made concrete as it resolves: its
+      // X, the event's "that many" and the source's chosen creature type are
+      // numbers and names in the mutation, so a saved request and a replayed
+      // finish read the same cards.
+      case 'libraryDig': {
+        const amount = e.until ? null : e.amount === 'thatMuch' ? eventAmount() : e.amount === 'X' ? resolveXAmount(e.xFrom, xctxFor(e)) : e.amount;
+        if (!e.until && !(Number.isSafeInteger(amount) && amount >= 0)) break;
+        if (!e.until && amount === 0) { logX0(); break; }
+        if (e.slots.some(slot => slot.mvMax === 'X') && e.amount !== 'X') break;
+        const live = state && sourceCard ? allOf(state, 'Battlefield').find(c => c.instanceId === sourceCard.instanceId) : null;
+        const chosen = (live || sourceCard)?.chosenType;
+        const slots = e.slots.map(({ chosenType, mvMax, ...slot }) => ({ ...slot,
+          ...(chosenType ? { creatureTypes: chosen ? [chosen] : [] } : {}),
+          ...(mvMax === undefined ? {} : { mvMax: mvMax === 'X' ? amount : mvMax }) }));
+        out.push({ type: 'LIBRARY_DIG', controller, sourceName: sourceCard?.name,
+          spec: { ...(e.until ? { until: true } : { amount }), reveal: e.reveal, slots, rest: e.rest } });
+        break;
+      }
       case 'grantSelfActivated':
         if(namesCard(e.target,sourceCard))out.push({type:'GRANT_PERMANENT_ABILITIES',cardId:sourceCard.instanceId,
           sourceEnteredAt:sourceCard.enteredAt??null,abilities:[e.ability]});

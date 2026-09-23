@@ -71,11 +71,15 @@ describe('E9b — the compiled trio', () => {
     expect((trig?.effects || []).some(e => e.kind === 'unparsed')).toBe(true);
   });
 
-  it('Risen Reef stays honestly deferred (compound observer + may-decision)', () => {
+  // EDHREC cluster 134 — the look, the optional land and "if you don't put
+  // the card onto the battlefield, put it into your hand" are one library dig
+  // now, a choice made on the stack (edhrec-digs-134.test.js serves it).
+  it('Risen Reef is a library dig, not the reveal route', () => {
     const reef = card('Risen Reef', 'Creature — Elemental', REEF_TEXT);
     const trig = compileAbilities(reef).find(a => a.kind === 'triggered');
-    expect((trig?.effects || []).some(e => e.kind === 'unparsed')).toBe(true);
-    expect(decisionServedTrigger(trig)).toBe(false);
+    expect(trig.effects.map(e => e.kind)).toEqual(['libraryDig']);
+    expect(trig.effects[0]).toMatchObject({ amount: 1, rest: { to: 'hand' } });
+    expect(revealRouteShape(trig.effects)).toBeNull();
   });
 });
 

@@ -16,7 +16,9 @@ export default function ResolutionChoiceModal({request,onAnswer}) {
   // the same kind (Breach the Multiverse, one graveyard after another) must
   // not share one mounted modal, whose picks from the first question would
   // otherwise stand when the second opens.
-  if (request.kind==='cards') return <CostChoiceModal key={`${request.resumeKey}:${(request.cards||[]).map(c=>c.instanceId).join('|')}`} candidates={request.cards} selectableIds={request.selectableIds} sourceName={request.sourceCardName}
+  // EDHREC cluster 134 — and by the stage: a dig's second slot (Planar
+  // Genesis, Ojer Kaslem) offers the same cards as its first.
+  if (request.kind==='cards') return <CostChoiceModal key={`${request.resumeKey}:${request.payload?.stage??''}:${(request.cards||[]).map(c=>c.instanceId).join('|')}`} candidates={request.cards} selectableIds={request.selectableIds} sourceName={request.sourceCardName}
     showAbilityText={request.resumeKey==='triggerOrder'}
     need={{description:request.choiceDescription,emptyText:'No cards to choose.',atom:{kind:'choice'},count:request.max,min:request.min,exactOrNone:request.exactOrNone,prompt:request.prompt || request.choiceLabel}} onConfirm={onAnswer} />;
   return <ModalChoiceModal isOpen sourceCardName={request.sourceCardName} modes={request.labels}
