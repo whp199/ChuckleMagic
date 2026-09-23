@@ -36,8 +36,11 @@ const resolve = (state, item) => resolveScriptedItem(state, item, ctx).state;
 const MODAL_DECISIONS = ['counterUnlessPay', 'keepSacrifice', 'changeTarget', 'impulseOpponentChoice', 'targetedStackCopy', 'counterSpell'];
 
 describe('a mode must do something', () => {
-  it("a modal whose mode only a dedicated rung serves is not claimed (Jeska's Will)", () => {
-    expect(soleModalClause(card("Jeska's Will"))).toBeNull();
+  // EDHREC cluster 135 — Jeska's Will's impulse mode is served by a spell mode
+  // adapter now (edhrec-modal-135.test.js); Mystic Confluence's pay-or-counter
+  // tax still needs a decision nobody asks.
+  it("a modal whose mode only a dedicated rung serves is not claimed (Mystic Confluence)", () => {
+    expect(soleModalClause(card("Jeska's Will"))).not.toBeNull();
     expect(soleModalClause(card('Mystic Confluence'))).toBeNull();
   });
   it('every mode of every served modal in the fixture emits, or is a decision its rung serves', () => {

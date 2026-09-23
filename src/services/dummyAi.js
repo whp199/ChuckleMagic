@@ -978,8 +978,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // 3C — `aimSeats` answers in SEAT IDS: every live opponent's board
           // where `aimFieldKeys` said "the player's", so a pod's removal reaches
           // all three tables and `canTarget` is asked about the real seat.
-          const aimAt = (spec, i) => spec.zone === 'players' && modal.modes[i].effects.some(e => e.kind === 'playerCreatureCounters')
+          // EDHREC cluster 135 — a player mode that helps its target (a loot, a
+          // Treasure, "draws three") aims at the seat itself; "for each card in
+          // target opponent's hand" at the opponent holding the most.
+          const aimAt = (spec, i) => spec.zone === 'players' && (spec.beneficialTarget || modal.modes[i].effects.some(e => e.kind === 'playerCreatureCounters'))
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.instanceId === 'ai').map(c => ({card:c,side:'ai'}))[0]
+            : spec.zone === 'players' && spec.preferHandSize
+            ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
+              .sort((a, b) => (gameState[zoneKey(b.instanceId,'Hand')] || []).length - (gameState[zoneKey(a.instanceId,'Hand')] || []).length)
+              .map(c => ({card:c,side:c.owner}))[0]
             : (['graveyard','players','damageTargets'].includes(spec.zone) || (spec.zone === 'stack' && spec.counterFilter))
             ? zoneTargetCandidates(gameState,spec,'ai').filter(c => c.owner !== 'ai')
               .filter(c => !changeTargetSpec(modal.modes[i])||protectiveChangeTarget(gameState,gameState.stack.find(item=>item.instanceId===c.instanceId),'ai'))
@@ -1021,7 +1028,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           const allowed = allowedModes(gameState, viable.map(v => ({
             ...v,
             mutations: modalMutations(modal, [v.index],
-              { controller: 'ai', sourceCard: {...card,xValue}, state: gameState, targetId: v.targetId, targetIds:v.targetIds })
+              { controller: 'ai', sourceCard: {...card,xValue}, state: gameState, targetId: v.targetId, targetIds:v.targetIds, policySearch: true })
           })), 'ai');
 
           // PRINTED ORDER IS PRESERVED — this is a veto, not a ranking. A mode
@@ -1381,6 +1388,14 @@ const fillResponseModes = (gameState, card, modal, counterMode, count) => {
   specs.forEach((spec, index) => {
     if (index === counterMode) return;
     if (!spec) { entries.push({ index, targetId: null }); return; }
+    // EDHREC cluster 135 — a player mode that helps its target aims at the
+    // seat itself; any other player or "any target" mode at an opponent.
+    if ((spec.zone === 'players' || spec.zone === 'damageTargets') && spec.max === undefined) {
+      const seats = zoneTargetCandidates(gameState, spec, 'ai').filter(c => c.isPlayerTarget);
+      const seat = spec.beneficialTarget ? seats.find(c => c.instanceId === 'ai') : seats.find(c => c.instanceId !== 'ai');
+      if (seat) entries.push({ index, targetId: seat.instanceId });
+      return;
+    }
     if ((spec.zone && spec.zone !== 'battlefield') || spec.max !== undefined) return;
     // Seat order from the mode's polarity, the biggest first within each seat.
     const target = aimSeats(spec, modal.modes[index].effects, 'ai', gameState)
@@ -1594,14 +1609,20 @@ export const generateDummyResponse = (gameState) => {
         const specs = modalTargetSpecs(removal.card) || [];
         const creatureMode = specs.findIndex(sp => sp && (!sp.zone || sp.zone==='battlefield') && sp.legal(aimable, computeStatics(gameState), gameState));
         if (creatureMode >= 0) {
+          // EDHREC cluster 135 — a "choose two" removal (Prismari Command)
+          // fills its other modes the way the counter path does, or holds.
+          const { min } = modalChoiceRange(modal, gameState, 'ai');
+          const extras = min > 1 ? fillResponseModes(gameState, removal.card, modal, creatureMode, min - 1) : [];
+          if (!extras) return pass('Holding my instants for a better moment.');
+          const picks = [{ index: creatureMode, targetId: aimable.instanceId }, ...extras].sort((a, b) => a.index - b.index);
           return {
             thoughtProcess: `Removing "${aimable.name}" before damage.`,
             dialogue: pick(DIALOGUE.cast, (gameState.turnNumber || 0) + 2),
             actions: [{
               type: 'CAST_SPELL',
               cardId: removal.card.instanceId, ...faceOf(removal.card),
-              chosenModes: [creatureMode],
-              targetCardIds: [aimable.instanceId]
+              chosenModes: picks.map(p => p.index),
+              targetCardIds: picks.flatMap(p => p.targetId ? [p.targetId] : [])
             }]
           };
         }

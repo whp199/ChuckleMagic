@@ -267,7 +267,8 @@ const additionalCastPrompt = state => {
       escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": you may choose ${range.max === range.min ? range.min : `${range.min} to ${range.max}`} mode(s) right now.`);
     }
     const spree = spreeModalOf(card);
-    if (spree) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": spree — each chosen mode adds its own cost (${spree.modeCosts.map((c, i) => `mode ${i}: ${c}`).join(', ')}); this card is cast with one mode.`);
+    if (spree?.tiered) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": tiered — choose exactly one mode; it adds its cost (${spree.modeCosts.map((c, i) => `mode ${i}: ${c}`).join(', ')}).`);
+    else if (spree) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": spree — each chosen mode adds its own cost (${spree.modeCosts.map((c, i) => `mode ${i}: ${c}`).join(', ')}); this card is cast with one mode.`);
     const escalate = escalateTapCost(card);
     if (escalate) {
       const candidates = castTapCandidates(card, state, 'ai', null, { chosenModes: [0, 1] });
@@ -773,7 +774,7 @@ For a spell with Delve, CAST_SPELL may include an optional \`delveIds\` array of
    - When countering a spell, you MUST specify \`targetCardId\` as the instance ID of the card currently on the Stack that you want to counter, e.g.: \`{"type": "CAST_SPELL", "cardId": "your_counterspell_id", "payMana": {"U": 2}, "targetCardId": "player_spell_stack_id"}\`.
    - **Multiple targets**: Hex and Curtains' Call require \`targetCardIds\` with exactly six or two distinct creature IDs. Return to Dust accepts one target artifact/enchantment, plus an optional second only during your own main phase. Declare these targets when casting.
    - **Bestow**: to cast a bestow creature as an Aura, pass \`bestow: true\` and \`targetCardId\` for a legal creature. Pay the printed bestow cost. Omit \`bestow\` to cast the creature normally. Bestow cannot be combined with a permission to cast without paying its mana cost.
-   - **Modal spells** ("Choose one —", "Choose one or more —"): pass \`chosenModes\` as the 0-based indices of the bullet modes you pick, and \`targetCardIds\` as one target ID per chosen targeted mode (battlefield card ID, graveyard card ID, or stack item ID as required), in the same order. Example for a "Choose one or more" spell picking its artifact and creature modes: \`{"type": "CAST_SPELL", "cardId": "spell_id", "payMana": {...}, "chosenModes": [0, 1], "targetCardIds": ["their_artifact_id", "their_creature_id"]}\`. Illegal mode counts or targets are rejected outright, so match each target to its mode’s zone and criteria. Separate modes may target the same object when it qualifies for both. Do not also set \`targetCardId\` on a modal cast.
+   - **Modal spells** ("Choose one —", "Choose one or more —"): pass \`chosenModes\` as the 0-based indices of the bullet modes you pick, and \`targetCardIds\` as one target ID per chosen targeted mode (battlefield card ID, graveyard card ID, stack item ID, or a seat id such as "ai2" for a mode that targets a player, an opponent, or "any target" aimed at a player), in the same order. Example for a "Choose one or more" spell picking its artifact and creature modes: \`{"type": "CAST_SPELL", "cardId": "spell_id", "payMana": {...}, "chosenModes": [0, 1], "targetCardIds": ["their_artifact_id", "their_creature_id"]}\`. Illegal mode counts or targets are rejected outright, so match each target to its mode’s zone and criteria. Separate modes may target the same object when it qualifies for both. Do not also set \`targetCardId\` on a modal cast.
    - **X target modes**: Klauth's Will uses \`xValue\` for both damage and its target limit. Its removal mode accepts zero through X distinct artifact/enchantment IDs in \`targetCardIds\`; its damage mode needs no targets. Choose both only if you control a commander while casting. All chosen modes resolve in printed order.
 3. **Attacking**: During the DECLARE ATTACKERS step on your turn, you can declare attackers by tapping untapped creatures you control. Creatures suffer summoning sickness and cannot attack the turn they are cast unless they have Haste.
 ${legacy
@@ -1852,6 +1853,10 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
       const targets = (stackItem.modeTargets || []).filter(t=>t.mode===i);
       if (!targets.length) return `- "${text}" (no targets chosen)`;
       return `- "${text}" -> ${targets.map(({targetId})=>{
+        // EDHREC cluster 135 — a seat id is a player target (a mode aimed at a
+        // player or at "any target"), not a vanished card.
+        if(isSeatId(targetId)&&liveSeats(gameState).includes(targetId))
+          return `[ID: ${targetId}] the player ${labelFor(targetId)} (${gameState[zoneKey(targetId,'Life')]} life)`;
         const hit=everywhere.find(c=>c.instanceId===targetId);
         return `[ID: ${targetId}] ${hit?`"${hit.name}" (${hit.typeLine})`:'target no longer in any public zone'}`;
       }).join('; ')}`;

@@ -1,0 +1,27 @@
+// EDHREC cluster 135 — the self-impulse mutation, shared by the resolution
+// rungs and the modal spell adapter (abilities.js). A leaf: only the window
+// computation is imported.
+//
+// 0.6.2 G1 — one builder for the self-impulse stamp, shared by the spell rung
+// and the trigger rung, so the halves cannot drift; the expiry is the part
+// nobody would notice going wrong.
+import { windowExpiry } from './phases';
+
+export const selfImpulseMutation = (shape, state, controller, sourceName, amount) => {
+  if (!amount) {
+    return { type: 'LOG_MESSAGE', message: `"${sourceName}" exiles nothing.` };
+  }
+  return {
+    type: 'EXILE_TOP',
+    from: controller,
+    amount,
+    castPermission: {
+      by: controller,
+      maxMv: null,          // this shape never caps mana value; E12a's does
+      free: shape.free,
+      includeLands: shape.verb === 'play',
+      sourceName,
+      expiresAfterTurn: windowExpiry(state, controller, shape.duration)
+    }
+  };
+};

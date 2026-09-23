@@ -29,7 +29,8 @@
 // asks them there; this module owns the resolution and the practice policies.
 
 import { compiledSpellEffects, compiledSpellTargetSpec, fightSpellShape, sequencedSpellTargetSpecs,
-  targetPowerSweepShape, triggerTargetSpec, soleFightPumpAbility, sequencedTargetSpecs, toMutations, predationShape } from './abilities';
+  targetPowerSweepShape, triggerTargetSpec, soleFightPumpAbility, sequencedTargetSpecs, toMutations, predationShape,
+  soleFight, collapsedModeAbility } from './abilities';
 import { computeStatics, effectiveStats } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
@@ -37,6 +38,23 @@ import { findPermanent, liveSeats, opponentsOf, zoneKey, seatIsAi, seatIsHuman }
 import { sequencedTargetLegal, legalSequencedTargets, aiFightTarget, aiFightPair, permanentValue } from './sequencedTargets';
 import { hasKeywordWithStatics } from '../services/rules';
 import { applyMutations } from './mutations';
+import { setAnnouncedModePreference } from './zoneTargets';
+
+// EDHREC cluster 135 — a collapsed modal trigger with a fight mode (Kogla and
+// Yidaro, Voracious Hydra): the engine seat takes the fight when there is a
+// kill its creature survives, and its printed-order rule otherwise.
+// The pick is returned with the mode and stamped on the item as it collapses:
+// a mandatory fight is locked to its target when the mode is chosen.
+setAnnouncedModePreference((state, item, legal) => {
+  const original = item.card?.originalCard;
+  const source = findPermanent(state, original?.instanceId)?.card || original;
+  for (const index of legal) {
+    const mode = collapsedModeAbility(item.card.ability, index);
+    const targetCardId = mode && soleFight(mode) ? aiFightTarget(state, item.controller, mode, source) : null;
+    if (targetCardId) return { index, targetCardId };
+  }
+  return null;
+});
 
 const isCreatureNow = (card, statics) => !!card && !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics));
 
@@ -91,7 +109,17 @@ export const resolveFightAbility = ({ state, item: rawItem, card, controller, ct
   // table's click-to-target flow (Esc declines "up to one").
   if (card.isTrigger && !item.targetCardId) {
     if (seatIsAi(state, controller)) {
-      const pick = aiFightTarget(state, controller, card.ability, findPermanent(state, original.instanceId)?.card || original);
+      const liveSource = findPermanent(state, original.instanceId)?.card || original;
+      let pick = aiFightTarget(state, controller, card.ability, liveSource);
+      // EDHREC cluster 135 — a fight that is not "up to one" (a collapsed
+      // mode: Voracious Hydra, Kogla and Yidaro) must fight a legal creature
+      // when one exists (CR 603.3d): the one that hits back least.
+      if (!pick && !card.ability?.effects?.[0]?.optional) {
+        const forced = legalSequencedTargets(state, spec, original, controller, statics)
+          .filter(t => t.seat !== controller && t.card.instanceId !== original.instanceId)
+          .sort((a, b) => effectiveStats(state, a.card).power - effectiveStats(state, b.card).power)[0];
+        pick = forced?.card.instanceId || null;
+      }
       if (pick) item = { ...item, targetCardId: pick };
     } else if (seatIsHuman(state, controller) && !ctx.skipTargeting &&
         legalSequencedTargets(state, spec, original, controller, statics).some(t => t.card.instanceId !== original.instanceId)) {

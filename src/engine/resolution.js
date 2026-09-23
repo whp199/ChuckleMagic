@@ -159,7 +159,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
-  toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, distributeCountersShape, graveyardVariableSpec,
+  toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -194,6 +194,7 @@ import { matchTriggeredAbilities, compiledTriggerMutations, interveningCondition
 // EDHREC — the fight family and the target-power sweep (engine/fight.js).
 import { soleFight, fightSpellShape, targetPowerSweepShape, soleImprintFromHand, soleImprintCopyCast } from './abilities';
 import { resolveFightAbility, resolveFightSpell, resolveTargetPowerSweep, resolvePredation } from './fight';
+import { selfImpulseMutation } from './selfImpulse';
 // EDHREC — imprint from hand (Chrome Mox, Isochron Scepter; engine/imprintHand.js).
 import { resolveImprintFromHand, beginImprintCopyCast } from './imprintHand';
 // EDHREC — the reanimation Auras (Animate Dead, Necromancy; engine/reanimationAura.js).
@@ -258,24 +259,8 @@ import { getOpponent } from '../services/opponents';
  * how the two halves of a shape drift apart (the E12b review's finding), and
  * the expiry in particular is the part nobody would notice going wrong.
  */
-const selfImpulseMutation = (shape, state, controller, sourceName, amount) => {
-  if (!amount) {
-    return { type: 'LOG_MESSAGE', message: `"${sourceName}" exiles nothing.` };
-  }
-  return {
-    type: 'EXILE_TOP',
-    from: controller,
-    amount,
-    castPermission: {
-      by: controller,
-      maxMv: null,          // this shape never caps mana value; E12a's does
-      free: shape.free,
-      includeLands: shape.verb === 'play',
-      sourceName,
-      expiresAfterTurn: windowExpiry(state, controller, shape.duration)
-    }
-  };
-};
+// EDHREC cluster 135 — the builder moved to engine/selfImpulse.js (a leaf), so
+// the modal spell adapter in abilities.js can emit it too.
 
 /**
  * 0.6.2 G2 — resolve a look-pick for a side with no picker.
@@ -289,6 +274,44 @@ const selfImpulseMutation = (shape, state, controller, sourceName, amount) => {
  * read off later, and shuffling the whole library instead (what the tutor rung
  * does) would destroy any order a scry had just set up.
  */
+// The human's search request, shared by the search rung and (EDHREC cluster
+// 135) a modal spell's search mode, whose later modes ride afterSearchEffects.
+const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, preMutations, afterSearchEffects }) => ({
+  type: 'search',
+  who: 'player',
+  sourceCardName: sourceName,
+  cardFilter: spec.filter,
+  afterSearchEffects,
+  spellController:controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
+  // 0.4.2 Y3 — a tutor's life rider ("You lose 2 life") rides the
+  // same field fetch lands already use, so no second mechanism.
+  lifeCost: spec.lifeCost || 0,
+  // 0.4.3 Z1 — applied by the component layer as it pops the stack,
+  // because the request has to be answered against a board where
+  // the removal has already happened.
+  preMutations,
+  optional: !!spec.optional,
+  reveal: !!spec.reveal,
+  // EDHREC cluster 107 — the searcher's graveyard is offered beside the library.
+  ...((spec.zones || []).includes('graveyard') ? { alsoGraveyard: true } : {}),
+  slotConfig: [{
+    id: spec.destination,
+    label: SEARCH_SLOT_LABELS[spec.destination] || 'Chosen',
+    // The slot's size: "any number" is every legal card in the library
+    // (at least one slot, so an empty search still opens honestly).
+    count: spec.amount === 'any'
+      ? Math.max(1, (state[zoneKey(seat, 'Library')] || []).filter(c => matchesSearchFilter(c, spec.filter, computeStatics(state))).length)
+      : (spec.amount || 1),
+    tapped: spec.tapped
+  }]
+});
+
+// EDHREC cluster 135 — the abilities a trigger item resolves: a collapsed
+// modal mode (its `modeSlice`) is the item's own ability; any other trigger
+// is matched against its printed text again, as it always was.
+const triggerAbilitiesFor = (card, item, ctxForMatch) => card.ability?.modeSlice ? [card.ability]
+  : matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, ctxForMatch);
+
 const resolveLookPick = (state, shape, side, sourceName) => {
   const Z = { lib: zoneKey(side, 'Library'), hand: zoneKey(side, 'Hand'), field: zoneKey(side, 'Battlefield'), label: labelFor(side) };
   // 0.7.19 — WHOSE library is looked at. Absent (`libraryOwner` undefined) means
@@ -2563,6 +2586,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       state,controller,sourceCard:card.originalCard,targetId:item.targetCardId
     }):[],controller,{...ctx,resolvingCard:card})};
   }
+  // A collapsed modal (collapseModes) never reaches this arm with chosenModes:
+  // its mode replaces the ability in the same step the mode is chosen.
   if (card.isTrigger && card.ability?.announcedModes) {
     const mode=card.ability.modes[item.chosenModes?.[0]], spec=announcedTriggerSpec(item);
     if (!mode || spec && !zoneTargetLegal(state,spec,controller,item.targetCardId)) return declineWith(`[Fizzle] "${card.name}" has no legal target.`);
@@ -4536,7 +4561,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         plAbility = plShape ? spells[0] : null;
       }
     } else if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
-      const abilities = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, {
+      const abilities = triggerAbilitiesFor(card, item, {
         controller, subjectController: item.triggerContext.subjectController || controller,
         subject: item.triggerContext.subject || card.originalCard, state
       });
@@ -5871,7 +5896,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // silent in the HOUSE Elves deck until now.
   if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
     const original = card.originalCard;
-    const abilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+    const abilities = triggerAbilitiesFor(card, item, {
       controller, subjectController: controller, subject: original, state
     });
     // 0.7.19 — NARROWED to the finite-amount member: the cost-sized member
@@ -5986,7 +6011,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // live state knows which turn it is and whose it is.
   if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
     const original = card.originalCard;
-    const abilities = matchTriggeredAbilities(original, item.triggerContext.eventType, {
+    const abilities = triggerAbilitiesFor(card, item, {
       controller, subjectController: controller, subject: original, state
     });
     // Fixed counts only: a trigger carries no spell X, so an X-count member
@@ -6139,8 +6164,21 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         });
         const decision = resolveOpponentImpulseChoice(state,item,modal,live,targetsByMode,ctx);
         if (decision.handled) return decision;
+        // EDHREC cluster 135 — a search mode (Thirsting Roots, Insatiable
+        // Avarice). A human searches through the ordinary search request, and
+        // the modes after it ride that request to run once the card is found
+        // (the credit rule keeps the search first); an engine seat searches by
+        // policy inline.
+        const searchIndex = live.find(i => modeSearchSpec(modal.modes[i]));
+        if (searchIndex !== undefined && seatIsHuman(state, controller)) {
+          const after = modalMutations(modal, live.filter(i => i > searchIndex), { controller, sourceCard: card, state }, targetsByMode);
+          return { handled: true, requests: [humanSearchRequest({ spec: modeSearchSpec(modal.modes[searchIndex]), seat: controller, controller,
+            sourceName: card.name, ctx, state,
+            preMutations: droppedTexts.map(t => ({ type: 'LOG_MESSAGE', message: `[Fizzle] "${card.name}" mode “${t}” loses its target and is skipped.` })),
+            afterSearchEffects: after.length ? [{ kind: 'presetMutations', mutations: after }] : [] })] };
+        }
         const mutations = modalMutations(modal, live,
-          { controller, sourceCard: card, state }, targetsByMode);
+          { controller, sourceCard: card, state, policySearch: true }, targetsByMode);
         const popped = popStack(state);
         const dropLogs = droppedTexts.map(t =>
           `[Fizzle] "${card.name}" mode “${t}” loses its target and is skipped.`);
@@ -6199,13 +6237,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             targetsByMode[i] = target.instanceId;
             chosen.push(i);
           } else {
-            const muts = toMutations({ effects: modal.modes[i].effects },
-              { controller, sourceCard: card, targetId: null, state });
+            // EDHREC cluster 135 — through the adapters too (an impulse or a
+            // search mode), as the chosen-modes branch resolves them.
+            const muts = modalMutations(modal, [i], { controller, sourceCard: card, targetId: null, state, policySearch: true });
             if (muts.length > 0) chosen.push(i);
           }
         }
         const mutations = modalMutations(modal, chosen,
-          { controller, sourceCard: card, targetId: null, state }, targetsByMode);
+          { controller, sourceCard: card, targetId: null, state, policySearch: true }, targetsByMode);
         const popped = popStack(state);
         const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: card });
         return {
@@ -6297,36 +6336,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       spec = { ...spec, afterSearchEffects };
 
-      // The slot's size: "any number" is every legal card in the library
-      // (at least one slot, so an empty search still opens honestly).
-      const slotCount = (seat) => spec.amount === 'any'
-        ? Math.max(1, (state[zoneKey(seat, 'Library')] || []).filter(c => matchesSearchFilter(c, spec.filter, computeStatics(state))).length)
-        : (spec.amount || 1);
-      const humanRequest = (seat, preMutations) => ({
-        type: 'search',
-        who: 'player',
-        sourceCardName: sourceName,
-        cardFilter: spec.filter,
-        afterSearchEffects,
-        spellController:controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
-        // 0.4.2 Y3 — a tutor's life rider ("You lose 2 life") rides the
-        // same field fetch lands already use, so no second mechanism.
-        lifeCost: spec.lifeCost || 0,
-        // 0.4.3 Z1 — applied by the component layer as it pops the stack,
-        // because the request has to be answered against a board where
-        // the removal has already happened.
-        preMutations,
-        optional: !!spec.optional,
-        reveal: !!spec.reveal,
-        // EDHREC cluster 107 — the searcher's graveyard is offered beside the library.
-        ...((spec.zones || []).includes('graveyard') ? { alsoGraveyard: true } : {}),
-        slotConfig: [{
-          id: spec.destination,
-          label: SEARCH_SLOT_LABELS[spec.destination] || 'Chosen',
-          count: slotCount(seat),
-          tapped: spec.tapped
-        }]
-      });
+      const humanRequest = (seat, preMutations) => humanSearchRequest({ spec, seat, controller, sourceName, ctx, state, preMutations, afterSearchEffects });
 
       // EDHREC cluster 107 — "each player searches" (Field of Ruin): every
       // live seat searches its own library, in APNAP order. A seat the engine
@@ -6611,7 +6621,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // Damage triggers always use the stack, even when their effects need no
   // choices. Resolve those ordinary effects through the same compiler that
   // serves inline events, preserving the triggering source and recipient.
-  if (card.isTrigger && card.originalCard && (card.deferredByResolution || card.originalCard.copyAddedAbilities?.length || EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability))) {
+  // EDHREC cluster 135 — a collapsed modal mode is already on the stack as
+  // the ability it names (card.ability?.modeSlice), so it resolves here too.
+  if (card.isTrigger && card.originalCard && (card.deferredByResolution || card.originalCard.copyAddedAbilities?.length || EVENT_CATALOG[item.triggerContext?.eventType]?.forceStack || card.ability?.combatDeathRoles || card.ability?.goadedAttack || grantsArtifactTypeWithCounters(card.originalCard) || stackedEffectRequired(card.ability) || card.ability?.modeSlice)) {
     const trigger = item.triggerContext;
     const mutations = compiledTriggerMutations(card.originalCard, trigger.eventType, {
       stackedAbility:card.ability,

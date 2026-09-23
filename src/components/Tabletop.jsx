@@ -5274,12 +5274,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // never popped for this path (the request left the stack alone), so there
     // is nothing to put back.
     if (pending.forAbility) {
-      setGameState(prev => ({
-        ...prev,
-        stack: (prev.stack || []).map(entry => entry.instanceId === pending.item.instanceId
+      // EDHREC cluster 135 — the ref is stamped first, synchronously: the
+      // re-resolution below runs on a zero timeout and reads the ref, and the
+      // state updater may not have run by then, so the mode was asked a second
+      // time (found driving Silverback Elder; Hullbreaker Horror did the same).
+      const stampModes = st => ({
+        ...st,
+        stack: (st.stack || []).map(entry => entry.instanceId === pending.item.instanceId
           ? { ...entry, chosenModes: selectedIndices }
           : entry)
-      }));
+      });
+      gameStateRef.current = stampModes(gameStateRef.current);
+      setGameState(prev => stampModes(prev));
       // Through the ref, like every other deferred re-entry in this file: the
       // freshest closure, not this render's.
       scheduleStackResolution();
@@ -7398,19 +7404,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const request = probe.requests[0];
         recordHistory();
         if (request.type === 'modal') {
+          // EDHREC cluster 135 — the choice is opened here rather than inside
+          // the state updater below: a state updater must stay free of side
+          // effects (React may run one more than once).
+          const live = gameStateRef.current;
+          if (!(live?.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return;
+          setModalChoice({
+            card, item: itemToResolve, newStack: live.stack.filter(s => s.instanceId !== itemToResolve.instanceId),
+            modes: request.modes, min: request.min, max: request.max,
+            // 0.6.2 G4 — a modal ABILITY answers back onto the STACK ITEM and
+            // re-resolves, because a chosen mode may still need a target and
+            // the ask-flow owns that question. A modal SPELL applies straight
+            // away, as it always has: its targets were chosen at cast time.
+            forAbility: !!request.forAbility,
+            sourceCardName: request.sourceCardName || card.name
+          });
           setGameState(prev => {
             if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
-            const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
-            setModalChoice({
-              card, item: itemToResolve, newStack,
-              modes: request.modes, min: request.min, max: request.max,
-              // 0.6.2 G4 — a modal ABILITY answers back onto the STACK ITEM and
-              // re-resolves, because a chosen mode may still need a target and
-              // the ask-flow owns that question. A modal SPELL applies straight
-              // away, as it always has: its targets were chosen at cast time.
-              forAbility: !!request.forAbility,
-              sourceCardName: request.sourceCardName || card.name
-            });
             // 0.7.19 — a rung that has already produced a RANDOM result stamps
             // it on the retained item and logs it here, before the question is
             // asked. Reckless Endeavor rolls two dice and then asks which one
@@ -12281,6 +12291,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           choiceNote={escalateTapCost(castModalChoice.card) ? 'Escalate: Tap one untapped creature you control for each mode beyond the first.'
             // EDHREC cluster 115 — the mana escalate and the spree's per-mode costs.
             : escalateManaCost(castModalChoice.card) ? `Escalate: ${formatManaCost(escalateManaCost(castModalChoice.card))} more for each mode beyond the first.`
+            // EDHREC cluster 135 — Tiered: one mode, and it adds its cost.
+            : spreeModalOf(castModalChoice.card)?.tiered ? `Tiered: choose one; it adds its cost — ${spreeModalOf(castModalChoice.card).modeCosts.map((c, i) => `mode ${i + 1} ${c}`).join(', ')}.`
             : spreeModalOf(castModalChoice.card) ? `Spree: each chosen mode adds its own cost — ${spreeModalOf(castModalChoice.card).modeCosts.map((c, i) => `mode ${i + 1} ${c}`).join(', ')}.`
             // EDHREC cluster 130 — entwine's cost for every mode.
             : entwineManaCost(castModalChoice.card) ? `Entwine: choose every mode for ${formatManaCost(entwineManaCost(castModalChoice.card))} more.` : null}

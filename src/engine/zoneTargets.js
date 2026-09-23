@@ -15,7 +15,7 @@ import { effectiveStats, computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
-import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX } from './abilities';
+import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,dividedCountersShape,lockDamageDivision,validDamageDivision} from './damageDivision';
@@ -232,6 +232,24 @@ const dividedCountersSpec=(ability,sourceCard)=>{
     legal:(card,statics)=>card.instanceId!==sourceCard?.instanceId&&/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
 };
 
+// EDHREC cluster 135 — the engine seat's preferred mode for a collapsed modal
+// trigger, registered by engine/fight.js (which imports this file, so the hook
+// runs the other way). A test that loads only this file falls back to the
+// printed-order rule below.
+// A function declaration, hoisted: fight.js may run before this module's body
+// in an import cycle, and the hook lives on the function itself for that reason.
+export function setAnnouncedModePreference(fn) { setAnnouncedModePreference.fn = fn; }
+// The chosen mode becomes the trigger: its ability, its text, no chosenModes.
+export const collapseAnnouncedMode = (item, index) => {
+  const ability = collapsedModeAbility(item.card.ability, index);
+  return { ...item, announcedMode: index, awaitingZoneTarget: false, card: { ...item.card, ability, rulesText: ability.effectText } };
+};
+// A collapsed mode's own target, required unless optional or "up to one".
+const modeTargetSpecOf = (ability, index, source) => {
+  const spec = triggerTargetSpec(collapsedModeAbility(ability, index), source);
+  return spec ? { ...spec, zone: spec.zone || 'battlefield', sourceCard: source } : null;
+};
+
 export const announcedTriggerSpec = item => {
   const ability = item?.card?.ability;
   const division=dividedDamageShape(ability);
@@ -245,7 +263,11 @@ export const announcedTriggerSpec = item => {
       atMost:!!counters.atMost,noun:`${counters.counterType} counter`};
   }
   if (ability?.announcedModes) {
-    if (!Array.isArray(item.chosenModes)) return {zone:'modes',hint:'choose one mode',modes:ability.modes.map(m=>m.text),...(ability.modeOncePerTurn?{modeSource:triggerModeSource(item)}:{})};
+    if (!Array.isArray(item.chosenModes)) {
+      const source = item.triggerContext?.sourceLastKnown || item.card.originalCard;
+      return {zone:'modes',hint:'choose one mode',modes:ability.modes.map(m=>m.text),...(ability.modeOncePerTurn?{modeSource:triggerModeSource(item)}:{}),
+        ...(ability.collapseModes ? { modeTargetSpecs: ability.modes.map((_, i) => modeTargetSpecOf(ability, i, source)) } : {})};
+    }
     const mode = ability.modes[item.chosenModes[0]];
     return mode && modalTargetSpec(mode,item.triggerContext?.sourceLastKnown || item.card.originalCard);
   }
@@ -261,7 +283,11 @@ export const announcedTriggerSpec = item => {
 export const zoneTargetCandidates = (state,spec,controller) => {
   if (spec?.zone === 'modes') {
     const spent=spec.modeSource?usedTriggerModes(state,spec.modeSource):[];
-    return spec.modes.map((name,index)=>({instanceId:`mode_${index}`,name,typeLine:'Mode',modeIndex:index})).filter(c=>!spent.includes(c.modeIndex));
+    // EDHREC cluster 135 — a collapsed mode whose required target has no
+    // candidate cannot be chosen (CR 603.3c).
+    const aimable=index=>{const own=spec.modeTargetSpecs?.[index];
+      return !own||own.min===0||own.optional||zoneTargetCandidates(state,own,controller).length>0;};
+    return spec.modes.map((name,index)=>({instanceId:`mode_${index}`,name,typeLine:'Mode',modeIndex:index})).filter(c=>!spent.includes(c.modeIndex)&&aimable(c.modeIndex));
   }
   if (spec?.zone === 'battlefield') {
     const statics=computeStatics(state),found=findPermanent(state,spec.sourceCard?.instanceId)?.card;
@@ -334,14 +360,24 @@ export const announceZoneTargets = state => {
       const legalModes=zoneTargetCandidates(state,spec,item.controller).map(c=>c.modeIndex);
       if(!legalModes.length)continue;
       if (seatIsHuman(state,item.controller)) {stack.push({...item,awaitingZoneTarget:true});continue;}
-      const modeIndex=item.card.ability.announcedModes ? item.card.ability.modes.findIndex((_,index)=>{
+      const collapse=!!item.card.ability.collapseModes;
+      // The preference may carry its target ({index,targetCardId}): a fight
+      // mode is locked to the creature it was chosen for.
+      const preferred=collapse&&setAnnouncedModePreference.fn?setAnnouncedModePreference.fn(state,item,legalModes):null;
+      const preferredIndex=Number.isInteger(preferred)?preferred:preferred?.index;
+      const modeIndex=Number.isInteger(preferredIndex)&&legalModes.includes(preferredIndex)?preferredIndex:item.card.ability.announcedModes ? item.card.ability.modes.findIndex((_,index)=>{
         if(!legalModes.includes(index))return false;
-        const candidateSpec=announcedTriggerSpec({...item,chosenModes:[index]});
+        const candidateSpec=collapse?spec.modeTargetSpecs?.[index]:announcedTriggerSpec({...item,chosenModes:[index]});
         return !candidateSpec || zoneTargetCandidates(state,candidateSpec,item.controller).some(c=>c.owner!==item.controller);
       }) : 0;
       if (modeIndex<0) continue;
       state=rememberTriggerMode(state,item,modeIndex);
-      item={...item,chosenModes:[modeIndex],awaitingZoneTarget:false};
+      if(collapse){
+        state={...state,logHistory:[...state.logHistory,`[Mode] ${labelFor(item.controller)} chooses “${item.card.ability.modes[modeIndex].text}” for "${item.card.originalCard?.name||item.card.name}".`]};
+        item=collapseAnnouncedMode(item,modeIndex);
+        const locked=preferredIndex===modeIndex&&preferred?.targetCardId?findPermanent(state,preferred.targetCardId)?.card:null;
+        if(locked)item={...item,targetCardId:locked.instanceId,targetEnteredAt:locked.enteredAt??null};
+      }else item={...item,chosenModes:[modeIndex],awaitingZoneTarget:false};
       spec=announcedTriggerSpec(item);
     }
     if (!spec || item.targetCardId || item.zoneTargetAnnounced) {stack.push(item);continue;}
@@ -408,9 +444,9 @@ export const chooseZoneTriggerTarget = (state,selection) => {
   }
   const remembered=spec.graveyardIdentity?rememberGraveyardTarget(state,id,item.instanceId):{state};
   state=remembered.state;
-  if (spec.zone === 'modes') return announceZoneTargets({...rememberTriggerMode(state,item,target.modeIndex),stack:state.stack.map(i=>i===item?{
-    ...i,chosenModes:[target.modeIndex],awaitingZoneTarget:false
-  }:i),logHistory:[...state.logHistory,`[Mode] ${labelFor(item.controller)} chooses “${target.name}” for "${pending.sourceCardName}".`]});
+  if (spec.zone === 'modes') return announceZoneTargets({...rememberTriggerMode(state,item,target.modeIndex),stack:state.stack.map(i=>i===item?
+    (i.card.ability?.collapseModes?collapseAnnouncedMode(i,target.modeIndex):{...i,chosenModes:[target.modeIndex],awaitingZoneTarget:false})
+  :i),logHistory:[...state.logHistory,`[Mode] ${labelFor(item.controller)} chooses “${target.name}” for "${pending.sourceCardName}".`]});
   return announceZoneTargets({...state,stack:state.stack.map(i=>i===item?{
     ...i,targetCardId:id??null,...(spec.max!=null?{targetCardIds:ids}:{}),
     ...(spec.kind==='fixedTargets'?{fixedTargetRefs:ids.map(cardId=>({cardId,enteredAt:findPermanent(state,cardId)?.card.enteredAt??null}))}:{}),

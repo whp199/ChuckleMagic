@@ -135,6 +135,7 @@ import { GIFT_RE, resolveGiftGates } from './gift';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
+import { selfImpulseMutation } from './selfImpulse';
 import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
@@ -1376,8 +1377,16 @@ const EFFECT_TEMPLATES = [
   },
   {
     re: /^add (?:an amount of )?(\{[^}]+\}) (?:for each|equal to) (.+)$/i,
-    build: (m) => ({ kind: 'mana', produces: m[1], variable: m[2].trim(),
-      ...(parseCountPhrase(m[2]) ? {xFrom:parseCountPhrase(m[2])} : {}) })
+    build: (m) => {
+      // EDHREC cluster 135 — "for each card in target opponent's hand"
+      // (Jeska's Will): the target seat's hand, read as it resolves.
+      const targetHand = m[2].trim().match(/^cards? in target (opponent|player)'s hand$/i);
+      if (targetHand) return { kind: 'mana', produces: m[1], variable: m[2].trim(),
+        xFrom: { kind: 'count', zone: 'hand', of: 'subject', filter: null, tapped: null, attacking: null },
+        targetPlayer: targetHand[1].toLowerCase() };
+      return { kind: 'mana', produces: m[1], variable: m[2].trim(),
+        ...(parseCountPhrase(m[2]) ? {xFrom:parseCountPhrase(m[2])} : {}) };
+    }
   },
   { re: /^add (\{[^}]+\}) or (\{[^}]+\})$/i, build: (m) => ({ kind: 'mana', choice: [m[1], m[2]] }) },
   // 0.8.2 S13 — mana sized by the board, served by getManaProduction:
@@ -3157,8 +3166,10 @@ const EFFECT_TEMPLATES = [
   },
   {
     // EDHREC cluster 132 — "Return up to one target …" (Teferi, Time Raveler's −3).
-    re: /^return (up to one )?target (.+?) to (?:its|their) owner'?s? hand/i,
-    build: (m) => ({ kind: 'bounce', target: m[2].trim(), ...(m[1] ? { targetMin: 0 } : {}) })
+    // EDHREC cluster 135 — "another target" (Aether Channeler): the source is
+    // excluded by triggerTargetSpec, the Brash Taunter precedent.
+    re: /^return (up to one )?(another )?target (.+?) to (?:its|their) owner'?s? hand/i,
+    build: (m) => ({ kind: 'bounce', target: `${m[2] ? 'another ' : ''}${m[3].trim()}`, ...(m[1] ? { targetMin: 0 } : {}) })
   },
   // 0.6.7 M4 — Kiora Bests the Sea God's chapter II, which is TWO sentences:
   // "Tap all nonland permanents target opponent controls." then "They don't
@@ -4540,12 +4551,70 @@ export const modalChooseCount = (modal, state, controller) =>
  * target — one shared ctx.targetId aimed every destroy mode at the same
  * permanent, which is how Casualties of War "destroyed" one Sphere five times.
  */
+/**
+ * EDHREC cluster 135 — a modal spell's search mode: the whole mode is one
+ * search the rung can run alone (no riders, no life, nothing after it), in the
+ * caster's own library, to the hand, the top or the graveyard, no X cap.
+ */
+export const modeSearchSpec = (mode) => {
+  const spec = soleSearchSpec([{ effects: mode?.effects || [] }]);
+  if (!spec) return null;
+  if (spec.riderEffects?.length || spec.lifeCost || spec.afterSearchEffects?.length) return null;
+  if (spec.who && spec.who !== 'you') return null;
+  if ((spec.zones || []).includes('graveyard')) return null;
+  if (!['hand', 'top', 'graveyard'].includes(spec.destination)) return null;
+  if (spec.filter?.mvMax === 'X') return null;
+  return spec;
+};
+
+/**
+ * EDHREC cluster 135 — a spell mode served by an adapter rather than by
+ * toMutations, which refuses the rung-only atoms these carry: a finite
+ * self-impulse (Jeska's Will), "target player draws N and loses N" (Insatiable
+ * Avarice), "target player creates a Treasure" and "target player draws two,
+ * then discards two" (Prismari Command), a search (Thirsting Roots).
+ * Spell modals only — the caller passes a modal with no trigger condition.
+ */
+export const modeAdapterShape = (mode) => {
+  const effects = mode?.effects || [];
+  const impulse = soleSelfImpulse({ effects });
+  if (impulse && effects.length === 2 && Number.isFinite(impulse.amount) && !impulse.fromX && !impulse.fromDamage) return { kind: 'selfImpulse', shape: impulse };
+  if (effects.length !== 1) return modeSearchSpec(mode) ? { kind: 'search', spec: modeSearchSpec(mode) } : null;
+  const e = effects[0];
+  if (e.kind === 'targetPlayerDrawLose' && Number.isInteger(e.draw) && Number.isInteger(e.lose)) return { kind: 'drawLose', e };
+  if (e.kind === 'targetPlayerTokens' && e.token) return { kind: 'playerTokens', e };
+  if (e.kind === 'drawAfter' && e.target === true && Number.isInteger(e.draw) && Number.isInteger(e.discard)) return { kind: 'loot', e };
+  const search = modeSearchSpec(mode);
+  return search ? { kind: 'search', spec: search } : null;
+};
+export const modeAdapterMutations = (shape, ctx) => {
+  const { state, controller, sourceCard, targetId } = ctx;
+  const seat = state && liveSeats(state).includes(targetId) ? targetId : null;
+  switch (shape.kind) {
+    case 'selfImpulse':
+      return [selfImpulseMutation(shape.shape, state, controller, sourceCard?.name || 'Effect', shape.shape.amount)];
+    case 'drawLose':
+      return seat ? [{ type: 'DRAW_CARDS', controller: seat, amount: shape.e.draw }, { type: 'CHANGE_LIFE', target: seat, amount: -shape.e.lose }] : [];
+    case 'playerTokens':
+      return seat ? toMutations({ effects: [shape.e.token] }, { ...ctx, controller: seat }) : [];
+    case 'loot':
+      return seat ? [{ type: 'DRAW_CARDS', controller: seat, amount: shape.e.draw }, { type: 'DISCARD', controller: seat, amount: shape.e.discard }] : [];
+    case 'search':
+      // A human searches for themselves (resolution.js asks); only an engine
+      // seat's cast searches by policy.
+      return ctx.policySearch ? toMutations({ effects: [{ kind: 'searchPolicy', spec: shape.spec, sourceName: sourceCard?.name }] }, ctx) : [];
+    default:
+      return [];
+  }
+};
 export const modalMutations = (modal, indices, ctx, targetsByMode = null) =>
-  [...(indices || [])].sort((a, b) => a - b).flatMap(i =>
-    toMutations({ effects: modal.modes[i]?.effects || [] },
-      targetsByMode && Object.prototype.hasOwnProperty.call(targetsByMode, i)
-        ? (Array.isArray(targetsByMode[i]) ? { ...ctx, targetIds: targetsByMode[i], targetId: targetsByMode[i][0] } : { ...ctx, targetId: targetsByMode[i] })
-        : ctx));
+  [...(indices || [])].sort((a, b) => a - b).flatMap(i => {
+    const modeCtx = targetsByMode && Object.prototype.hasOwnProperty.call(targetsByMode, i)
+      ? (Array.isArray(targetsByMode[i]) ? { ...ctx, targetIds: targetsByMode[i], targetId: targetsByMode[i][0] } : { ...ctx, targetId: targetsByMode[i] })
+      : ctx;
+    const adapter = !modal.trigger && modal.kind === 'modal' ? modeAdapterShape(modal.modes[i]) : null;
+    return adapter ? modeAdapterMutations(adapter, modeCtx) : toMutations({ effects: modal.modes[i]?.effects || [] }, modeCtx);
+  });
 
 /**
  * Per-mode cast-time targeting specs for a sole modal clause, aligned by mode
@@ -4557,13 +4626,16 @@ export const modalMutations = (modal, indices, ctx, targetsByMode = null) =>
  */
 export const modalTargetSpecs = (card) => {
   const modal = soleModalClause(card);
-  return modal ? modeTargetSpecs(modal) : null;
+  // EDHREC cluster 135 — an "any target" mode names the spell as its source,
+  // so every reader (the human picker, the validator, the practice seat)
+  // checks protection against it, as the cast's own legality check does.
+  return modal ? modeTargetSpecs(modal, { spell: true }).map(spec => spec?.zone === 'damageTargets' ? { ...spec, sourceCard: card } : spec) : null;
 };
 
 /** The same per-mode specs for a modal ABILITY (0.6.2 G4). */
 export const modalAbilityTargetSpecs = (ability) => {
   const modal = modalAbilityClause(ability);
-  return modal ? modeTargetSpecs(modal) : null;
+  return modal ? modeTargetSpecs(modal, { spell: false }) : null;
 };
 
 export const soleRevealPiles = abilities => abilities?.length===1 && abilities[0].effects?.length===1 && abilities[0].effects[0].kind==='revealPiles'
@@ -4587,7 +4659,7 @@ export const groupedGraveyardReturnShape = abilities => {
 export const opponentImpulseChoice = mode => mode?.effects?.length === 1 && mode.effects[0].kind === 'impulseOpponentChoice'
   ? mode.effects[0] : null;
 
-const modeTargetSpecs = (modal) => modal.modes.map(mode => {
+const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode => {
   const multiple = mode.effects?.find(e => e.kind === 'xRemovalTargets');
   if (multiple) return { zone:'battlefield', min:0, max:'X', types:multiple.types,
     hint:'up to X artifacts and/or enchantments',
@@ -4598,6 +4670,19 @@ const modeTargetSpecs = (modal) => modal.modes.map(mode => {
   // EDHREC cluster 115 — a mode that copies a target stack object (Return the Favor).
   const copy=targetedCopySpec(mode);if(copy)return copy;
   if (opponentImpulseChoice(mode)) return {zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false};
+  // EDHREC cluster 135 — a spell mode's player and any-target aims. Spell
+  // modals only: the resolution-time ability path reads battlefields alone.
+  if (spell) {
+    const adapter = modeAdapterShape(mode);
+    if (adapter && ['drawLose', 'playerTokens', 'loot'].includes(adapter.kind))
+      return { zone: 'players', hint: 'player', legal: () => false, beneficialTarget: true, ...(adapter.e.opponentOnly ? { opponentOnly: true, beneficialTarget: false, hint: 'opponent' } : {}) };
+    const mana = mode.effects?.length === 1 && mode.effects[0].kind === 'mana' && mode.effects[0].targetPlayer;
+    if (mana) return { zone: 'players', hint: mana === 'opponent' ? 'opponent' : 'player', legal: () => false, preferHandSize: true,
+      ...(mana === 'opponent' ? { opponentOnly: true } : {}) };
+    const damage = mode.effects?.length === 1 && mode.effects[0].kind === 'damage' && /^any target$/i.test(mode.effects[0].target || '') &&
+      Number.isFinite(mode.effects[0].amount) && mode.effects[0];
+    if (damage) return { zone: 'damageTargets', hint: 'any target', legal: () => false };
+  }
   const player=playerBoardPumpSpec(mode)||playerCreatureCounterSpec(mode);if(player)return player;
   const counter = counterTargetSpec(mode); if (counter) return counter;
   const atom = (mode.effects || []).find(e => TARGETING_KINDS[e.kind] && e.target);
@@ -6979,6 +7064,9 @@ const ESCALATE_MANA_LINE_RE = /^escalate\s*((?:\{[^}]+\})+)\.?$/i;
 const ENTWINE_LINE_RE = /^entwine\s*((?:\{[^}]+\})+)\.?$/i;
 // EDHREC cluster 115 — a spree mode: "+ {1} — Copy target instant spell…".
 const SPREE_MODE_RE = /^\+\s*((?:\{[^}]+\})+)\s*[—–-]\s*(.+)$/;
+// EDHREC cluster 135 — Tiered's head and its "• Name — {cost} — effect" bullets.
+const TIERED_HEAD_RE = /^tiered(?:\s*\([^)]*\))?\.?$/i;
+const TIERED_MODE_RE = /^•\s*(.+?)\s+[—–]\s+((?:\{[^}]+\})+)\s+[—–]\s+(.+)$/;
 
 // Non-targeted damage to the controller does not stop a mana ability from
 // resolving immediately (CR 605.1a). Keep other effects on their own routes.
@@ -7168,6 +7256,7 @@ const classifyClause = (clause, card, index) => {
   // carry their own costs and are grouped into a costed modal by
   // groupModalClauses; the keyword line itself is a casting property.
   if(/^spree\.?$/i.test(clause))return {...base,kind:'property',property:'spree',costs:[],effects:[],confidence:'exact'};
+  if(TIERED_HEAD_RE.test(clause.trim()))return {...base,kind:'property',property:'tiered',costs:[],effects:[],confidence:'exact'};
   if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(/^improvise\.?$/i.test(clause))return {...base,kind:'property',property:'improvise',costs:[],effects:[],confidence:'exact'};
@@ -8266,6 +8355,26 @@ const groupModalClauses = (clauses) => {
       i = j - 1;
       continue;
     }
+    // EDHREC cluster 135 — Tiered: "• Name — {cost} — effect" bullets, one
+    // chosen, its cost added. A spree whose cast takes exactly one mode, so
+    // every spree reader (the added cost, the validator, the practice seat's
+    // one-mode trim) serves it unchanged. The keyword line stays, as the
+    // casting property it is.
+    if (typeof head === 'string' && TIERED_HEAD_RE.test(head.trim())) {
+      const modes = [], modeCosts = [];
+      let j = i + 1;
+      while (j < clauses.length && typeof clauses[j] === 'string' && TIERED_MODE_RE.test(clauses[j].trim())) {
+        const m = TIERED_MODE_RE.exec(clauses[j].trim());
+        modeCosts.push(m[2]); modes.push(`${m[1].trim()} — ${m[3].trim()}`);
+        j++;
+      }
+      out.push(head);
+      if (modes.length === 0) continue;
+      out.push({ __modal: true, raw: ['Choose one —', ...modes.map((m, k) => `• ${modeCosts[k]} — ${m}`)].join('\n'),
+        condition: null, choose: 1, bothIfCommander: false, spree: true, tiered: true, modeCosts, modes });
+      i = j - 1;
+      continue;
+    }
     const plain = head.match(MODAL_HEAD_RE);
     const withCommander = head.match(MODAL_HEAD_COMMANDER_RE);
     const repeat = head.match(MODAL_HEAD_REPEAT_RE);
@@ -8293,6 +8402,8 @@ const groupModalClauses = (clauses) => {
       // spell (whose "condition" is simply being cast).
       condition: asAbility ? `${asAbility[1].trim()}${asAbility[2] === ':' ? ':' : ''}` : null,
       choose: CHOOSE_COUNTS[matched[asAbility ? 3 : 1].toLowerCase()] ?? 1,
+      // EDHREC cluster 135 — "choose up to one": no mode is forced.
+      ...(/^up to\b/i.test(matched[asAbility ? 3 : 1] || '') ? { upTo: true } : {}),
       bothIfCommander: !!withCommander,
       ...(asAbility?.[4]?{modeOncePerTurn:true}:{}),
       modes
@@ -8300,6 +8411,20 @@ const groupModalClauses = (clauses) => {
     i = j - 1;
   }
   return out;
+};
+
+/**
+ * EDHREC cluster 135 — one mode of a collapsed modal trigger as the whole
+ * ability: its effects and text, the trigger's id, condition and
+ * intervening-if kept, and `modeSlice` naming the mode. Every trigger rung that
+ * reads `card.ability` then serves the mode as it serves a one-mode ability.
+ */
+export const collapsedModeAbility = (ability, index) => {
+  const mode = ability?.modes?.[index];
+  if (!mode) return null;
+  const rest = { ...ability };
+  for (const key of ['modes', 'announcedModes', 'collapseModes', 'choose', 'bothIfCommander']) delete rest[key];
+  return { ...rest, effects: mode.effects, effectText: mode.text, raw: mode.text, modeSlice: { index, text: mode.text }, confidence: 'parsed' };
 };
 
 /**
@@ -8672,16 +8797,48 @@ const classifyModal = (clause, card, index) => {
   const modeAtomEmits = e => MODAL_DECISION_KINDS.includes(e.kind) || !(RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
     ['search', 'handRenewal', 'putLandFromHand'].includes(e.kind) ||
     e.kind === 'mana' && ((e.variable && !e.xFrom) || e.choice || e.anyColor));
-  const supportedRestricted = !clause.modeOncePerTurn || clause.choose===1 && modes.every(m=>m.effects.length===1 &&
-    (m.effects[0].kind==='draw'&&m.effects[0].who==='you'&&Number.isFinite(m.effects[0].amount) ||
-     m.effects[0].kind==='token'&&Number.isFinite(m.effects[0].amount) ||
-     m.effects[0].kind==='life'&&m.effects[0].who==='opponent'&&m.effects[0].scope==='each'&&Number.isFinite(m.effects[0].amount)));
+  // EDHREC cluster 135 — a mode that resolves as the whole ability because
+  // every atom emits and any target it names has a trigger spec.
+  // A mode targets when it prints "target"; "on this creature" does not.
+  const emitsAlone = m => m.effects.every(e => !['unparsed','revealPiles','groupedGraveyardReturn'].includes(e.kind) && modeAtomEmits(e)) &&
+    (!/\btarget\b/i.test(m.text) || !!triggerTargetSpec({ kind: 'triggered', trigger: clause.condition, effects: m.effects }));
+  // "Choose one that hasn't been chosen this turn" (Monument to Endurance,
+  // Gala Greeters): each mode is announced and resolved alone, so any mode
+  // that resolves alone is served (the announced arm aims a targeted one).
+  const supportedRestricted = !clause.modeOncePerTurn || clause.choose === 1 && !clause.upTo && modes.every(emitsAlone);
   // EDHREC cluster 115 — a spree modal's decision modes (Return the Favor's
   // copy and change-target) are served one at a time: modalChoiceRange caps
   // such a cast at one mode, so the single-mode continuation applies.
-  const allReadable = supportedRestricted && modes.every(m => m.effects.every(e => !['unparsed','revealPiles','groupedGraveyardReturn'].includes(e.kind) && modeAtomEmits(e))) &&
+  // EDHREC cluster 135 — a trigger mode whose target says "another": the
+  // resolution-time modal path cannot keep the source out, so such a modal
+  // collapses to its announced mode instead (triggerTargetSpec excludes it).
+  const anotherTarget = !!clause.condition && modes.some(m => m.effects.some(e => /\banother\b/i.test(e.target || '')));
+  // EDHREC cluster 135 — a spell mode an adapter serves (modeAdapterShape).
+  // A search mode is credited once per card, never beside a decision mode or
+  // a repeated one, and only as mode 0 or in a one-mode cast, so no earlier
+  // mode's mutations ever have to run before the human's search opens.
+  const adapted = m => !clause.condition ? modeAdapterShape(m) : null;
+  const searchModes = modes.map((m, i) => adapted(m)?.kind === 'search' ? i : -1).filter(i => i >= 0);
+  const searchCredited = searchModes.length === 1 && !clause.repeatModes && !decisionModes.length &&
+    (searchModes[0] === 0 || (clause.choose === 1 && !clause.bothIfCommander && !clause.modeBonus && !clause.entwine));
+  const modeReadable = m => (adapted(m) && (adapted(m).kind !== 'search' || searchCredited)) ||
+    m.effects.every(e => !['unparsed','revealPiles','groupedGraveyardReturn'].includes(e.kind) && modeAtomEmits(e));
+  let allReadable = supportedRestricted && modes.every(modeReadable) &&
     (!decisionModes.length || (!clause.condition && (clause.choose === 1 || clause.spree) && !clause.bothIfCommander && !clause.modeBonus && !clause.repeatModes &&
       decisionModes.every(m => m.effects.length === 1)));
+  if (anotherTarget) allReadable = false;
+  // EDHREC cluster 135 — a mode a trigger rung serves when it is the whole
+  // ability: every atom emits and any target has a trigger spec, or the mode is
+  // a fight, a finite self-impulse or a finite look-pick. A closed list: a
+  // shape joins it only with its rung reading `card.ability` (modeSlice).
+  const servedAlone = m => {
+    const c = { kind: 'triggered', trigger: clause.condition, effects: m.effects };
+    if (soleFight(c)) return true;
+    const impulse = soleSelfImpulse(c);
+    if (impulse && Number.isFinite(impulse.amount) && !impulse.fromX && !impulse.fromDamage && m.effects.length === 2) return true;
+    if (Number.isFinite(soleLookPick(c)?.amount)) return true;
+    return emitsAlone(m);
+  };
   const base = {
     id: `${card.instanceId || name(card)}#${index}`,
     source: card.instanceId ?? null,
@@ -8693,6 +8850,7 @@ const classifyModal = (clause, card, index) => {
     ...(clause.repeatModes ? { repeatModes: true } : {}),
     ...(clause.entwine ? { entwine: true } : {}),
     ...(clause.spree ? { spree: true, modeCosts: [...clause.modeCosts] } : {}),
+    ...(clause.tiered ? { tiered: true } : {}),
     ...(clause.modeOncePerTurn?{modeOncePerTurn:true}:{}),
     // EDHREC cluster 130 — a mode that may be chosen more than once appears
     // that many times (CR 700.2d): printed mode i, taken the k-th time, is
@@ -8727,6 +8885,13 @@ const classifyModal = (clause, card, index) => {
       }
       return { ...base, kind: 'spell', timing: null, confidence: 'unparsed' };
     }
+    // EDHREC cluster 135 — the mode collapse: a one-mode trigger whose modes
+    // cannot all resolve on the modal path, but each can alone, has its mode
+    // chosen as it is put on the stack (CR 603.3c) and becomes that mode.
+    if (!allReadable && clause.choose === 1 && !clause.upTo && supportedRestricted && modes.every(servedAlone)) return {
+      ...base, kind: 'triggered', timing: 'triggered', announcedModes: true, collapseModes: true, confidence: 'parsed',
+      trigger: clause.condition, effectText: clause.raw
+    };
     return {
       ...base, kind: 'triggered', timing: 'triggered',
       ...(allReadable && clause.choose === 1 && (clause.modeOncePerTurn || modes.length === 2 && (
@@ -8810,6 +8975,8 @@ const isCastingModifier = (a) =>
   (a.kind === 'property' && a.property === 'fuse') ||
   // EDHREC cluster 115 — spree: the modes' costs are paid at cast.
   (a.kind === 'property' && a.property === 'spree') ||
+  // EDHREC cluster 135 — tiered likewise: the chosen tier's cost is paid at cast.
+  (a.kind === 'property' && a.property === 'tiered') ||
   // This ability functions in the graveyard, independently of the spell.
   (['triggered', 'activated'].includes(a.kind) && isGraveyardReturnAbility(a)) ||
   (a.kind === 'activated' && CASTING_MODIFIER_KEYWORDS.has(String(a.keyword || '').toLowerCase())) ||
@@ -12882,7 +13049,10 @@ export const toMutations = (ability, ctx = {}) => {
           break;
         }
         if (!e.produces || (e.variable && !e.xFrom) || e.choice || e.anyColor) break;
-        const count=e.variable ? resolveXAmount(e.xFrom,xctx) : 1;
+        // EDHREC cluster 135 — a target seat's count reads that seat, live.
+        const targetSeat = e.targetPlayer ? (state && liveSeats(state).includes(targetId) ? targetId : null) : undefined;
+        if (targetSeat === null) break;
+        const count=e.variable ? resolveXAmount(e.xFrom,targetSeat ? {...xctx,subjectSide:targetSeat} : xctx) : 1;
         if(!Number.isFinite(count))break;
         const produces=e.threshold && (state?.[zoneKey(controller,'Graveyard')]||[]).length>=e.threshold.min ? e.threshold.produces : e.produces;
         const symbols = String(produces).match(/\{([^}]+)\}/g) || [];
@@ -13059,6 +13229,9 @@ export const toMutations = (ability, ctx = {}) => {
           // `action.targetCardId` on any ability) and deal Blasphemous Act's
           // thirteen to exactly one creature. The same word-test the `counter`
           // atom uses, and for the same reason.
+          // EDHREC cluster 135 — "any target" aimed at a player (a modal spell's
+          // damageTargets mode, Prismari Command): the face, as damage.
+          if (/^any target$/i.test(phrase) && state && liveSeats(state).includes(targetId)) { faceHit(targetId); break; }
           if (!/\btarget\b/i.test(phrase)) break;
           // Without one it emits nothing and the ability drops to the enactor —
           // which is how Shivan Hellkite stops burning its own controller, and
@@ -13753,6 +13926,12 @@ export const toMutations = (ability, ctx = {}) => {
       case 'graveyardToHandAll':
         // EDHREC cluster 113 — Dawn's mass return to hand, read live by the applier.
         out.push({ type: 'RETURN_GRAVEYARD_TO_HAND', controller, cardType: e.cardType, ...(e.powerMax != null ? { powerMax: e.powerMax } : {}), sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 135 — mutations engine code computed already (a modal
+      // spell's modes after its search, riding the human's search request).
+      // No template produces this kind; the parser never builds it.
+      case 'presetMutations':
+        out.push(...(e.mutations || []));
         break;
       case 'searchPolicy':
         // EDHREC cluster 112 — a seat the engine answers for searches by policy

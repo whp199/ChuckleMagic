@@ -5,8 +5,10 @@ import { findPermanent } from './seats';
 import { canTarget } from './targeting';
 
 export const modalTargetLegal = (state, spec, source, controller, id) => {
+  // EDHREC cluster 135 — "any target" is checked against the spell itself
+  // (protection from red keeps Prismari Command's damage off a creature).
   if (['graveyard','players','damageTargets'].includes(spec?.zone) || (spec?.zone === 'stack' && spec.counterFilter))
-    return zoneTargetLegal(state, spec, controller, id);
+    return zoneTargetLegal(state, spec?.zone === 'damageTargets' ? { ...spec, sourceCard: spec.sourceCard || source } : spec, controller, id);
   const found = findPermanent(state, id), statics = computeStatics(state);
   return !!found && !found.card.phasedOut && (!spec.ownSideOnly || found.seat === controller) &&
     (!spec.opponentOnly || found.seat !== controller) &&

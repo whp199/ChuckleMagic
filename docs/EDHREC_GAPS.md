@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 134
+# EDHREC gaps after cluster 135
 
 The fixed top-1,000 audit has 37 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -412,7 +412,21 @@ Vault, Icon of Ancestry); the search vocabulary's "Dragon creature",
 Monumental Henge); Wrenn and Realmbreaker's mill-pick. The fixed set is
 unchanged; the live top 3,000 reads 2,320/3,000 and 4,591/5,938.
 
-The fixed set now has 975 executable buckets and 1,781/1,825 served rows
+[Cluster 135](milestones/edhrec-modal-135.md) serves **the modal second
+pass**:
+- a one-mode trigger whose modes each work alone collapses to the mode
+  chosen as it goes on the stack (Kogla and Yidaro, Voracious Hydra, Atsushi,
+  Aether Channeler);
+- once-each-turn modes that each resolve alone (Gala Greeters);
+- spell-mode adapters for impulses, player draws, Treasures, loots and
+  searches (Jeska's Will, Prismari Command, Insatiable Avarice, Thirsting
+  Roots);
+- Tiered (Restoration Magic).
+
+The fixed set gains Jeska's Will. The live top 3,000 reads 2,331/3,000 and
+4,601/5,935.
+
+The fixed set now has 976 executable buckets and 1,782/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).

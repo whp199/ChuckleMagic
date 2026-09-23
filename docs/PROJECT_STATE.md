@@ -1,5 +1,31 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.29.0: cluster 135 — modal spells and
+triggers, second pass (2026-09-23).** [The milestone](milestones/edhrec-modal-135.md):
+- **The collapse.** A one-mode trigger whose modes each resolve alone collapses
+  to its mode as it goes on the stack (`collapsedModeAbility`, `modeSlice`,
+  `collapseAnnouncedMode`). The engine seat's fight is preferred and locked to
+  its target (`setAnnouncedModePreference` in fight.js).
+- **Once each turn.** Once-per-turn modes are served whenever every mode
+  resolves alone (Gala Greeters).
+- **Spell-mode adapters** (`modeAdapterShape`) and player and any-target mode
+  specs (Jeska's Will, Prismari Command, Insatiable Avarice). A modal spell's
+  search opens the human's ordinary search request, with the later modes as
+  `presetMutations`.
+- **Tiered** (Restoration Magic).
+- **A table fix.** A resolution-time modal trigger no longer asks its mode
+  twice.
+
+A review found four defects (a mandatory fight declined, the "any target"
+source, the practice seat's one-mode Prismari response, the enactor's
+player-target text), fixed with tests.
+
+Validation: 12,035 passing tests plus one expected failure across 660 files
+(38 new). The fixed audit reads 976/1,000 and 1,782/1,825 (Jeska's Will). The
+live top 3,000 reads 2,331/3,000 and 4,601/5,935. Nine scenes were driven
+three times. Four-seat Practice pods passed in 71 s and 122 s. Next: cluster
+136, transforming double-faced cards.
+
 **Development checkpoint after 0.29.0: cluster 134 — library digs
 (2026-09-23).** [The milestone](milestones/edhrec-digs-134.md): one
 `libraryDig` atom folded at parse time from a dig's head, picks and rest
