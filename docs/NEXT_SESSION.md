@@ -1,5 +1,16 @@
 # Next session — Commander support remains in progress
 
+**Release 0.30.0 — Faces and Figures (2026-09-23).** [The release
+notes](milestones/faces-and-figures-0300.md): clusters 134 (library digs), 135
+(the modal second pass), 136 (transforming double-faced cards), 137 (counts
+that size an effect) and 138 (static power and toughness counts). Validation:
+12,165 passing tests plus one expected failure across 663 files. The fixed
+audit reads 976/1,000 and 1,781/1,825. The live top 3,000 reads 2,363/3,000
+and 4,683/5,935. Publication status is in release/STATUS-0.30.0.md. Six
+releases are up (0.25–0.30); the owner should run the prune script. Next: the
+"this way" family (casualty counts and a sacrificed creature's stats) as
+cluster 139's head.
+
 **Development checkpoint after 0.29.0: cluster 138 — static power and
 toughness counts (2026-09-23).** [The milestone](milestones/edhrec-statics-138.md):
 - **Counts that stay true.** The count vocabulary learns a graveyard union, a
