@@ -45,7 +45,7 @@ import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes, modeVeto } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, candidatesFor as candidatesForCost } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
-import { effectiveCost, computeStatics } from '../engine/statics';
+import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
 import { effectiveStats } from '../engine/statics';
 import { escalateManaCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
 import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
@@ -705,10 +705,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     // Town's Adventure is a spell, and an instant Adventure is held while its
     // creature is cast.
     const expandFaces = (c, zone) => { const faces = castableFaces(c, zone); return faces.length ? faces.map(index => faceForCast(c, index)) : [c]; };
+    // EDHREC cluster 132 — under an opponent's Teferi, Time Raveler there is
+    // no other turn to answer on: removal held for a response is spent now
+    // (a counterspell still waits: nothing is on the stack to counter).
+    const sorceryLocked = castRestrictionsFor(gameState, 'ai').some(r => r.kind === 'sorcery');
+    const held = c => heldForResponse(c) && !(sorceryLocked && /destroy target|exile target/i.test(c?.rulesText || ''));
     const candidates = aiHand
       .flatMap(c => expandFaces(c, 'hand'))
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
-      .filter(c => resolutionCardId || !heldForResponse(c))
+      .filter(c => resolutionCardId || !held(c))
       .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : c.manaCost), gameState, 'ai') }))
       // EDHREC cluster 58 — dash: on its own precombat main the practice seat
       // casts a dash card for its dash cost (haste is the point of the
@@ -735,7 +740,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       .filter(c => castableFromExile(c, gameState, 'ai'))
       .flatMap(c => expandFaces(c, 'exile'))
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
-      .filter(c => resolutionCardId || !heldForResponse(c))
+      .filter(c => resolutionCardId || !held(c))
       .forEach(c => candidates.push({ card: c, cost: castCostUnderPermission(c, gameState, 'ai',
         effectiveCost(c, parseManaCost(c.castPermission.free ? '' : c.manaCost), gameState, 'ai')) }));
     if (resolutionCardId && gameState.pendingResolutionCast?.sourceZone==='Graveyard')
@@ -758,9 +763,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         }
       });
     }
-    if(!resolutionCardId)for(const entry of ghostHandEntries(gameState,'ai').filter(e=>e.zone==='library'&&!e.landPlay&&!heldForResponse(e.card)))
+    if(!resolutionCardId)for(const entry of ghostHandEntries(gameState,'ai').filter(e=>e.zone==='library'&&!e.landPlay&&!held(e.card)))
       candidates.push({card:entry.card,cost:effectiveCost(entry.card,parseManaCost(entry.card.manaCost),gameState,'ai')});
     candidates.sort((a, b) => Number(!!(a.card.warped || a.card.pitched)) - Number(!!(b.card.warped || b.card.pitched)) || totalManaCost(a.cost) - totalManaCost(b.cost));
+    // EDHREC cluster 132 — one spell a turn (Archon of Emeria, Rule of Law):
+    // spend it on the biggest affordable spell, not the cheapest.
+    if (castRestrictionsFor(gameState, 'ai').some(r => r.kind === 'limit')) candidates.sort((a, b) =>
+      Number(!!(a.card.warped || a.card.pitched)) - Number(!!(b.card.warped || b.card.pitched)) || spellManaValue(b.card) - spellManaValue(a.card));
 
     for (const candidate of candidates) {
       const cost = candidate.cost;
@@ -816,6 +825,11 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
                 !modalTargetSpecs(card)?.some(spec => spec?.max === 'X') && !cloneShapeOf(card)?.maxManaSpent && !graveyardVariableSpec(card)) continue;
             proposedX = largestAffordableX(x => solveManaPayment(cost, aiManaPool, availableSources, x, solveCtx).ok);
             if (!proposedX && !cloneShapeOf(card)?.maxManaSpent) continue;
+            // EDHREC cluster 132 — an X that gives an even mana value under Void Winnower: one less.
+            if (printedCastTimingProblem({ ...card, xValue: proposedX, xChosen: true }, castState, 'ai')) {
+              if (proposedX > 1 && !printedCastTimingProblem({ ...card, xValue: proposedX - 1, xChosen: true }, castState, 'ai')) proposedX -= 1;
+              else continue;
+            }
           }
           const proposedPayment = solveManaPayment(planCost, aiManaPool, availableSources, proposedX, solveCtx);
           if (!proposedPayment.ok) continue;

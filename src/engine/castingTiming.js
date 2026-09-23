@@ -10,8 +10,13 @@ import {resolutionCastAllowed} from './resolutionCastPermission';
 
 // EDHREC — the three refusals castForbiddenBySource can name, as the rules
 // line every cast site logs.
-const castForbiddenReason=({name,controller,why,scope,self})=>{
+const castForbiddenReason=({name,controller,why,scope,self,mv})=>{
  const who=labelFor(controller);
+ // EDHREC cluster 132 — the printed cast limits.
+ if(why==='limit'&&scope==='nonartifact')return `${who}'s ${name}: you have cast a nonartifact spell this turn and can't cast another.`;
+ if(why==='limit')return `${who}'s ${name}: you can't cast more than one ${scope==='noncreature'?'noncreature ':''}spell each turn.`;
+ if(why==='sorcery')return `${who}'s ${name}: you can cast spells only any time you could cast a sorcery (your own main phase, with an empty stack).`;
+ if(why==='evenMv')return `${who}'s ${name}: you can't cast spells with even mana value (this one is ${mv}).`;
  if(why==='zone')return `${who}'s ${name}: you can't cast spells from anywhere other than your hand.`;
  // EDHREC cluster 109 — the seat's own lock (Conduit of Worlds).
  if(why==='lock'&&self)return `${name}: you can't cast additional spells this turn.`;
@@ -77,6 +82,8 @@ export const hasInstantTimingPermission = (card, state, side) => {
   // EDHREC — Borne Upon a Wind / Emergence Zone: "You may cast spells this
   // turn as though they had flash." The applier's per-seat flag for the turn.
   if (state?.flashThisTurn?.[side]) return true;
+  // EDHREC cluster 132 — Teferi, Time Raveler's +1, until the seat's next turn.
+  if ((state?.flashUntilNextTurn || []).some(g => g.seat === side && scopeAdmits(g.scope, type))) return true;
   const sources = (state?.[zoneKey(side, 'Battlefield')] || []).filter(source =>
     !source.phasedOut && String(source.rulesText || '').split('\n').some(line => {
       const scope = flashPermissionClause({ rulesText: line });

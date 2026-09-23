@@ -152,6 +152,13 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   if (blocker.cantBlock || staticsMap?.get(blocker.instanceId)?.cantBlock || (!staticsFor(staticsMap,blocker).losesAbilities && hasSelfBlockingRestriction(blocker,'cantBlock'))) {
     return `"${blocker.name}" can't block.`;
   }
+  // EDHREC cluster 132 — Void Winnower: "Your opponents can't block with
+  // creatures with even mana values." Checked as blocks are declared, not
+  // again at damage (CR 509.1b): a block made before it arrived stands.
+  {
+    const winnower = staticsMap?.get?.(blocker.instanceId)?.evenBlockLockBy;
+    if (winnower && !atDamage) return `"${blocker.name}" can't block: "${winnower}" — your opponents can't block with creatures with even mana values.`;
+  }
 
   // SHADOW is the only restriction that cuts BOTH ways (CR 702.28): a creature
   // with shadow can block or be blocked by only creatures with shadow, so a

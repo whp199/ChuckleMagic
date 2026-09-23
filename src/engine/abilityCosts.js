@@ -15,7 +15,7 @@ import { hasCityBlessing } from './ascend';
 // it with the same plumbing casting uses.
 
 import { normalizeCounters, activationSummoningSick } from '../services/rules';
-import { computeStatics, effectiveStats, activationForbiddenBySource } from './statics';
+import { computeStatics, effectiveStats } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
@@ -430,16 +430,14 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
   if (!ability) return { ok: false, reason: 'No ability selected.' };
   const split=splitSecondProblem(state,ability);if(split)return {ok:false,reason:split};
   const restriction = !activationAbilityExists(source,ability,computeStatics(state),state)
-    ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state));
+    ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state), ability);
+  // EDHREC cluster 132 — the type locks and Grand Abolisher's ability half
+  // (on its controller's turn an opponent activates no ability of an
+  // artifact, creature or enchantment) are stamped by computeStatics and
+  // reported here with the ability, so a "nonmana" or loyalty lock is exact.
   if (restriction) return {ok:false,reason:restriction};
   if (ability.activationTurn==='own' && state.activePlayer!==side)
     return {ok:false,reason:'Activate only during your turn.'};
-  // EDHREC — Grand Abolisher's ability half: on its controller's turn an
-  // opponent activates no ability of an artifact, creature or enchantment.
-  {
-    const forbid = activationForbiddenBySource(state, side, source);
-    if (forbid) return { ok: false, reason: `${labelFor(forbid.controller)}'s ${forbid.name}: you can't activate abilities of artifacts, creatures, or enchantments during ${labelFor(forbid.controller)}'s turn.` };
-  }
   if(ability.activationLimit && source?.activationLimits?.[ability.id.split('#').at(-1)]===turnOrdinal(state))
     return {ok:false,reason:`"${source.name}": activate this ability only once each turn.`};
   if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};
@@ -644,7 +642,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
   const split=splitSecondProblem(state,ability);
   if(split)return {state,logs:[`[Cost] ${split}`],mutations:[],paid:{sacrificed:[],tapped:[]},ok:false};
   const restriction = !activationAbilityExists(source,ability,computeStatics(state),state)
-    ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state));
+    ? "That permanent no longer has the selected ability." : activationRestrictionError(source, computeStatics(state), ability);
   if (restriction) return { state, logs: [`[Cost] ${restriction}`], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };
   if (!validExileCostChoices(state, ability, source, side, chosen)) {
     return { state, logs: ['[Cost] The chosen graveyard card is no longer available.'], mutations: [], paid: { sacrificed: [], tapped: [] }, ok: false };

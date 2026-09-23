@@ -777,6 +777,8 @@ export const progressPhase = (state) => {
     // EDHREC — and so are Borne Upon a Wind's flash permission and Silence's
     // cast lock: both say "this turn".
     updatedState.flashThisTurn = {};
+    // EDHREC cluster 132 — Teferi's "until your next turn" ends as that turn begins.
+    if (updatedState.flashUntilNextTurn?.length) updatedState.flashUntilNextTurn = updatedState.flashUntilNextTurn.filter(g => g.seat !== nextActivePlayer);
     delete updatedState.combatPreventionEffects;
     updatedState.castLockThisTurn = [];
     // EDHREC cluster 110 — "until your next turn" grants (Elspeth, Storm

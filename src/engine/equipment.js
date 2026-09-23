@@ -57,7 +57,8 @@ export const equipActivationError = (state, source, controller, targetId, {ignor
   if (!found || found.seat !== controller || found.card.phasedOut ||
       (found.card.enteredAt ?? null) !== (source.enteredAt ?? null)) return 'The Equipment is no longer available.';
   const statics = computeStatics(state);
-  const restriction = activationRestrictionError(found.card, statics);
+  // EDHREC cluster 132 — equip is never a mana ability (Damping Matrix, Stony Silence).
+  const restriction = activationRestrictionError(found.card, statics, ability || { kind: 'activated', keyword: 'equip', effectText: 'Equip' });
   if (restriction) return restriction;
   if (!ignoreTiming) {
     if ('priorityPlayer' in state && state.priorityPlayer !== controller) return 'You need priority to activate Equip.';

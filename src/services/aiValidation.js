@@ -434,6 +434,11 @@ export const validateAiAction = (state, action) => {
       if (timing) {
         return { ok: false, reason: `CAST_SPELL: ${timing}`, action };
       }
+      // EDHREC cluster 132 — Void Winnower asks again with the declared X.
+      if (/\{X\}/i.test(card.manaCost || '') && Number.isFinite(Number(action.xValue))) {
+        const withX = printedCastTimingProblem({ ...card, xValue: Number(action.xValue), xChosen: true }, state, 'ai');
+        if (withX) return { ok: false, reason: `CAST_SPELL: ${withX}`, action };
+      }
       // 0.5.2 — a modal cast. The model only CHOOSES (rule 4): the modal
       // shape, the choice range and every per-mode target spec are re-derived
       // from the card's own text, and a bad choice is rejected, not repaired.
@@ -582,8 +587,9 @@ export const validateAiAction = (state, action) => {
         const tax = attackTaxFor(state, aim.defender, !!aim.walkerId);
         if (tax > 0) {
           const sources = (state.aiBattlefield || []).filter(c => c.instanceId !== action.cardId);
+          // EDHREC cluster 132 — with the statics, so a locked mana source (Cursed Totem) pays nothing here either.
           const pay = solveManaPayment(parseManaCost(`{${tax}}`), state.aiManaPool, sources, 0,
-            { battlefield: state.aiBattlefield || [] });
+            { battlefield: state.aiBattlefield || [], staticsMap: computeStatics(state) });
           if (!pay.ok) {
             return { ok: false, reason: `DECLARE_ATTACK: an attack tax of {${tax}} applies and the AI can't pay it.`, action };
           }
@@ -1279,6 +1285,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   BECOME_MONARCH     the designation changes through printed effects
       //                      and its inherent triggers, never actor narration.
       //   RING_TEMPTS        EDHREC cluster 131: emitted only by the compiled atom; a model minting one would level its own Ring and pick any bearer.
+      //   GRANT_FLASH_UNTIL_NEXT_TURN  EDHREC cluster 132: Teferi's +1 only; a model minting it would cast sorceries at instant speed for free.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,
       //                     controller, mana permission, and expiry window.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine

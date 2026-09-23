@@ -20,7 +20,7 @@ import { canCastAtInstantSpeed,printedCastTimingProblem } from '../engine/castin
 // types, 0.7.12 Z7's removed ones).
 import { effectiveTypeLine } from '../engine/replacements';
 import { cardColors, COLOR_LETTERS } from '../engine/colors';
-import { activationRestrictionError, namedActivationLockError } from '../engine/namedActivations';
+import { activationRestrictionError, namedActivationLockError, withoutActivationLocks } from '../engine/namedActivations';
 
 /**
  * Parses a possibly-string numeric value. Scryfall returns power/toughness as
@@ -904,10 +904,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       // Preserve this paid bundle exactly: it cannot be recolored, multiplied,
       // or charged another activation cost after its source becomes locked.
       // The original mana ability still supplies its spending restrictions.
-      const unlockedStatics = ctx.staticsMap ? new Map(ctx.staticsMap) : undefined;
-      if (unlockedStatics?.has(card.instanceId)) unlockedStatics.set(card.instanceId, {
-        ...unlockedStatics.get(card.instanceId), namedActivationLockedBy: undefined
-      });
+      const unlockedStatics = ctx.staticsMap ? withoutActivationLocks(ctx.staticsMap, card.instanceId) : undefined;
       const printed = getManaProduction({...card,activationLocked:false}, {...ctx,staticsMap:unlockedStatics});
       const options = (printed?.options || []).filter(o => MANA_COLORS.every(color =>
         !(preFloat[color] > 0) || o.bundle[color] > 0)).map(o => ({

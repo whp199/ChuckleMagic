@@ -36,7 +36,7 @@ import { suspendActionError } from '../engine/suspendAction';
 import { modalLandFaces } from '../engine/modalFaces';
 import { castFaceOf, faceForCast, faceChoicesOf, castZoneWord } from '../engine/castFaces';
 import { canCastFromTop } from '../engine/libraryCasting';
-import { namedActivationLockError } from '../engine/namedActivations';
+import { namedActivationLockError, withoutActivationLocks } from '../engine/namedActivations';
 import { effectiveTypeLine } from '../engine/replacements';
 import { commanderIdentity } from '../engine/commandZone';
 import { blockWindowOf } from '../services/tableSeats';
@@ -85,7 +85,7 @@ const castProblem = (state, card, seat, castZone, face = null) => {
 // An activated ability's gates, in the order handlePlayerActivateAbility and
 // beginAbilityActivation apply them.
 const abilityProblem = (state, card, ability, seat, statics) => {
-  const named = namedActivationLockError(card, statics);
+  const named = namedActivationLockError(card, statics, ability);
   if (named) return named;
   if (card.activationLocked) return `"${card.name}"'s activated abilities can't be activated this turn.`;
   const check = validateCosts(ability, card, state, seat);
@@ -130,8 +130,8 @@ const manaTapItem = (state, card, seat, statics) => {
       : null;
   }
   const named = namedActivationLockError(card, statics);
-  const unlocked = named ? new Map(statics) : statics;
-  if (named) unlocked.set(id, { ...statics.get(id), namedActivationLockedBy: [] });
+  // EDHREC cluster 132 — the preview lifts both lock records.
+  const unlocked = named ? withoutActivationLocks(statics, id) : statics;
   const production = getManaProduction(card, manaContext(state, seat, unlocked));
   const free = production ? production.options.filter(o => o.cost === 0) : [];
   if (!free.length) return null;
@@ -169,6 +169,8 @@ const blockItem = (state, card, statics, { seat, sandbox, armedBlockerId, nameOf
     const chooser = blockChooserFor(state, seat);
     if (card.tapped) reason = `"${card.name}" is tapped and can't block.`;
     else if (card.cantBlock || statics.get(id)?.cantBlock) reason = `"${card.name}" can't block.`;
+    // EDHREC cluster 132 — Void Winnower.
+    else if (statics.get(id)?.evenBlockLockBy) reason = `"${card.name}" can't block: "${statics.get(id).evenBlockLockBy}" — even mana value.`;
     else if (chooser !== seat) reason = `${nameOf(chooser)} chooses these blockers.`;
     else if (win.pendingSeat && win.pendingSeat !== seat) reason = `Blocks are declared in turn — ${nameOf(win.pendingSeat)} has not declared yet.`;
   }

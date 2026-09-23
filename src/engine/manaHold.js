@@ -17,7 +17,7 @@ import {commanderIdentity} from './commandZone';
 // tested without a network.
 
 import { parseManaCost, solveManaPayment, totalManaCost } from '../services/rules';
-import { effectiveCost, computeStatics } from './statics';
+import { effectiveCost, computeStatics, castRestrictionsFor } from './statics';
 import { respondableOptions } from './priority';
 import { zoneKey, asSeat } from './seats';
 
@@ -39,6 +39,8 @@ export const HOLD_UP_MIN_SOURCES = 3;
  * Force of Will, which is precisely backwards.
  */
 export const cheapestHeldInstant = (state, side, excludeId = null) => {
+  // EDHREC cluster 132 — under Teferi, Time Raveler there is no other turn to answer on.
+  if (castRestrictionsFor(state, side).some(r => r.kind === 'sorcery')) return null;
   const options = respondableOptions(state, side);
   let best = null;
   for (const { card, free } of options.spells) {

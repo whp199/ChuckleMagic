@@ -1,5 +1,29 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.28.0: cluster 132 — the stax locks and cast
+limits (2026-09-23).** [The milestone](milestones/edhrec-stax-132.md): the type
+activation locks stamped by the statics scan on the battlefield permanents they
+cover (Cursed Totem, Null Rod, Collector Ouphe, Stony Silence, Damping Matrix,
+Clarion Conqueror, Linvala, Karn; The Immortal Sun's loyalty lock), read with
+the ability in hand so a lock that spares mana abilities (Damping Matrix,
+Pithing Needle, which may now name a land) is exact; Grand Abolisher's
+ability half on the same stamp (an opponent's mana creature is stopped, cycling
+from the hand is not); the cast limits in `engine/castLimitShape.js` (Archon of
+Emeria, Rule of Law, Deafening Silence, Ethersworn Canonist; Teferi, Time
+Raveler's sorcery timing, its +1 and "up to one" −3; Void Winnower's even mana
+value, judged again once X is chosen, and its block lock) at every cast site,
+the response windows and the model's prompt; the lands that enter tapped
+(Archon of Emeria, Kismet). An adversarial review found eleven defects (free X
+casts at X=0, a stale X, the X clamp, a block judged again at damage, the
+Needle's autosave, the practice seat's removal under Teferi, a warped card first)
+— fixed with tests. Validation: 11,907 passing tests plus one expected failure
+across 656 files (36 new); the fixed audit unchanged at 975/1,000 and
+1,781/1,825, the live top 3,000 2,294/3,000 and 4,538/5,938; seven scenes driven
+in the dev browser three times; a four-seat Practice pod passed in 87 s with no
+stalls or refusals. Next: the attack and block limits (Silent Arbiter,
+Crawlspace, Mirri, Pathrazer, Stormtide Leviathan, Moat, Brazen Borrower), then
+cluster 133 (flashback grants), then release 0.29.0.
+
 **Development checkpoint after 0.28.0: cluster 131 — the Ring tempts you
 (2026-09-23).** [The milestone](milestones/edhrec-ring-131.md): the Ring
 (`engine/theRing.js`) as an emblem whose level counts the tempts, the

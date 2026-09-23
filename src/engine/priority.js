@@ -15,7 +15,7 @@ import {suspendActionError,suspendPayment} from './suspendAction';
 // touches React. The caller performs whatever action it returns.
 
 import { stepGrantsPriority } from './phases';
-import { canCastAtInstantSpeed } from './castingTiming';
+import { canCastAtInstantSpeed, printedCastTimingProblem } from './castingTiming';
 // 0.6.6 L1 — the pure grant primitives live in a leaf so this module can import
 // sba.js without the cycle priority → sba → events → priority. Re-exported below
 // so every existing import path keeps working.
@@ -355,6 +355,9 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   for (const card of castFaces) {
     if (!anySpeed && !canCastAtInstantSpeed(card, state, side)) continue;
     if (anySpeed && /\bland\b/i.test(String(card?.typeLine || ''))) continue;   // played, not cast
+    // EDHREC cluster 132 — the printed cast limits and locks (Archon of
+    // Emeria, Teferi, Void Winnower; Silence, Kutzil, Drannith too).
+    if (printedCastTimingProblem(card, state, side, top && card.instanceId === top.instanceId ? 'library' : 'hand')) continue;
     if (ruledOutByTargeting(card, state, side)) continue;
     if (canCastFree(card, state, side) && canPay(state,side,effectiveCost(card,parseManaCost(''),state,side),untapped,card)) {
       found.spells.push({ card, free: true });
@@ -377,7 +380,8 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   }
 
   for (const {commander:physicalCommander,taxCount} of commandersInZone(state[z.cmd])) for (const commander of castableFacesOf(physicalCommander, 'command')) {
-    if ((!anySpeed && !canCastAtInstantSpeed(commander, state, side)) || ruledOutByTargeting(commander, state, side)) continue;
+    if ((!anySpeed && !canCastAtInstantSpeed(commander, state, side)) || ruledOutByTargeting(commander, state, side) ||
+      printedCastTimingProblem(commander, state, side, 'command')) continue;
     const cost = effectiveCost(commander,
       getCommanderCost(commander, taxCount), state, side);
     if (canPay(state, side, cost, untapped, commander)) {

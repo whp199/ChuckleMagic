@@ -1,0 +1,976 @@
+{
+ "source": "Scryfall oracle text via the local card cache",
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Cursed Totem",
+   "typeLine": "Artifact",
+   "rulesText": "Activated abilities of creatures can't be activated.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Collector Ouphe",
+   "typeLine": "Creature — Ouphe",
+   "rulesText": "Activated abilities of artifacts can't be activated.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Linvala, Keeper of Silence",
+   "typeLine": "Legendary Creature — Angel",
+   "rulesText": "Flying\nActivated abilities of creatures your opponents control can't be activated.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Drana and Linvala",
+   "typeLine": "Legendary Creature — Vampire Angel",
+   "rulesText": "Flying, vigilance\nActivated abilities of creatures your opponents control can't be activated.\nDrana and Linvala has all activated abilities of all creatures your opponents control. You may spend mana as though it were mana of any color to activate those abilities.",
+   "manaCost": "{1}{W}{W}{B}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Vigilance"
+   ],
+   "colors": [
+    "B",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Karn, the Great Creator",
+   "typeLine": "Legendary Planeswalker — Karn",
+   "rulesText": "Activated abilities of artifacts your opponents control can't be activated.\n+1: Until your next turn, up to one target noncreature artifact becomes an artifact creature with power and toughness each equal to its mana value.\n−2: You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand.",
+   "manaCost": "{4}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": "5",
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "The Immortal Sun",
+   "typeLine": "Legendary Artifact",
+   "rulesText": "Players can't activate planeswalkers' loyalty abilities.\nAt the beginning of your draw step, draw an additional card.\nSpells you cast cost {1} less to cast.\nCreatures you control get +1/+1.",
+   "manaCost": "{6}",
+   "cmc": 6,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Grand Abolisher",
+   "typeLine": "Creature — Human Cleric",
+   "rulesText": "During your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments.",
+   "manaCost": "{W}{W}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Archon of Emeria",
+   "typeLine": "Creature — Archon",
+   "rulesText": "Flying\nEach player can't cast more than one spell each turn.\nNonbasic lands your opponents control enter tapped.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Deafening Silence",
+   "typeLine": "Enchantment",
+   "rulesText": "Each player can't cast more than one noncreature spell each turn.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Ethersworn Canonist",
+   "typeLine": "Artifact Creature — Human Cleric",
+   "rulesText": "Each player who has cast a nonartifact spell this turn can't cast additional nonartifact spells.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Teferi, Time Raveler",
+   "typeLine": "Legendary Planeswalker — Teferi",
+   "rulesText": "Each opponent can cast spells only any time they could cast a sorcery.\n+1: Until your next turn, you may cast sorcery spells as though they had flash.\n−3: Return up to one target artifact, creature, or enchantment to its owner's hand. Draw a card.",
+   "manaCost": "{1}{W}{U}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": "4",
+   "keywords": [],
+   "colors": [
+    "U",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Void Winnower",
+   "typeLine": "Creature — Eldrazi",
+   "rulesText": "Your opponents can't cast spells with even mana values. (Zero is even.)\nYour opponents can't block with creatures with even mana values.",
+   "manaCost": "{9}",
+   "cmc": 9,
+   "power": "11",
+   "toughness": "9",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Silent Arbiter",
+   "typeLine": "Artifact Creature — Construct",
+   "rulesText": "No more than one creature can attack each combat.\nNo more than one creature can block each combat.",
+   "manaCost": "{4}",
+   "cmc": 4,
+   "power": "1",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Crawlspace",
+   "typeLine": "Artifact",
+   "rulesText": "No more than two creatures can attack you each combat.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "The Eternal Wanderer",
+   "typeLine": "Legendary Planeswalker",
+   "rulesText": "No more than one creature can attack The Eternal Wanderer each combat.\n+1: Exile up to one target artifact or creature. Return that card to the battlefield under its owner's control at the beginning of that player's next end step.\n0: Create a 2/2 white Samurai creature token with double strike.\n−4: For each player, choose a creature that player controls. Each player sacrifices all creatures they control not chosen this way.",
+   "manaCost": "{4}{W}{W}",
+   "cmc": 6,
+   "power": null,
+   "toughness": null,
+   "loyalty": "5",
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Mirri, Weatherlight Duelist",
+   "typeLine": "Legendary Creature — Cat Warrior",
+   "rulesText": "First strike\nWhenever Mirri attacks, each opponent can't block with more than one creature this combat.\nAs long as Mirri is tapped, no more than one creature can attack you each combat.",
+   "manaCost": "{1}{G}{W}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "First strike"
+   ],
+   "colors": [
+    "G",
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Stormtide Leviathan",
+   "typeLine": "Creature — Leviathan",
+   "rulesText": "Islandwalk (This creature can't be blocked as long as defending player controls an Island.)\nAll lands are Islands in addition to their other types.\nCreatures without flying or islandwalk can't attack.",
+   "manaCost": "{5}{U}{U}{U}",
+   "cmc": 8,
+   "power": "8",
+   "toughness": "8",
+   "loyalty": null,
+   "keywords": [
+    "Landwalk",
+    "Islandwalk"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Sandwurm Convergence",
+   "typeLine": "Enchantment",
+   "rulesText": "Creatures with flying can't attack you or planeswalkers you control.\nAt the beginning of your end step, create a 5/5 green Wurm creature token.",
+   "manaCost": "{6}{G}{G}",
+   "cmc": 8,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Pathrazer of Ulamog",
+   "typeLine": "Creature — Eldrazi",
+   "rulesText": "Annihilator 3 (Whenever this creature attacks, defending player sacrifices three permanents of their choice.)\nThis creature can't be blocked except by three or more creatures.",
+   "manaCost": "{11}",
+   "cmc": 11,
+   "power": "9",
+   "toughness": "9",
+   "loyalty": null,
+   "keywords": [
+    "Annihilator"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Troll of Khazad-dûm",
+   "typeLine": "Creature — Troll",
+   "rulesText": "This creature can't be blocked except by three or more creatures.\nSwampcycling {1} ({1}, Discard this card: Search your library for a Swamp card, reveal it, put it into your hand, then shuffle.)",
+   "manaCost": "{5}{B}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Landcycling",
+    "Typecycling",
+    "Cycling",
+    "Swampcycling"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Llanowar Elves",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Mind Stone",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Sol Ring",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}{C}.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Arcane Signet",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add one mana of any color in your commander's color identity.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Smuggler's Copter",
+   "typeLine": "Artifact — Vehicle",
+   "rulesText": "Flying\nWhenever this Vehicle attacks or blocks, you may draw a card. If you do, discard a card.\nCrew 1 (Tap any number of creatures you control with total power 1 or more: This Vehicle becomes an artifact creature until end of turn.)",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Crew"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_25",
+   "owner": "player",
+   "name": "Lightning Greaves",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_26",
+   "owner": "player",
+   "name": "Angel of the Ruins",
+   "typeLine": "Artifact Creature — Angel",
+   "rulesText": "Flying\nWhen this creature enters, exile up to two target artifacts and/or enchantments.\nPlainscycling {2} ({2}, Discard this card: Search your library for a Plains card, reveal it, put it into your hand, then shuffle.)",
+   "manaCost": "{5}{W}{W}",
+   "cmc": 7,
+   "power": "5",
+   "toughness": "7",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Plainscycling",
+    "Landcycling",
+    "Typecycling",
+    "Cycling"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_27",
+   "owner": "player",
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_28",
+   "owner": "player",
+   "name": "Opt",
+   "typeLine": "Instant",
+   "rulesText": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+   "manaCost": "{U}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Scry"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_29",
+   "owner": "player",
+   "name": "Walking Ballista",
+   "typeLine": "Artifact Creature — Construct",
+   "rulesText": "This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+   "manaCost": "{X}{X}",
+   "cmc": 0,
+   "power": "0",
+   "toughness": "0",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_30",
+   "owner": "player",
+   "name": "Watery Grave",
+   "typeLine": "Land — Island Swamp",
+   "rulesText": "({T}: Add {U} or {B}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_31",
+   "owner": "player",
+   "name": "Command Tower",
+   "typeLine": "Land",
+   "rulesText": "{T}: Add one mana of any color in your commander's color identity.",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_32",
+   "owner": "player",
+   "name": "Brazen Borrower // Petty Theft",
+   "typeLine": "Creature — Faerie Rogue",
+   "rulesText": "Flash\nFlying\nThis creature can block only creatures with flying.",
+   "manaCost": "{1}{U}{U}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Flash"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "adventure",
+   "backRulesText": "Return target nonland permanent an opponent controls to its owner's hand.",
+   "cardFaces": [
+    {
+     "name": "Brazen Borrower",
+     "keywords": [
+      "Flying",
+      "Flash"
+     ],
+     "typeLine": "Creature — Faerie Rogue",
+     "rulesText": "Flash\nFlying\nThis creature can block only creatures with flying.",
+     "manaCost": "{1}{U}{U}",
+     "power": "3",
+     "toughness": "1"
+    },
+    {
+     "name": "Petty Theft",
+     "keywords": [],
+     "typeLine": "Instant — Adventure",
+     "rulesText": "Return target nonland permanent an opponent controls to its owner's hand.",
+     "manaCost": "{1}{U}"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_33",
+   "owner": "player",
+   "name": "Null Rod",
+   "typeLine": "Artifact",
+   "rulesText": "Activated abilities of artifacts can't be activated.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_34",
+   "owner": "player",
+   "name": "Stony Silence",
+   "typeLine": "Enchantment",
+   "rulesText": "Activated abilities of artifacts can't be activated.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_35",
+   "owner": "player",
+   "name": "Damping Matrix",
+   "typeLine": "Artifact",
+   "rulesText": "Activated abilities of artifacts and creatures can't be activated unless they're mana abilities.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_36",
+   "owner": "player",
+   "name": "Clarion Conqueror",
+   "typeLine": "Creature — Dragon",
+   "rulesText": "Flying\nActivated abilities of artifacts, creatures, and planeswalkers can't be activated.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_37",
+   "owner": "player",
+   "name": "Pithing Needle",
+   "typeLine": "Artifact",
+   "rulesText": "As this artifact enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_38",
+   "owner": "player",
+   "name": "Sorcerous Spyglass",
+   "typeLine": "Artifact",
+   "rulesText": "As this artifact enters, look at an opponent's hand, then choose any card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_39",
+   "owner": "player",
+   "name": "Phyrexian Revoker",
+   "typeLine": "Artifact Creature — Phyrexian Horror",
+   "rulesText": "As this creature enters, choose a nonland card name.\nActivated abilities of sources with the chosen name can't be activated.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_40",
+   "owner": "player",
+   "name": "Rule of Law",
+   "typeLine": "Enchantment",
+   "rulesText": "Each player can't cast more than one spell each turn.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_41",
+   "owner": "player",
+   "name": "Moat",
+   "typeLine": "Enchantment",
+   "rulesText": "Creatures without flying can't attack.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_42",
+   "owner": "player",
+   "name": "Kismet",
+   "typeLine": "Enchantment",
+   "rulesText": "Artifacts, creatures, and lands your opponents control enter tapped.",
+   "manaCost": "{3}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_43",
+   "owner": "player",
+   "name": "Prodigal Sorcerer",
+   "typeLine": "Creature — Human Wizard Sorcerer",
+   "rulesText": "{T}: This creature deals 1 damage to any target.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_44",
+   "owner": "player",
+   "name": "Dregscape Zombie",
+   "typeLine": "Creature — Zombie",
+   "rulesText": "Unearth {B} ({B}: Return this card from your graveyard to the battlefield. It gains haste. Exile it at the beginning of the next end step or if it would leave the battlefield. Unearth only as a sorcery.)",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Unearth"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_45",
+   "owner": "player",
+   "name": "Ninja of the Deep Hours",
+   "typeLine": "Creature — Human Ninja",
+   "rulesText": "Ninjutsu {1}{U} ({1}{U}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)\nWhenever this creature deals combat damage to a player, you may draw a card.",
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Ninjutsu"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_46",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_47",
+   "owner": "player",
+   "name": "Serra Angel",
+   "typeLine": "Creature — Angel",
+   "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_48",
+   "owner": "player",
+   "name": "Fireball",
+   "typeLine": "Sorcery",
+   "rulesText": "This spell costs {1} more to cast for each target beyond the first.\nFireball deals X damage divided evenly, rounded down, among any number of targets.",
+   "manaCost": "{X}{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_49",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_50",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_51",
+   "owner": "player",
+   "name": "Hill Giant",
+   "typeLine": "Creature — Giant",
+   "rulesText": "",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_52",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_53",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_54",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_55",
+   "owner": "player",
+   "name": "Mind Spring",
+   "typeLine": "Sorcery",
+   "rulesText": "Draw X cards.",
+   "manaCost": "{X}{U}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

@@ -38,13 +38,17 @@ describe('Phyrexian Revoker static prohibition',()=>{
     const c=revoker('Sol Ring');
     expect(compileAbilities(c).find(a=>a.raw.startsWith('Activated abilities'))).toMatchObject({kind:'static',confidence:'exact',effects:[]});
     expect(ownsStaticGrant(c)).toBe(true);
-    for(const text of ["Activated abilities of sources with the chosen name can't be activated unless they're mana abilities.",
-      "Whenever this creature attacks, activated abilities of sources with the chosen name can't be activated.",
+    for(const text of ["Whenever this creature attacks, activated abilities of sources with the chosen name can't be activated.",
       "Activated abilities of sources with the chosen name can't be activated until end of turn."]){
       expect(namedActivationProhibitionServed(text)).toBe(false);
       const s=setup('Sol Ring');s.playerBattlefield=[{...c,rulesText:text}];
       expect(namedActivationLockError(source(s),computeStatics(s))).toBeNull();
     }
+    // EDHREC cluster 132 — Pithing Needle's rider is served, and spares a mana ability (Sol Ring has only one).
+    const rider="Activated abilities of sources with the chosen name can't be activated unless they're mana abilities.";
+    expect(namedActivationProhibitionServed(rider)).toBe(true);
+    const s=setup('Sol Ring');s.playerBattlefield=[{...c,rulesText:rider}];
+    expect(namedActivationLockError(source(s),computeStatics(s))).toBeNull();
   });
   it.each(seats)('names every %s source including mana abilities, regardless of controller',side=>{
     const s=setup('Sol Ring',side),c=source(s,side),ctx={staticsMap:computeStatics(s),battlefield:s[side+'Battlefield']};

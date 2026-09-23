@@ -44,7 +44,7 @@ import {commanderEntries} from './commandZone';
 import { zoneKey, asSeat, liveSeats } from './seats';
 import creatureCatalog from './creatureTypes.json';
 import { cardNameChoicesForCard, normalizeCardName } from './cardNames';
-import { namedActivationProhibitionServed } from './namedActivations';
+import { namedActivationProhibitionServed, namedActivationScopeOf } from './namedActivations';
 
 // Which of a seat's piles a "what does this deck have" scan reads. Any seat
 // (four-seat series, step 1D); an unknown side reads the AI's, as before.
@@ -80,7 +80,9 @@ const CARD_TYPE_WORD = '(?:artifact|creature|enchantment|instant|sorcery|planesw
 const CARD_TYPE_LIST = new RegExp(`\\bas (?:this|[\\w',\\s]+?) enters(?: the battlefield)?, choose (${CARD_TYPE_WORD}(?:, ${CARD_TYPE_WORD})+,? or ${CARD_TYPE_WORD})\\b`, 'i');
 const PLAYER = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a player\b/i;
 const PLAYER_READERS = [/\bcards in the chosen player's graveyard\b/i,/\bwhenever the chosen player casts a spell\b/i];
-const CARD_NAME = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a nonland card name\b/i;
+// EDHREC cluster 132 — Pithing Needle names any card ("choose a card name"),
+// Sorcerous Spyglass too (its look at a hand is not served yet).
+const CARD_NAME = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, (?:look at an opponent's hand, then )?choose (?:a|any) (nonland )?card name\b/i;
 
 export const COLORS = ['White', 'Blue', 'Black', 'Red', 'Green'];
 // CR 205.2a, castable types first: a copy trigger wants what the deck casts.
@@ -90,7 +92,9 @@ export const CARD_TYPES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchan
 export const asEntersChoice = (card, fullCard = card) => {
   const text = String(card?.rulesText || '');
   if(hasReadAhead(card)&&finalChapter(fullCard)>0)return {kind:'chapter',options:Array.from({length:finalChapter(fullCard)},(_,i)=>String(i+1))};
-  if(CARD_NAME.test(text)&&String(fullCard?.rulesText||'').split(/[.\n]+/).some(namedActivationProhibitionServed))return {kind:'cardName',nonland:true};
+  const named=CARD_NAME.exec(text),lines=String(fullCard?.rulesText||'').split(/[.\n]+/);
+  if(named&&lines.some(namedActivationProhibitionServed))
+    return {kind:'cardName',nonland:!!named[1],...(lines.some(l=>namedActivationScopeOf(l)==='nonmana')?{exceptMana:true}:{})};
   if(PLAYER.test(text)&&PLAYER_READERS.some(re=>re.test(fullCard?.rulesText||'')))return {kind:'player'};
   if (CREATURE_TYPE.test(text)) return { kind: 'creatureType' };
   if (COLOR.test(text)) return { kind: 'color' };
@@ -143,7 +147,9 @@ export const cardNameOptions = (state, side, choice = {nonland:true}) => {
     for(const zone of ['Battlefield','Graveyard','Exile',...(own?['Hand','Library']:[])]){
       for(const card of state?.[zoneKey(seat,zone)]||[]){
         if(card.faceDown||card.isFaceDown)continue;
-        const activated=/(?:^|\n)[^\n]*:/.test(card.rulesText||'')||/\b(?:equip|cycling|crew)\b/i.test(card.rulesText||'');
+        // EDHREC cluster 132 — a lock that spares mana abilities scores only the other activations.
+        const activated=(choice.exceptMana?String(card.rulesText||'').split('\n').some(l=>/:/.test(l)&&!/:\s*add\b/i.test(l)):/(?:^|\n)[^\n]*:/.test(card.rulesText||''))||
+          /\b(?:equip|cycling|crew)\b/i.test(card.rulesText||'');
         const score=(!own&&zone==='Battlefield'&&!card.phasedOut?100:!own?40:0)+(activated?20:0);
         for(const name of cardNameChoicesForCard(card,choice))scored.push({name,score});
       }
@@ -152,7 +158,7 @@ export const cardNameOptions = (state, side, choice = {nonland:true}) => {
     const cards=Array.isArray(command)?command:command?.commander?commanderEntries(command).map(e=>e.commander):[command].filter(Boolean);
     for(const card of cards)for(const name of cardNameChoicesForCard(card,choice))scored.push({name,score:seat===controller?0:30});
   }
-  scored.push({name:'Sol Ring',score:-1}); // A genuine nonland fallback, even on an empty board.
+  scored.push({name:choice.exceptMana?'Lightning Greaves':'Sol Ring',score:-1}); // A genuine nonland fallback, even on an empty board.
   return [...new Map(scored.sort((a,b)=>b.score-a.score).map(({name})=>[normalizeCardName(name),name])).values()];
 };
 

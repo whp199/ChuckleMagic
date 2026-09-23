@@ -549,6 +549,21 @@ export const applyAiAction = (state, action, ctx = {}) => {
             logs.push(`[Validator] Blocked AI casting "${card.name}": ${payment.reason}`);
             break;
           }
+          // EDHREC cluster 132 — the final X (Void Winnower's even mana
+          // value), keyed on the printed {X} so a free cast at X=0 is asked
+          // too; a paid X steps down while that pays, as the clamp does.
+          if (/\{X\}/i.test(card.manaCost || '') && !sandboxMode) {
+            let withX = printedCastTimingProblem({ ...card, xValue, xChosen: true }, updated, 'ai');
+            while (withX && cost.x > 0 && xValue > 0) {
+              const retry = solveManaPayment(cost, updated.aiManaPool, updated.aiBattlefield, xValue - 1, solveCtx);
+              if (!retry.ok) break;
+              xValue -= 1;
+              payment = retry;
+              withX = printedCastTimingProblem({ ...card, xValue, xChosen: true }, updated, 'ai');
+              if (!withX) logs.push(`[Cost] AI casts "${card.name}" with X reduced to ${xValue} (an odd mana value).`);
+            }
+            if (withX) { logs.push(`[Validator] Blocked "${card.name}": ${withX}`); break; }
+          }
           if (modeSpecs?.some(spec => spec?.max === 'X') &&
               !modalSelectionLegal(updated, card, 'ai', action.chosenModes, action.targetCardIds || [], {...action,xValue})) {
             logs.push(`[Validator] Blocked AI casting "${card.name}": chosen targets exceed the payable X.`);

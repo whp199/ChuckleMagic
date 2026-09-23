@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 131
+# EDHREC gaps after cluster 132
 
 The fixed top-1,000 audit has 37 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -377,6 +377,18 @@ Inscription, Call of the Ring, There and Back Again's first chapter and Nazgûl
 are served; Nazgûl's "up to nine" is a deckbuilding property. The fixed set
 reads 975/1,000 and 1,781/1,825; the live top 3,000 2,284/3,000 and
 4,522/5,938; the supplied corpus 292/310 and 527/586.
+
+[Cluster 132](milestones/edhrec-stax-132.md) serves **the stax locks and cast
+limits**: the type activation locks (Cursed Totem, Null Rod, Collector Ouphe,
+Stony Silence, Damping Matrix, Clarion Conqueror, Linvala, Keeper of Silence,
+Karn, the Great Creator), The Immortal Sun's loyalty lock and extra draw,
+Pithing Needle and Sorcerous Spyglass (a lock that spares mana abilities),
+Grand Abolisher's ability half on the same stamp, the cast count limits
+(Archon of Emeria, Rule of Law, Deafening Silence, Ethersworn Canonist),
+Teferi, Time Raveler (sorcery timing, its +1 and −3), Void Winnower (even mana
+values, casting and blocking) and the lands that enter tapped (Archon, Kismet).
+The fixed set is unchanged; the live top 3,000 reads 2,294/3,000 and
+4,538/5,938.
 
 The fixed set now has 975 executable buckets and 1,781/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

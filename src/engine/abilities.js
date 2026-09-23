@@ -79,7 +79,8 @@ import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 export { changeTargetSpec, soleChangeTarget };
 import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, graveyardExileRiderShape, playerMillTargetSpec, graveyardBottomTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
 export { graveyardExileRiderShape };
-import {namedActivationProhibitionServed} from './namedActivations';
+import {namedActivationProhibitionServed, activationProhibitionOf} from './namedActivations';
+import { castLimitClause } from './castLimitShape';
 import {hasHauntedOneGrant} from './grantedTriggers';
 import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 // Ability compiler (0.3.0 R1). Turns a card's oracle text into a structured
@@ -3153,8 +3154,9 @@ const EFFECT_TEMPLATES = [
     build: () => ({kind:'returnSubjectHand'})
   },
   {
-    re: /^return target (.+?) to (?:its|their) owner'?s? hand/i,
-    build: (m) => ({ kind: 'bounce', target: m[1].trim() })
+    // EDHREC cluster 132 — "Return up to one target …" (Teferi, Time Raveler's −3).
+    re: /^return (up to one )?target (.+?) to (?:its|their) owner'?s? hand/i,
+    build: (m) => ({ kind: 'bounce', target: m[2].trim(), ...(m[1] ? { targetMin: 0 } : {}) })
   },
   // 0.6.7 M4 — Kiora Bests the Sea God's chapter II, which is TWO sentences:
   // "Tap all nonland permanents target opponent controls." then "They don't
@@ -3251,6 +3253,8 @@ const EFFECT_TEMPLATES = [
   { re: /^you become the monarch\.?$/i, build: () => ({ kind: 'becomeMonarch' }) },
   // EDHREC cluster 131 — "the Ring tempts you" (CR 701.54).
   { re: /^the ring tempts you\.?$/i, build: () => ({ kind: 'ringTempts' }) },
+  // EDHREC cluster 132 — The Immortal Sun: "At the beginning of your draw step, draw an additional card."
+  { re: /^draw an additional card\.?$/i, build: () => ({ kind: 'draw', amount: 1, who: 'you' }) },
   // Control change (0.3.2 T3). Two printed shapes and no more.
   //
   // Silence is the safe answer here more than anywhere else in the compiler: a
@@ -4003,6 +4007,12 @@ const EFFECT_TEMPLATES = [
   {
     re: /^(?:you may )?cast spells this turn as though they had flash\.?$/i,
     build: () => ({ kind: 'flashThisTurn' })
+  },
+  // EDHREC cluster 132 — Teferi, Time Raveler's +1: "Until your next turn,
+  // you may cast sorcery spells as though they had flash."
+  {
+    re: /^until your next turn, you may cast sorcery spells as though they had flash\.?$/i,
+    build: () => ({ kind: 'flashUntilNextTurn', scope: 'sorcery' })
   },
   // EDHREC — Silence / Ranger-Captain of Eos: a cast lock on every other seat
   // for the rest of the turn, read by castForbiddenBySource at every cast site.
@@ -8009,7 +8019,7 @@ const classifyClause = (clause, card, index) => {
   // the compiler may only file a clause as `static` when the statics scan can
   // actually read it, and Nighthowler's "+X/+X, where X is …" is a shape
   // STATIC_RE's printed [+-]\d+ cannot see.
-  if ((powerBlockRestrictionOf(clause) || powerTriggerDoublerOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause) || activationHasteServed(clause) || namedActivationProhibitionServed(clause)) &&
+  if ((powerBlockRestrictionOf(clause) || powerTriggerDoublerOf(clause) || STATIC_RE.test(clause) || attachClauseServed(clause) || selfCountBoostServed(clause) || activationHasteServed(clause) || namedActivationProhibitionServed(clause) || activationProhibitionOf(clause) || castLimitClause(clause)) &&
       !/until end of turn/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
@@ -12531,6 +12541,9 @@ export const toMutations = (ability, ctx = {}) => {
       // per-turn state the cast-timing check reads.
       case 'flashThisTurn':
         out.push({ type: 'GRANT_FLASH_THIS_TURN', controller, sourceName: sourceCard?.name || null });
+        break;
+      case 'flashUntilNextTurn':
+        out.push({ type: 'GRANT_FLASH_UNTIL_NEXT_TURN', controller, scope: e.scope, sourceName: sourceCard?.name || null });
         break;
       case 'opponentsCantCastThisTurn':
         out.push({ type: 'FORBID_OPPONENT_CASTS_THIS_TURN', controller, scope: e.scope, sourceName: sourceCard?.name || null });

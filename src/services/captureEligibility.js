@@ -70,6 +70,9 @@ import {revealedHandCandidates} from '../engine/revealedHand';
 import {millDamageChoiceShape} from '../engine/punisherShape';
 import {discardDrawShape} from '../engine/discardDraw';
 import {hasOpposingEntryCopy,triggerStage} from '../engine/stackCopies';
+// EDHREC cluster 132 — a name choice may allow lands (Pithing Needle, Sorcerous
+// Spyglass: no `nonland`) as well as refuse them (Phyrexian Revoker).
+const nameFlagOk = request => request.nonland === undefined || typeof request.nonland === 'boolean';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' && value.length > 0;
@@ -246,7 +249,7 @@ const knownRequest = (state, key, request) => {
     if(request.deferredMutation?.mutation?.unearthed){
       const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
       const source=origin&&(state[origin.zoneKey]||[]).find(c=>c.instanceId===origin.cardId&&c.graveyardObjectId===origin.graveyardObjectId);
-      const choice=request.kind==='cardName'?request.nonland===true&&distinct(request.options)&&request.options.length>0:
+      const choice=request.kind==='cardName'?nameFlagOk(request)&&distinct(request.options)&&request.options.length>0:
         request.kind==='player'?distinct(request.playerOptions)&&request.playerOptions.length>0&&request.playerOptions.every(atTable):
           ['creatureType','cardType','color','mode','chapter'].includes(request.kind)&&distinct(request.options)&&request.options.length>0;
       return choice&&human(request.controller)&&text(request.cardId)&&text(request.cardName)&&request.chosen===null&&
@@ -287,7 +290,7 @@ const knownRequest = (state, key, request) => {
     if(request.deferredMutation?.mutation?.entryLifePayment!==undefined){
       const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
       const target=origin&&(state[origin.zoneKey]||[]).find(c=>c.instanceId===origin.cardId&&c.graveyardArrivalId===origin.graveyardArrivalId);
-      const choice=request.kind==='cardName'?request.nonland===true&&distinct(request.options)&&request.options.length>0:
+      const choice=request.kind==='cardName'?nameFlagOk(request)&&distinct(request.options)&&request.options.length>0:
         request.kind==='player'&&distinct(request.playerOptions)&&request.playerOptions.length>0&&request.playerOptions.every(atTable);
       return choice&&human(request.controller)&&text(request.cardId)&&text(request.cardName)&&request.chosen===null&&
         deferred.controller===request.controller&&mutation.type==='MOVE_CARD'&&mutation.to==='battlefield'&&mutation.controller===request.controller&&
@@ -299,7 +302,7 @@ const knownRequest = (state, key, request) => {
     }
     if(request.deferredMutation?.mutation?.keywordReturn==='undying'){
       const deferred=request.deferredMutation,mutation=deferred.mutation,origin=deferred.origin;
-      return request.kind==='cardName'&&request.nonland===true&&human(request.controller)&&text(request.cardId)&&
+      return request.kind==='cardName'&&nameFlagOk(request)&&human(request.controller)&&text(request.cardId)&&
         text(request.cardName)&&strings(request.options)&&request.options.length>0&&request.chosen===null&&
         atTable(deferred.controller)&&mutation.type==='MOVE_CARD'&&mutation.to==='battlefield'&&mutation.controller===request.controller&&
         mutation.entryCounters?.['+1/+1']===1&&Object.keys(mutation.entryCounters).length===1&&
@@ -365,7 +368,7 @@ const knownRequest = (state, key, request) => {
         finish?.controller===request.controller&&card(mutation.card)&&mutation.card.instanceId===entry.card.instanceId&&
         typeof mutation.fromExile==='boolean'&&distinct(mutation.previousStackIds);
     }
-    return request.kind === 'cardName' && request.nonland === true && human(request.controller) &&
+    return request.kind === 'cardName' && nameFlagOk(request) && human(request.controller) &&
       text(request.cardId) && text(request.cardName) && strings(request.options) && request.options.length > 0 &&
       request.chosen === null && record(entry) && card(entry.card) && entry.controller === request.controller &&
       record(entry.overrides) && (entry.context === undefined || record(entry.context)) &&

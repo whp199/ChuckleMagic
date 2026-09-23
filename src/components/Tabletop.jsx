@@ -98,7 +98,7 @@ import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
 import AdditionalCastCostModal from './AdditionalCastCostModal';
 import CardNameChoiceModal from './CardNameChoiceModal';
-import { namedActivationLockError } from '../engine/namedActivations';
+import { namedActivationLockError, withoutActivationLocks } from '../engine/namedActivations';
 import { escalateManaCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
 import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCostSpellTargetSpec, castTapSelection, escalateTapCost } from '../engine/abilities';
 import { pushPaidSpellToStack } from '../engine/castPayment';
@@ -5779,7 +5779,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         { ...addlChoice, chosenModes, targetCardId: stackItem.targetCardId }, { payment, checkTarget: true });
       if (!additionalPayment.ok) return { ...prev, logHistory: [...prev.logHistory,
         `[Rules] ${card.name}: ${additionalPayment.reason}`] };
-      if(!sandboxMode&&printedCastTimingProblem(card,prev,'player')){const why=printedCastTimingProblem(card,prev,'player');return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${card.name}: ${why}`] };}
+      // EDHREC cluster 132 — with the chosen X (Void Winnower's even mana value).
+      if(!sandboxMode&&printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player')){const why=printedCastTimingProblem({...card,xValue,xChosen:true},prev,'player');return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${card.name}: ${why}`] };}
       const discardChoice = castDiscardSelection(card, prev, 'player', addlChoice?.discardIds || [], addlChoice?.additionalCostChoices);
       const exileChoice = castExileSelection(card, prev, 'player', addlChoice?.exileIds || [], addlChoice?.additionalCostChoices);
       const exileCostLink=exileChoice.linked && exileChoice.ids.length ? stackItem.instanceId : null;
@@ -6817,7 +6818,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const beginAbilityActivation = (card, ability, chosen = {}, needIndex = 0, manualPayment = null, targetCardId = null) => {
     setAbilityPicker(null);
     const state = gameStateRef.current || gameState;
-    const namedLock = namedActivationLockError(card, computeStatics(state));
+    const namedLock = namedActivationLockError(card, computeStatics(state), ability);
     if (namedLock) { notifyRule(namedLock); return; }
     if(counterManaShape(ability)){
       setGameState(prev=>requestCounterMana(prev,card,ability,'player'));return;
@@ -7075,7 +7076,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     recordHistory();
     setGameState(prev => {
       if (!activationAbilityExists(card,ability,computeStatics(prev),prev)) return {...prev,logHistory:[...prev.logHistory,'[Rules] That permanent no longer has the selected ability.']};
-      const namedLock = namedActivationLockError(card, computeStatics(prev));
+      const namedLock = namedActivationLockError(card, computeStatics(prev), ability);
       if (namedLock) return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${namedLock}`] };
       let updated = { ...prev };
       const logs = [...prev.logHistory];
@@ -7116,7 +7117,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   const finalizeAbilityActivation = (card, ability, { payment = null, cost = null, chosen = {}, manaColor = null, targetCardId = null, targetCardIds = null, xValue = null } = {}) => {
-    const namedLock = namedActivationLockError(card, computeStatics(gameStateRef.current || gameState));
+    const namedLock = namedActivationLockError(card, computeStatics(gameStateRef.current || gameState), ability);
     if (namedLock) { notifyRule(namedLock); return; }
     if(ability.keyword==='equip'){
       const reason=equipActivationError(gameStateRef.current,card,'player',targetCardId,{ignoreTiming:sandboxMode,ability});
@@ -7178,7 +7179,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     setGameState(prev => {
       if (!activationAbilityExists(card,ability,computeStatics(prev),prev)) return {...prev,logHistory:[...prev.logHistory,'[Rules] That permanent no longer has the selected ability.']};
-      const namedLock = namedActivationLockError(card, computeStatics(prev));
+      const namedLock = namedActivationLockError(card, computeStatics(prev), ability);
       if (namedLock) return { ...prev, logHistory: [...prev.logHistory, `[Rules] ${namedLock}`] };
       let updated = { ...prev };
       const logs = [...prev.logHistory];
@@ -8055,8 +8056,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const staticsMap = computeStatics(state);
     const error = namedActivationLockError(card, staticsMap);
     if (!error) return null;
-    const unlocked = new Map(staticsMap);
-    unlocked.set(card.instanceId, { ...staticsMap.get(card.instanceId), namedActivationLockedBy: [] });
+    const unlocked = withoutActivationLocks(staticsMap, card.instanceId);
     const production = getManaProduction(card, { battlefield: state[`${side}Battlefield`],
       opponentBattlefields:opponentsOf(state,side).map(seat=>state[zoneKey(seat,'Battlefield')]||[]),
       commanderIdentity: commanderIdentity(state[`${side}CommandZone`]),

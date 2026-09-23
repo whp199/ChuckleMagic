@@ -2630,6 +2630,7 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     };
   }
   const isCreature = /\bcreature\b/i.test(stackItem.card?.typeLine || '');
+  const isArtifact = /\bartifact\b/i.test(stackItem.card?.typeLine || '');
   // Seeded for every seat at the table (the four-seat series, step 1B) —
   // `{ player, ai }` in that order at two seats, as before.
   const counts = withSpell.spellsCastThisTurn
@@ -2651,7 +2652,9 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
       [side]: {
         all: (counts[side]?.all || 0) + 1,
         noncreature: (counts[side]?.noncreature || 0) + (isCreature ? 0 : 1),
-        ...((fromExile || counts[side]?.fromExile) ? { fromExile: (counts[side]?.fromExile || 0) + (fromExile ? 1 : 0) } : {})
+        ...((fromExile || counts[side]?.fromExile) ? { fromExile: (counts[side]?.fromExile || 0) + (fromExile ? 1 : 0) } : {}),
+        // EDHREC cluster 132 — Ethersworn Canonist counts the nonartifact spells.
+        ...((isArtifact || counts[side]?.artifact) ? { artifact: (counts[side]?.artifact || 0) + (isArtifact ? 1 : 0) } : {})
       }
     }
   };

@@ -51,7 +51,7 @@ import {observeGraveyardArrivals} from './graveyardArrivals';
 import {setGraveyardReplacementApplier} from './graveyardReplacement';
 import { escapeCostOf, impendingOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
-import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource } from './statics';
+import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource, opponentLandEntersTappedSource } from './statics';
 import {enteringCreatureTypeLine} from './continuousTypes';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
@@ -1541,7 +1541,10 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     // measured, 0 of 761 cached cards read "onto the battlefield untapped".
     // Only `tapped: true` is a force, so 0.6.0 E9a's behaviour is unchanged.
     {
-      const evaluation = evaluateLandEntry(updated, cardToInsert, controller, overrides.tapped === true);
+      // EDHREC cluster 132 — an opponent's Archon of Emeria / Kismet taps it.
+      const landTappedBy = overrides.tapped === true ? null : opponentLandEntersTappedSource(updated, seat, cardToInsert);
+      if (landTappedBy) updated.logHistory = [...(updated.logHistory || []), `"${cardToInsert.name}" enters tapped ("${landTappedBy}").`];
+      const evaluation = evaluateLandEntry(updated, cardToInsert, controller, overrides.tapped === true || !!landTappedBy);
       // Apply tapped state + any life delta / AI auto-behavior
       if (evaluation.tapped !== cardToInsert.tapped) {
         cardToInsert = { ...cardToInsert, tapped: evaluation.tapped };
@@ -2283,6 +2286,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // EDHREC — Borne Upon a Wind / Emergence Zone: "You may cast spells
         // this turn as though they had flash." A per-seat flag for the turn,
         // read by hasInstantTimingPermission; the turn change clears it.
+        // EDHREC cluster 132 — Teferi, Time Raveler's +1: the seat casts
+        // sorceries as though they had flash until its next turn begins.
+        case 'GRANT_FLASH_UNTIL_NEXT_TURN': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          updated.flashUntilNextTurn = [...(updated.flashUntilNextTurn || []), { seat, scope: mut.scope || 'spells', source: mut.sourceName || null }];
+          logs.push(`${labelFor(seat)} may cast ${mut.scope === 'sorcery' ? 'sorcery ' : ''}spells as though they had flash until ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         case 'GRANT_FLASH_THIS_TURN': {
           const seat = asSeat(mut.controller || controller, 'player');
           updated.flashThisTurn = { ...(updated.flashThisTurn || {}), [seat]: mut.sourceName || true };

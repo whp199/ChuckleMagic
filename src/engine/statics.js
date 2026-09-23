@@ -42,14 +42,16 @@ import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
 import {abilityLossKey,hasHauntedOneGrant} from './grantedTriggers';
 import {effectTimestamp} from './effectTimestamps';
-import {turnOrdinal} from './phases';
+import {turnOrdinal, normalizeStep, isMainPhase} from './phases';
+import { spellManaValue } from './delayedMana';
+import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause } from './castLimitShape';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
 import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature} from './station';
 import { lifeGainProhibitionOf } from './lifeGainShape';
 import {combatAssignmentShape} from './combatAssignmentShape';
-import {namedActivationProhibitionServed} from './namedActivations';
+import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf} from './namedActivations';
 import {cardHasName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated } from './seats';
 
@@ -613,6 +615,8 @@ export const ownLandsEveryTypeOf = (sentence) =>
  * null. Lands are read but not applied: their entry has its own path.
  */
 export const entersTappedTypesOf = (sentence) => {
+  // EDHREC cluster 132 — "Nonbasic lands your opponents control enter tapped." (Archon of Emeria).
+  if (/^nonbasic lands your opponents control enter tapped$/i.test(String(sentence || '').trim().replace(/\.$/, ''))) return ['nonbasic land'];
   const m = String(sentence || '').trim().replace(/\.$/, '').match(/^((?:artifacts|creatures|enchantments|lands)(?:,? (?:and )?(?:artifacts|creatures|enchantments|lands))*) your opponents control enter tapped$/i);
   return m ? m[1].toLowerCase().replace(/\band\b/g, ',').split(/[\s,]+/).filter(Boolean).map(t => t.replace(/s$/, '')) : null;
 };
@@ -632,7 +636,31 @@ export const opponentEntersTappedSource = (state, seat, card) => {
     for (const source of state[zoneKey(side, 'Battlefield')] || []) {
       if (!source || source.phasedOut) continue;
       const types = printedLines(source).map(entersTappedTypesOf).find(Boolean);
-      if (!types || !types.some(t => t !== 'land' && new RegExp(`\\b${t}\\b`).test(typeLine))) continue;
+      if (!types || !types.some(t => !/\bland$/.test(t) && new RegExp(`\\b${t}\\b`).test(typeLine))) continue;
+      if (statics === null) statics = computeStatics(state);
+      if (hasLostAllAbilities(statics, source)) continue;
+      return source.name;
+    }
+  }
+  return null;
+};
+
+/**
+ * EDHREC cluster 132 — a land's entry under an opponent's "lands … enter
+ * tapped" (Kismet) or "nonbasic lands … enter tapped" (Archon of Emeria).
+ * Returns the source name or null; the land entry forces it tapped (a shock
+ * land's pay-2-life choice is then moot).
+ */
+export const opponentLandEntersTappedSource = (state, seat, land) => {
+  const typeLine = String(land?.typeLine || '');
+  if (!/\bland\b/i.test(typeLine)) return null;
+  let statics = null;
+  for (const side of seatsOf(state)) {
+    if (side === seat) continue;
+    for (const source of state[zoneKey(side, 'Battlefield')] || []) {
+      if (!source || source.phasedOut) continue;
+      const types = printedLines(source).map(entersTappedTypesOf).find(Boolean) || [];
+      if (!types.some(t => t === 'land' || (t === 'nonbasic land' && !/\bbasic\b/i.test(typeLine)))) continue;
       if (statics === null) statics = computeStatics(state);
       if (hasLostAllAbilities(statics, source)) continue;
       return source.name;
@@ -736,7 +764,59 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
     if (lock.scope === 'creature' && !creature) continue;
     return { name: lock.source, controller: lock.seat, why: 'lock', scope: lock.scope, ...(lock.self ? { self: true } : {}) };
   }
+  // EDHREC cluster 132 — the printed cast limits: a count limit binds every
+  // seat, its controller's too (Archon of Emeria, Deafening Silence,
+  // Ethersworn Canonist); Teferi's sorcery timing and Void Winnower's even
+  // mana value bind the other seats. An X spell whose X is not chosen yet is
+  // allowed while some X gives an odd mana value (the commit checks again,
+  // with `xChosen`).
+  const counts = state.spellsCastThisTurn?.[seat] || {};
+  const artifact = /\bartifact\b/i.test(String(card.typeLine || ''));
+  for (const other of seatsOf(state)) {
+    for (const source of state[zoneKey(other, 'Battlefield')] || []) {
+      const lines = printedLines(source);
+      const limit = lines.map(castCountLimitOf).find(Boolean);
+      const sorceryOnly = other !== seat && lines.some(sorceryOnlyCastOf);
+      const evenLock = other !== seat && lines.some(evenManaValueCastLockOf);
+      if ((!limit && !sorceryOnly && !evenLock) || !live(source)) continue;
+      if (limit) {
+        const cast = limit.scope === 'spells' ? (counts.all || 0)
+          : limit.scope === 'noncreature' ? (creature ? 0 : (counts.noncreature || 0))
+          : (artifact ? 0 : (counts.all || 0) - (counts.artifact || 0));
+        if (cast >= 1) return { name: source.name, controller: other, why: 'limit', scope: limit.scope };
+      }
+      if (sorceryOnly && state.currentPhase) {
+        const sorceryTime = state.activePlayer === seat && isMainPhase(normalizeStep(state.currentPhase)) &&
+          !(state.stack || []).length && !state.pendingResolutionCast;
+        if (!sorceryTime) return { name: source.name, controller: other, why: 'sorcery' };
+      }
+      if (evenLock) {
+        // An X is chosen only where a commit site says so (`xChosen`): an
+        // xValue left on a card from an earlier cast is not this cast's X.
+        const xs = (String(card.manaCost || '').match(/\{X\}/gi) || []).length;
+        const mv = spellManaValue(card.xChosen ? card : { ...card, xValue: 0 });
+        if (!(xs % 2 === 1 && !card.xChosen) && mv % 2 === 0) return { name: source.name, controller: other, why: 'evenMv', mv };
+      }
+    }
+  }
   return null;
+};
+
+/** EDHREC cluster 132 — the live cast restrictions on `seat` (the model's prompt, the held-instant advice). */
+export const castRestrictionsFor = (state, seat) => {
+  if (!state || !seat) return [];
+  const statics = computeStatics(state), out = [];
+  for (const other of seatsOf(state)) for (const source of state[zoneKey(other, 'Battlefield')] || []) {
+    if (source.phasedOut || hasLostAllAbilities(statics, source)) continue;
+    for (const line of printedLines(source)) {
+      const limit = castCountLimitOf(line);
+      if (limit) out.push({ kind: 'limit', scope: limit.scope, name: source.name, controller: other });
+      if (other !== seat && sorceryOnlyCastOf(line)) out.push({ kind: 'sorcery', name: source.name, controller: other });
+      if (other !== seat && evenManaValueCastLockOf(line)) out.push({ kind: 'evenMv', name: source.name, controller: other });
+      if (other !== seat && evenManaValueBlockLockOf(line)) out.push({ kind: 'evenBlock', name: source.name, controller: other });
+    }
+  }
+  return out;
 };
 
 /**
@@ -750,16 +830,11 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
 export const activationForbiddenBySource = (state, seat, source) => {
   const active = state?.activePlayer;
   if (!active || active === seat || !source) return null;
-  let statics = null;
-  for (const card of state[zoneKey(active, 'Battlefield')] || []) {
-    if (!card || card.phasedOut) continue;
-    if (!printedLines(card).some(s => cantCastDuringMyTurnOf(s) === 'spellsAndAbilities')) continue;
-    if (statics === null) statics = computeStatics(state);
-    if (hasLostAllAbilities(statics, card)) continue;
-    if (!/\b(?:artifact|creature|enchantment)\b/i.test(effectiveTypeLine(source, statics))) continue;
-    return { name: card.name, controller: active };
-  }
-  return null;
+  // EDHREC cluster 132 — read from the lock stamped by computeStatics: the
+  // battlefield permanents of the other seats (a card's cycling from the hand
+  // is not an ability of a creature, CR 109.2).
+  const lock = (computeStatics(state).get(source.instanceId)?.activationProhibitedBy || []).find(l => l.why === 'turn');
+  return lock ? { name: lock.name, controller: lock.controller } : null;
 };
 
 export const staticClauses = (card) => {
@@ -1918,6 +1993,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // releases every matching card immediately. Never stamp the cards themselves:
   // removing, blinking, renaming, or phasing the source must rebuild the answer.
   const namedLocks = liveSources.filter(c => c.chosenCardName && staticClauses(c).some(namedActivationProhibitionServed));
+  // EDHREC cluster 132 — Pithing Needle's "unless they're mana abilities".
+  const namedScope = source => namedActivationScopeOf(staticClauses(source).find(namedActivationProhibitionServed));
   if (namedLocks.length) {
     const cards = ['Battlefield', 'Hand', 'Graveyard', 'Exile', 'Library'].flatMap(zone => allOf(state, zone));
     cards.push(...seatsOf(state).flatMap(side => commanderEntries(state[zoneKey(side, 'CommandZone')]).map(entry=>entry.commander)));
@@ -1925,7 +2002,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       if (!card?.instanceId) continue;
       const locks = namedLocks.filter(source => cardHasName(card, source.chosenCardName));
       if (locks.length) ensure(card.instanceId).namedActivationLockedBy = locks.map(source => ({
-        instanceId: source.instanceId, name: source.name, chosenCardName: source.chosenCardName
+        instanceId: source.instanceId, name: source.name, chosenCardName: source.chosenCardName, scope: namedScope(source)
       }));
     }
   }
@@ -2092,6 +2169,50 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           if(shape.kind==='sourcePower'&&Number.isFinite(sourcePower))rec.minBlockerPower=Math.max(rec.minBlockerPower??-Infinity,sourcePower);
           if(shape.kind==='powerPair')rec.powerBlockRestrictions=[...(rec.powerBlockRestrictions||[]),shape];
         }
+      }
+    }
+  }
+  // EDHREC cluster 132 — the type locks (Cursed Totem, Null Rod, Damping
+  // Matrix, Linvala, Karn, The Immortal Sun) and Grand Abolisher's ability
+  // half, stamped on the BATTLEFIELD permanents they lock: "abilities of
+  // creatures" are abilities of creature permanents (CR 109.2), so cycling or
+  // ninjutsu from the hand stays legal. After every type edit, so an animated
+  // land or a crewed Vehicle is seen as the creature it is.
+  {
+    const locks=[];
+    for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+      if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+      for(const line of printedLines(source)){
+        const shape=activationProhibitionOf(line);
+        if(shape)locks.push({...shape,seat:side,source,text:line});
+        if(side===state?.activePlayer&&cantCastDuringMyTurnOf(line)==='spellsAndAbilities')
+          locks.push({types:['artifact','creature','enchantment'],opponentsOnly:true,scope:'all',why:'turn',seat:side,source,text:line});
+      }
+    }
+    if(locks.length)for(const side of seatsOf(state))for(const card of state?.[zoneKey(side,'Battlefield')]||[]){
+      if(card.phasedOut)continue;
+      const typeLine=effectiveTypeLine(card,out);
+      for(const lock of locks){
+        if(lock.opponentsOnly&&lock.seat===side)continue;
+        if(!lock.types.some(t=>new RegExp(`\\b${t}\\b`,'i').test(typeLine)))continue;
+        const rec=ensure(card.instanceId);
+        rec.activationProhibitedBy=[...(rec.activationProhibitedBy||[]),{instanceId:lock.source.instanceId,name:lock.source.name,
+          controller:lock.seat,scope:lock.scope,text:lock.text,...(lock.why?{why:lock.why}:{})}];
+      }
+    }
+  }
+  // EDHREC cluster 132 — Void Winnower: "Your opponents can't block with
+  // creatures with even mana values." A face-down creature or a token that
+  // copies nothing has mana value 0, which is even.
+  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities||!printedLines(source).some(evenManaValueBlockLockOf))continue;
+    for(const other of seatsOf(state)){
+      if(other===side)continue;
+      for(const c of state?.[zoneKey(other,'Battlefield')]||[]){
+        if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
+        const mv=c.faceDown||c.isFaceDown?0:spellManaValue({...c,xValue:0});
+        // Its own stamp, not `cantBlock`: a restriction checked only as blocks are declared (CR 509.1b).
+        if(mv%2===0)ensure(c.instanceId).evenBlockLockBy=source.name;
       }
     }
   }
@@ -3002,6 +3123,9 @@ export const ownsStaticGrant = (card) => {
   if(printedLines(card).some(line=>powerBlockRestrictionOf(line)||sharedCreatureTypeAnthemOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;
+  // EDHREC cluster 132 — the type locks, read by the stamp in computeStatics;
+  // the cast limits, read by castForbiddenBySource and the block stamp.
+  if (printedLines(card).some(s => !!activationProhibitionOf(s) || castLimitClause(s))) return true;
   if (printedLines(card).some(line => CANT_REATTACK_RE.test(line.trim()))) return true;
   // Deck D — "Your opponents can't gain life." (Archfiend of Despair) and
   // its siblings, read by every life-gain writer through lifeGain.js.

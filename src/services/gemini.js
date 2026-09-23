@@ -49,7 +49,7 @@ import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, tri
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
-import { computeStatics } from '../engine/statics';
+import { computeStatics, castRestrictionsFor } from '../engine/statics';
 import { wardCosts } from '../engine/targeting';
 import { record } from './debugLog';
 import { getOpponent, personaKnobs } from './opponents';
@@ -309,6 +309,22 @@ export const dialogueInstruction = (talkLevel) => {
   return 'A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.';
 };
 
+// EDHREC cluster 132 — one line per printed cast limit on the AI seat (the
+// engine refuses the cast either way; this is so the model need not guess).
+const castLimitNote = (gameState) => {
+  const rows = castRestrictionsFor(gameState, 'ai');
+  if (!rows.length) return '';
+  const cast = gameState.spellsCastThisTurn?.ai || {};
+  return '\nCAST RESTRICTIONS:' + rows.map(r => {
+    const who = `${labelFor(r.controller)}'s ${r.name}`;
+    if (r.kind === 'limit' && r.scope === 'nonartifact') return `\n- ${who}: once you have cast a nonartifact spell this turn you can't cast another (you have cast ${(cast.all || 0) - (cast.artifact || 0)}).`;
+    if (r.kind === 'limit') return `\n- ${who}: each player can't cast more than one ${r.scope === 'noncreature' ? 'noncreature ' : ''}spell each turn (you have cast ${r.scope === 'noncreature' ? (cast.noncreature || 0) : (cast.all || 0)} this turn).`;
+    if (r.kind === 'sorcery') return `\n- ${who}: you may CAST_SPELL only in your own main phase with an empty stack; at any other time it is refused.`;
+    if (r.kind === 'evenMv') return `\n- ${who}: you can't cast spells with an even mana value (0, 2, 4, …; X counts toward it).`;
+    return `\n- ${who}: your creatures with an even mana value can't block.`;
+  }).join('');
+};
+
 export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'chatty' } = {}) => {
   const {
     aiHand,
@@ -342,6 +358,8 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       : ownTurn && stepNow === 'declareAttackers'
         ? 'Your DECLARE ATTACKERS step: DECLARE_ATTACK with each untapped creature that is not summoning sick, or PASS_PHASE to attack with nothing. No lands and no sorcery-speed spells now.'
         : `A PRIORITY WINDOW${ownTurn ? ` in your ${stepLabelOf(stepNow) || currentPhase} step` : ` on ${labelFor(activePlayer)}'s turn`}${stackEmpty ? '' : ' with something on the stack'}: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. With nothing worth doing, return "actions": [].`)
+    // EDHREC cluster 132 — the printed cast limits that bind this seat.
+    + castLimitNote(gameState)
     // EDHREC cluster 121 — banding, said only to a seat that has a creature with it.
     + (ownTurn && ['main1', 'declareAttackers'].includes(stepNow) && (aiBattlefield || []).some(c => hasBanding(c))
       ? '\nBANDING: creatures with banding may attack in a band — give each member\'s DECLARE_ATTACK the same "band" label (e.g. "band": "1"): any number with banding and at most one without, all attacking the same target. A band is blocked as a group, and you divide each blocker\'s damage among the band.'
@@ -412,6 +430,8 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       // Faceoff 2026-09-15 — thirteen refused attacks in one game were creatures
       // cast that turn; the line now says so where the model reads the creature.
       if (c.summoningSickness && /\bcreature\b/i.test(c.permanentAddedTypes ? effectiveTypeLine(c, boardStatics) : (c.typeLine || '')) && !hasKeywordWithStatics(c, 'haste', boardStatics)) desc += ' | SUMMONING SICK: cannot attack or use {T} abilities this turn';
+      // EDHREC cluster 132 — Void Winnower's even-mana-value creatures.
+      if (boardStatics?.get?.(c.instanceId)?.evenBlockLockBy) desc += ` | CAN'T BLOCK ("${boardStatics.get(c.instanceId).evenBlockLockBy}")`;
       if (c.tapped) desc += ' (TAPPED)';
       if(c.mustBlockThisTurn)desc+=' (MUST BLOCK THIS TURN IF ABLE)';
       desc += counterNote(c);
@@ -576,6 +596,10 @@ ${(() => {
   const held = (aiHand || []).filter(c =>
     (c.typeLine || '').toLowerCase().includes('instant') || /\bflash\b/i.test(c.rulesText || ''));
   if (held.length === 0) return 'None. Spend your mana freely this turn.';
+  // EDHREC cluster 132 — Teferi, Time Raveler: no other turn to answer on.
+  const sorceryLock = castRestrictionsFor(gameState, 'ai').find(r => r.kind === 'sorcery');
+  if (sorceryLock) return held.map(c => `"${c.name}" — ${c.manaCost || '0'}`).join('\n') +
+    `\n${labelFor(sorceryLock.controller)}'s ${sorceryLock.name} lets you cast spells only in your own main phase with an empty stack, so these cannot be held for another turn: cast them now or keep them.`;
   return held.map(c => `"${c.name}" — ${c.manaCost || '0'}`).join('\n') +
     `\nYou now receive priority whenever the player casts something, so these can be held for their turn.
 DO NOT cast them at sorcery speed into an empty stack — a Counterspell cast with nothing to counter is thrown away.
