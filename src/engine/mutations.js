@@ -2044,6 +2044,12 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             break;
           }
 
+          // EDHREC cluster 130 — a destroy acts only on a permanent (CR 400.7):
+          // the second of two destroy modes aimed at one Sol Ring finds it in
+          // the graveyard and does nothing.
+          if (mut.destroy && foundZone && !foundZone.endsWith('Battlefield') && foundZone !== 'stack' && foundZone !== 'resolving') {
+            logs.push(`"${foundCard.name}" is no longer on the battlefield — it is not destroyed again.`); break;
+          }
           if (foundZone?.endsWith('Battlefield') && mut.destroy && to==='graveyard') {
             if (hasKeywordWithStatics(foundCard,'indestructible',computeStatics(updated))) {
               logs.push(`"${foundCard.name}" is indestructible and is not destroyed.`); break;
@@ -4431,7 +4437,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // Restriction check. A counter that cannot legally hit what it is
           // pointed at does nothing — countering the WRONG spell is worse than
           // countering none, and much harder to spot in a log.
-          if (filter && !matchesCounterFilter(target, filter, updated)) {
+          if (filter && !matchesCounterFilter(target, filter, updated, asSeat(controller, 'player'))) {
             logs.push(`"${target.card?.name || 'The spell'}" is not a legal target for this counter (${filterText || 'restricted'}); nothing is countered.`);
             break;
           }
@@ -5121,6 +5127,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             if (filter.types && filter.types.length > 0 &&
                 !filter.types.some(t => tl.includes(String(t).toLowerCase()))) return false;
             if (filter.attacking && !c.attacking) return false;
+            if (filter.tokensOnly && !c.isToken) return false;
+            if (filter.nontoken && c.isToken) return false;
             return true;
           };
           let moved = 0;
@@ -5196,6 +5204,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               const names = creatureTypeNames(c, wipeStatics).map(t => String(t).toLowerCase());
               if (filter.notSubtypes.some(t => names.includes(String(t).toLowerCase()))) return false;
             }
+            // EDHREC cluster 130 — "Dragon creatures" (Crux of Fate) and
+            // "tapped / untapped creatures" (Split Up).
+            if (filter.subtypes && filter.subtypes.length > 0) {
+              const names = creatureTypeNames(c, wipeStatics).map(t => String(t).toLowerCase());
+              if (!filter.subtypes.some(t => names.includes(String(t).toLowerCase()))) return false;
+            }
+            if (filter.tapped !== undefined && !!c.tapped !== filter.tapped) return false;
             if (filter.mvMax !== undefined && spellManaValue({ ...c, xValue: 0 }) > filter.mvMax) return false;
             // EDHREC cluster 65 — All Is Dust: "permanents … that are one or more colors".
             if (filter.colored && cardColors(c, wipeStatics).size === 0) return false;

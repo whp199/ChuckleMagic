@@ -44,7 +44,7 @@ import { generateDummyActions, generateDummyResponse } from './dummyAi';
 import {allocatedManaShape} from '../engine/allocatedMana';
 import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
   escalateManaCost, spreeModalOf,
-  additionalCastCostOptions, castableFromExile, graveyardCastOptions, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause } from '../engine/abilities';
+  additionalCastCostOptions, castableFromExile, graveyardCastOptions, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause, entwineManaCost, modalChoiceRange } from '../engine/abilities';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
@@ -233,6 +233,19 @@ const additionalCastPrompt = state => {
     // EDHREC cluster 115 — the mana escalate and the spree's per-mode costs.
     const escalateMana = escalateManaCost(card);
     if (escalateMana) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": escalate — ${formatManaCost(escalateMana)} more mana for each mode beyond the first, added to the cost you pay.`);
+    // EDHREC cluster 130 — a Confluence's repeated modes are separate indices,
+    // entwine's cost, and a mode count that grows with a creature type.
+    const modalClause = soleModalClause(card);
+    if (modalClause?.repeatModes) {
+      const n = modalClause.choose;
+      escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": choose exactly ${n} indices; a printed mode may be taken more than once, so each has ${n} indices — ${modalClause.modes.map((m, i) => `${i} = ${m.text}`).join('; ')}.`);
+    }
+    const entwine = entwineManaCost(card);
+    if (entwine) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": entwine — choose every mode for ${formatManaCost(entwine)} more, added to the cost you pay.`);
+    if (modalClause?.modeBonus) {
+      const range = modalChoiceRange(modalClause, state, 'ai');
+      escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": you may choose ${range.max === range.min ? range.min : `${range.min} to ${range.max}`} mode(s) right now.`);
+    }
     const spree = spreeModalOf(card);
     if (spree) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": spree — each chosen mode adds its own cost (${spree.modeCosts.map((c, i) => `mode ${i}: ${c}`).join(', ')}); this card is cast with one mode.`);
     const escalate = escalateTapCost(card);

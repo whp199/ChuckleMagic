@@ -47,6 +47,10 @@ export const splitFaceCard = (card, index) => {
   const next = { ...card, name: face.name, typeLine: face.typeLine || physical.typeLine, manaCost: face.manaCost || '',
     cmc: spellManaValue({ manaCost: face.manaCost || '', xValue: 0 }), rulesText: face.rulesText || '', keywords: [...(face.keywords || [])],
     castFace: index, splitPhysical: physical };
+  // EDHREC cluster 130 — the half on the stack is its own colour (CR 709.3b):
+  // Wear is red, not red and white. Its face's colours, or its cost's.
+  if (Array.isArray(face.colors) && face.colors.length) next.colors = [...face.colors];
+  else { delete next.colors; delete next.color; }
   delete next.cardFaces;
   delete next.layout;
   delete next.chosenHalf;

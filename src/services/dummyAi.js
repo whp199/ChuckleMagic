@@ -29,7 +29,8 @@ import {allocatedManaShape} from '../engine/allocatedMana';
 import {requestAllocatedMana,automaticManaAllocation,manaAllocationYield} from '../engine/manaAllocation';
 import {applyManaTapPlan,payManaPool} from '../engine/manaPool';
 import {manuallyActivatedAbilities,manaAbilityChoices,matchesSearchFilter} from '../engine/abilities';
-import { cloneShapeOf, compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOptions, castDiscardSelection, graveyardVariableSpec } from '../engine/abilities';
+import { cloneShapeOf, compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOptions, castDiscardSelection, graveyardVariableSpec, soleKeepSacrifice, sacrificePool } from '../engine/abilities';
+import { soleCounterUnlessPay } from '../engine/counterTax';
 import { graveyardVariablePicks } from '../engine/graveyardVariable';
 import { fixedTargetLegal, fixedTargetCandidates } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } from '../engine/abilities';
@@ -41,12 +42,12 @@ import { chargeCountersOf, stationThresholds } from '../engine/station';
 import { spellManaValue } from '../engine/delayedMana';
 import { hasBanding } from '../engine/banding';
 import {printedCastTimingProblem} from '../engine/castingTiming';
-import { allowedModes } from './modeChoice';
+import { allowedModes, modeVeto } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, candidatesFor as candidatesForCost } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { effectiveCost, computeStatics } from '../engine/statics';
 import { effectiveStats } from '../engine/statics';
-import { escalateManaCost, spreeModalOf } from '../engine/abilities';
+import { escalateManaCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
 import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
 import { isLifeLocked } from '../engine/playerProtection';
 import { normalizeStep, COMBAT_STEPS } from '../engine/phases';
@@ -826,7 +827,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       };
       // One mode pays no escalate cost. This is only an initial mana check;
       // the actual subset and every tap are planned jointly below.
-      let { payment, xValue, castChoices } = planPayment(escalating ? { chosenModes: [0] } : {});
+      // EDHREC cluster 130 — a mode-counted additional cost (escalate, spree,
+      // entwine) is priced with one mode first; more are added below.
+      let { payment, xValue, castChoices } = planPayment(escalating || escalateManaCost(card) || spreeModalOf(card) || (entwineManaCost(card) && soleModalClause(card)) ? { chosenModes: [0] } : {});
       if (payment?.ok) {
         if (groupedSpellTargets(card)) {
           const targetGroups=chooseGroupedTargets(gameState,card,'ai');
@@ -984,12 +987,40 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // still rests on the veto, which refuses it when it is self-harming.
           // Decision effects have no speculative mutation batch. Their
           // continuation is useful when the selected library has a card.
+          // EDHREC cluster 130 — an edict mode is worth it when an opponent has
+          // something it would sacrifice; a counter-unless-pay mode when it has
+          // a spell to aim at.
+          const edictBites = mode => { const ks = soleKeepSacrifice(mode);
+            return !!ks && opponentsOf(gameState, 'ai').some(seat => sacrificePool(gameState[zoneKey(seat, 'Battlefield')], ks.filter || 'creature', { nontoken: !!ks.nontoken, staticsMap: modalStatics }).length > 0); };
           const decisionChoices = viable.filter(v => (opponentImpulseChoice(modal.modes[v.index]) &&
             (gameState[zoneKey(v.targetId,'Library')] || []).length > 0)||
-            changeTargetSpec(modal.modes[v.index])&&protectiveChangeTarget(gameState,gameState.stack.find(item=>item.instanceId===v.targetId),'ai'));
+            changeTargetSpec(modal.modes[v.index])&&protectiveChangeTarget(gameState,gameState.stack.find(item=>item.instanceId===v.targetId),'ai')||
+            edictBites(modal.modes[v.index]) || (soleCounterUnlessPay([modal.modes[v.index]]) && !!v.targetId));
           let picked = [...allowed, ...decisionChoices].sort((a,b)=>a.index-b.index).slice(0, max);
           // EDHREC cluster 115 — a mana escalate or a spree charges per mode; the practice seat casts one mode.
           if (escalateManaCost(card) || spreeModalOf(card)) picked = picked.slice(0, 1);
+          // EDHREC cluster 130 — entwine is not paid by the practice seat: its printed count.
+          if (entwineManaCost(card)) picked = picked.slice(0, Number.isInteger(modal.choose) ? modal.choose : 1);
+          // EDHREC cluster 130 — a Confluence's copies are judged TOGETHER: three
+          // "1 damage to each creature" can wipe the seat's own board though one
+          // alone does not. The last copy goes while the whole is self-harm.
+          if (modal.repeatModes) {
+            const together = list => modalMutations(modal, list.map(p => p.index),
+              { controller: 'ai', sourceCard: { ...card, xValue }, state: gameState, targetId: list.find(p => p.targetId)?.targetId },
+              Object.fromEntries(list.filter(p => p.targetId).map(p => [p.index, p.targetId])));
+            const pool = [...allowed, ...decisionChoices].sort((a, b) => a.index - b.index);
+            let set = picked.slice();
+            for (let guard = 0; guard < 12 && set.length; guard++) {
+              const veto = modeVeto(gameState, together(set), 'ai');
+              if (!veto.blank && !veto.selfHarm) break;
+              const byGroup = modal.modes[set[set.length - 1].index].repeatOf;
+              const dropAt = set.map(p => modal.modes[p.index].repeatOf).lastIndexOf(byGroup);
+              set = set.filter((_, i) => i !== dropAt);
+              const refill = pool.find(p => !set.includes(p) && modal.modes[p.index].repeatOf !== byGroup);
+              if (refill && set.length < Math.max(1, min)) set = [...set, refill].sort((a, b) => a.index - b.index);
+            }
+            picked = set;
+          }
           if (escalating) {
             const useful = picked;
             picked = [];
@@ -1279,6 +1310,31 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
 // executor refuses it. The first plan this seat can pay in full, in the
 // planner's order: the mana branch when the mana is there, the life when it
 // is not and the life is; null when neither is, and the spell is kept.
+// EDHREC cluster 130 — the other modes of a "choose two" counter, beside the
+// counter mode: an untargeted mode, or a targeted one aimed where its polarity
+// says (Cryptic Command's bounce at an opponent's best permanent), each passed
+// through the same simulated veto the main-phase picker uses. Null when the
+// count cannot be filled.
+const fillResponseModes = (gameState, card, modal, counterMode, count) => {
+  const specs = modalTargetSpecs(card) || [];
+  const statics = computeStatics(gameState);
+  const entries = [];
+  specs.forEach((spec, index) => {
+    if (index === counterMode) return;
+    if (!spec) { entries.push({ index, targetId: null }); return; }
+    if ((spec.zone && spec.zone !== 'battlefield') || spec.max !== undefined) return;
+    // Seat order from the mode's polarity, the biggest first within each seat.
+    const target = aimSeats(spec, modal.modes[index].effects, 'ai', gameState)
+      .flatMap(seat => (gameState[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut)
+        .sort((a, b) => (b.cmc || 0) - (a.cmc || 0)).map(c => ({ c, seat })))
+      .find(({ c, seat }) => spec.legal(c, statics, gameState) && canTarget(card, 'ai', c, seat, statics));
+    if (target) entries.push({ index, targetId: target.c.instanceId });
+  });
+  const allowed = allowedModes(gameState, entries.map(e => ({ ...e,
+    mutations: modalMutations(modal, [e.index], { controller: 'ai', sourceCard: card, state: gameState, targetId: e.targetId }) })), 'ai');
+  return allowed.length >= count ? allowed.slice(0, count).map(({ index, targetId }) => ({ index, targetId })) : null;
+};
+
 // EDHREC cluster 129 — a response cast as one FACE (an instant Adventure, a
 // modal back face) names it on the action, as the main-phase casts do.
 const faceOf = card => card?.castFace != null ? { castFace: card.castFace } : {};
@@ -1376,7 +1432,7 @@ export const generateDummyResponse = (gameState) => {
   // Wild on its controller's board, Mistrise Village's stamp) is not worth a
   // counter; the seat keeps it for the next one.
   if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.isAbility && !top.card?.isAbility && !top.countered && !spellCantBeCountered(gameState, top)) {
-    let counter = null, counterMode = null;
+    let counter = null, counterMode = null, counterExtras = [];
     for (const option of options.spells) {
       if (!/counter target/.test(text(option.card))) continue;
       // EDHREC cluster 120 — a pitched counter (Force of Will) costs two
@@ -1387,7 +1443,12 @@ export const generateDummyResponse = (gameState) => {
         const mode = (modalTargetSpecs(option.card) || []).findIndex(spec => spec?.counterFilter &&
           zoneTargetCandidates(gameState,spec,'ai').some(c => c.instanceId === top.instanceId));
         if (mode < 0) continue;
-        counterMode = mode;
+        // EDHREC cluster 130 — a "choose two" counter (Cryptic Command,
+        // Silumgar's Command) needs its other modes filled too.
+        const { min } = modalChoiceRange(modal, gameState, 'ai');
+        const extras = min > 1 ? fillResponseModes(gameState, option.card, modal, mode, min - 1) : [];
+        if (!extras) continue;
+        counterMode = mode; counterExtras = extras;
       }
       counter = option; break;
     }
@@ -1398,7 +1459,10 @@ export const generateDummyResponse = (gameState) => {
         actions: [{
           type: 'CAST_SPELL',
           cardId: counter.card.instanceId, ...faceOf(counter.card),
-          ...(counterMode === null ? {targetCardId:top.instanceId} : {chosenModes:[counterMode],targetCardIds:[top.instanceId]}),
+          ...(counterMode === null ? {targetCardId:top.instanceId} : (() => {
+            const picks = [{ index: counterMode, targetId: top.instanceId }, ...counterExtras].sort((a, b) => a.index - b.index);
+            return { chosenModes: picks.map(p => p.index), targetCardIds: picks.flatMap(p => p.targetId ? [p.targetId] : []) };
+          })()),
           ...(counter.pitched ? { pitched: true } : responseCastChoices(gameState, counter.card))
         }]
       };

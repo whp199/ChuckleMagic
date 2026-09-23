@@ -8,12 +8,40 @@ export const withinControllerGraveyard = (state, card, controller = null) => {
   return !!side && spellManaValue(controller ? card : { ...card, xValue:0 }) <= (state[zoneKey(side, 'Graveyard')] || []).length;
 };
 
-export const matchesCounterFilter = (item, filter = { any:true }, state = null) => {
+// EDHREC cluster 130 — everything a stack item aims at: its targets, each
+// mode's target, each damage target.
+const aimedIdsOf = (item) => {
+  const ids = new Set();
+  const push = id => { if (id !== null && id !== undefined && id !== '') ids.add(id); };
+  (item?.targetCardIds || []).forEach(push);
+  (item?.targetGroups || []).forEach(g => push(g?.targetId));
+  (item?.modeTargets || []).forEach(t => push(t?.targetId));
+  (item?.damageTargets || []).forEach(t => push(t?.targetId));
+  push(item?.targetCardId);
+  return [...ids];
+};
+
+export const matchesCounterFilter = (item, filter = { any:true }, state = null, counterController = null) => {
   const card = item?.card || {};
   const ability = !!(item?.isAbility || item?.isTrigger || card.isAbility || card.isTrigger || /^(?:Activated|Triggered) Ability$/i.test(card.typeLine || ''));
   if (filter.abilityOnly) return ability;
   if (ability) return !!filter.allowAbilities;
   if (filter.color && !cardColors(card).has(filter.color)) return false;
+  // EDHREC cluster 130 — "multicolored spell" (Null Elemental Blast),
+  // "monocolored", "colorless".
+  if (filter.colorCount) {
+    const n = cardColors(card).size;
+    if (filter.colorCount === 'multicolored' ? n < 2 : filter.colorCount === 'monocolored' ? n !== 1 : n !== 0) return false;
+  }
+  // EDHREC cluster 130 — "spell that targets you" (Dawn Charm) and "spell that
+  // targets a permanent you control" (Rebuff the Wicked): unanswerable without
+  // the countering player, so no.
+  if (filter.targetsController || filter.targetsControllerPermanent) {
+    if (!counterController || !state) return false;
+    const ids = aimedIdsOf(item);
+    if (filter.targetsController && !ids.includes(counterController)) return false;
+    if (filter.targetsControllerPermanent && !ids.some(id => seatOfPermanent(state, id) === counterController)) return false;
+  }
   if (filter.controllerGraveyardCap && !withinControllerGraveyard(state, card, item.controller)) return false;
   // EDHREC — "spell with mana value N" (Mental Misstep): an exact mana value.
   if (filter.mvExact !== undefined && spellManaValue(card) !== filter.mvExact) return false;
@@ -29,5 +57,5 @@ export const counterTargetSpec = (ability, excludeStackId = null) => {
   // EDHREC — the counter-unless-pay tax aims the same way; its rung decides.
   if (effects.length !== 1 || !['counterSpell', 'counterUnlessPay'].includes(effects[0].kind) || effects[0].optional) return null;
   return { zone:'stack', hint:effects[0].filterText || 'spell', excludeStackId, counterFilter:effects[0].filter,
-    legal:(item, _statics, state) => matchesCounterFilter(item, effects[0].filter, state) };
+    legal:(item, _statics, state, controller = null) => matchesCounterFilter(item, effects[0].filter, state, controller) };
 };

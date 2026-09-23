@@ -32,7 +32,7 @@ export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, po
   if (!target || target.countered) {
     return finish({ state, card, controller, ctx, popStack, line: `[Fizzle] "${card.name}" — its target is no longer on the stack.` });
   }
-  if (!matchesCounterFilter(target, tax.filter, state)) {
+  if (!matchesCounterFilter(target, tax.filter, state, controller)) {
     return finish({ state, card, controller, ctx, popStack, line: `"${target.card?.name}" is not a legal target for "${card.name}" (${tax.filterText}); nothing is countered.` });
   }
   const shield = spellCantBeCountered(state, target);

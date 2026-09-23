@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 129
+# EDHREC gaps after cluster 130
 
 The fixed top-1,000 audit has 38 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -352,7 +352,21 @@ Westvale Abbey's) back face with the front land's rows. The fixed set gains
 Harnfel (1,781/1,825); the live top 3,000 reads 2,277/3,000 and 4,511/5,955;
 the supplied corpus 291/310 and 526/586.
 
-The fixed set now has 976 executable buckets and 1,781/1,825 served rows
+[Cluster 130](milestones/edhrec-modal-130.md) serves **the modal leftovers**
+and makes modal credit honest: a mode whose atom only a dedicated rung serves
+did nothing when chosen, so such a modal is no longer credited (Jeska's Will,
+Prismari Command, Bushwhack and eight more are refused, and reach the enactor
+with a model), while the counter-unless-pay and edict modes go to their rungs.
+New: Cryptic Command (and the engine seat's choose-two counter), Crux of Fate,
+Split Up, Perplexing Test, Golgari Charm, Wrap in Vigor, Null Elemental Blast,
+Dawn Charm, Rebuff the Wicked, Sheoldred's Edict, Warping Wail and the Scion and
+Spawn tokens, Will of the Sultai, Drown in Dreams, the Confluences' repeated
+modes (Fiery Confluence), Flame of Anor's Wizard bonus, entwine and Savage
+Beating's combat-only timing. The fixed set reads 975/1,000 and 1,780/1,825;
+the live top 3,000 2,282/3,000 and 4,515/5,939; the supplied corpus 292/310 and
+527/586.
+
+The fixed set now has 975 executable buckets and 1,780/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).
@@ -370,6 +384,9 @@ fully supported.
   replacement, opening-hand Gemstone Caverns, untapped land entry and umbra
   armor.
 - Continuous effects: conditional control/permission effects.
+- Modal spells: a search, a fight, an impulse or variable mana inside a mode
+  (Jeska's Will, Archdruid's Charm, Bushwhack, Tooth and Nail), a decision
+  mode beside others (Mystic Confluence's tax), "up to one" targets in a mode.
 - Targets and continuations: conditional removal, modal mixed targets,
   optional repeated
   sacrifices, and combined blink/search.
@@ -403,6 +420,7 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Mangara, the Diplomat | 2/3 |
 | Torment of Hailfire | 0/1 |
 | Archdruid's Charm | 0/1 |
+| Jeska's Will | 0/1 |
 | Caretaker's Talent | 4/5 |
 | Windbrisk Heights | 2/4 |
 | Springheart Nantuko | 1/2 |

@@ -3,8 +3,8 @@ import {splitSecondProblem} from './splitSecond';
 import { computeStatics, hasLostAllAbilities, castForbiddenBySource } from './statics';
 import { labelFor } from './seats';
 import { zoneKey } from './seats';
-import {FRENZY_TIMING} from './frenzyShape';
-import {normalizeStep} from './phases';
+import {FRENZY_TIMING,COMBAT_CAST_TIMING} from './frenzyShape';
+import {normalizeStep,isCombatStep} from './phases';
 import {printedFlashCost} from './flashCost';
 import {resolutionCastAllowed} from './resolutionCastPermission';
 
@@ -29,6 +29,13 @@ export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
  // passes `castFrom`; the rest are answered from the card's zone.
  if(side){const forbid=castForbiddenBySource(state,side,card,castFrom);
   if(forbid)return castForbiddenReason(forbid);}
+ // EDHREC cluster 130 — "only during combat on your turn" (Savage Beating).
+ const combatOnly=String(card?.rulesText||'').split('\n').map(line=>line.trim().match(COMBAT_CAST_TIMING)).find(Boolean);
+ if(combatOnly&&state?.currentPhase){
+  const own=/^your$/i.test(combatOnly[1]);
+  if(!isCombatStep(normalizeStep(state.currentPhase))||(side&&(state.activePlayer===side)!==own))
+   return `Cast this spell only during combat on ${own?'your':"an opponent's"} turn.`;
+ }
  if(!String(card?.rulesText||'').split('\n').some(line=>FRENZY_TIMING.test(line.trim())))return null;
  return ['upkeep','draw','main1','beginCombat','declareAttackers'].includes(normalizeStep(state.currentPhase))?null:
   'Cast this spell before combat or during combat before the declare blockers step begins.';

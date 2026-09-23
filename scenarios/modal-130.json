@@ -1,0 +1,63 @@
+{
+ "name": "modal-130",
+ "note": "EDHREC cluster 130 \u2014 the modal leftovers through the real table: Cryptic Command taps every opponent's creatures and draws; an engine seat answers the human's Divination with Cryptic Command's counter and a second mode; Fiery Confluence takes one mode three times; Crux of Fate destroys only the Dragons; Sheoldred's Edict takes a creature token; Savage Beating is refused outside combat.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  {
+   "id": "player",
+   "kind": "human"
+  },
+  {
+   "id": "ai",
+   "kind": "ai",
+   "personaId": "chandra"
+  },
+  {
+   "id": "ai2",
+   "kind": "ai",
+   "personaId": "jace"
+  },
+  {
+   "id": "ai3",
+   "kind": "ai",
+   "personaId": "liliana"
+  }
+ ],
+ "player": {
+  "library": [
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains"
+  ]
+ },
+ "ai": {
+  "library": [
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains"
+  ]
+ },
+ "ai2": {
+  "library": [
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest"
+  ]
+ },
+ "ai3": {
+  "library": [
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest"
+  ]
+ }
+}

@@ -280,7 +280,7 @@ export const zoneTargetCandidates = (state,spec,controller) => {
   if (spec?.zone === 'players') return legalPlayerTargets(state,controller)
     .filter(side => !spec.excludeIds?.includes(side) && (!spec.opponentOnly || side !== controller) && (!spec.ownSideOnly || side === controller))
     .map(side => ({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true}));
-  if (spec?.zone === 'stack') return (state.stack || []).filter(item => item.instanceId !== spec.excludeStackId && (!spec.ownSideOnly || item.controller === controller) && (!spec.opponentOnly || item.controller !== controller) && spec.legal(item,null,state))
+  if (spec?.zone === 'stack') return (state.stack || []).filter(item => item.instanceId !== spec.excludeStackId && (!spec.ownSideOnly || item.controller === controller) && (!spec.opponentOnly || item.controller !== controller) && spec.legal(item,null,state,controller))
     .map(item => ({ ...item.card, instanceId:item.instanceId, owner:item.controller }));
   if (spec?.zone !== 'graveyard') return [];
   const sides=spec.ownSideOnly?[controller]:spec.opponentOnly?opponentsOf(state,controller):liveSeats(state);

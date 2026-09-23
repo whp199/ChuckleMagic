@@ -98,7 +98,9 @@ describe('what it refuses', () => {
 
   it('refuses a restriction it does not know', () => {
     refuses('Weird', 'Counter target spell with mana value 3 or less.');
-    refuses('Weirder', 'Counter target multicolored spell.');
+    // ("Counter target multicolored spell." is read since EDHREC cluster 130 —
+    // Null Elemental Blast, edhrec-modal-130.)
+    refuses('Weirder', 'Counter target spell with a single target.');
   });
 
   // Swan Song was refused when U3 shipped: its token belongs to the COUNTERED

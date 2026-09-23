@@ -63,7 +63,7 @@ import {hasConvoke} from './convoke';
 import {hasImprovise} from './improvise';
 import {hasDelve} from './delve';
 import {sharedExileAbility,sharedPlayAbility} from './sharedExileShape';
-import {FRENZY_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
+import {FRENZY_TIMING,COMBAT_CAST_TIMING,frenzyClause,frenzyShape} from './frenzyShape';
 import {sharedExilePlayable} from './sharedExile';
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
 import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
@@ -548,7 +548,9 @@ export const hasVariableCountCost = (ability) =>
  * being handed "Gain the next level as a sorcery" as something to resolve.
  */
 const REMINDER_ONLY = (inner) => !/:/.test(inner) && !/\{[^}]+\}/.test(inner) ||
-  /^This land isn't a spell, it's affected by summoning sickness, and it has "\{T\}: Add \{[WUBRG]\}\."$/i.test(inner.trim());
+  /^This land isn't a spell, it's affected by summoning sickness, and it has "\{T\}: Add \{[WUBRG]\}\."$/i.test(inner.trim()) ||
+  // EDHREC cluster 130 — "({C} represents colorless mana.)" (Warping Wail).
+  /^\{C\} represents colorless mana\.?$/i.test(inner.trim());
 
 export const stripReminder = (line) => {
   const trimmed = String(line || '').trim();
@@ -852,6 +854,14 @@ export const parseTokenSpec = (sentence) => {
   // rules text carries the keyword line toxic.js reads and the restriction.
   const toxicToken=text.match(/^(create .+? tokens?) with toxic (\d+)(?: and "(This (?:token|creature) can't block\.)")?$/i);
   if(toxicToken){const token=parseTokenSpec(toxicToken[1]);return token?{...token,rulesText:[`Toxic ${toxicToken[2]}`,toxicToken[3]].filter(Boolean).join('\n')}:null;}
+  // EDHREC cluster 130 — the Eldrazi Spawn and Scion: a token whose quoted
+  // ability is "Sacrifice this token: Add {C}." (Kozilek's Command, Glaring
+  // Fleshraker, Awakening Zone); the token's own text is that mana ability.
+  const manaToken = text.match(/^(create .+? tokens?) with "(Sacrifice this (?:token|creature): Add \{C\}\.)"$/i);
+  if (manaToken) {
+    const token = parseTokenSpec(manaToken[1]);
+    return token ? { ...token, rulesText: 'Sacrifice this token: Add {C}.' } : null;
+  }
   const staticToken = text.match(/^(create .+? token) with "([^"]+)"$/i);
   if (staticToken && selfCountBoostServed(staticToken[2])) {
     const token = parseTokenSpec(staticToken[1]);
@@ -1116,6 +1126,8 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 63 — Legion Warboss's token rider, ahead of the generic
   // "gains … until end of turn" reader that would otherwise take the sentence.
   { re: /^that token gains haste until end of turn and attacks this combat if able\.?$/i, build: () => ({ kind: 'tokenHasteAttackRider' }) },
+  // EDHREC cluster 130 — Warping Wail's Scion: 'It has "Sacrifice this token: Add {C}."'
+  { re: /^it has "sacrifice this (?:token|creature): add \{c\}\."\.?$/i, build: () => ({ kind: 'tokenQuotedRider', rulesText: 'Sacrifice this token: Add {C}.' }) },
   // EDHREC cluster 65 — the conditional spells. The addendum and the morbid
   // riders fold onto the clause before them across the card's clauses
   // (foldSpellRiders); the wipe's mana rider folds onto the sweep the way
@@ -1183,6 +1195,9 @@ const EFFECT_TEMPLATES = [
   { re: /^creatures target player controls get ([+-]\d+)\/([+-]\d+) until end of turn\.?$/i,
     build: m => ({kind:'massPump',targetPlayer:true,power:Number(m[1]),toughness:Number(m[2])}) },
   {re:/^regenerate this (?:creature|permanent)\.?$/i,build:()=>({kind:'regenerateSelf'})},
+  // EDHREC cluster 130 — Golgari Charm, Wrap in Vigor; Dawn Charm, Asceticism.
+  {re:/^regenerate each creature you control\.?$/i,build:()=>({kind:'regenerateAll'})},
+  {re:/^regenerate target creature\.?$/i,build:()=>({kind:'regenerateTarget',target:'creature'})},
   {re:/^exile target instant or sorcery card from your graveyard\.?$/i,
     build:()=>({kind:'graveyardSpell',action:'linkedExile',audience:'own'})},
   {re:/^exile target instant or sorcery card from an opponent'?s graveyard\. you may cast it this turn, and mana of any type can be spent to cast that spell\. if that spell would be put into a graveyard, exile it instead\.?$/i,
@@ -1594,6 +1609,13 @@ const EFFECT_TEMPLATES = [
   { re: new RegExp(`^mill ${COUNT_RE} cards?`, 'i'), build: (m) => ({ kind: 'mill', amount: toCount(m[1]) ?? 1 }) },
   { re: new RegExp(`^target player mills ${COUNT_RE} cards?\\.?$`, 'i'),
     build: m => ({kind:'millPlayer',target:'any player',amount:toCount(m[1])}) },
+  // EDHREC cluster 130 — "Target player mills twice X cards." (Drown in Dreams).
+  { re: /^target player mills twice X cards?\.?$/i,
+    build: () => ({ kind: 'millPlayer', target: 'any player', amount: 'X', xFrom: { kind: 'spellX' }, per: 2 }) },
+  // EDHREC cluster 130 — "Return all land cards from your graveyard to the
+  // battlefield tapped." inside a sentence list (Will of the Sultai, Lumra).
+  { re: /^return all (land|creature|artifact) cards from your graveyard to the battlefield( tapped)?\.?$/i,
+    build: m => ({ kind: 'returnAllGraveyard', cardType: m[1].toLowerCase(), tapped: !!m[2] }) },
   // EDHREC — Altar of Dementia: "Target player mills cards equal to the
   // sacrificed creature's power", sized by the paid record.
   {
@@ -2555,8 +2577,18 @@ const EFFECT_TEMPLATES = [
     // suffix" invariant holds and the existing suffix walk parses "scry 2" as
     // its own atom. G8 stays exactly as it is; it simply stops firing here.
     re: new RegExp(`^put ${COUNT_RE} ([\\w+/-]+) counters? on (.+?)(?=${SWALLOWED_RE.source}|$)`, 'i'),
-    build: (m) => /\btarget player\b/i.test(m[3]) || /^each\b/i.test(m[3]) && !counterSweepOf(m[3]) ? {kind:'unparsed'}
-      : ({ kind: 'counter', amount: toCount(m[1]) ?? 1, counterType: m[2], target: m[3].trim() })
+    build: (m) => {
+      if (/\btarget player\b/i.test(m[3]) || /^each\b/i.test(m[3]) && !counterSweepOf(m[3])) return {kind:'unparsed'};
+      // EDHREC cluster 130 — "Put X +1/+1 counters on target creature, where X
+      // is the number of lands you control." (Will of the Sultai): the
+      // where-tail is X's definition, not part of the target.
+      const { target, xDefinition } = splitXDefinition(m[3]);
+      if (xDefinition && /^X$/i.test(m[1]) && /^(?:another )?target\b/i.test(target)) {
+        const xFrom = parseXDescriptor(xDefinition);
+        return xFrom ? { kind: 'counter', amount: 'X', xFrom, counterType: m[2], target } : { kind: 'unparsed' };
+      }
+      return { kind: 'counter', amount: toCount(m[1]) ?? 1, counterType: m[2], target: m[3].trim() };
+    }
   },
 
   // 0.4.3 Z5 — "create a Treasure token OR a Food token" (Tireless
@@ -2630,13 +2662,15 @@ const EFFECT_TEMPLATES = [
     // EDHREC cluster 123 — "a creature or planeswalker of their choice", and
     // Vraska's Fall's rider "and gets a poison counter", which every seat
     // asked receives whatever it sacrificed (the settle's `poison`).
-    re: /^(?:each player|each opponent|each other player|that player|target opponent) sacrifices (a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|\d+) (nontoken )?(creature or planeswalker|creature|permanent|artifact|enchantment|land)s? of their choice(?: and gets? (a|an|one|two|three|\d+) poison counters?)?\.?$/i,
-    build: (m) => ({
+    // EDHREC cluster 130 — "a creature token" and "a planeswalker"
+    // (Sheoldred's Edict's other modes); the token form is the pool's filter.
+    re: /^(?:each player|each opponent|each other player|that player|target opponent) sacrifices (a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|\d+) (nontoken )?(creature or planeswalker|creature|planeswalker|permanent|artifact|enchantment|land)(?:s| (tokens?))? of their choice(?: and gets? (a|an|one|two|three|\d+) poison counters?)?\.?$/i,
+    build: (m) => m[2] && m[4] ? { kind: 'unparsed', raw: m[0] } : ({
       kind: 'keepSacrifice',
       sacrifice: /^(a|an)$/i.test(m[1]) ? 1 : (toCount(m[1]) ?? 1),
-      filter: m[3].toLowerCase(),
+      filter: m[4] ? `${m[3].toLowerCase()} token` : m[3].toLowerCase(),
       ...(m[2] ? { nontoken: true } : {}),
-      ...(m[4] ? { poison: toCount(m[4]) ?? 1 } : {})
+      ...(m[5] ? { poison: toCount(m[5]) ?? 1 } : {})
     })
   },
   {
@@ -3128,6 +3162,11 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'tapAllTargetOpponent', filter: m[1].toLowerCase(), scope: 'target' })
   },
   {
+    // EDHREC cluster 130 — every opponent's (Cryptic Command's third mode).
+    re: /^tap all (nonland permanents|creatures|permanents|artifacts) (?:your opponents control|you don'?t control)\.?$/i,
+    build: (m) => ({ kind: 'tapAllTargetOpponent', filter: m[1].toLowerCase(), scope: 'each' })
+  },
+  {
     // The possessive is the fiddly part and it is worth spelling out: Scryfall
     // prints "their controller's" (curly apostrophe, s AFTER it) and would print
     // "their controllers'" for a plural. `controllers?['\u2019]?s?` accepts both
@@ -3540,6 +3579,12 @@ const EFFECT_TEMPLATES = [
       return parsed ? {kind:'massPump',minPower:Number(m[1]),power:Number(m[2]),toughness:Number(m[3]),
         keywords:parsed.keywords,protection:parsed.protection} : {kind:'unparsed'};
     }
+  },
+  // EDHREC cluster 130 — "All creatures get -1/-1 until end of turn."
+  // (Golgari Charm), every creature on every seat's field.
+  {
+    re: /^all creatures get ([+-]\d+)\s*\/\s*([+-]\d+) until end of turn\.?$/i,
+    build: (m) => ({ kind: 'massPump', audience: 'all', filter: null, power: parseInt(m[1], 10), toughness: parseInt(m[2], 10) })
   },
   {
     re: /^each creature gets ([+-])X\/([+-])X until end of turn\.?$/i,
@@ -4027,7 +4072,12 @@ function parseWipeFilter(raw) {
     mvMax = Number(mvCap[1]);
     text = text.slice(0, mvCap.index).trim();
   }
-  const withPower = (atom) => (atom ? { ...atom, ...(powerGt !== undefined ? { powerGt } : {}), ...(mvMax !== undefined ? { mvMax } : {}) } : atom);
+  // EDHREC cluster 130 — "tapped creatures" / "untapped creatures" (Split Up).
+  let tapped;
+  const tapState = text.match(/^(tapped|untapped)\s+/);
+  if (tapState) { tapped = tapState[1] === 'tapped'; text = text.slice(tapState[0].length).trim(); }
+  const withPower = (atom) => (atom ? { ...atom, ...(powerGt !== undefined ? { powerGt } : {}), ...(mvMax !== undefined ? { mvMax } : {}),
+    ...(tapped !== undefined ? { tapped } : {}) } : atom);
 
   const TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'permanent', 'battle'];
   const nonToken=text.match(/^nontoken (creatures|artifacts|enchantments|planeswalkers|lands|permanents|battles)$/);
@@ -4084,16 +4134,24 @@ function parseWipeFilter(raw) {
     text = text.slice(ex[0].length).trim();
   }
 
+  // EDHREC cluster 130 — a creature SUBTYPE head ("Dragon creatures", Crux of
+  // Fate), read by the applier with the board's statics like the exclusion.
+  let subtypes;
+  const subtypeHead = text.match(/^([a-z][a-z-]*)\s+(creatures?)$/);
+  if (subtypeHead && !TYPES.includes(subtypeHead[1]) && CREATURE_TYPES.some(t => t.toLowerCase() === subtypeHead[1])) {
+    subtypes = [subtypeHead[1]]; text = subtypeHead[2];
+  }
   const singular = text.replace(/s$/, '');
   if (!TYPES.includes(singular)) return null; // adjectives, subtypes
   if (notSubtypes.length > 0 && singular !== 'creature') return null;
+  if (subtypes && notSubtypes.length > 0) return null;
 
   // 'self'/'opponent' are relative to the spell's controller, which toMutations
   // resolves — the filter itself only speaks 'player'/'ai'/'both'. Step 3D —
   // 'opponent' is EVERY live opponent ("your opponents control", "each
   // opponent controls"): the emitter resolves it to the seat list.
   return withPower({ kind: 'wipe', filter: singular, side, ...(side === 'opponent' ? { scope: 'each' } : {}), ...(notTypes.length > 0 ? { notTypes } : {}),
-    ...(notSubtypes.length > 0 ? { notSubtypes } : {}) });
+    ...(notSubtypes.length > 0 ? { notSubtypes } : {}), ...(subtypes ? { subtypes } : {}) });
 }
 
 /**
@@ -4415,11 +4473,18 @@ export const modalChoiceRange = (modal, state, controller) => {
   // at a time (a stack copy, a change of target) is cast with ONE mode.
   if (modal.spree && modal.modes.some(m => (m.effects || []).some(e => MODAL_DECISION_KINDS.includes(e.kind)))) return { min: 1, max: 1 };
   if (modal.choose === 'any') return { min: 1, max: total };
+  // EDHREC cluster 130 — entwine: the printed count, or every mode for the cost.
+  if (modal.entwine && Number.isInteger(modal.choose)) return { min: Math.min(modal.choose, total), max: total };
   if (modal.bothIfCommander) {
     const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
     if ((state?.[fieldKey] || []).some(c => c.isCommander && !c.phasedOut)) {
       return { min: 1, max: Math.min(2, total) };
     }
+  }
+  // EDHREC cluster 130 — "If you control a Wizard as you cast this spell, you
+  // may choose two instead" (Flame of Anor).
+  if (modal.modeBonus && state && evaluateCount(modal.modeBonus.count, state, asSeat(controller, 'ai'), { statics: computeStatics(state) }) > 0) {
+    return { min: Math.min(modal.choose, total), max: Math.min(modal.modeBonus.max, total) };
   }
   const n = Math.min(modal.choose, total);
   return { min: n, max: n };
@@ -5430,13 +5495,21 @@ const parseSentence = (sentence, depth = 0) => {
   // hand" (Aetherize), "Return all creatures to their owners' hands"
   // (Evacuation). The same closed noun phrase the mass-damage sweep reads,
   // plus the attacking qualifier; owners' hands, one MOVE_CARD each.
-  const massBounce = sentence.match(/^return all (attacking )?((?:non-?[a-z]+ )*)(creatures|nonland permanents)( you control| you don'?t control| your opponents control)? to their owners?'s? hands?$/i);
+  // EDHREC cluster 130 — "all creature tokens" and "all nontoken creatures"
+  // (Perplexing Test's two modes).
+  const massBounce = sentence.match(/^return all (attacking )?((?:non-?[a-z]+ )*)(creature tokens|creatures|nonland permanents)( you control| you don'?t control| your opponents control)? to their owners?'s? hands?$/i);
   if (massBounce) {
-    const sweep = massBounce[3].toLowerCase() === 'creatures' ? massDamageFilterOf(`each ${massBounce[2]}creature${massBounce[4] || ''}`) : null;
-    if (massBounce[3].toLowerCase() === 'creatures' && !sweep) return [{ kind: 'unparsed', raw: sentence }];
+    const head = massBounce[3].toLowerCase();
+    const creatureHead = head !== 'nonland permanents';
+    const nontoken = /\bnon-?token\b/i.test(massBounce[2]);
+    const prefix = massBounce[2].replace(/\bnon-?token\s+/i, '');
+    if (!creatureHead && massBounce[2]) return [{ kind: 'unparsed', raw: sentence }];
+    if (head === 'creature tokens' && nontoken) return [{ kind: 'unparsed', raw: sentence }];
+    const sweep = creatureHead ? massDamageFilterOf(`each ${prefix}creature${massBounce[4] || ''}`) : null;
+    if (creatureHead && !sweep) return [{ kind: 'unparsed', raw: sentence }];
     if (sweep?.exclusions?.length) return [{ kind: 'unparsed', raw: sentence }];
-    return [{ kind: 'massBounce', filter: `${massBounce[3].toLowerCase() === 'creatures' ? 'creature' : 'nonland permanent'}${massBounce[4] || ''}`.toLowerCase(),
-      ...(massBounce[1] ? { attacking: true } : {}), raw: sentence }];
+    return [{ kind: 'massBounce', filter: `${creatureHead ? 'creature' : 'nonland permanent'}${massBounce[4] || ''}`.toLowerCase(),
+      ...(massBounce[1] ? { attacking: true } : {}), ...(nontoken ? { nontoken: true } : {}), ...(head === 'creature tokens' ? { tokensOnly: true } : {}), raw: sentence }];
   }
   const massDamage = sentence.match(/^.+? deals (X|\d+) damage to (each (?:other )?(?:non-?[a-z]+ )*creature(?: you control| you don'?t control| your opponents control)?)( without flying)?( and each planeswalker)?(?:, where X is (.+))?$/i);
   if (massDamage) {
@@ -6383,6 +6456,21 @@ export const parseEffectAtoms = (right) => {
     }
     atoms = folded;
   }
+  // EDHREC cluster 130 — the Scion's quoted mana ability folds onto the token
+  // before it; alone it names no token.
+  if (atoms.some(a => a.kind === 'tokenQuotedRider')) {
+    const folded = [];
+    for (const a of atoms) {
+      const partner = folded.length ? folded[folded.length - 1] : null;
+      if (a.kind === 'tokenQuotedRider') {
+        if (partner?.kind === 'token' && !partner.rulesText) folded[folded.length - 1] = { ...partner, rulesText: a.rulesText };
+        else folded.push({ kind: 'unparsed', raw: a.raw });
+        continue;
+      }
+      folded.push(a);
+    }
+    atoms = folded;
+  }
   // EDHREC cluster 122 — the riders on "that turn" ride the extra turn before
   // them; alone they name no turn and re-read unparsed.
   if (atoms.some(a => a.kind === 'extraTurnLossRider' || a.kind === 'extraTurnSkipUntapRider')) {
@@ -6724,7 +6812,10 @@ const COUNTER_FILTERS = {
   'noncreature spell': { exclude: ['creature'] },
   'noncreature spell or ability': { exclude: ['creature'], allowAbilities:true },
   'instant spell, sorcery spell, activated ability, or triggered ability': { include:['instant','sorcery'], allowAbilities:true },
-  'activated or triggered ability': { abilityOnly: true }
+  'activated or triggered ability': { abilityOnly: true },
+  // EDHREC cluster 130 — Dawn Charm, Rebuff the Wicked.
+  'spell that targets you': { any: true, targetsController: true },
+  'spell that targets a permanent you control': { any: true, targetsControllerPermanent: true }
 };
 
 const COUNTERABLE_TYPES = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'battle'];
@@ -6744,6 +6835,9 @@ const parseCounterFilter = (what) => {
   if (t in COUNTER_FILTERS) return COUNTER_FILTERS[t];
   const color = t.match(/^(white|blue|black|red|green) spell$/);
   if (color) return {any:true,color:color[1]};
+  // EDHREC cluster 130 — "multicolored spell" (Null Elemental Blast).
+  const colorCount = t.match(/^(multicolored|monocolored|colorless) spell$/);
+  if (colorCount) return { any: true, colorCount: colorCount[1] };
 
   // EDHREC — "spell with mana value N" (Mental Misstep): an exact mana value.
   const mv = t.match(/^spell with mana value (\d+)$/);
@@ -6799,6 +6893,9 @@ const MULTIKICKER_LINE_RE = /^multikicker\s*(?:\{[^}]+\}\s*)+$/i;
 const ESCALATE_TAP_LINE_RE = /^escalate\s*[—–-]\s*tap an untapped creature you control\.?$/i;
 // EDHREC cluster 115 — the mana form: "Escalate {G}", "Escalate {1}{R}".
 const ESCALATE_MANA_LINE_RE = /^escalate\s*((?:\{[^}]+\})+)\.?$/i;
+// EDHREC cluster 130 — "Entwine {2}" (Tooth and Nail, Savage Beating): pay it
+// and choose every mode (CR 702.42).
+const ENTWINE_LINE_RE = /^entwine\s*((?:\{[^}]+\})+)\.?$/i;
 // EDHREC cluster 115 — a spree mode: "+ {1} — Copy target instant spell…".
 const SPREE_MODE_RE = /^\+\s*((?:\{[^}]+\})+)\s*[—–-]\s*(.+)$/;
 
@@ -6991,7 +7088,7 @@ const classifyClause = (clause, card, index) => {
   if(/^improvise\.?$/i.test(clause))return {...base,kind:'property',property:'improvise',costs:[],effects:[],confidence:'exact'};
   if(splitSecondLine(clause))return {...base,kind:'static',keyword:'splitSecond',costs:[],effects:[],confidence:'exact'};
   if(selfCostClauseServed(clause))return {...base,kind:'property',property:'selfCostReduction',costs:[],effects:[],confidence:'exact'};
-  if(FRENZY_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
+  if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};
   const shared=sharedExileAbility({rulesText:clause})||sharedPlayAbility({rulesText:clause});if(shared)return {...base,...shared};
   const archive=sacrificeArchiveAbility({rulesText:clause});if(archive)return {...base,...archive};
@@ -7631,6 +7728,11 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 115 — "Escalate {G}" (Collective Resistance): that much
   // more mana for each mode chosen beyond the first, added to the cost the
   // cast pays (additionalCastCosts multiplies it by the modes chosen).
+  const entwine = ENTWINE_LINE_RE.exec(clause);
+  if (entwine) {
+    return {...base,kind:'additionalCost',keyword:'entwine',
+      costs:[{kind:'mana',cost:parseManaCost(entwine[1])}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
+  }
   const escalateMana = ESCALATE_MANA_LINE_RE.exec(clause);
   if (escalateMana) {
     return {...base,kind:'additionalCost',keyword:'escalate',
@@ -8007,7 +8109,14 @@ const MODAL_ABILITY_HEAD_RE = /^(.*\S)\s*([,:])\s*choose (one|two|three|one or m
 // you cast this spell, you may choose both instead."
 const MODAL_HEAD_COMMANDER_RE = /^choose (one|two)\.\s*if you control (?:a|your) commander[^.]*\.?$/i;
 
-const CHOOSE_COUNTS = { one: 1, two: 2, three: 3, 'one or more': 'any', 'up to one': 1, 'up to two': 2 };
+const CHOOSE_COUNTS = { one: 1, two: 2, three: 3, four: 4, five: 5, 'one or more': 'any', 'up to one': 1, 'up to two': 2 };
+// EDHREC cluster 130 — the Confluences: "Choose three. You may choose the same
+// mode more than once." A mode chosen twice is treated as if it appeared twice
+// (CR 700.2d), so the modes are expanded when the card is compiled.
+const MODAL_HEAD_REPEAT_RE = /^choose (one|two|three|four|five)\.\s*you may choose the same mode more than once\.?$/i;
+// EDHREC cluster 130 — Flame of Anor: "Choose one. If you control a Wizard as
+// you cast this spell, you may choose two instead."
+const MODAL_HEAD_CONTROLS_RE = /^choose (one|two)\.\s*if you control (?:a|an) (?!commander\b)([a-z][a-z-]*) as you cast this spell,\s*you may choose (two|three) instead\.?$/i;
 
 /**
  * Regroups a "Choose one —" header and its bullets into one modal clause.
@@ -8015,6 +8124,8 @@ const CHOOSE_COUNTS = { one: 1, two: 2, three: 3, 'one or more': 'any', 'up to o
  */
 const groupModalClauses = (clauses) => {
   const out = [];
+  // EDHREC cluster 130 — an Entwine line lets the spell choose every mode.
+  const entwined = clauses.some(c => typeof c === 'string' && ENTWINE_LINE_RE.test(c.trim()));
   for (let i = 0; i < clauses.length; i++) {
     const head = clauses[i];
     // EDHREC cluster 115 — Spree: the "+ {cost} — effect" lines under the
@@ -8037,8 +8148,12 @@ const groupModalClauses = (clauses) => {
     }
     const plain = head.match(MODAL_HEAD_RE);
     const withCommander = head.match(MODAL_HEAD_COMMANDER_RE);
-    const asAbility = (!plain && !withCommander) ? head.match(MODAL_ABILITY_HEAD_RE) : null;
-    if (!plain && !withCommander && !asAbility) { out.push(head); continue; }
+    const repeat = head.match(MODAL_HEAD_REPEAT_RE);
+    const controlsBonus = head.match(MODAL_HEAD_CONTROLS_RE);
+    const bonusCount = controlsBonus ? parseCountPhrase(`${controlsBonus[2]}s you control`) : null;
+    const withBonus = controlsBonus && bonusCount ? controlsBonus : null;
+    const asAbility = (!plain && !withCommander && !repeat && !withBonus) ? head.match(MODAL_ABILITY_HEAD_RE) : null;
+    if (!plain && !withCommander && !repeat && !withBonus && !asAbility) { out.push(head); continue; }
 
     const modes = [];
     let j = i + 1;
@@ -8047,9 +8162,12 @@ const groupModalClauses = (clauses) => {
       j++;
     }
     if (modes.length === 0) { out.push(head); continue; }
-    const matched = plain || withCommander || asAbility;
+    const matched = plain || withCommander || repeat || withBonus || asAbility;
     out.push({
       __modal: true,
+      ...(repeat ? { repeatModes: true } : {}),
+      ...(entwined && !asAbility ? { entwine: true } : {}),
+      ...(withBonus ? { modeBonus: { count: bonusCount, max: CHOOSE_COUNTS[withBonus[3].toLowerCase()] } } : {}),
       raw: [head, ...modes.map(m => `• ${m}`)].join('\n'),
       // 0.6.2 G4 — the condition the modes hang off, or null for a modal
       // spell (whose "condition" is simply being cast).
@@ -8422,7 +8540,18 @@ const classifyModal = (clause, card, index) => {
   });
   // This continuation resolves one spell mode; other modal decision shapes
   // must not claim support until they can resume the remaining modes.
-  const decisionModes = modes.filter(m => m.effects.some(e => ['impulseOpponentChoice','changeTarget'].includes(e.kind)));
+  // EDHREC cluster 130 — the counter-unless-pay tax and the keep-sacrifice
+  // edict are decision modes too: the single-mode continuation hands them to
+  // their own rungs (Izzet Charm, Sheoldred's Edict).
+  const decisionModes = modes.filter(m => m.effects.some(e => ['impulseOpponentChoice','changeTarget','counterUnlessPay','keepSacrifice'].includes(e.kind)));
+  // EDHREC cluster 130 — a mode must DO something when chosen. The chosen modes
+  // resolve through toMutations, which has no case for an atom only a
+  // dedicated rung serves (a search, a fight, an impulse) — such a mode did
+  // nothing at all while the card was credited (Jeska's Will, Prismari
+  // Command, Bushwhack). A decision mode is dispatched to its rung instead.
+  const modeAtomEmits = e => MODAL_DECISION_KINDS.includes(e.kind) || !(RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
+    ['search', 'handRenewal', 'putLandFromHand'].includes(e.kind) ||
+    e.kind === 'mana' && ((e.variable && !e.xFrom) || e.choice || e.anyColor));
   const supportedRestricted = !clause.modeOncePerTurn || clause.choose===1 && modes.every(m=>m.effects.length===1 &&
     (m.effects[0].kind==='draw'&&m.effects[0].who==='you'&&Number.isFinite(m.effects[0].amount) ||
      m.effects[0].kind==='token'&&Number.isFinite(m.effects[0].amount) ||
@@ -8430,8 +8559,8 @@ const classifyModal = (clause, card, index) => {
   // EDHREC cluster 115 — a spree modal's decision modes (Return the Favor's
   // copy and change-target) are served one at a time: modalChoiceRange caps
   // such a cast at one mode, so the single-mode continuation applies.
-  const allReadable = supportedRestricted && modes.every(m => m.effects.every(e => !['unparsed','revealPiles','groupedGraveyardReturn'].includes(e.kind))) &&
-    (!decisionModes.length || (!clause.condition && (clause.choose === 1 || clause.spree) && !clause.bothIfCommander &&
+  const allReadable = supportedRestricted && modes.every(m => m.effects.every(e => !['unparsed','revealPiles','groupedGraveyardReturn'].includes(e.kind) && modeAtomEmits(e))) &&
+    (!decisionModes.length || (!clause.condition && (clause.choose === 1 || clause.spree) && !clause.bothIfCommander && !clause.modeBonus && !clause.repeatModes &&
       decisionModes.every(m => m.effects.length === 1)));
   const base = {
     id: `${card.instanceId || name(card)}#${index}`,
@@ -8440,9 +8569,18 @@ const classifyModal = (clause, card, index) => {
     costs: [], effects: [], targetSpec: null,
     choose: clause.choose,
     bothIfCommander: clause.bothIfCommander,
+    ...(clause.modeBonus ? { modeBonus: clause.modeBonus } : {}),
+    ...(clause.repeatModes ? { repeatModes: true } : {}),
+    ...(clause.entwine ? { entwine: true } : {}),
     ...(clause.spree ? { spree: true, modeCosts: [...clause.modeCosts] } : {}),
     ...(clause.modeOncePerTurn?{modeOncePerTurn:true}:{}),
-    modes,
+    // EDHREC cluster 130 — a mode that may be chosen more than once appears
+    // that many times (CR 700.2d): printed mode i, taken the k-th time, is
+    // index i*copies+k, so every later reader sees distinct modes.
+    modes: clause.repeatModes && Number.isInteger(clause.choose) && clause.choose > 1
+      ? modes.flatMap((m, i) => Array.from({ length: clause.choose }, (_, k) => ({ ...m, repeatOf: i,
+        ...(k ? { text: `${m.text} (${['', 'second', 'third', 'fourth', 'fifth'][k]} time)` } : {}) })))
+      : modes,
     confidence: allReadable ? 'parsed' : 'unparsed'
   };
 
@@ -8599,8 +8737,11 @@ export const escalateTapCost = card => compileAbilities(card)
 export const escalateManaCost = card => compileAbilities(card)
   .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'escalate')?.costs.find(atom => atom.kind === 'mana')?.cost || null;
 export const spreeModalOf = card => compileAbilities(card).find(ability => ability.kind === 'modal' && ability.spree) || null;
+// EDHREC cluster 130 — the entwine cost, or null.
+export const entwineManaCost = card => compileAbilities(card)
+  .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'entwine')?.costs.find(atom => atom.kind === 'mana')?.cost || null;
 const repeatManaCost = (cost, n) => { let sum = parseManaCost(''); for (let i = 0; i < n; i++) sum = addCosts(sum, cost); return sum; };
-const MODAL_DECISION_KINDS = ['impulseOpponentChoice', 'changeTarget', 'targetedStackCopy'];
+const MODAL_DECISION_KINDS = ['impulseOpponentChoice', 'changeTarget', 'targetedStackCopy', 'counterUnlessPay', 'keepSacrifice'];
 
 export const additionalCastCosts = (card, state, controller, choices = null, selection = {}) => {
   const modes = selection.chosenModes ?? card?.chosenModes;
@@ -8610,6 +8751,8 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
       ? (Array.isArray(modes) && modes.length > 1 ? a.costs.map(atom => atom.kind === 'mana'
         ? {...atom, cost: repeatManaCost(atom.cost, modes.length - 1)}
         : {...atom,count:atom.count*(modes.length-1)}) : [])
+      // EDHREC cluster 130 — entwine is paid when every mode is chosen.
+      : a.keyword === 'entwine' ? (Array.isArray(modes) && modes.length > 1 && modes.length === (soleModalClause(card)?.modes.length ?? -1) ? a.costs : [])
       : a.keyword === 'replicate' ? a.costs.map(atom=>({...atom,count:Array.isArray(selection.tapIds)?selection.tapIds.length:0}))
       : a.costs || []);
   const buried = state?.[zoneKey(asSeat(controller, 'ai'), 'Graveyard')]
@@ -8827,7 +8970,9 @@ export const additionalCastCostOptions = (card, state, controller) => {
 
 export const validateAdditionalCastPayment = (card, state, controller, selection = {}, { payment = null, checkTarget = false } = {}) => {
   // EDHREC cluster 115 — the mana escalate and a spree hold the modes to the same standard as the tap escalate.
-  if(escalateTapCost(card)||escalateManaCost(card)||spreeModalOf(card)){
+  // EDHREC cluster 130 — entwine only where its modal is served: a card whose
+  // modes are not (Tooth and Nail) is cast as it was, for the enactor.
+  if(escalateTapCost(card)||escalateManaCost(card)||spreeModalOf(card)||(entwineManaCost(card)&&soleModalClause(card))){
     const modal=soleModalClause(card),modes=selection.chosenModes??card?.chosenModes;
     const range=modalChoiceRange(modal,state,controller);
     if(!modal||!Array.isArray(modes)||modes.length<range.min||modes.length>range.max||new Set(modes).size!==modes.length||
@@ -9244,6 +9389,8 @@ const targetedSpecFor = (e) =>
 
 const TARGETING_KINDS = {
   attachEntryEquipment:specFor,
+  // EDHREC cluster 130 — Dawn Charm's and Asceticism's "Regenerate target creature".
+  regenerateTarget: specFor,
   equip: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) && (!e.legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}),
   destroyOrExileType: specFor,
   destroyAndLoseStats:e=>({...specFor(e),battlefieldIdentity:true}),
@@ -9380,7 +9527,10 @@ const legalForFilter = (filter) => {
   // reads counters and pumps only. Stripped before the type scan so its "or"
   // does not read as an or-list of types.
   const powerCap = want.match(/\bwith power (\d+) or (less|greater)\b/);
-  const scan = want.replace(/\bnon-?(artifact|creature|enchantment|planeswalker|land|battle)\b/g, ' ').replace(/\bwith power \d+ or (?:less|greater)\b/g, ' ');
+  // EDHREC cluster 130 — "with power or toughness N or less" (Warping Wail).
+  const eitherCap = want.match(/\bwith power or toughness (\d+) or less\b/);
+  const scan = want.replace(/\bnon-?(artifact|creature|enchantment|planeswalker|land|battle)\b/g, ' ')
+    .replace(/\bwith power or toughness \d+ or less\b/g, ' ').replace(/\bwith power \d+ or (?:less|greater)\b/g, ' ');
   // 0.8.4 S16 — a filter that names a SPELL ("target instant or sorcery
   // spell", Dualcaster Mage) is asked of the stack, where the types that
   // matter are the two the battlefield never carries. Added only for spell
@@ -9423,11 +9573,17 @@ const legalForFilter = (filter) => {
     if (want.includes('with a +1/+1 counter on it') && !(normalizeCounters(c)['+1/+1']>0)) return false;
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
     if (/\blegendary\b/.test(want) && !/\blegendary\b/.test(tl)) return false;
-    if (powerCap) {
+    if (powerCap && !eitherCap) {
       const withMap = !!staticsMap && typeof staticsMap.get === 'function';
       const power = getStats(c, withMap ? staticsFor(staticsMap, c) : undefined).power;
       const n = parseInt(powerCap[1], 10);
       if (powerCap[2] === 'less' ? power > n : power < n) return false;
+    }
+    if (eitherCap) {
+      const withMap = !!staticsMap && typeof staticsMap.get === 'function';
+      const { power, toughness } = getStats(c, withMap ? staticsFor(staticsMap, c) : undefined);
+      const n = parseInt(eitherCap[1], 10);
+      if (!(power <= n || toughness <= n)) return false;
     }
     if (types.length === 0) return true;         // "target permanent"
     return anyOf ? types.some(t => tl.includes(t)) : types.every(t => tl.includes(t));
@@ -9681,12 +9837,15 @@ export const soleKeepSacrifice = (ability) => {
  * Elemental's "permanent" arrived. A pool computed four ways is four chances to
  * disagree about what the player was even choosing from.
  */
-export const sacrificePool = (cards, filter = 'creature', { nontoken = false, staticsMap = null } = {}) =>
-  (cards || []).filter(c => !c.phasedOut &&
+export const sacrificePool = (cards, filter = 'creature', { nontoken = false, staticsMap = null } = {}) => {
+  // EDHREC cluster 130 — "a creature token of their choice" (Sheoldred's Edict).
+  const tokenOnly = / token$/.test(String(filter)), types = String(filter).replace(/ token$/, '');
+  return (cards || []).filter(c => !c.phasedOut &&
     // EDHREC — "a nontoken creature of their choice" (Accursed Marauder).
-    !(nontoken && c.isToken) &&
+    !(nontoken && c.isToken) && !(tokenOnly && !c.isToken) &&
     // EDHREC cluster 123 — "a creature or planeswalker" (Vraska's Fall).
-    (filter === 'permanent' || String(filter).split(' or ').some(f => effectiveTypeLine(c,staticsMap).toLowerCase().includes(f))));
+    (types === 'permanent' || types.split(' or ').some(f => effectiveTypeLine(c,staticsMap).toLowerCase().includes(f))));
+};
 
 /**
  * How many of the pool actually go, for either printing of the shape.
@@ -12834,7 +12993,11 @@ export const toMutations = (ability, ctx = {}) => {
         {
           const subjectRef = /^(?:it|that (?:creature|artifact|permanent|token)|(?:equipped|enchanted) creature)$/i.test(e.target || '');
           const recipient = targetId || (subjectRef ? ctx.subject?.instanceId || sourceCard?.attachedTo : sourceCard?.instanceId);
-          if (recipient) out.push({ type: 'ADD_COUNTER', cardId: recipient, counterType: e.counterType, amount: e.amount });
+          // EDHREC cluster 130 — an X read from its where-tail.
+          const amount = e.amount === 'X' && e.xFrom ? resolveXAmount(e.xFrom, xctx) : e.amount;
+          if (amount === null) break;
+          if (amount === 0) { logX0(); break; }
+          if (recipient) out.push({ type: 'ADD_COUNTER', cardId: recipient, counterType: e.counterType, amount });
         }
         break;
       // EDHREC cluster 119 — Station: charge counters equal to the tapped
@@ -12971,6 +13134,19 @@ export const toMutations = (ability, ctx = {}) => {
       case 'regenerateSelf':
         if (sourceCard?.instanceId) out.push({type:'ADD_REGENERATION_SHIELD',cardId:sourceCard.instanceId});
         break;
+      // EDHREC cluster 130 — a shield on each creature its controller controls,
+      // or on the target.
+      case 'regenerateAll': {
+        if (!state) break;
+        const regenStatics = computeStatics(state);
+        (state[zoneKey(asSeat(controller, 'player'), 'Battlefield')] || [])
+          .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, regenStatics)))
+          .forEach(c => out.push({ type: 'ADD_REGENERATION_SHIELD', cardId: c.instanceId }));
+        break;
+      }
+      case 'regenerateTarget':
+        if (targetId) out.push({ type: 'ADD_REGENERATION_SHIELD', cardId: targetId });
+        break;
       case 'preventRegeneration':
         out.forEach(m => {if(m.type==='DESTROY_ALL'||m.destroy)m.noRegeneration=true;});
         break;
@@ -13021,7 +13197,10 @@ export const toMutations = (ability, ctx = {}) => {
             nonland: /\bnonland\b/.test(f),
             types: type ? [type] : undefined,
             // EDHREC — Aetherize: only the creatures that are attacking.
-            ...(e.attacking ? { attacking: true } : {})
+            ...(e.attacking ? { attacking: true } : {}),
+            // EDHREC cluster 130 — tokens only, or nontoken only.
+            ...(e.tokensOnly ? { tokensOnly: true } : {}),
+            ...(e.nontoken ? { nontoken: true } : {})
           }
         });
         break;
@@ -13582,6 +13761,9 @@ export const toMutations = (ability, ctx = {}) => {
             types: Array.isArray(e.filter) ? e.filter : [e.filter], side,
             ...(e.notTypes ? { notTypes: e.notTypes } : {}),
             ...(e.notSubtypes ? { notSubtypes: e.notSubtypes } : {}),
+            // EDHREC cluster 130 — a subtype head and a tapped state.
+            ...(e.subtypes ? { subtypes: e.subtypes } : {}),
+            ...(e.tapped !== undefined ? { tapped: e.tapped } : {}),
             ...(e.nontoken ? {nontoken:true} : {}),
             // EDHREC — the printed power floor (Dusk, Elspeth's −3), live power.
             ...(e.powerGt !== undefined ? { powerGt: e.powerGt } : {}),
@@ -13720,8 +13902,9 @@ export const toMutations = (ability, ctx = {}) => {
       case 'millPlayer': {
         if (!legalPlayerTargets(state, controller).includes(targetId)) break;
         // EDHREC — Altar of Dementia's sacrificed-power mill.
-        const amount = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : e.amount;
-        if (amount === null) break;
+        const base = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : e.amount;
+        if (base === null) break;
+        const amount = base * (e.per ?? 1);
         if (amount === 0) { logX0(); break; }
         out.push({type:'MILL',controller:targetId,amount});
         break;
@@ -13802,10 +13985,12 @@ export const toMutations = (ability, ctx = {}) => {
         // seats; the AI's largest-board pick, or a parked choice, wider).
         const seats = seatsFor(e, { who: 'opponent', scope: e.scope || 'target' }, 'tapAll');
         if (!seats) break;
-        const oppKey = zoneKey(seats[0], 'Battlefield');
         const wantsNonland = /nonland/.test(e.filter || '');
         const noun = (e.filter || '').replace('nonland ', '').replace(/s$/, '');
-        const victims = (state?.[oppKey] || []).filter(c => {
+        // EDHREC cluster 130 — "your opponents control" is EVERY opponent's
+        // field (Cryptic Command); a target opponent is still one seat.
+        const victims = seats.flatMap(seat => state?.[zoneKey(seat, 'Battlefield')] || []).filter(c => {
+          if (c.phasedOut) return false;
           const type = String(c.typeLine || '').toLowerCase();
           if (wantsNonland && type.includes('land')) return false;
           return noun === 'permanent' ? true : type.includes(noun);

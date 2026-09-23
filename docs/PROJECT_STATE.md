@@ -1,5 +1,25 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.28.0: cluster 130 — the modal leftovers
+(2026-09-23).** [The milestone](milestones/edhrec-modal-130.md): modal credit
+made honest (a mode whose atom only a dedicated rung serves did nothing when
+chosen — Jeska's Will, Prismari Command, Bushwhack and eight more are now
+refused and reach the enactor with a model; counter-unless-pay and edict modes
+go to their rungs), and the mode atoms and headers the top 3,000 printed:
+Cryptic Command (the engine seat counters with it choosing two modes), Crux of
+Fate, Split Up, Perplexing Test, Golgari Charm, Null Elemental Blast, Dawn
+Charm, Sheoldred's Edict, Warping Wail and the Scion/Spawn tokens, Will of the
+Sultai, Drown in Dreams, the Confluences' repeated modes, Flame of Anor's
+Wizard bonus, entwine and combat-only timing. An adversarial review found
+seven more defects (entwine blocking Tooth and Nail's cast, a split half's
+colours, the engine seat's targeted second mode, a Confluence judged copy by
+copy, the practice seat's entwine, a repeated destroy) — fixed with tests.
+Validation: 11,847 passing tests plus one expected failure across 653 files
+(27 new); the fixed audit reads 975/1,000 and 1,780/1,825, the
+live top 3,000 2,282/3,000 and 4,515/5,939, the corpus 292/310 and 527/586, the
+Golgari Elves preset gains Golgari Charm; six scenes driven in the dev
+browser; a four-seat Practice pod passed in 105 s with no stalls or refusals.
+
 **Development checkpoint after 0.28.0: cluster 129 — the other face, and
 how much the table talks (2026-09-22).** [The milestone](milestones/edhrec-other-face.md):
 an adventurer cast as its Adventure (exiled on an adventure when it resolves,

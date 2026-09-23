@@ -1833,6 +1833,24 @@ const resolveEachImpulse = (state, item, shape, ctx) => {
   return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
 };
 
+// The printed-audience edict ("Each player / Each opponent sacrifices …") of a
+// spell, an activated ability or one chosen MODE (EDHREC cluster 130), walked
+// seat by seat; null when the printing names no such audience.
+const keepSacrificeSpellArm = ({ state, card, controller, ctx, popStack, ksAbility }) => {
+  const ks = soleKeepSacrifice(ksAbility);
+  if (!ks) return null;
+  const printed = String(ks.raw || ksAbility.effectText || '').trim().toLowerCase();
+  const printedAudience = /^each player\b/.test(printed) ? apnapOrder(state)
+    : /^each opponent\b/.test(printed) ? opponentsOf(state, controller) : null;
+  if (!printedAudience) return null;
+  return walkKeepSacrifice({
+    state, card, controller, ctx, shape: { ...ks, filter: ks.filter || 'creature' },
+    sourceCardName: (card.originalCard || card).name, popStack,
+    label: card.isAbility ? 'Ability/Trigger' : 'Spell',
+    audiences: printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s))
+  });
+};
+
 export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(state.pendingZoneTarget||state.pendingManaAllocation)return {handled:true,state};
   const popStack = (fromState) => ({
@@ -1999,6 +2017,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const mode = modal?.modes?.[item.chosenModes[0]];
     if (mode && targetedCopyShape(mode)) {
       return resolveTargetedStackCopy(state, { ...item, targetCardId: item.targetCardIds?.[0] || item.targetCardId || null, card: { ...card, ability: mode } }, ctx);
+    }
+    // EDHREC cluster 130 — a counter-unless-pay mode (Izzet Charm) asks its
+    // payer through the tax rung; a keep-sacrifice mode (Sheoldred's Edict)
+    // walks its printed audience through the edict rung.
+    if (mode) {
+      const modeTarget = (item.modeTargets || []).find(t => t.mode === item.chosenModes[0])?.targetId ?? item.targetCardIds?.[0] ?? item.targetCardId ?? null;
+      const tax = soleCounterUnlessPay([mode]);
+      if (tax) return resolveCounterUnlessPay({ state, item: { ...item, targetCardId: modeTarget }, card, controller, ctx, popStack, tax });
+      if (soleKeepSacrifice(mode)) {
+        const walked = keepSacrificeSpellArm({ state, card, controller, ctx, popStack, ksAbility: { ...mode, effectText: mode.text } });
+        if (walked) return walked;
+      }
     }
   }
   if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
@@ -3695,20 +3725,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     } else if (card.isAbility && card.ability && soleKeepSacrifice(card.ability)) {
       ksAbility = card.ability;
     }
-    const ks = ksAbility ? soleKeepSacrifice(ksAbility) : null;
-    if (ks) {
-      const printed = String(ks.raw || ksAbility.effectText || '').trim().toLowerCase();
-      const printedAudience = /^each player\b/.test(printed) ? apnapOrder(state)
-        : /^each opponent\b/.test(printed) ? opponentsOf(state, controller) : null;
-      if (printedAudience) {
-        return walkKeepSacrifice({
-          state, card, controller, ctx, shape: { ...ks, filter: ks.filter || 'creature' },
-          sourceCardName: (card.originalCard || card).name, popStack,
-          label: card.isAbility ? 'Ability/Trigger' : 'Spell',
-          audiences: printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s))
-        });
-      }
-    }
+    const walked = ksAbility ? keepSacrificeSpellArm({ state, card, controller, ctx, popStack, ksAbility }) : null;
+    if (walked) return walked;
   }
 
   // EDHREC cluster 112 — the tempting offer (Tempt with Discovery): its own

@@ -69,8 +69,10 @@ export const atomPolarity = (e) => {
     // belongs on `pump`, below, where the corpus actually puts it.
     case 'fixedTargets':
       return e.action==='grantKeywords'?(e.keywords.includes('cantBlock')?POLARITY.HARM:POLARITY.GIFT):POLARITY.UNKNOWN;
+    // EDHREC cluster 130 — a regeneration shield is protection.
     case 'targetAnimation':
     case 'targetGrant':
+    case 'regenerateTarget':
       return POLARITY.GIFT;
     // EDHREC — a fight is removal aimed at their creature; the power sweep is
     // aimed at the caster's own creature (its spec already says so).
