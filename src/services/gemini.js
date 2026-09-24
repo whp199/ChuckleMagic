@@ -121,6 +121,11 @@ const ringNote = (state) => {
     return `\nThe Ring: ${e.controller} tempted ${e.tempted} time(s), level ${level} (${[1,2,3,4].filter(n => n <= level).map(n => RING_ABILITY_TEXT[n]).join(' ')}); Ring-bearer: ${bearer ? `[ID: ${bearer.instanceId}] "${bearer.name}"` : 'none'}.`;
   }).join('') + '\nWhen the Ring tempts a seat, the engine chooses that seat\'s Ring-bearer.';
 };
+// EDHREC cluster 143 — each seat's emblems with a quoted ability: an emblem
+// lasts the game, and its ability works for its controller from the command
+// zone (a trigger goes on the stack like any other).
+const quotedEmblemNote = (state) => (state?.emblems || []).filter(e => e.kind === 'quoted' && e.text)
+  .map(e => `\nEmblem (${e.controller}): ${e.name} — "${e.text}"`).join('');
 // EDHREC cluster 134 — a seat holding a library dig learns who picks: the
 // engine chooses its cards when the dig resolves, as it does for scry.
 const digNote = (state, seat = 'ai') => {
@@ -592,7 +597,7 @@ Your objective is to play your cards strategically, manage your mana correctly, 
 CURRENT GAME STATE
 =========================
 Active Player: ${activeLabel}
-Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${quotedEmblemNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
 ${legalNow}
 Has Played Land This Turn: ${hasPlayedLandThisTurn ? 'YES' : 'NO'}
 
@@ -656,6 +661,8 @@ ${(() => {
           `[abilityId: ${ability.id}] on [ID: ${card.instanceId}] "${card.name}" — Cost: ${describeCost(ability) || 'none'} → ${ability.effectText || ability.raw}` +
           (countNote ? ` [${countNote}]` : '') +
           (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '') + aimHint +
+          (ability.activationGrant ? ` (granted by "${ability.activationGrant.sourceName}")` : '') +
+          ((ability.costs || []).some(c => c.kind === 'untap') ? ' ({Q} is the untap symbol: the permanent must be tapped, and untaps to pay it)' : '') +
           spendingHint
         );
       });
@@ -1714,7 +1721,7 @@ Your job is to:
 CURRENT BATTLEFIELD STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${quotedEmblemNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}
 Stack (top resolving first):
 ${formatStack(stack)}
 
@@ -1965,7 +1972,7 @@ ${targetDetails}
 CURRENT GAME STATE
 =========================
 Active Player: ${seatLabel(asSeat(activePlayer, 'player'))}
-Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}${stack?.length ? `
+Current Phase: ${currentPhase.toUpperCase()}${extraTurnNote(gameState)}${wardNote(gameState)}${blockTaxFor(gameState)>0 ? '\nBlocking cost this turn: each defending player may pay {'+blockTaxFor(gameState)+'} per blocker. Players may decline this cost even for creatures required to block.' : ''}${gameState.monarch ? '\nMonarch seat: ' + gameState.monarch : ''}${ringNote(gameState)}${quotedEmblemNote(gameState)}${digNote(gameState)}${blockChooserFor(gameState,null) ? '\nBlocker choices this turn: ' + blockChooserFor(gameState,null) + ' chooses which creatures block and how they block for every defending player. Blocking restrictions and requirements still apply.' : ''}${stack?.length ? `
 
 -- THE ACTIVE STACK (bottom to top; these objects have NOT resolved) --
 ${stack.map(s => `[Stack ID: ${s.instanceId}] [Card ID: ${s.card?.instanceId}] "${s.card?.name}" | Controller: ${s.controller} | Type: ${s.card?.typeLine} | ${s.countered ? 'Countered' : 'Pending'}`).join('\n')}

@@ -64,6 +64,9 @@ export default function AbilityPickerModal({ card, abilities = [], onChoose, onC
                 {ability.equipGrant && <span style={{display:'block',fontSize:'0.72rem',color:'#7dd3fc',marginTop:'5px'}}>
                   From {ability.equipGrant.sourceName}
                 </span>}
+                {ability.activationGrant && <span style={{display:'block',fontSize:'0.72rem',color:'#7dd3fc',marginTop:'5px'}}>
+                  From {ability.activationGrant.sourceName}
+                </span>}
                 {ability.borrowedGrant && <span style={{display:'block',fontSize:'0.72rem',color:'#7dd3fc',marginTop:'5px'}}>
                   From {ability.borrowedGrant.donorName}{ability.borrowedGrant.duration === 'turn' ? ' · until end of turn' : ''}
                   {ability.borrowedGrant.blueAsAnyColor && ability.borrowedGrant.controller === 'player' && <><br />You may spend blue mana as any color for this ability.</>}

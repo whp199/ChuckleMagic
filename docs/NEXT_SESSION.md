@@ -1,5 +1,52 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.30.0: cluster 143 — quoted granted
+abilities, part two (2026-09-24).** [The milestone](milestones/edhrec-grants-143.md):
+- **Mana grants.** `manaGrants` learns "creature tokens", "Foods", "each land
+  and Ally" and a basic land type (MANA_GRANT_RE), and the permanent an Aura
+  or Equipment is on (`attachedManaGrantOf`): Insidious Roots, Springleaf
+  Parade, Night of the Sweets' Revenge, Great Divide Guide, Paradise Mantle,
+  Abundant Growth.
+- **Activated grants.** `engine/grantedActivations.js` reads "Equipped/
+  Enchanted creature has "<cost>: <effect>"", "Lands/Creatures you control
+  have …" and "Other <Type>s have …"; statics stamps `grantedActivations`,
+  `compileAbilities(card, statics)` compiles them as the receiver (id
+  `#granted.`, marker `activationGrant`, existence checked by
+  `activationAbilityExists`). Umbral Mantle, Thornbite Staff's ping,
+  Bootleggers' Stash, Zombie Master.
+- **Ability loss.** `grantSurvivesLoss`: a grant older than the receiver's
+  loss of all abilities is dropped, a newer one stays, a printed-only loss (a
+  basic land type set) drops none and a control lock drops all; the mana
+  stamps run after the land type grants (Urborg's Swamps); the mana solver
+  reads the survivors.
+- **Emblems.** `engine/quotedEmblem.js`: "You get an emblem with "…"" is an
+  `ADD_QUOTED_EMBLEM` (`state.emblems` kind `quoted`) when `quotedEmblemServed`;
+  statics reads the emblem as a virtual source (`quotedEmblemCard`,
+  `isEmblem` in staticClauses) for keyword and mana grants; the bus stacks its
+  trigger (`quotedEmblemTriggersFor`) and counts Ral's storm
+  (`emblemStormCount`); `withoutEmblemQuotes` keeps a planeswalker from
+  observing its own emblem's quote (Chandra's cast, Tezzeret's combat).
+- **Seats.** Prompt rows say "granted by"; each seat's emblems are in the
+  prompt; the card menu and ability picker name a grant's source; the
+  scoreboard's emblem badge carries its text.
+  The practice seat pings after combat when its creature could attack; a
+  stale granted id is refused; a land's Treasure tap is not a response.
+
+A review (two reviewers) found a control lock's loss read as no loss, a
+basic land type removing grants it must leave, Liliana's emblem missing
+Urborg's Swamps, an emblem cast trigger ignoring its spell qualifier and a
+dies one the resolver declined, audit over-claims (irregular plurals, attach
+wordings), a stale granted id swapped for the remaining ability, the
+practice seat's main-phase ping and a Treasure tap holding response windows
+open; all fixed with tests.
+
+Validation: 12,333 passing tests plus one expected failure across 668 files
+(29 new). The live top 3,000 reads 2,408/3,000 and 4,763/5,935 (+5 cards, +13
+rows, no regression); the fixed top 1,000 (977/1,000, 1,783/1,825), the
+supplied corpus (294/310, 538/586) and the presets are unchanged. Four scenes
+were driven; four-seat Practice pods passed. Next: RELEASE 0.31.0 (clusters
+139–143).
+
 **Development checkpoint after 0.30.0: cluster 142 — quoted granted
 abilities, part one (2026-09-24).** [The milestone](milestones/edhrec-grants-142.md):
 - **Tokens with an ability.** "Create a … token with "<quote>"": the quote is

@@ -4766,6 +4766,16 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           logs.push(...tempted.logHistory); updated = { ...tempted, logHistory: updated.logHistory };
           break;
         }
+        // EDHREC cluster 143 — an emblem with a quoted ability (quotedEmblem.js).
+        case 'ADD_QUOTED_EMBLEM': {
+          const seat = asSeat(mut.controller || controller, 'player'), text = String(mut.text || '').trim();
+          if (!text || !seatsOf(updated).includes(seat) || isEliminated(updated, seat)) break;
+          const timestamp = nextEffectTimestamp(updated), name = mut.name || 'Emblem';
+          updated = { ...updated, entryOrdinal: timestamp,
+            emblems: [...(updated.emblems || []), { id: generateInstanceId('emblem'), controller: seat, kind: 'quoted', name, text, enteredAt: timestamp }] };
+          logs.push(`${labelFor(seat)} gets an emblem (${name}): "${text}"`);
+          break;
+        }
         case 'BECOME_MONARCH': {
           const changed = becomeMonarch({ ...updated, logHistory: [] }, mut.controller || controller);
           logs.push(...changed.logHistory); updated = { ...changed, logHistory: updated.logHistory };

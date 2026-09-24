@@ -682,7 +682,9 @@ export const validateAiAction = (state, action) => {
         // Unambiguous cards are forgiving; ambiguous ones are not, because
         // guessing would let a bad id pick the wrong ability.
         if (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
-            (!action.abilityId || !/\bClass\b/i.test(found.card.typeLine||'')&&!String(action.abilityId).includes('#equipGrant.'))) {
+            // EDHREC cluster 143 (review) — nor a granted ability's id: its
+            // grant is gone, and the one that remains is not what was asked.
+            (!action.abilityId || !/\bClass\b/i.test(found.card.typeLine||'')&&!/#(?:equipGrant|granted|attached)\./.test(String(action.abilityId)))) {
           ability = abilities[0];
         } else {
           return {
@@ -1297,6 +1299,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   BECOME_MONARCH     the designation changes through printed effects
       //                      and its inherent triggers, never actor narration.
       //   RING_TEMPTS        EDHREC cluster 131: emitted only by the compiled atom; a model minting one would level its own Ring and pick any bearer.
+      //   ADD_QUOTED_EMBLEM  EDHREC cluster 143: emitted only by the compiled "You get an emblem with" atom; a model minting one would write itself any lasting ability.
       //   GRANT_FLASH_UNTIL_NEXT_TURN  EDHREC cluster 132: Teferi's +1 only; a model minting it would cast sorceries at instant speed for free.
       //   GRANT_FLASHBACK    EDHREC cluster 133: Snapcaster Mage, Flashback and Past in Flames only; a model minting it would recast its graveyard.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,

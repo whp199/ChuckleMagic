@@ -142,6 +142,9 @@ import { selfImpulseMutation } from './selfImpulse';
 import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
+import { emblemStaticServed } from './statics';
+import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
+import { attachedActivatedGrantsOf } from './grantedActivations';
 import { attachTransformServed } from './statics';
 import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsAi, allOf, seatOfPermanent, labelFor, isSeatId, findPermanent } from './seats';
 // Step 3D — the AI controller's chooser for a "target opponent" atom (plan
@@ -950,6 +953,31 @@ export const hostQuoteDeliverable = (quote) => {
 // A sentence: an Aura's or Equipment's grant ("Enchanted creature … has
 // "…"") whose every quote is deliverable. A soulbond or class grant is not
 // delivered for anyone (Tandem Lookout, Stormsurge Kraken).
+// EDHREC cluster 143 — a quoted ACTIVATED ability (cost: effect, never mana)
+// served when it compiles whole as the permanent that is given it.
+export const activatedQuoteServed = (quote) => {
+  const q = String(quote || '').trim().replace(/\.?$/, '.');
+  if (!/^\{[^}]+\}(?:,\s*\{[^}]+\})*: (?!add\b)/i.test(q)) return false;
+  const abilities = compilePrintedAbilities({ instanceId: 'grant_quote_probe', name: 'Probe', typeLine: 'Creature', rulesText: q, keywords: [] });
+  return abilities.length === 1 && abilities[0].kind === 'activated' && (abilities[0].effects || []).length > 0 &&
+    abilities[0].effects.every(e => e.kind !== 'unparsed') && (abilities[0].costs || []).every(c => c.kind !== 'unparsed');
+};
+
+// EDHREC cluster 143 — the emblem quotes the engine reads (quotedEmblem.js):
+// a keyword or mana grant the statics layer reads off the emblem's virtual
+// source, Ral's storm, and a trigger the bus stacks for the emblem — one
+// whose event is any spell you cast or a creature dying, with every effect
+// read.
+const EMBLEM_TRIGGER_RE = /^whenever (?:you cast a spell|a creature (?:you control )?dies)$/i;
+export const quotedEmblemServed = (text) => {
+  const t = String(text || '').trim();
+  if (EMBLEM_STORM_RE.test(t) || emblemStaticServed(t)) return true;
+  if (!/^whenever\b/i.test(t)) return false;
+  const abilities = compilePrintedAbilities({ instanceId: 'emblem_probe', name: 'Emblem', typeLine: 'Emblem', rulesText: t, keywords: [] });
+  return abilities.length === 1 && abilities[0].kind === 'triggered' && EMBLEM_TRIGGER_RE.test(abilities[0].trigger || '') &&
+    !abilities[0].interveningIf && (abilities[0].effects || []).length > 0 && abilities[0].effects.every(e => e.kind !== 'unparsed');
+};
+
 export const hostQuotesServed = (sentence) => {
   // (Reminder text is not rules text, and may quote a Treasure's ability.)
   const text = String(sentence || '').replace(/[“”]/g, '"').replace(/\([^)]*\)/g, '').trim();
@@ -957,7 +985,11 @@ export const hostQuotesServed = (sentence) => {
   // (The statics' sentence walk splits at the quote's own period, so the
   // last quote may arrive without its closing mark.)
   const quotes = [...text.matchAll(/"([^"]+)"?/g)].map(m => m[1].trim());
-  return quotes.length > 0 && quotes.every(hostQuoteDeliverable);
+  // EDHREC cluster 143 — or an activated ability it gives (Umbral Mantle),
+  // where the attached reader grants it (engine/grantedActivations.js).
+  const closed = (text.match(/"/g) || []).length % 2 ? `${text}"` : text;
+  const granted = attachedActivatedGrantsOf(closed).map(q => q.replace(/\.$/, ''));
+  return quotes.length > 0 && quotes.every(q => hostQuoteDeliverable(q) || granted.includes(q.replace(/\.$/, '')) && activatedQuoteServed(q));
 };
 
 const quotedAbilityServed = (quote) => {
@@ -6114,6 +6146,10 @@ const parseVillainousOption = (text) => {
  */
 const parseSentence = (sentence, depth = 0) => {
   if(/^put your commander into your hand from the command zone\.?$/i.test(sentence))return [{kind:'commanderToHand',raw:sentence}];
+  // EDHREC cluster 143 — "You get an emblem with "…"": taken only when the
+  // engine reads the quote (quotedEmblemServed); otherwise the enactor's.
+  const emblemText = quotedEmblemText(sentence);
+  if (emblemText) return [quotedEmblemServed(emblemText) ? { kind: 'quotedEmblem', text: emblemText, raw: sentence } : { kind: 'unparsed', raw: sentence }];
   // EDHREC cluster 142 — a token created with a quoted ability is read by the
   // token spec first: the unanchored damage template would otherwise meet the
   // quote's "this token deals 1 damage …" and decline the whole sentence
@@ -9441,7 +9477,14 @@ export const compileAbilities = (card, statics) => [
       .map(a=>({...a,id:`${card.instanceId}#equipGrant.${grant.sourceId.replace(/^(?:player|ai\d*)_/, '')}.${grant.sourceEnteredAt}.${grant.index}`,equipGrant:grant}))),
   ...(statics?.get(card?.instanceId)?.attachedDamageGrants||[]).flatMap(grant=>
     compilePrintedAbilities({...card,rulesText:grant.text,keywords:[]}).filter(a=>a.kind==='activated')
-      .map(a=>({...a,id:`${card.instanceId}#attached.${grant.sourceId.replace(/^(?:player|ai\d*)_/, '')}.${grant.sourceEnteredAt}.${grant.index}`,attachmentGrant:grant})))
+      .map(a=>({...a,id:`${card.instanceId}#attached.${grant.sourceId.replace(/^(?:player|ai\d*)_/, '')}.${grant.sourceEnteredAt}.${grant.index}`,attachmentGrant:grant}))),
+  // EDHREC cluster 143 — the activated abilities granted in quotation marks
+  // (statics `grantedActivations`), compiled as this permanent and only when
+  // they read whole.
+  ...(statics?.get(card?.instanceId)?.grantedActivations||[]).flatMap(grant=>
+    compilePrintedAbilities({...card,rulesText:grant.text,keywords:[]}).filter(a=>a.kind==='activated'&&
+      (a.effects||[]).length>0&&a.effects.every(e=>e.kind!=='unparsed')&&(a.costs||[]).every(c=>c.kind!=='unparsed'))
+      .map(a=>({...a,id:`${card.instanceId}#granted.${grant.sourceId.replace(/^(?:player|ai\d*)_/, '')}.${grant.sourceEnteredAt}.${grant.index}`,activationGrant:grant})))
 ];
 
 /**
@@ -14883,6 +14926,10 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'becomeMonarch':
         out.push({ type: 'BECOME_MONARCH', controller });
+        break;
+      // EDHREC cluster 143 — an emblem with a quoted ability (quotedEmblem.js).
+      case 'quotedEmblem':
+        out.push({ type: 'ADD_QUOTED_EMBLEM', controller, text: e.text, name: `${sourceCard?.name || 'Planeswalker'} Emblem` });
         break;
       // EDHREC cluster 131 — the Ring tempts the ability's controller.
       case 'ringTempts':

@@ -533,6 +533,15 @@ export const getManaProduction = (card, ctx = {}) => {
       : [withBonus];
   };
   if (transformed?.losesAbilities) {
+    // EDHREC cluster 143 — a quoted mana grant newer than the loss survives
+    // it (the statics scan stamps only those): read as the permanent's lines,
+    // beside what a transform Aura grants.
+    if (transformed.manaGrants?.length) {
+      const lines = [transformed.manaGrant ? `{T}: Add {${transformed.manaGrant}}.` : '', ...transformed.manaGrants].filter(Boolean);
+      const staticsMap = new Map(ctx.staticsMap);
+      staticsMap.set(card.instanceId, { ...transformed, losesAbilities: false, manaGrant: null, manaGrants: [], manaGrantAny: false });
+      return getManaProduction({ ...card, rulesText: lines.join('\n'), keywords: [] }, { ...ctx, staticsMap });
+    }
     if (!transformed.manaGrant) return null;
     return {
       options: yieldsOf({ ...emptyBundle(), [transformed.manaGrant]: 1 }).map(bundle => ({ bundle, cost: 0 })),

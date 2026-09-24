@@ -285,7 +285,9 @@ const battlefieldSections = (state, card, ctx) => {
       abilities.push({
         key: `activate:${index}`, domId: index ? `btn-activate-${id}-${index}` : `btn-activate-${id}`,
         icon: ability.kind === 'loyalty' ? 'loyalty' : 'ability',
-        label: cost || 'Activate', detail: [ability.effectText || ability.raw || '', countNote].filter(Boolean).join(' — '), title: ability.raw || undefined,
+        label: cost || 'Activate', title: ability.raw || undefined,
+        // EDHREC cluster 143 — and where a granted ability comes from.
+        detail: [ability.effectText || ability.raw || '', countNote, ability.activationGrant ? `From ${ability.activationGrant.sourceName}` : ''].filter(Boolean).join(' — '),
         multiline: true, action: { type: 'activate', index, id: ability.id },
         reason: sandbox ? null : abilityProblem(state, card, ability, seat, statics)
       });

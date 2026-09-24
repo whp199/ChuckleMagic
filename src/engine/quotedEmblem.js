@@ -1,0 +1,74 @@
+// EDHREC cluster 143 — an emblem with a quoted ability: "You get an emblem
+// with "Whenever you cast a spell, this emblem deals 5 damage to any
+// target."" (Chandra, Torch of Defiance), "…"Lands you control have
+// indestructible."" (Nissa, Who Shakes the World), "…"Swamps you control have
+// '{T}: Add {B}{B}{B}{B}.'"" (Liliana of the Dark Realms), "…"Instant and
+// sorcery spells you cast have storm."" (Ral, Crackling Wit).
+//
+// The emblem is `{ id, controller, kind: 'quoted', name, text, enteredAt }` in
+// `state.emblems`, so saving, seat views, the scoreboard and elimination carry
+// it as they carry every other emblem. Its text is read as a VIRTUAL SOURCE: a
+// card in no zone, controlled by the emblem's controller, whose rules text is
+// the quote. The statics layer reads its keyword and mana grants
+// (statics.js), the event bus stacks its trigger (events.js), and a cast
+// counts its storm (events.js). An emblem is not a permanent: nothing
+// destroys, copies or doubles it.
+import { liveEmblems } from './artifactEmblem';
+import { matchTriggeredAbilities } from './abilityTriggers';
+
+const clean = s => String(s || '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").trim();
+
+/** The quote of "You get an emblem with "…"", its nested quotes made double. */
+export const quotedEmblemText = (sentence) => {
+  const m = clean(sentence).match(/^you get an emblem with "(.+)"\.?$/i);
+  if (!m) return null;
+  const text = m[1].replace(/'(\{[^']+)'/g, '"$1"').trim();
+  return /\."?$/.test(text) ? text : `${text}.`;
+};
+
+export const EMBLEM_STORM_RE = /^instant and sorcery spells you cast have storm\.$/i;
+
+/**
+ * A card's text without the quotes of the emblems it makes: "You get an
+ * emblem with "Whenever you cast a spell, …"" is the emblem's trigger, never
+ * the planeswalker's own (the bus's text gates read this).
+ */
+export const withoutEmblemQuotes = text => String(text || '').replace(/(\bemblem with )["“][^"”]*["”]/gi, '$1""');
+
+/** The live quoted emblems a seat controls. */
+export const quotedEmblemsOf = (state, seat) =>
+  liveEmblems(state || {}).filter(e => e.kind === 'quoted' && e.controller === seat && e.text);
+
+/** The emblem as a card for the readers: in no zone, its text the quote. */
+export const quotedEmblemCard = (emblem) => ({
+  instanceId: emblem.id, name: emblem.name, typeLine: 'Emblem', rulesText: emblem.text, keywords: [],
+  owner: emblem.controller, controller: emblem.controller, enteredAt: emblem.enteredAt ?? 0, isEmblem: true
+});
+
+/** "Instant and sorcery spells you cast have storm": one storm per emblem. */
+export const emblemStormCount = (state, seat, card) =>
+  /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') ? quotedEmblemsOf(state, seat).filter(e => EMBLEM_STORM_RE.test(e.text)).length : 0;
+
+/**
+ * The quoted emblems' triggers for one event. `build(entry, card, seat, event,
+ * ability)` is the bus's own stack-item builder; the item re-derives its
+ * ability from the emblem card at resolution, as every trigger does.
+ */
+export const quotedEmblemTriggersFor = (state, event, build, catalogEntry) => {
+  if (!state?.emblems?.length || !event || !catalogEntry) return [];
+  const items = [];
+  for (const emblem of liveEmblems(state).filter(e => e.kind === 'quoted' && e.text)) {
+    const card = quotedEmblemCard(emblem);
+    // The catalog's own observer first, as for a permanent: it reads the
+    // qualifiers the matcher does not ("an instant or sorcery spell").
+    if (typeof catalogEntry.observes === 'function' && !catalogEntry.observes(card, emblem.controller, event, state)) continue;
+    const matched = matchTriggeredAbilities(card, event.type, { controller: emblem.controller, subjectController: event.controller,
+      subject: event.subject, state, ...(event.payload || {}) });
+    // Always stacked, like the Ring's, so the compiled rung resolves them.
+    for (const ability of matched) {
+      const item = build({ ...catalogEntry, stackName: () => emblem.name }, card, emblem.controller, event, ability);
+      items.push({ ...item, card: { ...item.card, deferredByResolution: true } });
+    }
+  }
+  return items;
+};

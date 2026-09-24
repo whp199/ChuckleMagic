@@ -63,6 +63,7 @@ import { departureTriggersFor, upkeepDepartureTriggersFor, endCombatDepartureTri
 import { extraTurnLossTriggersFor } from './extraTurns';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
 import {ringTriggersFor} from './theRing';
+import { quotedEmblemTriggersFor, emblemStormCount, withoutEmblemQuotes } from './quotedEmblem';
 import {equippedAbilityCopyCost,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
@@ -173,7 +174,7 @@ const observesEtb = (listener, listenerController, event, state) => {
   // EDHREC cluster 141 (review) — and the plural batch wording, "whenever one
   // or more … enter", only where "This ability triggers only once each turn"
   // makes a per-permanent delivery exact (triggerReachable says the same).
-  const clauses = String(listener.rulesText || '').split('\n').flatMap(line =>
+  const clauses = withoutEmblemQuotes(listener.rulesText).split('\n').flatMap(line =>
     (line.match(/whenever [^.\n]*?\benters?\b[^.\n]*/gi) || []).filter(clause =>
       /\benters\b/i.test(clause) || (/\bone or more\b/i.test(clause) && /\btriggers only once each turn\b/i.test(line))));
   return clauses.some(clause => {
@@ -420,7 +421,7 @@ const observesLeavesBattlefield = (listener, listenerController, event, state) =
   if(event.subject?.phasedOut)return false;
   if(matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(departureReturnShape))return true;
   if(compileAbilities(listener).some(a=>counterStorageShape(a)?.kind==='storeDepartedCounters'))return matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(a=>counterStorageShape(a)?.kind==='storeDepartedCounters');
-  const text = listener.rulesText || '';
+  const text = withoutEmblemQuotes(listener.rulesText);
   const line = (text.split('\n')
     .find(l => /\bwhenever\b[^\n.]{0,80}?\bleaves the battlefield\b/i.test(l)) || '');
   if (!line) return false;
@@ -468,9 +469,10 @@ const observesDies = (listener, listenerController, event, state) => {
   // "create a … Pest token with "When this token dies, you gain 1 life.""
   // (Sedgemoor Witch, Beledros Witherbloom) is the token's trigger, and
   // reading it here made the Witch an observer of every Pest's death, a
-  // phantom for the enactor. (Other quotes — a grant to a commander, an
-  // emblem — still reach the enactor this way until they are served.)
-  const text = String(listener.rulesText || '').replace(/(\btokens?\b[^."“\n]*?\bwith\b[^"“\n]*?)["“][^"”]*["”]/gi, '$1""')
+  // phantom for the enactor. EDHREC cluster 143 — nor an emblem's quote
+  // (withoutEmblemQuotes, every text gate of this bus). Other quotes — a grant
+  // to a commander — still reach the enactor this way until they are served.
+  const text = withoutEmblemQuotes(listener.rulesText).replace(/(\btokens?\b[^."“\n]*?\bwith\b[^"“\n]*?)["“][^"”]*["”]/gi, '$1""')
     .split('\n').map(stripReminder).filter(line=>line&&!HOST_DEPARTURE_RETURN.test(line.split(',')[0])).join('\n');
   // 0.7.4 T4 — "is put into a graveyard from the battlefield" IS the dies
   // event in its long templating (the trigger classifier has said so at
@@ -590,7 +592,7 @@ const observesDies = (listener, listenerController, event, state) => {
  * writing a second, differently-shaped answer is how the two would drift.
  */
 const observesDiscard = (listener, listenerController, event) => {
-  const text = listener.rulesText || '';
+  const text = withoutEmblemQuotes(listener.rulesText);
   const m = text.match(/\bwhenever\s+(you|an opponent|each opponent|a player|any player)\s+discards?\s+(?:a|an)?\s*([^.,\n]{0,30}?)\s*card/i);
   if (!m) return false;
   const who = m[1].toLowerCase();
@@ -615,7 +617,7 @@ const observesDiscard = (listener, listenerController, event) => {
  * Modelled on observesDiscard directly above, for the reason stated there.
  */
 const observesDraw = (listener, listenerController, event, state) => {
-  const text = listener.rulesText || '';
+  const text = withoutEmblemQuotes(listener.rulesText);
   // EDHREC — a listener whose draw clause carries a qualifier the matcher
   // reads off the payload (Faerie Mastermind's second card, Orcish
   // Bowmasters' draw-step exception) is asked the matcher's question here:
@@ -669,7 +671,7 @@ const observesCast = (listener, listenerController, event, state = null) => {
     return matchTriggeredAbilities(listener, 'cast', { controller: listenerController, subjectController: event.controller,
       subject: event.subject, state, ...(event.payload || {}) }).length > 0;
   }
-  const text = String(listener.rulesText || '').replace(/\bextort\s*\([^)]*\)/gi,'Extort')
+  const text = withoutEmblemQuotes(listener.rulesText).replace(/\bextort\s*\([^)]*\)/gi,'Extort')
     // A subtype list's commas ("an Aura, Equipment, or Vehicle spell") would
     // stop the qualifier match below short of "spell"; the list is read as
     // one qualifier and castQualifierOk takes any of its members.
@@ -732,7 +734,7 @@ const combatDamageWatches = (listener, subject, sameSide) => {
   // EDHREC cluster 141 (review) — "… to a player or planeswalker" is the
   // damageDealt event's (Psychic Frog, Grateful Apparition); read here too it
   // stacked a second, unmatched item beside the real trigger.
-  const fullText = listener?.rulesText || '';
+  const fullText = withoutEmblemQuotes(listener?.rulesText);
   const clauseMatches = [...fullText.matchAll(/whenever [^.\n]*?deals combat damage to a player(?! or planeswalker)[^.\n]*/gi)];
   const clauses = clauseMatches.map(m => m[0]);
   // EDHREC cluster 142 — a self clause INSIDE a quotation an Aura or
@@ -837,7 +839,7 @@ const observesAttack = (listener, listenerController, event, state) => {
     ...event.payload
   }).some(a => a.goadedAttack);
   if (tribalAttackWatches(listener, listenerController, event)) return true;
-  const text = listener.rulesText || '';
+  const text = withoutEmblemQuotes(listener.rulesText);
   // A granted-quote self trigger (Bear Umbra: has "Whenever this creature
   // attacks, …") belongs to the HOST — the statics rung deliberately drops
   // quoted grants, so this observer arm is the only thing that fires it, and
@@ -1709,7 +1711,7 @@ export const EVENT_CATALOG = {
 // resolved: "1 remaining" after one upkeep. The dies observer has stripped
 // reminders since 0.7.6; this is the same rule at the catalog's front door.
 const withoutReminder = (card) =>
-  String(card?.rulesText || '').split('\n').map(stripReminder).join('\n');
+  withoutEmblemQuotes(card?.rulesText).split('\n').map(stripReminder).join('\n');
 const matchesPatterns = (entry, card) =>
   entry.matches ? entry.matches(card) : (entry.patterns || []).some(re => re.test(withoutReminder(card)));
 
@@ -2070,6 +2072,9 @@ const emitEventCore = (state, event, ctx = {}) => {
   const emblems = artifactEmblemTriggersFor(extraTurnLoss.state,event,generateInstanceId);
   // EDHREC cluster 131 — the Ring emblem's own triggers (levels 2-4).
   const ring = ringTriggersFor(emblems.state,event,generateInstanceId);
+  // EDHREC cluster 143 — a quoted emblem's trigger (Chandra's "Whenever you
+  // cast a spell, this emblem deals 5 damage to any target").
+  const quotedEmblems = quotedEmblemTriggersFor(ring.state,event,buildStackItem,EVENT_CATALOG[event.type]);
   const undying=undyingTriggersFor(ring.state,event,ctx,generateInstanceId);
   let result = insertMonarchTrigger(state, emitCardEvent(undying.state, event, ctx), inherent);
   if(ctx.forceStackTriggers){
@@ -2094,7 +2099,7 @@ const emitEventCore = (state, event, ctx = {}) => {
       Array.from({length:1+extraTriggerTimes(powerState,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.dies,stackName:c=>`${c.name} — ${grant.sourceName}`},event.subject,event.controller,event,deathReturnGrantAbility(grant,index)))):[];
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
-  const extra = [...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));
@@ -2682,7 +2687,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     /(?:^|\n)the first spell you cast from exile each turn has cascade\./i.test(c.rulesText || '')).length : 0;
   const cascades = cascadeTriggersFor(stackItem, granted);
   if (cascades.length) withSpell = { ...withSpell, stack: [...withSpell.stack, ...cascades] };
-  const storms=stormInstances(stackItem.card);
+  // EDHREC cluster 143 — and Ral's emblem: "Instant and sorcery spells you cast have storm."
+  const storms=stormInstances(stackItem.card)+emblemStormCount(state,stackItem.controller,stackItem.card);
   if(storms){
     const count=Object.values(state.spellsCastThisTurn||{}).reduce((n,seat)=>n+(Number(seat?.all)||0),0);
     withSpell={...withSpell,stack:[...withSpell.stack,...Array.from({length:storms},()=>({

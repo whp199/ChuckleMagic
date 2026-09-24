@@ -648,6 +648,18 @@ const pickChannel = (gameState) => {
  * Best activated ability the practice opponent can legally pay for right now.
  * Returns { card, ability } or null.
  */
+// EDHREC cluster 143 (review) — a creature that could still attack this turn
+// keeps its {T} for combat: a ping from it waits for main 2. A granted
+// Thornbite Staff ping had tapped a 3-power attacker in main 1.
+const pingsBeforeCombat = (state, card, ability) => {
+  if (state.activePlayer !== 'ai' || normalizeStep(state.currentPhase) !== 'main1') return false;
+  if (!(ability.costs || []).some(c => c.kind === 'tap')) return false;
+  if (!(ability.effects || []).length || !ability.effects.every(e => e.kind === 'damage')) return false;
+  const statics = computeStatics(state);
+  return canDeclareAttacker(card, statics).ok && effectiveStats(state, card).power >= 1 &&
+    attackOptionsFor(state, 'ai', card, statics).length > 0;
+};
+
 const pickAbility = (gameState, battlefield, availableSources) => {
   const options = [];
   const sources = [...battlefield.map(card => ({ card, abilities: activatableAbilities(card, computeStatics(gameState)) })),
@@ -657,6 +669,7 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       const value = abilityValue(ability,gameState,card);
       if (value === 0) return;
       if (ability.kind === 'loyalty' && !canActivateLoyalty(card).ok) return;
+      if (pingsBeforeCombat(gameState, card, ability)) return;
       // 0.8.5 S19 — the loyalty floor. A minus ability that would leave the
       // walker at 0 loyalty sends it to the graveyard (CR 704.5i), and this
       // opponent keeps its walkers: the plus it can tick every turn from now

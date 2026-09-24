@@ -6785,7 +6785,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     const picked = pickedAbility(abilities, pick);
     if (picked) { beginAbilityActivation(card, picked); return; }
-    if (abilities.length > 1) {
+    // EDHREC cluster 143 (review) — a pick whose ability is gone (its grant's
+    // source left since the menu opened) asks rather than running the one
+    // that remains.
+    if (abilities.length > 1 || pick?.id != null) {
       setAbilityPicker({ card, abilities });
       return;
     }

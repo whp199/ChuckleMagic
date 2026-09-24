@@ -22,6 +22,8 @@ import {attachedDamageAbilities} from './attachedDamageAbility';
 import {LANDWALK_KEYWORDS} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
 import {damageTokenGrant} from './damageTokenShape';
+import {attachedActivatedGrantsOf,classActivatedGrantOf,classGrantReaches} from './grantedActivations';
+import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
 // seat's battlefield and derives per-card { powerDelta, toughnessDelta,
 // grantedKeywords } from anthem/lord/aura-equipment static abilities.
@@ -47,7 +49,7 @@ import { spellManaValue } from './delayedMana';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, mustAttackServed } from '../services/triggers';
-import { cloneShapeOf, impendingOf, hostQuotesServed } from './abilities';
+import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
 import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature} from './station';
 import { lifeGainProhibitionOf } from './lifeGainShape';
@@ -866,7 +868,9 @@ export const staticClauses = (card) => {
   // Silvan Rally is "Legendary Creature — Elf Noble // Sorcery — Adventure" —
   // and matching the word `sorcery` there refuses an ELF LORD, which is the
   // one regression 0.3.0 R1 exists to prevent.
-  if (!PERMANENT_TYPE.test(effectiveTypeLine(card))) return [];
+  // EDHREC cluster 143 — an emblem's virtual source (quotedEmblem.js) is the
+  // one non-permanent whose statics hold: it states them from the command zone.
+  if (!card?.isEmblem && !PERMANENT_TYPE.test(effectiveTypeLine(card))) return [];
 
   const out = [];
   let gated = false;
@@ -1198,23 +1202,73 @@ export const landsManaGrantServed = (sentence) => LANDS_ANY_COLOR_RE.test(String
 // artifact]: Add …" line is claimed; any other quote stays refused. The
 // sentence reaches here split on ". ", so its closing period and quote are
 // routinely gone — tolerated, as the ZL regex tolerates them.
-const MANA_GRANT_RE = /^(?:(creatures|tokens|treasures|lands) you control have|each creature you control with a counter on it has)\s+"(\{T\}(?:, sacrifice this artifact)?: add [^"]+?)\.?"?$/i;
+// EDHREC cluster 143 — and "creature tokens" (Insidious Roots, Springleaf
+// Parade), "Foods" (Night of the Sweets' Revenge), "each land and Ally"
+// (Great Divide Guide).
+// EDHREC cluster 143 — and a basic land type ("Swamps you control have
+// "{T}: Add {B}{B}{B}{B}."", Liliana of the Dark Realms' emblem).
+const MANA_GRANT_RE = /^(?:(creature tokens|creatures|tokens|treasures|foods|lands|swamps|forests|islands|mountains|plains) you control have|each creature you control with a counter on it has|each (land and ally) you control has)\s+"(\{T\}(?:, sacrifice this artifact)?: add [^"]+?)\.?"?$/i;
 export const manaGrantOf = (sentence) => {
   const m = String(sentence || '').trim().match(MANA_GRANT_RE);
   if (!m) return null;
-  return { subject: m[1] ? m[1].toLowerCase() : 'creatureWithCounter', line: `${m[2].replace(/\s+/g, ' ')}.` };
+  return { subject: (m[1] || m[2]) ? (m[1] || m[2]).toLowerCase() : 'creatureWithCounter', line: `${m[3].replace(/\s+/g, ' ')}.` };
 };
-const manaGrantSubjectMatches = (subject, target) => {
+const manaGrantSubjectMatches = (subject, target, statics = null) => {
   if (!target || target.phasedOut) return false;
-  const tl = effectiveTypeLine(target).toLowerCase();
+  const tl = effectiveTypeLine(target, statics).toLowerCase();
   switch (subject) {
     case 'creatures': return tl.includes('creature');
+    case 'creature tokens': return !!target.isToken && tl.includes('creature');
     case 'tokens': return !!target.isToken;
     case 'treasures': return /\btreasure\b/.test(tl);
+    case 'foods': return /\bfood\b/.test(tl);
     case 'lands': return /\bland\b/.test(tl);
+    case 'land and ally': return /\bland\b/.test(tl) || /\bally\b/.test(tl);
+    case 'swamps': case 'forests': case 'islands': case 'mountains':
+      return new RegExp(`\\b${subject.slice(0, -1)}\\b`).test(tl);
+    case 'plains': return /\bplains\b/.test(tl);
     case 'creatureWithCounter': return tl.includes('creature') && Object.values(normalizeCounters(target)).some(n => n > 0);
     default: return false;
   }
+};
+
+// EDHREC cluster 143 — does an ability `source` grants survive the
+// receiver's loss of abilities? A loss that removes only printed abilities (a
+// basic land type set, CR 305.7) never removes a grant; any other loss
+// removes the grants older than it (CR 613.7, layer 6 in timestamp order),
+// and a loss with no timestamp (a control lock) removes them all.
+const grantSurvivesLoss = (rec, source) => {
+  if (!rec?.losesAbilities) return true;
+  const sources = rec.abilityLossSources || [];
+  if (sources.length > 0 && sources.every(id => rec.printedAbilityLossSources?.includes(id))) return true;
+  return effectTimestamp(source) > (rec.abilityLossAt ?? Infinity);
+};
+
+// EDHREC cluster 143 — an emblem's static (quotedEmblem.js), read off its
+// virtual source by the two readers it reaches: a keyword grant to a class of
+// its controller's permanents (the GRANT_RE path, every word of the predicate
+// a keyword) and a quoted mana grant (manaGrantOf).
+export const emblemStaticServed = (text) => {
+  const sentence = String(text || '').trim().replace(/\.$/, '');
+  if (/"/.test(sentence)) return !!manaGrantOf(sentence);
+  const g = sentence.match(GRANT_RE);
+  if (!g || g[1] || conditionalTail(g[4]) || g[0].length !== sentence.length) return false;
+  const kws = expressibleKeywords(g[4], parseKeywords(g[4]));
+  if (!kws.length || Object.keys(keywordParamsFrom(g[4])).length) return false;
+  const rest = kws.reduce((r, kw) => r.replace(new RegExp(`\\b${escapeRe(kw)}\\b`), ''), g[4].toLowerCase());
+  if (rest.replace(/,|\band\b|\s/g, '')) return false;
+  const headNoun = (g[3] || '').toLowerCase();
+  const broad = /^(creatures?|permanents?)$/.test(headNoun);
+  return expressibleSubject(subtypeWords(((g[2] || '') + (broad ? '' : ` ${headNoun}`)).trim()));
+};
+
+// EDHREC cluster 143 — a mana ability an Aura or Equipment gives its
+// permanent: "Equipped creature has "{T}: Add one mana of any color.""
+// (Paradise Mantle), "Enchanted land has "{T}: Add one mana of any color.""
+// (Abundant Growth). The host's own production reads it (manaGrants).
+export const attachedManaGrantOf = (sentence) => {
+  const m = String(sentence || '').trim().replace(/[“”]/g, '"').match(/^(?:equipped|enchanted) (creature|land|permanent) has "(\{T\}: add [^"]+?)\.?"\.?$/i);
+  return m ? { host: m[1].toLowerCase(), line: `${m[2].replace(/\s+/g, ' ')}.` } : null;
 };
 
 // ---------------------------------------------------------------------------
@@ -1602,9 +1656,13 @@ const computeStaticsUncached = (state, typeBasis = state) => {
 
     // ---- Anthem/lord sources on this side ----
     // 0.6.3 H3 — one STATIC SENTENCE at a time, anchored. See staticClauses.
+    // EDHREC cluster 143 — and each quoted emblem of this side, as a virtual
+    // source (quotedEmblem.js): Nissa's "Lands you control have
+    // indestructible." is the same sentence on a permanent.
     const grantSources = [
       ...field.map(source => ({ source, zone: 'Battlefield' })),
-      ...(state?.[zoneKey(side, 'Graveyard')] || []).map(source => ({ source, zone: 'Graveyard' }))
+      ...(state?.[zoneKey(side, 'Graveyard')] || []).map(source => ({ source, zone: 'Graveyard' })),
+      ...quotedEmblemsOf(state, side).map(emblem => ({ source: quotedEmblemCard(emblem), zone: 'Battlefield' }))
     ];
     grantSources.forEach(({ source, zone }) => {
       activeGrantSentences(source, state, side, zone).forEach(sentence => {
@@ -1845,22 +1903,6 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if (/\bland\b/i.test(String(land.typeLine || ''))) ensure(land.instanceId).manaGrantAny = true;
       });
     }
-
-    // ---- EDHREC — quoted mana abilities granted to this side's permanents ----
-    // (see manaGrantOf). A conditional grant (The World Tree) arrives through
-    // activeGrantSentences only while its count holds; a source that lost its
-    // abilities was blanked above and grants nothing.
-    field.forEach(source => {
-      activeGrantSentences(source, state, side).forEach(sentence => {
-        const grant = manaGrantOf(sentence);
-        if (!grant) return;
-        field.forEach(target => {
-          if (!manaGrantSubjectMatches(grant.subject, target)) return;
-          const rec = ensure(target.instanceId);
-          if (!rec.manaGrants.includes(grant.line)) rec.manaGrants.push(grant.line);
-        });
-      });
-    });
 
     // ---- 0.8.2 S13 — mana-bonus Auras on this side, host on either side ----
     // "Whenever enchanted land is tapped for mana, its controller adds an
@@ -2210,6 +2252,45 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       });
     }
   }
+  // ---- EDHREC — quoted mana abilities granted to a side's permanents ----
+  // (see manaGrantOf). A conditional grant (The World Tree) arrives through
+  // activeGrantSentences only while its count holds; a source that lost its
+  // abilities was blanked above and grants nothing. EDHREC cluster 143 — and
+  // an emblem's (its virtual source), and an Aura's or Equipment's to the
+  // permanent it is on, on either side ("Equipped creature has …", Paradise
+  // Mantle; "Enchanted land has …", Abundant Growth). After the land type
+  // grants, so a land that is a Swamp only through Urborg is a Swamp here
+  // (Liliana of the Dark Realms' emblem); a grant the receiver's ability loss
+  // removes is not stamped (grantSurvivesLoss).
+  for (const side of (state && typeof state === 'object' ? seatsOf(state) : [])) {
+    const field = state[zoneKey(side, 'Battlefield')] || [];
+    [...field, ...quotedEmblemsOf(state, side).map(quotedEmblemCard)].forEach(source => {
+      activeGrantSentences(source, state, side).forEach(sentence => {
+        const grant = manaGrantOf(sentence);
+        if (!grant) return;
+        field.forEach(target => {
+          if (!manaGrantSubjectMatches(grant.subject, target, out)) return;
+          const rec = ensure(target.instanceId);
+          if (!grantSurvivesLoss(rec, source)) return;
+          if (!rec.manaGrants.includes(grant.line)) rec.manaGrants.push(grant.line);
+        });
+      });
+    });
+    field.forEach(source => {
+      if (!source.attachedTo || source.phasedOut) return;
+      const host = allPermanents.find(c => c.instanceId === source.attachedTo);
+      if (!host || host.phasedOut) return;
+      String(source.rulesText || '').split('\n').map(line => line.replace(/\([^)]*\)/g, '').trim()).forEach(line => {
+        const grant = attachedManaGrantOf(line);
+        if (!grant) return;
+        const tl = effectiveTypeLine(host, out).toLowerCase();
+        if (grant.host !== 'permanent' && !new RegExp(`\\b${grant.host}\\b`).test(tl)) return;
+        const rec = ensure(host.instanceId);
+        if (!grantSurvivesLoss(rec, source)) return;
+        if (!rec.manaGrants.includes(grant.line)) rec.manaGrants.push(grant.line);
+      });
+    });
+  }
   // ---- EDHREC — the board mana bonuses and the typed permanent echo ----
   // Crypt Ghast's "Whenever you tap a Swamp for mana, add an additional {B}"
   // lands on every Swamp its controller controls — by EFFECTIVE type, so a
@@ -2258,6 +2339,36 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           rec.equipGrants=[...(rec.equipGrants||[]),{...grant,index,sourceId:source.instanceId,sourceName:source.name,
             sourceEnteredAt:source.enteredAt??null,hostEnteredAt:target.enteredAt??null}];
         }
+      }
+    }
+  }
+  // EDHREC cluster 143 — activated abilities granted in quotation marks
+  // (engine/grantedActivations.js): an Aura's or Equipment's to its creature
+  // (Umbral Mantle, Thornbite Staff), a class grant to the permanents it names
+  // (Bootleggers' Stash's lands, Zombie Master's other Zombies). Compiled as
+  // the permanent that has them (abilities.js compileAbilities); a grant from
+  // a source that lost its abilities, or older than the host's loss, is gone.
+  {
+    const everyone=seatsOf(state).flatMap(side=>(state?.[zoneKey(side,'Battlefield')]||[]).map(card=>({card,side})));
+    const stamp=(source,target,text,index,kind)=>{
+      const rec=ensure(target.instanceId);
+      if(!grantSurvivesLoss(rec,source))return;
+      rec.grantedActivations=[...(rec.grantedActivations||[]),{text,index,kind,sourceId:source.instanceId,sourceName:source.name,
+        sourceEnteredAt:source.enteredAt??null,hostEnteredAt:target.enteredAt??null}];
+    };
+    for(const {card:source,side} of everyone){
+      if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+      for(const [lineIndex,line] of String(source.rulesText||'').split('\n').entries()){
+        if(source.attachedTo){
+          const host=everyone.find(e=>e.card.instanceId===source.attachedTo)?.card;
+          if(host&&!host.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(host,out)))
+            attachedActivatedGrantsOf(line).forEach((quote,q)=>stamp(source,host,quote,lineIndex*10+q,'attached'));
+        }
+        const grant=classActivatedGrantOf(line);
+        if(!grant)continue;
+        for(const {card:target,side:targetSide} of everyone)
+          if(classGrantReaches(grant,source,side,target,targetSide,effectiveTypeLine(target,out),creatureTypeNames(target,out)))
+            stamp(source,target,grant.quote,lineIndex*10,'class');
       }
     }
   }
@@ -3240,7 +3351,9 @@ export const unclaimedStaticRestriction = (card) => {
           !String(card.rulesText||'').split('\n').some(line=>damageTokenGrant(line)&&line.trim().startsWith(s))&&
           // EDHREC cluster 142 — a quoted trigger the bus delivers for the
           // host (Combat Research, Sticky Fingers, Kaldra Compleat).
-          !hostQuotesServed(s)) return s;
+          !hostQuotesServed(s)&&
+          // EDHREC cluster 143 — a quoted mana ability (Paradise Mantle).
+          !attachedManaGrantOf(`${s}."`)&&!attachedManaGrantOf(s)) return s;
       // 0.8.2 S13 / EDHREC — a protection the parameter reader carries (the
       // Swords' colour list, Commander's Plate's outside-the-identity list,
       // "from everything") reaches the host through keywordParams; only a
@@ -3492,6 +3605,11 @@ export const ownsStaticGrant = (card) => {
   // EDHREC cluster 142 — an Aura's or Equipment's quoted trigger the bus
   // delivers for its creature (Combat Research, Sticky Fingers, Kaldra).
   if (String(card.rulesText || '').split('\n').some(line => hostQuotesServed(line.trim()))) return true;
+  // EDHREC cluster 143 — and its quoted mana ability (Paradise Mantle,
+  // Abundant Growth); a class grant of an activated ability that reads whole
+  // (Bootleggers' Stash, Zombie Master).
+  if (String(card.rulesText || '').split('\n').some(line => attachedManaGrantOf(line.replace(/\([^)]*\)/g, '').trim()))) return true;
+  if (String(card.rulesText || '').split('\n').some(line => { const g = classActivatedGrantOf(line); return !!g && activatedQuoteServed(g.quote); })) return true;
   if(String(card.rulesText||'').split('\n').some(lifeWardGrantOf))return true;
   if(String(card.rulesText||'').split('\n').some(line=>devotionTypeOf(card,line)||ownTurnKeywordsOf(card,line)))return true;
   if(String(card.rulesText||'').split('\n').some(winLossRestrictionOf))return true;

@@ -52,6 +52,13 @@ export const activationAbilityExists = (card, ability, statics, state) => {
       (statics?.get(live.instanceId)?.attachedDamageGrants||[]).some(g=>
         g.sourceId===grant.sourceId&&g.sourceEnteredAt===grant.sourceEnteredAt&&g.index===grant.index&&g.text===grant.text);
   }
+  // EDHREC cluster 143 — a quoted activated grant: while the stamp holds.
+  if(ability?.activationGrant){
+    const live=state?allOf(state,'Battlefield').find(c=>c.instanceId===card?.instanceId):card,g=ability.activationGrant;
+    return !!live&&!live.phasedOut&&(live.enteredAt??null)===g.hostEnteredAt&&
+      (statics?.get(live.instanceId)?.grantedActivations||[]).some(now=>now.sourceId===g.sourceId&&
+        now.sourceEnteredAt===g.sourceEnteredAt&&now.index===g.index&&now.text===g.text);
+  }
   if (!ability?.borrowedGrant) return !statics?.get(card?.instanceId)?.losesAbilities;
   const live = state ? allOf(state,'Battlefield').find(c => c.instanceId === card?.instanceId &&
     (c.enteredAt ?? null) === (card.enteredAt ?? null)) : card;

@@ -408,6 +408,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
     if (zone === 'battlefield' && (card.activationLocked)) continue;
     for (const ability of abilities) {
       if (!anySpeed && ability.timing === 'sorcery') continue;
+      if (banksMana(ability)) continue;
       if (!validateCosts(ability, card, state, side, { manaSolvable: true }).ok) continue;
       // 0.6.3 H6b — an ability with a READABLE target spec and no legal target
       // cannot be activated at all (CR 601.2c), so it is not a response. The
@@ -435,6 +436,12 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
 
   return found;
 };
+
+// EDHREC cluster 143 (review) — a {T} ability whose only effect is a Treasure
+// (Bootleggers' Stash's lands) banks mana as a mana ability does; counting it
+// as a response would stop the table on every land.
+const banksMana = ability => (ability.costs || []).length === 1 && ability.costs[0].kind === 'tap' &&
+  (ability.effects || []).length > 0 && ability.effects.every(e => e.kind === 'token' && /\btreasure\b/i.test(e.subtype || ''));
 
 /** Does `side` have any legal instant-speed play right now? */
 export const canRespond = (state, side) => {

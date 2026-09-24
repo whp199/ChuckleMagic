@@ -910,7 +910,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const abilities = manuallyActivatedAbilities(source, found.zone, computeStatics(updated));
       const ability = abilities.find(a => a.id === action.abilityId) ||
         (abilities.length === 1 && (found.zone !== 'graveyard' || !action.abilityId) &&
-          (!action.abilityId || !/\bClass\b/i.test(source.typeLine||'')&&!String(action.abilityId).includes('#equipGrant.')) ? abilities[0] : null);
+          (!action.abilityId || !/\bClass\b/i.test(source.typeLine||'')&&!/#(?:equipGrant|granted|attached)\./.test(String(action.abilityId))) ? abilities[0] : null);
       if (!ability) break;
       if(!sandboxMode&&ability.kind==='loyalty'&&!canActivateLoyalty(source).ok)break;
       if (!sandboxMode && ability.timing === 'sorcery' && !canActivateSorcerySpeed(updated, 'ai').ok) break;

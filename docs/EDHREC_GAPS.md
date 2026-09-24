@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 142
+# EDHREC gaps after cluster 143
 
 The fixed top-1,000 audit has 36 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -533,6 +533,22 @@ receives it:
 
 The fixed set gains Bear Umbra's line; the live top 3,000 reads 2,403/3,000
 and 4,750/5,935. Next: granted mana and activated abilities and emblems.
+
+[Cluster 143](milestones/edhrec-grants-143.md) serves **quoted granted
+abilities, part two**:
+- mana abilities granted to a class or to the permanent an Aura or Equipment
+  is on (Paradise Mantle, Abundant Growth, Insidious Roots, Springleaf
+  Parade, Night of the Sweets' Revenge, Great Divide Guide);
+- activated abilities compiled as the permanent that has them (Umbral
+  Mantle, Thornbite Staff's ping, Bootleggers' Stash, Zombie Master);
+- emblems whose quote the engine reads (Chandra, Torch of Defiance; Nissa,
+  Who Shakes the World; Liliana of the Dark Realms; Ral, Crackling Wit).
+
+The fixed set is unchanged; the live top 3,000 reads 2,408/3,000 and
+4,763/5,935. Still open among the quotes: Thornbite Staff's untap trigger,
+Zombie Master's swampwalk for every Zombie, and the emblems of Tezzeret,
+Cruel Captain, Tamiyo, Field Researcher, Wrenn and Realmbreaker and
+Sephiroth.
 
 The fixed set now has 977 executable buckets and 1,783/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
