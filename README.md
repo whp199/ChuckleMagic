@@ -10,12 +10,18 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.30.0 — Faces and Figures** adds library digs (Grisly Salvage,
-Genesis Wave, Gishath), a second pass over modal spells and triggers,
-transforming double-faced cards (Bloodline Keeper, Westvale Abbey, Urabrask,
-Fable of the Mirror-Breaker, Kefka), effects sized by a count (Brass's Bounty,
-Basilisk Gate, Mutilate, Bulk Up) and power and toughness that count the board
-(Ethereal Armor, Kor Spiritdancer, Heroes' Podium, Wrecking Ball Arm)
+Version **0.31.0 — Quotes and Casualties** adds effects that read what their
+removal took (Fumigate, Blood Money, Terastodon, Settle the Wreckage) or what
+a sacrifice took (Fling, Birthing Pod, Neoform, Life's Legacy), effects sized
+by the event that fired them (Niv-Mizzet, Visionary, Stuffy Doll, Hornet Nest,
+Questing Beast) and abilities granted in quotation marks — tokens' abilities,
+Undying Malice, Combat Research, Paradise Mantle, Umbral Mantle, Bootleggers'
+Stash, Zombie Master and the emblems of Chandra, Nissa, Liliana and Ral
+([release notes](docs/milestones/quotes-and-casualties-0310.md)).
+
+Version 0.30.0 — Faces and Figures brought library digs, a second pass over
+modal spells, transforming double-faced cards, effects sized by a count and
+power and toughness that count the board
 ([release notes](docs/milestones/faces-and-figures-0300.md)).
 
 Version 0.29.0 — Rings and Restraints brought a table-talk setting, adventures
@@ -110,9 +116,9 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.30.0 includes Commander rules clusters 109–138, the card menu, the
+Version 0.31.0 includes Commander rules clusters 109–143, the card menu, the
 table-talk setting, the fixes from the 0.24.0 play report and the in-app
-updater. See the [release notes](docs/milestones/faces-and-figures-0300.md).
+updater. See the [release notes](docs/milestones/quotes-and-casualties-0310.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

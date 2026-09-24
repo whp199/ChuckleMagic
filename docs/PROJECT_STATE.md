@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Release 0.31.0 — Quotes and Casualties (2026-09-24).** [The release
+notes](milestones/quotes-and-casualties-0310.md): clusters 139 (the casualty
+ledger), 140 (what a sacrifice took), 141 (event amounts), 142 and 143
+(quoted granted abilities, with emblems). Validation: 12,333 passing tests
+plus one expected failure across 668 files. The fixed audit reads 977/1,000
+and 1,783/1,825. The live top 3,000 reads 2,408/3,000 and 4,763/5,935.
+Publication status is in release/STATUS-0.31.0.md. Seven releases are up
+(0.25–0.31); the owner should run the prune script. Next: the quotes still
+open (Thornbite Staff's untap trigger, Zombie Master's swampwalk for every
+Zombie, the Tezzeret/Tamiyo/Wrenn/Sephiroth emblems) or the next mechanism
+family by frequency in the top 3,000's dead rows.
+
 **Development checkpoint after 0.30.0: cluster 143 — quoted granted
 abilities, part two (2026-09-24).** [The milestone](milestones/edhrec-grants-143.md):
 - **Mana grants.** `manaGrants` learns "creature tokens", "Foods", "each land
