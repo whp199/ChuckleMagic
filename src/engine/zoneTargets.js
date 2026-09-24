@@ -294,7 +294,8 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     const source=found&&(found.enteredAt??null)===(spec.sourceCard?.enteredAt??null)?found:spec.sourceCard;
     // EDHREC cluster 62 — "nonland permanent" / "permanent" type words and
     // "other" (the multi-target blink and phase-out on a trigger).
-    const admitsType=(card,type)=>type==='permanent'?true:type==='nonland permanent'?!/\bland\b/i.test(effectiveTypeLine(card,statics)):new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(card,statics));
+    const admitsType=(card,type)=>type==='permanent'?true:type==='nonland permanent'?!/\bland\b/i.test(effectiveTypeLine(card,statics))
+      :type==='noncreature permanent'?!/\bcreature\b/i.test(effectiveTypeLine(card,statics)):new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(card,statics));
     return liveSeats(state).filter(side=>(!spec.opponentOnly||side!==controller)&&(!spec.ownSideOnly||side===controller)).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=> !card.phasedOut &&
       !(spec.excludeSelf&&spec.sourceCard?.instanceId&&card.instanceId===spec.sourceCard.instanceId) &&
       (spec.types ? spec.types.some(type=>admitsType(card,type)) : spec.legal(card,statics,state)) &&
@@ -402,7 +403,12 @@ export const announceZoneTargets = state => {
       const hint=item.triggerContext?.payload?.entryTargetHint;
       const hinted=hint?ranked.find(c=>c.instanceId===hint):null;
       const ordered=hinted?[hinted,...ranked.filter(c=>c!==hinted)]:ranked;
-      const picks=(spec.min===0 ? ordered.filter(c=>c===hinted||(spec.beneficialTarget?c.owner===item.controller:c.owner!==item.controller)) : ordered).slice(0,spec.max??1);
+      // EDHREC cluster 139 — Terastodon: each target put into a graveyard
+      // becomes its controller's 3/3 Elephant, so an opponent's land or cheap
+      // permanent is a gift; only a nonland worth more than the token (mana
+      // value 4 or more) is aimed at.
+      const worthTargeting=c=>!spec.perCasualtyToken||(!/\bland\b/i.test(c.typeLine||'')&&(c.cmc||0)>=4);
+      const picks=(spec.min===0 ? ordered.filter(c=>c===hinted||(worthTargeting(c)&&(spec.beneficialTarget?c.owner===item.controller:c.owner!==item.controller))) : ordered).slice(0,spec.max??1);
       // EDHREC cluster 110 — counters go to ONE creature, the seat's most
       // valuable other one (the ranking above), every counter on it.
       if(spec.dividedCounters){stack.push(lockDamageDivision(item,divisionTargets(picks.slice(0,1)),spec.dividedDamage));continue;}

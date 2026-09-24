@@ -122,8 +122,12 @@ describe('137: the evaluator', () => {
 });
 
 describe('137: counts the audit credited while the game made the wrong amount', () => {
-  it('Bane of Progress refuses: "for each permanent destroyed this way" is not a count this reads', () => {
-    expect(kinds(abilityOf(card('Bane of Progress'), a => a.kind === 'triggered'))).toContain('unparsed');
+  // EDHREC cluster 139 flips this: "for each permanent destroyed this way" is
+  // the casualty ledger's count, read from what the wipe actually took
+  // (edhrec-casualties-139.test.js). The shared vocabulary still refuses it.
+  it('Bane of Progress reads its count from the casualty ledger, never the shared vocabulary', () => {
+    expect(kinds(abilityOf(card('Bane of Progress'), a => a.kind === 'triggered'))).toEqual(['wipe', 'counter']);
+    expect(parseXDescriptor('permanent destroyed this way')).toBeNull();
   });
   it('Immaculate Magistrate puts a counter for each Elf you control', () => {
     const magistrate = card('Immaculate Magistrate'), bears = card('Grizzly Bears');

@@ -1,0 +1,583 @@
+{
+ "source": "Scryfall oracle text via the local card cache",
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Fumigate",
+   "typeLine": "Sorcery",
+   "rulesText": "Destroy all creatures. You gain 1 life for each creature destroyed this way.",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Bane of Progress",
+   "typeLine": "Creature — Elemental",
+   "rulesText": "When this creature enters, destroy all artifacts and enchantments. Put a +1/+1 counter on this creature for each permanent destroyed this way.",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Decree of Pain",
+   "typeLine": "Sorcery",
+   "rulesText": "Destroy all creatures. They can't be regenerated. Draw a card for each creature destroyed this way.\nCycling {3}{B}{B} ({3}{B}{B}, Discard this card: Draw a card.)\nWhen you cycle this card, all creatures get -2/-2 until end of turn.",
+   "manaCost": "{6}{B}{B}",
+   "cmc": 8,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Cycling"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Blood Money",
+   "typeLine": "Sorcery",
+   "rulesText": "Destroy all creatures. For each nontoken creature destroyed this way, you create a tapped Treasure token.",
+   "manaCost": "{5}{B}{B}",
+   "cmc": 7,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Treasure"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Terastodon",
+   "typeLine": "Creature — Elephant",
+   "rulesText": "When this creature enters, you may destroy up to three target noncreature permanents. For each permanent put into a graveyard this way, its controller creates a 3/3 green Elephant creature token.",
+   "manaCost": "{6}{G}{G}",
+   "cmc": 8,
+   "power": "9",
+   "toughness": "9",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Winds of Abandon",
+   "typeLine": "Sorcery",
+   "rulesText": "Exile target creature you don't control. For each creature exiled this way, its controller searches their library for a basic land card. Those players put those cards onto the battlefield tapped, then shuffle.\nOverload {4}{W}{W} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Overload"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Settle the Wreckage",
+   "typeLine": "Instant",
+   "rulesText": "Exile all attacking creatures target player controls. That player may search their library for that many basic land cards, put those cards onto the battlefield tapped, then shuffle.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Starfall Invocation",
+   "typeLine": "Sorcery",
+   "rulesText": "Gift a card (You may promise an opponent a gift as you cast this spell. If you do, they draw a card before its other effects.)\nDestroy all creatures. If the gift was promised, return a creature card put into your graveyard this way to the battlefield under your control.",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Gift"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Rise of the Witch-king",
+   "typeLine": "Sorcery",
+   "rulesText": "Each player sacrifices a creature of their choice. If you sacrificed a creature this way, you may return another permanent card from your graveyard to the battlefield.",
+   "manaCost": "{2}{B}{G}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B",
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Noxious Gearhulk",
+   "typeLine": "Artifact Creature — Construct",
+   "rulesText": "Menace\nWhen this creature enters, you may destroy another target creature. If a creature is destroyed this way, you gain life equal to its toughness.",
+   "manaCost": "{4}{B}{B}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Menace"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Culling Ritual",
+   "typeLine": "Sorcery",
+   "rulesText": "Destroy each nonland permanent with mana value 2 or less. Add {B} or {G} for each permanent destroyed this way.",
+   "manaCost": "{2}{B}{G}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B",
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Darksteel Colossus",
+   "typeLine": "Artifact Creature — Golem",
+   "rulesText": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nIndestructible (Damage and effects that say \"destroy\" don't destroy this creature.)\nIf Darksteel Colossus would be put into a graveyard from anywhere, reveal Darksteel Colossus and shuffle it into its owner's library instead.",
+   "manaCost": "{11}",
+   "cmc": 11,
+   "power": "11",
+   "toughness": "11",
+   "loyalty": null,
+   "keywords": [
+    "Indestructible",
+    "Trample"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Rest in Peace",
+   "typeLine": "Enchantment",
+   "rulesText": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Wrath of God",
+   "typeLine": "Sorcery",
+   "rulesText": "Destroy all creatures. They can't be regenerated.",
+   "manaCost": "{2}{W}{W}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Sol Ring",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}{C}.",
+   "manaCost": "{1}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Swords to Plowshares",
+   "typeLine": "Instant",
+   "rulesText": "Exile target creature. Its controller gains life equal to its power.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Llanowar Elves",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Blood Artist",
+   "typeLine": "Creature — Vampire",
+   "rulesText": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+   "manaCost": "{1}{B}",
+   "cmc": 2,
+   "power": "0",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Wall of Omens",
+   "typeLine": "Creature — Wall",
+   "rulesText": "Defender\nWhen this creature enters, draw a card.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": "0",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Defender"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Solemn Simulacrum",
+   "typeLine": "Artifact Creature — Golem",
+   "rulesText": "When this creature enters, you may search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.\nWhen this creature dies, you may draw a card.",
+   "manaCost": "{4}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Farewell",
+   "typeLine": "Sorcery",
+   "rulesText": "Choose one or more —\n• Exile all artifacts.\n• Exile all creatures.\n• Exile all enchantments.\n• Exile all graveyards.",
+   "manaCost": "{4}{W}{W}",
+   "cmc": 6,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Damn",
+   "typeLine": "Sorcery",
+   "rulesText": "Destroy target creature. A creature destroyed this way can't be regenerated.\nOverload {2}{W}{W} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")",
+   "manaCost": "{B}{B}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Overload"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Arcane Signet",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add one mana of any color in your commander's color identity.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Mind Stone",
+   "typeLine": "Artifact",
+   "rulesText": "{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Doubling Season",
+   "typeLine": "Enchantment",
+   "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+   "manaCost": "{4}{G}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_25",
+   "owner": "player",
+   "name": "Grave Titan",
+   "typeLine": "Creature — Giant",
+   "rulesText": "Deathtouch\nWhenever this creature enters or attacks, create two 2/2 black Zombie creature tokens.",
+   "manaCost": "{4}{B}{B}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Deathtouch"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_26",
+   "owner": "player",
+   "name": "Darksteel Ingot",
+   "typeLine": "Artifact",
+   "rulesText": "Indestructible (Effects that say \"destroy\" don't destroy this artifact.)\n{T}: Add one mana of any color.",
+   "manaCost": "{3}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Indestructible"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_27",
+   "owner": "player",
+   "name": "Deadly Tempest",
+   "typeLine": "Sorcery",
+   "rulesText": "Destroy all creatures. Each player loses life equal to the number of creatures they controlled that were destroyed this way.",
+   "manaCost": "{4}{B}{B}",
+   "cmc": 6,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_28",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_29",
+   "owner": "player",
+   "name": "Glorious Anthem",
+   "typeLine": "Enchantment",
+   "rulesText": "Creatures you control get +1/+1.",
+   "manaCost": "{1}{W}{W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_30",
+   "owner": "player",
+   "name": "Troll Ascetic",
+   "typeLine": "Creature — Troll Shaman",
+   "rulesText": "Hexproof (This creature can't be the target of spells or abilities your opponents control.)\n{1}{G}: Regenerate this creature.",
+   "manaCost": "{1}{G}{G}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Hexproof",
+    "Regenerate"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_31",
+   "owner": "player",
+   "name": "Hill Giant",
+   "typeLine": "Creature — Giant",
+   "rulesText": "",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_32",
+   "owner": "player",
+   "name": "Demonic Junker",
+   "typeLine": "Artifact — Vehicle",
+   "rulesText": "Affinity for artifacts (This spell costs {1} less to cast for each artifact you control.)\nWhen this Vehicle enters, for each player, destroy up to one target creature that player controls. If a creature you controlled was destroyed this way, put two +1/+1 counters on this Vehicle.\nCrew 2",
+   "manaCost": "{6}{B}",
+   "cmc": 7,
+   "power": "4",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Affinity",
+    "Crew"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

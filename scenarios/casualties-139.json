@@ -1,0 +1,85 @@
+{
+ "name": "casualties-139",
+ "note": "EDHREC cluster 139 \u2014 the casualty ledger, through the real table: Fumigate's life per creature destroyed (a Darksteel Colossus survives); Noxious Gearhulk paying nothing for an indestructible target and a Hill Giant's toughness for a real one; Terastodon's Elephants for each controller of a permanent put into a graveyard; Winds of Abandon overloaded, each opponent fetching a basic per creature exiled; Settle the Wreckage in the AI's combat; Starfall Invocation's promised return; Rise of the Witch-king's edict and optional return.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  {
+   "id": "player",
+   "kind": "human"
+  },
+  {
+   "id": "ai",
+   "kind": "ai",
+   "personaId": "chandra"
+  },
+  {
+   "id": "ai2",
+   "kind": "ai",
+   "personaId": "jace"
+  },
+  {
+   "id": "ai3",
+   "kind": "ai",
+   "personaId": "liliana"
+  }
+ ],
+ "player": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai": {
+  "library": [
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai2": {
+  "library": [
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai3": {
+  "library": [
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ }
+}

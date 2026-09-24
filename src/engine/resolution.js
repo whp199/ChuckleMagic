@@ -886,8 +886,26 @@ const keepSacrificeShapeOf = (request) => {
     ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 }),
     // EDHREC cluster 136 — Kefka's transform after the edict: TRANSFORM
     // riders only, at most four; anything else a request carries is dropped.
-    ...(Array.isArray(src?.after) && src.after.length <= 4 && src.after.every(isTransformRider) ? { after: src.after } : {})
+    ...(Array.isArray(src?.after) && src.after.length <= 4 && src.after.every(isTransformRider) ? { after: src.after } : {}),
+    // EDHREC cluster 139 — Rise of the Witch-king's return after the edict.
+    ...(validReturnAfter(src?.returnAfter) ? { returnAfter: validReturnAfter(src.returnAfter) } : {})
   };
+};
+// EDHREC cluster 139 — the only return an edict may carry: "you may return
+// another permanent card from your graveyard to the battlefield", its card
+// types a short list of words. A save cannot smuggle anything else in.
+const RETURN_AFTER_TYPES = ['permanent', 'creature', 'artifact', 'enchantment', 'land', 'planeswalker'];
+const validReturnAfter = r => r && typeof r === 'object' && Array.isArray(r.types) && r.types.length >= 1 && r.types.length <= 3 &&
+  r.types.every(t => RETURN_AFTER_TYPES.includes(t)) ? { types: [...r.types], another: true, optional: true } : null;
+// The edict's sacrifice, tagged for the ledger, and the return that reads it.
+const edictWithReturn = (muts, shape, controller, sourceCardName) => {
+  const returnAfter = validReturnAfter(shape.returnAfter);
+  const key = returnAfter ? `edict:${sourceCardName}` : null;
+  return [
+    ...(muts.length ? [{ type: 'SACRIFICE_ALL', filter: { cardIds: muts.map(m => m.cardId) }, ...(key ? { casualtyKey: key } : {}) }] : []),
+    ...(shape.after || []),
+    ...(returnAfter ? [{ type: 'RETURN_CASUALTY', controller, casualtyKeyRead: key, mode: 'another', types: returnAfter.types, optional: true, sourceName: sourceCardName }] : [])
+  ];
 };
 
 /**
@@ -903,7 +921,11 @@ export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) =>
   // choice" picks what goes, and reading one as the other sacrifices the board.
   const doomed = Number.isFinite(req.sacrifice) ? pool.filter(c => picked.has(c.instanceId)) : pool.filter(c => !picked.has(c.instanceId));
   const after = Array.isArray(req.payload?.after) && req.payload.after.length <= 4 && req.payload.after.every(isTransformRider) ? req.payload.after : [];
-  const muts = [...(doomed.length ? [{ type: 'SACRIFICE_ALL', filter: { side: 'player', cardIds: doomed.map(c => c.instanceId) } }] : []), ...after];
+  // EDHREC cluster 139 — the return after the edict reads what its controller sacrificed.
+  const spellController = isSeatId(req.payload?.controller) ? req.payload.controller : 'player';
+  const muts = [...(doomed.length ? edictWithReturn(doomed.map(c => ({ cardId: c.instanceId })), { after, returnAfter: req.payload?.returnAfter }, spellController, req.sourceCardName)
+    .map(m => m.type === 'SACRIFICE_ALL' ? { ...m, filter: { ...m.filter, side: 'player' } } : m)
+    : edictWithReturn([], { after, returnAfter: req.payload?.returnAfter }, spellController, req.sourceCardName))];
   return applyMutations(
     { ...state, pendingKeepSacrifice: null,
       logHistory: [...state.logHistory, `[Trigger] "${req.sourceCardName}": PLAYER sacrifices ${doomed.length} ${req.filter || 'creature'}(s).`] },
@@ -984,7 +1006,9 @@ const keepSacrificeDecide = (shape, sourceCardName) => (state, seat) => {
     ...(shape.nontoken ? { nontoken: true } : {}),
     // EDHREC cluster 136 — what runs after the sacrifice (Kefka's transform),
     // for the table's two-seat completion.
-    ...(shape.after?.length ? { payload: { after: shape.after } } : {}),
+    ...(shape.after?.length || shape.returnAfter ? { payload: { ...(shape.after?.length ? { after: shape.after } : {}),
+      // EDHREC cluster 139 — and the return after it (Rise of the Witch-king).
+      ...(shape.returnAfter ? { returnAfter: shape.returnAfter, controller: shape.controller } : {}) } } : {}),
     sourceCardName
   });
 };
@@ -1101,7 +1125,7 @@ const keepSacrificeSettle = ({ shape, sourceCardName, controller, ctx, pop }) =>
   const line = clauses.length ? clauses.join(' ') : NO_SACRIFICER_LINE;
   return applyMutations(
     { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${sourceCardName}": ${line}`] },
-    [...extras, ...(muts.length?[{type:'SACRIFICE_ALL',filter:{cardIds:muts.map(m=>m.cardId)}}]:[]), ...(shape.after || [])], controller, ctx);
+    [...extras, ...edictWithReturn(muts, shape, controller, sourceCardName)], controller, ctx);
 };
 
 // The item is ALREADY off the stack by the time a resumer runs: a walk only
@@ -1893,11 +1917,25 @@ const keepSacrificeSpellArm = ({ state, card, controller, ctx, popStack, ksAbili
     : /^each opponent\b/.test(printed) ? opponentsOf(state, controller) : null;
   if (!printedAudience) return null;
   return walkKeepSacrifice({
-    state, card, controller, ctx, shape: { ...ks, filter: ks.filter || 'creature', ...(after.length ? { after } : {}) },
+    state, card, controller, ctx, shape: { ...ks, filter: ks.filter || 'creature', ...(after.length ? { after } : {}), ...(ks.returnAfter ? { controller } : {}) },
     sourceCardName: (card.originalCard || card).name, popStack,
     label: card.isAbility ? 'Ability/Trigger' : 'Spell',
     audiences: printedAudience.filter(s => isSeatId(s) && !isEliminated(state, s))
   });
+};
+
+// EDHREC cluster 139 — what an exile rider will take, per seat, read by
+// applying it to a copy that is then thrown away: triggers only go to that
+// copy's stack and state-based actions wait, so nothing else leaves.
+const exileDryRunCounts = (state, mutations, controller, ctx) => {
+  const before = new Map();
+  seatsOf(state).forEach(seat => (state[zoneKey(seat, 'Battlefield')] || []).forEach(c => before.set(c.instanceId, seat)));
+  const after = applyMutations(state, mutations, controller, { ...ctx, resolvingCard: null,
+    deferTriggerAnnouncement: true, forceStackTriggers: true, deferStateBasedActions: true });
+  const still = new Set(seatsOf(after).flatMap(seat => (after[zoneKey(seat, 'Battlefield')] || []).map(c => c.instanceId)));
+  const counts = new Map();
+  for (const [id, seat] of before) if (!still.has(id)) counts.set(seat, (counts.get(seat) || 0) + 1);
+  return counts;
 };
 
 export const resolveScriptedItem = (state, item, rawCtx = {}) => {
@@ -2738,6 +2776,20 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         ] : [{ type: 'LOG_MESSAGE', message: `"${sourceName}" resolves with nothing to exile.` }],
         controller, { ...ctx, resolvingCard: card }) };
     }
+    // EDHREC cluster 139 — Terastodon: the destroy writes the casualty
+    // ledger, and each controller whose permanent was put into a graveyard
+    // this way makes that many tokens (an indestructible or regenerated
+    // target is not; a destroyed token was; Rest in Peace's exile was not).
+    if (fixedTargets.action === 'destroy' && fixedTargets.perCasualtyToken) {
+      const source = card.originalCard || card, key = `${card.instanceId || source.instanceId}:casualties`;
+      const unit = toMutations({ effects: [{ ...fixedTargets.perCasualtyToken, amount: 1 }] }, { controller, sourceCard: source, state });
+      return { handled: true, state: applyMutations(popStack(state), ids.length ? [
+        { type: 'DESTROY_ALL', filter: { cardIds: ids }, casualtyKey: key },
+        { type: 'COUNT_SIZED', perSeat: true, controller, sourceCard: { instanceId: source.instanceId, name: source.name },
+          xFrom: { kind: 'casualties', key, zone: 'graveyard', types: ['permanent'] },
+          parts: unit.map(mutation => ({ mutation, scale: { amount: 1 } })) }
+      ] : [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets — nothing is destroyed.` }], controller, { ...ctx, resolvingCard: card }) };
+    }
     return { handled: true, state: applyMutations(popStack(state), ids.length ? fixedTargets.action==='counter'
       ? ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount,counterType:fixedTargets.counterType}))
       : fixedTargets.action==='grantKeywords' ? [{type:'GRANT_TEMP',cardIds:ids,flags:fixedTargets.keywords}]
@@ -2992,7 +3044,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
 
   // Scripted effect?
-  const entry = matchEffect(card);
+  // EDHREC cluster 139 — an OVERLOADED spell is its mass form, which only
+  // the compiled spell rung below reads (overloadEffects): a named entry
+  // matched on the printed "destroy target …" (generic-removal) destroyed ONE
+  // permanent of an overloaded Damn or Vandalblast.
+  const entry = card.isOverloaded && overloadEffects(card) ? null : matchEffect(card);
   if (entry) {
     // 0.7.19 — an entry that resolves a TRIGGER wrapper by TARGET must get
     // the target ASKED, not resolve with null. Reported live: Y'shtola's
@@ -6309,7 +6365,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           subjectController: item.triggerContext.subjectController || controller,
           subject: item.triggerContext.subject || card.originalCard
         })
-        : (!card.isAbility && !card.isTrigger ? compiledSpellEffects(card) : []);
+        // EDHREC cluster 139 — an overloaded search spell resolves from its
+        // overloaded text (Winds of Abandon), as the generic spell rung does.
+        : (!card.isAbility && !card.isTrigger ? (card.isOverloaded ? (overloadEffects(card) || []) : compiledSpellEffects(card)) : []);
     let spec = soleSearchSpec(searchAbilities);
     if (spec?.filter?.mvMax === 'X') {
       const paid = item.costPaid?.sacrificed;
@@ -6326,6 +6384,29 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
     if (spec) {
       const targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+
+      // EDHREC cluster 139 — "For each creature exiled this way, its
+      // controller searches …" (Winds of Abandon overloaded) and "That player
+      // may search … for that many" (Settle the Wreckage): each seat that lost
+      // something to the rider's exile searches for that many. An exile
+      // cannot fail, so the count is read here from a dry run of the rider —
+      // exactly the set its applier will take — before the human's request
+      // is built (the table applies the rider as the request's pre-atoms).
+      if (spec.who === 'casualtyControllers') {
+        const sourceName = card.originalCard?.name || card.name;
+        const riderMuts = spec.riderEffects?.length ? toMutations({ effects: spec.riderEffects }, { controller, sourceCard: card, targetId, state }) : [];
+        if (!riderMuts.length) return declineWith(`[Fizzle] "${sourceName}" has no legal target.`);
+        const counts = exileDryRunCounts(state, riderMuts, controller, ctx);
+        const seats = apnapOrder(state).filter(s => (counts.get(s) || 0) > 0 && !isEliminated(state, s));
+        const specFor = seat => ({ ...spec, amount: Math.max(1, Number(spec.amount) || 1) * counts.get(seat) });
+        const human = seats.find(s => seatIsHuman(state, s)) || null;
+        const policies = seats.filter(s => s !== human).map(s => policySearchMutation(s, specFor(s), sourceName));
+        if (human) return { handled: true, requests: [humanSearchRequest({ spec: specFor(human), seat: human, controller, sourceName, ctx, state,
+          preMutations: [...riderMuts, ...policies], afterSearchEffects: spec.afterSearchEffects || [] })] };
+        const popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
+        const searchedAll = applyMutations(popped, [...riderMuts, ...policies], controller, { ...ctx });
+        return { handled: true, state: finishSearchSpell(searchedAll, card, controller, spec.afterSearchEffects || [], ctx) };
+      }
 
       // 0.4.3 Z1 — WHO searches. Resolved BEFORE any rider is applied, while
       // the permanent "its controller" refers to is still on a battlefield;

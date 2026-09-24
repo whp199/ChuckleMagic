@@ -309,7 +309,19 @@ const classify = (card, engine) => {
   // it builds the machinery, so the movement each milestone claims is the
   // movement it caused.
   const abilities = compileAbilities(card).filter(a => engine.abilities.stageReachable?.(a) ?? true);
-  const emits = (ability) => {
+  // EDHREC cluster 139 — a gift gate emits nothing itself: the row is served
+  // only when its PROMISED form emits too (Starfall Invocation's return
+  // would otherwise ride the wipe beside it).
+  // A gate that ADDS effects must add mutations; an `instead` gate only has
+  // to emit in its promised form.
+  const giftHonest = (ability, count) => {
+    if (!ability?.effects?.some(e => e.kind === 'giftGate')) return true;
+    const promised = count(engine.gift.resolveGiftGates(ability, true));
+    if (promised === 0) return false;
+    return ability.effects.every(e => e.kind !== 'giftGate' || e.instead) || promised > count(engine.gift.resolveGiftGates(ability, false));
+  };
+  const emits = (ability) => giftHonest(ability, emitCount) && emitCount(ability) > 0;
+  const emitCount = (ability) => {
     try {
       return toMutations(ability, {
         controller: 'player',
@@ -326,9 +338,9 @@ const classify = (card, engine) => {
         // answer): the game always records one before such an effect resolves.
         costPaid: probeCostPaidFor(ability, engine),
         ...(ability.costs?.some(c=>c.kind==='mana'&&c.cost.x>0)?{xValue:3}:{})
-      }).length > 0;
+      }).length;
     } catch {
-      return false;
+      return 0;
     }
   };
 
@@ -906,7 +918,14 @@ const classifyFaceAbilities = (card, engine) => {
     return null;
   };
 
-  const emits = (ability) => {
+  const giftHonest = (ability, count) => {
+    if (!ability?.effects?.some(e => e.kind === 'giftGate')) return true;
+    const promised = count(engine.gift.resolveGiftGates(ability, true));
+    if (promised === 0) return false;
+    return ability.effects.every(e => e.kind !== 'giftGate' || e.instead) || promised > count(engine.gift.resolveGiftGates(ability, false));
+  };
+  const emits = (ability) => giftHonest(ability, emitCount) && emitCount(ability) > 0;
+  const emitCount = (ability) => {
     try {
       return A.toMutations(ability, {
         controller: 'player', sourceCard: probeSourceFor(card), targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE, probeSourceFor(card)),
@@ -920,9 +939,9 @@ const classifyFaceAbilities = (card, engine) => {
         // 0.7.19 — see the card-level probe: only where the game records one.
         costPaid: probeCostPaidFor(ability, engine),
         ...(ability.costs?.some(c=>c.kind==='mana'&&c.cost.x>0)?{xValue:3}:{})
-      }).length > 0;
+      }).length;
     } catch {
-      return false;
+      return 0;
     }
   };
 

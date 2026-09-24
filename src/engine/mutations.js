@@ -45,6 +45,7 @@ import { drawCards, shuffle, generateInstanceId } from '../services/gameEngine';
 import { matchesCounterFilter } from './counterTargets';
 import { cardColors, COLOR_LETTERS } from './colors';
 import { spellManaValue } from './delayedMana';
+import { casualtyRecord, casualtiesFor } from './lastKnown';
 import { scheduleUpkeepDraw } from './delayedDraw';
 import {scheduleUpkeepPayment} from './upkeepPayments';
 import { exileForRebound } from './rebound';
@@ -1833,6 +1834,96 @@ export { distinctCardTypes } from './cardTypes';
 // shuffles through this applier; handed over here rather than imported there.
 setGraveyardReplacementApplier((state, mutations, controller, ctx) => applyMutations(state, mutations, controller, ctx));
 
+// EDHREC cluster 139 — a wipe's filter as one predicate: the DESTROY_ALL /
+// SACRIFICE_ALL applier's own, shared with `wipeTakes` so a planner reads
+// exactly what the applier will take.
+const wipeFilterMatcher = (state, filter, statics) => (c) => {
+  if (c.phasedOut) return false;
+  if (filter.cardIds && !filter.cardIds.includes(c.instanceId)) return false;
+  if (filter.nontoken && c.isToken) return false;
+  if (filter.types && filter.types.length > 0) {
+    const tl = effectiveTypeLine(c, statics).toLowerCase();
+    // 'permanent' matches anything on a battlefield — no type line
+    // carries the word (0.6.0 E4, Ruinous Ultimatum).
+    if (!filter.types.some(t => String(t).toLowerCase() === 'permanent' ||
+      tl.includes(String(t).toLowerCase()))) return false;
+  }
+  // 0.6.0 E4 — type EXCLUSIONS ("nonartifact creatures", "nonland
+  // permanents"). The absence of this field is what made the wipe
+  // template refuse those wordings since 0.3.2.
+  if (filter.notTypes && filter.notTypes.length > 0) {
+    const tl = effectiveTypeLine(c, statics).toLowerCase();
+    if (filter.notTypes.some(t => tl.includes(String(t).toLowerCase()))) return false;
+  }
+  // Deck D — a creature SUBTYPE exclusion ("non-Zombie creatures"),
+  // read with the board's statics so a changeling is every type.
+  if (filter.notSubtypes && filter.notSubtypes.length > 0) {
+    const names = creatureTypeNames(c, statics).map(t => String(t).toLowerCase());
+    if (filter.notSubtypes.some(t => names.includes(String(t).toLowerCase()))) return false;
+  }
+  // EDHREC cluster 130 — "Dragon creatures" (Crux of Fate) and
+  // "tapped / untapped creatures" (Split Up).
+  if (filter.subtypes && filter.subtypes.length > 0) {
+    const names = creatureTypeNames(c, statics).map(t => String(t).toLowerCase());
+    if (!filter.subtypes.some(t => names.includes(String(t).toLowerCase()))) return false;
+  }
+  if (filter.tapped !== undefined && !!c.tapped !== filter.tapped) return false;
+  // EDHREC cluster 139 — "all attacking creatures" (Settle the Wreckage).
+  if (filter.attacking && !c.attacking) return false;
+  if (filter.mvMax !== undefined && spellManaValue({ ...c, xValue: 0 }) > filter.mvMax) return false;
+  // EDHREC cluster 65 — All Is Dust: "permanents … that are one or more colors".
+  if (filter.colored && cardColors(c, statics).size === 0) return false;
+  if (filter.mvMin !== undefined && spellManaValue({ ...c, xValue: 0 }) < filter.mvMin) return false;
+  if (filter.toughnessMax !== undefined) {
+    const t = effectiveStats(state, c).toughness;
+    if (Number.isNaN(t) || t > filter.toughnessMax) return false;
+  }
+  // 0.7.5 U3 — Fell the Mighty: only power STRICTLY greater dies.
+  // LIVE power (counters and anthems folded in), paired with the
+  // emitter's live threshold read — change both or neither. A
+  // non-finite power (star-P/T) survives, consistent with the
+  // Cultivator Colossus containment; so do the target itself and
+  // its equals, matching the oracle.
+  if (filter.powerGt !== undefined) {
+    const pw = effectiveStats(state, c).power;
+    if (!Number.isFinite(pw) || pw <= filter.powerGt) return false;
+  }
+  return true;
+};
+// Indestructible saves a permanent from DESTRUCTION, never from exile —
+// which is exactly why Farewell is played over a Wrath.
+const wipeSurvivor = (c, mut, statics) => mut.type !== 'SACRIFICE_ALL' && mut.exile !== true &&
+  ((mut.filter || {}).excludeIndestructible !== false) && hasKeywordWithStatics(c, 'indestructible', statics);
+
+/**
+ * EDHREC cluster 139 — what a DESTROY_ALL / SACRIFICE_ALL would take, read
+ * without moving anything: `[{card, side}]`, each permanent the applier's
+ * own filter admits that no indestructibility or regeneration shield saves.
+ * The practice seat weighs a sweep with it (a whole resolution per decision
+ * was too slow on a busy board).
+ */
+export const wipeTakes = (state, mut, controller) => {
+  if (!mut || !['DESTROY_ALL', 'SACRIFICE_ALL'].includes(mut.type)) return [];
+  const statics = computeStatics(state), filter = mut.filter || {};
+  const matches = wipeFilterMatcher(state, filter, statics);
+  const regenerates = c => mut.type !== 'SACRIFICE_ALL' && !mut.exile && canRegenerate(c, mut.noRegeneration);
+  return seatsNamedBy(state, filter.side, controller).flatMap(side => (state[zoneKey(side, 'Battlefield')] || [])
+    .filter(c => matches(c) && !wipeSurvivor(c, mut, statics) && !regenerates(c)).map(card => ({ card, side })));
+};
+
+// EDHREC cluster 139 — a rest deferred past a pause (a draw's reveal, an
+// entry choice, a player choice) keeps the casualties it reads: the records
+// of its own key ride the mutation, as `priorDiscards` do.
+const casualtyKeyRead = m => m?.xFrom?.key || m?.casualtyKeyRead || null;
+const PERMANENT_CARD_TYPES = ['artifact', 'creature', 'enchantment', 'land', 'planeswalker', 'battle'];
+const casualtyWord = xFrom => xFrom?.zone === 'graveyard' ? 'put into a graveyard'
+  : ({ destroy: 'destroyed', exile: 'exiled', sacrifice: 'sacrificed' })[xFrom?.verb] || 'removed';
+const carryCasualties = (rest, records) => (!records.length ? rest : (rest || []).map(m => {
+  const key = casualtyKeyRead(m);
+  const mine = key ? records.filter(r => r.key === key) : [];
+  return mine.length ? { ...m, priorCasualties: [...(m.priorCasualties || []), ...mine] } : m;
+}));
+
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
   if (isInstructionParkKey(state.pendingResolutionChoice?.resumeKey)) {
     const req = state.pendingResolutionChoice;
@@ -1852,6 +1943,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
   // DRAW_PER_DISCARDED_TYPES in the same list counts types among them; the
   // player's picker discards are added by the completion handler instead.
   const batchDiscards = [];
+  // EDHREC cluster 139 — the casualty ledger: the permanents THIS batch's own
+  // tagged removals took (`casualtyKey`), each as it last existed. Read by
+  // "for each creature destroyed this way" (COUNT_SIZED) and the other
+  // readers bound to the same key. Local to this call, never on `ctx`: a
+  // nested call (a death trigger, state-based actions, a COUNT_SIZED part)
+  // starts its own, so nothing it removes is counted here. A rest deferred
+  // past a pause carries the records it reads (`priorCasualties`).
+  const batchCasualties = [];
+  const withPriorCasualties = rest => carryCasualties(rest, batchCasualties);
   // One event per exile instruction. Consecutive individual MOVE_CARDs
   // represent one bulk choice/cost; EXILE_TOP and EXILE_ZONE each stand alone.
   const exiledFromZones = [];
@@ -1942,10 +2042,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       const previous=mutations[mutIndex-1];
       if(!(previous?.type==='MOVE_CARD'&&previous.to==='exile'&&rawMut.type==='MOVE_CARD'&&rawMut.to==='exile'))flushExileEvents();
       if (isInstructionParkKey(updated.pendingResolutionChoice?.resumeKey)) {
-        drawRest = mutations.slice(mutIndex); halted = true; return;
+        drawRest = withPriorCasualties(mutations.slice(mutIndex)); halted = true; return;
       }
       if(['CREATE_TOKEN','CREATE_TOKEN_BATCH'].includes(rawMut.type)&&hasDeferredEntry(updated)){
-        entryRest=mutations.slice(mutIndex);halted=true;return;
+        entryRest=withPriorCasualties(mutations.slice(mutIndex));halted=true;return;
       }
       const withSource = rawMut.type === 'DAMAGE_CREATURE' || (rawMut.type === 'CHANGE_LIFE' && rawMut.isDamage)
         ? { ...rawMut, sourceCard: damageSource(rawMut) } : rawMut;
@@ -2295,6 +2395,11 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           }
 
           movedCardIds.add(cardId);
+          // EDHREC cluster 139 — a tagged removal writes what it actually
+          // took, after every break above (indestructible, regeneration, a
+          // replacement's new destination), as it last existed.
+          if (mut.casualtyKey && fromZone?.zone === 'Battlefield') batchCasualties.push(casualtyRecord(beforeMove, foundCard, fromZone.seat,
+            { key: mut.casualtyKey, verb: mut.destroy ? 'destroy' : mut.sacrifice ? 'sacrifice' : to === 'exile' ? 'exile' : to, to }));
 
           // 'dies' event: a PERMANENT moving battlefield → graveyard (tokens
           // included — they touch the yard before dissolving). Bounces and
@@ -2783,8 +2888,26 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'COUNT_SIZED': {
           const who = mut.controller || controller;
           const name = mut.sourceCard?.name || 'This ability';
+          const casualties = [...(mut.priorCasualties || []), ...batchCasualties];
+          // EDHREC cluster 139 — "its controller creates …" per casualty: the
+          // parts apply once per seat that lost something, sized by that
+          // seat's own count and made under its control (Terastodon).
+          if (mut.perSeat) {
+            const bySeat = new Map();
+            casualtiesFor(casualties, mut.xFrom).forEach(r => bySeat.set(r.controller, (bySeat.get(r.controller) || 0) + 1));
+            if (!bySeat.size) { logs.push(`${name}: nothing was ${casualtyWord(mut.xFrom)} this way — no effect.`); break; }
+            for (const [seat, n] of bySeat) {
+              if (isEliminated(updated, seat)) continue;
+              const sized = (mut.parts || []).filter(p => p?.mutation && p.mutation.type !== 'COUNT_SIZED').map(p => ({ ...p.mutation, controller: seat,
+                ...Object.fromEntries(Object.entries(p.scale || {}).map(([field, unit]) => [field, unit * n + 0])) }));
+              updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) }, sized, seat, { ...ctx, resolvingCard: null });
+              logs.push(...(updated.logHistory || []));
+              updated = { ...updated, logHistory: [] };
+            }
+            break;
+          }
           const x = resolveXAmount(mut.xFrom, { state: updated, controller: who, sourceCard: mut.sourceCard || null,
-            targetId: mut.targetId ?? null, subjectSide: mut.subjectSide ?? null });
+            targetId: mut.targetId ?? null, subjectSide: mut.subjectSide ?? null, casualties });
           if (!Number.isFinite(x)) { logs.push(`${name}: its count cannot be read — no effect.`); break; }
           const parts = (mut.parts || []).filter(p => p?.mutation && p.mutation.type !== 'COUNT_SIZED');
           // At zero, only what X does not size still happens: Fists of
@@ -2792,7 +2915,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const kept = x > 0 ? parts : parts.filter(p => p.mutation.type === 'GRANT_TEMP' &&
             ((p.mutation.flags || []).length || (p.mutation.protection || []).length ||
               ['tempPower', 'tempToughness'].some(f => !(f in (p.scale || {})) && Number(p.mutation[f]))));
-          if (x <= 0) logs.push(`${name}: X=0${kept.length ? '.' : ' — no effect.'}`);
+          if (x <= 0) logs.push(['casualties', 'casualtyStat'].includes(mut.xFrom?.kind) && !casualtiesFor(casualties, mut.xFrom).length
+            ? `${name}: nothing was ${casualtyWord(mut.xFrom)} this way${kept.length ? '.' : ' — no effect.'}`
+            : `${name}: X=0${kept.length ? '.' : ' — no effect.'}`);
           if (!kept.length) break;
           const sized = kept.map(p => ({ ...p.mutation, ...Object.fromEntries(Object.entries(p.scale || {}).map(([field, unit]) => [field, unit * Math.max(0, x) + 0])) }));
           const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
@@ -3443,7 +3568,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const chooser = asSeat(mut.controller, asSeat(controller, 'player'));
           const live = liveSeats(updated);
           const among = [...new Set(Array.isArray(mut.among) ? mut.among : [])].filter(s => isSeatId(s) && live.includes(s));
-          const rest = mutations.slice(mutIndex + 1);
+          const rest = withPriorCasualties(mutations.slice(mutIndex + 1));
           const sourceName = mut.sourceCardName || resolvingCard?.name || ctx.resolvingCard?.name || 'An effect';
           const request = {
             type: 'choosePlayer', who: chooser, controller: chooser, purpose: mut.purpose || 'target',
@@ -4546,6 +4671,70 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // or more is asked; an engine or model seat, or one already mid-choice,
         // takes the policy's pick), the Ring's level rises even with no
         // creature, and "whenever the Ring tempts you" listeners hear it.
+        // EDHREC cluster 139 — "return a creature card put into your
+        // graveyard this way to the battlefield under your control" (Starfall
+        // Invocation): the caster's OWN cards the bound removal put into their
+        // graveyard (a token is no card; a card exiled instead by Rest in
+        // Peace was never put there), still there. An engine seat takes the
+        // biggest; a human with a choice is asked, and the batch waits.
+        case 'RETURN_CASUALTY': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          if (!seatsOf(updated).includes(seat) || isEliminated(updated, seat)) break;
+          const name = mut.sourceName || resolvingCard?.name || 'Effect';
+          // Card-type words only: a saved request's types build this pattern.
+          const types = (Array.isArray(mut.types) ? mut.types : ['creature']).filter(t => t === 'permanent' || PERMANENT_CARD_TYPES.includes(t));
+          if (!types.length) break;
+          const typeRe = new RegExp(`\\b(?:${types.flatMap(t => t === 'permanent' ? PERMANENT_CARD_TYPES : [t]).join('|')})\\b`, 'i');
+          const gKey = zoneKey(seat, 'Graveyard');
+          const optional = !!mut.optional;
+          let ids = Array.isArray(mut.candidateIds) ? mut.candidateIds : null;
+          if (!ids) {
+            const records = casualtiesFor([...(mut.priorCasualties || []), ...batchCasualties], { key: mut.casualtyKeyRead });
+            if (mut.mode === 'another') {
+              // Rise of the Witch-king: "If you sacrificed a creature this
+              // way, you may return ANOTHER permanent card from your graveyard".
+              const mine = records.filter(r => r.controller === seat && /\bcreature\b/i.test(r.typeLine || ''));
+              if (!mine.length) { logs.push(`"${name}": ${labelFor(seat)} sacrificed no creature this way — nothing returns.`); break; }
+              const sacrificed = new Set(mine.map(r => r.instanceId));
+              ids = (updated[gKey] || []).filter(c => !sacrificed.has(c.instanceId)).map(c => c.instanceId);
+            } else {
+              ids = casualtiesFor(records, { zone: 'graveyard' }).filter(r => !r.isToken && r.owner === seat).map(r => r.instanceId);
+            }
+          }
+          // Best first — a creature before any other permanent, an Aura last
+          // (with nothing to enchant it cannot enter), then mana value and
+          // power — so an engine seat and any first-pick answer take the same.
+          const rank = c => [Number(!/\bcreature\b/i.test(c.typeLine || '')), Number(/\baura\b/i.test(c.typeLine || '')),
+            -spellManaValue({ ...c, xValue: 0 }), -(Number(c.power) || 0)];
+          const byRank = (a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+          const cands = (updated[gKey] || []).filter(c => ids.includes(c.instanceId) && typeRe.test(c.typeLine || '')).sort(byRank);
+          const what = `${types.join(' or ')} card`;
+          if (!cands.length) { logs.push(`"${name}": ${labelFor(seat)} has no ${mut.mode === 'another' ? `other ${what}` : `${what} put into their graveyard this way`} to return.`); break; }
+          if (mut.declined) { logs.push(`"${name}": ${labelFor(seat)} returns nothing.`); break; }
+          let pick = mut.chosenId ? cands.find(c => c.instanceId === mut.chosenId) || null : null;
+          if (!pick && (cands.length > 1 || optional) && seatIsHuman(updated, seat) &&
+              !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            updated.pendingResolutionChoice = {
+              type: 'resolutionChoice', kind: 'cards', controller: seat, who: seat, audience: seat, sourceCardName: name,
+              cards: cands.map(c => ({ ...c, targetZoneLabel: `${labelFor(seat)}'s graveyard` })), min: optional ? 0 : 1, max: 1,
+              resumeKey: 'casualtyReturn', remainingSeats: [], answers: [],
+              prompt: mut.mode === 'another'
+                ? `You may return another ${what} from your graveyard to the battlefield.`
+                : `Return a ${what} put into your graveyard this way to the battlefield under your control.`,
+              payload: { controller: seat, index: generateInstanceId('casualtyReturn'), candidateIds: cands.map(c => c.instanceId), types,
+                optional, ...(mut.mode === 'another' ? { mode: 'another' } : {}), continuations: [], previousStack: state.stack || [], sourceName: name }
+            };
+            logs.push(`"${name}": ${labelFor(seat)} chooses ${optional ? 'whether to return a' : 'a'} ${what}${optional ? '' : ' to return'}.`);
+            break;
+          }
+          pick = pick || cands[0];
+          logs.push(`"${name}": ${labelFor(seat)} returns "${pick.name}" to the battlefield.`);
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
+            [{ type: 'MOVE_CARD', cardId: pick.instanceId, to: 'battlefield', controller: seat }], seat, { ...ctx, resolvingCard: null });
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
+
         case 'RING_TEMPTS': {
           const seat = asSeat(mut.controller || controller, 'player');
           if (!seatsOf(updated).includes(seat) || isEliminated(updated, seat)) break;
@@ -5439,65 +5628,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // Board wipe. filter: { types?: ['creature'...], side?: seatId | seatId[] | 'all' ('both'),
           //   mvMax?, mvMin?, toughnessMax?, excludeIndestructible?: true }
           // Indestructible permanents survive; tokens cease to exist (no graveyard).
+          // EDHREC cluster 139 — the filter and the survivors are wipeTakes'
+          // own (below the applier), so what a planner reads is what lands.
           const filter = mut.filter || {};
           const sides = seatsNamedBy(updated, filter.side, controller);
-          const matchesFilter = (c) => {
-            if (c.phasedOut) return false;
-            if (filter.cardIds && !filter.cardIds.includes(c.instanceId)) return false;
-            if (filter.nontoken && c.isToken) return false;
-            if (filter.types && filter.types.length > 0) {
-              const tl = effectiveTypeLine(c, wipeStatics).toLowerCase();
-              // 'permanent' matches anything on a battlefield — no type line
-              // carries the word (0.6.0 E4, Ruinous Ultimatum).
-              if (!filter.types.some(t => String(t).toLowerCase() === 'permanent' ||
-                tl.includes(String(t).toLowerCase()))) return false;
-            }
-            // 0.6.0 E4 — type EXCLUSIONS ("nonartifact creatures", "nonland
-            // permanents"). The absence of this field is what made the wipe
-            // template refuse those wordings since 0.3.2.
-            if (filter.notTypes && filter.notTypes.length > 0) {
-              const tl = effectiveTypeLine(c, wipeStatics).toLowerCase();
-              if (filter.notTypes.some(t => tl.includes(String(t).toLowerCase()))) return false;
-            }
-            // Deck D — a creature SUBTYPE exclusion ("non-Zombie creatures"),
-            // read with the board's statics so a changeling is every type.
-            if (filter.notSubtypes && filter.notSubtypes.length > 0) {
-              const names = creatureTypeNames(c, wipeStatics).map(t => String(t).toLowerCase());
-              if (filter.notSubtypes.some(t => names.includes(String(t).toLowerCase()))) return false;
-            }
-            // EDHREC cluster 130 — "Dragon creatures" (Crux of Fate) and
-            // "tapped / untapped creatures" (Split Up).
-            if (filter.subtypes && filter.subtypes.length > 0) {
-              const names = creatureTypeNames(c, wipeStatics).map(t => String(t).toLowerCase());
-              if (!filter.subtypes.some(t => names.includes(String(t).toLowerCase()))) return false;
-            }
-            if (filter.tapped !== undefined && !!c.tapped !== filter.tapped) return false;
-            if (filter.mvMax !== undefined && spellManaValue({ ...c, xValue: 0 }) > filter.mvMax) return false;
-            // EDHREC cluster 65 — All Is Dust: "permanents … that are one or more colors".
-            if (filter.colored && cardColors(c, wipeStatics).size === 0) return false;
-            if (filter.mvMin !== undefined && spellManaValue({ ...c, xValue: 0 }) < filter.mvMin) return false;
-            if (filter.toughnessMax !== undefined) {
-              const t = effectiveStats(updated, c).toughness;
-              if (Number.isNaN(t) || t > filter.toughnessMax) return false;
-            }
-            // 0.7.5 U3 — Fell the Mighty: only power STRICTLY greater dies.
-            // LIVE power (counters and anthems folded in), paired with the
-            // emitter's live threshold read — change both or neither. A
-            // non-finite power (star-P/T) survives, consistent with the
-            // Cultivator Colossus containment; so do the target itself and
-            // its equals, matching the oracle.
-            if (filter.powerGt !== undefined) {
-              const pw = effectiveStats(updated, c).power;
-              if (!Number.isFinite(pw) || pw <= filter.powerGt) return false;
-            }
-            return true;
-          };
-          // Indestructible saves a permanent from DESTRUCTION, never from
-          // exile — which is exactly why Farewell is played over a Wrath.
           const wipeStatics = computeStatics(updated);
-          const survivors = (c) => !sacrificing && mut.exile !== true &&
-            (filter.excludeIndestructible !== false) &&
-            hasKeywordWithStatics(c, 'indestructible', wipeStatics);
+          const matchesFilter = wipeFilterMatcher(updated, filter, wipeStatics);
+          const survivors = (c) => wipeSurvivor(c, mut, wipeStatics);
 
           const casualties = [];
           sides.forEach(side => {
@@ -5525,6 +5662,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             });
             updated[fKey] = keep;
           });
+          if (mut.casualtyKey) batchCasualties.push(...casualties.map(({ card: c, side, exiling }) => casualtyRecord(beforeWipe, c, side,
+            { key: mut.casualtyKey, verb: sacrificing ? 'sacrifice' : mut.exile === true ? 'exile' : 'destroy', to: exiling ? 'exile' : 'graveyard' }, wipeStatics)));
           // 0.6.0 E4 — Deadly Tempest's rider: "Each player loses life equal
           // to the number of creatures they controlled that were destroyed
           // this way." The count is knowable only HERE, so the rider rides
@@ -5594,7 +5733,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       if(beforeTapped)updated=queueTappedTriggers(updated,collectTappedTriggers(beforeTapped,updated));
       if(hasDeferredEntry(updated)&&(updated.pendingAsEntersChoice!==state.pendingAsEntersChoice||
         updated.pendingCardPick!==state.pendingCardPick)){
-        entryRest=mutations.slice(mutIndex+1);halted=true;
+        entryRest=withPriorCasualties(mutations.slice(mutIndex+1));halted=true;
       }
       const blessed = updateCityBlessing(updated);
       if (blessed !== updated) {
@@ -6034,6 +6173,17 @@ registerResumer('ringBearer', (request, ctx) => ({decide:()=>[], settle:(state, 
   }
   const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
   const next = applyMutations(state,[{type:'RING_TEMPTS',controller:seat,bearerId:live?ids[0]:null,sourceName:data.sourceName}],seat,deferred);
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 139 — Starfall Invocation's pick: one of the offered
+// cards, still in the graveyard it was offered from; anything else asks again.
+registerResumer('casualtyReturn', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  const declined = !!data.optional && Array.isArray(ids) && ids.length === 0;
+  if (!declined && (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0]))) return {...state,pendingResolutionChoice:request};
+  const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
+  const next = applyMutations(state,[{type:'RETURN_CASUALTY',controller:seat,candidateIds:data.candidateIds,chosenId:declined?null:ids[0],declined,
+    optional:!!data.optional,...(data.mode==='another'?{mode:'another'}:{}),types:data.types,sourceName:data.sourceName}],seat,deferred);
   return finishProliferateChoice(next, request, data, ctx);
 }}));
 registerResumer('proliferate', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{

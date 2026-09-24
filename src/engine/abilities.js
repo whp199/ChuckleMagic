@@ -6,6 +6,7 @@ import {everyCreatureTypeGrantOf,creatureLandGrantOf} from './continuousTypeShap
 import {attackRequirementOf} from './attackRequirements';
 import {parseMillSelection,millSelectionShape} from './millSelectionShape';
 import {foldLibraryDigs} from './libraryDigShape';
+import {casualtiesFor} from './lastKnown';
 export {millSelectionShape} from './millSelectionShape';
 import {parseAnthemEmblem,anthemEmblemShape} from './anthemEmblem';
 import {attackTaxShape} from './attackTaxShape';
@@ -268,6 +269,27 @@ export const countXPermanents = (descriptor, battlefield) =>
  * definition and no spell-{X} context has NO default — 0.6.2 already paid for
  * a NaN amount the applier's own guard swallowed.
  */
+// EDHREC cluster 139 — the casualty ledger's count: "creature destroyed this
+// way" (Fumigate), "nontoken creature destroyed this way" (Blood Money),
+// "permanent destroyed this way" (Bane of Progress), "permanent put into a
+// graveyard this way" (Terastodon). Deliberately NOT in parseXDescriptor's
+// shared vocabulary: only the four "for each" templates below read it, and a
+// post-pass in parseEffectAtoms binds each reader to the removal before it in
+// the same ability (or refuses the sentence). A count read anywhere else
+// would parse and then find no ledger.
+export const CASUALTY_X_KINDS = new Set(['casualties', 'casualtyStat']);
+export const casualtyCountOf = (definition) => {
+  const m = String(definition || '').trim().replace(/\.$/, '')
+    .match(/^(nontoken )?(noncreature permanent|creature|permanent|artifact|enchantment|land|planeswalker)s? (destroyed|exiled|sacrificed|put into a graveyard) this way$/i);
+  if (!m) return null;
+  const noun = m[2].toLowerCase(), verb = m[3].toLowerCase();
+  return { kind: 'casualties',
+    ...(verb === 'put into a graveyard' ? { zone: 'graveyard' } : { verb: { destroyed: 'destroy', exiled: 'exile', sacrificed: 'sacrifice' }[verb] }),
+    types: [noun === 'noncreature permanent' ? 'permanent' : noun],
+    ...(noun === 'noncreature permanent' ? { notTypes: ['creature'] } : {}),
+    ...(m[1] ? { nontoken: true } : {}) };
+};
+
 export const parseXDescriptor = (definition) => {
   const t = String(definition || '').trim();
   if (/^(?:the number of )?opponents(?: you have)?$/i.test(t)) return { kind: 'opponents' };
@@ -447,7 +469,7 @@ export const namesCard = (phrase, card) => {
   return selfNamesOf(card).some(name => name.toLowerCase() === p);
 };
 
-export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null, xValue = null } = {}) => {
+export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null, xValue = null, casualties = null } = {}) => {
   switch (xFrom?.kind) {
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
@@ -582,6 +604,17 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     }
     case 'costPaid.tapped':
       return costPaid ? (costPaid.tapped || []).length : null;
+    // EDHREC cluster 139 — the casualty ledger: "for each creature destroyed
+    // this way" counts what the bound removal actually took; "its toughness"
+    // after "If a creature is destroyed this way" is that creature's as it
+    // last existed. No ledger (a read outside its batch) is no number.
+    case 'casualties':
+      return Array.isArray(casualties) ? casualtiesFor(casualties, xFrom).length : null;
+    case 'casualtyStat': {
+      if (!Array.isArray(casualties)) return null;
+      const hit = casualtiesFor(casualties, xFrom);
+      return hit.length ? Math.max(0, hit.reduce((n, r) => n + (Number(r[xFrom.stat]) || 0), 0)) : 0;
+    }
     default:
       return null;
   }
@@ -990,7 +1023,7 @@ export const parseTokenSpec = (sentence) => {
   // token. A count it cannot read refuses.
   const perCount = text.match(/^(create (?:a|an|one|two|three|four|\d+) .+?) for each (?!opponent\b)(.+?)\.?$/i);
   if (perCount) {
-    const xFrom = parseXDescriptor(perCount[2]);
+    const xFrom = parseXDescriptor(perCount[2]) || casualtyCountOf(perCount[2]);
     const inner = xFrom ? parseTokenSpec(perCount[1]) : null;
     if (!inner || typeof inner.amount !== 'number') return null;
     return { ...inner, amount: 'X', per: inner.amount, xFrom };
@@ -1616,7 +1649,7 @@ const EFFECT_TEMPLATES = [
   {
     re: /^draw a card for each (.+)$/i,
     build: (m) => {
-      const xFrom = parseXDescriptor(m[1]);
+      const xFrom = parseXDescriptor(m[1]) || casualtyCountOf(m[1]);
       return xFrom ? { kind: 'draw', who: 'you', amount: 'X', xFrom } : { kind: 'unparsed' };
     }
   },
@@ -2367,7 +2400,7 @@ const EFFECT_TEMPLATES = [
     re: new RegExp(`^you gain ${COUNT_RE} life for each (.+)$`, 'i'),
     build: (m) => {
       const per = toCount(m[1]);
-      const count = parseXDescriptor(m[2]);
+      const count = parseXDescriptor(m[2]) || casualtyCountOf(m[2]);
       return (typeof per === 'number' && count)
         ? { kind: 'life', who: 'you', sign: 1, per, xFrom: count }
         : { kind: 'unparsed' };
@@ -2761,7 +2794,7 @@ const EFFECT_TEMPLATES = [
       // destroyed this way", Bane of Progress) refuses the sentence.
       const perEach = m[3].match(/^(.*?) for each (.+)$/i);
       if (perEach) {
-        const target = perEach[1].trim(), xFrom = parseXDescriptor(perEach[2].trim());
+        const target = perEach[1].trim(), xFrom = parseXDescriptor(perEach[2].trim()) || casualtyCountOf(perEach[2].trim());
         if (!xFrom || /^X$/i.test(m[1]) || /\btarget player\b/i.test(target) || /^each\b/i.test(target) && !counterSweepOf(target)) return { kind: 'unparsed' };
         return { kind: 'counter', amount: 'X', per: toCount(m[1]) ?? 1, xFrom, counterType: m[2], target };
       }
@@ -3662,6 +3695,18 @@ const EFFECT_TEMPLATES = [
     re: /^if a creature is destroyed this way, you gain life equal to its toughness\.?$/i,
     build: () => ({ kind: 'lifeTargetToughness' })
   },
+  // EDHREC cluster 139 — Starfall Invocation's promised gift: one of the
+  // caster's own creature cards the wipe put into their graveyard.
+  {
+    re: /^return a creature card put into your graveyard this way to the battlefield under your control\.?$/i,
+    build: () => ({ kind: 'returnCasualty', types: ['creature'] })
+  },
+  // EDHREC cluster 139 — Rise of the Witch-king's rider on its edict: folded
+  // onto the keep-sacrifice atom before it (parseEffectAtoms), never alone.
+  {
+    re: /^if you sacrificed a creature this way, you may return another permanent card from your graveyard to the battlefield\.?$/i,
+    build: () => ({ kind: 'sacrificedReturnRider', types: ['permanent'] })
+  },
 
   // 0.4.2 Y6 — "Untap up to three lands." (Frantic Search). The rest of that
   // card — draw three, discard two — already compiled; this one clause was
@@ -4299,9 +4344,12 @@ function parseWipeFilter(raw) {
 
   // Controller qualifier, stripped before the type is read.
   let side = 'both';
-  const controlMatch = text.match(/\s+(you control|your opponents? controls?|each opponent controls?)$/);
+  // EDHREC cluster 139 — "you don't control" is every other seat: the
+  // opponents' side the applier already names (Winds of Abandon and
+  // Vandalblast overloaded, Plague Wind).
+  const controlMatch = text.match(/\s+(you control|you don['’]t control|your opponents? controls?|each opponent controls?)$/);
   if (controlMatch) {
-    side = /you control/.test(controlMatch[1]) ? 'self' : 'opponent';
+    side = /^you control/.test(controlMatch[1]) ? 'self' : 'opponent';
     text = text.slice(0, controlMatch.index).trim();
   }
 
@@ -5031,7 +5079,9 @@ export const soleSearchSpec = (abilities) => {
   const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell','scheduleUpkeepPayment','massPump','passControlToOpponent'].includes(e.kind));
   if (afterSearchEffects.some(e => all.indexOf(e) < all.indexOf(searches[0]))) return null;
   const others = all.filter(e => e.kind !== 'search' && e.kind !== 'shuffle' && !afterSearchEffects.includes(e));
-  if (others.some(e => !SERVICEABLE_SEARCH_RIDERS.has(e.kind))) return null;
+  // EDHREC cluster 139 — a mass exile is a rider only of the per-seat search
+  // it sizes (Winds of Abandon overloaded, Settle the Wreckage).
+  if (others.some(e => !SERVICEABLE_SEARCH_RIDERS.has(e.kind) && !(e.kind === 'wipe' && e.exile && searches[0].who === 'casualtyControllers'))) return null;
   // Only life LOSS, which is a cost. A life gain rider would have to be
   // applied rather than charged, and the request has nowhere to put it — so
   // refuse instead of silently dropping the upside.
@@ -5295,6 +5345,16 @@ export const overloadEffects = (card) => {
       // EDHREC cluster 67 — Mizzix's Mastery overloaded: every instant or
       // sorcery card in the caster's graveyard, read by the graveyard rung.
       else if (e.kind === 'graveyardSpell' && e.action === 'copyCast') effects.push({ ...e, each: true });
+      // EDHREC cluster 139 — Winds of Abandon overloaded: "Exile each
+      // creature you don't control. For each creature exiled this way, its
+      // controller searches …": the exile's mass form, and the search sized
+      // per seat by what that exile took.
+      else if (e.kind === 'exileTarget' && !e.optional && !e.castWindow) {
+        const wipe = parseWipeFilter(e.target);
+        if (!wipe) return null;
+        effects.push({ ...wipe, exile: true });
+      }
+      else if (e.kind === 'search' && e.perCasualty && e.who === 'targetController') effects.push({ ...e, who: 'casualtyControllers' });
       else return null;                       // no known mass form — refuse
     }
     converted.push({ ...ability, effects });
@@ -5663,7 +5723,12 @@ const MINT_ATOM_KINDS = ['token', 'tokenCopyOfTarget', 'tokenCopyOfHost', 'token
 // EDHREC cluster 137 — the late-bound count (COUNT_SIZED): the counts a
 // sibling can change, the siblings that change them, the atoms whose emitters
 // honour a unit X (`xUnit`), and the fields of each mutation that X sizes.
-export const LIVE_COUNT_KINDS = new Set(['count', 'selfCounters', 'drawsThisTurn', 'tokensCreatedThisTurn', 'greatestStat', 'creaturesWithPower', 'creaturesWithCounter', 'selfPower']);
+export const LIVE_COUNT_KINDS = new Set(['count', 'selfCounters', 'drawsThisTurn', 'tokensCreatedThisTurn', 'greatestStat', 'creaturesWithPower', 'creaturesWithCounter', 'selfPower', 'casualties', 'casualtyStat']);
+// EDHREC cluster 139 — the atoms whose removal the casualty ledger records
+// (their mutation is tagged `casualtyKey` by the reader that follows).
+const CASUALTY_WRITER_KINDS = ['wipe', 'destroy', 'exileTarget', 'destroyOrExileType'];
+const CASUALTY_WRITER_TYPES = ['DESTROY_ALL', 'SACRIFICE_ALL', 'MOVE_CARD'];
+let casualtyKeySeq = 0;
 const COUNT_CHANGER_KINDS = ['wipe', 'counter', 'draw', 'token', 'destroyAll'];
 const COUNT_SIZED_KINDS = new Set(['token', 'counter', 'damage', 'draw', 'life', 'millPlayers', 'massPump', 'pumpX', 'targetPumpGrant']);
 const countScaleOf = (atom, m) => {
@@ -5902,9 +5967,13 @@ const parseSentence = (sentence, depth = 0) => {
   // token." (Brass's Bounty): the count said first. Taken only when it reads
   // as a per-count mint; otherwise the sentence goes on as before, so Second
   // Harvest, Ezuri's Predation and Adeline keep their own shapes.
-  const leadingEach = sentence.match(/^for each (.+?), create (.+?)\.?$/i);
-  if (leadingEach) {
-    const spec = parseTokenSpec(`create ${leadingEach[2]} for each ${leadingEach[1]}`);
+  // EDHREC cluster 139 — "For each nontoken creature destroyed this way, you
+  // create …" (Blood Money): the "you" form only with a count that reads, so
+  // a condition in the count ("… who controlled a creature returned this
+  // way") can never be taken for the token's keywords.
+  const leadingEach = sentence.match(/^for each (.+?), ((?:you )?)create (.+?)\.?$/i);
+  if (leadingEach && (!leadingEach[2] || parseXDescriptor(leadingEach[1]) || casualtyCountOf(leadingEach[1]))) {
+    const spec = parseTokenSpec(`create ${leadingEach[3]} for each ${leadingEach[1]}`);
     if (spec) return [{ ...spec, raw: sentence }];
   }
   // EDHREC cluster 137 — "… deals X damage to target creature or
@@ -6432,6 +6501,38 @@ export const parseEffectAtoms = (right) => {
     const types = multiTargetTypes(blinkLater[2]);
     if (types) return [{ kind: 'fixedTargets', action: 'blinkEndStep', ...multiTargetRange(blinkLater[1]), types, ownSideOnly: true, raw: wholeText }];
   }
+  // EDHREC cluster 139 — Terastodon: "you may destroy up to three target
+  // noncreature permanents. For each permanent put into a graveyard this way,
+  // its controller creates a 3/3 green Elephant creature token." One
+  // fixed-target atom; the rider rides it, so the trigger keeps a single
+  // effect (announced targets, the stack rung, the audit's decision arm) and
+  // the rung reads the ledger its destroy wrote, per controller.
+  const perCasualtyTokens = wholeText.match(/^(?:you may )?destroy up to (one|two|three|four) target (noncreature |nonland )?permanents?\. For each permanent put into a graveyard this way, its controller creates (.+?)\.?$/i);
+  if (perCasualtyTokens) {
+    const token = parseTokenSpec(`create ${perCasualtyTokens[3]}`);
+    if (token && typeof token.amount === 'number' && !token.xFrom)
+      return [{ kind: 'fixedTargets', action: 'destroy', types: [perCasualtyTokens[2] ? `${perCasualtyTokens[2].trim().toLowerCase()} permanent` : 'permanent'],
+        min: 0, max: toCount(perCasualtyTokens[1]), perCasualtyToken: token, raw: wholeText }];
+  }
+  // EDHREC cluster 139 — Winds of Abandon: "Exile target creature you don't
+  // control. For each creature exiled this way, its controller searches their
+  // library for a basic land card. Those players put those cards onto the
+  // battlefield tapped, then shuffle." One target, so one creature: Path to
+  // Exile's shape with a search that is not optional. `perCasualty` marks the
+  // search as "for each … exiled this way", which is what the overload reads.
+  if (/^exile target creature you don['’]t control\. For each creature exiled this way, its controller searches their library for a basic land card\. Those players put those cards onto the battlefield tapped, then shuffle\.?$/i.test(wholeText))
+    return [{ kind: 'exileTarget', target: "creature you don't control", raw: wholeText },
+      { kind: 'search', filter: { types: ['land'], basicOnly: true }, destination: 'battlefield', tapped: true, amount: 1,
+        optional: false, who: 'targetController', perCasualty: true, raw: wholeText }];
+  // EDHREC cluster 139 — Settle the Wreckage: "Exile all attacking creatures
+  // target player controls. That player may search their library for that
+  // many basic land cards, put those cards onto the battlefield tapped, then
+  // shuffle." The exile is a wipe of that player's attackers; the search is
+  // sized, per seat, by what it exiled.
+  if (/^exile all attacking creatures target player controls\. That player may search their library for that many basic land cards, put those cards onto the battlefield tapped, then shuffle\.?$/i.test(wholeText))
+    return [{ kind: 'wipe', filter: 'creature', exile: true, attacking: true, targetPlayer: true, raw: wholeText },
+      { kind: 'search', filter: { types: ['land'], basicOnly: true }, destination: 'battlefield', tapped: true, amount: 1,
+        optional: true, who: 'casualtyControllers', perCasualty: true, raw: wholeText }];
   const landCopy=wholeText.match(/^(create .+? token)\. If you control (one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more lands, create a token that's a copy of (.+?) instead\.?$/i);
   if(landCopy){
     const token=parseTokenSpec(landCopy[1]);
@@ -6845,6 +6946,38 @@ export const parseEffectAtoms = (right) => {
   // atom, folded before the sentences are read one by one.
   let atoms = foldLibraryDigs(sentences, { parseFilter: parseSearchFilter, parseX: parseXDescriptor })
     .flatMap(sentence => typeof sentence === 'string' ? parseSentence(sentence) : [sentence]);
+
+  // EDHREC cluster 139 — a casualty count reads the ledger its own removal
+  // wrote: it needs that removal EARLIER in this list, and a kind the late
+  // emitter sizes. Anything else re-reads as unparsed here, so no acceptor
+  // keyed on 'unparsed' can credit a count that would find no ledger.
+  // EDHREC cluster 139 — "If you sacrificed a creature this way, you may
+  // return another permanent card …" rides the edict before it (Rise of the
+  // Witch-king), so the ability keeps ONE effect the edict's walk serves; with
+  // no edict before it the sentence is unparsed.
+  {
+    const riderAt = atoms.findIndex(a => a.kind === 'sacrificedReturnRider');
+    if (riderAt !== -1) {
+      const edictAt = riderAt - 1;
+      atoms = atoms[edictAt]?.kind === 'keepSacrifice' && Number.isFinite(atoms[edictAt].sacrifice) && !atoms[edictAt].counter
+        ? [...atoms.slice(0, edictAt), { ...atoms[edictAt], returnAfter: { types: atoms[riderAt].types, another: true, optional: true } }, ...atoms.slice(riderAt + 1)]
+        : atoms;
+      // A second rider (or one with no edict before it) is never folded.
+      atoms = atoms.map(a => a.kind === 'sacrificedReturnRider' ? { kind: 'unparsed', raw: a.raw } : a);
+    }
+  }
+  // A count nested in a condition's `then` is never late-emitted, so it
+  // could only parse and then do nothing: refused with its condition. The
+  // gift gate is flattened before emission and binds like a plain atom.
+  const readsCasualties = a => CASUALTY_X_KINDS.has(a.xFrom?.kind) || a.kind === 'returnCasualty' ||
+    (a.kind === 'giftGate' && (a.then || []).some(readsCasualties));
+  const nestsCasualtyReader = a => a.kind !== 'giftGate' && Array.isArray(a.then) &&
+    a.then.some(x => readsCasualties(x) || nestsCasualtyReader(x));
+  if (atoms.some(a => readsCasualties(a) || nestsCasualtyReader(a))) {
+    atoms = atoms.map((a, i) => nestsCasualtyReader(a) ? { kind: 'unparsed', raw: a.raw } : !readsCasualties(a) ? a
+      : (!CASUALTY_X_KINDS.has(a.xFrom?.kind) || COUNT_SIZED_KINDS.has(a.kind)) && atoms.slice(0, i).some(w => CASUALTY_WRITER_KINDS.includes(w.kind))
+        ? a : { kind: 'unparsed', raw: a.raw });
+  }
 
   // EDHREC cluster 117 — the token riders with a bare pronoun. "It gains
   // haste." after a token copy is about the TOKEN (Orthion); so is "It gains
@@ -11906,6 +12039,9 @@ export const compiledSpellTargetSpec = (card) => {
     const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
     const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
     const playerPump=playerBoardPumpSpec(ability)||playerCreatureCounterSpec(ability);if(playerPump)return playerPump;
+    // EDHREC cluster 139 — Settle the Wreckage aims at the PLAYER whose
+    // attackers it exiles.
+    if ((ability.effects || []).some(e => e.kind === 'wipe' && e.targetPlayer)) return { zone: 'players', hint: 'player', legal: () => false, targetPlayerWipe: true };
     // Round-3 game (2026-09-18) — "Target player draws two cards and loses 2
     // life" (Sign in Blood) aims at a PLAYER: without this arm the seat id a
     // model seat named was checked as a permanent, found nowhere, and the
@@ -12564,7 +12700,9 @@ export const toMutations = (ability, ctx = {}) => {
   // lists are scanned too, so a conditional cannot smuggle one past.
   {
     const unresolvableX = (list) => (list || []).some(e =>
-      (xFromOf(e) && resolveXAmount(xFromOf(e), xctxFor(e)) === null) ||
+      // EDHREC cluster 139 — a casualty count is read from the ledger as it
+      // applies (COUNT_SIZED); there is no ledger to read yet.
+      (xFromOf(e) && !CASUALTY_X_KINDS.has(xFromOf(e).kind) && resolveXAmount(xFromOf(e), xctxFor(e)) === null) ||
       (e.kind==='mana' && e.variable && !e.xFrom && !e.counterType) ||
       // A self-shuffle claimed for a card the clause does not name is a claim
       // the emitter cannot keep — refuse whole rather than dropping it.
@@ -14249,14 +14387,27 @@ export const toMutations = (ability, ctx = {}) => {
       // creature's toughness. Read off the board at emit time, while the
       // victim is still on it; no target chosen (the optional destroy was
       // declined) means no gain, correctly.
+      // EDHREC cluster 139 — Starfall Invocation: the reader bound to the
+      // wipe before it; the applier offers what that wipe put into the
+      // caster's graveyard and is still there.
+      case 'returnCasualty': {
+        const key = casualtyKeyFor(idx);
+        if (!key) break;
+        out.push({ type: 'RETURN_CASUALTY', controller, casualtyKeyRead: key, types: e.types || ['creature'], sourceName: sourceCard?.name || null });
+        break;
+      }
       case 'lifeTargetToughness': {
-        if (!state || !targetId) break;
-        const victim = allOf(state, 'Battlefield')
-          .find(c => c.instanceId === targetId);
-        if (!victim) break;
-        const toughness = effectiveStats(state, victim).toughness;
-        if (!Number.isFinite(toughness) || toughness <= 0) break;
-        out.push({ type: 'CHANGE_LIFE', target: controller, amount: toughness });
+        // EDHREC cluster 139 — "If a creature is destroyed this way, you gain
+        // life equal to its toughness" (Noxious Gearhulk) reads the ledger its
+        // own destroy wrote: an indestructible or regenerated target was not
+        // destroyed and gives nothing; a destroyed one gives its toughness as
+        // it last existed. It was read off the target before the destroy was
+        // even tried, so a Darksteel Colossus paid out eleven life.
+        const key = casualtyKeyFor(idx);
+        if (!key) break;
+        out.push({ type: 'COUNT_SIZED', xFrom: { kind: 'casualtyStat', stat: 'toughness', key, verb: 'destroy', types: ['creature'] }, controller,
+          sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null,
+          parts: [{ mutation: { type: 'CHANGE_LIFE', target: controller, amount: 1 }, scale: { amount: 1 } }] });
         break;
       }
 
@@ -14496,7 +14647,10 @@ export const toMutations = (ability, ctx = {}) => {
         // 3D — 'opponent' is every live opponent: a seat list, or the sole
         // opponent as the scalar it always was at two seats.
         const others = othersOf();
-        const side = e.side === 'self' ? controller
+        // EDHREC cluster 139 — "… target player controls" (Settle the
+        // Wreckage): that seat only, and nothing without a live one.
+        if (e.targetPlayer && !(state && liveSeats(state).includes(targetId))) break;
+        const side = e.targetPlayer ? targetId : e.side === 'self' ? controller
           : e.side === 'opponent' ? (others.length === 1 ? others[0] : others)
             : 'both';
         // 0.7.5 U3 — a threshold read off the CHOSEN target (Fell the
@@ -14543,6 +14697,8 @@ export const toMutations = (ability, ctx = {}) => {
             // EDHREC cluster 65 — the mana-value cap and the colour gate.
             ...(e.mvMax !== undefined ? { mvMax: e.mvMax } : {}),
             ...(e.colored ? { colored: true } : {}),
+            // EDHREC cluster 139 — "all attacking creatures" (Settle).
+            ...(e.attacking ? { attacking: true } : {}),
             ...thresholdFields
           },
           exile: !!e.exile
@@ -14893,9 +15049,37 @@ export const toMutations = (ability, ctx = {}) => {
   // Atoms sharing one printed X (`sharedX`) ride one wrapper, so the count is
   // read once (Descent into Avernus's Treasures and damage).
   const lateCount = (e, idx, atoms) => idx > 0 && COUNT_SIZED_KINDS.has(e.kind) && e.xFrom &&
-    LIVE_COUNT_KINDS.has(e.xFrom.kind) && atoms.slice(0, idx).some(a => COUNT_CHANGER_KINDS.includes(a.kind));
+    LIVE_COUNT_KINDS.has(e.xFrom.kind) && (CASUALTY_X_KINDS.has(e.xFrom.kind) ||
+      atoms.slice(0, idx).some(a => COUNT_CHANGER_KINDS.includes(a.kind)));
+  // EDHREC cluster 139 — a casualty reader binds to the removal emitted just
+  // before it: the writer is tagged with a key (unique in this batch) and the
+  // reader counts only that key's records. No removal emitted (a declined
+  // target, nothing to destroy) is nothing to count, so the reader emits
+  // nothing either.
+  // Each writer ATOM's own removals are tagged with a key unique to this
+  // call (a module counter: two abilities or two triggers of one source
+  // applied in one batch never share one), and a reader counts only the key
+  // of the last writer atom before it — never an unrelated removal another
+  // atom emitted. A writer that emitted nothing (a declined target) leaves no
+  // key, and so its reader emits nothing.
+  const hasCasualtyReader = (ability?.effects || []).some(e => CASUALTY_X_KINDS.has(e.xFrom?.kind) ||
+    e.kind === 'returnCasualty' || e.kind === 'lifeTargetToughness');
+  let lastWriterKey = null;
+  const tagCasualtyWriter = (e, before) => {
+    if (!hasCasualtyReader || !CASUALTY_WRITER_KINDS.includes(e.kind)) return;
+    const mine = out.slice(before).filter(m => CASUALTY_WRITER_TYPES.includes(m.type) &&
+      (m.type !== 'MOVE_CARD' || m.destroy || m.sacrifice || m.to === 'exile'));
+    lastWriterKey = mine.length ? `${sourceCard?.instanceId || 'effect'}#${++casualtyKeySeq}` : null;
+    mine.forEach(m => { m.casualtyKey = lastWriterKey; });
+  };
+  const casualtyKeyFor = () => lastWriterKey;
   const emitLate = (atoms, idx) => {
-    const first = atoms[idx];
+    let first = atoms[idx];
+    if (CASUALTY_X_KINDS.has(first.xFrom?.kind)) {
+      const key = casualtyKeyFor(idx);
+      if (!key) return idx;
+      first = { ...first, xFrom: { ...first.xFrom, key } };
+    }
     let end = idx + 1;
     if (first.sharedX) while (end < atoms.length && atoms[end].sharedX === first.sharedX) end += 1;
     const parts = [];
@@ -14918,7 +15102,9 @@ export const toMutations = (ability, ctx = {}) => {
     for (let idx = 0; idx < atoms.length; idx += 1) {
       if (parked) break;
       if (lateCount(atoms[idx], idx, atoms)) { idx = emitLate(atoms, idx); continue; }
+      const before = out.length;
       emitOne(atoms[idx], idx, atoms);
+      tagCasualtyWriter(atoms[idx], before);
       if (parked && !parked.claimed.has(atoms)) {
         parked.mutation.payload.atoms.push(...atoms.slice(idx + 1));
         parked.claimed.add(atoms);

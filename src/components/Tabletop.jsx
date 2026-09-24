@@ -5215,17 +5215,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }
         notes.push(`tapped — "${req.sourceCardName}" gets +${pump}/+0 and deals ${dmg} damage`);
       } else if (req.action === 'destroy') {
-        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', destroy:true }));
-        notes.push('destroyed');
         // Demonic Junker's rider: a casualty of the controller's OWN side
         // grows the Vehicle. The rider rides the own-side request only —
         // and only while the source is still on a battlefield: logging
         // counters that ADD_COUNTER silently dropped would be a lie.
         const riderPresent = req.rider?.counters > 0 &&
           !!findPermanent(prev, req.rider.sourceId);
+        // EDHREC cluster 139 — "If a creature you controlled was destroyed
+        // this way": the counters read the casualty ledger, so an
+        // indestructible or regenerated pick grows nothing.
+        picked.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', destroy:true, ...(riderPresent ? { casualtyKey: 'junkerOwn' } : {}) }));
+        notes.push('destroyed');
         if (riderPresent) {
-          muts.push({ type: 'ADD_COUNTER', cardId: req.rider.sourceId, counterType: '+1/+1', amount: req.rider.counters });
-          notes.push(`"${req.sourceCardName}" gets ${req.rider.counters} +1/+1 counters`);
+          muts.push({ type: 'COUNT_SIZED', controller: 'player', sourceCard: { instanceId: req.rider.sourceId, name: req.sourceCardName },
+            xFrom: { kind: 'casualties', key: 'junkerOwn', verb: 'destroy', types: ['creature'] },
+            parts: [{ mutation: { type: 'ADD_COUNTER', cardId: req.rider.sourceId, counterType: '+1/+1', amount: req.rider.counters }, scale: { amount: req.rider.counters } }] });
+          notes.push(`"${req.sourceCardName}" gets ${req.rider.counters} +1/+1 counters if a creature of yours is destroyed this way`);
         }
       }
       let next = applyMutations(

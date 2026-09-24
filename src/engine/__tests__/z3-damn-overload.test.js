@@ -94,12 +94,30 @@ describe('Z3 — the overload is offered, and destroys all creatures', () => {
 
 describe('Z3 — what overload must STILL refuse', () => {
   it('refuses a filter DESTROY_ALL cannot express', () => {
-    // Vandalblast: "artifact you don't control". Overloading it must not become
-    // a wipe that hits the wrong set — 0.3.2's Ruinous Ultimatum lesson.
+    // Break the Ice: "land that is snow or could produce {C}". Overloading it
+    // must not become a wipe that hits the wrong set — 0.3.2's Ruinous
+    // Ultimatum lesson.
+    const breakTheIce = spell('Break the Ice',
+      'Destroy target land that is snow or could produce {C}.\nOverload {4}{B}{B}', { manaCost: '{B}{B}' });
+    expect(overloadCost(breakTheIce)).toBeTruthy();
+    expect(overloadEffects(breakTheIce)).toBeNull();
+  });
+
+  // EDHREC cluster 139 — "you don't control" is every other seat, which the
+  // wipe's opponents side now names: Vandalblast overloaded destroys exactly
+  // the artifacts its caster does not control (it was refused while the wipe
+  // had no such side).
+  it('Vandalblast overloaded destroys each artifact its caster does not control', () => {
     const vandalblast = spell('Vandalblast',
       "Destroy target artifact you don't control.\nOverload {4}{R}", { manaCost: '{R}' });
-    expect(overloadCost(vandalblast)).toBeTruthy();
-    expect(overloadEffects(vandalblast)).toBeNull();
+    expect(overloadEffects(vandalblast).flatMap(a => a.effects)).toEqual([expect.objectContaining({ kind: 'wipe', filter: 'artifact', side: 'opponent' })]);
+    const rock = (name, side) => ({ instanceId: `z3_${name}`, owner: side, name, typeLine: 'Artifact', rulesText: '', counters: {} });
+    const s = { playerBattlefield: [rock('Mine', 'player')], aiBattlefield: [rock('Theirs', 'ai')], playerGraveyard: [], aiGraveyard: [],
+      playerHand: [], aiHand: [], playerExile: [], aiExile: [], playerLibrary: [], aiLibrary: [], stack: [], logHistory: [], activePlayer: 'player', playerLife: 40, aiLife: 40 };
+    const muts = overloadEffects(vandalblast).flatMap(a => toMutations(a, { controller: 'player', sourceCard: vandalblast, state: s }));
+    const after = applyMutations(s, muts, 'player', {});
+    expect(after.playerBattlefield.map(c => c.name)).toEqual(['Mine']);
+    expect(after.aiGraveyard.map(c => c.name)).toEqual(['Theirs']);
   });
 
   it('still refuses an atom with no mass form at all', () => {

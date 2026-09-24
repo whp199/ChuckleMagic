@@ -238,6 +238,15 @@ const idList = (cards, limit = 12) => {
  * solveManaPayment, so it isn't duplicated here.
  */
 
+
+// EDHREC cluster 139 — fields only the compiler writes on a removal: the
+// casualty ledger's key and records, and the wipe riders that count its
+// casualties (Deadly Tempest's life, Culling Ritual's mana). A model's
+// proposal never carries them; a hallucinated one is dropped, not applied.
+const ENGINE_REMOVAL_RIDERS = ['casualtyKey', 'priorCasualties', 'lifePerDestroyed', 'manaPerDestroyed'];
+const withoutEngineRiders = (mut) => ENGINE_REMOVAL_RIDERS.some(k => k in (mut || {}))
+  ? Object.fromEntries(Object.entries(mut).filter(([k]) => !ENGINE_REMOVAL_RIDERS.includes(k))) : mut;
+
 export const validateAiAction = (state, action) => {
   if(state.pendingZoneTarget||state.pendingManaAllocation)return {ok:false,action,reason:'Finish announcing trigger targets before priority.'};
   if (!action || typeof action !== 'object' || !action.type) {
@@ -946,7 +955,7 @@ export const validateEnactorMutations = (state, mutations) => {
             break;
           }
         }
-        accepted.push(lowercaseSeatField(mut, 'controller'));
+        accepted.push(lowercaseSeatField(withoutEngineRiders(mut), 'controller'));
         break;
       }
 
@@ -1547,7 +1556,7 @@ export const validateEnactorMutations = (state, mutations) => {
           if (!Number.isNaN(n)) clean.toughnessMax = Math.max(0, Math.min(20, n));
         }
         clean.excludeIndestructible = filter.excludeIndestructible !== false;
-        accepted.push({ ...mut, filter: clean });
+        accepted.push({ ...withoutEngineRiders(mut), filter: clean });
         break;
       }
 
@@ -1796,6 +1805,7 @@ export const unappliedClauseNotes = (card, accepted) => {
 // TRANSFORM requires the announced source incarnation and transformation count; only compiled abilities emit it.
 // EXILE_RETURN_SELF exiles and returns the announced source incarnation; only compiled abilities emit it.
 // COUNT_SIZED sizes a compiled effect by a count read as it applies; only compiled abilities emit it, and its parts would smuggle any mutation.
+// RETURN_CASUALTY returns a card the same batch's tagged removal put into a graveyard; only compiled abilities emit it and the ledger it reads is engine-owned.
 // ATTACH_EQUIPMENT resolves a paid, announced Equip ability; the enactor cannot attach Equipment directly.
 // ATTACH_AURA is the reanimation registry's own attach (Necromancy); the enactor cannot attach an Aura directly.
 // DISCARD_SELECTED applies choices already validated by the ordered opponent effect; the model cannot choose another player's discard.

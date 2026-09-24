@@ -145,6 +145,8 @@ const knownRequest = (state, key, request) => {
   // a live count, one to eight concrete parts (never another wrapper), and a
   // finite unit for every scaled field.
   const countSized = mutation => record(mutation.xFrom) && LIVE_COUNT_KINDS.has(mutation.xFrom.kind) && atTable(mutation.controller) &&
+    // EDHREC cluster 139 — the casualty records a deferred count carries.
+    (mutation.priorCasualties === undefined || (Array.isArray(mutation.priorCasualties) && mutation.priorCasualties.every(record))) &&
     Array.isArray(mutation.parts) && mutation.parts.length >= 1 && mutation.parts.length <= 8 &&
     mutation.parts.every(part => record(part) && record(part.mutation) && text(part.mutation.type) && part.mutation.type !== 'COUNT_SIZED' &&
       (part.scale === undefined || (record(part.scale) && Object.values(part.scale).every(Number.isFinite))));
@@ -507,6 +509,22 @@ const knownRequest = (state, key, request) => {
         request.remainingSeats?.length === 0 && request.answers?.length === 0 && record(data) &&
         data.controller === request.controller && distinct(data.candidateIds) && choiceCards(request) &&
         request.cards.every(c => field.some(live => live.instanceId === c.instanceId && live.name === c.name)) &&
+        Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
+    }
+    // EDHREC cluster 139 — Starfall Invocation's return: one of the human's
+    // own creature cards, each still in its graveyard, the continuations
+    // well-formed.
+    if (request.resumeKey === 'casualtyReturn') {
+      const data = request.payload, yard = state[zoneKey(request.controller, 'Graveyard')] || [];
+      return human(request.controller) && request.who === request.controller && request.audience === request.controller &&
+        request.kind === 'cards' && request.min === (data?.optional ? 0 : 1) && request.max === 1 &&
+        request.remainingSeats?.length === 0 && request.answers?.length === 0 && record(data) &&
+        data.controller === request.controller && distinct(data.candidateIds) && choiceCards(request) &&
+        Array.isArray(data.types) && data.types.length >= 1 &&
+        data.types.every(t => ['permanent', 'creature', 'artifact', 'enchantment', 'land', 'planeswalker', 'battle'].includes(t)) &&
+        (data.mode === undefined || data.mode === 'another') &&
+        request.cards.length === data.candidateIds.length &&
+        request.cards.every(c => data.candidateIds.includes(c.instanceId) && yard.some(live => live.instanceId === c.instanceId && live.name === c.name)) &&
         Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
     }
     // EDHREC cluster 112 — the mill-then-reanimate pick (Extract from Darkness;

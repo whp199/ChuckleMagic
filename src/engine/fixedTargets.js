@@ -13,7 +13,9 @@ export const fixedTargetLegal = (state, card, controller, id, spec = fixedSpellT
   if (spec.ownSideOnly && host.seat !== controller) return false;
   if (spec.excludeSelf && card?.instanceId && host.card.instanceId === card.instanceId) return false;
   const statics = computeStatics(state), type = effectiveTypeLine(host.card, statics).toLowerCase();
-  const admits = (t) => t === 'permanent' ? true : t === 'nonland permanent' ? !/\bland\b/.test(type) : new RegExp(`\\b${t}\\b`).test(type);
+  // EDHREC cluster 139 — and "noncreature permanent" (Terastodon).
+  const admits = (t) => t === 'permanent' ? true : t === 'nonland permanent' ? !/\bland\b/.test(type)
+    : t === 'noncreature permanent' ? !/\bcreature\b/.test(type) : new RegExp(`\\b${t}\\b`).test(type);
   // EDHREC cluster 128 — "a permanent that's one or more colors" (Ugin, Eye of the Storms).
   if (spec.colored && cardColors(host.card, statics).size === 0) return false;
   return spec.types.some(admits) && canTarget(card, controller, host.card, host.seat, statics);

@@ -1,5 +1,48 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.30.0: cluster 139 — the casualty ledger
+(2026-09-24).** [The milestone](milestones/edhrec-casualties-139.md):
+- **One record of what left.** A removal tagged `casualtyKey` writes a
+  batch-local ledger (`batchCasualties` in `applyMutations`): each permanent
+  that actually left, as it last existed (`engine/lastKnown.js`
+  `lastKnownRecord`/`casualtyRecord`), with the verb and where it went. It is
+  never passed to a nested batch; a paused rest carries `priorCasualties`.
+- **The counts.** `casualtyCountOf` (not the shared vocabulary) is read by the
+  life, draw, counter and token "for each" templates; a post-pass binds each
+  count to the removal atom before it or refuses it; `COUNT_SIZED` reads the
+  ledger (`casualties`, `casualtyStat`, `perSeat`). Fumigate, Decree of Pain,
+  Blood Money, Bane of Progress.
+- **Per controller, after an exile, returns.** Terastodon (fixed targets +
+  per-controller Elephants); Winds of Abandon and its overload, Settle the
+  Wreckage (`who: 'casualtyControllers'`, sized from a dry run of the exile);
+  Starfall Invocation (`RETURN_CASUALTY`, resume key `casualtyReturn`); Rise
+  of the Witch-king (the edict's `returnAfter`).
+- **Game bugs fixed.** Noxious Gearhulk's life and Demonic Junker's counters
+  were paid when the destroy failed; an overloaded Damn destroyed one
+  creature. "You don't control" in a wipe is every other seat (Vandalblast's
+  overload, Plague Wind).
+- **Seats.** The practice seat weighs a sweep with the applier's own filter
+  (`wipeTakes`, `sweepWorth`, payoffs counted) and holds a losing one; aims
+  Terastodon only at an opponent's nonland of mana value 4+; casts Settle in
+  an opponent's real attack; promises Starfall's gift only when it pays. A
+  model's removal cannot carry the ledger key or the wipe riders.
+- **Audit.** A gift-gated row is served only when its promised form emits
+  (Wildfire Howl, outside the top 3,000, is demoted honestly).
+
+A review (three reviewers) found two game bugs (the overloaded Damn and
+Vandalblast, the engine seat's Terastodon on opponents' lands), a sweep veto
+costing a whole resolution per decision, Settle spent on a 1/1, several
+binding risks no printed card reaches, and a save-validation hole; all fixed
+with tests.
+
+Validation: 12,206 passing tests plus one expected failure across 664 files
+(41 new). The fixed audit is unchanged at 976/1,000 and 1,781/1,825; the
+supplied corpus gains Terastodon (294/310, 533/586). The live top 3,000 reads
+2,372/3,000 and 4,692/5,935 (+9 cards, +9 rows, no regression). Seven scenes
+were driven; four-seat Practice pods passed in 79 s, 100 s and 106 s. Next:
+cluster 140, what a sacrifice took (Fling, Birthing Pod, Neoform, Disciple of
+Bolas).
+
 **Release 0.30.0 — Faces and Figures (2026-09-23).** [The release
 notes](milestones/faces-and-figures-0300.md): clusters 134 (library digs), 135
 (the modal second pass), 136 (transforming double-faced cards), 137 (counts

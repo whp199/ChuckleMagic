@@ -125,7 +125,10 @@ describe('Hour of Reckoning actual casts and wipe',()=>{
   expect(s[side+'Battlefield']).toHaveLength(7);expect(total(s[side+'ManaPool'])).toBe(0);
  });
  it('Practice can propose a spell it can afford only by convoke',()=>{
-  const s=game(),view=viewFor(s,'ai2');expect(generateDummyActions(view).actions.some(a=>a.type==='CAST_SPELL'&&a.cardId===view.aiHand[0].instanceId)).toBe(true);
+  // EDHREC cluster 139 — the practice seat casts a sweep only when it costs the
+  // table more than itself, so the board gives the wipe an opponent's victim.
+  const s=game();s.playerBattlefield.push(creature('player_victim',{owner:'player'}));
+  const view=viewFor(s,'ai2');expect(generateDummyActions(view).actions.some(a=>a.type==='CAST_SPELL'&&a.cardId===view.aiHand[0].instanceId)).toBe(true);
  });
  it('a countered Hour retains its paid taps and destroys no creatures',()=>{
   let s=cast(game());s={...s,stack:s.stack.map(i=>({...i,countered:true}))};s=resolve(s);

@@ -13,7 +13,9 @@ import { protectiveChangeTarget } from '../engine/changeTarget';
 import { spellCantBeCountered } from '../engine/uncounterable';
 import { opponentImpulseChoice, playableExiledLands, ghostHandEntries } from '../engine/abilities';
 import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } from '../engine/zoneTargets';
-import { solePutFromHandShape, resolveXAmount, LIVE_COUNT_KINDS } from '../engine/abilities';
+import { solePutFromHandShape, resolveXAmount, LIVE_COUNT_KINDS, toMutations, CASUALTY_X_KINDS } from '../engine/abilities';
+import { wipeTakes, isPermanentCard } from '../engine/mutations';
+import { casualtyMatches } from '../engine/lastKnown';
 import { liveCountAtoms } from '../engine/countNotes';
 import { creatureTypeNames } from '../engine/creatureTypeEffects';
 import { putCandidates, aiPutPick } from '../engine/handPuts';
@@ -161,6 +163,43 @@ import { castableFaces, faceForCast } from '../engine/castFaces';
 // that target when there is one; a promise that ADDS an effect (Dawn's
 // Truce's indestructible) is always made. The recipient is the opponent
 // with the least life — the seat the gift helps least.
+// EDHREC cluster 139 — what a sweep is worth to this seat: what it takes
+// from its opponents against what it takes from this seat (a permanent is one
+// card plus its power, modeVeto's measure), with the payoff its casualty
+// counts add on this seat's side (a card per draw, a quarter per life, half
+// per Treasure or counter). Read with the applier's own planner (wipeTakes),
+// never a whole resolution: that cost more than a second a decision on a
+// busy board. An untargeted spell's wipe, or a permanent's entry wipe (Bane
+// of Progress); null for a card with neither.
+export const sweepTakes = (state, card, seat = 'ai') => {
+  const isSweep = a => (a.effects || []).some(e => e.kind === 'wipe' && !e.targetPlayer);
+  const abilities = isPermanentCard(card)
+    ? compileAbilities(card).filter(a => a.kind === 'triggered' && /\benters\b/i.test(a.trigger || '') && isSweep(a))
+    : compiledSpellEffects(card).filter(isSweep);
+  if (!abilities.length) return null;
+  return abilities.map(ability => ({ ability, takes: toMutations(ability, { controller: seat, sourceCard: card, state })
+    .filter(m => m.type === 'DESTROY_ALL' || m.type === 'SACRIFICE_ALL')
+    .flatMap(m => wipeTakes(state, m, seat)).filter(t => t.card.instanceId !== card.instanceId) }));
+};
+export const sweepWorth = (state, card, seat = 'ai') => {
+  const planned = sweepTakes(state, card, seat);
+  if (!planned) return null;
+  const statics = computeStatics(state), opponents = opponentsOf(state, seat);
+  let mine = 0, theirs = 0, taken = 0;
+  for (const { ability, takes } of planned) {
+    taken += takes.length;
+    for (const t of takes) {
+      const v = 1 + Math.max(0, Number(effectiveStats(state, t.card).power) || 0);
+      if (t.side === seat) mine += v; else if (opponents.includes(t.side)) theirs += v;
+    }
+    for (const e of ability.effects || []) {
+      if (!CASUALTY_X_KINDS.has(e.xFrom?.kind)) continue;
+      const n = takes.filter(t => casualtyMatches({ typeLine: effectiveTypeLine(t.card, statics), isToken: !!t.card.isToken }, e.xFrom)).length;
+      mine -= n * (Number(e.per) || 1) * (e.kind === 'draw' ? 1 : e.kind === 'life' ? 0.25 : 0.5);
+    }
+  }
+  return { mine, theirs, taken };
+};
 const giftChoiceOf = (card) => ({ ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
@@ -181,6 +220,12 @@ export const aiGiftPromise = (state, card) => {
     return lowestLife(others.length ? others : recipients);
   }
   const count = c => compiledSpellEffects(c).reduce((n, a) => n + (a.effects || []).length, 0);
+  // EDHREC cluster 139 — Starfall Invocation: the gift buys back one of this
+  // seat's own creature cards the wipe kills; with none on its field, the
+  // promise only hands an opponent a card.
+  if (compiledSpellEffects(promised).some(a => (a.effects || []).some(e => e.kind === 'returnCasualty')) &&
+      !(sweepTakes(state, card, 'ai') || []).some(({ takes }) => takes.some(t => !t.card.isToken && (t.card.owner ?? t.side) === 'ai' &&
+        /\bcreature\b/i.test(t.card.typeLine || '')))) return false;
   return count(promised) > count(card) ? lowestLife(recipients) : false;
 };
 export const withAiGiftPromise = (state, card) => giftOf(card) && card.giftPromised === undefined ? { ...card, giftPromised: aiGiftPromise(state, card) } : card;
@@ -917,6 +962,17 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // from here on, so every spec and target below reads the promised form.
       const card = withAiGiftPromise(gameState, candidate.card);
       if(printedCastTimingProblem(card,castState,'ai'))continue;
+      // EDHREC cluster 139 — a sweep (an untargeted spell's wipe, or a
+      // permanent's entry wipe) only when it takes more from the table than
+      // from this seat, its payoff counted: the seat used to cast a Wrath into
+      // its own three creatures against one.
+      {
+        const sweep = sweepWorth(gameState, card, 'ai');
+        if (sweep && (sweep.taken === 0 || sweep.mine >= sweep.theirs)) {
+          thoughts.push(`Holding ${card.name} — ${sweep.taken ? `its sweep costs me ${sweep.mine} against their ${sweep.theirs}` : 'its sweep would take nothing'}.`);
+          continue;
+        }
+      }
       // EDHREC cluster 122 — an extra turn that ends in a loss (Final
       // Fortune) is a win-now card the practice seat cannot plan: held.
       if (compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kind === 'extraTurn' && e.loseAtEndStep))) {
@@ -1303,6 +1359,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // EDHREC cluster 122 — "Target player takes an extra turn": itself.
           if (!zoneTargetCandidates(gameState, compiledSpellTargetSpec(card), 'ai').some(c => c.instanceId === 'ai')) continue;
           actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, targetCardId: 'ai', ...castChoices });
+        } else if (compiledSpellTargetSpec(card)?.targetPlayerWipe) {
+          // EDHREC cluster 139 — Settle the Wreckage exiles ATTACKING
+          // creatures: in this seat's own main phase nothing of theirs attacks,
+          // so it waits for the response window of an opponent's combat.
+          thoughts.push(`Holding ${card.name} for an opponent's attack.`);
+          continue;
         } else if (compiledSpellTargetSpec(card)?.zone === 'players') {
           const candidates = zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai').map(c=>c.instanceId).filter(side => side !== 'ai');
           const target = candidates.sort((a, b) =>
@@ -1681,6 +1743,26 @@ export const generateDummyResponse = (gameState) => {
       return { thoughtProcess:`Exiling "${target.name}" before the opponent's ability can use it.`, dialogue:'',
         actions:[{type:'CAST_SPELL',cardId:card.instanceId,...faceOf(card),chosenModes:[mode],targetCardIds:[target.instanceId]}] };
     }
+  }
+
+  // EDHREC cluster 139 — Settle the Wreckage, in the combat of the opponent
+  // attacking this seat: aimed at that player, cast only when exiling its
+  // attackers costs it more than this seat (the lands it fetches aside).
+  {
+    // Worth it only against a real attack (one card plus its power each,
+    // six or more: two Bears, or one 5-power creature), since each exiled
+    // attacker hands its controller a land; and only at a seat it may target.
+    const settle = options.spells.find(({ card }) => compiledSpellTargetSpec(card)?.targetPlayerWipe);
+    const bySeat = new Map();
+    if (settle) for (const c of attackersAimedAt(gameState, 'ai')) {
+      const seat = seatOfPermanent(gameState, c.instanceId);
+      if (seat && seat !== 'ai') bySeat.set(seat, (bySeat.get(seat) || 0) + 1 + Math.max(0, Number(effectiveStats(gameState, c).power) || 0));
+    }
+    const legalSeats = settle ? zoneTargetCandidates(gameState, compiledSpellTargetSpec(settle.card), 'ai').map(c => c.instanceId) : [];
+    const attackerSeat = [...bySeat].filter(([seat, w]) => w >= 6 && legalSeats.includes(seat)).sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (attackerSeat && responseCastChoices(gameState, settle.card) !== null)
+      return { thoughtProcess: `Settling ${labelFor(attackerSeat)}'s attack with ${settle.card.name}.`, dialogue: '',
+        actions: [{ type: 'CAST_SPELL', cardId: settle.card.instanceId, ...faceOf(settle.card), targetCardId: attackerSeat, ...responseCastChoices(gameState, settle.card) }] };
   }
 
   // 2. Instant-speed removal, aimed at the biggest attacker. Held until

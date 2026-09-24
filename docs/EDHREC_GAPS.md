@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 138
+# EDHREC gaps after cluster 139
 
 The fixed top-1,000 audit has 37 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -473,6 +473,21 @@ toughness counts**:
 The audit now refuses attach sentences it half reads (Colossus Hammer,
 Eldrazi Conscription, Dance of the Dead, Blade of Selves). The fixed set reads
 1,781/1,825; the live top 3,000 reads 2,363/3,000 and 4,683/5,935.
+
+[Cluster 139](milestones/edhrec-casualties-139.md) serves **the casualty
+ledger** — effects that read what their own removal took "this way":
+- counts (Fumigate, Decree of Pain, Blood Money, Bane of Progress);
+- per controller (Terastodon's Elephants), and after an exile (Winds of
+  Abandon and its overload, Settle the Wreckage);
+- returns (Starfall Invocation's gift, Rise of the Witch-king).
+
+Noxious Gearhulk's life and Demonic Junker's counters are paid only for what
+their destroy took, and an overloaded Damn is a wipe again. "You don't
+control" in a wipe also serves Vandalblast's overload and Plague Wind. The
+fixed set is unchanged; the live top 3,000 reads 2,372/3,000 and 4,692/5,935.
+Next: what a sacrifice took (Fling, Kazuul's Fury, Life's Legacy, Momentous
+Fall, Nasty End, Sacrifice, Neoform, Birthing Pod, Oswald Fiddlebender, Jarad,
+Dina, Disciple of Bolas and Freyalise, Ruthless Technomancer).
 
 The fixed set now has 976 executable buckets and 1,781/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
