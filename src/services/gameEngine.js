@@ -150,7 +150,8 @@ const rotateToLead = (order, lead) => {
  *
  * TWO SEATS IS THE SPECIAL CASE: for a `player` + `ai` pod led by `player`
  * the output has EXACTLY the key set and values `initializeGame` has always
- * written — no `turnOrder`, no `spellStopsThisTurn`/`spellStopIds`, no
+ * written, plus `startingLife` (EDHREC cluster 144: each seat's opening life,
+ * "your starting life total") — no `turnOrder`, no `spellStopsThisTurn`/`spellStopIds`, no
  * `eliminationSweeps` (those are written only for a pod of three or more, or
  * when the seating is not the default order), and the two-seat opening lines
  * unchanged. Every stored two-seat state stays the shape it was; the pod adds
@@ -247,6 +248,9 @@ export const initializeGameFromSeats = ({ pod, opponentId } = {}) => {
     state[zoneKey(seat, 'Life')] = life;
     state[zoneKey(seat, 'ManaPool')] = createEmptyManaPool();
   });
+  // EDHREC cluster 144 — "your starting life total" (Angel of Destiny,
+  // Cosmos Elixir) is each seat's opening life; threat.js reads it too.
+  state.startingLife = Object.fromEntries(minted.map(({ seat, life }) => [seat, life]));
   // 0.8.4 S18 — phasing's holding zones (engine/phasing.js): a phased-out
   // permanent waits here, treated as though it does not exist, until its
   // controller's next untap step.
@@ -764,8 +768,8 @@ export const progressPhase = (state) => {
     // EDHREC cluster 61 — the turn's per-object attack tally, attacked seats
     // and exert stamp end with it too.
     seats.forEach(seat=>{updatedState[zoneKey(seat,'Battlefield')]=mapKeepingIdentity(updatedState[zoneKey(seat,'Battlefield')],card=>{
-      if(card.enteredTurn===undefined&&card.attacksThisTurn===undefined&&card.attackedSeatsThisTurn===undefined&&card.exertedThisTurn===undefined&&card.mustAttackThisTurn===undefined)return card;
-      const next={...card};delete next.enteredTurn;delete next.attacksThisTurn;delete next.attackedSeatsThisTurn;delete next.exertedThisTurn;delete next.mustAttackThisTurn;return next;
+      if(card.enteredTurn===undefined&&card.attacksThisTurn===undefined&&card.attackedSeatsThisTurn===undefined&&card.attackedPlayersThisTurn===undefined&&card.exertedThisTurn===undefined&&card.mustAttackThisTurn===undefined)return card;
+      const next={...card};delete next.enteredTurn;delete next.attacksThisTurn;delete next.attackedSeatsThisTurn;delete next.attackedPlayersThisTurn;delete next.exertedThisTurn;delete next.mustAttackThisTurn;return next;
     });});
 
     // Reset lands played counter

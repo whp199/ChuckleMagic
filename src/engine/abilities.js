@@ -2670,6 +2670,16 @@ const EFFECT_TEMPLATES = [
   { re: /^you win the game\.?$/i, build: () => ({ kind: 'winGame' }) },
   { re: /^you lose the game\.?$/i, build: () => ({ kind: 'loseGame', who: 'you' }) },
   { re: /^each opponent loses the game\.?$/i, build: () => ({ kind: 'loseGame', who: 'opponent', scope: 'each' }) },
+  // EDHREC cluster 144 — Angel of Destiny: the players this creature attacked
+  // this turn (the live source's attackedPlayersThisTurn — not a
+  // planeswalker's controller).
+  { re: /^each player this creature attacked this turn loses the game\.?$/i, build: () => ({ kind: 'loseGame', who: 'attackedBySource' }) },
+  // …and Ghirapur Orrery's "that player draws three cards": the player whose
+  // step it is (the event's player).
+  { re: /^that player draws (\w+) cards?\.?$/i, build: (m) => {
+    const n = toCount(m[1]);
+    return Number.isSafeInteger(n) && n > 0 ? { kind: 'draw', amount: n, who: 'subjectController' } : { kind: 'unparsed' };
+  } },
   // 0.8.4 S18 — a PLAYER's protection from everything (The One Ring). The
   // duration is part of the match: "until your next turn" is the only one
   // the stamp knows how to end.
@@ -2904,6 +2914,11 @@ const EFFECT_TEMPLATES = [
       const before = (m.input || '').slice(0, m.index);
       if (/"/.test(before) || /\b(?:creates?|draws?|gains?|loses?|mills?|puts?|returns?|exiles|destroys?|sacrifices?|discards?|searches?|scry|surveil)\b[^,]*\band\b[^,]*$/i.test(before))
         return { kind: 'unparsed' };
+      // EDHREC cluster 144 (review) — nor a condition no template read: "If
+      // the player is your opponent and has four or more cards in hand, this
+      // enchantment deals 2 damage to that player." (Fevered Visions) is not
+      // unconditional damage.
+      if (/^\s*if\b/i.test(before)) return { kind: 'unparsed' };
       // 0.6.4 J3b — "X damage to any target, WHERE X IS the number of Dragons
       // you control" put the whole definition inside the target phrase, so the
       // target read as `any target, where X is …` and matched nothing. The tail
@@ -5940,6 +5955,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'selfTapped') return 'it is tapped';
   if (condition.kind === 'lifeLost') return `an opponent lost ${condition.min}+ life this turn`;
   if (condition.kind === 'lifeGained') return `you gained ${condition.min}+ life this turn`;
+  if (condition.kind === 'lifeOverStarting') return 'your life total is greater than your starting life total';
   if (condition.kind === 'altCostPaid') return `its ${condition.cost} cost was paid`;
   if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
   if (condition.kind === 'totalPower') return `total power ${condition.min}+`;
@@ -6020,6 +6036,12 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // EDHREC cluster 119 — "if you've gained N or more life this turn". No
   // tracker yet is a turn with no life gained, which is what it means.
   if (condition.kind === 'lifeGained') return (state?.lifeGainedThisTurn?.[asSeat(controller, 'ai')] || 0) >= (condition.min ?? 1);
+  // EDHREC cluster 144 — "your life total is greater than your starting life
+  // total" (Cosmos Elixir): the seat's opening life, 40 when unrecorded.
+  if (condition.kind === 'lifeOverStarting') {
+    const seat = asSeat(controller, 'ai'), start = state?.startingLife?.[seat];
+    return (state?.[zoneKey(seat, 'Life')] ?? 0) >= (Number.isFinite(start) ? start : 40) + (condition.over ?? 1);
+  }
   // EDHREC cluster 120 — the spell was cast for its alternative cost.
   if (condition.kind === 'altCostPaid') return !!sourceCard?.pitched;
   if (condition.kind === 'lifeLost') {
@@ -6868,6 +6890,14 @@ export const parseEffectAtoms = (right) => {
   const sacrificeReanimate=wholeText.match(/^sacrifice an? (artifact|creature|enchantment)\. If you do, return target \1 card from your graveyard to the battlefield\.?$/i);
   if(sacrificeReanimate)return [{kind:'sacrificeReanimate',cardType:sacrificeReanimate[1].toLowerCase(),raw:wholeText}];
   const emblem=parseAnthemEmblem(wholeText);if(emblem)return [emblem];
+  // EDHREC cluster 144 — "X if your life total is greater than your starting
+  // life total. Otherwise, Y." (Cosmos Elixir): one condition, two branches.
+  const startingBranch=wholeText.match(/^(.+?) if your life total is greater than your starting life total\. Otherwise, (.+?)\.?$/i);
+  if(startingBranch){
+    const then=parseSentence(startingBranch[1].trim()),otherwise=parseSentence(startingBranch[2].trim());
+    if(then.length&&otherwise.length&&![...then,...otherwise].some(a=>a.kind==='unparsed'))
+      return [{kind:'conditional',condition:{kind:'lifeOverStarting',over:1},then,otherwise,raw:wholeText}];
+  }
   if(/^you get an emblem with "Whenever an artifact is put into your graveyard from the battlefield, return that card to the battlefield at the beginning of the next end step\."$/i.test(wholeText))return [{kind:'artifactReturnEmblem',raw:wholeText}];
   const controlLock=wholeText.match(/^choose target ([\w-]+) or (artifact|enchantment|creature|land|planeswalker) an opponent controls\. For as long as this creature remains on the battlefield, gain control of that permanent, it loses all abilities, and it can't attack or block\.?$/i);
   if(controlLock)return [{kind:'linkedControlLock',creatureType:controlLock[1],cardType:controlLock[2].toLowerCase(),raw:wholeText}];
@@ -8364,7 +8394,8 @@ const classifyClause = (clause, card, index) => {
     const creatureDeath=effectText.match(/^if a creature died this turn,\s*(.+)$/i);
     // EDHREC — Boromir: "if no mana was spent to cast it" is an intervening
     // if read off the cast event (abilityTriggers.js interveningConditionHolds).
-    const noManaSpent = effectText.match(/^if no mana was spent to cast it,\s*(.+)$/i);
+    // EDHREC cluster 144 — or "to cast that spell" (Roiling Vortex).
+    const noManaSpent = effectText.match(/^if no mana was spent to cast (?:it|that spell),\s*(.+)$/i);
     // EDHREC cluster 61 — the additional-combat gates: Moraug's "if it's your
     // main phase", Karlach's "if it's the first combat phase of the turn" and
     // Scourge of the Throne's "if it's attacking the player with the most
@@ -8459,7 +8490,7 @@ const classifyClause = (clause, card, index) => {
       ...(/^whenever this creature attacks, blocks, or becomes the target of a spell$/i.test(split?.trigger || '') ? { attackBlockOrSpellTargeted: true } : {}),
       ...(/^whenever an attacking creature you control or a blocking creature an opponent controls dies$/i.test(split?.trigger || '')
         ? { combatDeathRoles: true } : {}),
-      ...(boardCondition?{interveningIf:{kind:'boardTrigger',condition:boardCondition.kind}}:{}),
+      ...(boardCondition?{interveningIf:{kind:'boardTrigger',condition:boardCondition.kind,...(boardCondition.params?{params:boardCondition.params}:{})}}:{}),
       ...(landComparison ? { interveningIf: { kind: 'subjectHasMoreLands' } } : {}),
       ...(monarchCondition ? { interveningIf: { kind: 'isMonarch' } } : {}),
       ...(noManaSpent ? { interveningIf: { kind: 'noManaSpent' } } : {}),
@@ -12064,7 +12095,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || ability?.interveningIf?.kind==='boardTrigger' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -12127,6 +12158,10 @@ export const decisionServedTrigger = (ability) => {
   // EDHREC cluster 141 — "that much" of an event that carries no number
   // (Ingenious Artillerist) is served by no rung, whatever its shape.
   if (eventSizedWithoutEvent(ability)) return false;
+  // EDHREC cluster 144 — an intervening "if" makes the trigger use the stack
+  // (stackedEffectRequired), which serves the check, not an effect nobody
+  // reads (Ocelot Pride's city's blessing, Witch of the Moors, Alesha).
+  if (ability?.interveningIf?.kind === 'boardTrigger' && (ability.effects || []).some(e => e.kind === 'unparsed')) return false;
   if(counterStorageShape(ability))return true;
   // EDHREC cluster 140 — the sacrifice gate: the rung asks or picks, then the effect reads the record.
   if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'sacrificeGate' &&
@@ -13181,6 +13216,9 @@ export const toMutations = (ability, ctx = {}) => {
         }
         if (evaluateCondition(state, e.condition, controller, sourceCard)) {
           emit(e.then || []);
+        } else if (e.otherwise?.length) {
+          // EDHREC cluster 144 — "Otherwise, …" (Cosmos Elixir).
+          emit(e.otherwise);
         } else {
           // A condition that is KNOWN FALSE must not look the same as text we
           // could not read. Emitting nothing at all would leave the ability
@@ -15399,6 +15437,15 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'WIN_GAME', winner: controller, sourceName: sourceCard?.name });
         break;
       case 'loseGame': {
+        // EDHREC cluster 144 — the players the source attacked this turn,
+        // still in the game (Angel of Destiny).
+        if (e.who === 'attackedBySource') {
+          if (!state) break;
+          const live = findPermanent(state, sourceCard?.instanceId)?.card || sourceCard;
+          (live?.attackedPlayersThisTurn || []).filter(seat => liveSeats(state).includes(seat) && seat !== controller)
+            .forEach(loser => out.push({ type: 'LOSE_GAME', loser, sourceName: sourceCard?.name }));
+          break;
+        }
         // Step 3D — "each opponent loses the game" is one LOSE_GAME per live opponent.
         const losers = e.who === 'opponent' ? seatsFor(e, e, 'damage') : [controller];
         if (!losers) break;

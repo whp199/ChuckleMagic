@@ -358,7 +358,7 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   if(ability.interveningIf.kind==='departedCounters')return Object.keys(normalizeCounters(ctx.subjectLastKnown||ctx.subject)).length>0;
   if(ability.interveningIf.kind==='sourceHasCounters')return Object.keys(normalizeCounters(sourceForCondition(ctx))).length>0;
   if(ability.interveningIf.kind==='sourceCounters')return (normalizeCounters(sourceForCondition(ctx))[ability.interveningIf.counterType]||0)>=ability.interveningIf.min;
-  if(ability.interveningIf.kind==='boardTrigger')return boardTriggerConditionHolds(ability.interveningIf.condition,ctx);
+  if(ability.interveningIf.kind==='boardTrigger')return boardTriggerConditionHolds(ability.interveningIf.condition,ctx,ability.interveningIf.params);
   if(['graft','evolve'].includes(ability.interveningIf.kind)){
     const original=ctx.sourceCard,found=findPermanent(ctx.state,original?.instanceId);
     const source=found&&!found.card.phasedOut&&(found.card.enteredAt??null)===(original?.enteredAt??null)?found.card:null;

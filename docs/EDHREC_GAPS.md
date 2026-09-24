@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 143
+# EDHREC gaps after cluster 144
 
 The fixed top-1,000 audit has 36 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -549,6 +549,18 @@ The fixed set is unchanged; the live top 3,000 reads 2,408/3,000 and
 Zombie Master's swampwalk for every Zombie, and the emblems of Tezzeret,
 Cruel Captain, Tamiyo, Field Researcher, Wrenn and Realmbreaker and
 Sephiroth.
+
+[Cluster 144](milestones/edhrec-conditions-144.md) serves **intervening
+conditions** — "if you gained 3 or more life this turn", "if you have 40 or
+more life", "if an opponent is the monarch", "if you control at least five
+other Mountains" and their family, asked at the event and at resolution (The
+Gaffer, Felidar Sovereign, Queen Marchesa, Valakut, Kederekt Parasite,
+Keeper of the Accord, Ghirapur Orrery, Angel of Destiny, Cosmos Elixir and
+more). The fixed set is unchanged; the live top 3,000 reads 2,418/3,000 and
+4,780/5,935. Still open: the Courts' "if you're the monarch … instead", the
+effects beside a read condition (Ocelot Pride, Witch of the Moors, Alesha,
+Defense of the Heart, Proft's Eidetic Memory), and Valakut (simultaneous
+entry for searched lands, and the entry observer's land clauses).
 
 The fixed set now has 977 executable buckets and 1,783/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

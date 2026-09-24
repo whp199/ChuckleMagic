@@ -1,8 +1,11 @@
 import {creatureTypeNames} from './creatureTypeEffects';
-import {allOf,findPermanent,opponentsOf,zoneKey} from './seats';
+import {allOf,findPermanent,opponentsOf,zoneKey,liveSeats} from './seats';
 import {computeStatics} from './statics';
 import {effectiveTypeLine} from './replacements';
 import {spellManaValue} from './delayedMana';
+import {cardColors} from './colors';
+import {ownerOf} from './ownership';
+import {normalizeCounters} from '../services/rules';
 
 const conditions=[
  [/^if you control four or more creatures,\s*(.+)$/i,'fourCreatures'],
@@ -14,8 +17,48 @@ const conditions=[
  [/^if you control the artifact with the greatest mana value or tied for the greatest mana value,\s*(.+)$/i,'greatestArtifact'],
  [/^if it doesn['’]t have the same name as another creature you control or a creature card in your graveyard,\s*(.+)$/i,'uniqueCreatureName']
 ];
+// EDHREC cluster 144 — the intervening "if" of a trigger, read off the
+// board and this turn's trackers (every one kept by the one applier that
+// changes it): the life gained or lost this turn, a token created, an attack
+// declared, a life total, a hand, the monarch, the creatures a player
+// controls, the cards in a graveyard, the permanents you control but don't
+// own, a colour or basic type on your side, and the source's own counters.
+// Each entry is [pattern, kind, params]; the effect is the last group.
+const WORDS={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,
+ fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50};
+const num=w=>{const n=/^\d+$/.test(w)?Number(w):WORDS[String(w).toLowerCase()];return Number.isSafeInteger(n)?n:null;};
+const PERMANENT_WORD='(?:enchantment|artifact|creature|permanent|land)';
+const parameterized=[
+ [/^if you(?:['’]ve| have)? gained life this turn,\s*(.+)$/i,'lifeGained',()=>({min:1})],
+ [/^if you(?:['’]ve| have)? gained (\w+) or more life this turn,\s*(.+)$/i,'lifeGained',m=>({min:num(m[1])})],
+ [/^if (a player|an opponent) lost (\w+) or more life this turn,\s*(.+)$/i,'lifeLost',m=>({who:/player/i.test(m[1])?'any':'opponent',min:num(m[2])})],
+ [/^if you created a token this turn,\s*(.+)$/i,'tokenCreated',()=>({})],
+ [/^if you attacked this turn,\s*(.+)$/i,'attacked',()=>({})],
+ [/^if you have (\w+) or more life,\s*(.+)$/i,'lifeAtLeast',m=>({min:num(m[1])})],
+ [/^if you have at least (\w+) life more than your starting life total,\s*(.+)$/i,'lifeOverStarting',m=>({over:num(m[1])})],
+ [/^if you have exactly (\w+) cards? in your hand,\s*(.+)$/i,'handExactly',m=>({count:num(m[1])})],
+ [/^if an opponent is the monarch,\s*(.+)$/i,'opponentMonarch',()=>({})],
+ [/^if that player controls more creatures than you,\s*(.+)$/i,'subjectMoreCreatures',()=>({})],
+ [/^if that player has no cards in hand,\s*(.+)$/i,'subjectEmptyHand',()=>({})],
+ [/^if an opponent controls (\w+) or more creatures,\s*(.+)$/i,'opponentCreatures',m=>({min:num(m[1])})],
+ [/^if you have (\w+) or more creature cards in your graveyard,\s*(.+)$/i,'graveyardCreatures',m=>({min:num(m[1])})],
+ [/^if you control (\w+) or more permanents you don['’]t own,\s*(.+)$/i,'permanentsNotOwned',m=>({min:num(m[1])})],
+ [/^if no creatures are on the battlefield,\s*(.+)$/i,'noCreatures',()=>({})],
+ [/^if you control an? (white|blue|black|red|green) permanent,\s*(.+)$/i,'colorPermanent',m=>({color:m[1].toLowerCase()})],
+// (Valakut's "at least five other Mountains" is not read yet: lands a search
+// puts onto the battlefield enter one at a time, so the count would come up
+// short for Mountains entering together.)
+ [new RegExp(String.raw`^if this ${PERMANENT_WORD} has (\w+) or more ([\w+/-]+) counters on it,\s*(.+)$`,'i'),'sourceCounters',m=>({min:num(m[1]),counterType:m[2].toLowerCase()})],
+ [new RegExp(String.raw`^if this ${PERMANENT_WORD} has fewer than (\w+) ([\w+/-]+) counters on it,\s*(.+)$`,'i'),'sourceCounters',m=>({below:num(m[1]),counterType:m[2].toLowerCase()})]
+];
 export const boardTriggerCondition=text=>{
  for(const [re,kind] of conditions){const match=re.exec(text);if(match)return {kind,effect:match[1]};}
+ for(const [re,kind,paramsOf] of parameterized){
+  const match=re.exec(text);if(!match)continue;
+  const params=paramsOf(match);
+  if(Object.values(params).some(v=>v===null))return null;
+  return {kind,effect:match[match.length-1],params};
+ }
  return null;
 };
 export const sourceForCondition=ctx=>{
@@ -23,15 +66,38 @@ export const sourceForCondition=ctx=>{
  const current=found&&!ctx.sourceLastKnown&&(found.enteredAt??null)===(source?.enteredAt??null)?found:null;
  return current||ctx.sourceLastKnown||allOf(ctx.state,'PhasedOut').find(c=>c.instanceId===source?.instanceId&&(c.enteredAt??null)===(source?.enteredAt??null))||source;
 };
-export const boardTriggerConditionHolds=(kind,ctx)=>{
+export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  const {state,controller}=ctx;if(!state||!controller)return false;
  if(kind==='opponentLostTwoLife')return opponentsOf(state,controller).some(side=>(state.lifeLostThisTurn?.[side]||0)>=2);
+ // EDHREC cluster 144 — the turn's trackers and the player's own numbers.
+ if(kind==='lifeGained')return (state.lifeGainedThisTurn?.[controller]||0)>=params.min;
+ if(kind==='lifeLost')return (params.who==='any'?liveSeats(state):opponentsOf(state,controller)).some(side=>(state.lifeLostThisTurn?.[side]||0)>=params.min);
+ if(kind==='tokenCreated')return (state.tokensCreatedThisTurn?.[controller]||0)>0;
+ if(kind==='attacked')return (state.attackedWithThisTurn?.[controller]||0)>0;
+ const life=side=>state[zoneKey(side,'Life')]??0;
+ if(kind==='lifeAtLeast')return life(controller)>=params.min;
+ if(kind==='lifeOverStarting'){const start=state.startingLife?.[controller];return life(controller)>=(Number.isFinite(start)?start:40)+params.over;}
+ if(kind==='handExactly')return (state[zoneKey(controller,'Hand')]||[]).length===params.count;
+ if(kind==='opponentMonarch')return !!state.monarch&&opponentsOf(state,controller).includes(state.monarch);
+ if(kind==='subjectEmptyHand')return !!ctx.subjectController&&liveSeats(state).includes(ctx.subjectController)&&
+  !(state[zoneKey(ctx.subjectController,'Hand')]||[]).length;
+ if(kind==='sourceCounters'){
+  const counters=normalizeCounters(sourceForCondition(ctx))[params.counterType]||0;
+  return params.below!=null?counters<params.below:counters>=params.min;
+ }
  if(kind==='sourceUntapped'){
   const snapshot=sourceForCondition(ctx);
   return !!snapshot&&!snapshot.tapped;
  }
  const statics=computeStatics(state),isType=(c,type)=>!c.phasedOut&&new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(c,statics));
  const own=state[zoneKey(controller,'Battlefield')]||[],lands=side=>(state[zoneKey(side,'Battlefield')]||[]).filter(c=>isType(c,'land'));
+ const creatures=side=>(state[zoneKey(side,'Battlefield')]||[]).filter(c=>isType(c,'creature')).length;
+ if(kind==='subjectMoreCreatures')return !!ctx.subjectController&&ctx.subjectController!==controller&&creatures(ctx.subjectController)>creatures(controller);
+ if(kind==='opponentCreatures')return opponentsOf(state,controller).some(side=>creatures(side)>=params.min);
+ if(kind==='graveyardCreatures')return (state[zoneKey(controller,'Graveyard')]||[]).filter(c=>/\bcreature\b/i.test(c.typeLine||'')).length>=params.min;
+ if(kind==='permanentsNotOwned')return own.filter(c=>!c.phasedOut&&ownerOf(c,controller)!==controller).length>=params.min;
+ if(kind==='noCreatures')return !allOf(state,'Battlefield').some(c=>isType(c,'creature'));
+ if(kind==='colorPermanent')return own.some(c=>!c.phasedOut&&cardColors(c,statics).has(params.color));
  if(kind==='fourCreatures')return own.filter(c=>isType(c,'creature')).length>=4;
  if(kind==='opponentMoreLands')return opponentsOf(state,controller).some(side=>lands(side).length>lands(controller).length);
  if(kind==='noSnakes')return !own.some(c=>!c.phasedOut&&creatureTypeNames(c,statics).includes('Snake'));

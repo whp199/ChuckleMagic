@@ -1,5 +1,43 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.31.0: cluster 144 — intervening
+conditions (2026-09-24).** [The milestone](milestones/edhrec-conditions-144.md):
+- **The reader.** `engine/boardTriggerConditions.js` gains a parameterized
+  list (`parameterized`: lifeGained, lifeLost, tokenCreated, attacked,
+  lifeAtLeast, lifeOverStarting, handExactly, opponentMonarch,
+  subjectMoreCreatures, subjectEmptyHand, opponentCreatures,
+  graveyardCreatures, permanentsNotOwned, noCreatures, colorPermanent,
+  sourceCounters) returning `{kind, effect, params}`; the
+  params ride `interveningIf` and `boardTriggerConditionHolds(kind, ctx,
+  params)` reads the trackers. `state.startingLife` is recorded at game start.
+- **When it is asked.** At the event and at resolution; `conditionedOut`
+  (events.js) gives the observed events the phase scan's rule — a false
+  condition triggers nothing, no enactor wrapper.
+- **Effects.** "each player this creature attacked this turn loses the game"
+  (`attackedBySource`, reading the new `attackedPlayersThisTurn`), "that
+  player draws N cards" (Horn of Greed, Forced Fruition, Ghirapur Orrery),
+  Cosmos Elixir's otherwise-branch, Roiling Vortex's "to cast that spell"; the
+  damage template refuses a leading "If …," it would drop.
+- **Seats.** The may-gate (engine and the human's request) carries the event's
+  actor for "that player" outside combat; an optional any-target trigger
+  offers the human "Deal no damage" and the practice seat never hits itself.
+- **Audit.** A condition beside an unread effect is not credited
+  (`decisionServedTrigger`); Claim Jumper demoted honestly.
+
+A review (two reviewers) found a read condition beside an unread effect
+resolving as a silent no-op, the damage template dropping a leading "If …,"
+(Fevered Visions, Roiling Vortex — now served —, Grab the Prize, Reckless
+Handling), Valakut undercounting Mountains entering together (withdrawn),
+Angel of Destiny counting a planeswalker's controller, the practice seat
+aiming at its own creature, and a scenario losing the starting life and the
+turn's tallies; all fixed with tests.
+
+Validation: 12,362 passing tests plus one expected failure across 669 files.
+The live top 3,000 reads 2,418/3,000 and 4,780/5,935 (twelve cards and twenty
+rows gained; Claim Jumper, Grab the Prize and Reckless Handling honestly
+demoted); the fixed top 1,000, the corpus and the presets are unchanged.
+Three scenes were driven; four-seat Practice pods passed. Next: cluster 145.
+
 **Release 0.31.0 — Quotes and Casualties (2026-09-24).** [The release
 notes](milestones/quotes-and-casualties-0310.md): clusters 139 (the casualty
 ledger), 140 (what a sacrifice took), 141 (event amounts), 142 and 143

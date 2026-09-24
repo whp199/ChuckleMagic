@@ -80,7 +80,7 @@ const fourSeatState = () => ({
   ...perSeat('player', {
     playerLife: 31,
     playerBattlefield: [
-      card('player', 'k', { isCommander: true, attacking: true, attackingPlayer: 'ai2', attackedSeatsThisTurn: ['ai2'], attackingWalkerId: null, blockedBy: ['ai2_q'], oncePerTurn: { player_k: '4:1' } }),
+      card('player', 'k', { isCommander: true, attacking: true, attackingPlayer: 'ai2', attackedSeatsThisTurn: ['ai2'], attackedPlayersThisTurn: ['ai2'], attackingWalkerId: null, blockedBy: ['ai2_q'], oncePerTurn: { player_k: '4:1' } }),
       card('player', 't', { attacking: true, attackingPlayer: 'ai', proposedAttack: true, proposedDefender: 'ai3', proposedWalkerId: null, attachedTo: 'player_k' })
     ],
     playerHand: [card('player', 'h', { castPermission: { by: 'ai2', zone: 'graveyard', from: 'ai2Exile' } })],

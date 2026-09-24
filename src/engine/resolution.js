@@ -711,6 +711,11 @@ const chosenSeatFor = (state, item, controller, { purpose, among, sourceCardName
   };
 };
 
+// EDHREC cluster 144 (review) — events whose player is not the "that player"
+// of their triggers: the targeted, damaged, attacking or blocking side is the
+// listener's own or the other one is named elsewhere in the payload.
+const OTHER_PLAYER_EVENTS = new Set(['becameTarget', 'damageReceived', 'damageDealt', 'combatDamageToPlayer', 'attack', 'becomesBlocked', 'blocks']);
+
 /**
  * "The defending / damaged player" for a combat trigger (§9.2, §0.4 R10):
  * the payload's `defender` (2C's resolver writes it per pair) — a departed
@@ -3693,8 +3698,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // EDHREC cluster 141 — every fact of the event, its amount first
       // ("draw that many cards": Cold-Eyed Selkie's damage, Terrasymbiosis's
       // counters; engine/eventAmount.js).
+      // EDHREC cluster 144 — and the event's actor, for "that player" on a
+      // trigger that is not combat's (Kederekt Parasite's drawer); a combat
+      // event names its hit player in the payload, which the audience reads.
+      const tc = item.triggerContext;
+      const actor = tc?.subjectController && !OTHER_PLAYER_EVENTS.has(tc.eventType) && tc.payload?.defender == null && tc.payload?.damaged == null
+        ? { subjectController: tc.subjectController } : {};
       const mctx = { controller, sourceCard: original, targetId: null, state,
-        subject: subject0, ...eventFactsOf(item.triggerContext, mgAbility) };
+        subject: subject0, ...eventFactsOf(item.triggerContext, mgAbility), ...actor };
       const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
       // EDHREC cluster 141 — the event's number is a draw amount like any other.
       if(shape.may.some(e=>e.kind==='draw'&&(Number.isFinite(e.amount)?!canChooseDraw(state,controller,e.amount):
@@ -3702,7 +3713,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
           `[Draw limit] "${original.name}": the optional draw cannot be chosen.`]},preMutations,controller,{...ctx,resolvingCard:card})};
       // EDHREC cluster 141 — the number an event-sized may reads, shown with it.
-      const effectText = `${mgAbility.effectText || mgAbility.raw || ''}${readsEventAmount(mgAbility) && Number.isFinite(mctx.eventAmount) ? ` (that many: ${mctx.eventAmount})` : ''}`;
+      const effectText = `${mgAbility.effectText || mgAbility.raw || ''}${readsEventAmount(mgAbility) && Number.isFinite(mctx.eventAmount) ? ` (that many: ${mctx.eventAmount})` : ''}${
+        // EDHREC cluster 144 (review) — and who "that player" is, in a pod.
+        actor.subjectController && /\bthat player\b/i.test(mgAbility.effectText || mgAbility.raw || '') ? ` (that player: ${labelFor(actor.subjectController)})` : ''}`;
       // 0.7.7 O3 — a may whose payoff is a graveyard recursion is served by
       // opening the existing picker, not by emitting: `toMutations` has never
       // had a case for `regrowth`/`reanimate` and returns [] for them, which
@@ -3723,8 +3736,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             ...(pickerAtom ? { pickerAtom } : {}),
             subject: subject0,
             // EDHREC cluster 108/141 — the event's facts, for "that many": the
-            // prompt is component state, so the number rides the request.
-            eventFacts: eventFactsOf(item.triggerContext, mgAbility)
+            // prompt is component state, so the number rides the request
+            // (cluster 144 — and the event's actor, for "that player").
+            eventFacts: { ...eventFactsOf(item.triggerContext, mgAbility), ...actor }
           }]
         };
       }
@@ -4034,21 +4048,27 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           source: dealer, targetingSource: original, sourceSide: dealerLive?.seat || (flatAny.sourceIsSubject ? item.triggerContext.subjectController : null) || controller,
           controller, amount: anyAmount, excludeType: flatAny.excludeType || null
         }).map(o => riderMuts.length ? { ...o, muts: [...o.muts, ...riderMuts] } : o);
+        // EDHREC cluster 144 — "you may have this land deal 3 damage to any
+        // target" (Valakut): a may offers the human a way out, and the
+        // practice seat declines rather than hit itself.
+        const declinable = !!(atom.optional || flatAny.optional);
         if (seatIsHuman(state, controller)) {
           return {
             handled: true,
             requests: [{
               type: 'chooseOne', who: 'player', sourceCardName: original.name,
-              labels: options.map(o => o.label), min: 1, max: 1,
-              optionMutations: options.map(o => o.muts)
+              labels: [...options.map(o => o.label), ...(declinable ? ['Deal no damage'] : [])], min: 1, max: 1,
+              optionMutations: [...options.map(o => o.muts), ...(declinable ? [[]] : [])]
             }]
           };
         }
         const popped = popStack(state);
-        const flatPick = aiAnyTargetPick(options, state, controller);
+        const aiPick = aiAnyTargetPick(options, state, controller);
+        const flatPick = declinable && (aiPick?.face === 'self' || aiPick?.own) ? null : aiPick;
         const next = applyMutations(
           { ...popped, logHistory: [...popped.logHistory, flatPick
             ? `[Trigger] "${original.name}": ${labelFor(controller)} deals ${anyAmount} to ${flatPick.who}.`
+            : aiPick ? `[May] "${original.name}": ${labelFor(controller)} declines — the only targets are its own.`
             : `[Trigger] "${original.name}": no legal target — no damage is dealt.`] },
           flatPick?.muts || [], controller, { ...ctx, resolvingCard: card });
         return { handled: true, state: next };

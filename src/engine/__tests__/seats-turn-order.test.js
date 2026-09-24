@@ -747,15 +747,18 @@ describe('2A — initializeGameFromSeats: a game seated from a pod', () => {
       vi.spyOn(Math, 'random').mockReturnValue(0);
       vi.useFakeTimers({ now: 1_700_000_000_000 });
       const before = withPrefixIds(legacyInitializeGame(...args));
-      const after = withPrefixIds(initializeGame(...args));
-      return { before, after };
+      // EDHREC cluster 144 — the one key the seated path adds: each seat's
+      // opening life ("your starting life total"), checked on its own below.
+      const { startingLife, ...after } = withPrefixIds(initializeGame(...args));
+      return { before, after, startingLife };
     };
 
     it('with commanders, personas and starting life: the same key set, in the same order, with the same values', () => {
-      const { before, after } = pinned([
+      const { before, after, startingLife } = pinned([
         [...deck('P', 20), commander('Kefka')], [...deck('A', 20), commander('Atraxa')], commander('Kefka'), commander('Atraxa'),
         { startingLife: { player: 30, ai: 50 }, opponentId: 'liliana', seats: { player: { kind: 'ai', personaId: 'vraska' }, ai: { kind: 'ai', personaId: 'liliana' } } }
       ]);
+      expect(startingLife).toEqual({ player: 30, ai: 50 });
       expect(Object.keys(after)).toEqual(Object.keys(before));
       expect(after).toEqual(before);
       expect(after.seats).toEqual({ player: { kind: 'ai', personaId: 'vraska' }, ai: { kind: 'ai', personaId: 'liliana' } });

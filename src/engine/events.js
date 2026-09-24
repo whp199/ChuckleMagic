@@ -1957,6 +1957,17 @@ const applyTriggerTimes = (state, listener, side, mutations, ctx, event = null) 
 
 // Each copy is its own object with its own instanceId, or React keys collide
 // and the second one is invisible.
+// EDHREC cluster 144 — the phase scan's rule for the observed events too: a
+// listener whose every trigger for this event carries an intervening "if"
+// that is false does not trigger (CR 603.4) — no inline effect and no
+// wrapper for the enactor (Runaway Steam-Kin at three counters, Kederekt
+// Parasite without a red permanent).
+const conditionedOut = (listener, side, event, state) => {
+  const relevant = compileAbilities(listener).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(event.type));
+  return relevant.length > 0 && relevant.every(a => a.stage != null || a.interveningIf) && !matchTriggeredAbilities(listener, event.type, {
+    controller: side, subjectController: event.controller, subject: event.subject, ...(event.payload || {}), state }).length;
+};
+
 const stackTriggerCopies = (state, entry, listener, side, event, triggerState=state) => {
   const copies = 1 + extraTriggerTimes(triggerState, listener, side, event);
   // 0.7.6 V3 — name the ability that fired, when the answer is unambiguous.
@@ -2371,7 +2382,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
             updated = applyTriggerTimes(updated, listener, side, mutations, ctx, event);
             fired.push(listener.name);
           }
-        } else if (entry.observes(listener, side, event, updated)) {
+        } else if (entry.observes(listener, side, event, updated) && !conditionedOut(listener, side, event, updated)) {
           const compiled = applyCompiledTriggers(updated, listener, side, event, ctx);
           if (compiled) {
             updated = compiled;

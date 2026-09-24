@@ -574,7 +574,11 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
         // anthem) and whom it attacked (Port Razer's restriction); the turn
         // wrap and CR 400.7 clear both.
         attacksThisTurn: (c.attacksThisTurn || 0) + 1,
-        attackedSeatsThisTurn: [...new Set([...(c.attackedSeatsThisTurn || []), defender])]
+        attackedSeatsThisTurn: [...new Set([...(c.attackedSeatsThisTurn || []), defender])],
+        // EDHREC cluster 144 — the PLAYERS it attacked (Angel of Destiny's
+        // "each player this creature attacked this turn"): attacking a
+        // planeswalker is not attacking its controller.
+        attackedPlayersThisTurn: walker ? (c.attackedPlayersThisTurn || []) : [...new Set([...(c.attackedPlayersThisTurn || []), defender])]
       }
       : c);
     working=queueTappedTriggers(working,collectTappedTriggers(beforeAttackTap,{...beforeAttackTap,[fieldKey]:field}));

@@ -254,14 +254,19 @@ describe('"each upkeep" / "each end step" fire on BOTH sides (Koma)', () => {
       typeLine: 'Legendary Creature — Halfling Peasant',
       rulesText: 'At the beginning of each end step, if you gained 3 or more life this turn, draw a card.'
     });
-    const state = baseState({ playerBattlefield: [gaffer] });
+    const state = baseState({ playerBattlefield: [gaffer], playerLibrary: [card('Island'), card('Island')], lifeGainedThisTurn: { player: 3 } });
     const res = emitEvent(state, { type: 'endStep', controller: 'ai' }, {});
-    // The intervening-if is not compiled, so it must at least reach the
-    // stack for its CONTROLLER — silence here is the Koma bug again.
+    // EDHREC cluster 144 — the intervening-if is compiled now: met, the
+    // trigger fires for its CONTROLLER on the other side's end step (silence
+    // here is the Koma bug again); unmet, it does not trigger at all.
     expect([...res.fired, ...res.stacked]).toEqual(['The Gaffer']);
     if (res.state.stack.length > 0) {
       expect(res.state.stack[0].controller).toBe('player');
+    } else {
+      expect(res.state.playerHand).toHaveLength(1);
     }
+    const unmet = emitEvent({ ...state, lifeGainedThisTurn: { player: 2 } }, { type: 'endStep', controller: 'ai' }, {});
+    expect([...unmet.fired, ...unmet.stacked]).toEqual([]);
   });
 
   it('a curse does not double-fire from the cross-side pass', () => {

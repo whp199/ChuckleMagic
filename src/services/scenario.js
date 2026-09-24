@@ -229,6 +229,7 @@ const mintCard = (data, owner, mods = {}) => {
   // Port Razer) and the exert stamps (Combat Celebrant).
   if (mods.attacksThisTurn) card.attacksThisTurn = mods.attacksThisTurn;
   if (Array.isArray(mods.attackedSeatsThisTurn)) card.attackedSeatsThisTurn = [...mods.attackedSeatsThisTurn];
+  if (Array.isArray(mods.attackedPlayersThisTurn)) card.attackedPlayersThisTurn = [...mods.attackedPlayersThisTurn];
   if (mods.exertedThisTurn) card.exertedThisTurn = true;
   if (mods.mustAttackThisTurn) card.mustAttackThisTurn = true;
   if (mods.skipNextUntap) card.skipNextUntap = true;
@@ -381,6 +382,9 @@ export const loadScenario = async (spec) => {
     ...(spec.phaseTriggersFiredFor ? { phaseTriggersFiredFor: spec.phaseTriggersFiredFor } : {}),
     ...(spec.pendingUntapTriggers?.length ? {pendingUntapTriggers:spec.pendingUntapTriggers} : {}),
     ...(spec.emblems?.length ? {emblems:spec.emblems.map(e=>({...e}))} : {}),
+    // EDHREC cluster 144 — each seat's opening life ("your starting life total").
+    ...(spec.startingLife && typeof spec.startingLife === 'object' ? {startingLife:Object.fromEntries(Object.entries(spec.startingLife)
+      .filter(([seat,life])=>isSeatId(seat)&&Number.isSafeInteger(life)&&life>0))} : {}),
     hasPlayedLandThisTurn: !!spec.hasPlayedLandThisTurn,
     landsPlayedThisTurn: spec.landsPlayedThisTurn ?? 0,
     // The four side-keyed trackers `initializeGame` writes, one entry per
@@ -390,6 +394,9 @@ export const loadScenario = async (spec) => {
     commanderDamage: {},
     ...(spec.playerCounters ? {playerCounters:Object.fromEntries(sides.map(side=>[side,playerCountersOf(spec,side)]))} : {}),
     lifeLostThisTurn: {},
+    // EDHREC cluster 144 — the life gained this turn (The Gaffer's condition),
+    // when the scenario states it.
+    ...(spec.lifeGainedThisTurn && typeof spec.lifeGainedThisTurn === 'object' ? { lifeGainedThisTurn: {} } : {}),
     ...(spec.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     damageToPlayersThisTurn: {},
     spellsCastThisTurn: {},
@@ -461,6 +468,7 @@ export const loadScenario = async (spec) => {
     state[zoneKey(side, 'MulliganState')] = spec.mulligans ? (s.mulliganState || 'deciding') : 'kept';
     state.commanderDamage[side] = {};
     state.lifeLostThisTurn[side] = spec.lifeLostThisTurn?.[side] || 0;
+    if (state.lifeGainedThisTurn) state.lifeGainedThisTurn[side] = spec.lifeGainedThisTurn?.[side] || 0;
     state.damageToPlayersThisTurn[side] = 0;
     state.spellsCastThisTurn[side] = { all: 0, noncreature: 0 };
   });
@@ -894,6 +902,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     // EDHREC cluster 61 — the turn's attack stamps and the exert stamps.
     if (card.attacksThisTurn) mods.attacksThisTurn = card.attacksThisTurn;
     if (card.attackedSeatsThisTurn?.length) mods.attackedSeatsThisTurn = [...card.attackedSeatsThisTurn];
+    if (card.attackedPlayersThisTurn?.length) mods.attackedPlayersThisTurn = [...card.attackedPlayersThisTurn];
     if (card.exertedThisTurn) mods.exertedThisTurn = true;
     if (card.mustAttackThisTurn) mods.mustAttackThisTurn = true;
     if (card.skipNextUntap) mods.skipNextUntap = true;
@@ -964,6 +973,10 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.blocksDeclaredBy?{blocksDeclaredBy:{...state.blocksDeclaredBy}}:{}),
     ...(state.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
     ...(Object.values(state.lifeLostThisTurn||{}).some(n=>n>0)?{lifeLostThisTurn:{...state.lifeLostThisTurn}}:{}),
+    // EDHREC cluster 144 — the turn's tallies the intervening conditions read.
+    ...(Object.values(state.lifeGainedThisTurn||{}).some(n=>n>0)?{lifeGainedThisTurn:{...state.lifeGainedThisTurn}}:{}),
+    ...(Object.values(state.tokensCreatedThisTurn||{}).some(n=>n>0)?{tokensCreatedThisTurn:{...state.tokensCreatedThisTurn}}:{}),
+    ...(Object.values(state.attackedWithThisTurn||{}).some(n=>n>0)?{attackedWithThisTurn:{...state.attackedWithThisTurn}}:{}),
     ...(Object.keys(state.spellsCastThisGame||{}).length?{spellsCastThisGame:JSON.parse(JSON.stringify(state.spellsCastThisGame))}:{}),
     ...(Object.values(state.noMaximumHandSize||{}).some(Boolean)?{noMaximumHandSize:Object.fromEntries(Object.entries(state.noMaximumHandSize).filter(([,v])=>v===true))}:{}),
     ...(state.phaseTriggersFiredFor ? { phaseTriggersFiredFor: state.phaseTriggersFiredFor } : {}),
@@ -977,6 +990,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.extraTurns?.length ? { extraTurns: state.extraTurns.map(r => ({ ...r })) } : {}),
     ...(state.currentExtraTurn ? { currentExtraTurn: { ...state.currentExtraTurn } } : {}),
     ...(state.emblems?.length ? {emblems:state.emblems.map(e=>({...e}))} : {}),
+    ...(state.startingLife ? {startingLife:{...state.startingLife}} : {}),
     activePlayer: state.activePlayer,
     ...(state.monarch ? { monarch: state.monarch } : {}),
     ...(state.cityBlessing ? {cityBlessing:{...state.cityBlessing}} : {}),
