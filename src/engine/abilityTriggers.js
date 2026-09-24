@@ -583,7 +583,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // Obliterator): the hit was on the listener, from any source.
     const toSelf = /deals (?:combat |noncombat )?damage to this (?:creature|permanent)\b/i.test(ability.trigger || '');
     if (toSelf && (ctx.targetKind === 'player' || (ctx.damagedId !== undefined && ctx.damagedId !== card?.instanceId))) return false;
-    const recipientNamed = toSelf || /deals (?:combat |noncombat )?damage to (?:a player|an opponent|one of your opponents|you)\b(?! or planeswalker)/i.test(ability.trigger || '');
+    // EDHREC cluster 142 — "… to a creature" (Kaldra Compleat): a creature hit.
+    const toCreature = /deals (?:combat |noncombat )?damage to a creature\b(?! or\b)/i.test(ability.trigger || '');
+    if (toCreature && (ctx.targetKind === 'player' || (ctx.targetTypeLine && !/\bcreature\b/i.test(ctx.targetTypeLine)))) return false;
+    const recipientNamed = toSelf || toCreature || /deals (?:combat |noncombat )?damage to (?:a player|an opponent|one of your opponents|you)\b(?! or planeswalker)/i.test(ability.trigger || '');
     // A trigger that names who was hit fires once per source AND recipient (a
     // trampler's blocker hit does not spend its hit on the player); one that
     // names nobody, once per source.
@@ -955,7 +958,10 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       // 3D — the seat the event was aimed at (events.js stamps the attack
       // and combat-damage payloads' `defender`), for "defending player" and
       // "that player" atoms; null when the event carried none.
-      defender: ctx.defender ?? null
+      defender: ctx.defender ?? null,
+      // EDHREC cluster 142 — the permanent a damage event hit, for "exile
+      // that creature" (Kaldra Compleat).
+      ...(ctx.damagedId !== undefined ? { damagedId: ctx.damagedId, damagedEnteredAt: ctx.damagedEnteredAt ?? null } : {})
     });
     if (muts.length > 0) {
       out.push(

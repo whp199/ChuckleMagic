@@ -37,7 +37,7 @@ import {commanderHandShape} from './commanderHandShape';
 import {departureReturnShape} from './departureReturnShape';
 import {graveyardTriggerAbility,graveyardArrivalEffect} from './graveyardTriggerShape';
 import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape';
-import {damageTokenAtom} from './damageTokenShape';
+import {damageTokenAtom, damageTokenGrant} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
 import {entryAttachmentShape} from './entryAttachmentShape';
 import {apnapOrder} from './seats';
@@ -921,6 +921,45 @@ export const PREDEFINED_TOKENS = {
  * run refuses the whole rider, which is what the Callidus pin asks of a clone
  * — dead text on a permanent is a card that silently does less.
  */
+// EDHREC cluster 142 — the keywords a grant may list before its quote ("has
+// menace and "…"", "has first strike, trample, …, and "…""), shared by the
+// derived host trigger and the observers that deliver it.
+const GRANT_KEYWORD = String.raw`(?:flying|first strike|double strike|trample|indestructible|haste|menace|vigilance|deathtouch|lifelink|reach|hexproof|shroud|defender|intimidate|fear|protection from [a-z]+|ward \{\d+\})`;
+export const QUOTE_AFTER_KEYWORDS = String.raw`(?:${GRANT_KEYWORD}(?:,\s*${GRANT_KEYWORD})*,?\s+and\s+)?`;
+
+// EDHREC cluster 142 — a trigger an Aura or Equipment grants its creature in
+// quotation marks is served when the bus delivers it for the host (the
+// derived host trigger, withQuotedGrants) and its effect parses: an attack,
+// damage dealt (combat damage to a player included) or received, becoming
+// the target or blocked. A "dies" or "enters" quote is not delivered for a
+// host — the observers read the listener's own printed text.
+const HOST_DELIVERED = [
+  /^whenever this creature attacks\b/i,
+  /^whenever this creature deals (?:combat )?damage\b/i,
+  /^whenever this creature is dealt damage\b/i,
+  /^whenever this creature becomes (?:the target of|blocked)\b/i
+];
+// One quote: delivered for the host, its effect parses, and the effect does
+// not name the creature itself — the derived trigger resolves as the Aura or
+// Equipment ("it connives", Security Bypass, is not served).
+export const hostQuoteDeliverable = (quote) => {
+  const q = String(quote || '').trim();
+  return HOST_DELIVERED.some(re => re.test(q)) && quotedAbilityServed(q) &&
+    !/\b(?:it|its|itself|this creature)\b/i.test(q.split(/,\s*/).slice(1).join(', '));
+};
+// A sentence: an Aura's or Equipment's grant ("Enchanted creature … has
+// "…"") whose every quote is deliverable. A soulbond or class grant is not
+// delivered for anyone (Tandem Lookout, Stormsurge Kraken).
+export const hostQuotesServed = (sentence) => {
+  // (Reminder text is not rules text, and may quote a Treasure's ability.)
+  const text = String(sentence || '').replace(/[“”]/g, '"').replace(/\([^)]*\)/g, '').trim();
+  if (!/^(?:enchanted|equipped) (?:creature|permanent)\b/i.test(text)) return false;
+  // (The statics' sentence walk splits at the quote's own period, so the
+  // last quote may arrive without its closing mark.)
+  const quotes = [...text.matchAll(/"([^"]+)"?/g)].map(m => m[1].trim());
+  return quotes.length > 0 && quotes.every(hostQuoteDeliverable);
+};
+
 const quotedAbilityServed = (quote) => {
   const split = splitTriggerClause(String(quote || '').trim().replace(/\.$/, ''), {});
   if (!split) return false;
@@ -980,9 +1019,45 @@ export const copyExceptionsOf = (text) => {
  * subtype, so "create a 1/1 token" (no subtype) is refused rather than making
  * a token named "1/1".
  */
+// EDHREC cluster 142 — a quoted ability a token is created with, taken only
+// when it compiles WHOLE as the token's own: a trigger whose effect parses, or
+// an activated or mana ability whose costs and effects parse. A static, or
+// anything unread, refuses the token (the enactor reads it whole).
+const tokenQuoteServed = (quote) => {
+  const text = String(quote || '').trim();
+  // A quote that grants keywords would read as the TOKEN's keywords (a token
+  // carries its keywords in its rules text): refused.
+  if (new RegExp(String.raw`\b(?:gains?|has|have)\s+${GRANT_KEYWORD}`, 'i').test(text)) return false;
+  const abilities = compilePrintedAbilities({ instanceId: 'token_quote_probe', name: 'Token', typeLine: 'Token Creature', rulesText: text, keywords: [] });
+  return abilities.length === 1 && abilities.every(a => {
+    const parsed = (a.effects || []).length > 0 && a.effects.every(e => e.kind !== 'unparsed') && (a.costs || []).every(c => c.kind !== 'unparsed');
+    if (a.kind === 'triggered') return parsed && quotedAbilityServed(text);
+    return (a.kind === 'activated' || a.kind === 'mana') && parsed;
+  });
+};
+
 export const parseTokenSpec = (sentence) => {
   let text = String(sentence || '');
-  const cantBlockToken=text.match(/^(create .+? token) with "(This (?:token|creature) can't block\.)"$/i);
+  // EDHREC cluster 142 — "create a 1/1 black and green Pest creature token with
+  // "When this token dies, you gain 1 life."" (Beledros Witherbloom, Sedgemoor
+  // Witch), "… Wizard … with "Whenever you cast a noncreature spell, this token
+  // deals 1 damage to each opponent."" (Circle of Power), "… Elf Druid … with
+  // "{T}: Add {G}."" (Freyalise): the quote is the token's own printed line,
+  // beside its keywords, so the bus and the mana solver read it as they read
+  // any card, and a copy of the token has it too.
+  {
+    const quoted = text.replace(/[“”]/g, '"').match(/^(create (?:a|an|one|two|three|four|five|\d+|X) (?:(?!\bwith\b).)+? tokens?) with (?:(.+?),? and )?"([^"]+)"\.?$/i);
+    // A quote this reader does not serve falls through to the older shapes
+    // below (the can't-block, toxic, Spawn, self-count and defined-P/T tokens).
+    if (quoted && tokenQuoteServed(quoted[3])) {
+      const inner = parseTokenSpec(quoted[2] ? `${quoted[1]} with ${quoted[2]}` : quoted[1]);
+      if (!inner || inner.kind !== 'token' || inner.rulesText || inner.power === 'X') return null;
+      const keywords = String(inner.keywords || '').trim();
+      return { ...inner, keywords: '',
+        rulesText: [keywords && keywords[0].toUpperCase() + keywords.slice(1), quoted[3].trim().replace(/\.?$/, '.')].filter(Boolean).join('\n') };
+    }
+  }
+  const cantBlockToken=text.match(/^(create .+? tokens?) with "(This (?:token|creature) can't block\.)"$/i);
   if(cantBlockToken){const token=parseTokenSpec(cantBlockToken[1]);return token?{...token,rulesText:cantBlockToken[2]}:null;}
   // EDHREC cluster 123 — the Phyrexian Mite: "create a 1/1 colorless
   // Phyrexian Mite artifact creature token with toxic 1 and "This token
@@ -3905,6 +3980,19 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'massPump', filter: null, subtypes: m[1].split(/\s*,\s*(?:and|or)?\s*|\s+(?:and|or)\s+/).filter(Boolean),
       power: parseInt(m[2], 10), toughness: parseInt(m[3], 10) })
   },
+  // EDHREC cluster 142 (review) — ONE creature type for the noun, with or
+  // without a keyword grant: "Wizards you control get +1/+0 and gain
+  // lifelink until end of turn" (Circle of Power). Capitalised, and never a
+  // card type, which keeps its own templates.
+  {
+    re: /^(?!(?:Creatures|Artifacts|Enchantments|Lands|Planeswalkers|Permanents|Tokens|Other)\b)([A-Z][\w-]+) you control get ([+-]\d+)\s*\/\s*([+-]\d+)(?: and gain (.+?))? until end of turn\.?$/,
+    build: (m) => {
+      const parsed = m[4] ? parseKeywordList(m[4]) : null;
+      if (m[4] && !parsed) return { kind: 'unparsed' };
+      return { kind: 'massPump', filter: null, subtypes: [m[1]], power: Number(m[2]), toughness: Number(m[3]),
+        ...(parsed ? { keywords: parsed.keywords, protection: parsed.protection } : {}) };
+    }
+  },
   // EDHREC cluster 137 — the mass pumps sized by a count: "Creatures you
   // control get +X/+X until end of turn, where X is …" (Night of the Sweets'
   // Revenge, Tyvar), "All creatures get -1/-1 until end of turn for each
@@ -6026,6 +6114,14 @@ const parseVillainousOption = (text) => {
  */
 const parseSentence = (sentence, depth = 0) => {
   if(/^put your commander into your hand from the command zone\.?$/i.test(sentence))return [{kind:'commanderToHand',raw:sentence}];
+  // EDHREC cluster 142 — a token created with a quoted ability is read by the
+  // token spec first: the unanchored damage template would otherwise meet the
+  // quote's "this token deals 1 damage …" and decline the whole sentence
+  // (Circle of Power's and Mage Siege's Wizard).
+  if (/^create\b/i.test(sentence) && /["“]/.test(sentence)) {
+    const token = parseTokenSpec(sentence);
+    if (token) return [{ ...token, raw: sentence }];
+  }
   if (depth > 6) return [{ kind: 'unparsed', raw: sentence }];
   // EDHREC cluster 123 — the duration said first: "Until end of turn,
   // creatures you control get +1/+1 and gain trample and infect." (Triumph
@@ -6677,8 +6773,19 @@ export const parseEffectAtoms = (right) => {
   }
   if(/^its controller may draw a card if its power is greater than each other creature's power\.?$/i.test(wholeText))
     return [{kind:'entryGreatestPowerDraw',raw:wholeText}];
-  if(/^choose target creature\. You lose 2 life\. Until end of turn, that creature gains ["“]When this creature dies, return it to the battlefield tapped under its owner['’]s control\.["”]\.?$/i.test(wholeText))
-    return [{kind:'targetDeathReturn',target:'creature',raw:wholeText}];
+  // EDHREC cluster 142 — the death-return grant, one template for the family:
+  // "Until end of turn, target creature [you control] [gets +N/+M and] gains
+  // "When this creature dies, return it to the battlefield tapped under its
+  // owner's control[ with a +1/+1 counter on it][ and you create a Treasure
+  // token]."" (Undying Malice, Feign Death, Supernatural Stamina, Fake Your
+  // Own Death), and Malakir Rebirth's "Choose target creature. You lose 2
+  // life." before it.
+  {
+    const grant = wholeText.replace(/[“”]/g, '"').match(/^(?:choose target creature\. you lose (\d+) life\. until end of turn, that creature|until end of turn, target (creature(?: you control)?)) (?:gets \+(\d+)\/\+(\d+) and )?gains "when this creature dies, return it to the battlefield tapped under its owner['’]s control( with a \+1\/\+1 counter on it)?( and you create a treasure token)?\."\.?$/i);
+    if (grant) return [{ kind: 'targetDeathReturn', target: grant[2] ? grant[2].toLowerCase() : 'creature',
+      ...(grant[1] ? { lifeLoss: Number(grant[1]) } : {}), ...(grant[3] ? { pump: { power: Number(grant[3]), toughness: Number(grant[4]) } } : {}),
+      ...(grant[5] ? { counters: { '+1/+1': 1 } } : {}), ...(grant[6] ? { treasure: true } : {}), raw: wholeText }];
+  }
   if(/^prevent all combat damage that would be dealt this turn\.?$/i.test(wholeText))return [{kind:'combatShield',raw:wholeText}];
   const preventionReward=/^prevent all combat damage that would be dealt to you this turn\. For each 1 damage prevented this way, (create .+?)\.?$/i.exec(wholeText);
   if(preventionReward){const token=parseTokenSpec(preventionReward[1]);if(token)return [{kind:'combatShield',audience:'you',rewardToken:token,raw:wholeText}];}
@@ -9357,7 +9464,15 @@ const withQuotedGrants = (abilities, card) => {
     // Copy exceptions apply only after choosing the copy replacement. They
     // are not abilities granted to an attachment's host on the printed card.
     if(cloneShapeOf({...card,rulesText:a.raw}))return;
-    const re = /(?:has|have|gains?)\s+"((?:When|Whenever|At the beginning)[^"]*)"/gi;
+    // The damage-token grant (The Reaver Cleaver, Power Fist) owns its quote:
+    // it rides the damage event itself, and a derived trigger here would fire
+    // a second time.
+    if(damageTokenGrant(String(a.raw||'')))return;
+    // EDHREC cluster 142 — and after a list of KEYWORDS: "has menace and
+    // "…"" (Sticky Fingers), "has first strike, trample, indestructible,
+    // haste, and "…"" (Kaldra Compleat). Anything else before the quote (a
+    // condition) is not a list this reads.
+    const re = new RegExp(String.raw`(?:has|have|gains?)\s+${QUOTE_AFTER_KEYWORDS}"((?:When|Whenever|At the beginning)[^"]*)"`, 'gi');
     let m;
     while ((m = re.exec(String(a.raw || ''))) !== null) {
       const quote = m[1].trim().replace(/\.$/, '');
@@ -12131,6 +12246,12 @@ export const decisionServedTrigger = (ability) => {
 // EDHREC cluster 141 (review) — "Whenever a Human deals damage to you,
 // destroy it" (Mikaeus, the Unhallowed; No Mercy): with no earlier target to
 // refer back to, "it" is the trigger's subject, not a target to choose.
+// EDHREC cluster 142 — "Whenever this creature deals combat damage to a
+// creature, exile that creature" (Kaldra Compleat): the back-reference is
+// the creature that was DEALT the damage, not the one dealing it.
+export const damagedBackReference = (ability) => subjectBackReference(ability) &&
+  /\bdeals? (?:combat |noncombat )?damage to a creature\b/i.test(String(ability.trigger || ''));
+
 export const subjectBackReference = (ability) => ability?.kind === 'triggered' &&
   (ability.effects || []).filter(e => (e.kind === 'destroy' || e.kind === 'exileTarget') && e.target === 'that').length === 1 &&
   !(ability.effects || []).some(e => /\btarget\b/i.test(String(e.target || '')));
@@ -13590,8 +13711,13 @@ export const toMutations = (ability, ctx = {}) => {
 
       case 'targetDeathReturn':
         if(targetId){
-          out.push({type:'CHANGE_LIFE',target:controller,amount:-2});
-          out.push({type:'GRANT_TEMP',cardIds:[targetId],triggeredAbilities:[{kind:'deathReturn',sourceName:sourceCard?.name||'this spell'}]});
+          if(e.lifeLoss)out.push({type:'CHANGE_LIFE',target:controller,amount:-e.lifeLoss});
+          // EDHREC cluster 142 — the pump beside the grant (Supernatural
+          // Stamina's +2/+0), and what the return brings (a +1/+1 counter, a
+          // Treasure) riding the grant itself.
+          if(e.pump)out.push({type:'GRANT_TEMP',cardIds:[targetId],tempPower:e.pump.power,tempToughness:e.pump.toughness});
+          out.push({type:'GRANT_TEMP',cardIds:[targetId],triggeredAbilities:[{kind:'deathReturn',sourceName:sourceCard?.name||'this spell',
+            ...(e.counters?{counters:e.counters}:{}),...(e.treasure?{treasure:true}:{})}]});
         }
         break;
       case 'fixedTargets':
@@ -14307,9 +14433,12 @@ export const toMutations = (ability, ctx = {}) => {
       case 'exileTarget':
         // EDHREC cluster 141 (review) — "destroy it" on a trigger with nothing
         // earlier to refer back to: the subject, if it is still the same object.
-        if (!targetId && e.target === 'that' && subjectBackReference(ability) && state && ctx.subject?.instanceId) {
-          const live = findPermanent(state, ctx.subject.instanceId);
-          if (live && !live.card.phasedOut && (ctx.subject.enteredAt === undefined || (live.card.enteredAt ?? null) === (ctx.subject.enteredAt ?? null)))
+        if (!targetId && e.target === 'that' && subjectBackReference(ability) && state) {
+          const damaged = damagedBackReference(ability);
+          const refId = damaged ? ctx.damagedId : ctx.subject?.instanceId;
+          const refEnteredAt = damaged ? ctx.damagedEnteredAt : ctx.subject?.enteredAt;
+          const live = refId ? findPermanent(state, refId) : null;
+          if (live && !live.card.phasedOut && (refEnteredAt === undefined || refEnteredAt === null || (live.card.enteredAt ?? null) === refEnteredAt))
             out.push({ type: 'MOVE_CARD', cardId: live.card.instanceId, to: e.kind === 'destroy' ? 'graveyard' : 'exile', ...(e.kind === 'destroy' ? { destroy: true } : {}) });
           break;
         }

@@ -141,7 +141,7 @@ import {resolveSacrificeReturn} from './sacrificeReturnResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
-import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider } from './abilities';
+import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
 import { modalRecordLegal } from './modalTargets';
@@ -6821,6 +6821,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       isEliminated(state,trigger.payload.affectedPlayer)&&trigger.payload.lifeLost>0;
     const departedSubjectMill=card.ability?.effects?.length===1&&card.ability.effects[0].kind==='mill'&&
       card.ability.effects[0].who==='subjectController'&&isSeatId(trigger.subjectController)&&isEliminated(state,trigger.subjectController);
+    // EDHREC cluster 142 (review) — "destroy it" / "exile that creature" of a
+    // trigger whose creature is gone (Kaldra Compleat's first strike killed
+    // it; Mikaeus's Human left): the ability does nothing, rather than handing
+    // the enactor a dead card to exile from a graveyard.
+    const goneBackReference = !mutations.length && subjectBackReference(card.ability) &&
+      !(card.ability.effects || []).some(e => e.kind === 'unparsed');
+    if (goneBackReference) return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+      `[Trigger] "${card.originalCard?.name || card.name}": that creature is gone — nothing happens.`] }, [], controller, { ...ctx, resolvingCard: card }) };
     if (mutations.length || stackedEffectRequired(card.ability) || departedMill || departedSubjectMill) return { handled: true,
       state: applyMutations(popStack(state), mutations, controller, { ...ctx, resolvingCard: card }) };
   }

@@ -361,11 +361,13 @@ describe('138: found in review', () => {
     const attacks = (generateDummyActions(s).actions || []).filter(a => a.type === 'DECLARE_ATTACK');
     expect(attacks.filter(a => a.target === walker.instanceId).map(a => a.cardId)).toEqual([host.instanceId]);
   });
-  it("the practice seat's helpful Aura goes on the opponents' biggest creature, not their Kor Spiritdancer", () => {
+  it("the practice seat's helpful Aura is held rather than given to an opponent's creature", () => {
+    // EDHREC cluster 142 (review) — with no creature of its own, Rancor went
+    // on the opponents' biggest creature: mana spent to make theirs better.
     const rancor = card('Rancor', 'ai'), kor = card('Kor Spiritdancer'), hoof = card('Craterhoof Behemoth');
     const s = board({ activePlayer: 'ai', priorityPlayer: 'ai', aiHand: [rancor], aiBattlefield: many('Forest', 2, 'ai'), playerBattlefield: [kor, hoof] });
     const cast = (generateDummyActions(s).actions || []).find(a => a.type === 'CAST_SPELL' && a.cardId === rancor.instanceId);
-    expect(cast?.targetCardId).toBe(hoof.instanceId);
+    expect(cast).toBeUndefined();
   });
   it("Wrecking Ball Arm's floor is checked as blockers are declared, not again at damage", () => {
     const attacker = card('Grizzly Bears', 'player', { attacking: true });

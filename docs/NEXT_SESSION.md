@@ -1,5 +1,43 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.30.0: cluster 142 — quoted granted
+abilities, part one (2026-09-24).** [The milestone](milestones/edhrec-grants-142.md):
+- **Tokens with an ability.** "Create a … token with "<quote>"": the quote is
+  the token's own printed line beside its keywords (`tokenQuoteServed`: one
+  trigger, activated or mana ability that compiles whole; `parseSentence`
+  asks the token spec first). Beledros Witherbloom, Sedgemoor Witch, Circle
+  of Power, Mage Siege, Fable's Goblin Shaman, Freyalise's Elf Druid. The
+  dies observer skips a created token's quote in its creator's text.
+- **Death returns.** One template for "Until end of turn, target creature
+  [gets +N/+M and] gains "When this creature dies, return it …[ with a +1/+1
+  counter][ and you create a Treasure token]."" and Malakir Rebirth: the
+  pump, the counter (`entryCounters`), the Treasure (departureReturnShape /
+  departureReturnResolution).
+- **An Aura's or Equipment's trigger.** A quote after a keyword list
+  (`QUOTE_AFTER_KEYWORDS`); combat damage to a player delivered for the host
+  (`combatDamageWatches`, attachment grants only, the host's controller only,
+  `hostQuoteDeliverable`); "exile that creature" is the damaged one
+  (`damagedBackReference`, Kaldra); the audit owns such a sentence
+  (`hostQuotesServed`). A back-reference whose creature is gone does nothing.
+- **Also.** One creature type for a mass pump's noun ("Wizards you control
+  get +1/+0 and gain lifelink": Circle of Power, Elvish Warmaster, Lathliss).
+- **Seats.** The practice seat answers removal with a death-return spell and
+  keeps helpful Auras on its own creatures; the model is told of a
+  death-return grant.
+
+A review (two reviewers) found Security Bypass's counter on the Aura, lost
+self triggers and enactor paths, a loose keyword list, Kaldra handing a dead
+creature to the enactor and the practice seat's Aura and death-return play;
+all fixed with tests.
+
+Validation: 12,303 passing tests plus one expected failure across 667 files
+(23 new). The fixed audit gains Bear Umbra's line (977/1,000, 1,783/1,825);
+the live top 3,000 reads 2,403/3,000 and 4,750/5,935 (+6 cards, +20 rows, no
+regression); the supplied corpus reads 294/310 and 538/586. Three scenes were
+driven; four-seat Practice pods passed. Next: cluster 143, granted mana and
+activated abilities (Paradise Mantle, Abundant Growth, Insidious Roots,
+Bootleggers' Stash, Zombie Master) and emblems.
+
 **Development checkpoint after 0.30.0: cluster 141 — event amounts
 (2026-09-24).** [The milestone](milestones/edhrec-events-141.md):
 - **The number.** "That much" and "that many" read the event's payload

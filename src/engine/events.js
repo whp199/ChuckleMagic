@@ -52,7 +52,7 @@ import {graveyardCollectorAbility} from './graveyardCollectorShape';
 import {deathDestination,deathExileCard} from './deathDestination';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import {graveyardArrivalEffect} from './graveyardTriggerShape';
-import {grantedDamageTokenAbility} from './damageTokenShape';
+import {grantedDamageTokenAbility, damageTokenGrant} from './damageTokenShape';
 import {observeSacrifice} from './sacrificeArchive';
 import {sacrificeArchiveAbility} from './sacrificeArchiveShape';
 import {orderSimultaneousTriggers} from './simultaneousTriggers';
@@ -70,7 +70,7 @@ import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
 import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
-import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape } from './abilities';
+import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
@@ -464,7 +464,13 @@ const observesDies = (listener, listenerController, event, state) => {
   // each pushing an unstamped phantom at the enactor. Measured: stripping
   // reminders here silences three cards and wakes none. Undying's own death
   // trigger is now delivered separately by undyingTriggersFor.
-  const text = String(listener.rulesText || '')
+  // EDHREC cluster 142 — nor is a created TOKEN's quote the listener's:
+  // "create a … Pest token with "When this token dies, you gain 1 life.""
+  // (Sedgemoor Witch, Beledros Witherbloom) is the token's trigger, and
+  // reading it here made the Witch an observer of every Pest's death, a
+  // phantom for the enactor. (Other quotes — a grant to a commander, an
+  // emblem — still reach the enactor this way until they are served.)
+  const text = String(listener.rulesText || '').replace(/(\btokens?\b[^."“\n]*?\bwith\b[^"“\n]*?)["“][^"”]*["”]/gi, '$1""')
     .split('\n').map(stripReminder).filter(line=>line&&!HOST_DEPARTURE_RETURN.test(line.split(',')[0])).join('\n');
   // 0.7.4 T4 — "is put into a graveyard from the battlefield" IS the dies
   // event in its long templating (the trigger classifier has said so at
@@ -726,8 +732,24 @@ const combatDamageWatches = (listener, subject, sameSide) => {
   // EDHREC cluster 141 (review) — "… to a player or planeswalker" is the
   // damageDealt event's (Psychic Frog, Grateful Apparition); read here too it
   // stacked a second, unmatched item beside the real trigger.
-  const clauses = (listener?.rulesText || '')
-    .match(/whenever [^.\n]*?deals combat damage to a player(?! or planeswalker)[^.\n]*/gi) || [];
+  const fullText = listener?.rulesText || '';
+  const clauseMatches = [...fullText.matchAll(/whenever [^.\n]*?deals combat damage to a player(?! or planeswalker)[^.\n]*/gi)];
+  const clauses = clauseMatches.map(m => m[0]);
+  // EDHREC cluster 142 — a self clause INSIDE a quotation an Aura or
+  // Equipment grants its creature ("Enchanted creature has "Whenever this
+  // creature deals combat damage to a player, draw a card."", Combat
+  // Research; Sticky Fingers) is the host's trigger: it watches the host.
+  // Only an attachment's grant ("Enchanted creature … has "…""), whose
+  // effect does not name the creature (it resolves as the Aura — Security
+  // Bypass's "it connives" stays undelivered), and not a damage-token
+  // grant's quote (The Reaver Cleaver, Power Fist: that one rides the damage
+  // event itself). A permanent printing the quote for its own kind (Mari, the
+  // Killing Quill) keeps its self clause.
+  const lineOf = index => fullText.slice(fullText.lastIndexOf('\n', index) + 1).split('\n')[0];
+  const grantedToHost = new Set(clauseMatches.filter(m => /^whenever this creature\b/i.test(m[0]) &&
+    (fullText.slice(0, m.index).match(/["“”]/g) || []).length % 2 === 1 &&
+    /^(?:enchanted|equipped) (?:creature|permanent)\b[^"“]*\bhas\b/i.test(lineOf(m.index)) &&
+    !damageTokenGrant(lineOf(m.index)) && hostQuoteDeliverable(m[0])).map(m => m[0]));
   const selfNames = [escapeRe(listener?.name || ''), escapeRe(String(listener?.name || '').split(' // ')[0].split(',')[0])]
     .filter(Boolean);
   const subjectTypes = String(subject?.typeLine || '').toLowerCase();
@@ -736,6 +758,7 @@ const combatDamageWatches = (listener, subject, sameSide) => {
   return clauses.some(clause => {
     const c = clause.toLowerCase();
 
+    if (grantedToHost.has(clause)) return sameSide && !!listener?.attachedTo && !!subject && subject.instanceId === listener.attachedTo;
     // A SELF clause ("Whenever this creature…", "Whenever Lathril…") matches
     // only the card itself.
     const selfShaped = /^whenever (?:this |[^,]*\bthis )/.test(c) ||
@@ -819,8 +842,11 @@ const observesAttack = (listener, listenerController, event, state) => {
   // attacks, …") belongs to the HOST — the statics rung deliberately drops
   // quoted grants, so this observer arm is the only thing that fires it, and
   // it must fire for exactly the attached permanent's attack.
-  if (/(?:has|have|gains?)\s+"[^"]*whenever\s+this\s+(?:creature|permanent)\s+attacks/i.test(text)) {
-    if (listener.attachedTo && event.subject?.instanceId === listener.attachedTo) return true;
+  // EDHREC cluster 142 — after a keyword list too (QUOTE_AFTER_KEYWORDS), and
+  // only while the host is on the listener's side: the trigger resolves as
+  // the Aura or Equipment, whose controller is the one it would pay.
+  if (new RegExp(String.raw`(?:has|have|gains?)\s+${QUOTE_AFTER_KEYWORDS}"[^"]*whenever\s+this\s+(?:creature|permanent)\s+attacks`, 'i').test(text)) {
+    if (listener.attachedTo && event.subject?.instanceId === listener.attachedTo && event.controller === listenerController) return true;
   }
   const clauses = text.match(/whenever\s+[^.\n]*?attacks?\b[^.\n]*/gi) || [];
   return clauses.some(c => {

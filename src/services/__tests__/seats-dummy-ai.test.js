@@ -30,6 +30,10 @@ const RANCOR = 'Enchant creature\nEnchanted creature gets +2/+0 and has trample.
 
 const pacifism = (id, owner) => card(id, owner, 'Pacifism', 'Enchantment — Aura', { manaCost: '{1}{W}', cmc: 2, rulesText: PACIFISM });
 const rancor = (id, owner) => card(id, owner, 'Rancor', 'Enchantment — Aura', { manaCost: '{G}', cmc: 1, rulesText: RANCOR });
+// EDHREC cluster 142 — an Aura that neither helps nor hurts its creature. A
+// helpful one (Rancor) is held with no creature of the seat's own now, so the
+// guard tests below that aim an Aura at another seat's board use this one.
+const vigil = (id, owner) => card(id, owner, 'Probe Vigil', 'Enchantment — Aura', { manaCost: '{G}', cmc: 1, rulesText: 'Enchant creature\nWhen enchanted creature dies, draw a card.' });
 
 // Lightning Greaves grants SHROUD, and grants it through the STATICS layer —
 // never off the host's own printed text. Any legality question about targeting
@@ -201,13 +205,13 @@ describe('3C — in a three-opponent view the practice actor attacks the seat ch
     // the human's angel puts the Greaves on.
     const shroudedView = viewFor(chandraAttacks({
       currentPhase: 'main1', turnNumber: 6, hasPlayedLandThisTurn: true, landsPlayedThisTurn: 1,
-      ai3Hand: [rancor('ai3_rancor', 'ai3')],
+      ai3Hand: [vigil('ai3_vigil', 'ai3')],
       ai3Battlefield: [forest('ai3_l1', 'ai3')],
       playerBattlefield: [serra('player_serra', 'player'), greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')]
     }), 'ai3');
     const shrouded = generateDummyActions(shroudedView).actions;
     expect(shrouded.find(a => a.type === 'CAST_SPELL'))
-      .toEqual({ type: 'CAST_SPELL', cardId: 'ai_rancor', targetCardId: 'ai2_elf' });
+      .toEqual({ type: 'CAST_SPELL', cardId: 'ai_vigil', targetCardId: 'ai2_elf' });
     for (const action of shrouded) {
       expect(validateAiAction(shroudedView, action).ok, JSON.stringify(action)).toBe(true);
     }
@@ -352,7 +356,7 @@ describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura
   const podMain = (over = {}, opts) => fourSeatState({
     activePlayer: 'ai3', priorityPlayer: 'ai3', currentPhase: 'main1', turnNumber: 6,
     hasPlayedLandThisTurn: true, landsPlayedThisTurn: 1,
-    ai3Hand: [rancor('ai3_rancor', 'ai3')],
+    ai3Hand: [vigil('ai3_vigil', 'ai3')],
     // No creature of its own: a non-detrimental Aura only reaches an
     // opponent's board when its own board has no legal host, which is
     // condition (2) of the flake.
@@ -361,7 +365,7 @@ describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura
   }, opts);
 
   const duelMain = (over = {}) => twoSeatState({
-    aiHand: [rancor('ai_rancor', 'ai')],
+    aiHand: [vigil('ai_vigil', 'ai')],
     aiBattlefield: [forest('ai_l1', 'ai')],
     stack: [], playerExile: [], turnNumber: 6, hasPlayedLandThisTurn: true, landsPlayedThisTurn: 1,
     ...over
@@ -376,7 +380,7 @@ describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura
     const res = generateDummyActions(view);
     const cast = res.actions.find(a => a.type === 'CAST_SPELL');
     // Biggest by raw power is the angel; it is untargetable, so the bear wins.
-    expect(cast).toEqual({ type: 'CAST_SPELL', cardId: 'ai_rancor', targetCardId: 'ai2_bear' });
+    expect(cast).toEqual({ type: 'CAST_SPELL', cardId: 'ai_vigil', targetCardId: 'ai2_bear' });
     // The point of the fix: the cycle is SPENT, not wasted on a refusal.
     for (const action of res.actions) {
       expect(validateAiAction(view, action).ok, JSON.stringify(action)).toBe(true);
@@ -390,7 +394,7 @@ describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura
     const view = viewFor(state, 'ai3');
     const res = generateDummyActions(view);
     expect(res.actions.find(a => a.type === 'CAST_SPELL')).toBeUndefined();
-    expect(res.thoughtProcess).toContain('Holding Rancor — nothing legal to enchant.');
+    expect(res.thoughtProcess).toContain('Holding Probe Vigil — nothing legal to enchant.');
     for (const action of res.actions) {
       expect(validateAiAction(view, action).ok, JSON.stringify(action)).toBe(true);
     }
@@ -406,7 +410,7 @@ describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura
     });
     const view = viewFor(state, 'ai3');
     const cast = generateDummyActions(view).actions.find(a => a.type === 'CAST_SPELL');
-    expect(cast).toEqual({ type: 'CAST_SPELL', cardId: 'ai_rancor', targetCardId: 'ai2_bear' });
+    expect(cast).toEqual({ type: 'CAST_SPELL', cardId: 'ai_vigil', targetCardId: 'ai2_bear' });
     expect(validateAiAction(view, cast).ok).toBe(true);
   });
 
@@ -419,7 +423,7 @@ describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura
     });
     const res = generateDummyActions(state);
     const cast = res.actions.find(a => a.type === 'CAST_SPELL');
-    expect(cast).toEqual({ type: 'CAST_SPELL', cardId: 'ai_rancor', targetCardId: 'player_bear' });
+    expect(cast).toEqual({ type: 'CAST_SPELL', cardId: 'ai_vigil', targetCardId: 'player_bear' });
     for (const action of res.actions) {
       expect(validateAiAction(state, action).ok, JSON.stringify(action)).toBe(true);
     }
@@ -431,7 +435,7 @@ describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura
     });
     const res = generateDummyActions(state);
     expect(res.actions.find(a => a.type === 'CAST_SPELL')).toBeUndefined();
-    expect(res.thoughtProcess).toContain('Holding Rancor — nothing legal to enchant.');
+    expect(res.thoughtProcess).toContain('Holding Probe Vigil — nothing legal to enchant.');
   });
 
   it('a DETRIMENTAL Aura reads the same guard from the other direction', () => {

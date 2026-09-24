@@ -8,7 +8,9 @@ export const departureReturnShape=ability=>{
  if(effect.kind==='returnDepartedBattlefield'&&HOST_DEPARTURE_RETURN.test(trigger))
   return {destination:'battlefield',control:'controller'};
  if(effect.kind==='returnDepartedSelf'&&/^when .+? dies$/i.test(trigger))
-  return {destination:'battlefield',control:'owner',tapped:effect.tapped===true,...(effect.transformed?{transformed:true}:{})};
+  return {destination:'battlefield',control:'owner',tapped:effect.tapped===true,...(effect.transformed?{transformed:true}:{}),
+   // EDHREC cluster 142 — a granted return's counter and Treasure.
+   ...(effect.entryCounters?{entryCounters:effect.entryCounters}:{}),...(effect.treasure?{treasure:true}:{})};
  return null;
 };
 

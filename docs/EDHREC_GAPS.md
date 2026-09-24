@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 141
+# EDHREC gaps after cluster 142
 
 The fixed top-1,000 audit has 36 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -520,7 +520,21 @@ Piracy and several phantoms. The fixed set is unchanged; the live top 3,000
 reads 2,397/3,000 and 4,730/5,935. Next: quoted granted abilities (75 dead
 rows in the top 3,000).
 
-The fixed set now has 977 executable buckets and 1,782/1,825 served rows
+[Cluster 142](milestones/edhrec-grants-142.md) serves **quoted granted
+abilities, part one** — an ability in quotation marks belongs to what
+receives it:
+- a token created "with" it (Beledros Witherbloom, Sedgemoor Witch, Circle of
+  Power, Mage Siege, Fable of the Mirror-Breaker, Freyalise);
+- a creature that gains "When this creature dies, return it …" until end of
+  turn (Undying Malice, Feign Death, Supernatural Stamina, Fake Your Own
+  Death);
+- the creature an Aura or Equipment is attached to (Combat Research, Sticky
+  Fingers, Kaldra Compleat, Bear Umbra, Diamond Pick-Axe, Snake Umbra).
+
+The fixed set gains Bear Umbra's line; the live top 3,000 reads 2,403/3,000
+and 4,750/5,935. Next: granted mana and activated abilities and emblems.
+
+The fixed set now has 977 executable buckets and 1,783/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).

@@ -3,7 +3,7 @@ import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
 import {playerCountersOf} from '../engine/playerCounters';
 import {hasLandFace,modalLandFaces} from '../engine/modalFaces';
 import {isDrawRevealed} from '../engine/drawReveals';
-import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers';
+import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from '../engine/grantedTriggers';
 import {blockTaxFor} from '../engine/blockCosts';
 import {blockChooserFor} from '../engine/blockingControl';
 import {sacrificeArchiveAbility} from '../engine/sacrificeArchiveShape';
@@ -182,7 +182,11 @@ const statNote = (c, staticsMap = null) => {
   // EDHREC cluster 138 — a floor on the blockers' power (Wrecking Ball Arm):
   // the validator refuses a smaller blocker, so the model is told.
   const floor = staticsMap?.get?.(c.instanceId)?.minBlockerPower;
+  // EDHREC cluster 142 (review) — and a death-return grant (Undying Malice's
+  // "When this creature dies, return it …"), which the model otherwise could
+  // not see before it removes the creature.
   const grants = activeAttackGrants(c, staticsMap).map((grant,index) => ` | Until end of turn: ${attackGrantAbility(grant,index).raw}`).join('') +
+    activeDeathReturnGrants(c, staticsMap).map((grant,index) => ` | Until end of turn: ${deathReturnGrantAbility(grant,index).raw}`).join('') +
     (Number.isFinite(floor) ? ` | BLOCK LIMIT: only creatures with power ${floor} or greater can block it` : '');
   if (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined) {
     if(!/\bcreature\b/i.test(effectiveTypeLine(c,staticsMap)))return grants;

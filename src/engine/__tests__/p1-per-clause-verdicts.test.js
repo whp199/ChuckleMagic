@@ -41,8 +41,9 @@ describe('P1 — staticClauseServed is ownsStaticGrant at the right granularity'
     expect(ownsStaticGrant(cr)).toBe(true);
 
     expect(staticClauseServed(cr, 'Enchanted creature gets +1/+0.')).toBe(true);
+    // EDHREC cluster 142 — the quoted trigger is delivered for the host now.
     expect(staticClauseServed(cr,
-      'Enchanted creature has "Whenever this creature deals combat damage to a player, draw a card."')).toBe(false);
+      'Enchanted creature has "Whenever this creature deals combat damage to a player, draw a card."')).toBe(true);
     // 0.7.0 P6 — the conditional clause became EXPRESSIBLE: `legendary` is in
     // the closed HOST_CONDITIONS vocabulary, so the scan reads it and grants
     // the +1/+1 to a legendary host. (The `ward {1}` still is not served, which

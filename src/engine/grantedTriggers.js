@@ -25,8 +25,9 @@ export const activeAttackGrants = (card, statics) => activeGrants(card, statics,
 export const activeDeathReturnGrants = (card, statics) => activeGrants(card, statics, 'deathReturn');
 export const deathReturnGrantAbility = (grant,index) => ({
  id:`grantedDeathReturn:${index}`,kind:'triggered',confidence:'exact',costs:[],trigger:'When this creature dies',
- raw:`When this creature dies, return it to the battlefield tapped under its owner's control. (${grant.sourceName})`,
- effects:[{kind:'returnDepartedSelf',tapped:true}]
+ raw:`When this creature dies, return it to the battlefield tapped under its owner's control${grant.counters?' with a +1/+1 counter on it':''}${grant.treasure?' and you create a Treasure token':''}. (${grant.sourceName})`,
+ // EDHREC cluster 142 — Undying Malice's counter, Fake Your Own Death's Treasure.
+ effects:[{kind:'returnDepartedSelf',tapped:true,...(grant.counters?{entryCounters:grant.counters}:{}),...(grant.treasure?{treasure:true}:{})}]
 });
 export const attackGrantAbility = (grant, index) => ({
   id:`grantedAttack:${index}`, kind:'triggered', confidence:'exact', costs:[], trigger:'Whenever this creature attacks',

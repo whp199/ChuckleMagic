@@ -47,7 +47,7 @@ import { spellManaValue } from './delayedMana';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
 import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, mustAttackServed } from '../services/triggers';
-import { cloneShapeOf, impendingOf } from './abilities';
+import { cloneShapeOf, impendingOf, hostQuotesServed } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
 import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature} from './station';
 import { lifeGainProhibitionOf } from './lifeGainShape';
@@ -3237,7 +3237,10 @@ export const unclaimedStaticRestriction = (card) => {
       // each printed sentence still doing nothing — the Aether Tunnel shape
       // 0.6.0 E1 was written to close, one keyword family over.
       if (/["“”]/.test(s)&&!attachedDamageAbilities(card).some(g=>g.raw.startsWith(s))&&
-          !String(card.rulesText||'').split('\n').some(line=>damageTokenGrant(line)&&line.trim().startsWith(s))) return s;
+          !String(card.rulesText||'').split('\n').some(line=>damageTokenGrant(line)&&line.trim().startsWith(s))&&
+          // EDHREC cluster 142 — a quoted trigger the bus delivers for the
+          // host (Combat Research, Sticky Fingers, Kaldra Compleat).
+          !hostQuotesServed(s)) return s;
       // 0.8.2 S13 / EDHREC — a protection the parameter reader carries (the
       // Swords' colour list, Commander's Plate's outside-the-identity list,
       // "from everything") reaches the host through keywordParams; only a
@@ -3486,6 +3489,9 @@ export const attackTaxSources = (state, defendingSide, planeswalker=false) => [.
  */
 export const ownsStaticGrant = (card) => {
   if (!card) return false;
+  // EDHREC cluster 142 — an Aura's or Equipment's quoted trigger the bus
+  // delivers for its creature (Combat Research, Sticky Fingers, Kaldra).
+  if (String(card.rulesText || '').split('\n').some(line => hostQuotesServed(line.trim()))) return true;
   if(String(card.rulesText||'').split('\n').some(lifeWardGrantOf))return true;
   if(String(card.rulesText||'').split('\n').some(line=>devotionTypeOf(card,line)||ownTurnKeywordsOf(card,line)))return true;
   if(String(card.rulesText||'').split('\n').some(winLossRestrictionOf))return true;

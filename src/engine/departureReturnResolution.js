@@ -2,6 +2,7 @@ import {canTransform} from './transform';
 import {departureReturnShape} from './departureReturnShape';
 import {applyMutations} from './mutations';
 import {isEliminated} from './seats';
+import {PREDEFINED_TOKENS} from './abilities';
 
 export const resolveDepartureReturn=(state,item,ctx={})=>{
  const shape=item.card.isTrigger&&departureReturnShape(item.card.ability);
@@ -13,6 +14,10 @@ export const resolveDepartureReturn=(state,item,ctx={})=>{
  const next={...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),logHistory:[...state.logHistory,
   target?`[Return] "${target.name}" returns to ${shape.destination==='hand'?"its owner's hand":'the battlefield'}.`:
    `[Return] "${item.triggerContext?.subjectName||item.card.originalCard?.name}" is no longer the card that left the battlefield.`]};
- return {handled:true,state:applyMutations(next,target?[{type:'MOVE_CARD',cardId:target.instanceId,to:shape.destination,
-  controller:shape.control==='owner'?link.owner:item.controller,...(shape.tapped?{tapped:true}:{}),...(shape.transformed?{transformed:true}:{})}]:[],item.controller,{...ctx,resolvingCard:null,forceStackTriggers:true})};
+ // EDHREC cluster 142 — the Treasure is created whether or not the card
+ // could return ("… and you create a Treasure token", Fake Your Own Death).
+ const treasure=shape.treasure?[{type:'CREATE_TOKEN',controller:item.controller,amount:1,name:'Treasure Token',custom:true,...PREDEFINED_TOKENS.treasure}]:[];
+ return {handled:true,state:applyMutations(next,[...(target?[{type:'MOVE_CARD',cardId:target.instanceId,to:shape.destination,
+  controller:shape.control==='owner'?link.owner:item.controller,...(shape.tapped?{tapped:true}:{}),...(shape.transformed?{transformed:true}:{}),
+  ...(shape.entryCounters?{entryCounters:shape.entryCounters}:{})}]:[]),...treasure],item.controller,{...ctx,resolvingCard:null,forceStackTriggers:true})};
 };

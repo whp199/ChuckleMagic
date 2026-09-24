@@ -324,7 +324,13 @@ const bestAuraHost = (gameState, aura) => {
   const own = (gameState.aiBattlefield || []).map(card => ({ card, seat: 'ai' }));
   const theirs = opponentsOf(gameState, 'ai').flatMap(s =>
     (gameState[zoneKey(s, 'Battlefield')] || []).map(card => ({ card, seat: s })));
-  const order = detrimental ? [theirs, own] : [own, theirs];
+  // EDHREC cluster 142 (review) — an Aura that HELPS its creature (Rancor,
+  // Combat Research: "enchanted creature gets +…", "has …") goes only on the
+  // seat's own creature, and is held with none: on an opponent's it paid mana
+  // to make their creature better. An Aura whose enchant line picks the side
+  // (Dead Man's Chest) keeps the old order and its legality filter.
+  const helpsHost = !detrimental && /\benchanted creature (?:gets \+|has\b|gains\b)/i.test(aura.rulesText || '');
+  const order = detrimental ? [theirs, own] : helpsHost ? [own] : [own, theirs];
   const statics = computeStatics(gameState);
   for (const side of order) {
     const legal = side.filter(({ card, seat }) =>
@@ -1039,6 +1045,14 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           continue;
         }
       }
+      // EDHREC cluster 142 — a death-return grant (Undying Malice, Feign
+      // Death, Fake Your Own Death, Malakir Rebirth) is worth something only
+      // for a creature about to die; the practice seat does not cast it into
+      // an empty main phase, nor onto an opponent's creature.
+      if (compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kind === 'targetDeathReturn'))) {
+        thoughts.push(`Holding ${card.name} for a creature about to die.`);
+        continue;
+      }
       // EDHREC cluster 122 — an extra turn that ends in a loss (Final
       // Fortune) is a win-now card the practice seat cannot plan: held.
       if (compiledSpellEffects(card).some(a => (a.effects || []).some(e => e.kind === 'extraTurn' && e.loseAtEndStep))) {
@@ -1743,6 +1757,24 @@ export const generateDummyResponse = (gameState) => {
       actions: [{ type: 'CAST_SPELL', cardId: deflect.card.instanceId, ...faceOf(deflect.card), targetCardId: top.instanceId,
         ...(mode>=0?{chosenModes:[mode],targetCardIds:[top.instanceId]}:{}),...responseCastChoices(gameState, deflect.card) }] };}
 
+  }
+
+  // EDHREC cluster 142 (review) — a death-return grant (Undying Malice, Feign
+  // Death, Fake Your Own Death, Supernatural Stamina, Malakir Rebirth) in
+  // response to an opponent's spell that destroys, or deals lethal damage to,
+  // one of this seat's creatures: on that creature. (Exile is not a death.)
+  if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.countered && !top.isAbility && !top.card?.isAbility) {
+    const rules = String(top.card?.rulesText || '');
+    const aimed = [top.targetCardId, ...(top.targetCardIds || [])].filter(Boolean)
+      .map(id => (gameState.aiBattlefield || []).find(c => c.instanceId === id && /\bcreature\b/i.test(c.typeLine || '')))
+      .find(Boolean);
+    const dealt = Number(rules.match(/\bdeals? (\d+) damage\b/i)?.[1]);
+    const lethal = aimed && (/\bdestroy target\b/i.test(rules) ||
+      (Number.isFinite(dealt) && dealt >= (Number(effectiveStats(gameState, aimed).toughness) || 0)));
+    const grant = lethal ? options.spells.find(option => compiledSpellEffects(option.card).some(a => (a.effects || []).some(e => e.kind === 'targetDeathReturn')) &&
+      responseCastChoices(gameState, option.card) !== null) : null;
+    if (grant) return { thoughtProcess: `Answering "${top.card?.name}" with ${grant.card.name} on ${aimed.name}.`, dialogue: '',
+      actions: [{ type: 'CAST_SPELL', cardId: grant.card.instanceId, ...faceOf(grant.card), targetCardId: aimed.instanceId, ...responseCastChoices(gameState, grant.card) }] };
   }
 
   // Flash exploit creatures counter through a later triggered ability. They
