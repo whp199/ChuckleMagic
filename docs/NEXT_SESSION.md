@@ -1,5 +1,46 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.30.0: cluster 141 — event amounts
+(2026-09-24).** [The milestone](milestones/edhrec-events-141.md):
+- **The number.** "That much" and "that many" read the event's payload
+  (`engine/eventAmount.js`: `eventAmountOf`, `eventFactsOf`) — an ordinary X
+  (`xFrom: { kind: 'eventAmount' }`) handed on by every rung (inline, stacked,
+  may-gate with the human's `eventFacts`, E7, E7b). A damage trigger naming
+  its recipient reads the source→recipient total (`damageToRecipient`),
+  otherwise `damageBySource`. Vilis, Body of Knowledge, Cold-Eyed Selkie,
+  Starwinder.
+- **What fires.** A damage condition is scoped by its subject
+  (`damageSubjectOf`); recipient-named triggers fire once per source and
+  recipient (`firstForRecipient`); "noncombat damage"; commander and creature-
+  type gates; "during your turn" / "during an opponent's turn" gate any
+  trigger; the damage-received observer reaches every listener; Simic
+  Ascendancy's counters. Coastal Piracy, Kediss, Questing Beast and
+  Obliterator no longer fire for other seats' combat.
+- **Faces and bodies.** "It" is the trigger's subject (`sourceIsSubject`):
+  each other opponent, the chosen player (Stuffy Doll), that creature's
+  controller, each creature that player controls (Balefire), "you and that
+  player each gain"; that many counters and tokens (Hornet Nest, Quilled
+  Greatwurm, Power Fist's grant, Nykthos Paragon); aimed at the damaged seat
+  (Questing Beast, Chandra's Incinerator) or any non-Dragon (the Wrathful
+  Dragons).
+- **Also.** "One or more … enter" once each turn fires (Welcoming Vampire,
+  Tocasia's Welcome, Elvish Warmaster); Alela and Wavebreak Hippocamp read
+  their turn; "destroy it" destroys the damage's source (No Mercy, Mikaeus).
+- **Audit.** Each trigger is probed with its own event's facts only; an
+  event-sized trigger on an event with no number is never a decision.
+
+A review (two reviewers) found phantom triggers (a regression with The Cabbage
+Merchant), an engine seat naming itself for Stuffy Doll and decking itself
+off Starwinder, and a crediting hazard; all fixed with tests.
+
+Validation: 12,280 passing tests plus one expected failure across 666 files
+(43 new). The fixed audit is unchanged at 977/1,000 and 1,782/1,825; the live
+top 3,000 reads 2,397/3,000 and 4,730/5,935 (+12 cards, +21 rows; Ingenious
+Artillerist demoted honestly); the supplied corpus reads 294/310 and 535/586.
+Four scenes were driven; four-seat Practice pods passed. Next: cluster 142,
+quoted granted abilities (tokens with a quoted ability, temporary death
+returns, triggers an Equipment or Aura grants its creature).
+
 **Development checkpoint after 0.30.0: cluster 140 — what a sacrifice took
 (2026-09-24).** [The milestone](milestones/edhrec-sacrificed-140.md):
 - **One record.** A spell's additional sacrifice and an activated sacrifice

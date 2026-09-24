@@ -133,7 +133,7 @@ const fourSeatState = () => ({
   extraTurns: [{ id: 'xt_2', seat: 'player', by: 'ai3' }],
   stack: [{
     instanceId: 'stack_1', controller: 'ai2', card: card('ai2', 'fp', { typeLine: 'Instant' }), targetCardId: 'player_k', targetCardIds: ['player_k', 'ai3'], modeTargets:[{mode:1,targetId:'ai3'}],
-    triggerContext: { eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's'), payload: { affectedPlayer: 'ai3' } },
+    triggerContext: { eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's'), payload: { affectedPlayer: 'ai3', damagedId: 'ai3', damaged: 'ai3' } },
     mutations: [{ type: 'CHANGE_LIFE', target: 'ai3', amount: -2 }, { type: 'DESTROY_ALL', filter: { side: 'ai3' } }],
     tokensFor: 'ai2', thenController: 'ai', affected: ['ai', 'ai3'], duringTurnOf: 'ai2', sourceSide: 'ai2',
     castBy: 'ai2', defender: 'ai3', attacker: 'player', attackerSeat: 'player', defenderSeat: 'ai3', targetSeat: 'ai3', monarch: 'ai2', who: 'ai2',
@@ -488,7 +488,7 @@ describe('0B — the ai2 view, field by field', () => {
     // A bare array of instance ids at depth 0 (4D's `spellStopIds`) is rule 4
     // like any other id, and the involution above covers it for every pair.
     expect(v.spellStopIds).toEqual(['ai_s1', 'player_s2']);
-    expect(v.stack[0].triggerContext).toEqual({ eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's'), payload: { affectedPlayer: 'ai3' } });
+    expect(v.stack[0].triggerContext).toEqual({ eventType: 'etb', subjectController: 'ai3', stepOwner: 'ai3', subject: card('ai3', 's'), payload: { affectedPlayer: 'ai3', damagedId: 'ai3', damaged: 'ai3' } });
     expect(v.stack[0].mutations).toEqual(s.stack[0].mutations);
     expect(v.pendingKeepSacrifice).toEqual({
       side: 'player', keep: 1, audience: 'ai', remainingSeats: ['ai3', 'player'],

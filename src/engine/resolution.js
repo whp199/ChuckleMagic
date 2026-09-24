@@ -1,3 +1,4 @@
+import { eventFactsOf, eventAmountOf, readsEventAmount } from './eventAmount';
 import {counterStorageShape} from './counterStorageShape';
 import {resolveCounterStorage} from './counterStorageResolution';
 import {resolveCounterMovement} from './counterMovement';
@@ -1689,6 +1690,13 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
     if (sacrificed.length === 0) return null;
     return sacrificed.reduce((best, c) => Math.max(best, Number(c.manaValue ?? c.cmc) || 0), 0);
   }
+  // EDHREC cluster 141 — "that much" (Wrathful Red Dragon): the number the
+  // trigger's event carried; a trigger with no event has none.
+  if (shape.eventAmount) {
+    const trigger = item?.triggerContext;
+    const n = trigger ? eventAmountOf(trigger.eventType, trigger.payload, item.card?.ability) : null;
+    return Number.isFinite(n) ? n : null;
+  }
   // EDHREC cluster 140 — Fling and Kazuul's Fury: "damage equal to the
   // sacrificed creature's power", as it was at payment.
   if (shape.fromCost === 'sacrificedPower' || shape.fromCost === 'sacrificedToughness') {
@@ -1700,7 +1708,7 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
   return null;
 };
 
-const anyTargetDamageOptions = (state, { source, controller, amount, targetingSource = source, playersAndWalkers = false, sourceSide = controller }) => {
+const anyTargetDamageOptions = (state, { source, controller, amount, targetingSource = source, playersAndWalkers = false, sourceSide = controller, excludeType = null }) => {
   // 3E — every LIVE opponent's face leads the menu, in turn order after the
   // controller; in a pod each face is labelled by its persona short and its
   // log name is the seat's token. At one opponent the label, the `who` and
@@ -1729,6 +1737,8 @@ const anyTargetDamageOptions = (state, { source, controller, amount, targetingSo
     const type = String(c.typeLine || '').toLowerCase();
     if (playersAndWalkers && !type.includes('planeswalker')) return false;
     if (!type.includes('creature') && !type.includes('planeswalker')) return false;
+    // EDHREC cluster 141 — "any target that isn't a Dragon".
+    if (excludeType && creatureTypeNames(c, statics).some(t => t.toLowerCase() === String(excludeType).toLowerCase())) return false;
     return canTarget(targetingSource, controller, c, sideOf(c), statics);
   });
   // All three options are DAMAGE (the clause says "deals N damage"), so each
@@ -3202,9 +3212,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           : /attacking/.test(spec.hint || '') ? [controller, ...opponentsByPreference(state, controller, 'wipe')]
             : opponentsByPreference(state, controller, 'wipe');
         const trigStatics = computeStatics(state);
+        // EDHREC cluster 141 — damage aimed by the policy (Chandra's
+        // Incinerator's "that much"): the most valuable permanent it kills on
+        // the side it looks at, else the most valuable; not the first found.
+        const dmgAtom = (targetedAbility.effects || []).find(e => e.kind === 'damage');
+        const dmgAmount = !dmgAtom ? null : Number.isFinite(dmgAtom.amount) ? dmgAtom.amount
+          : dmgAtom.amount === 'thatMuch' ? eventAmountOf(item.triggerContext.eventType, item.triggerContext.payload, targetedAbility) : null;
+        const kills = c => {
+          if (/\bplaneswalker\b/i.test(effectiveTypeLine(c, trigStatics))) return (Number(c.counters?.loyalty ?? c.loyalty) || 0) <= dmgAmount;
+          return (Number(effectiveStats(state, c).toughness) || 0) - (Number(c.damageMarked) || 0) <= dmgAmount;
+        };
         for (const pickSide of pickSides) {
           const pickField = state[zoneKey(pickSide, 'Battlefield')] || [];
-          const pick = pickField.find(c => spec.legal(c, computeStatics(state)) && canTarget(original, controller, c, pickSide, trigStatics));
+          const legal = pickField.filter(c => spec.legal(c, trigStatics) && canTarget(original, controller, c, pickSide, trigStatics));
+          const pick = Number.isFinite(dmgAmount) && legal.length > 1
+            ? [...legal].sort((a, b) => Number(kills(b)) - Number(kills(a)) || spellManaValue({ ...b, xValue: 0 }) - spellManaValue({ ...a, xValue: 0 }))[0]
+            : legal[0];
           if (pick) { targetId = pick.instanceId; break; }
         }
       }
@@ -3220,8 +3243,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (targetId || spec.optional) {
         // 0.7.19 — costPaid rides along for symmetry with the compiled-ability
         // rung below; a trigger item carries none today (harmless null).
+        // EDHREC cluster 141 — and the event's facts ("that much damage to
+        // target planeswalker that player controls").
         const muts = toMutations(targetedAbility,
-          { controller, sourceCard: original, targetId, state, costPaid: item.costPaid || null });
+          { controller, sourceCard: original, targetId, state, costPaid: item.costPaid || null,
+            subject: item.triggerContext.subject || null, subjectController: item.triggerContext.subjectController || null,
+            ...eventFactsOf(item.triggerContext, targetedAbility) });
         const popped = popStack(state);
         const line = targetId
           ? `[Trigger] "${original.name}": ${targetedAbility.effectText || targetedAbility.raw}`
@@ -3663,15 +3690,19 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
     if (mgAbility) {
       const shape = soleMayGateShape(mgAbility);
+      // EDHREC cluster 141 — every fact of the event, its amount first
+      // ("draw that many cards": Cold-Eyed Selkie's damage, Terrasymbiosis's
+      // counters; engine/eventAmount.js).
       const mctx = { controller, sourceCard: original, targetId: null, state,
-        subject: subject0, damage: item.triggerContext.payload?.damage,
-        // EDHREC cluster 108 — "draw that many cards": the counters placed.
-        amount: item.triggerContext.payload?.amount };
+        subject: subject0, ...eventFactsOf(item.triggerContext, mgAbility) };
       const preMutations = shape.pre.length > 0 ? toMutations({ effects: shape.pre }, mctx) : [];
-      if(shape.may.some(e=>e.kind==='draw'&&Number.isFinite(e.amount)&&!canChooseDraw(state,controller,e.amount)))
+      // EDHREC cluster 141 — the event's number is a draw amount like any other.
+      if(shape.may.some(e=>e.kind==='draw'&&(Number.isFinite(e.amount)?!canChooseDraw(state,controller,e.amount):
+        e.amount==='thatMany'&&Number.isFinite(mctx.eventAmount)&&!canChooseDraw(state,controller,mctx.eventAmount))))
         return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
           `[Draw limit] "${original.name}": the optional draw cannot be chosen.`]},preMutations,controller,{...ctx,resolvingCard:card})};
-      const effectText = mgAbility.effectText || mgAbility.raw || '';
+      // EDHREC cluster 141 — the number an event-sized may reads, shown with it.
+      const effectText = `${mgAbility.effectText || mgAbility.raw || ''}${readsEventAmount(mgAbility) && Number.isFinite(mctx.eventAmount) ? ` (that many: ${mctx.eventAmount})` : ''}`;
       // 0.7.7 O3 — a may whose payoff is a graveyard recursion is served by
       // opening the existing picker, not by emitting: `toMutations` has never
       // had a case for `regrowth`/`reanimate` and returns [] for them, which
@@ -3691,8 +3722,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             mayEffects: shape.may,
             ...(pickerAtom ? { pickerAtom } : {}),
             subject: subject0,
-            // EDHREC cluster 108 — the event's number, for "that many".
-            ...(Number.isFinite(item.triggerContext.payload?.amount) ? { amount: item.triggerContext.payload.amount } : {})
+            // EDHREC cluster 108/141 — the event's facts, for "that many": the
+            // prompt is component state, so the number rides the request.
+            eventFacts: eventFactsOf(item.triggerContext, mgAbility)
           }]
         };
       }
@@ -3748,6 +3780,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const harmsSelf = muts.some(m =>
         (m.type === 'DAMAGE_CREATURE' && !enragePays(m) && ownField.some(c => c.instanceId === m.cardId)) ||
         (m.type === 'CHANGE_LIFE' && asSeat(m.target, null) === controller && (m.amount || 0) < 0) ||
+        // EDHREC cluster 141 — a draw its library cannot pay decks it
+        // (Starwinder's "that many" off a big hit).
+        (m.type === 'DRAW_CARDS' && asSeat(m.controller, controller) === controller &&
+          (m.amount || 0) > (state[zoneKey(controller, 'Library')] || []).length) ||
         // an untargeted counter counters the item below this trigger; with
         // nothing below, or the AI's own spell below, taking it is a blunder
         (m.type === 'COUNTER_STACK_ITEM' && !m.stackItemId && (!itemBelow || itemBelow.controller === controller)));
@@ -3974,7 +4010,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // subject-power shape below.
       const flatAny = atom.kind === 'damage' ? soleAnyTargetDamage(e7bPick.a) : null;
       if (flatAny) {
-        const anyAmount = anyTargetDamageAmount(flatAny, state, controller);
+        // EDHREC cluster 141 — the event's number reads off the item.
+        const anyAmount = anyTargetDamageAmount(flatAny, state, controller, item);
         if (!(anyAmount > 0)) {
           // A counted X of zero is a real answer, not a refusal: the trigger
           // resolved and dealt nothing. Same arm damageSubjectPower uses.
@@ -3987,8 +4024,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // EDHREC — the amass riders follow whichever target is chosen.
         const riderMuts = flatAny.riders?.length
           ? toMutations({ effects: flatAny.riders }, { controller, sourceCard: original, state }) : [];
+        // EDHREC cluster 141 — "it" (Wrathful Red Dragon's damaged Dragon)
+        // deals it, live or as it last existed; the trigger's source aims it.
+        const dealerFound = flatAny.sourceIsSubject && item.triggerContext.subject?.instanceId ? findPermanent(state, item.triggerContext.subject.instanceId) : null;
+        const dealerLive = dealerFound && (item.triggerContext.subject.enteredAt === undefined ||
+          (dealerFound.card.enteredAt ?? null) === (item.triggerContext.subject.enteredAt ?? null)) ? dealerFound : null;
+        const dealer = flatAny.sourceIsSubject ? (dealerLive?.card || item.triggerContext.subjectLastKnown || item.triggerContext.subject || original) : original;
         const options = anyTargetDamageOptions(state, {
-          source: original, controller, amount: anyAmount
+          source: dealer, targetingSource: original, sourceSide: dealerLive?.seat || (flatAny.sourceIsSubject ? item.triggerContext.subjectController : null) || controller,
+          controller, amount: anyAmount, excludeType: flatAny.excludeType || null
         }).map(o => riderMuts.length ? { ...o, muts: [...o.muts, ...riderMuts] } : o);
         if (seatIsHuman(state, controller)) {
           return {

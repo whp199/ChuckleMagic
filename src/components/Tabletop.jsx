@@ -3159,7 +3159,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         triggerTargetSpec(wrapperCard.ability, wrapperCard.originalCard || wrapperCard)) || getEffectTargetSpec(wrapperCard) : null;
       if (rtSpec) {
         if (rtSpec.targetSeat && targetSide !== rtSpec.targetSeat) {
-          notifyRule(`That ability targets a creature controlled by ${getOpponent(personaFor(rtSpec.targetSeat)).short}.`);
+          // EDHREC cluster 141 — a planeswalker too (Questing Beast), named by its spec.
+          const what = String(rtSpec.hint || 'permanent').replace(/^(?:another\s+)?target\s+/i, '');
+          notifyRule(`That ability targets ${/^[aeiou]/i.test(what) ? 'an' : 'a'} ${what} controlled by ${getOpponent(personaFor(rtSpec.targetSeat)).short}.`);
           return;
         }
         if (!rtSpec.legal(targetCard, targetStatics)) {
@@ -4939,8 +4941,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // Tampering's mill three is what crosses its own twenty-card threshold).
       const { head, tail } = splitAtCondition(req.mayEffects);
       // EDHREC cluster 108 — the event's number ("draw that many cards").
+      // EDHREC cluster 141 — every fact of the event (engine/eventAmount.js).
       const ctxFor = (state) => ({ controller: 'player', sourceCard: req.sourceCard, targetId: null, state, subject: req.subject,
-        ...(Number.isFinite(req.amount) ? { amount: req.amount } : {}) });
+        ...(req.eventFacts || {}), ...(Number.isFinite(req.amount) ? { amount: req.amount } : {}) });
       const afterHead = applyMutations(
         { ...prev, logHistory: [...prev.logHistory, `[May] "${req.sourceCardName}": PLAYER takes it — ${req.effectText}`] },
         toMutations({ effects: head }, ctxFor(prev)), 'player', { tokensData });
@@ -7602,6 +7605,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               // Balemurk mills four first, and those four are legal choices.
               pickerAtom: request.pickerAtom || null,
               subject: request.subject || null,
+              // EDHREC cluster 141 — the event's facts ("that many": the
+              // counters Terrasymbiosis saw, the damage Cold-Eyed Selkie dealt).
+              ...(request.eventFacts ? { eventFacts: request.eventFacts } : {}),
               ...(Number.isFinite(request.amount) ? { amount: request.amount } : {})
             });
             return base;

@@ -392,6 +392,8 @@ export const loadEngine = async () => {
     // EDHREC cluster 139 — a gift gate has no emitter of its own; the report
     // asks the promised form (Starfall Invocation's return) as well.
     gift: await server.ssrLoadModule('/src/engine/gift.js'),
+    // EDHREC cluster 141 — the amount a trigger's event carries.
+    eventAmount: await server.ssrLoadModule('/src/engine/eventAmount.js'),
     combat: await server.ssrLoadModule('/src/services/combat.js'),
     castingTiming: await server.ssrLoadModule('/src/engine/castingTiming.js'),
     openingHand: await server.ssrLoadModule('/src/engine/openingHand.js'),

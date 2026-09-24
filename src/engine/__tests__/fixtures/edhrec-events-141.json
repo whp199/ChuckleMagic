@@ -1,0 +1,1355 @@
+{
+ "source": "Scryfall oracle text via the local card cache",
+ "cards": [
+  {
+   "instanceId": "probe_0",
+   "owner": "player",
+   "name": "Vilis, Broker of Blood",
+   "typeLine": "Legendary Creature — Demon",
+   "rulesText": "Flying\n{B}, Pay 2 life: Target creature gets -1/-1 until end of turn.\nWhenever you lose life, draw that many cards. (Damage causes loss of life.)",
+   "manaCost": "{5}{B}{B}{B}",
+   "cmc": 8,
+   "power": "8",
+   "toughness": "8",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_1",
+   "owner": "player",
+   "name": "Body of Knowledge",
+   "typeLine": "Creature — Avatar",
+   "rulesText": "Body of Knowledge's power and toughness are each equal to the number of cards in your hand.\nYou have no maximum hand size.\nWhenever this creature is dealt damage, draw that many cards.",
+   "manaCost": "{3}{U}{U}",
+   "cmc": 5,
+   "power": "*",
+   "toughness": "*",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_2",
+   "owner": "player",
+   "name": "Cold-Eyed Selkie",
+   "typeLine": "Creature — Merfolk Rogue",
+   "rulesText": "Islandwalk (This creature can't be blocked as long as defending player controls an Island.)\nWhenever this creature deals combat damage to a player, you may draw that many cards.",
+   "manaCost": "{1}{G/U}{G/U}",
+   "cmc": 3,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Landwalk",
+    "Islandwalk"
+   ],
+   "colors": [
+    "G",
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_3",
+   "owner": "player",
+   "name": "Starwinder",
+   "typeLine": "Creature — Leviathan",
+   "rulesText": "Whenever a creature you control deals combat damage to a player, you may draw that many cards.\nWarp {2}{U}{U} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
+   "manaCost": "{5}{U}{U}",
+   "cmc": 7,
+   "power": "7",
+   "toughness": "7",
+   "loyalty": null,
+   "keywords": [
+    "Warp"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_4",
+   "owner": "player",
+   "name": "Ingenious Artillerist",
+   "typeLine": "Creature — Human Artificer",
+   "rulesText": "Whenever one or more artifacts you control enter, this creature deals that much damage to each opponent.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_5",
+   "owner": "player",
+   "name": "Coastal Piracy",
+   "typeLine": "Enchantment",
+   "rulesText": "Whenever a creature you control deals combat damage to an opponent, you may draw a card.",
+   "manaCost": "{2}{U}{U}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_6",
+   "owner": "player",
+   "name": "Kediss, Emberclaw Familiar",
+   "typeLine": "Legendary Creature — Elemental Lizard",
+   "rulesText": "Whenever a commander you control deals combat damage to an opponent, it deals that much damage to each other opponent.\nPartner (You can have two commanders if both have partner.)",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Partner"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_7",
+   "owner": "player",
+   "name": "Questing Beast",
+   "typeLine": "Legendary Creature — Beast",
+   "rulesText": "Vigilance, deathtouch, haste\nQuesting Beast can't be blocked by creatures with power 2 or less.\nCombat damage that would be dealt by creatures you control can't be prevented.\nWhenever Questing Beast deals combat damage to an opponent, it deals that much damage to target planeswalker that player controls.",
+   "manaCost": "{2}{G}{G}",
+   "cmc": 4,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Vigilance",
+    "Haste",
+    "Deathtouch"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_8",
+   "owner": "player",
+   "name": "Phyrexian Obliterator",
+   "typeLine": "Creature — Phyrexian Horror",
+   "rulesText": "Trample\nWhenever a source deals damage to this creature, that source's controller sacrifices that many permanents of their choice.",
+   "manaCost": "{B}{B}{B}{B}",
+   "cmc": 4,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_9",
+   "owner": "player",
+   "name": "Quilled Greatwurm",
+   "typeLine": "Creature — Wurm",
+   "rulesText": "Trample\nWhenever a creature you control deals combat damage during your turn, put that many +1/+1 counters on it. (It must survive to get the counters.)\nYou may cast this card from your graveyard by removing six counters from among creatures you control in addition to paying its other costs.",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "7",
+   "toughness": "7",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_10",
+   "owner": "player",
+   "name": "Super State",
+   "typeLine": "Legendary Enchantment — Aura",
+   "rulesText": "Enchant creature you control\nEnchanted creature has base power and toughness 9/9 and has flying, first strike, trample, and haste.\nWhenever enchanted creature deals combat damage to an opponent, it deals that much damage to each other opponent.",
+   "manaCost": "{7}",
+   "cmc": 7,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "First strike",
+    "Trample",
+    "Enchant"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_11",
+   "owner": "player",
+   "name": "Niv-Mizzet, Visionary",
+   "typeLine": "Legendary Creature — Dragon Wizard",
+   "rulesText": "Flying\nYou have no maximum hand size.\nWhenever a source you control deals noncombat damage to an opponent, you draw that many cards.",
+   "manaCost": "{4}{U}{R}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "R",
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_12",
+   "owner": "player",
+   "name": "Chandra's Incinerator",
+   "typeLine": "Creature — Elemental",
+   "rulesText": "This spell costs {X} less to cast, where X is the total amount of noncombat damage dealt to your opponents this turn.\nTrample\nWhenever a source you control deals noncombat damage to an opponent, this creature deals that much damage to target creature or planeswalker that player controls.",
+   "manaCost": "{5}{R}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_13",
+   "owner": "player",
+   "name": "Balefire Dragon",
+   "typeLine": "Creature — Dragon",
+   "rulesText": "Flying\nWhenever this creature deals combat damage to a player, it deals that much damage to each creature that player controls.",
+   "manaCost": "{5}{R}{R}",
+   "cmc": 7,
+   "power": "6",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_14",
+   "owner": "player",
+   "name": "Stuffy Doll",
+   "typeLine": "Artifact Creature — Construct",
+   "rulesText": "Indestructible\nAs this creature enters, choose a player.\nWhenever this creature is dealt damage, it deals that much damage to the chosen player.\n{T}: This creature deals 1 damage to itself.",
+   "manaCost": "{5}",
+   "cmc": 5,
+   "power": "0",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Indestructible"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_15",
+   "owner": "player",
+   "name": "Wrathful Red Dragon",
+   "typeLine": "Creature — Dragon",
+   "rulesText": "Flying\nWhenever a Dragon you control is dealt damage, it deals that much damage to any target that isn't a Dragon.",
+   "manaCost": "{3}{R}{R}",
+   "cmc": 5,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_16",
+   "owner": "player",
+   "name": "Wrathful Raptors",
+   "typeLine": "Creature — Dinosaur",
+   "rulesText": "Trample\nWhenever a Dinosaur you control is dealt damage, it deals that much damage to any target that isn't a Dinosaur.",
+   "manaCost": "{4}{R}",
+   "cmc": 5,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_17",
+   "owner": "player",
+   "name": "Repercussion",
+   "typeLine": "Enchantment",
+   "rulesText": "Whenever a creature is dealt damage, this enchantment deals that much damage to that creature's controller.",
+   "manaCost": "{1}{R}{R}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_18",
+   "owner": "player",
+   "name": "Hornet Nest",
+   "typeLine": "Creature — Insect",
+   "rulesText": "Defender (This creature can't attack.)\nWhenever this creature is dealt damage, create that many 1/1 green Insect creature tokens with flying and deathtouch. (Any amount of damage a creature with deathtouch deals to a creature is enough to destroy it.)",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": "0",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Defender"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_19",
+   "owner": "player",
+   "name": "Power Fist",
+   "typeLine": "Artifact — Equipment",
+   "rulesText": "Equipped creature has trample and \"Whenever this creature deals combat damage to a player, put that many +1/+1 counters on it.\"\nEquip {2}",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Equip"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_20",
+   "owner": "player",
+   "name": "Angel of Destiny",
+   "typeLine": "Creature — Angel Cleric",
+   "rulesText": "Flying, double strike\nWhenever a creature you control deals combat damage to a player, you and that player each gain that much life.\nAt the beginning of your end step, if you have at least 15 life more than your starting life total, each player this creature attacked this turn loses the game.",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": "2",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Double strike"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_21",
+   "owner": "player",
+   "name": "Nykthos Paragon",
+   "typeLine": "Enchantment Creature — Human Soldier",
+   "rulesText": "Whenever you gain life, you may put that many +1/+1 counters on each creature you control. Do this only once each turn.",
+   "manaCost": "{4}{W}{W}",
+   "cmc": 6,
+   "power": "4",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_22",
+   "owner": "player",
+   "name": "Simic Ascendancy",
+   "typeLine": "Enchantment",
+   "rulesText": "{1}{G}{U}: Put a +1/+1 counter on target creature you control.\nWhenever one or more +1/+1 counters are put on a creature you control, put that many growth counters on this enchantment.\nAt the beginning of your upkeep, if this enchantment has twenty or more growth counters on it, you win the game.",
+   "manaCost": "{G}{U}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G",
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_23",
+   "owner": "player",
+   "name": "Mikaeus, the Unhallowed",
+   "typeLine": "Legendary Creature — Zombie Cleric",
+   "rulesText": "Intimidate (This creature can't be blocked except by artifact creatures and/or creatures that share a color with it.)\nWhenever a Human deals damage to you, destroy it.\nOther non-Human creatures you control get +1/+1 and have undying. (When a creature with undying dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+   "manaCost": "{3}{B}{B}{B}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Intimidate"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_24",
+   "owner": "player",
+   "name": "Pain for All",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature you control\nWhen this Aura enters, enchanted creature deals damage equal to its power to any other target.\nWhenever enchanted creature is dealt damage, it deals that much damage to each opponent.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_25",
+   "owner": "player",
+   "name": "Brash Taunter",
+   "typeLine": "Creature — Goblin",
+   "rulesText": "Indestructible\nWhenever this creature is dealt damage, it deals that much damage to target opponent.\n{2}{R}, {T}: This creature fights another target creature.",
+   "manaCost": "{4}{R}",
+   "cmc": 5,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Indestructible",
+    "Fight"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_26",
+   "owner": "player",
+   "name": "Sanguine Bond",
+   "typeLine": "Enchantment",
+   "rulesText": "Whenever you gain life, target opponent loses that much life.",
+   "manaCost": "{3}{B}{B}",
+   "cmc": 5,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_27",
+   "owner": "player",
+   "name": "Terrasymbiosis",
+   "typeLine": "Enchantment",
+   "rulesText": "Whenever you put one or more +1/+1 counters on a creature you control, you may draw that many cards. Do this only once each turn.",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_28",
+   "owner": "player",
+   "name": "Old Gnawbone",
+   "typeLine": "Legendary Creature — Dragon",
+   "rulesText": "Flying\nWhenever a creature you control deals combat damage to a player, create that many Treasure tokens.",
+   "manaCost": "{5}{G}{G}",
+   "cmc": 7,
+   "power": "7",
+   "toughness": "7",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Treasure"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_29",
+   "owner": "player",
+   "name": "Kefka, Court Mage // Kefka, Ruler of Ruin",
+   "typeLine": "Legendary Creature — Human Wizard",
+   "rulesText": "Whenever Kefka enters or attacks, each player discards a card. Then you draw a card for each card type among cards discarded this way.\n{8}: Each opponent sacrifices a permanent of their choice. Transform Kefka. Activate only as a sorcery.",
+   "manaCost": "{2}{U}{B}{R}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Transform"
+   ],
+   "colors": [
+    "B",
+    "R",
+    "U"
+   ],
+   "layout": "transform",
+   "backRulesText": "Flying\nWhenever an opponent loses life during your turn, you draw that many cards.",
+   "cardFaces": [
+    {
+     "name": "Kefka, Court Mage",
+     "keywords": [
+      "Transform"
+     ],
+     "typeLine": "Legendary Creature — Human Wizard",
+     "rulesText": "Whenever Kefka enters or attacks, each player discards a card. Then you draw a card for each card type among cards discarded this way.\n{8}: Each opponent sacrifices a permanent of their choice. Transform Kefka. Activate only as a sorcery.",
+     "manaCost": "{2}{U}{B}{R}",
+     "colors": [
+      "B",
+      "R",
+      "U"
+     ],
+     "power": "4",
+     "toughness": "5"
+    },
+    {
+     "name": "Kefka, Ruler of Ruin",
+     "keywords": [
+      "Flying"
+     ],
+     "typeLine": "Legendary Creature — Avatar Wizard",
+     "rulesText": "Flying\nWhenever an opponent loses life during your turn, you draw that many cards.",
+     "manaCost": "",
+     "colors": [
+      "B",
+      "R",
+      "U"
+     ],
+     "power": "5",
+     "toughness": "7"
+    }
+   ]
+  },
+  {
+   "instanceId": "probe_30",
+   "owner": "player",
+   "name": "Mindcrank",
+   "typeLine": "Artifact",
+   "rulesText": "Whenever an opponent loses life, that player mills that many cards. (Damage causes loss of life.)",
+   "manaCost": "{2}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Mill"
+   ],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_31",
+   "owner": "player",
+   "name": "Curiosity",
+   "typeLine": "Enchantment — Aura",
+   "rulesText": "Enchant creature\nWhenever enchanted creature deals damage to an opponent, you may draw a card.",
+   "manaCost": "{U}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Enchant"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_32",
+   "owner": "player",
+   "name": "Lightning Bolt",
+   "typeLine": "Instant",
+   "rulesText": "Lightning Bolt deals 3 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_33",
+   "owner": "player",
+   "name": "Craterhoof Behemoth",
+   "typeLine": "Creature — Beast",
+   "rulesText": "Haste\nWhen this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.",
+   "manaCost": "{5}{G}{G}{G}",
+   "cmc": 8,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Haste"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_34",
+   "owner": "player",
+   "name": "Llanowar Elves",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_35",
+   "owner": "player",
+   "name": "Blasphemous Act",
+   "typeLine": "Sorcery",
+   "rulesText": "This spell costs {1} less to cast for each creature on the battlefield.\nBlasphemous Act deals 13 damage to each creature.",
+   "manaCost": "{8}{R}",
+   "cmc": 9,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_36",
+   "owner": "player",
+   "name": "Soul Warden",
+   "typeLine": "Creature — Human Cleric",
+   "rulesText": "Whenever another creature enters, you gain 1 life.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_37",
+   "owner": "player",
+   "name": "Ajani's Pridemate",
+   "typeLine": "Creature — Cat Soldier",
+   "rulesText": "Whenever you gain life, put a +1/+1 counter on this creature.",
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_38",
+   "owner": "player",
+   "name": "Hardened Scales",
+   "typeLine": "Enchantment",
+   "rulesText": "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_39",
+   "owner": "player",
+   "name": "Walking Ballista",
+   "typeLine": "Artifact Creature — Construct",
+   "rulesText": "This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+   "manaCost": "{X}{X}",
+   "cmc": 0,
+   "power": "0",
+   "toughness": "0",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_40",
+   "owner": "player",
+   "name": "Fling",
+   "typeLine": "Instant",
+   "rulesText": "As an additional cost to cast this spell, sacrifice a creature.\nFling deals damage equal to the sacrificed creature's power to any target.",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_41",
+   "owner": "player",
+   "name": "Soul's Attendant",
+   "typeLine": "Creature — Human Cleric",
+   "rulesText": "Whenever another creature enters, you may gain 1 life.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_42",
+   "owner": "player",
+   "name": "Rampaging Baloths",
+   "typeLine": "Creature — Beast",
+   "rulesText": "Trample\nLandfall — Whenever a land you control enters, create a 4/4 green Beast creature token.",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Trample",
+    "Landfall"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_43",
+   "owner": "player",
+   "name": "Rampaging Ferocidon",
+   "typeLine": "Creature — Dinosaur",
+   "rulesText": "Menace\nPlayers can't gain life.\nWhenever another creature enters, this creature deals 1 damage to that creature's controller.",
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Menace"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_44",
+   "owner": "player",
+   "name": "Welcoming Vampire",
+   "typeLine": "Creature — Vampire",
+   "rulesText": "Flying\nWhenever one or more other creatures you control with power 2 or less enter, draw a card. This ability triggers only once each turn.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_45",
+   "owner": "player",
+   "name": "Enduring Innocence",
+   "typeLine": "Enchantment Creature — Sheep Glimmer",
+   "rulesText": "Lifelink\nWhenever one or more other creatures you control with power 2 or less enter, draw a card. This ability triggers only once each turn.\nWhen Enduring Innocence dies, if it was a creature, return it to the battlefield under its owner's control. It's an enchantment. (It's not a creature.)",
+   "manaCost": "{1}{W}{W}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [
+    "Lifelink"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_46",
+   "owner": "player",
+   "name": "Tocasia's Welcome",
+   "typeLine": "Enchantment",
+   "rulesText": "Whenever one or more creatures you control with mana value 3 or less enter, draw a card. This ability triggers only once each turn.",
+   "manaCost": "{2}{W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_47",
+   "owner": "player",
+   "name": "Elvish Warmaster",
+   "typeLine": "Creature — Elf Warrior",
+   "rulesText": "Whenever one or more other Elves you control enter, create a 1/1 green Elf Warrior creature token. This ability triggers only once each turn.\n{5}{G}{G}: Elves you control get +2/+2 and gain deathtouch until end of turn.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_48",
+   "owner": "player",
+   "name": "Elvish Mystic",
+   "typeLine": "Creature — Elf Druid",
+   "rulesText": "{T}: Add {G}.",
+   "manaCost": "{G}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_49",
+   "owner": "player",
+   "name": "The Cabbage Merchant",
+   "typeLine": "Legendary Creature — Human Citizen",
+   "rulesText": "Whenever an opponent casts a noncreature spell, create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\nWhenever a creature deals combat damage to you, sacrifice a Food token.\nTap two untapped Foods you control: Add one mana of any color.",
+   "manaCost": "{2}{G}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Food"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_50",
+   "owner": "player",
+   "name": "Psychic Frog",
+   "typeLine": "Creature — Frog",
+   "rulesText": "Whenever this creature deals combat damage to a player or planeswalker, draw a card.\nDiscard a card: Put a +1/+1 counter on this creature.\nExile three cards from your graveyard: This creature gains flying until end of turn.",
+   "manaCost": "{U}{B}",
+   "cmc": 2,
+   "power": "1",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B",
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_51",
+   "owner": "player",
+   "name": "Wavebreak Hippocamp",
+   "typeLine": "Enchantment Creature — Horse Fish",
+   "rulesText": "Whenever you cast your first spell during each opponent's turn, draw a card.",
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_52",
+   "owner": "player",
+   "name": "No Mercy",
+   "typeLine": "Enchantment",
+   "rulesText": "Whenever a creature deals damage to you, destroy it.",
+   "manaCost": "{2}{B}{B}",
+   "cmc": 4,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_53",
+   "owner": "player",
+   "name": "Opt",
+   "typeLine": "Instant",
+   "rulesText": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+   "manaCost": "{U}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [
+    "Scry"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_54",
+   "owner": "player",
+   "name": "Hill Giant",
+   "typeLine": "Creature — Giant",
+   "rulesText": "",
+   "manaCost": "{3}{R}",
+   "cmc": 4,
+   "power": "3",
+   "toughness": "3",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_55",
+   "owner": "player",
+   "name": "Grizzly Bears",
+   "typeLine": "Creature — Bear",
+   "rulesText": "",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_56",
+   "owner": "player",
+   "name": "Colossal Dreadmaw",
+   "typeLine": "Creature — Dinosaur",
+   "rulesText": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+   "manaCost": "{4}{G}{G}",
+   "cmc": 6,
+   "power": "6",
+   "toughness": "6",
+   "loyalty": null,
+   "keywords": [
+    "Trample"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_57",
+   "owner": "player",
+   "name": "Shivan Dragon",
+   "typeLine": "Creature — Dragon",
+   "rulesText": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+   "manaCost": "{4}{R}{R}",
+   "cmc": 6,
+   "power": "5",
+   "toughness": "5",
+   "loyalty": null,
+   "keywords": [
+    "Flying"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_58",
+   "owner": "player",
+   "name": "Isamaru, Hound of Konda",
+   "typeLine": "Legendary Creature — Dog",
+   "rulesText": "",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_59",
+   "owner": "player",
+   "name": "Forest",
+   "typeLine": "Basic Land — Forest",
+   "rulesText": "({T}: Add {G}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_60",
+   "owner": "player",
+   "name": "Island",
+   "typeLine": "Basic Land — Island",
+   "rulesText": "({T}: Add {U}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_61",
+   "owner": "player",
+   "name": "Mountain",
+   "typeLine": "Basic Land — Mountain",
+   "rulesText": "({T}: Add {R}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_62",
+   "owner": "player",
+   "name": "Swamp",
+   "typeLine": "Basic Land — Swamp",
+   "rulesText": "({T}: Add {B}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_63",
+   "owner": "player",
+   "name": "Plains",
+   "typeLine": "Basic Land — Plains",
+   "rulesText": "({T}: Add {W}.)",
+   "manaCost": "",
+   "cmc": 0,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_64",
+   "owner": "player",
+   "name": "Glorious Anthem",
+   "typeLine": "Enchantment",
+   "rulesText": "Creatures you control get +1/+1.",
+   "manaCost": "{1}{W}{W}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_65",
+   "owner": "player",
+   "name": "Pyroclasm",
+   "typeLine": "Sorcery",
+   "rulesText": "Pyroclasm deals 2 damage to each creature.",
+   "manaCost": "{1}{R}",
+   "cmc": 2,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_66",
+   "owner": "player",
+   "name": "Healing Salve",
+   "typeLine": "Instant",
+   "rulesText": "Choose one —\n• Target player gains 3 life.\n• Prevent the next 3 damage that would be dealt to any target this turn.",
+   "manaCost": "{W}",
+   "cmc": 1,
+   "power": null,
+   "toughness": null,
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_67",
+   "owner": "player",
+   "name": "Jace Beleren",
+   "typeLine": "Legendary Planeswalker — Jace",
+   "rulesText": "+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.",
+   "manaCost": "{1}{U}{U}",
+   "cmc": 3,
+   "power": null,
+   "toughness": null,
+   "loyalty": "3",
+   "keywords": [
+    "Mill"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_68",
+   "owner": "player",
+   "name": "Grim Lavamancer",
+   "typeLine": "Creature — Human Wizard",
+   "rulesText": "{R}, {T}, Exile two cards from your graveyard: This creature deals 2 damage to any target.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": "1",
+   "toughness": "1",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_69",
+   "owner": "player",
+   "name": "Goblin Guide",
+   "typeLine": "Creature — Goblin Scout",
+   "rulesText": "Haste\nWhenever this creature attacks, defending player reveals the top card of their library. If it's a land card, that player puts it into their hand.",
+   "manaCost": "{R}",
+   "cmc": 1,
+   "power": "2",
+   "toughness": "2",
+   "loyalty": null,
+   "keywords": [
+    "Haste"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_70",
+   "owner": "player",
+   "name": "Serra Angel",
+   "typeLine": "Creature — Angel",
+   "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+   "manaCost": "{3}{W}{W}",
+   "cmc": 5,
+   "power": "4",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Vigilance"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_71",
+   "owner": "player",
+   "name": "Tarmogoyf",
+   "typeLine": "Creature — Lhurgoyf",
+   "rulesText": "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1.",
+   "manaCost": "{1}{G}",
+   "cmc": 2,
+   "power": "*",
+   "toughness": "1+*",
+   "loyalty": null,
+   "keywords": [],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal"
+  },
+  {
+   "instanceId": "probe_72",
+   "owner": "player",
+   "name": "Alela, Cunning Conqueror",
+   "typeLine": "Legendary Creature — Faerie Warlock",
+   "rulesText": "Flying\nWhenever you cast your first spell during each opponent's turn, create a 1/1 black Faerie Rogue creature token with flying.\nWhenever one or more Faeries you control deal combat damage to a player, goad target creature that player controls.",
+   "manaCost": "{2}{U}{B}",
+   "cmc": 4,
+   "power": "2",
+   "toughness": "4",
+   "loyalty": null,
+   "keywords": [
+    "Flying",
+    "Goad"
+   ],
+   "colors": [
+    "B",
+    "U"
+   ],
+   "layout": "normal"
+  }
+ ]
+}

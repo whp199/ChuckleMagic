@@ -144,7 +144,7 @@ describe('Terrasymbiosis — draw that many, once a turn',()=>{
   const stacked=applyMutations(s,[{type:'ADD_COUNTER',cardId:'player_b1',counterType:'+1/+1',amount:3}],'player',ctx);
   expect(stacked.stack).toHaveLength(1);
   const r=resolveScriptedItem(stacked,top(stacked),ctx);
-  expect(r.requests[0]).toMatchObject({type:'mayGate',sourceCardName:'Terrasymbiosis',amount:3,mayEffects:[expect.objectContaining({kind:'draw',amount:'thatMany'})]});
+  expect(r.requests[0]).toMatchObject({type:'mayGate',sourceCardName:'Terrasymbiosis',eventFacts:expect.objectContaining({amount:3,eventAmount:3}),mayEffects:[expect.objectContaining({kind:'draw',amount:'thatMany'})]});
   expect(applyMutations(s,[{type:'ADD_COUNTER',cardId:'player_b1',counterType:'+1/+1',amount:1}],'ai',ctx).stack).toEqual([]);
   expect(applyMutations(s,[{type:'ADD_COUNTER',cardId:'ai_ab',counterType:'+1/+1',amount:1}],'player',ctx).stack).toEqual([]);
  });

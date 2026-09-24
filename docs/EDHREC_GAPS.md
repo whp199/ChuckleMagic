@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 140
+# EDHREC gaps after cluster 141
 
 The fixed top-1,000 audit has 36 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -503,6 +503,22 @@ it last existed:
 The fixed set gains Disciple of Freyalise; the live top 3,000 reads
 2,386/3,000 and 4,710/5,935. Next: event amounts ("that much", "that many":
 Hornet Nest, Simic Ascendancy, Quilled Greatwurm, Power Fist).
+
+[Cluster 141](milestones/edhrec-events-141.md) serves **event amounts** —
+"that much" and "that many" read off the event that fired the trigger:
+- the life lost or gained, the damage dealt or received, the counters put
+  (Vilis, Body of Knowledge, Cold-Eyed Selkie, Starwinder, Niv-Mizzet,
+  Visionary, Nykthos Paragon, Simic Ascendancy, Hornet Nest, Quilled
+  Greatwurm, Power Fist);
+- dealt by the trigger's subject to the faces the event names (Kediss, Super
+  State, Balefire Dragon, Stuffy Doll, Repercussion, Angel of Destiny);
+- aimed at what the event hit (Questing Beast, Chandra's Incinerator, the
+  Wrathful Dragons).
+
+Damage triggers now fire only for the damage they name, which fixes Coastal
+Piracy and several phantoms. The fixed set is unchanged; the live top 3,000
+reads 2,397/3,000 and 4,730/5,935. Next: quoted granted abilities (75 dead
+rows in the top 3,000).
 
 The fixed set now has 977 executable buckets and 1,782/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

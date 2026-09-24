@@ -117,7 +117,9 @@ describe('P5 — what lands is still not what the CARD is scored on', () => {
     const powerFist = attached('Power Fist', 'Artifact — Equipment',
       'Equipped creature has trample and "Whenever this creature deals combat damage to a player, put that many +1/+1 counters on it."\nEquip {2}');
     expect(unclaimedStaticRestriction(dragonfire)).toMatch(/hexproof from monocolored/);
-    expect(unclaimedStaticRestriction(powerFist)).toMatch(/Whenever this creature deals combat damage/);
+    // EDHREC cluster 141 — Power Fist's quoted trigger is served now (the
+    // granted combat-damage trigger, damageTokenShape.js): nothing unclaimed.
+    expect(unclaimedStaticRestriction(powerFist)).toBeFalsy();
   });
 
   it('does NOT name a fragment of a triggered ability as a static claim', () => {

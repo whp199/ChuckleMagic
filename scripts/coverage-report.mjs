@@ -176,6 +176,36 @@ const probeCostPaidFor = (ability, engine, card = null) =>
         ? { sacrificed: [PROBE_SACRIFICED], tapped: [] }
         : null;
 
+// EDHREC cluster 141 — the facts a trigger's OWN event carries, as the game
+// builds them, the amount read by the engine's eventAmountOf. The Q7b probe
+// handed every ability damage, life lost and life gained whatever its event,
+// so an entry trigger's "that much damage" (Ingenious Artillerist) scored as
+// emitting while the game never has a number for it.
+const PROBE_EVENT_PAYLOADS = {
+  lifeLost: { lifeLost: 3, affectedPlayer: 'ai' },
+  lifeGained: { lifeGained: 3, affectedPlayer: 'ai' },
+  damageReceived: { damage: 3, sourceSide: 'ai' },
+  damageDealt: { damage: 3, damageBySource: 3, damageToRecipient: 3, defender: 'ai', targetKind: 'player', isCombat: true },
+  combatDamageToPlayer: { damage: 3, defender: 'ai' },
+  countersPlaced: { amount: 3, counterType: '+1/+1', total: 3, by: 'player' },
+  playerAttack: { attackerCount: 3, defender: 'ai' }
+};
+const probeEventFacts = (ability, engine) => {
+  if (ability?.kind !== 'triggered') return {};
+  const event = (engine.abilityTriggers.triggerEventsOf(ability.trigger) || []).find(e => PROBE_EVENT_PAYLOADS[e]);
+  if (!event) return {};
+  const payload = PROBE_EVENT_PAYLOADS[event];
+  const eventAmount = engine.eventAmount.eventAmountOf(event, payload, ability);
+  return { ...payload, damaged: payload.affectedPlayer ?? payload.defender ?? null, ...(eventAmount !== null ? { eventAmount } : {}) };
+};
+
+// EDHREC cluster 141 (review) — "destroy it" of a damage trigger destroys the
+// creature that dealt the damage (Mikaeus, No Mercy): the game's subject is a
+// permanent on the battlefield, so the probe's is a creature of the probe board.
+const probeSubjectFor = (ability, engine, state, card) => engine.abilities.subjectBackReference?.(ability)
+  ? ([...(state?.aiBattlefield || []), ...(state?.playerBattlefield || [])].find(c => /\bcreature\b/i.test(c.typeLine || '')) || card)
+  : card;
+
 // Some atoms read the BOARD rather than the text — Windfall's redraw count is
 // the largest hand pitched, "untap up to three lands" needs lands that are
 // actually tapped. Probing them against no state at all makes them emit
@@ -342,7 +372,7 @@ const classify = (card, engine) => {
         sourceCard: probeSourceFor(card),
         targetId: probeTargetFor(card, ability, engine), targetIds: probeTargetIdsFor(ability, engine), state: probeStateFor(ability, PROBE_STATE, probeSourceFor(card)),
         // 0.7.1 Q7b — see the sibling probe in classifyPerAbility.
-        damage: 3, lifeLost: 3, lifeGained: 3, affectedPlayer: 'ai', subject: card, subjectController: 'ai',
+        ...probeEventFacts(ability, engine), subject: probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card)), card), subjectController: 'ai',
         // 0.7.19 — a payment record, ONLY for an ability whose cost list
         // carries a controller-sized 'X' (the shared hasVariableCountCost
         // answer): the game always records one before such an effect resolves.
@@ -946,8 +976,9 @@ const classifyFaceAbilities = (card, engine) => {
         // question is "would this emit once the GAME hands it what it needs",
         // and an amount nobody can compute correctly refuses. Probing at zero
         // scores every such card dead and the rung that serves them measures as
-        // having done nothing.
-        damage: 3, lifeLost: 3, lifeGained: 3, affectedPlayer: 'ai', subject: card, subjectController: 'ai',
+        // having done nothing. EDHREC cluster 141 — the facts of the
+        // trigger's own event only (probeEventFacts).
+        ...probeEventFacts(ability, engine), subject: probeSubjectFor(ability, engine, probeStateFor(ability, PROBE_STATE, probeSourceFor(card)), card), subjectController: 'ai',
         // 0.7.19 — see the card-level probe: only where the game records one.
         costPaid: probeCostPaidFor(ability, engine, card),
         ...(ability.costs?.some(c=>c.kind==='mana'&&c.cost.x>0)?{xValue:3}:{})

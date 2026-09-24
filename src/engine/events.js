@@ -68,7 +68,7 @@ import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf } from './abilityTriggers';
+import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
@@ -163,7 +163,19 @@ const observesEtb = (listener, listenerController, event, state) => {
   if (compileAbilities(listener).some(a => a.interveningIf)) return matchTriggeredAbilities(listener, 'etb', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state
   }).length > 0;
-  const clauses = (listener.rulesText || '').match(/whenever [^.\n]*?\benters\b[^.\n]*/gi) || [];
+  // EDHREC cluster 141 (review) — a listener whose every entry trigger fires
+  // once a turn and has fired: nothing to deliver (the text path would stack
+  // an unstamped wrapper for the enactor, a phantom second draw).
+  {
+    const once = compileAbilities(listener).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes('etb'));
+    if (state && once.length && once.every(a => a.oncePerTurn && oncePerTurnSpent(listener, a, state))) return false;
+  }
+  // EDHREC cluster 141 (review) — and the plural batch wording, "whenever one
+  // or more … enter", only where "This ability triggers only once each turn"
+  // makes a per-permanent delivery exact (triggerReachable says the same).
+  const clauses = String(listener.rulesText || '').split('\n').flatMap(line =>
+    (line.match(/whenever [^.\n]*?\benters?\b[^.\n]*/gi) || []).filter(clause =>
+      /\benters\b/i.test(clause) || (/\bone or more\b/i.test(clause) && /\btriggers only once each turn\b/i.test(line))));
   return clauses.some(clause => {
     const c = clause.toLowerCase();
     if (/\bland\b|landfall/.test(c)) {
@@ -179,7 +191,7 @@ const observesEtb = (listener, listenerController, event, state) => {
     // mints another, synchronously, forever. This word is the whole guard.
     if (/\bnontoken\b/.test(c) && event.subject?.isToken) return false;
     const sameSide = event.controller === listenerController;
-    if (c.includes('you control') && !sameSide) return false;
+    if ((c.includes('you control') || c.includes('under your control')) && !sameSide) return false;
     if (c.includes('an opponent controls') && sameSide) return false;
     // 0.7.6 review — the SUBJECT-TYPE gate every other observer already has.
     // observesEtb was alone without one: harmless while only real permanents
@@ -227,12 +239,14 @@ const observesEtb = (listener, listenerController, event, state) => {
     }
     // "you control" sits on either side of the qualifier ("a creature you
     // control with power 3 or greater", "a creature with flying you control").
-    const nounM = c.match(/^whenever\s+(?:another\s+)?(?:an?\b|one or more)?\s*([\w' -]{0,28}?)\s*(?:you control\s+)?(?:with\s+[^,]+?\s+)?(?:you control\s+)?enters\b/i);
+    const nounM = c.match(/^whenever\s+(?:another\s+)?(?:an?\b|one or more)?\s*([\w' -]{0,28}?)\s*(?:you control\s+)?(?:with\s+[^,]+?\s+)?(?:you control\s+)?enters?\b/i);
     const noun = (nounM?.[1] || '').trim();
-    if (noun && !/^(?:creature|permanent|card|token|nontoken|other)s?$/i.test(noun)) {
+    // The plural's irregular nouns ("one or more other Elves") read singular.
+    const singular = w => ({ elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', werewolves: 'werewolf', thieves: 'thief' })[w.toLowerCase()] || w.replace(/s$/, '');
+    if (noun && !/^(?:(?:other )?creature|permanent|card|token|nontoken|other)s?$/i.test(noun)) {
       const words = noun.split(/\s+/).filter(w => !/^(?:another|other|nontoken|token)$/i.test(w));
       if (words.length > 0 && !words.every(w =>
-        new RegExp(`\\b${w.replace(/s$/, '')}s?\\b`, 'i').test(subjectTypes))) return false;
+        new RegExp(`\\b${singular(w)}s?\\b`, 'i').test(subjectTypes))) return false;
     }
     return true;
   });
@@ -709,8 +723,11 @@ const observesCast = (listener, listenerController, event, state = null) => {
  * woke nobody, which is a second bug wearing the first one's clothes.
  */
 const combatDamageWatches = (listener, subject, sameSide) => {
+  // EDHREC cluster 141 (review) — "… to a player or planeswalker" is the
+  // damageDealt event's (Psychic Frog, Grateful Apparition); read here too it
+  // stacked a second, unmatched item beside the real trigger.
   const clauses = (listener?.rulesText || '')
-    .match(/whenever [^.\n]*?deals combat damage to a player[^.\n]*/gi) || [];
+    .match(/whenever [^.\n]*?deals combat damage to a player(?! or planeswalker)[^.\n]*/gi) || [];
   const selfNames = [escapeRe(listener?.name || ''), escapeRe(String(listener?.name || '').split(' // ')[0].split(',')[0])]
     .filter(Boolean);
   const subjectTypes = String(subject?.typeLine || '').toLowerCase();
@@ -736,7 +753,7 @@ const combatDamageWatches = (listener, subject, sameSide) => {
 
     // "another" excludes the listener; anything else includes it.
     if (/\banother\b/.test(c) && isSelf) return false;
-    if (c.includes('you control') && !sameSide) return false;
+    if ((c.includes('you control') || c.includes('under your control')) && !sameSide) return false;
     if (c.includes('an opponent controls') && sameSide) return false;
 
     // The noun between "whenever" and "deals" is what it watches. A bare
@@ -1147,8 +1164,10 @@ export const EVENT_CATALOG = {
   },
   lifeLost: {
     mode: 'observed', forceStack: true,
-    observes: (card, side, event) => matchTriggeredAbilities(card, 'lifeLost', {
-      controller: side, subjectController: event.controller, ...event.payload
+    // EDHREC cluster 141 — with the state: a once-per-turn spent and a turn
+    // qualifier ("during your turn") are read off it.
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'lifeLost', {
+      controller: side, subjectController: event.controller, state, ...event.payload
     }).length > 0,
     idSuffix: '_life_lost', stackName: card => `${card.name} Life Loss Trigger`,
     fallbackRules: card => card.rulesText,
@@ -1164,8 +1183,8 @@ export const EVENT_CATALOG = {
   // Bond + Exquisite Blood is a loop the table has to be able to watch.
   lifeGained: {
     mode: 'observed', forceStack: true,
-    observes: (card, side, event) => matchTriggeredAbilities(card, 'lifeGained', {
-      controller: side, subjectController: event.controller, ...event.payload
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'lifeGained', {
+      controller: side, subjectController: event.controller, state, ...event.payload
     }).length > 0,
     idSuffix: '_life_gained', stackName: card => `${card.name} Life Gain Trigger`,
     fallbackRules: card => card.rulesText,
@@ -1173,18 +1192,27 @@ export const EVENT_CATALOG = {
   },
   damageReceived: {
     mode: 'observed', checkSubject: true, forceStack: true,
-    selfMatches: (card) => matchTriggeredAbilities(card, 'damageReceived', { subject: card }).length > 0,
-    observes: (card, side, event) => !!card.attachedTo && card.attachedTo === event.subject?.instanceId &&
-      matchTriggeredAbilities(card, 'damageReceived', { controller: side, subjectController: event.controller, subject: event.subject }).length > 0,
+    // EDHREC cluster 141 (review) — with the seat and the state, so the turn
+    // qualifier and the "to you" recipient read as the bus reads them.
+    selfMatches: (card, event, state) => matchTriggeredAbilities(card, 'damageReceived', {
+      controller: event?.controller, subjectController: event?.controller, subject: card, state, ...event?.payload }).length > 0,
+    // EDHREC cluster 141 — any listener whose trigger the hit satisfies, not
+    // only an attachment on the subject: "whenever a creature is dealt
+    // damage" (Repercussion), "a Dragon you control" (Wrathful Red Dragon).
+    // The subject's own "this creature" is the self half above; scope keeps
+    // a host trigger on its host.
+    observes: (card, side, event, state) =>
+      matchTriggeredAbilities(card, 'damageReceived', { controller: side, subjectController: event.controller, subject: event.subject, state, ...event.payload }).length > 0,
     idSuffix: '_damage_received', stackName: card => `${card.name} Damage Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: names => `[Trigger] ${names.join(', ')} damage trigger(s) go on the Stack.`
   },
   damageDealt: {
     mode: 'observed', checkSubject: true, forceStack: true,
-    selfMatches: (card, event) => matchTriggeredAbilities(card, 'damageDealt', { subject: card, ...event?.payload }).length > 0,
-    observes: (card, side, event) => matchTriggeredAbilities(card, 'damageDealt', {
-      controller: side, subjectController: event.controller, subject: event.subject, ...event.payload
+    selfMatches: (card, event, state) => matchTriggeredAbilities(card, 'damageDealt', {
+      controller: event?.controller, subjectController: event?.controller, subject: card, state, ...event?.payload }).length > 0,
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'damageDealt', {
+      controller: side, subjectController: event.controller, subject: event.subject, state, ...event.payload
     }).length > 0,
     idSuffix: '_damage_dealt', stackName: card => `${card.name} Damage Trigger`,
     fallbackRules: card => card.rulesText,
@@ -1351,7 +1379,7 @@ export const EVENT_CATALOG = {
   // total after placement and the seat whose batch placed them.
   countersPlaced: {
     mode:'observed',forceStack:true,checkSubject:true,
-    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i],
+    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/whenever one or more \+1\/\+1 counters are put on a creature you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i],
     selfMatches:(card,event,state)=>!event ? /counters? (?:are|is) put on this/i.test(card.rulesText||'')
       : matchTriggeredAbilities(card,'countersPlaced',{controller:event.controller,subjectController:event.controller,subject:card,state,...(event.payload||{})}).length>0,
     observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'countersPlaced',{controller,subjectController:event?.controller,subject:event?.subject,state,...(event?.payload||{})}).length>0,
@@ -1675,7 +1703,7 @@ const matchesPatterns = (entry, card) =>
 // matcher below can check (0.7.23 ZP). EDHREC cluster 134 — shared with
 // triggerReachable, which called Fecund Greenshell's "with toughness greater
 // than its power" reachable while the matcher refused it every time.
-const ENTRY_QUALIFIER = /\bwith\s+([^,]+?)\s+(?:you control\s+)?enters\b/i;
+const ENTRY_QUALIFIER = /\bwith\s+([^,]+?)\s+(?:you control\s+)?enters?\b/i;
 const entryQualifierReadable = text => {
   const m = String(text || '').match(ENTRY_QUALIFIER);
   if (!m) return true;
@@ -1683,7 +1711,13 @@ const entryQualifierReadable = text => {
   return /^(power|toughness|mana value)\s+(\d+)\s+or\s+(greater|less)$/i.test(q) || /^[a-z]+$/i.test(q);
 };
 export const triggerReachable = (card, ability) => {
-  if (/\benters\b/i.test(ability?.trigger || '') && !entryQualifierReadable(ability.trigger)) return false;
+  if (/\benters?\b/i.test(ability?.trigger || '') && !entryQualifierReadable(ability.trigger)) return false;
+  // EDHREC cluster 141 (review) — "whenever one or more … enter" is one
+  // trigger per batch. The bus delivers an entry per permanent, which "This
+  // ability triggers only once each turn" makes exact (Welcoming Vampire,
+  // Tocasia's Welcome, Elvish Warmaster); without the rider it is unread.
+  // (A token batch has its own event, tokenEnters — Kambal, Profiteering Mayor.)
+  if (/\bone or more\b[^,]*\benter\b/i.test(ability?.trigger || '') && triggerEventsOf(ability.trigger).includes('etb') && !ability.oncePerTurn) return false;
   // EDHREC cluster 138 — "Whenever you cycle or discard another card"
   // (Archfiend of Ifnir): a discard paid as a cost (cycling's) emits no
   // discard event yet, so the header is unread rather than half served.
@@ -1771,7 +1805,9 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
     // resolution, once the age counter is on (upkeepPayments.js).
     ...(ability?.keyword==='cumulativeUpkeep'?{upkeepPayment:{kind:'cumulativeUpkeep',cost:ability.effects[0].cost,manaCost:null,sourceName:card.name,
       cardId:card.instanceId,enteredAt:card.enteredAt??null}}:{}),
-    ...(ability ? { ability: ability.playerAttack === 'own'
+    // EDHREC cluster 141 — and "… that player controls" on a damage event
+    // (Questing Beast): the seat the damage hit.
+    ...(ability ? { ability: ability.playerAttack === 'own' || ability.effects?.some(e => e.targetSeatFromEvent)
       ? { ...ability, targetSeat: event.payload?.defender } : ability } : {})
   },
   controller,

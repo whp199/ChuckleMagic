@@ -137,7 +137,10 @@ export const SIDE_VALUE_KEYS = new Set([
   // EDHREC cluster 122 — the seat whose normal turn a chain of extra turns
   // follows (`currentExtraTurn.slotSeat`); the queued turns' `seat`, `by`
   // and `loser` are already registered above.
-  'slotSeat'
+  'slotSeat',
+  // EDHREC cluster 141 — who a damage event hit (a seat, or a permanent's
+  // id) and the seat an event named ("that player").
+  'damagedId', 'damaged'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

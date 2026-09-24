@@ -1,3 +1,4 @@
+import { eventSized, eventSizedWithoutEvent } from './eventAmount';
 import {parseCounterStorage,counterStorageShape} from './counterStorageShape';
 export {counterStorageShape} from './counterStorageShape';
 import {counterMovementShape} from './counterMovementShape';
@@ -473,8 +474,12 @@ export const namesCard = (phrase, card) => {
   return selfNamesOf(card).some(name => name.toLowerCase() === p);
 };
 
-export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null, xValue = null, casualties = null } = {}) => {
+export const resolveXAmount = (xFrom, { state = null, controller = 'player', sourceCard = null, targetId = null, subject = null, costPaid = null, subjectSide = null, xValue = null, casualties = null, eventAmount = null } = {}) => {
   switch (xFrom?.kind) {
+    // EDHREC cluster 141 — "that much" / "that many": the number the firing
+    // event carried (engine/eventAmount.js). No event, no number.
+    case 'eventAmount':
+      return Number.isFinite(eventAmount) && eventAmount >= 0 ? eventAmount : null;
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
     case 'creaturesWithPower': {
@@ -1019,6 +1024,14 @@ export const parseTokenSpec = (sentence) => {
     if (keywords && !parseKeywordList(keywords)) return null;
     return { ...inner, power: '*', toughness: '*', keywords: '',
       rulesText: [keywords && keywords[0].toUpperCase() + keywords.slice(1), definition].filter(Boolean).join('\n'), cdaToken: true };
+  }
+  // EDHREC cluster 141 — "create that many <token>" (Hornet Nest): the
+  // firing event's number. Treasure, Clue and Food keep their own atom
+  // (damageTokenShape.js), claimed by an earlier template.
+  const thatMany = text.match(/^create that many (.+?)\.?$/i);
+  if (thatMany) {
+    const token = parseTokenSpec(`create two ${thatMany[1]}`);
+    return token && token.amount === 2 && !token.xFrom ? { ...token, amount: 'X', xFrom: { kind: 'eventAmount' } } : null;
   }
   const opponentCount = text.match(/^create a number of (.+?) tokens equal to the number of opponents you have$/i);
   if (opponentCount) return parseTokenSpec(`create a ${opponentCount[1]} token for each opponent`);
@@ -1689,7 +1702,7 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 108 — "draw that many cards" (Terrasymbiosis): the number
   // the trigger's event carried — the counters just placed — read off the
   // context by the emitter, which emits nothing without one.
-  { re: /^draw that many cards\.?$/i, build: () => ({ kind: 'draw', who: 'you', amount: 'thatMany' }) },
+  { re: /^(?:you )?draw that many cards\.?$/i, build: () => ({ kind: 'draw', who: 'you', amount: 'thatMany' }) },
   // EDHREC cluster 108 — "Do this only once each turn" is the once-per-turn
   // rider in its imperative wording (Terrasymbiosis); hoisted like "This
   // ability triggers only once each turn".
@@ -2511,6 +2524,12 @@ const EFFECT_TEMPLATES = [
     re: /^you gain that much life\.?$/i,
     build: () => ({ kind: 'life', amount: 'thatMuch', sign: 1, who: 'you' })
   },
+  // EDHREC cluster 141 — Angel of Destiny: the controller and the player the
+  // creature hit (the event's defender).
+  {
+    re: /^you and that player each gain that much life\.?$/i,
+    build: () => ({ kind: 'life', amount: 'thatMuch', sign: 1, who: 'selfAndDamaged' })
+  },
   {
     re: new RegExp(`^you gain ${COUNT_RE} life`, 'i'),
     build: (m) => ({ kind: 'life', amount: toCount(m[1]) ?? 1, who: 'you' })
@@ -2640,9 +2659,27 @@ const EFFECT_TEMPLATES = [
   // card's text, carried as 'thatMuch' exactly as the life atoms carry it and
   // refused whole by the pre-scan when no event supplied one. Ahead of the
   // generic damage template so "that much" can never read as a count.
+  // EDHREC cluster 141 — and the faces the event names: "each other opponent"
+  // (Kediss, Super State: all but the one hit), "the chosen player" (Stuffy
+  // Doll), "that creature's controller" (Repercussion), "each creature that
+  // player controls" (Balefire Dragon). "It" is the trigger's subject — the
+  // commander, the enchanted creature — which deals the damage.
   {
-    re: /^(?:it|this creature|this permanent) deals that much damage to (target opponent|target player|each opponent|each player|you)\.?$/i,
-    build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: m[1].toLowerCase() })
+    re: /^(it|this creature|this permanent|this enchantment|this artifact) deals that much damage to (target opponent|target player|each opponent|each player|you|each other opponent|the chosen player|that creature['\u2019]s controller|each creature that player controls)\.?$/i,
+    build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: m[2].toLowerCase().replace('\u2019', "'"), ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
+  },
+  // EDHREC cluster 141 — aimed on the seat the event hit: "that much damage
+  // to target planeswalker that player controls" (Questing Beast), "… target
+  // creature or planeswalker that player controls" (Chandra's Incinerator);
+  // and "any target that isn't a Dragon" (Wrathful Red Dragon), the damaged
+  // creature dealing it.
+  {
+    re: /^(it|this creature) deals that much damage to (target (?:creature or planeswalker|planeswalker|creature)) that player controls\.?$/i,
+    build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: m[2].toLowerCase(), targetSeatFromEvent: true, ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
+  },
+  {
+    re: /^(it|this creature) deals that much damage to any target that isn['\u2019]t an? ([\w-]+)\.?$/i,
+    build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: 'any target', excludeType: m[2], ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
   },
   // EDHREC cluster 125 — "this creature deals damage equal to its power to
   // that player / each opponent" (Gleeful Arsonist, Giggling Skitterspike):
@@ -2804,6 +2841,14 @@ const EFFECT_TEMPLATES = [
   {
     re: /^put (a|an|one|two|three|four|\d+) ([\w+/-]+) counters? on each of up to (one|two|three|four|\d+) target creatures\.?$/i,
     build:m=>({kind:'fixedTargets',action:'counter',types:['creature'],amount:toCount(m[1]),counterType:m[2],min:0,max:toCount(m[3])})
+  },
+  // EDHREC cluster 141 — "put that many <kind> counters on <recipient>": the
+  // firing event's number (Quilled Greatwurm's damage on the creature that
+  // dealt it, Simic Ascendancy's growth, Nykthos Paragon's life on each
+  // creature). No event, no number: the X pre-scan refuses.
+  {
+    re: /^put that many ([\w+/-]+) counters? on (it|this (?:creature|permanent|artifact|enchantment|land)|each creature you control)\.?$/i,
+    build: (m) => ({ kind: 'counter', amount: 'X', xFrom: { kind: 'eventAmount' }, counterType: m[1].toLowerCase(), target: m[2].trim() })
   },
   {
     // 0.7.15 ZJ — the target capture used to be a greedy `(.+)$`, so it ate the
@@ -8283,6 +8328,10 @@ const classifyClause = (clause, card, index) => {
       // Shredder's ordinal.
       ...(castSubtypes ? { castSubtypes } : {}),
       ...(/^whenever a player casts their second spell each turn$/i.test(split?.trigger || '') ? { castOrdinal: 2 } : {}),
+      // EDHREC cluster 141 (review) — "whenever you cast your first spell
+      // during each opponent's turn" (Alela, Cunning Conqueror; Wavebreak
+      // Hippocamp): the first of that turn; the turn gate reads the rest.
+      ...(/^whenever you cast your first spell during each opponent['’]s turn$/i.test(split?.trigger || '') ? { castOrdinal: 1 } : {}),
       // EDHREC cluster 122 — Trouble in Pairs' three-event compound.
       ...(OPPONENT_SECOND_EVENT_RE.test(split?.trigger || '') ? { opponentSecondEvent: true } : {}),
       ...(creatureDeath ? {interveningIf:{kind:'creatureDiedThisTurn'}} : {}),
@@ -10391,7 +10440,7 @@ const TARGETING_KINDS = {
   // Empire's Channel) joins the closed list; legalForFilter reads both flags.
   // EDHREC cluster 137 — and an amount sized by X (Kabira Takedown,
   // Consuming Corruption), which the emitter reads as it resolves.
-  damage: e => (Number.isFinite(e.amount) || (e.amount === 'X' && !!e.xFrom)) &&
+  damage: e => (Number.isFinite(e.amount) || (e.amount === 'X' && !!e.xFrom) || e.amount === 'thatMuch') &&
     /^target (?:attacking creature|blocking creature|attacking or blocking creature|creature|planeswalker|creature or planeswalker)$/i.test(e.target || '')
     ? specFor(e) : null,
 };
@@ -11749,6 +11798,10 @@ export const soleAnyTargetDamage = (ability) => {
   // the stack item and refuses if the payment did not record one, so this
   // never becomes a number nobody measured.
   if (atom.amountFromCost) return withRiders({ fromCost: atom.amountFromCost });
+  // EDHREC cluster 141 — the firing event's number (Wrathful Red Dragon),
+  // with the type the target may not be and the subject dealing it.
+  if (atom.amount === 'thatMuch') return withRiders({ eventAmount: true,
+    ...(atom.excludeType ? { excludeType: atom.excludeType } : {}), ...(atom.sourceIsSubject ? { sourceIsSubject: true } : {}) });
   return null;
 };
 
@@ -11876,7 +11929,15 @@ export const stackedEffectRequired = ability => !!counterStorageShape(ability) |
   !!soleMillThenPick(ability) ||
   // EDHREC — an event-sized life change ("that much") resolves at the rung
   // with the event's payload in hand; inline it would have nothing to read.
-  !!ability?.effects?.some(e => e.kind === 'life' && e.amount === 'thatMuch') ||
+  // EDHREC cluster 141 — only when every sentence reads: an unparsed sibling
+  // resolved here would do nothing where the enactor could do all of it.
+  (!!ability?.effects?.some(e => e.kind === 'life' && e.amount === 'thatMuch') && !ability.effects.some(e => e.kind === 'unparsed')) ||
+  // EDHREC cluster 141 — and event-sized damage, counters and tokens on an
+  // event that carries a number: an inline combat-damage trigger (Balefire
+  // Dragon) would land inside the damage step; on the stack it reads the
+  // payload it carries.
+  (eventSized(ability) && !ability.effects.some(e => e.kind === 'unparsed') &&
+    !!ability.effects?.some(e => (e.kind === 'damage' && e.amount === 'thatMuch') || e.xFrom?.kind === 'eventAmount')) ||
   // EDHREC cluster 63 — mentor aims at an attacking creature with lesser
   // power: a target the announcement chooses, never the source itself.
   !!ability?.mentor ||
@@ -11905,6 +11966,9 @@ export const soleDamagedPlayerImpulse = (ability) => {
 };
 
 export const decisionServedTrigger = (ability) => {
+  // EDHREC cluster 141 — "that much" of an event that carries no number
+  // (Ingenious Artillerist) is served by no rung, whatever its shape.
+  if (eventSizedWithoutEvent(ability)) return false;
   if(counterStorageShape(ability))return true;
   // EDHREC cluster 140 — the sacrifice gate: the rung asks or picks, then the effect reads the record.
   if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'sacrificeGate' &&
@@ -12064,7 +12128,14 @@ export const decisionServedTrigger = (ability) => {
  * anything, so such an ability must go to the STACK, where the targeting
  * flow and the resolution rung exist.
  */
-export const hasTargetedEffect = (ability) => !!targetedCopyShape(ability) || !!playerCreatureCounterSpec(ability) || !!entryDamageTargetSpec(ability) || !!graveyardTargetSpec(ability) || !!counterTargetSpec(ability) ||
+// EDHREC cluster 141 (review) — "Whenever a Human deals damage to you,
+// destroy it" (Mikaeus, the Unhallowed; No Mercy): with no earlier target to
+// refer back to, "it" is the trigger's subject, not a target to choose.
+export const subjectBackReference = (ability) => ability?.kind === 'triggered' &&
+  (ability.effects || []).filter(e => (e.kind === 'destroy' || e.kind === 'exileTarget') && e.target === 'that').length === 1 &&
+  !(ability.effects || []).some(e => /\btarget\b/i.test(String(e.target || '')));
+
+export const hasTargetedEffect = (ability) => !subjectBackReference(ability) && (!!targetedCopyShape(ability) || !!playerCreatureCounterSpec(ability) || !!entryDamageTargetSpec(ability) || !!graveyardTargetSpec(ability) || !!counterTargetSpec(ability) ||
   (ability?.effects || []).some(e => {
     const build = TARGETING_KINDS[e.kind];
     // 0.6.3 H7 — ask the BUILDER, not just the table. `damage` is in the table
@@ -12073,7 +12144,7 @@ export const hasTargetedEffect = (ability) => !!targetedCopyShape(ability) || !!
     // itself" read as a targeted effect the moment damage joined, which routed
     // its dice trigger to the stack and stopped it firing at all.
     return !!build && !!e.target && !!build(e);
-  });
+  }));
 
 /**
  * 0.6.0 E7 — the target spec for a TRIGGERED ability with exactly ONE
@@ -12098,6 +12169,7 @@ const distributeCountersSpec = (ability) => {
 };
 
 export const triggerTargetSpec = (ability, source = null) => {
+  if (subjectBackReference(ability)) return null;
   if(counterStorageShape(ability)?.kind==='moveSelfCounters')return {hint:'creature',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
   const distribute = distributeCountersSpec(ability); if (distribute) return distribute;
   const copy = targetedCopySpec(ability); if (copy) return copy;
@@ -12741,7 +12813,8 @@ export const toMutations = (ability, ctx = {}) => {
   // X-carrying emitter and the pre-scan below read the same answer.
   const xctx = {
     state, controller, sourceCard, targetId,
-    subject: ctx.subject || null, costPaid: ctx.costPaid || null, xValue:ctx.xValue
+    subject: ctx.subject || null, costPaid: ctx.costPaid || null, xValue:ctx.xValue,
+    eventAmount: Number.isFinite(ctx.eventAmount) ? ctx.eventAmount : null
   };
   // The where-tail an atom's X came from, or the implicit spell-{X} for a
   // draw whose amount is the bare 'X' (Blue Sun's Zenith — the stack card is
@@ -12789,7 +12862,9 @@ export const toMutations = (ability, ctx = {}) => {
   // EDHREC — the amount the firing EVENT carried: the life gained, the life
   // lost, or the damage dealt, in that order of specificity. NaN when the
   // context carries none, which every reader treats as "not knowable".
-  const eventAmount = () => Number(ctx.lifeGained ?? ctx.lifeLost ?? ctx.damage);
+  // EDHREC cluster 141 — `eventAmount` (engine/eventAmount.js) first: the
+  // number the rung read off the event for this ability.
+  const eventAmount = () => Number(ctx.eventAmount ?? ctx.lifeGained ?? ctx.lifeLost ?? ctx.damage);
 
   // 0.6.0 E11a review — a RUNG-ONLY decision atom emits nothing here, so a
   // MIXED list containing one must refuse WHOLE: emitting the readable
@@ -12979,8 +13054,11 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 108 — "draw that many cards" (Terrasymbiosis): the
         // counters the trigger's event placed, carried in the context; no
         // number means nothing is drawn rather than a guess.
+        // EDHREC cluster 141 — any event's amount (Vilis's life, Body of
+        // Knowledge's damage, Cold-Eyed Selkie's combat damage), read by
+        // engine/eventAmount.js; the counters' `amount` for older callers.
         if (e.amount === 'thatMany') {
-          const n = Number.isFinite(ctx.amount) ? ctx.amount : Number.isFinite(ctx.payload?.amount) ? ctx.payload.amount : null;
+          const n = Number.isFinite(ctx.eventAmount) ? ctx.eventAmount : Number.isFinite(ctx.amount) ? ctx.amount : Number.isFinite(ctx.payload?.amount) ? ctx.payload.amount : null;
           if (n === null || n <= 0) break;
           out.push({ type: 'DRAW_CARDS', controller, amount: n });
           break;
@@ -13148,7 +13226,11 @@ export const toMutations = (ability, ctx = {}) => {
         // Step 3D — the LIST of seats the atom addresses (every live opponent,
         // the chosen one, the defending one — or the caster), each sized by
         // its OWN board when the amount is scoped to "their" side.
-        const sides = e.who === 'opponent' ? seatsFor(e, e, 'drain') : [sideFor(e)];
+        // EDHREC cluster 141 — "you and that player each gain": the event's
+        // defender beside the controller.
+        const sides = e.who === 'selfAndDamaged'
+          ? [controller, ctx.defender ?? ctx.damaged].filter((seat, i, all) => seat && all.indexOf(seat) === i && (!state || !isEliminated(state, seat)))
+          : e.who === 'opponent' ? seatsFor(e, e, 'drain') : [sideFor(e)];
         if (!sides || !sides[0]) break;
         const amountFor = (side) => {
           let amount = e.amount;
@@ -13830,6 +13912,17 @@ export const toMutations = (ability, ctx = {}) => {
         const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : e.amount === 'sourcePower' ? livePower() : e.amount === 'X' && e.xFrom ? countedX : Number(e.amount);
         if (!Number.isFinite(dmgAmount) || (e.amount === 'thatMuch' && !(dmgAmount > 0))) break;
         if (e.amount === 'sourcePower' && dmgAmount <= 0) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The source'}" has no power — no damage is dealt.` }); break; }
+        // EDHREC cluster 141 — "IT deals that much damage": the trigger's
+        // subject (Kediss's commander, Super State's and Pain for All's
+        // enchanted creature) is the source — live, or as it last existed —
+        // and its controller the damage's; lifelink and deathtouch are its.
+        const subjectFound = e.sourceIsSubject && state && ctx.subject?.instanceId && ctx.subject.instanceId !== sourceCard?.instanceId
+          ? findPermanent(state, ctx.subject.instanceId) : null;
+        // The same object only: a subject that left and came back is new.
+        const subjectLive = subjectFound && (ctx.subject.enteredAt === undefined || (subjectFound.card.enteredAt ?? null) === (ctx.subject.enteredAt ?? null)) ? subjectFound : null;
+        const dmgSource = e.sourceIsSubject && ctx.subject?.instanceId && ctx.subject.instanceId !== sourceCard?.instanceId
+          ? (subjectLive?.card || ctx.subjectLastKnown || ctx.subject) : sourceCard;
+        const dmgSide = dmgSource === sourceCard ? controller : (subjectLive?.seat || ctx.subjectController || controller);
         // 0.6.2 G3 — "deal N damage to ITSELF" (Vrondiss) is damage to the
         // SOURCE PERMANENT, not to its controller. The old line read every
         // target that was not an opponent or a player as "the controller", so
@@ -13839,7 +13932,7 @@ export const toMutations = (ability, ctx = {}) => {
         if (/^(itself|himself|herself|themselves)$/i.test(String(e.target || '').trim())) {
           if (sourceCard?.instanceId) {
             out.push({ type: 'DAMAGE_CREATURE', cardId: sourceCard.instanceId, amount: dmgAmount,
-              sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
+              sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide });
           }
           break;
         }
@@ -13873,7 +13966,7 @@ export const toMutations = (ability, ctx = {}) => {
           // tell this apart from plain life loss (abilities.js's "loses N
           // life" emission stays untagged and untouchable).
           const faceHit = (s) => out.push({ type: 'CHANGE_LIFE', target: s, amount: -dmgAmount,
-            isDamage: true, sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
+            isDamage: true, sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide });
           // Step 3D — the Pestilence shape (Plague Spitter): "each creature
           // and each player" is a target LIST the parser keeps as one effect,
           // and it is served WHOLE — one hit per creature on every live
@@ -13886,14 +13979,42 @@ export const toMutations = (ability, ctx = {}) => {
             if (!state || !isEliminated(state, ctx.subjectController)) faceHit(ctx.subjectController);
             break;
           }
+          // EDHREC cluster 141 — the faces a damage event names: every other
+          // opponent than the one hit, the as-enters choice, the damaged
+          // creature's controller, and the hit player's creatures.
+          if (/^each other opponent$/i.test(phrase)) {
+            const hit = ctx.defender ?? ctx.damaged;
+            if (!state || !hit) break;
+            opponentsOf(state, controller).filter(seat => seat !== hit && !isEliminated(state, seat)).forEach(faceHit);
+            break;
+          }
+          if (/^the chosen player$/i.test(phrase)) {
+            const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
+            const chosen = live?.chosenPlayer ?? sourceCard?.chosenPlayer;
+            if (chosen && (!state || !isEliminated(state, chosen))) faceHit(chosen);
+            break;
+          }
+          if (/^that creature's controller$/i.test(phrase)) {
+            if (ctx.subjectController && (!state || !isEliminated(state, ctx.subjectController))) faceHit(ctx.subjectController);
+            break;
+          }
+          if (/^each creature that player controls$/i.test(phrase)) {
+            const seat = ctx.defender ?? ctx.damaged;
+            if (!state || !seat) break;
+            const statics = computeStatics(state);
+            (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
+              .forEach(c => out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: dmgAmount, sourceName: dmgSource?.name,
+                sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide }));
+            break;
+          }
           if (/^each creature and each player$/i.test(phrase)) {
             if (!state) break;
             const faces = seatsFor(e, { who: 'each', scope: 'all' }, 'damage');
             if (!faces) break;
             liveSeats(state).forEach(s => (state[zoneKey(s, 'Battlefield')] || []).forEach(c => {
               if (!/creature/i.test(String(c.typeLine || ''))) return;
-              out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: dmgAmount, sourceName: sourceCard?.name,
-                sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
+              out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: dmgAmount, sourceName: dmgSource?.name,
+                sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide });
             }));
             faces.forEach(faceHit);
             break;
@@ -13928,8 +14049,8 @@ export const toMutations = (ability, ctx = {}) => {
           // which is how Shivan Hellkite stops burning its own controller, and
           // how Blasphemous Act stops dealing 13 to the player who cast it.
           if (!targetId) break;
-          out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: dmgAmount, sourceName: sourceCard?.name,
-            sourceCard: damageSourceSnapshot(sourceCard), sourceSide: controller });
+          out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: dmgAmount, sourceName: dmgSource?.name,
+            sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide });
         }
         break;
       }
@@ -14184,6 +14305,14 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'destroy':
       case 'exileTarget':
+        // EDHREC cluster 141 (review) — "destroy it" on a trigger with nothing
+        // earlier to refer back to: the subject, if it is still the same object.
+        if (!targetId && e.target === 'that' && subjectBackReference(ability) && state && ctx.subject?.instanceId) {
+          const live = findPermanent(state, ctx.subject.instanceId);
+          if (live && !live.card.phasedOut && (ctx.subject.enteredAt === undefined || (live.card.enteredAt ?? null) === (ctx.subject.enteredAt ?? null)))
+            out.push({ type: 'MOVE_CARD', cardId: live.card.instanceId, to: e.kind === 'destroy' ? 'graveyard' : 'exile', ...(e.kind === 'destroy' ? { destroy: true } : {}) });
+          break;
+        }
         if(e.ifTargetColor && !cardColors(state && allOf(state,'Battlefield').find(c=>c.instanceId===targetId),state && computeStatics(state)).has(e.ifTargetColor))break;
         if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: e.kind === 'destroy' ? 'graveyard' : 'exile', ...(e.kind==='destroy'?{destroy:true}:{}) });
         if (targetId && e.castWindow) out.push({ type: 'GRANT_EXILED_CAST', cardId: targetId, controller,

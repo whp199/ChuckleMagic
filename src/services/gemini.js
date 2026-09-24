@@ -70,6 +70,7 @@ import { hasBanding } from '../engine/banding';
 import { canTransform, transformFace } from '../engine/transform';
 import { compileAbilities, compiledSpellEffects, compiledSpellTargetSpec, warpCostOf, dashCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
 import { countNoteFor } from '../engine/countNotes';
+import { eventAmountNote } from '../engine/eventAmount';
 import { seatOfPermanent } from '../engine/seats';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
@@ -545,6 +546,9 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       if (c.rulesText) {
         desc += `\n   Rules: ${c.rulesText.replace(/\n/g, ' ')}`;
       }
+      // EDHREC cluster 141 — the number an event-sized trigger will read.
+      const amountNote = eventAmountNote(item);
+      if (amountNote) desc += `\n   ${amountNote}`;
       return desc;
     }).reverse().join('\n');
   };

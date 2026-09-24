@@ -79,7 +79,8 @@ const CARD_TYPE_READERS = [/\bwhenever you cast a spell of the chosen type\b/i, 
 const CARD_TYPE_WORD = '(?:artifact|creature|enchantment|instant|sorcery|planeswalker|land)';
 const CARD_TYPE_LIST = new RegExp(`\\bas (?:this|[\\w',\\s]+?) enters(?: the battlefield)?, choose (${CARD_TYPE_WORD}(?:, ${CARD_TYPE_WORD})+,? or ${CARD_TYPE_WORD})\\b`, 'i');
 const PLAYER = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, choose a player\b/i;
-const PLAYER_READERS = [/\bcards in the chosen player's graveyard\b/i,/\bwhenever the chosen player casts a spell\b/i];
+// EDHREC cluster 141 — Stuffy Doll: "it deals that much damage to the chosen player".
+const PLAYER_READERS = [/\bcards in the chosen player's graveyard\b/i,/\bwhenever the chosen player casts a spell\b/i,/\bdamage to the chosen player\b/i];
 // EDHREC cluster 132 — Pithing Needle names any card ("choose a card name"),
 // Sorcerous Spyglass too (its look at a hand is not served yet).
 const CARD_NAME = /\bas (?:this|[\w',\s]+?) enters(?: the battlefield)?, (?:look at an opponent's hand, then )?choose (?:a|any) (nonland )?card name\b/i;
@@ -95,7 +96,10 @@ export const asEntersChoice = (card, fullCard = card) => {
   const named=CARD_NAME.exec(text),lines=String(fullCard?.rulesText||'').split(/[.\n]+/);
   if(named&&lines.some(namedActivationProhibitionServed))
     return {kind:'cardName',nonland:!!named[1],...(lines.some(l=>namedActivationScopeOf(l)==='nonmana')?{exceptMana:true}:{})};
-  if(PLAYER.test(text)&&PLAYER_READERS.some(re=>re.test(fullCard?.rulesText||'')))return {kind:'player'};
+  // EDHREC cluster 141 — a choice the card then HARMS (Stuffy Doll's damage)
+  // says so, and a seat answering for itself names an opponent.
+  if(PLAYER.test(text)&&PLAYER_READERS.some(re=>re.test(fullCard?.rulesText||'')))
+    return {kind:'player',...(/\bdamage to the chosen player\b/i.test(fullCard?.rulesText||'')?{harms:true}:{})};
   if (CREATURE_TYPE.test(text)) return { kind: 'creatureType' };
   if (COLOR.test(text)) return { kind: 'color' };
   if (CARD_TYPE.test(text) && CARD_TYPE_READERS.some(re => re.test(text))) return { kind: 'cardType' };
@@ -178,6 +182,10 @@ export const defaultAsEntersAnswer = (state, side, kindOrChoice) => {
   const kind = choice.kind;
   if(kind==='chapter')return choice.options?.[0]||'1';
   if(kind==='cardName')return cardNameOptions(state,side,choice)[0];
+  // A harmful choice (Stuffy Doll) names the live opponent with the least
+  // life, never the chooser; any other names the largest graveyard.
+  if(kind==='player'&&choice.harms)return liveSeats(state).filter(s=>s!==side)
+    .sort((a,b)=>(Number(state[zoneKey(a,'Life')])||0)-(Number(state[zoneKey(b,'Life')])||0))[0]||null;
   if(kind==='player')return liveSeats(state).slice().sort((a,b)=>(state[zoneKey(b,'Graveyard')]||[]).length-(state[zoneKey(a,'Graveyard')]||[]).length)[0]||null;
   // A mode has no "most common" to reason from — the two options are equal
   // rules objects and the card gives no basis to prefer either. First printed

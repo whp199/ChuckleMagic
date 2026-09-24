@@ -12,9 +12,17 @@ export const emitDamageEvents = (state, hits, ctx = {}) => {
   const sources = new Set();
   const recipients = new Map();
   const sourceTotals = new Map();
+  // EDHREC cluster 141 — per SOURCE and RECIPIENT too: "deals combat damage
+  // to an opponent, it deals that much …" reads what that source dealt that
+  // player (Kediss, Super State), and fires once per pair — a trampler's hit
+  // on its blocker must not spend the trigger its hit on the player owns.
+  const pairTotals = new Map(), pairs = new Set();
+  const recipientKey = hit => hit.targetKind === 'player' || !hit.target?.instanceId ? `p:${hit.targetSide}` : `c:${hit.target.instanceId}`;
   for (const hit of hits || []) if (hit.amount > 0 && hit.source?.instanceId) {
     const key = `${hit.step || ''}:${hit.source.instanceId}`;
     sourceTotals.set(key, (sourceTotals.get(key) || 0) + hit.amount);
+    const pair = `${key}:${recipientKey(hit)}`;
+    pairTotals.set(pair, (pairTotals.get(pair) || 0) + hit.amount);
   }
   for (const hit of hits || []) {
     if (!(hit.amount > 0)) continue;
@@ -28,12 +36,17 @@ export const emitDamageEvents = (state, hits, ctx = {}) => {
       const combatTokenGrants=permanent&&!statics.get(permanent.instanceId)?.losesAbilities?allOf(before,'Battlefield')
         .filter(c=>c.attachedTo===permanent.instanceId&&!c.phasedOut&&!statics.get(c.instanceId)?.losesAbilities)
         .flatMap(c=>damageTokenGrants(c).map(g=>({...g,sourceName:c.name}))):[];
+      const pair = `${key}:${recipientKey(hit)}`;
       next = emitEvent(next, { type: 'damageDealt', controller: hit.sourceSide, subject: hit.source,
         payload: { damage: hit.amount, damageBySource: sourceTotals.get(key), isCombat: !!hit.step,
           defender: hit.targetSide, targetKind: hit.targetKind,targetTypeLine:hit.target?effectiveTypeLine(hit.target,statics):null,
+          damagedId: hit.targetKind === 'player' || !hit.target?.instanceId ? hit.targetSide : hit.target.instanceId,
+          damagedEnteredAt: hit.target?.enteredAt ?? null,
+          damageToRecipient: pairTotals.get(pair), firstForRecipient: !pairs.has(pair),
           grantedAbilities,combatTokenGrants,
           firstForSource: !sources.has(key) } }, ctx).state;
       sources.add(key);
+      pairs.add(pair);
     }
     if (hit.target?.instanceId) {
       const key = `${hit.step || ''}:${hit.target.instanceId}`;

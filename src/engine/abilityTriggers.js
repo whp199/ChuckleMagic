@@ -1,3 +1,4 @@
+import { eventAmountOf } from './eventAmount';
 import {HOST_DEPARTURE_RETURN} from './departureReturnShape';
 import { cardColors } from './colors';
 import {entryAttachmentShape} from './entryAttachmentShape';
@@ -57,6 +58,8 @@ const EVENT_PATTERNS = [
   [/^whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)$/i,'sacrificed'],
   [/^whenever you create a token$/i,'tokenCreated'],
   [/^whenever one or more \+1\/\+1 counters are put on this creature$/i,'countersPlaced'],
+  // EDHREC cluster 141 — Simic Ascendancy: anyone's counters on your creatures.
+  [/^whenever one or more \+1\/\+1 counters are put on a creature you control$/i,'countersPlaced'],
   // EDHREC cluster 108 — the observer form (Terrasymbiosis: "whenever you put
   // one or more +1/+1 counters on a creature you control") and the ORDINAL
   // form on the source itself (Midnight Clock: "when the twelfth hour
@@ -127,6 +130,9 @@ const EVENT_PATTERNS = [
   [/\bdeals combat damage\b/i, 'damageDealt'],
   [/\bis dealt damage\b/i, 'damageReceived'],
   [/\bdeals (?:\d+ or more )?damage\b/i, 'damageDealt'],
+  // EDHREC cluster 141 — "deals noncombat damage to an opponent" (Niv-Mizzet,
+  // Visionary; Chandra's Incinerator); the matcher refuses a combat hit.
+  [/\bdeals noncombat damage\b/i, 'damageDealt'],
   // 0.6.6 L2 — BEFORE the dies rule, which would otherwise never see it: a
   // leave clause has no "dies" in it, but the etb rule below matches the bare
   // word "battlefield" in some wordings, so order still matters.
@@ -237,8 +243,22 @@ export const triggerEventsOf = (condition) => {
  *   'opponent' — "an opponent casts a spell"
  *   'any'      — "whenever a creature dies"
  */
-export const triggerScopeOf = (condition, card) => {
+// EDHREC cluster 141 — a damage condition's SUBJECT half: "whenever a
+// creature you control deals combat damage to an opponent" is a trigger on
+// your creatures; the opponent is who was hit, which the damage arm of
+// triggerMatches reads off the event. Reading the whole sentence scoped
+// Coastal Piracy and Kediss to the opponents' creatures.
+export const damageSubjectOf = (condition) => {
   const text = String(condition || '');
+  const m = text.match(/^(when(?:ever)?\s+.+?)\s+(?:deals?\b[^.]*?\bdamage\b|is dealt\b)/i);
+  return m ? m[1] : text;
+};
+
+export const triggerScopeOf = (condition, card) => {
+  // EDHREC cluster 141 (review) — a turn qualifier is WHEN, not WHO: "whenever
+  // you cast your first spell during each opponent's turn" (Alela) is your
+  // cast; the turn gate in triggerMatches reads the phrase.
+  const text = damageSubjectOf(condition).replace(/\s*\bduring (?:your|each opponent['’]s|an opponent['’]s|their|each player['’]s) turns?\b/gi, '');
   // 0.7.3 S3 — "whenever enchanted/equipped creature …" binds to the HOST
   // the listener is attached to, never to any creature that fits the noun.
   // Checked first: it is the most specific claim a condition can make.
@@ -307,7 +327,10 @@ export const attackingSubtypeOf = (condition) => {
 };
 
 export const subjectTypeOf = (condition) => {
-  const text = lower(condition);
+  // EDHREC cluster 141 — a damage condition's type word belongs to its
+  // subject half: Phyrexian Obliterator's "a source deals damage to this
+  // creature" is any source, not a creature.
+  const text = lower(damageSubjectOf(condition));
   // 0.6.0 E11b — a compound trigger's SUBJECT type is the one after
   // "another" ("this creature dies or another ARTIFACT you control is put
   // into a graveyard", Scrap Trawler): the first type word in the text is
@@ -408,6 +431,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     // creature you control": the counters were put by the listener's
     // controller (the batch that placed them) on a creature that controller
     // controls; the listener itself is a creature too, so it counts.
+    // EDHREC cluster 141 — "whenever one or more +1/+1 counters are put on a
+    // creature you control" (Simic Ascendancy): whoever put them.
+    if(/^whenever one or more \+1\/\+1 counters are put on a creature you control$/i.test(ability.trigger||''))
+      return !!subject && counterType==='+1/+1' && amount>0 && subjectController===controller && /\bcreature\b/i.test(typeOf(subject,ctx.state));
     if(/^whenever you put one or more \+1\/\+1 counters on a creature you control$/i.test(ability.trigger||'')){
       const by=ctx.by ?? ctx.payload?.by;
       return !!subject && counterType==='+1/+1' && amount>0 && subjectController===controller && (!by || by===controller) &&
@@ -546,20 +573,54 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     (subjectController === controller ? !!subject.attacking : !!subject.blocking);
   if (eventType === 'damageDealt') {
     if (/deals combat damage/i.test(ability.trigger || '') && ctx.isCombat === false) return false;
+    // EDHREC cluster 141 — "deals noncombat damage" refuses a combat hit.
+    if (/deals noncombat damage/i.test(ability.trigger || '') && ctx.isCombat === true) return false;
     const threshold = String(ability.trigger || '').match(/deals (\d+) or more damage to a player/i);
     if (threshold && ctx.damage != null && (ctx.targetKind !== 'player' || ctx.damage < Number(threshold[1]))) return false;
     const playerOrWalker=/deals combat damage to a player or planeswalker/i.test(ability.trigger);
     if(playerOrWalker&&!(ctx.targetKind==='player'||/\bplaneswalker\b/i.test(ctx.targetTypeLine||'')))return false;
-    if (!threshold && !playerOrWalker && !ability.grantedDamageTokens && ctx.firstForSource === false) return false;
+    // EDHREC cluster 141 — "a source deals damage to THIS creature" (Phyrexian
+    // Obliterator): the hit was on the listener, from any source.
+    const toSelf = /deals (?:combat |noncombat )?damage to this (?:creature|permanent)\b/i.test(ability.trigger || '');
+    if (toSelf && (ctx.targetKind === 'player' || (ctx.damagedId !== undefined && ctx.damagedId !== card?.instanceId))) return false;
+    const recipientNamed = toSelf || /deals (?:combat |noncombat )?damage to (?:a player|an opponent|one of your opponents|you)\b(?! or planeswalker)/i.test(ability.trigger || '');
+    // A trigger that names who was hit fires once per source AND recipient (a
+    // trampler's blocker hit does not spend its hit on the player); one that
+    // names nobody, once per source.
+    if (!threshold && !playerOrWalker && !ability.grantedDamageTokens &&
+      (recipientNamed && ctx.firstForRecipient !== undefined ? ctx.firstForRecipient === false : ctx.firstForSource === false)) return false;
     // "deals damage to a player / an opponent / you" (Curiosity, Keen Sense)
     // is not a hit on a creature or planeswalker: the generic damageDealt
     // event carries every hit, so the matcher reads the damaged party off the
     // payload. Refused only when the payload names what was hit — a payload
     // without `targetKind` matches as it always did — and "a player or
     // planeswalker" keeps its own arm above.
-    const toPlayer = String(ability.trigger || '').match(/deals (?:\d+ or more )?(?:combat |noncombat )?damage to (a player|an opponent|you)\b(?! or planeswalker)/i);
+    const toPlayer = String(ability.trigger || '').match(/deals (?:\d+ or more )?(?:combat |noncombat )?damage to (a player|an opponent|one of your opponents|you)\b(?! or planeswalker)/i);
     if (toPlayer && ctx.targetKind && ctx.targetKind !== 'player') return false;
-    if (toPlayer && ctx.defender && controller && (toPlayer[1].toLowerCase() === 'you' ? ctx.defender !== controller : toPlayer[1].toLowerCase() === 'an opponent' && ctx.defender === controller)) return false;
+    if (toPlayer && ctx.defender && controller && (toPlayer[1].toLowerCase() === 'you' ? ctx.defender !== controller : toPlayer[1].toLowerCase() !== 'a player' && ctx.defender === controller)) return false;
+  }
+  // EDHREC cluster 141 — subject qualifiers on the damage events: "a
+  // commander you control" (Kediss), a creature type ("a Human deals damage
+  // to you", Mikaeus; "a Dragon you control is dealt damage", Wrathful Red
+  // Dragon). Refusing only; a subject the event did not carry is no match.
+  // EDHREC cluster 141 (review) — "whenever an opponent is dealt damage" is
+  // about a PLAYER; damageReceived is a permanent's event.
+  if (eventType === 'damageReceived' && /^when(?:ever)? (?:an opponent|a player|you|each opponent|another player|target player)\b/i.test(damageSubjectOf(ability.trigger || ''))) return false;
+  if (eventType === 'damageDealt' || eventType === 'damageReceived' || eventType === 'combatDamageToPlayer') {
+    const head = damageSubjectOf(ability.trigger || '');
+    if (/^when(?:ever)? (?:a|another) commander\b/i.test(head) && !(subject?.isCommander)) return false;
+    const typed = /^when(?:ever)? (?:a|an|another) ([a-z][\w-]*)(?: you control| an opponent controls)?$/i.exec(head);
+    if (typed && !['creature', 'permanent', 'artifact', 'token', 'source', 'commander', 'player', 'opponent', 'enchantment', 'planeswalker', 'land'].includes(typed[1].toLowerCase()) &&
+        !(subject && creatureTypeNames(subject, ctx.state && computeStatics(ctx.state)).some(n => n.toLowerCase() === typed[1].toLowerCase())))
+      return false;
+  }
+  // EDHREC cluster 141 — a turn qualifier on any trigger: "during your turn"
+  // (Quilled Greatwurm, Kefka), "during an opponent's turn". Read against the
+  // state the event fired in; a probe with no state is not refused.
+  if (ctx.state?.activePlayer && controller) {
+    const t = String(ability.trigger || '');
+    if (/\bduring your turn\b/i.test(t) && ctx.state.activePlayer !== controller) return false;
+    if (/\bduring (?:an|each) opponent['’]s turn\b/i.test(t) && ctx.state.activePlayer === controller) return false;
   }
   // EDHREC — an ENTRY qualifier ("a creature you control with flying
   // enters" — Dragon Tempest; "with power 3 or greater"): the event
@@ -706,7 +767,7 @@ export const turnKeyOf = (state) => {
   return hasSeating(state) ? String(turnOrdinal(state)) : `${state.turnNumber}:${state.activePlayer || ''}${extraTurnTag(state)}`;
 };
 
-const oncePerTurnSpent = (card, ability, state) => {
+export const oncePerTurnSpent = (card, ability, state) => {
   if (!ability?.oncePerTurn) return false;
   const key = turnKeyOf(state);
   return !!key && card?.oncePerTurnFired?.[ability.id] === key;
@@ -872,6 +933,10 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
       lifeLost: ctx.lifeLost,
       // EDHREC — the life just GAINED, for "that much" (Sanguine Bond).
       lifeGained: ctx.lifeGained,
+      // EDHREC cluster 141 — the event's own number for this ability ("that
+      // much", "that many": engine/eventAmount.js), and the counters' count.
+      ...(Number.isFinite(ctx.amount) ? { amount: ctx.amount } : {}),
+      ...(eventAmountOf(eventType, ctx, ability) !== null ? { eventAmount: eventAmountOf(eventType, ctx, ability) } : {}),
       affectedPlayer: ctx.affectedPlayer,
       // EDHREC — the seat a life or draw event happened TO is the seat a
       // "that player" / "they" atom addresses (scope 'damaged' in the
