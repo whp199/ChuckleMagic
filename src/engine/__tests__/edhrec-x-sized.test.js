@@ -81,7 +81,8 @@ describe('the sacrificed creature\'s power', () => {
     const s = twoSeatState({ playerBattlefield: [g, giant('player', 'g'), bear('player', 'b')] });
     const paid = payNonManaCosts(s, ability, g, 'player', { 0: ['player_g'] });
     expect(paid.ok).not.toBe(false);
-    expect(paid.paid.sacrificed).toEqual([{ name: 'Hill Giant', cmc: 4, power: 3, toughness: 3 }]);
+    // EDHREC cluster 140 — the one last-known record (engine/lastKnown.js).
+    expect(paid.paid.sacrificed).toEqual([expect.objectContaining({ name: 'Hill Giant', cmc: 4, manaValue: 4, power: 3, toughness: 3, legendary: false, controller: 'player' })]);
   });
   it('Greater Good draws that many then discards three; Altar of Dementia mills the target that many; no record refuses', () => {
     const gAbility = activatedOf(good('player'));

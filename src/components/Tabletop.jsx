@@ -4604,7 +4604,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const handoff = logs.splice(0, logs.length);
         updated = enterBattlefield(
           { ...updated, logHistory: handoff }, land, 'player',
-          { tokensData }, { tapped: enterTapped ? true : undefined, summoningSickness: false });
+          { tokensData }, { tapped: enterTapped ? true : undefined, summoningSickness: false,
+            // EDHREC cluster 140 — Neoform's "with an additional +1/+1 counter on it".
+            ...(battlefieldSlot?.entryCounters ? { entryCounters: battlefieldSlot.entryCounters } : {}) });
         logs.push(...(updated.logHistory || []));
         updated = { ...updated, logHistory: [] };
         const placed = (updated.playerBattlefield || []).find(c => c.instanceId === land.instanceId);

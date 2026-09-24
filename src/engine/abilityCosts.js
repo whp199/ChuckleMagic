@@ -16,6 +16,8 @@ import { hasCityBlessing } from './ascend';
 
 import { normalizeCounters, activationSummoningSick } from '../services/rules';
 import { computeStatics, effectiveStats } from './statics';
+import { lastKnownRecord } from './lastKnown';
+import { sacrificePreference } from './sacrificePreference';
 import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
@@ -333,12 +335,18 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
     // the least valuable permanent, or the most expensive card in hand.
     // EDHREC cluster 119 — Station's payoff IS the tapped creature's power,
     // so it taps the biggest one; every other tap gives up the smallest.
+    // EDHREC cluster 140 — a sacrifice whose record the effect reads gives up
+    // what the effect wants (engine/sacrificePreference.js), and no sacrifice
+    // gives up the commander while another permanent will do.
+    const prefer = need.atom.kind === 'sacrifice' ? sacrificePreference(ability?.effects, state, side, { activated: true }) : null;
     const rest = candidates
       .filter(c => !legal.includes(c.instanceId))
       .sort((a, b) => need.atom.kind === 'discard'
         ? (b.cmc || 0) - (a.cmc || 0)
         : ability?.keyword === 'station' ? statPower(b, state) - statPower(a, state)
-        : (Number(a.power) || 0) - (Number(b.power) || 0));
+        : prefer ? prefer(a, b)
+        : (need.atom.kind === 'sacrifice' ? Number(!!a.isCommander) - Number(!!b.isCommander) : 0) ||
+          (Number(a.power) || 0) - (Number(b.power) || 0));
 
     chosen[index] = [...legal, ...rest.map(c => c.instanceId)].slice(0, want);
   });
@@ -752,12 +760,10 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         // only moment the answer exists, and carried on the stack item.
         // EDHREC — and its power and toughness as they were at payment
         // (Greater Good's "the sacrificed creature's power").
-        going.forEach(c => { const stats = effectiveStats(state, c); paid.sacrificed.push({
-          name: c.name,
-          cmc: Number.isFinite(Number(c.cmc)) ? Number(c.cmc) : 0,
-          power: Number.isFinite(stats?.power) ? stats.power : 0,
-          toughness: Number.isFinite(stats?.toughness) ? stats.toughness : 0
-        }); });
+        // EDHREC cluster 140 — the whole last-known record, shared with the
+        // spell's additional cost (castPayment.js) and the casualty ledger:
+        // mana value (Birthing Pod, Oswald), legendary, controller.
+        going.forEach(c => paid.sacrificed.push(lastKnownRecord(state, c, side)));
         if (going.length > 0) {
           logs.push(`[Cost] ${who} sacrifices ${going.map(c => `"${c.name}"`).join(', ')}.`);
         }

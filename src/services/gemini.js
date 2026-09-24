@@ -48,6 +48,7 @@ import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, tri
   additionalCastCostOptions, castableFromExile, graveyardCastOptions, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause, entwineManaCost, modalChoiceRange } from '../engine/abilities';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
+import { sacrificePreference, paidStats } from '../engine/sacrificePreference';
 import { isPlaneswalker, loyaltyOf } from '../engine/planeswalkers';
 import { computeStatics, castRestrictionsFor } from '../engine/statics';
 import { liveAttackLimits, blockRoomFor } from '../engine/combatLimits';
@@ -67,7 +68,7 @@ import { chooseOpponent, threatScores } from '../engine/threat';
 import { attackersAimedAt } from '../engine/attackers';
 import { hasBanding } from '../engine/banding';
 import { canTransform, transformFace } from '../engine/transform';
-import { compileAbilities, compiledSpellTargetSpec, warpCostOf, dashCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
+import { compileAbilities, compiledSpellEffects, compiledSpellTargetSpec, warpCostOf, dashCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
 import { countNoteFor } from '../engine/countNotes';
 import { seatOfPermanent } from '../engine/seats';
 import {groupedSpellTargets} from '../engine/groupedTargets';
@@ -239,7 +240,7 @@ const additionalCastPrompt = state => {
     ...seatsOf(state).flatMap(side => ['Exile', 'Graveyard'].flatMap(zone =>
       (state[zoneKey(side, zone)] || []).filter(card => castableFromExile(card, state, 'ai') ||
         resolutionCastAllowed(state, card, 'ai') || (side === 'ai' && zone === 'Graveyard' && graveyardCastOption(card,state,'ai')))))];
-  const seen = new Set(), rows = [], escalateRows = [], replicateRows = [], graveRows = [], handAltRows = [];
+  const seen = new Set(), rows = [], escalateRows = [], replicateRows = [], graveRows = [], handAltRows = [], plainRows = [];
   for (const card of cards) {
     if (seen.has(card.instanceId)) continue;
     seen.add(card.instanceId);
@@ -294,7 +295,26 @@ const additionalCastPrompt = state => {
       if(options.length)graveRows.push(`[ID: ${card.instanceId}] "${card.name}": ${JSON.stringify(options.map(o=>({graveyardMode:o.id,keyword:o.keyword,mana:o.cost,additionalCosts:o.additionalCosts||[],...(o.faceName?{castsFace:o.faceName,faceText:o.faceText}:{}),exilesAfterCasting:o.exileOnResolve})))}`);
     }
     const groups = additionalCastCostOptions(card, state, 'ai');
-    if (!groups.length) continue;
+    if (!groups.length) {
+      // EDHREC cluster 140 — a plain additional sacrifice the spell reads
+      // (Fling's power, Nasty End's legend, Neoform's mana value): the model
+      // names the creature; without sacrificeIds the executor picks for it.
+      const sacrifice = compileAbilities(card).filter(a => a.kind === 'additionalCost').flatMap(a => a.costs || [])
+        .find(c => c.kind === 'sacrifice' && !c.self && (c.count ?? 1) === 1);
+      const effects = compiledSpellEffects(card).flatMap(a => a.effects || []);
+      if (sacrifice && sacrificePreference(effects, state, 'ai')) {
+        const type = String(sacrifice.filter || 'creature').toLowerCase().replace(/s$/, '');
+        const statics = computeStatics(state);
+        const ids = (state.aiBattlefield || []).filter(c => c.instanceId !== card.instanceId && !c.phasedOut &&
+          (type === 'permanent' || effectiveTypeLine(c, statics).toLowerCase().includes(type))).map(c => c.instanceId);
+        const stats = paidStats(effects);
+        const reads = effects.some(e => Number.isFinite(e.legendaryInstead)) ? 'whether it was legendary'
+          : effects.some(e => e.kind === 'search') ? 'its mana value (the search asks for one more)'
+          : stats.length > 1 ? `its ${stats.join(' and ')}` : `its ${stats[0]} (X = that ${stats[0]})`;
+        plainRows.push(`[ID: ${card.instanceId}] "${card.name}": sacrificeIds: choose 1 from ${JSON.stringify(ids)}; the spell reads ${reads}.`);
+      }
+      continue;
+    }
     rows.push(`[ID: ${card.instanceId}] "${card.name}"`);
     for (const group of groups) {
       rows.push(`  Additional cost ${group.choiceIndex}:`);
@@ -306,6 +326,9 @@ const additionalCastPrompt = state => {
       }
     }
   }
+  const plainSacrifices = plainRows.length ? `\n\n-- SACRIFICES THE SPELL READS (AI) --
+These spells sacrifice a creature as they are cast and read what it was. Put the chosen creature's id in CAST_SPELL's sacrificeIds (a cost, not a target).
+${plainRows.join('\n')}` : '';
   const alternatives = rows.length ? `\n\n-- ADDITIONAL CAST COST CHOICES (AI) --
 For these cards, CAST_SPELL must include additionalCostChoices as an array of option indexes, one per additional cost in printed order. Choose only available options. Also provide sacrificeIds or discardIds when the chosen option lists them; these are cost payments, not targets. For example, additionalCostChoices: [2] selects option 2 of the first additional cost.
 These costs are paid even when the spell's mana cost is waived. Do not discard the spell itself or a land you already plan to play, and do not sacrifice one permanent twice to pay both mana and an additional cost. Preserve enough life after all mana and life payments.
@@ -314,7 +337,7 @@ ${rows.join('\n')}` : '';
 Choose useful legal modes first, then include chosenModes, their targetCardIds in printed mode order, and tapIds on CAST_SPELL. For one, two, or three modes with a one-creature escalate cost, provide exactly zero, one, or two distinct tapIds. These creatures must be untapped and under your control; summoning-sick creatures can pay this cost. Do not use the same creature to tap for mana and to pay escalate. Mana already floated remains available. If mana and taps cannot be paid together, choose fewer modes. Escalate is still paid when the spell is cast without paying its mana cost.
 ${escalateRows.join('\n')}` : '';
   const handAlternatives = handAltRows.length ? `\n\n-- CHEAPER CASTS FROM YOUR HAND (AI) --\nOptional: without the flag the card is cast for its mana cost as usual.\n${handAltRows.join('\n')}` : '';
-  return alternatives + escalation + handAlternatives + (graveRows.length?`\n\n-- GRAVEYARD CASTING (AI) --\nUse CAST_SPELL with one listed graveyardMode. Pay its mana and additional costs; exileIds must be other cards in your own graveyard, discardIds must be lands in your hand. Escape and flashback cannot combine with another alternative cost. Retrace and normal permissions follow normal casting timing.\n${graveRows.join('\n')}`:'') + (replicateRows.length?`\n\n-- REPLICATE CAST COSTS (AI) --\n${replicateRows.join('\n')}`:'');
+  return alternatives + plainSacrifices + escalation + handAlternatives + (graveRows.length?`\n\n-- GRAVEYARD CASTING (AI) --\nUse CAST_SPELL with one listed graveyardMode. Pay its mana and additional costs; exileIds must be other cards in your own graveyard, discardIds must be lands in your hand. Escape and flashback cannot combine with another alternative cost. Retrace and normal permissions follow normal casting timing.\n${graveRows.join('\n')}`:'') + (replicateRows.length?`\n\n-- REPLICATE CAST COSTS (AI) --\n${replicateRows.join('\n')}`:'');
 };
 
 

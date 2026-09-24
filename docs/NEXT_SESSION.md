@@ -1,5 +1,40 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.30.0: cluster 140 — what a sacrifice took
+(2026-09-24).** [The milestone](milestones/edhrec-sacrificed-140.md):
+- **One record.** A spell's additional sacrifice and an activated sacrifice
+  cost record the same last-known record as the casualty ledger
+  (`lastKnownRecord`: power and toughness with counters and anthems, mana
+  value, legendary, controller, owner); the spell rung passes `costPaid`.
+- **The readers.** Fling and Kazuul's Fury (the target chosen at cast), Life's
+  Legacy, Momentous Fall, Nasty End (`legendaryInstead`), Sacrifice's mana,
+  Birthing Pod, Neoform and Oswald (`mvExact: 'X'` + `mvFromSacrifice`;
+  Neoform's `entryCounters`), Jarad, Dina (named by its own name), Syr Ginger
+  and Conclave Mentor ("its power", `bindItsStat`), Chatterfang's +X/-X.
+- **The gate.** "(You may) sacrifice another creature. (If you do,) …" asked
+  as it resolves (`engine/sacrificeGate.js`, resume key `sacrificeGate`):
+  Disciple of Bolas and Freyalise, Ruthless Technomancer, Sephiroth; Nissa,
+  Voice of Zendikar's −7 on the way.
+- **Seats.** One pick rule (`engine/sacrificePreference.js`): the smallest
+  creature worth giving up (3+), never a draw past the library, the commander
+  last; Fling only for a kill; mana-only sacrifice spells held; sized
+  activated payoffs weighed (Syr Ginger at 10 life, Jarad for a kill, Greater
+  Good past its discards). A model is shown what the spell reads.
+- **Bug fixed.** A human's Neoform lost its +1/+1 counter on the table's
+  deferred entry path (`completeLibraryEntry`).
+
+Two reviewers found the engine seat drawing past its library, the wrong
+creature given up by several picks, the newly read Syr Ginger and Jarad fired
+for nothing (Jarad with the commander), Craterhoof flung at a full-life face,
+and template and prompt nits; all fixed with tests.
+
+Validation: 12,237 passing tests plus one expected failure across 665 files
+(31 new). The fixed audit gains Disciple of Freyalise (977/1,000,
+1,782/1,825); the live top 3,000 reads 2,386/3,000 and 4,710/5,935 (+14
+cards, +18 rows, no regression); the supplied corpus and presets are
+unchanged. Six scenes were driven; four-seat Practice pods passed in 89 s and
+90 s. Next: cluster 141, event amounts ("that much", "that many").
+
 **Development checkpoint after 0.30.0: cluster 139 — the casualty ledger
 (2026-09-24).** [The milestone](milestones/edhrec-casualties-139.md):
 - **One record of what left.** A removal tagged `casualtyKey` writes a

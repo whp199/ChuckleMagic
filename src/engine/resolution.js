@@ -46,6 +46,7 @@ import {resolveCycleCounters} from './cycleCounterResolution';
 import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
 import { soleRevealPiles,soleRollTokensPass,soleMillReanimate,soleTemptingOffer,soleVoidPlay } from './abilities';
 import {resolveMillReanimate} from './millReanimate';
+import {sacrificeGateOf,resolveSacrificeGate} from './sacrificeGate';
 import {resolveTemptingOffer} from './temptingOffer';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
 import {resolveGraveyardExileGate} from './graveyardExileGate';
@@ -302,7 +303,9 @@ const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, pr
     count: spec.amount === 'any'
       ? Math.max(1, (state[zoneKey(seat, 'Library')] || []).filter(c => matchesSearchFilter(c, spec.filter, computeStatics(state))).length)
       : (spec.amount || 1),
-    tapped: spec.tapped
+    tapped: spec.tapped,
+    // EDHREC cluster 140 — Neoform's "with an additional +1/+1 counter on it".
+    ...(spec.entryCounters ? { entryCounters: spec.entryCounters } : {})
   }]
 });
 
@@ -1490,7 +1493,8 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
       // back RELABELLED through `chairUpdate`. Pinned in
       // `__tests__/ai-search-log.test.js`; no deterministic scenario
       // reaches this rung, so the seven baseline logs are unchanged.
-      updated = enterBattlefield({ ...updated, logHistory: logs.splice(0, logs.length) }, pick, searcher, ctx, { tapped: spec.tapped, summoningSickness: true });
+      updated = enterBattlefield({ ...updated, logHistory: logs.splice(0, logs.length) }, pick, searcher, ctx, { tapped: spec.tapped, summoningSickness: true,
+        ...(spec.entryCounters ? { entryCounters: spec.entryCounters } : {}) });
       logs.push(...(updated.logHistory || []));
       updated = { ...updated, logHistory: [] };
       logs.push(`${Z.label} searches their library and puts "${pick.name}" onto the battlefield${spec.tapped ? ' tapped' : ''}.`);
@@ -1683,7 +1687,15 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
   if (shape.fromCost === 'sacrificedMv') {
     const sacrificed = item?.costPaid?.sacrificed || [];
     if (sacrificed.length === 0) return null;
-    return sacrificed.reduce((best, c) => Math.max(best, Number(c.cmc) || 0), 0);
+    return sacrificed.reduce((best, c) => Math.max(best, Number(c.manaValue ?? c.cmc) || 0), 0);
+  }
+  // EDHREC cluster 140 — Fling and Kazuul's Fury: "damage equal to the
+  // sacrificed creature's power", as it was at payment.
+  if (shape.fromCost === 'sacrificedPower' || shape.fromCost === 'sacrificedToughness') {
+    const sacrificed = item?.costPaid?.sacrificed || [];
+    const stat = shape.fromCost === 'sacrificedPower' ? 'power' : 'toughness';
+    if (sacrificed.length === 0 || sacrificed.some(c => !Number.isFinite(c[stat]))) return null;
+    return Math.max(0, sacrificed.reduce((n, c) => n + c[stat], 0));
   }
   return null;
 };
@@ -2128,6 +2140,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(lookChoose)return resolveLookChooseGraveyard(state,item,lookChoose,ctx);
   const millReanimate=soleMillReanimate(card.ability?[card.ability]:compiledSpellEffects(card));
   if(millReanimate)return resolveMillReanimate(state,item,millReanimate,ctx);
+  // EDHREC cluster 140 — the resolution-time sacrifice gate (the Disciples).
+  const sacrificeGate=card.isTrigger?sacrificeGateOf(card.ability):null;
+  if(sacrificeGate)return resolveSacrificeGate(state,item,sacrificeGate,ctx);
   const sacrificeRoll=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='sacrificeRollReanimate')?.effects[0];
   if(sacrificeRoll)return resolveSacrificeRoll(state,item,sacrificeRoll,ctx);
   const emblem=anthemEmblemShape(card.ability);
@@ -6369,6 +6384,14 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // overloaded text (Winds of Abandon), as the generic spell rung does.
         : (!card.isAbility && !card.isTrigger ? (card.isOverloaded ? (overloadEffects(card) || []) : compiledSpellEffects(card)) : []);
     let spec = soleSearchSpec(searchAbilities);
+    // EDHREC cluster 140 — "mana value equal to 1 plus the sacrificed
+    // creature's mana value" (Birthing Pod, Neoform, Oswald): exact, off the
+    // one paid record; no record is no search.
+    if (spec?.filter?.mvExact === 'X') {
+      const paid = item.costPaid?.sacrificed, mv = Number(paid?.[0]?.manaValue ?? paid?.[0]?.cmc);
+      if (spec.filter.mvFromSacrifice == null || paid?.length !== 1 || !Number.isFinite(mv)) return {handled:false};
+      spec = {...spec,filter:{...spec.filter,mvExact:Math.max(0,mv + spec.filter.mvFromSacrifice)}};
+    }
     if (spec?.filter?.mvMax === 'X') {
       const paid = item.costPaid?.sacrificed;
       if (spec.filter.mvFromSacrifice != null && (paid?.length !== 1 || !Number.isFinite(paid[0].manaValue))) return {handled:false};
@@ -6777,6 +6800,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // the Swine); single-target atoms still read `targetId`.
       const mutations = [...gift.mutations, ...spellAbilities.flatMap(ability =>
         toMutations(ability, { controller, sourceCard: card, targetId, targetIds: item.targetCardIds || null, state,
+          // EDHREC cluster 140 — what the spell's additional cost took (Life's
+          // Legacy's draw sized by the sacrificed creature's power).
+          costPaid: item.costPaid || null,
           castBy:card.isCopy&&!item.castFrom?null:item.castBy??controller,
           // EDHREC cluster 65 — the cast facts a conditional spell reads.
           castFrom: item.castFrom ?? null, castDuringOwnMain: !!item.castDuringOwnMain }))];

@@ -155,15 +155,25 @@ const probeSourceFor = (card) =>
 // EDHREC — and a FIXED sacrifice cost ("Sacrifice a creature:"), which the
 // game records the same way, power and toughness included (Greater Good's
 // "the sacrificed creature's power").
-const probeCostPaidFor = (ability, engine) =>
+// EDHREC cluster 140 — the paid record the game keeps (engine/lastKnown.js):
+// every field a reader may ask, as a nonlegendary 2/2 of mana value 2.
+const PROBE_SACRIFICED = { instanceId: 'probe_sacrificed', name: 'Probe', manaValue: 2, cmc: 2, power: 2, toughness: 2,
+  typeLine: 'Creature — Bear', legendary: false, isToken: false, controller: 'player', owner: 'player' };
+// A spell's additional sacrifice is its own compiled clause; the spell's
+// ability carries no cost, so the card is asked.
+const additionalSacrifice = (card, engine) => !!card && engine.abilities.compileAbilities(card)
+  .some(a => a.kind === 'additionalCost' && (a.costs || []).some(c => c.kind === 'sacrifice'));
+const probeCostPaidFor = (ability, engine, card = null) =>
   // EDHREC cluster 119 — Station's tap: the creature the game records.
   ability?.keyword === 'station' ? { sacrificed: [], tapped: ['probe_c1'], tappedPowers: { probe_c1: 2 } }
   : engine.abilities.hasVariableCountCost?.(ability)
-    ? { sacrificed: [{ name: 'Probe', cmc: 2, power: 2, toughness: 2 }, { name: 'Probe', cmc: 2, power: 2, toughness: 2 }], tapped: ['probe_c1', 'probe_t1'] }
+    ? { sacrificed: [PROBE_SACRIFICED, { ...PROBE_SACRIFICED, instanceId: 'probe_sacrificed_2' }], tapped: ['probe_c1', 'probe_t1'] }
     : (ability?.costs || []).some(c => c.kind === 'exile')
       ? { sacrificed: [], tapped: [], exiled: [{ instanceId: 'probe_exiled_cost', name: 'Probe Artifact', typeLine: 'Artifact', manaCost: '{3}', cmc: 3, rulesText: '' }] }
-      : (ability?.costs || []).some(c => c.kind === 'sacrifice' && !c.self)
-        ? { sacrificed: [{ name: 'Probe', cmc: 2, power: 2, toughness: 2 }], tapped: [] }
+      // EDHREC cluster 140 — a self-sacrifice records the source too (Syr
+      // Ginger's "its power"), and a spell's additional sacrifice (Fling).
+      : (ability?.costs || []).some(c => c.kind === 'sacrifice') || (ability?.kind === 'spell' && additionalSacrifice(card, engine))
+        ? { sacrificed: [PROBE_SACRIFICED], tapped: [] }
         : null;
 
 // Some atoms read the BOARD rather than the text — Windfall's redraw count is
@@ -336,7 +346,7 @@ const classify = (card, engine) => {
         // 0.7.19 — a payment record, ONLY for an ability whose cost list
         // carries a controller-sized 'X' (the shared hasVariableCountCost
         // answer): the game always records one before such an effect resolves.
-        costPaid: probeCostPaidFor(ability, engine),
+        costPaid: probeCostPaidFor(ability, engine, card),
         ...(ability.costs?.some(c=>c.kind==='mana'&&c.cost.x>0)?{xValue:3}:{})
       }).length;
     } catch {
@@ -580,7 +590,9 @@ const classify = (card, engine) => {
     // (any-target damage, target-player draw-and-lose). Taught in the same
     // commit as the rung, asked of the shared shape answers it reads.
     if (compiled.length === 1 && (engine.abilities.soleTargetPlayerDrawLose?.(compiled[0]) ||
-        Number.isFinite(engine.abilities.soleAnyTargetDamage?.(compiled[0])?.amount))) {
+        Number.isFinite(engine.abilities.soleAnyTargetDamage?.(compiled[0])?.amount) ||
+        // EDHREC cluster 140 — damage sized by the additional sacrifice (Fling).
+        (/^sacrificed/.test(engine.abilities.soleAnyTargetDamage?.(compiled[0])?.fromCost || '') && additionalSacrifice(card, engine)))) {
       return { bucket: 'spellExecutes', executable: true };
     }
     // 0.8.1 — an X-target spell (Curse of the Swine) emits only once the cast
@@ -937,7 +949,7 @@ const classifyFaceAbilities = (card, engine) => {
         // having done nothing.
         damage: 3, lifeLost: 3, lifeGained: 3, affectedPlayer: 'ai', subject: card, subjectController: 'ai',
         // 0.7.19 — see the card-level probe: only where the game records one.
-        costPaid: probeCostPaidFor(ability, engine),
+        costPaid: probeCostPaidFor(ability, engine, card),
         ...(ability.costs?.some(c=>c.kind==='mana'&&c.cost.x>0)?{xValue:3}:{})
       }).length;
     } catch {
@@ -1213,7 +1225,8 @@ const classifyFaceAbilities = (card, engine) => {
     // resolution.js spell block serves. Only a SPELL clause: the trigger and
     // activated forms are `decision` rows above.
     if (a.kind === 'spell' && (A.soleTargetPlayerDrawLose?.(a) ||
-        Number.isFinite(A.soleAnyTargetDamage?.(a)?.amount))) {
+        Number.isFinite(A.soleAnyTargetDamage?.(a)?.amount) ||
+        (/^sacrificed/.test(A.soleAnyTargetDamage?.(a)?.fromCost || '') && additionalSacrifice(card, engine)))) {
       return { text, served: true, by: 'decision' };
     }
     if (A.soleModalClause?.(card) && a.kind === 'modal') return { text, served: true, by: 'modal' };

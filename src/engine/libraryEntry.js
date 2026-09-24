@@ -43,6 +43,8 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
     eligibleHosts: data.eligibleHosts || data.overrides?.eligibleHosts || auraEntryHostRefs(state)};
   const battlefieldSlot = request.slotConfig?.find(slot => slot.id === 'battlefield');
   if (overrides.tapped === undefined && battlefieldSlot?.tapped !== false) overrides.tapped = true;
+  // EDHREC cluster 140 — Neoform's "with an additional +1/+1 counter on it".
+  if (overrides.entryCounters === undefined && battlefieldSlot?.entryCounters) overrides.entryCounters = battlefieldSlot.entryCounters;
   let before = {...state, isSearchingLibrary: false};
   const plan = prepareBattlefieldBatch(before, candidates, controller, ctx, overrides);
   if (plan.choice || plan.cloneChoice) {

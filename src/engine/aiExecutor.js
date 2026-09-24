@@ -12,6 +12,7 @@ import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
 import { payManaPool, applyManaTapPlan, manaSpentFor } from './manaPool';
 import { rememberAbilityGraveyardTarget, zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
+import { sacrificePreference } from './sacrificePreference';
 import {sequencedTargetSpecs} from './abilities';
 import {sequencedTargetLegal} from './sequencedTargets';
 import { resolutionCastAllowed } from './resolutionCastPermission';
@@ -62,7 +63,7 @@ import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, manaAbilityRide
 import {counterManaShape} from './counterMana';
 import {allocatedManaShape} from './allocatedMana';
 import {requestCounterMana,allocateMana,requestAllocatedMana,automaticManaAllocation,validManaAllocation} from './manaAllocation';
-import { replaceMutation } from './replacements';
+import { replaceMutation, effectiveTypeLine } from './replacements';
 import { emitEvent, emitActivatedAbility,stackPendingTappedTriggers,orderSimultaneousTriggers } from './events';
 import {orderNewControllerTriggers} from './triggerOrder';
 import {enterPlayedLand} from './landPlay';
@@ -74,7 +75,7 @@ import { observeTargetEvents } from './targetEvents';
 import { effectiveCost, computeStatics } from './statics';
 import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
-import { compiledSpellTargetSpec } from './abilities';
+import { compiledSpellTargetSpec, compiledSpellEffects } from './abilities';
 import { manuallyActivatedAbilities, activationSource, handActivatableAbilities, manaCostOf, describeCost, validateAdditionalCastPayment, additionalCastManaCost, castDiscardSelection, graveyardCastOption, canCastFree, castableFromExile, castCostUnderPermission } from './abilities';
 import { fixedTargetSelection } from './fixedTargets';
 import {groupedSpellTargets, groupedTargetSelection} from './groupedTargets';
@@ -398,6 +399,20 @@ export const applyAiAction = (state, action, ctx = {}) => {
         }
         // Validate every selected cost before mana payment or the sandbox
         // shortcut. Sandbox forgives mana, never the printed additional cost.
+        // EDHREC cluster 140 — a model that names no creature for an
+        // additional sacrifice the spell reads (Fling) pays with the one the
+        // practice seat would choose, never simply the smallest.
+        if (!action.sacrificeIds?.length && !action.additionalCostChoices?.length) {
+          const prefer = sacrificePreference(compiledSpellEffects(card).flatMap(a => a.effects || []), updated, 'ai');
+          const plain = prefer && compileAbilities(card).filter(a => a.kind === 'additionalCost').flatMap(a => a.costs || [])
+            .find(c => c.kind === 'sacrifice' && !c.self && (c.count ?? 1) === 1);
+          if (plain) {
+            const type = String(plain.filter || 'creature').toLowerCase().replace(/s$/, '');
+            const pick = (updated.aiBattlefield || []).filter(c => c.instanceId !== card.instanceId && !c.phasedOut &&
+              (type === 'permanent' || effectiveTypeLine(c, computeStatics(updated)).toLowerCase().includes(type))).sort(prefer)[0];
+            if (pick) action = { ...action, sacrificeIds: [pick.instanceId] };
+          }
+        }
         const castPayment = validateAdditionalCastPayment(card, updated, 'ai', action, { checkTarget: true });
         if (!castPayment.ok) {
           logs.push(`[Validator] Blocked AI casting "${card.name}": ${castPayment.reason}`);

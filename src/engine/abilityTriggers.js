@@ -809,6 +809,8 @@ export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
     // (Combustible Gearhulk).
     if ((ability.effects || []).some(e =>
       e.kind === 'payGate' || e.kind === 'ifYouDo' || e.kind === 'keepSacrifice' ||
+      // EDHREC cluster 140 — the resolution-time sacrifice gate.
+      e.kind === 'sacrificeGate' ||
       // Deck D — the upkeep ransom (Piru): the rung asks, or pays and keeps.
       e.kind === 'sacrificeUnlessPay' ||
       e.kind === 'damageSubjectPower' || e.kind === 'targetPlayerDrawLose' ||

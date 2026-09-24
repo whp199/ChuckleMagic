@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 139
+# EDHREC gaps after cluster 140
 
-The fixed top-1,000 audit has 37 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 36 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -489,7 +489,22 @@ Next: what a sacrifice took (Fling, Kazuul's Fury, Life's Legacy, Momentous
 Fall, Nasty End, Sacrifice, Neoform, Birthing Pod, Oswald Fiddlebender, Jarad,
 Dina, Disciple of Bolas and Freyalise, Ruthless Technomancer).
 
-The fixed set now has 976 executable buckets and 1,781/1,825 served rows
+[Cluster 140](milestones/edhrec-sacrificed-140.md) serves **what a sacrifice
+took** — a spell or ability reading the permanent its sacrifice gave up, as
+it last existed:
+- its power or toughness (Fling, Kazuul's Fury, Life's Legacy, Momentous
+  Fall, Jarad, Dina, Syr Ginger, Conclave Mentor), whether it was legendary
+  (Nasty End), its mana value (Sacrifice, and Birthing Pod, Neoform and
+  Oswald's exact search);
+- Chatterfang's +X/-X;
+- the gate that sacrifices as the ability resolves (Disciple of Bolas and
+  Freyalise, Ruthless Technomancer, Sephiroth).
+
+The fixed set gains Disciple of Freyalise; the live top 3,000 reads
+2,386/3,000 and 4,710/5,935. Next: event amounts ("that much", "that many":
+Hornet Nest, Simic Ascendancy, Quilled Greatwurm, Power Fist).
+
+The fixed set now has 977 executable buckets and 1,782/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).

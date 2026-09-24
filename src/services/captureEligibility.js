@@ -511,6 +511,19 @@ const knownRequest = (state, key, request) => {
         request.cards.every(c => field.some(live => live.instanceId === c.instanceId && live.name === c.name)) &&
         Array.isArray(data.previousStack) && Array.isArray(data.continuations) && data.continuations.every(mutationStep);
     }
+    // EDHREC cluster 140 — the sacrifice gate (the Disciples): one of the
+    // human's own other creatures, still on its battlefield, the item and the
+    // gate's effect plain records, "may" matching the minimum.
+    if (request.resumeKey === 'sacrificeGate') {
+      const data = request.payload, field = state[zoneKey(request.controller, 'Battlefield')] || [];
+      return human(request.controller) && request.who === request.controller && request.audience === request.controller &&
+        request.kind === 'cards' && request.max === 1 && record(data) && record(data.item) && record(data.gate) &&
+        data.gate.kind === 'sacrificeGate' && Array.isArray(data.gate.then) && data.gate.then.every(record) &&
+        request.min === (data.gate.optional ? 0 : 1) && distinct(data.candidateIds) && choiceCards(request) &&
+        request.cards.length === data.candidateIds.length &&
+        request.cards.every(c => data.candidateIds.includes(c.instanceId) && field.some(live => live.instanceId === c.instanceId && live.name === c.name)) &&
+        request.remainingSeats?.length === 0 && request.answers?.length === 0;
+    }
     // EDHREC cluster 139 — Starfall Invocation's return: one of the human's
     // own creature cards, each still in its graveyard, the continuations
     // well-formed.

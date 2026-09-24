@@ -16,6 +16,7 @@ import { zoneTargetCandidates, graveyardTargetSpec, graveyardExileRiderShape } f
 import { solePutFromHandShape, resolveXAmount, LIVE_COUNT_KINDS, toMutations, CASUALTY_X_KINDS } from '../engine/abilities';
 import { wipeTakes, isPermanentCard } from '../engine/mutations';
 import { casualtyMatches } from '../engine/lastKnown';
+import { sacrificePreference, drawsPastLibrary, sizedStat, sacrificedSize, WORTH } from '../engine/sacrificePreference';
 import { liveCountAtoms } from '../engine/countNotes';
 import { creatureTypeNames } from '../engine/creatureTypeEffects';
 import { putCandidates, aiPutPick } from '../engine/handPuts';
@@ -48,7 +49,7 @@ import { liveAttackLimits, attackLimitError } from '../engine/combatLimits';
 import { hasBanding } from '../engine/banding';
 import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes, modeVeto } from './modeChoice';
-import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, candidatesFor as candidatesForCost } from '../engine/abilityCosts';
+import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, costNeeds, candidatesFor as candidatesForCost } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
 import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
 import { effectiveStats, staticClauses } from '../engine/statics';
@@ -95,12 +96,53 @@ function* combinations(items, count, start = 0, picked = []) {
   }
 }
 
+// EDHREC cluster 140 — damage sized by the creature a spell sacrificed
+// (Fling), and the opponent X of it finishes: the one with the least life
+// the spell may target, or null.
+const costSizedDamage = card => compiledSpellEffects(card).some(a => (a.effects || []).some(e =>
+  e.kind === 'damage' && /^sacrificed(?:Power|Toughness)$/.test(e.amountFromCost || '')));
+const lethalDamageTarget = (state, card, x) => {
+  if (!(x > 0)) return null;
+  const life = c => Number(state[zoneKey(c.instanceId, 'Life')]) || 0;
+  return zoneTargetCandidates(state, compiledSpellTargetSpec(card), 'ai')
+    .filter(c => c.isPlayerTarget && c.instanceId !== 'ai' && life(c) <= x)
+    .sort((a, b) => life(a) - life(b))[0] || null;
+};
+
 // Rank the printed alternatives by what this board can afford to give up.
 // Keep several possible sacrifices: the cheapest creature may be needed as a
 // self-sacrificing mana source, in which case another payment must be tried.
 const additionalCastPlans = (card, state) => {
   const groups = additionalCastCostOptions(card, state, 'ai');
-  if (!groups.length) return [{ selection: {}, score: 0 }];
+  if (!groups.length) {
+    // EDHREC cluster 140 — a plain additional sacrifice whose record the spell
+    // reads (Fling's power, Nasty End's legend, Neoform's mana value): the
+    // seat names what it gives up; otherwise the validator's least valuable.
+    const atom = compileAbilities(card).filter(a => a.kind === 'additionalCost').flatMap(a => a.costs || [])
+      .find(c => c.kind === 'sacrifice' && !c.self && (c.count ?? 1) === 1);
+    const effects = compiledSpellEffects(card).flatMap(a => a.effects || []);
+    // A spell that only adds mana (Sacrifice) is a ritual this seat has no
+    // plan for: a creature given up for mana that empties.
+    if (atom && effects.length && effects.every(e => e.kind === 'mana')) return [];
+    const prefer = atom ? sacrificePreference(effects, state, 'ai') : null;
+    if (!prefer) return [{ selection: {}, score: 0 }];
+    const statics = computeStatics(state), type = String(atom.filter || 'creature').toLowerCase().replace(/s$/, '');
+    const pool = (state.aiBattlefield || []).filter(c => c.instanceId !== card.instanceId && !c.phasedOut &&
+      (type === 'permanent' || effectiveTypeLine(c, statics).toLowerCase().includes(type))).sort(prefer);
+    // Damage sized by it (Fling, Kazuul's Fury) only to finish an opponent:
+    // the smallest creature that does, or the spell is held.
+    if (costSizedDamage(card)) {
+      const lethal = pool.filter(c => lethalDamageTarget(state, card, sacrificedSize(effects, state, c)))
+        .sort((a, b) => Number(!!a.isCommander) - Number(!!b.isCommander) || sacrificedSize(effects, state, a) - sacrificedSize(effects, state, b));
+      return lethal.length ? [{ selection: { sacrificeIds: [lethal[0].instanceId] }, score: 0 }] : [];
+    }
+    const pick = pool[0];
+    // A draw the library cannot pay is not cast at all (Life's Legacy), nor a
+    // payoff too small to be worth a card and a creature (a 1/1 for one card).
+    if (pick && (drawsPastLibrary(effects, state, 'ai', pick) ||
+      (sizedStat(effects) && sacrificedSize(effects, state, pick) < WORTH))) return [];
+    return [{ selection: pick ? { sacrificeIds: [pick.instanceId] } : {}, score: 0 }];
+  }
   const landCount = (state.aiBattlefield || []).filter(c => /\bland\b/i.test(c.typeLine || '')).length;
   const valueOf = (candidate, kind) => {
     if (kind === 'discard') {
@@ -518,6 +560,30 @@ const abilityValue = (ability,state,source) => {
       const x = resolveXAmount(counted.xFrom, { state, controller: 'ai', sourceCard: source });
       const pays = (ability.costs || []).some(c => c.kind === 'sacrifice' || c.kind === 'discard');
       if (!Number.isFinite(x) || x < 1 || (x <= 1 && pays)) return 0;
+    }
+  }
+  // EDHREC cluster 140 — a payoff sized by what its sacrifice cost takes
+  // (Syr Ginger's life, Jarad's drain, Greater Good's cards), weighed with
+  // the creature autoCostChoices would give up: nothing at a size of 0 or
+  // for the commander; a drain only when it finishes an opponent, or paid
+  // with a token; life only when the seat is at 10 or less; cards only past
+  // the discards that follow.
+  if (state && ability.kind !== 'loyalty' && sizedStat(ability.effects)) {
+    const sacrifice = (ability.costs || []).find(c => c.kind === 'sacrifice');
+    if (sacrifice) {
+      const index = costNeeds(ability, source).findIndex(n => n.atom.kind === 'sacrifice');
+      const id = sacrifice.self ? source?.instanceId : autoCostChoices(state, ability, source, 'ai')[index]?.[0];
+      const given = sacrifice.self ? source : (state.aiBattlefield || []).find(c => c.instanceId === id);
+      const x = given ? sacrificedSize(ability.effects, state, given) : 0;
+      if (!(x > 0)) return 0;
+      const effects = ability.effects || [];
+      const drain = effects.find(e => e.kind === 'life' && e.sign < 0);
+      if (drain) return opponentsOf(state, 'ai').some(seat => (Number(state[zoneKey(seat, 'Life')]) || 0) <= x) ? 6
+        : given.isToken && !given.isCommander && x >= 2 ? 2 : 0;
+      if (given.isCommander) return 0;
+      if (effects.some(e => e.kind === 'life' && e.sign > 0)) return (Number(state.aiLife) || 0) <= 10 ? 3 : 0;
+      const discards = effects.filter(e => e.kind === 'discard').reduce((n, e) => n + (Number(e.amount) || 0), 0);
+      if (effects.some(e => e.kind === 'draw')) return x > discards ? 4 : 0;
     }
   }
   // Loyalty abilities are free value once per turn; a plus ability that also
@@ -1348,7 +1414,12 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         }
         if(compiledSpellTargetSpec(card)?.zone==='damageTargets'){
           const candidates=zoneTargetCandidates(gameState,compiledSpellTargetSpec(card),'ai');
-          const target=candidates.find(c=>c.isPlayerTarget&&c.instanceId!=='ai')||candidates.find(c=>c.owner!=='ai');
+          // EDHREC cluster 140 — damage sized by the creature it sacrificed
+          // (Fling) goes at the opponent it finishes, as additionalCastPlans
+          // chose it.
+          const given=costSizedDamage(card)?(gameState.aiBattlefield||[]).find(c=>c.instanceId===castChoices.sacrificeIds?.[0]):null;
+          const target=costSizedDamage(card)?(given&&lethalDamageTarget(gameState,card,sacrificedSize(compiledSpellEffects(card).flatMap(a=>a.effects||[]),gameState,given)))
+            :candidates.find(c=>c.isPlayerTarget&&c.instanceId!=='ai')||candidates.find(c=>c.owner!=='ai');
           if(!target)continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardId:target.instanceId,...castChoices});
         } else if (compiledSpellTargetSpec(card)?.zone==='graveyard') {

@@ -5,7 +5,7 @@ import { pushSpellToStack, orderSimultaneousTriggers } from './events';
 import { orderNewControllerTriggers } from './triggerOrder';
 import { additionalCostSpellTargetSpec, fixedSpellTargetSpec, sequencedSpellTargetSpecs } from './abilities';
 import { findPermanent } from './seats';
-import {spellManaValue} from './delayedMana';
+import { lastKnownRecord } from './lastKnown';
 import { selfFlashClause } from './castingTiming';
 import { isMainPhase } from './phases';
 
@@ -27,9 +27,12 @@ export const pushPaidSpellToStack = (state, stackItem, {
   }
   // Record the additional sacrifice before any cost removes its object.
   // Resolution must not infer its mana value from a later graveyard card.
+  // EDHREC cluster 140 — the whole last-known record (engine/lastKnown.js):
+  // "the sacrificed creature's power" (Fling), its toughness (Momentous
+  // Fall), whether it was legendary (Nasty End), as it was at payment.
   const sacrificed = [...new Set(costMutations.filter(m => m.type === 'SACRIFICE_ALL').flatMap(m => m.filter?.cardIds || []))]
-    .map(id => findPermanent(state,id)?.card).filter(Boolean)
-    .map(card => ({instanceId:card.instanceId,manaValue:spellManaValue({...card,xValue:0})}));
+    .map(id => findPermanent(state,id)).filter(Boolean)
+    .map(({card,seat}) => lastKnownRecord(state,card,seat));
   if (sacrificed.length) stackItem = {...stackItem, costPaid:{...(stackItem.costPaid || {}),sacrificed}};
   if (fixedSpellTargetSpec(stackItem.card,state,stackItem.controller)?.action === 'grantAttackToken') stackItem = {...stackItem,
     fixedTargetRefs:(stackItem.targetCardIds || []).map(cardId => ({cardId,enteredAt:findPermanent(state,cardId)?.card.enteredAt ?? null}))};

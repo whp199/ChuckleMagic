@@ -339,6 +339,10 @@ export const parseXDescriptor = (definition) => {
   // toughness among creatures you control" (Last March of the Ents),
   // "creature(s) you control with a +1/+1 counter on it" (Inspiring Call).
   if (/^the sacrificed creature['’]s power$/i.test(t)) return { kind: 'costPaid.sacrificedPower' };
+  // EDHREC cluster 140 — its toughness (Momentous Fall) and mana value
+  // (Sacrifice's mana), a creature's or an artifact's (Oswald Fiddlebender).
+  if (/^the sacrificed (?:creature|artifact|permanent)['’]s toughness$/i.test(t)) return { kind: 'costPaid.sacrificedToughness' };
+  if (/^the sacrificed (?:creature|artifact|permanent)['’]s mana value$/i.test(t)) return { kind: 'costPaid.sacrificedMv' };
   const greatest = t.match(/^(?:the )?greatest (power|toughness) among creatures you control$/i);
   if (greatest) return { kind: 'greatestStat', stat: greatest[1].toLowerCase() };
   const withCounter = t.match(/^creatures? you control with an? ([\w+/-]+) counter on (?:it|them)$/i);
@@ -584,6 +588,20 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       const gone = costPaid.sacrificed || [];
       if (!gone.length || gone.some(s => !Number.isFinite(s.power))) return null;
       return gone.reduce((n, s) => n + Math.max(0, s.power), 0);
+    }
+    // EDHREC cluster 140 — the same record's toughness and mana value.
+    case 'costPaid.sacrificedToughness': {
+      if (!costPaid) return null;
+      const gone = costPaid.sacrificed || [];
+      if (!gone.length || gone.some(s => !Number.isFinite(s.toughness))) return null;
+      return gone.reduce((n, s) => n + Math.max(0, s.toughness), 0);
+    }
+    case 'costPaid.sacrificedMv': {
+      if (!costPaid) return null;
+      const gone = costPaid.sacrificed || [];
+      const mv = s => Number(s.manaValue ?? s.cmc);
+      if (!gone.length || gone.some(s => !Number.isFinite(mv(s)))) return null;
+      return gone.reduce((n, s) => n + Math.max(0, mv(s)), 0);
     }
     case 'greatestStat': {
       if (!state) return null;
@@ -1534,8 +1552,11 @@ const EFFECT_TEMPLATES = [
       if (targetHand) return { kind: 'mana', produces: m[1], variable: m[2].trim(),
         xFrom: { kind: 'count', zone: 'hand', of: 'subject', filter: null, tapped: null, attacking: null },
         targetPlayer: targetHand[1].toLowerCase() };
+      // EDHREC cluster 140 — "equal to the sacrificed creature's mana value"
+      // (Sacrifice), read off the additional cost's record.
+      const paid = /^the sacrificed /i.test(m[2].trim()) ? parseXDescriptor(m[2].trim()) : null;
       return { kind: 'mana', produces: m[1], variable: m[2].trim(),
-        ...(parseCountPhrase(m[2]) ? {xFrom:parseCountPhrase(m[2])} : {}) };
+        ...(parseCountPhrase(m[2]) ? {xFrom:parseCountPhrase(m[2])} : paid ? { xFrom: paid } : {}) };
     }
   },
   { re: /^add (\{[^}]+\}) or (\{[^}]+\})$/i, build: (m) => ({ kind: 'mana', choice: [m[1], m[2]] }) },
@@ -1696,7 +1717,9 @@ const EFFECT_TEMPLATES = [
   // A CLOSED capture, not $-anchored: the template loop parses the tail
   // ("…, then discard three cards") as the sentence's suffix.
   {
-    re: /^draw cards equal to (the sacrificed creature['’]s power|(?:the )?greatest (?:power|toughness) among creatures you control)/i,
+    // EDHREC cluster 140 — "You draw …" too, and the paid record's other
+    // stats ("the sacrificed artifact's mana value").
+    re: /^(?:you )?draw cards equal to (the sacrificed (?:creature|artifact)['’]s (?:power|toughness|mana value)|(?:the )?greatest (?:power|toughness) among creatures you control)/i,
     build: (m) => {
       const xFrom = parseXDescriptor(m[1]);
       return xFrom ? { kind: 'draw', who: 'you', amount: 'X', xFrom } : { kind: 'unparsed' };
@@ -2687,10 +2710,16 @@ const EFFECT_TEMPLATES = [
   // Sits ABOVE the generic damage template, whose COUNT_RE cannot match "equal
   // to …" and which would otherwise leave the whole sentence unparsed.
   {
-    re: /deals? damage equal to the sacrificed [a-z]+['\u2019]s mana value to (.+)$/i,
+    // EDHREC cluster 140 — and the sacrificed creature's POWER (Fling,
+    // Kazuul's Fury) or toughness, read off the same paid record.
+    re: /deals? damage equal to the sacrificed [a-z]+['\u2019]s (mana value|power|toughness) to (.+)$/i,
     build: (m) => {
-      const { target, xDefinition } = splitXDefinition(m[1].trim());
-      const atom = { kind: 'damage', amount: 'X', target, amountFromCost: 'sacrificedMv' };
+      const { target, xDefinition } = splitXDefinition(m[2].trim());
+      // EDHREC cluster 140 — power and toughness are read by the any-target
+      // rung only (Fling); a narrower target (Brion Stoutarm's "target player
+      // or planeswalker") stays unread rather than resolving to nothing.
+      if (!/^mana value$/i.test(m[1]) && !/^any target\.?$/i.test(target)) return { kind: 'unparsed' };
+      const atom = { kind: 'damage', amount: 'X', target, amountFromCost: { 'mana value': 'sacrificedMv', power: 'sacrificedPower', toughness: 'sacrificedToughness' }[m[1].toLowerCase()] };
       if (xDefinition) atom.xDefinition = xDefinition;
       return atom;
     }
@@ -3695,6 +3724,28 @@ const EFFECT_TEMPLATES = [
     re: /^if a creature is destroyed this way, you gain life equal to its toughness\.?$/i,
     build: () => ({ kind: 'lifeTargetToughness' })
   },
+  // EDHREC cluster 140 — a life change sized by what the cost took: "Each
+  // opponent loses life equal to the sacrificed creature's power" (Jarad).
+  {
+    re: /^(each opponent|target opponent|target player) loses life equal to (the sacrificed (?:creature|artifact)['’]s (?:power|toughness|mana value))\.?$/i,
+    build: (m) => ({ kind: 'life', who: 'opponent', scope: subjectScopeOf(m[1]), sign: -1, per: 1, xFrom: parseXDescriptor(m[2]) })
+  },
+  {
+    re: /^you gain life equal to (the sacrificed (?:creature|artifact)['’]s (?:power|toughness|mana value))\.?$/i,
+    build: (m) => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: parseXDescriptor(m[1]) })
+  },
+  // "You gain life equal to its power": whose power the ability decides
+  // (bindItsStat) — a self-sacrifice's paid record (Syr Ginger) or the
+  // creature that died (Conclave Mentor); anything else is unread.
+  {
+    re: /^you gain life equal to its (power|toughness)\.?$/i,
+    build: (m) => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: { kind: 'itsStat', stat: m[1].toLowerCase() } })
+  },
+  // Nasty End's rider, folded onto the draw before it (parseEffectAtoms).
+  {
+    re: new RegExp(`^if the sacrificed creature was legendary, draw ${COUNT_RE} cards? instead\\.?$`, 'i'),
+    build: (m) => ({ kind: 'sacrificedLegendaryInstead', amount: toCount(m[1]) })
+  },
   // EDHREC cluster 139 — Starfall Invocation's promised gift: one of the
   // caster's own creature cards the wipe put into their graveyard.
   {
@@ -4194,6 +4245,11 @@ const EFFECT_TEMPLATES = [
     re: /^target creature gets -x\/-x until end of turn\.?$/i,
     build: () => ({ kind: 'pumpX', target: 'creature', sign: -1, xFrom: { kind: 'costPaid.sacrificed' } })
   },
+  // EDHREC cluster 140 — Chatterfang's "+X/-X", X the Squirrels sacrificed.
+  {
+    re: /^target creature gets \+x\/-x until end of turn\.?$/i,
+    build: () => ({ kind: 'pumpX', target: 'creature', powerSign: 1, toughnessSign: -1, xFrom: { kind: 'costPaid.sacrificed' } })
+  },
   {
     re: /^target (.+?) gets ([+-]\d+)\s*\/\s*([+-]\d+)(?: until end of turn)?/i,
     build: (m) => ({
@@ -4668,10 +4724,16 @@ function parseSearchSpec(filterPhrase, sentence) {
   if (valueRestriction) {
     const maximum = valueRestriction[1].trim().match(/^(x|\d+) or less$/);
     const exact = valueRestriction[1].trim().match(/^(?:equal to )?(\d+)$/);
+    // EDHREC cluster 140 — "equal to 1 plus the sacrificed creature's mana
+    // value" (Birthing Pod, Neoform, Oswald's artifact): an exact X the
+    // search rung reads off the paid record.
+    const paidExact = valueRestriction[1].trim().match(/^equal to (\d+|one|two|three) plus the sacrificed (?:creature|artifact)['’]s mana value$/);
+    if (paidExact) { filter.mvExact = 'X'; filter.mvFromSacrifice = toCount(paidExact[1]); }
     // EDHREC cluster 128 — "with mana value 7 or greater" (Conduit of Ruin).
     const minimum = valueRestriction[1].trim().match(/^(\d+) or greater$/);
-    if (!maximum&&!exact&&!minimum) return null;
-    if(exact)filter.mvExact=Number(exact[1]);
+    if (!maximum&&!exact&&!minimum&&!paidExact) return null;
+    if(paidExact)filter.mvExact='X';
+    else if(exact)filter.mvExact=Number(exact[1]);
     else if(minimum)filter.mvMin=Number(minimum[1]);
     else filter.mvMax = maximum[1] === 'x' ? 'X' : Number(maximum[1]);
     const paid = s.match(/where x is (\d+) plus the sacrificed creature['’]s mana value/);
@@ -4741,6 +4803,9 @@ function parseSearchSpec(filterPhrase, sentence) {
     filter: { ...filter, ...(/that share a land type/.test(s) ? { sharedLandType: true } : {}) },
     destination,
     tapped: destination === 'battlefield' && /\btapped\b/.test(s),
+    // EDHREC cluster 140 — "onto the battlefield with an additional +1/+1
+    // counter on it" (Neoform): it enters with the counter.
+    ...(destination === 'battlefield' && /\bwith an additional \+1\/\+1 counter on it\b/.test(s) ? { entryCounters: { '+1/+1': 1 } } : {}),
     ...(/\breveal (?:it|them|that card|those cards)\b/.test(s) ? { reveal: true } : {}),
     ...(zones ? { zones } : {}),
     amount
@@ -4834,7 +4899,7 @@ export const modeSearchSpec = (mode) => {
   if (spec.who && spec.who !== 'you') return null;
   if ((spec.zones || []).includes('graveyard')) return null;
   if (!['hand', 'top', 'graveyard'].includes(spec.destination)) return null;
-  if (spec.filter?.mvMax === 'X') return null;
+  if (spec.filter?.mvMax === 'X' || spec.filter?.mvExact === 'X') return null;
   return spec;
 };
 
@@ -5986,6 +6051,14 @@ const parseSentence = (sentence, depth = 0) => {
       return [{ ...hit[0], sharedX: 'damageAndGain', raw: sentence },
         { kind: 'life', who: 'you', sign: 1, per: 1, xFrom: hit[0].xFrom, sharedX: 'damageAndGain', raw: sentence }];
   }
+  // EDHREC cluster 140 — "you gain X life and draw X cards, where X is …"
+  // (the Disciples): one X for both halves, read once.
+  const gainAndDraw = sentence.match(/^(?:you )?gain X life and draw X cards, where X is (.+?)\.?$/i);
+  if (gainAndDraw) {
+    const xFrom = parseXDescriptor(gainAndDraw[1]);
+    return xFrom ? [{ kind: 'life', who: 'you', sign: 1, per: 1, xFrom, sharedX: 'gainAndDraw', raw: sentence },
+      { kind: 'draw', who: 'you', amount: 'X', xFrom, sharedX: 'gainAndDraw', raw: sentence }] : [{ kind: 'unparsed', raw: sentence }];
+  }
   // EDHREC cluster 137 — Descent into Avernus: "each player creates X
   // Treasure tokens and this enchantment deals X damage to each player,
   // where X is …" — one X for both halves (`sharedX`), read once.
@@ -6514,6 +6587,25 @@ export const parseEffectAtoms = (right) => {
       return [{ kind: 'fixedTargets', action: 'destroy', types: [perCasualtyTokens[2] ? `${perCasualtyTokens[2].trim().toLowerCase()} permanent` : 'permanent'],
         min: 0, max: toCount(perCasualtyTokens[1]), perCasualtyToken: token, raw: wholeText }];
   }
+  // EDHREC cluster 140 — the resolution-time sacrifice gate (engine/
+  // sacrificeGate.js): "(You may) sacrifice another creature (you control).
+  // (If you do,) <effect>", where "that creature's power" is the sacrificed
+  // creature's, read off the gate's record. A "may" pairs with "If you do";
+  // an effect that does not read whole refuses the sentence.
+  const sacrificeGate = wholeText.match(/^(you may )?sacrifice another creature(?: you control)?\. (if you do, )?(.+?)\.?$/i);
+  if (sacrificeGate && !!sacrificeGate[1] === !!sacrificeGate[2]) {
+    const then = parseEffectAtoms(sacrificeGate[3].replace(/\bthat creature['’]s (power|toughness|mana value)\b/gi, "the sacrificed creature's $1"));
+    // The gate asks no target: a payoff that names one is refused whole.
+    if (then.length && !/\btarget\b/i.test(sacrificeGate[3]) && !then.some(a => a.kind === 'unparsed' || RUNG_ONLY_EFFECT_KINDS.includes(a.kind)))
+      return [{ kind: 'sacrificeGate', optional: !!sacrificeGate[1], filter: 'creature', another: true, then, raw: wholeText }];
+    return [{ kind: 'unparsed', raw: wholeText }];
+  }
+  // EDHREC cluster 140 — Momentous Fall: "You draw cards equal to the
+  // sacrificed creature's power, then you gain life equal to its toughness."
+  // "Its" is the sacrificed creature: both halves read the paid record.
+  if (/^you draw cards equal to the sacrificed creature['’]s power, then you gain life equal to its toughness\.?$/i.test(wholeText))
+    return [{ kind: 'draw', who: 'you', amount: 'X', xFrom: { kind: 'costPaid.sacrificedPower' }, raw: wholeText },
+      { kind: 'life', who: 'you', sign: 1, per: 1, xFrom: { kind: 'costPaid.sacrificedToughness' }, raw: wholeText }];
   // EDHREC cluster 139 — Winds of Abandon: "Exile target creature you don't
   // control. For each creature exiled this way, its controller searches their
   // library for a basic land card. Those players put those cards onto the
@@ -6951,6 +7043,18 @@ export const parseEffectAtoms = (right) => {
   // wrote: it needs that removal EARLIER in this list, and a kind the late
   // emitter sizes. Anything else re-reads as unparsed here, so no acceptor
   // keyed on 'unparsed' can credit a count that would find no ledger.
+  // EDHREC cluster 140 — "If the sacrificed creature was legendary, draw
+  // three cards instead" (Nasty End) replaces the fixed draw before it.
+  {
+    const insteadAt = atoms.findIndex(a => a.kind === 'sacrificedLegendaryInstead');
+    if (insteadAt !== -1) {
+      const drawAt = insteadAt - 1, draw = atoms[drawAt];
+      atoms = draw?.kind === 'draw' && Number.isFinite(draw.amount) && Number.isFinite(atoms[insteadAt].amount) && !draw.optional
+        ? [...atoms.slice(0, drawAt), { ...draw, legendaryInstead: atoms[insteadAt].amount }, ...atoms.slice(insteadAt + 1)]
+        : atoms;
+      atoms = atoms.map(a => a.kind === 'sacrificedLegendaryInstead' ? { kind: 'unparsed', raw: a.raw } : a);
+    }
+  }
   // EDHREC cluster 139 — "If you sacrificed a creature this way, you may
   // return another permanent card …" rides the edict before it (Rise of the
   // Witch-king), so the ability keeps ONE effect the edict's walk serves; with
@@ -8133,7 +8237,9 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 134 — a trigger's search capped at "mana value X or less"
     // has no X to read (the search rung reads a spell's, and a trigger's
     // wrapper has none), so it stays unread (Invasion of Ikoria).
-    triggeredEffects = triggeredEffects.map(e => e.kind === 'search' && e.filter?.mvMax === 'X' && e.filter.mvFromSacrifice == null
+    triggeredEffects = triggeredEffects.map(e => e.kind === 'search' && ((e.filter?.mvMax === 'X' && e.filter.mvFromSacrifice == null) ||
+      // EDHREC cluster 140 — nor an exact X from a sacrifice no trigger pays.
+      e.filter?.mvExact === 'X')
       ? { kind: 'unparsed', raw: e.raw } : e);
     const conditionalWin=/^if\b/i.test(effectText) && triggeredEffects.length===1 && triggeredEffects[0].kind==='conditional' &&
       triggeredEffects[0].then?.length===1 && triggeredEffects[0].then[0].kind==='winGame';
@@ -8555,7 +8661,12 @@ const classifyClause = (clause, card, index) => {
       }
     }
     if (costs) {
-      const effectText = clause.slice(colon + 1).trim();
+      // EDHREC cluster 140 — a card called by its own name in its activated
+      // effect ("Dina gets +X/+0 until end of turn, where X is the
+      // sacrificed creature's power"): the self-pump "This creature gets …".
+      const namedSelf = clause.slice(colon + 1).trim().match(/^(.+?) gets (?=[+-])/);
+      const effectText = namedSelf && !/^(?:this|target|each|another|enchanted|equipped)\b/i.test(namedSelf[1]) && namesCard(namedSelf[1], card)
+        ? `This creature gets ${clause.slice(colon + 1).trim().slice(namedSelf[0].length)}` : clause.slice(colon + 1).trim();
       // EDHREC cluster 134 — a dig's X may be the creatures the cost tapped
       // (Belisarius Cawl's "Tap X untapped creatures you control").
       let effects = parseEffectAtoms(effectText).map(e=>e.xFrom?.kind==='costX'
@@ -9117,7 +9228,7 @@ const compilePrintedAbilities = (card) => {
     });
     return {...a,...(effects?{effects}:{}),...(a.modes?{modes:a.modes.map(ownGrants)}:{})};
   };
-  return withQuotedGrants(linkExilePermission(foldSpellRiders(abilities.map(ownGrants), card)), card);
+  return withQuotedGrants(linkExilePermission(foldSpellRiders(abilities.map(ownGrants).map(a => bindItsStat(a, card)), card)), card);
 };
 
 // EDHREC cluster 65 — a rider printed as its own clause of an instant or
@@ -9127,6 +9238,23 @@ const compilePrintedAbilities = (card) => {
 // main phase, …" onto the mass grant. A rider with no partner re-reads
 // unparsed, so the card falls to the enactor whole rather than half.
 const SPELL_RIDER_PARTNERS = { morbidPumpRider: 'pump', addendumRider: 'massGrant' };
+// EDHREC cluster 140 — "you gain life equal to its power": "its" is the
+// source a self-sacrificing activated ability paid with (Syr Ginger, read off
+// the paid record) or the creature a dies trigger watched die (Conclave
+// Mentor, as it last existed). Anywhere else it names nothing readable.
+function bindItsStat(ability, card) {
+  if (!(ability?.effects || []).some(e => e.xFrom?.kind === 'itsStat')) return ability;
+  const selfSacrifice = (ability.costs || []).some(c => c.kind === 'sacrifice' && c.self);
+  const dies = String(ability.trigger || '').trim().match(/^when (.+?) dies$/i);
+  const diesSelf = ability.kind === 'triggered' && !!dies && (/^(?:this creature|~)$/i.test(dies[1]) || namesCard(dies[1], card));
+  return { ...ability, effects: ability.effects.map(e => {
+    if (e.xFrom?.kind !== 'itsStat') return e;
+    if (ability.kind === 'activated' && selfSacrifice) return { ...e, xFrom: { kind: e.xFrom.stat === 'power' ? 'costPaid.sacrificedPower' : 'costPaid.sacrificedToughness' } };
+    if (diesSelf && e.xFrom.stat === 'power') return { ...e, xFrom: { kind: 'subjectPower' } };
+    return { kind: 'unparsed', raw: e.raw };
+  }) };
+}
+
 function foldSpellRiders(abilities, card) {
   if (!/\binstant\b|\bsorcery\b/i.test(card?.typeLine || '')) return abilities;
   if (!abilities.some(a => a.kind === 'spell' && a.effects?.length === 1 && SPELL_RIDER_PARTNERS[a.effects[0].kind])) return abilities;
@@ -9756,6 +9884,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  */
 const RUNG_ONLY_EFFECT_KINDS = [
   'storeDepartedCounters', 'moveSelfCounters', 'moveCounter', 'targetedStackCopy', 'exileUntil',
+  // EDHREC cluster 140 — the resolution-time sacrifice gate (engine/sacrificeGate.js).
+  'sacrificeGate',
   // EDHREC cluster 127 — the void-counter play (Dauthi Voidwalker).
   'voidPlay',
   // EDHREC cluster 108 — the split is the resolution rung's, by the target count.
@@ -11776,6 +11906,9 @@ export const soleDamagedPlayerImpulse = (ability) => {
 
 export const decisionServedTrigger = (ability) => {
   if(counterStorageShape(ability))return true;
+  // EDHREC cluster 140 — the sacrifice gate: the rung asks or picks, then the effect reads the record.
+  if (ability?.kind === 'triggered' && ability.effects?.length === 1 && ability.effects[0].kind === 'sacrificeGate' &&
+    toMutations({ effects: ability.effects[0].then }, { controller: 'player', costPaid: { sacrificed: [{ power: 2, toughness: 2, manaValue: 2, cmc: 2, legendary: false }] } }).length > 0) return true;
   // EDHREC cluster 125 — the fight trigger (Kogla, Apex Altisaur): engine/fight.js.
   if (ability?.kind === 'triggered' && soleFight(ability)) return true;
   // EDHREC cluster 110 — Forgotten Ancient's counter division: the announcement collects targets and shares, the rung moves them.
@@ -12033,7 +12166,10 @@ export const compiledSpellTargetSpec = (card) => {
       const counter=counterTargetSpec(ability);if(counter)return counter;
     }
     const damage=soleAnyTargetDamage(ability);
-    if(damage&&Number.isFinite(damage.amount)&&!damage.riders?.length)return {zone:'damageTargets',hint:'any target',sourceCard:card,spellDamageTarget:true};
+    // EDHREC cluster 140 — and damage sized by what the additional cost took
+    // (Fling's sacrificed power): the target is chosen as the spell is cast
+    // (CR 601.2c); the amount is read off the paid record as it resolves.
+    if(damage&&(Number.isFinite(damage.amount)||/^sacrificed/.test(damage.fromCost||''))&&!damage.riders?.length)return {zone:'damageTargets',hint:'any target',sourceCard:card,spellDamageTarget:true};
     // EDHREC — a change-the-target spell aims at the STACK (engine/changeTargetSpec.js).
     const change = changeTargetSpec(ability); if (change) return change;
     const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
@@ -12834,6 +12970,12 @@ export const toMutations = (ability, ctx = {}) => {
       }
       case 'draw': {
         if(e.optional&&Number.isFinite(e.amount)&&!canChooseDraw(state,controller,e.amount))break;
+        // EDHREC cluster 140 — Nasty End: "If the sacrificed creature was
+        // legendary, draw three cards instead", read off the paid record.
+        if (Number.isFinite(e.legendaryInstead) && (ctx.costPaid?.sacrificed || []).some(r => r.legendary)) {
+          out.push({ type: 'DRAW_CARDS', controller, amount: e.legendaryInstead });
+          break;
+        }
         // EDHREC cluster 108 — "draw that many cards" (Terrasymbiosis): the
         // counters the trigger's event placed, carried in the context; no
         // number means nothing is drawn rather than a guess.
@@ -13492,7 +13634,7 @@ export const toMutations = (ability, ctx = {}) => {
         if (x === null) break;
         if (x === 0) { logX0(); break; }
         const sign = e.sign ?? 1;
-        out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: sign * x, tempToughness: sign * x });
+        out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: (e.powerSign ?? sign) * x, tempToughness: (e.toughnessSign ?? sign) * x });
         break;
       }
 

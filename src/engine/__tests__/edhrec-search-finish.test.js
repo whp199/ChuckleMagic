@@ -87,7 +87,8 @@ describe('a tutor sized by its paid sacrifice', () => {
   it('records the paid mana value before the creature leaves, searches up to that value plus two, and exiles Evolution', () => {
     const {state,item,sacrifice}=paid();
     expect(state.aiBattlefield).toEqual([]);
-    expect(item.costPaid.sacrificed).toEqual([{instanceId:sacrifice.instanceId,manaValue:2}]);
+    // EDHREC cluster 140 — the one last-known record (engine/lastKnown.js).
+    expect(item.costPaid.sacrificed).toEqual([expect.objectContaining({instanceId:sacrifice.instanceId,manaValue:2,cmc:2,controller:'ai'})]);
     const after=resolve({...state,aiGraveyard:[]},item).state;
     expect(after.aiBattlefield.map(c=>c.name)).toEqual(['four']);
     expect(after.aiLibrary.map(c=>c.name)).toEqual(['five']);
