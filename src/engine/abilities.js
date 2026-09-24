@@ -144,6 +144,9 @@ import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveya
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { emblemStaticServed } from './statics';
 import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
+import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
+import { cascadeGrantOf } from './resolutionCast';
+export { soleDiscover } from './discover';
 import { attachedActivatedGrantsOf } from './grantedActivations';
 import { attachTransformServed } from './statics';
 import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsAi, allOf, seatOfPermanent, labelFor, isSeatId, findPermanent } from './seats';
@@ -1813,7 +1816,10 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 108 — "Do this only once each turn" is the once-per-turn
   // rider in its imperative wording (Terrasymbiosis); hoisted like "This
   // ability triggers only once each turn".
-  { re: /^do this only once each turn\.?$/i, build: () => ({ kind: 'oncePerTurn' }) },
+  // EDHREC cluster 145 (review) — the marker the triggered branch folds: into
+  // an optional discover (Pantlaza's once limits the discover, not the
+  // trigger), else hoisted to the trigger's once a turn as before.
+  { re: /^do this only once each turn\.?$/i, build: () => ({ kind: 'onceEachTurnAction' }) },
   // EDHREC cluster 108 — The Earth Crystal's "Distribute two +1/+1 counters
   // among one or two target creatures you control": the TARGET COUNT decides
   // the split (both on one, one each on two), so no division is asked. Read
@@ -4480,6 +4486,12 @@ const EFFECT_TEMPLATES = [
     re: /^this ability triggers only once each turn\.?$/i,
     build: () => ({ kind: 'oncePerTurn' })
   },
+  // EDHREC cluster 145 — discover (engine/discover.js): a fixed number, or X
+  // read off the event's subject (Monstrous Vortex, Pantlaza).
+  {
+    re: /^(?:you may )?discover (?:\w+|X, where X is that (?:spell['’]s mana value|creature['’]s toughness))\.?$/i,
+    build: (m, sentence) => discoverAtomOf(sentence) || { kind: 'unparsed' }
+  },
   // EDHREC — the change-the-target rung (engine/changeTarget.js): "with a
   // single target" is a targeting restriction the stack spec enforces; "or
   // ability" admits triggered and activated items. Rung-only.
@@ -6890,6 +6902,8 @@ export const parseEffectAtoms = (right) => {
   const sacrificeReanimate=wholeText.match(/^sacrifice an? (artifact|creature|enchantment)\. If you do, return target \1 card from your graveyard to the battlefield\.?$/i);
   if(sacrificeReanimate)return [{kind:'sacrificeReanimate',cardType:sacrificeReanimate[1].toLowerCase(),raw:wholeText}];
   const emblem=parseAnthemEmblem(wholeText);if(emblem)return [emblem];
+  // EDHREC cluster 145 — Hit the Mother Lode: discover 10 and its Treasures.
+  const lode=discoverWithTreasuresOf(wholeText);if(lode)return [{...lode,raw:wholeText}];
   // EDHREC cluster 144 — "X if your life total is greater than your starting
   // life total. Otherwise, Y." (Cosmos Elixir): one condition, two branches.
   const startingBranch=wholeText.match(/^(.+?) if your life total is greater than your starting life total\. Otherwise, (.+?)\.?$/i);
@@ -7957,6 +7971,9 @@ const splitTriggerClause = (clause, card) => {
   masked = masked.replace(OPPONENT_SECOND_EVENT_RE, (m) => m.replace(/,/g, '\u0001'));
   // EDHREC cluster 125 — Giggling Skitterspike: "attacks, blocks, or becomes the target of a spell".
   masked = masked.replace(/^whenever this creature attacks, blocks, or becomes the target of a spell\b/i, (m) => m.replace(/,/g, '\u0001'));
+  // EDHREC cluster 145 (review) — Kozilek's Unsealing: "a creature spell with
+  // mana value 4, 5, or 6" — the numbers' commas are not the boundary.
+  masked = masked.replace(/\bspells? with (?:power|toughness|mana value) \d+(?:, \d+)+, or \d+\b/gi, (m) => m.replace(/,/g, '\u0001'));
   const idx = masked.indexOf(',');
   if (idx === -1) return null;
   return {
@@ -8077,6 +8094,11 @@ const classifyClause = (clause, card, index) => {
   }
   if (/^the first spell you cast from exile each turn has cascade\.?$/i.test(clause)) {
     return { ...base, kind: 'property', property: 'firstExileCascade', effects: [], confidence: 'exact' };
+  }
+  // EDHREC cluster 145 — cascade granted by mana value (Imoti; Zhulodok's
+  // colorless spells from hand, twice): counted at cast (cascadeGrantsFor).
+  if (cascadeGrantOf(clause)) {
+    return { ...base, kind: 'property', property: 'cascadeGrant', effects: [], confidence: 'exact' };
   }
 
   // Mana Drain's two sentences form ONE spell effect. Capture the target's
@@ -8451,6 +8473,18 @@ const classifyClause = (clause, card, index) => {
     const dragonTargeted = /^whenever a Dragon you control becomes the target of a spell or ability an opponent controls$/i.test(split?.trigger || '') &&
       /^(?:this creature|Thunderbreak Regent) deals 3 damage to that player\.?$/i.test(effectText);
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
+    // EDHREC cluster 145 (review) — "using mana produced by <this>" is a
+    // qualifier no gate reads (Tecutlan): the trigger is the enactor's.
+    if (/\busing mana produced by\b/i.test(split?.trigger || '')) triggeredEffects = [{ kind: 'unparsed', raw: effectText }];
+    // EDHREC cluster 145 (review) — "Do this only once each turn": an optional
+    // discover carries it (the discover rung spends it only when it
+    // discovers); anything else is the trigger's once a turn, as before.
+    {
+      const at = triggeredEffects.findIndex(e => e.kind === 'onceEachTurnAction');
+      if (at >= 0) triggeredEffects = at > 0 && triggeredEffects[at - 1].kind === 'discover' && triggeredEffects[at - 1].optional
+        ? triggeredEffects.flatMap((e, i) => i === at ? [] : i === at - 1 ? [{ ...e, onceEachTurn: true }] : [e])
+        : triggeredEffects.map(e => e.kind === 'onceEachTurnAction' ? { kind: 'oncePerTurn' } : e);
+    }
     const oncePerTurn = triggeredEffects.some(e => e.kind === 'oncePerTurn');
     if (oncePerTurn) triggeredEffects = triggeredEffects.filter(e => e.kind !== 'oncePerTurn');
     // EDHREC cluster 134 — a trigger's search capped at "mana value X or less"
@@ -8474,7 +8508,7 @@ const classifyClause = (clause, card, index) => {
       ...(dragonTargeted ? {dragonTargeted:true} : {}),
       // EDHREC cluster 134 — any creature type, not only Dragons (Risen Reef's
       // Elementals, Pantlaza's Dinosaurs).
-      ...(entrySelfOrTypeOf(split?.trigger) ? {entrySelfOrType:entrySelfOrTypeOf(split?.trigger)} : {}),
+      ...(entrySelfOrTypeOf(split?.trigger, card) ? {entrySelfOrType:entrySelfOrTypeOf(split?.trigger, card)} : {}),
       ...(/^whenever this creature or another artifact you control enters$/i.test(split?.trigger || '') ? {entrySelfOrCardType:'artifact'} : {}),
       ...(/^whenever this creature or another creature enters from your graveyard$/i.test(split?.trigger || '') ? { entersFromGraveyard: 'selfOrAnother' } : {}),
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
@@ -10122,6 +10156,9 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  */
 const RUNG_ONLY_EFFECT_KINDS = [
   'storeDepartedCounters', 'moveSelfCounters', 'moveCounter', 'targetedStackCopy', 'exileUntil',
+  // EDHREC cluster 145 (review) — discover is the discover rung's alone: a
+  // pay gate paid into it (Digsite Conservator) and did nothing.
+  'discover',
   // EDHREC cluster 140 — the resolution-time sacrifice gate (engine/sacrificeGate.js).
   'sacrificeGate',
   // EDHREC cluster 127 — the void-counter play (Dauthi Voidwalker).
@@ -10227,8 +10264,9 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // ability.timing and drops. One reaching an emitter means the fold never
   // ran — refuse whole rather than silently counting a restriction as done.
   'activationTiming',
-  // 0.7.20 ZE — the once-per-turn rider, on the same terms.
-  'oncePerTurn',
+  // 0.7.20 ZE — the once-per-turn rider, on the same terms (and cluster
+  // 145's action form, folded onto an optional discover).
+  'oncePerTurn', 'onceEachTurnAction',
   // 0.8.4 S16 — the activation restriction the activated branch folds onto
   // ability.activationCondition, and the graveyard form of "becomes a copy of
   // target …" (Shifting Woodland), served only by the resolution rung's
@@ -10368,6 +10406,8 @@ export const compiledSpellEffects = (card) => {
   // EDHREC cluster 109 — the graveyard X session (Agadeem's Awakening)
   // escapes for its rung, which reads the announced targets and the spell's X.
   if (abilities.length === 1 && (abilities[0].effects || []).length === 1 && abilities[0].effects[0].kind === 'graveyardVariableReturn') return abilities;
+  // EDHREC cluster 145 — a sole discover (Hit the Mother Lode) escapes for the discover rung.
+  if (abilities.length === 1 && soleDiscover(abilities[0])) return abilities;
   // EDHREC cluster 112 — the tempting offer (Tempt with Discovery) escapes for
   // its rung, engine/temptingOffer.js, which asks each opponent and searches.
   if (soleTemptingOffer(abilities)) return abilities;
@@ -11274,9 +11314,12 @@ export const soleRollTwoChoose = (ability) => {
  */
 // "Whenever this creature or another Elemental you control enters": the
 // creature type, as the catalog spells it, or null.
-const entrySelfOrTypeOf = trigger => {
-  const m = String(trigger || '').match(/^whenever this creature or another ([\w'-]+) you control enters$/i);
-  return m ? CREATURE_TYPES.find(type => type.toLowerCase() === m[1].toLowerCase()) || null : null;
+// EDHREC cluster 145 — the card's own name too ("Whenever Pantlaza or
+// another Dinosaur you control enters").
+const entrySelfOrTypeOf = (trigger, card = null) => {
+  const m = String(trigger || '').match(/^whenever (.+?) or another ([\w'-]+) you control enters$/i);
+  if (!m || !(/^this creature$/i.test(m[1]) || (card && namesCard(m[1], card)))) return null;
+  return CREATURE_TYPES.find(type => type.toLowerCase() === m[2].toLowerCase()) || null;
 };
 export const soleLookPick = (ability) => {
   const effects = ability?.effects || [];
@@ -11738,6 +11781,9 @@ export const decisionServedActivated = (ability) => {
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&ability.effects[0].kind==='opponentSequence')return true;
   if(['activated','loyalty'].includes(ability?.kind)&&ability.effects?.length===1&&['rummageUpTo','sacrificeReanimate','artifactReturnEmblem'].includes(ability.effects[0].kind))return true;
   if(['activated','loyalty'].includes(ability?.kind)&&anthemEmblemShape(ability))return true;
+  // EDHREC cluster 145 (review) — an activated discover (Quintorius Kand's
+  // −3, Buried Treasure): the discover rung takes ability items too.
+  if (['activated', 'loyalty'].includes(ability?.kind) && soleDiscover(ability)) return true;
   if (ability?.kind !== 'activated') return false;
   if (ability.effects?.length===1 && ['playerSequence','revealEntrySelfDamage','damagedPlayerWipe'].includes(ability.effects[0].kind)) return true;
   if (soleRollTokensPass(ability)) return true;
@@ -12095,7 +12141,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -12158,6 +12204,8 @@ export const decisionServedTrigger = (ability) => {
   // EDHREC cluster 141 — "that much" of an event that carries no number
   // (Ingenious Artillerist) is served by no rung, whatever its shape.
   if (eventSizedWithoutEvent(ability)) return false;
+  // EDHREC cluster 145 — discover: the discover rung (engine/discover.js).
+  if (ability?.kind === 'triggered' && soleDiscover(ability)) return true;
   // EDHREC cluster 144 — an intervening "if" makes the trigger use the stack
   // (stackedEffectRequired), which serves the check, not an effect nobody
   // reads (Ocelot Pride's city's blessing, Witch of the Moors, Alesha).

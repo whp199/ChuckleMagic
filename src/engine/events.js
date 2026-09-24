@@ -69,7 +69,7 @@ import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent } from './abilityTriggers';
+import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
@@ -85,7 +85,7 @@ import { restoreDepartedCopy, stripUntilEndOfTurn } from './temporary';
 // 0.8.5 S19 — the vanilla-creature stamp (Oko's +1) ends the same way.
 import { restoreDepartedVanilla } from './vanilla';
 import { zoneKey, asSeat, seatsOf, labelFor, apnapOrder, isEliminated, seatIsHuman, allOf } from './seats';
-import { cascadeTriggersFor, finishResolutionCast } from './resolutionCast';
+import { cascadeTriggersFor, finishResolutionCast, cascadeGrantsFor } from './resolutionCast';
 // Step 2B — whose objects leave when a seat leaves the game (CR 800.4a).
 import { ownerOf } from './ownership';
 import {
@@ -655,6 +655,8 @@ const castQualifierOk = (qualifier, event) => {
   // nothing — before this it observed every spell.
   const subtypes = [...String(qualifier || '').matchAll(/\b([A-Z][\w-]+)\b/g)].map(m => m[1]);
   if (subtypes.length && !subtypes.some(t => new RegExp(`\\b${t}\\b`, 'i').test(tl))) return false;
+  // EDHREC cluster 145 (review) — "a permanent spell" is a spell of any permanent type.
+  if (/\bpermanent\b/.test(qual) && !/\b(?:artifact|creature|enchantment|planeswalker|battle|land)\b/.test(tl)) return false;
   const types=[...qual.matchAll(/\b(non)?(artifact|creature|enchantment|instant|sorcery|planeswalker|battle|kindred)\b/g)];
   const matches=types.map(([,negative,type])=>negative?!new RegExp(`\\b${type}\\b`).test(tl):new RegExp(`\\b${type}\\b`).test(tl));
   return !matches.length||(/\bor\b/.test(qual)?matches.some(Boolean):matches.every(Boolean));
@@ -667,7 +669,9 @@ const observesCast = (listener, listenerController, event, state = null) => {
   // "their second spell each turn") is asked through it, payload and all: an
   // observer that said yes on the text alone stacked a phantom trigger for
   // the enactor on every unqualified cast (the opponent-draw lesson).
-  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.castOrdinal || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger))) {
+  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.castOrdinal || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger) ||
+      // EDHREC cluster 145 — "a creature spell with power 5 or greater".
+      !!castStatQualifierOf(a.trigger))) {
     return matchTriggeredAbilities(listener, 'cast', { controller: listenerController, subjectController: event.controller,
       subject: event.subject, state, ...(event.payload || {}) }).length > 0;
   }
@@ -2689,14 +2693,15 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   }
   const duringResolution = state.pendingResolutionCast?.controller === stackItem.controller &&
     state.pendingResolutionCast.cardIds.includes(stackItem.card?.instanceId);
-  if (duringResolution) withSpell = finishResolutionCast(withSpell, stackItem.card.instanceId);
+  if (duringResolution) withSpell = finishResolutionCast(withSpell, stackItem.card.instanceId, ctx);
   const fromExile = stackItem.castFrom === 'exile';
   const firstFromExile = fromExile && !(state.spellsCastThisTurn?.[stackItem.controller]?.fromExile > 0);
   const statics = firstFromExile ? computeStatics(state) : null;
   const granted = firstFromExile ? (state[zoneKey(stackItem.controller, 'Battlefield')] || []).filter(c =>
     !c.phasedOut && !hasLostAllAbilities(statics, c) &&
     /(?:^|\n)the first spell you cast from exile each turn has cascade\./i.test(c.rulesText || '')).length : 0;
-  const cascades = cascadeTriggersFor(stackItem, granted);
+  // EDHREC cluster 145 — and the mana-value grants (Imoti, Zhulodok).
+  const cascades = cascadeTriggersFor(stackItem, granted + cascadeGrantsFor(state, stackItem));
   if (cascades.length) withSpell = { ...withSpell, stack: [...withSpell.stack, ...cascades] };
   // EDHREC cluster 143 — and Ral's emblem: "Instant and sorcery spells you cast have storm."
   const storms=stormInstances(stackItem.card)+emblemStormCount(state,stackItem.controller,stackItem.card);

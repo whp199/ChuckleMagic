@@ -6,6 +6,7 @@ import {isMagecraftTrigger} from './stackCopies';
 import {boardTriggerConditionHolds,sourceForCondition} from './boardTriggerConditions';
 import {normalizeCounters} from '../services/rules';
 import {chapterReached} from './sagaShape';
+import { spellManaValue } from './delayedMana';
 // Compiled triggered abilities (0.3.0 R4).
 //
 // Reads the "When[ever] <condition>" half of a triggered ability and decides
@@ -194,6 +195,23 @@ export const triggerEventOf = (condition) => {
 // EDHREC cluster 108 — the ordinal words an "Nth counter" trigger prints.
 const ORDINALS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, twentieth: 20 };
 
+const ENTERS_AND_CAST_RE = /^(when (?:this \w+|.+?) enters) and (whenever you cast\b.*\bspells?\b.*)$/i;
+
+/**
+ * EDHREC cluster 145 — a cast qualifier on the spell's numbers: "a creature
+ * spell with power 5 or greater" (Monstrous Vortex), "with mana value 3 or
+ * less", "with mana value 4, 5, or 6" (Kozilek's Unsealing). The spell's
+ * printed numbers are read; a star reads as no number.
+ */
+export const castStatQualifierOf = (trigger) => {
+  const m = String(trigger || '').match(/\bspells?\s+with\s+(power|toughness|mana value)\s+(\d+(?:,\s*\d+)*,?\s+or\s+(?:\d+|greater|less))\b/i);
+  if (!m) return null;
+  const stat = m[1].toLowerCase(), range = m[2].match(/^(\d+)\s+or\s+(greater|less)$/i);
+  if (range) return { stat, test: n => (range[2].toLowerCase() === 'greater' ? n >= Number(range[1]) : n <= Number(range[1])) };
+  const allowed = m[2].match(/\d+/g).map(Number);
+  return { stat, test: n => allowed.includes(n) };
+};
+
 export const triggerEventsOf = (condition) => {
   const text = String(condition || '');
   // EDHREC cluster 122 — Trouble in Pairs: an opponent attacking you with two
@@ -232,6 +250,9 @@ export const triggerEventsOf = (condition) => {
   // the bus to reach at all. Both halves were dead. The corpus's one printing
   // of this compound; special-cased for the same reason as its neighbours.
   if (/\bcast this spell\b[^.]{0,40}?\band\b[^.]{0,40}?\battacks\b/i.test(text)) return ['cast', 'attack'];
+  // EDHREC cluster 145 (review) — Up the Beanstalk: "When this enchantment
+  // enters and whenever you cast a spell with mana value 5 or greater".
+  if (ENTERS_AND_CAST_RE.test(text)) return ['etb', 'cast'];
   const one = triggerEventOf(text);
   return one ? [one] : [];
 };
@@ -505,6 +526,13 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (eventType === 'cast') return (ctx.castOrdinal ?? ctx.payload?.castOrdinal ?? ctx.state?.spellsCastThisTurn?.[subjectController]?.all) === 2;
     return false;
   }
+  // EDHREC cluster 145 (review) — "When this enchantment enters and whenever
+  // you cast …": its own entry, and the cast half read as its own trigger.
+  const entersAndCast = ENTERS_AND_CAST_RE.exec(ability.trigger || '');
+  if (entersAndCast) {
+    if (eventType === 'etb') return !!subject && subject.instanceId === card?.instanceId;
+    return triggerMatches({ ...ability, trigger: entersAndCast[2].replace(/^w/, 'W') }, card, eventType, ctx);
+  }
   if (ability.entersOrOpponentDraw) {
     if (eventType === 'etb') return !!subject && subject.instanceId === card.instanceId;
     if (eventType === 'draw') return !!subjectController && subjectController !== controller &&
@@ -647,6 +675,16 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       }
     }
   }
+  // EDHREC cluster 145 — and a cast qualifier after "spell": "a creature
+  // spell with power 5 or greater" (Monstrous Vortex), "with mana value 3 or
+  // greater": the spell's printed numbers (a star reads as no number).
+  if (eventType === 'cast' && subject) {
+    const q = castStatQualifierOf(ability.trigger);
+    if (q) {
+      const have = q.stat === 'mana value' ? spellManaValue({ ...subject, xValue: subject.xValue ?? 0 }) : Number(q.stat === 'power' ? subject.power : subject.toughness);
+      if (!Number.isFinite(have) || !q.test(have)) return false;
+    }
+  }
   const attackType = attackingSubtypeOf(ability.trigger);
   if (attackType && !new RegExp(`\\b${escapeRe(attackType)}\\b`, 'i').test(subject?.typeLine || '')) return false;
   // 0.8.2 S13 — a granted quoted trigger (Bear Umbra's "Whenever this
@@ -725,6 +763,10 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
 
   const wantType = subjectTypeOf(ability.trigger);
   if (wantType && subject && !(ability.interveningIf?.kind==='departedCounters'?lower(subject.lastKnownTypeLine||typeOf(subject,ctx.state)):typeOf(subject,ctx.state)).includes(wantType)) return false;
+  // EDHREC cluster 145 (review) — "a permanent spell": an artifact, creature,
+  // enchantment, planeswalker or battle spell (Tecutlan), never an instant.
+  if (eventType === 'cast' && /\bpermanent spells?\b/i.test(ability.trigger || '') && subject &&
+      !/\b(?:artifact|creature|enchantment|planeswalker|battle|land)\b/i.test(typeOf(subject, ctx.state))) return false;
   if(/^whenever one or more artifact creatures you control attack$/i.test(ability.trigger||'')&&
     (!subject||!(/\bartifact\b/i.test(typeOf(subject,ctx.state))&&/\bcreature\b/i.test(typeOf(subject,ctx.state)))))return false;
 

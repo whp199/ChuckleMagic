@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 144
+# EDHREC gaps after cluster 145
 
-The fixed top-1,000 audit has 36 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 35 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -562,7 +562,16 @@ effects beside a read condition (Ocelot Pride, Witch of the Moors, Alesha,
 Defense of the Heart, Proft's Eidetic Memory), and Valakut (simultaneous
 entry for searched lands, and the entry observer's land clauses).
 
-The fixed set now has 977 executable buckets and 1,783/1,825 served rows
+[Cluster 145](milestones/edhrec-discover-145.md) serves **discover and
+granted cascade** — Chimil, the Inner Sun (in the fixed set), Trumpeting
+Carnosaur, Hit the Mother Lode, Monstrous Vortex, Pantlaza, Imoti and
+Zhulodok; Quintorius Kand's −3 and Buried Treasure discover too, and Up the
+Beanstalk's cast half and the Unsealings' "4, 5, or 6" are read. The fixed set
+gains Chimil (978/1,000, 1,784/1,825); the live top 3,000 reads 2,426/3,000
+and 4,786/5,933. Digsite Conservator's paid discover and the mana-source
+discovers (Tecutlan, Rain of Riches) wait.
+
+The fixed set now has 978 executable buckets and 1,784/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).
@@ -587,8 +596,8 @@ fully supported.
   optional repeated
   sacrifices, and combined blink/search.
 - Events and linked state: multi-attacker triggers, draw-step replacement
-  with delayed hand returns, discover, temporary mana riders, and linked
-  exile permissions.
+  with delayed hand returns, temporary mana riders, and linked exile
+  permissions.
 
 Each implementation must reach actual payment/target/choice controls and
 resolution before its row is marked served. The residual table is generated
@@ -602,7 +611,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Reality Shift | 0/1 |
 | Braids, Arisen Nightmare | 0/1 |
 | Arena of Glory | 2/3 |
-| Disciple of Freyalise // Garden of Freyalise | 3/4 |
 | Birgi, God of Storytelling // Harnfel, Horn of Bounty | 3/4 |
 | Necropotence | 0/3 |
 | Terror of the Peaks | 2/3 |
@@ -620,13 +628,12 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Springheart Nantuko | 1/2 |
 | Curse of Opulence | 1/2 |
 | Spelunking | 0/2 |
-| Chimil, the Inner Sun | 1/2 |
 | Coruscation Mage | 1/2 |
 | Liliana, Dreadhorde General | 3/4 |
 | Colossus Hammer | 1/2 |
 | Beseech the Mirror | 0/2 |
 | Throne of Eldraine | 2/3 |
-| Bear Umbra | 1/3 |
+| Bear Umbra | 2/3 |
 | Sword of Hearth and Home | 2/3 |
 | Blade of Selves | 1/2 |
 | Buster Sword | 2/3 |

@@ -655,6 +655,8 @@ const classify = (card, engine) => {
     if (compiled.length === 1 && (engine.abilities.solePutFromHandShape?.(compiled[0]) || engine.abilities.drawThenPutShape?.(compiled[0]) || engine.abilities.graveyardExileRiderShape?.(compiled[0]))) {
       return { bucket: 'spellExecutes', executable: true };
     }
+    // EDHREC cluster 145 — discover (Hit the Mother Lode): the discover rung.
+    if (compiled.length === 1 && engine.abilities.soleDiscover?.(compiled[0])) return { bucket: 'spellExecutes', executable: true };
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
     // Parses cleanly but produces nothing the applier can run — a UI-driven
     // effect with no rung to service it. Honest to call this not executable.
@@ -773,7 +775,9 @@ const classify = (card, engine) => {
 
   // A vanilla creature, or one whose whole text is keyword lines. hasKeyword
   // reads these directly and combat honours them.
-  const meaningful = abilities.filter(a => !isKeywordLine(a.raw));
+  // EDHREC cluster 145 — and the cascade grants the cast flow counts
+  // (Imoti, Zhulodok), as it counts the cascade keyword itself.
+  const meaningful = abilities.filter(a => !isKeywordLine(a.raw) && !(a.kind === 'property' && ['cascadeGrant', 'firstExileCascade'].includes(a.property)));
   if (meaningful.length === 0) return { bucket: 'keywords', executable: true };
 
   return { bucket: 'silent', executable: false, blockers: unparsedRaws(abilities) };
@@ -1208,6 +1212,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && (A.consultationShape?.(A.compiledSpellEffects(card)) || A.soleChangeTarget?.(A.compiledSpellEffects(card)))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleChosenColorProtection?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     if (a.kind === 'spell' && A.soleHandRenewal?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
+    // EDHREC cluster 145 — discover (Hit the Mother Lode): the discover rung.
+    if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.soleDiscover?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
     // EDHREC — the counter-unless-pay tax.
     if (a.kind === 'spell' && A.compiledSpellEffects(card)?.[0]?.effects?.[0]?.kind === 'counterUnlessPay') return { text, served: true, by: 'decision' };
     // EDHREC — the fight spells and the target-power sweep (engine/fight.js).

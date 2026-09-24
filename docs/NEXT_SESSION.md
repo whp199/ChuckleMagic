@@ -1,5 +1,38 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.31.0: cluster 145 — discover and granted
+cascade (2026-09-24).** [The milestone](milestones/edhrec-discover-145.md):
+- **Discover.** `engine/discover.js`: `discoverAtomOf` (a number, X off the
+  event's subject, "you may"), `discoverWithTreasuresOf` (Hit the Mother
+  Lode), `beginDiscoverResolution` (cascade's walk, limit inclusive, the same
+  `pendingResolutionCast` window with a `discover` record);
+  `finishResolutionCast` puts the card not cast into the hand and pays the
+  Treasures; the rung sits beside cascade's (resolution.js) and takes
+  triggers, activated abilities and spells (copies too). `discover` is a
+  rung-only kind (a gate cannot pay into it). Chimil, Trumpeting Carnosaur,
+  Hit the Mother Lode, Monstrous Vortex, Pantlaza, Quintorius Kand's −3,
+  Buried Treasure.
+- **Pantlaza.** "Do this only once each turn" is the discover's
+  (`onceEachTurn` on the atom): every Dinosaur triggers; the once is stamped
+  on the source object (`discoveredTurn`, guarded by `enteredAt`) and on its
+  waiting triggers (`discoverSpentTurn`); the human is asked the may
+  (`discoverMayRequest`, resumer `discoverMay`); the practice seat waits for
+  a larger pending discover.
+- **Granted cascade.** `cascadeGrantOf`/`cascadeGrantsFor` (resolutionCast.js),
+  counted at cast (events.js), the statics only when a grantor is out:
+  Imoti, Zhulodok.
+- **Also.** `castStatQualifierOf` (abilityTriggers.js) reads a cast
+  qualifier after "spell" — "with power 5 or greater", "N or less", "with
+  mana value 4, 5, or 6" (the splitter keeps the list); Up the Beanstalk's
+  "enters and whenever you cast" compound; "a permanent spell";
+  `entrySelfOrTypeOf` takes the card's own name; the audit credits the
+  discover spell, activated discovers and keyword-plus-grant cards
+  (Wild-Magic Sorcerer).
+- **Seats.** The human's window: "Put <card> into your hand"; the engine
+  answers for the AI seats as it does for cascade.
+- **Not done.** Digsite Conservator's paid discover (refused whole), the
+  mana-source discovers (Tecutlan, Rain of Riches).
+
 **Development checkpoint after 0.31.0: cluster 144 — intervening
 conditions (2026-09-24).** [The milestone](milestones/edhrec-conditions-144.md):
 - **The reader.** `engine/boardTriggerConditions.js` gains a parameterized

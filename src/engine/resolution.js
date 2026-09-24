@@ -6,6 +6,7 @@ import {counterMovementShape} from './counterMovementShape';
 import {millSelectionShape} from './millSelectionShape';
 import {resolveMillSelection} from './millSelectionResolution';
 import {anthemEmblemShape,addAnthemEmblem} from './anthemEmblem';
+import { soleDiscover, discoverAmount, beginDiscoverResolution, discoverOnceSpent, spendDiscoverOnce, largerDiscoverWaits, discoverMayRequest } from './discover';
 import {consultationForItem,resolveConsultation} from './consultationResolution';
 import {extraVillainousChoices,resolveRepeatedVillainous} from './villainousRepeat';
 import {targetedCopyShape} from './targetedCopyShape';
@@ -429,7 +430,7 @@ export const resolveAutomaticCastChoice = (state, ctx = {}) => {
         next = cast; progressed = true; break;
       }
     }
-    if (!progressed) return finishResolutionCast(next);
+    if (!progressed) return finishResolutionCast(next, null, ctx);
   }
   return next;
 };
@@ -2956,6 +2957,40 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const next = beginCascadeResolution(state, item);
     const request = next.pendingResolutionCast;
     if (!request || seatIsHuman(next, controller)) return { handled: true, state: next };
+    return { handled: true, state: resolveAutomaticCastChoice(next, ctx) };
+  }
+  // EDHREC cluster 145 — discover (engine/discover.js): a trigger's, an
+  // activated ability's (Quintorius Kand's −3) or a spell's one effect,
+  // cascade's window with the limit inclusive.
+  const discoverAtom = card.isTrigger || card.isAbility ? soleDiscover(card.ability)
+    // (a copy too: it discovers, and ceases to exist when the window closes)
+    : (compiledSpellEffects(card).length === 1 ? soleDiscover(compiledSpellEffects(card)[0]) : null);
+  if (discoverAtom) {
+    const amount = discoverAmount(discoverAtom, item, state);
+    if (!Number.isSafeInteger(amount) || amount < 0) {
+      const popped = popStack(state);
+      return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+        `[Discover] "${card.originalCard?.name || card.name}": no number to discover — nothing happens.`] }, [], controller, { ...ctx, resolvingCard: card }) };
+    }
+    // EDHREC cluster 145 (review) — Pantlaza: its once a turn is the
+    // discover's; the human is asked the may, the practice seat takes it
+    // unless a larger discover from the same source still waits below.
+    const sourceName = card.originalCard?.name || card.name;
+    if (discoverOnceSpent(state, item, discoverAtom)) {
+      const popped = popStack(state);
+      return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+        `[Discover] "${sourceName}": already discovered this turn — nothing happens.`] }, [], controller, { ...ctx, resolvingCard: card }) };
+    }
+    if (discoverAtom.optional) {
+      if (seatIsHuman(state, controller)) return { handled: true, state: { ...state, pendingResolutionChoice: discoverMayRequest(item, amount) } };
+      if (largerDiscoverWaits(state, item, amount)) {
+        const popped = popStack(state);
+        return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+          `[May] "${sourceName}": ${labelFor(controller)} declines — a larger discover waits.`] }, [], controller, { ...ctx, resolvingCard: card }) };
+      }
+    }
+    const next = beginDiscoverResolution(spendDiscoverOnce(state, item, discoverAtom), item, amount, { rider: discoverAtom.rider || null });
+    if (!next.pendingResolutionCast || seatIsHuman(next, controller)) return { handled: true, state: next };
     return { handled: true, state: resolveAutomaticCastChoice(next, ctx) };
   }
   if (card.isTrigger && card.rebound) {

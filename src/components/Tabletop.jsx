@@ -5638,7 +5638,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const candidates = resolutionCastCandidates(live);
     const candidate = candidates[selectedIndices[0]];
     if (candidate) handlePlayerCastSpell(candidate);
-    else setGameState(prev => finishResolutionCast(prev));
+    // EDHREC cluster 145 (review) — a declined window (discover's "put it
+    // into your hand") ends a resolution: a paused AI queue resumes, as it
+    // does after every other request.
+    else setGameState(prev => resumeAiQueueIfIdle(finishResolutionCast(prev, null, { tokensData })));
   };
 
   /**
@@ -9991,7 +9994,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       else if(prompt?.candidates[0])handleZoneTargetChosen([prompt.candidates[0].instanceId]);return 'zoneTarget';}
     if(s.pendingManaAllocation){setGameState(prev=>allocateMana(prev,automaticManaAllocation(prev,s.pendingManaAllocation.controller,s.pendingManaAllocation.amount,s.pendingManaAllocation.allowedColors),{tokensData}));return 'manaAllocation';}
     if (s.pendingResolutionCast) {
-      setGameState(prev => resolveAutomaticCastChoice(prev, { tokensData }));
+      setGameState(prev => resumeAiQueueIfIdle(resolveAutomaticCastChoice(prev, { tokensData })));
       return 'resolutionCast';
     }
     if (s.pendingKeepSacrifice) {
@@ -12444,7 +12447,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           key={`${req.sourceItemId}:${req.cardIds.join(',')}`}
           isOpen
           sourceCardName={req.sourceCardName}
-          modes={[...candidates.map(c => req.alternativeCost ? `Cast ${c.name} for ${req.alternativeCost}` : `Cast ${c.name} without paying its mana cost`), req.multiple ? 'Finish casting' : 'Decline']}
+          modes={[...candidates.map(c => req.alternativeCost ? `Cast ${c.name} for ${req.alternativeCost}` : `Cast ${c.name} without paying its mana cost`),
+            // EDHREC cluster 145 — discover: the card not cast goes to the hand.
+            req.multiple ? 'Finish casting' : req.discover?.candidateName ? `Put ${req.discover.candidateName} into your hand` : 'Decline']}
           min={1} max={1}
           onComplete={handleResolutionCastChoice}
         />;

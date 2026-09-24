@@ -3,6 +3,36 @@ import { generateInstanceId, shuffle } from '../services/gameEngine';
 import { spellManaValue } from './delayedMana';
 import { reboundsOnResolution } from './rebound';
 import { applyMutations } from './mutations';
+import { toMutations, parseEffectAtoms } from './abilities';
+import { ownerOf } from './ownership';
+import { cardColors } from './colors';
+import { computeStatics, hasLostAllAbilities } from './statics';
+
+// EDHREC cluster 145 — "Spells you cast with mana value 6 or greater have
+// cascade." (Imoti) and "Colorless spells you cast from your hand with mana
+// value 7 or greater have "Cascade, cascade."" (Zhulodok): the grant, and how
+// many cascades it gives a spell cast (cascadeGrantsFor).
+export const cascadeGrantOf = (line) => {
+  const text = String(line || '').replace(/\([^)]*\)/g, '').trim().replace(/[“”]/g, '"');
+  const plain = text.match(/^spells you cast with mana value (\d+) or greater have cascade\.?$/i);
+  if (plain) return { minManaValue: Number(plain[1]), count: 1 };
+  const colorless = text.match(/^colorless spells you cast from your hand with mana value (\d+) or greater have "cascade, cascade\.?"\.?$/i);
+  if (colorless) return { minManaValue: Number(colorless[1]), colorless: true, fromHand: true, count: 2 };
+  return null;
+};
+
+/** The cascades a spell cast gets from its controller's permanents (the
+ * statics are computed only when one of them prints a grant). */
+export const cascadeGrantsFor = (state, item) => {
+  if (item.card?.isAbility || item.card?.isTrigger || (item.card?.isCopy && !item.castFrom)) return 0;
+  const grantors = (state[zoneKey(item.controller, 'Battlefield')] || []).filter(c => !c.phasedOut)
+    .map(c => [c, String(c.rulesText || '').split('\n').map(cascadeGrantOf).filter(Boolean)]).filter(([, grants]) => grants.length);
+  if (!grantors.length) return 0;
+  const statics = computeStatics(state);
+  const mv = spellManaValue(item.card), colorless = cardColors(item.card, statics).size === 0;
+  return grantors.filter(([c]) => !hasLostAllAbilities(statics, c)).reduce((n, [, grants]) => n + grants.reduce((m, g) =>
+    m + (mv >= g.minManaValue && (!g.colorless || colorless) && (!g.fromHand || item.castFrom === 'hand') ? g.count : 0), 0), 0);
+};
 
 export const cascadeTriggersFor = (item, granted = 0) => {
   if (item.card?.isAbility || item.card?.isTrigger || (item.card?.isCopy && !item.castFrom)) return [];
@@ -18,7 +48,7 @@ export const cascadeTriggersFor = (item, granted = 0) => {
   }));
 };
 
-export const finishResolutionCast = (state, castCardId = null) => {
+export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
   const request = state.pendingResolutionCast;
   if (!request) return state;
   if (castCardId && request.multiple) {
@@ -27,6 +57,10 @@ export const finishResolutionCast = (state, castCardId = null) => {
   }
   const remaining = new Set(request.exiledIds.filter(id => id !== castCardId));
   const bottom = [];
+  // EDHREC cluster 145 — discover: the card not cast goes to its owner's hand.
+  const discover = request.discover || null;
+  const toHand = discover?.candidateId && discover.candidateId !== castCardId ? discover.candidateId : null;
+  const handed = [];
   const sourceIndex = (state.stack || []).findIndex(i => i.instanceId === request.sourceItemId);
   const waiting = sourceIndex < 0 ? [] : state.stack.slice(sourceIndex + 1).filter(i => i.isTrigger || i.card?.isTrigger);
   const waitingIds = new Set(waiting.map(i => i.instanceId));
@@ -42,6 +76,7 @@ export const finishResolutionCast = (state, castCardId = null) => {
       if (!remaining.has(c.instanceId)) return c;
       const clean = { ...c }; delete clean.castPermission; return clean;
     }).filter(c => {
+      if (toHand && c.instanceId === toHand) { const clean = { ...c }; delete clean.castPermission; handed.push(clean); return false; }
       if (request.cleanup==='removeCopies'&&remaining.has(c.instanceId))return false;
       if (request.cleanup && request.cleanup !== 'bottom') return true;
       if (!remaining.has(c.instanceId)) return true;
@@ -52,10 +87,23 @@ export const finishResolutionCast = (state, castCardId = null) => {
     const library = zoneKey(request.libraryOwner, 'Library');
     next[library] = [...(next[library] || []), ...shuffle(bottom)];
   }
+  for (const card of handed) {
+    const hand = zoneKey(ownerOf(card, request.controller), 'Hand');
+    next[hand] = [...(next[hand] || []), card];
+  }
   next.logHistory = [...next.logHistory,
-    request.cleanup && request.cleanup !== 'bottom'
+    discover ? `[Discover] ${!discover.candidateId ? `"${request.sourceCardName}" found no nonland card with mana value ${discover.amount} or less`
+      : castCardId ? `${labelFor(request.controller)} casts "${discover.candidateName}"` : `${labelFor(request.controller)} puts "${discover.candidateName}" into their hand`}; ${bottom.length} other card(s) go to the bottom in a random order.`
+    : request.cleanup && request.cleanup !== 'bottom'
       ? `[Cast choice] ${labelFor(request.controller)} finishes casting for "${request.sourceCardName}".`
       : `[Cascade] ${castCardId ? `${labelFor(request.controller)} casts the exiled card` : `${labelFor(request.controller)} declines to cast`}; ${bottom.length} uncast card(s) go to the bottom in a random order.`];
+  // Hit the Mother Lode: "If the discovered card's mana value is less than
+  // 10, create a number of tapped Treasure tokens equal to the difference."
+  if (discover?.rider?.kind === 'treasureDifference' && Number.isFinite(discover.candidateManaValue) && discover.candidateManaValue < discover.amount) {
+    const n = discover.amount - discover.candidateManaValue;
+    next = applyMutations(next, toMutations({ effects: parseEffectAtoms(`Create ${n} tapped Treasure tokens`) }, { controller: request.controller, state: next }),
+      request.controller, ctx);
+  }
   if (request.finishCard) {
     next = applyMutations(next, [], request.controller, { resolvingCard: request.finishCard,
       exileOnResolve: request.finishZone === 'Exile', rebound: request.finishRebound });
