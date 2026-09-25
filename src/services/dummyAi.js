@@ -192,7 +192,8 @@ import { aimSeats, aimedPolarity, POLARITY } from '../engine/polarity';
 // only its opponent reads changed, from "the one other side" to every live
 // opponent, and the seat it attacks is the threat policy's answer.
 import { chooseOpponent } from '../engine/threat';
-import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor } from '../engine/seats';
+import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor, seatsOf } from '../engine/seats';
+import { ownerOf } from '../engine/ownership';
 import { giftOf, giftRecipients } from '../engine/gift';
 import { attackersAimedAt, attackOptionsFor, defenderOf } from '../engine/attackers';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
@@ -400,7 +401,9 @@ const heldForResponse = (card) => {
 // included to attach available Equipment to a legal creature; anything
 // it can't read is skipped rather than fired blindly.
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
-const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection','fight','libraryDig']);
+// EDHREC cluster 152 — 'gainControl': a steal (Captivating Vampire, Kellogg)
+// aimed by aiSingleTargetFor at an opponent's best creature, held without one.
+const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection','fight','libraryDig','gainControl']);
 
 // EDHREC cluster 136 — what transforming is worth: a creature face that hits
 // harder than this one (a land counts as power 0). Never a Saga face, whose
@@ -596,6 +599,19 @@ const abilityValue = (ability,state,source) => {
   // grows the walker is the best thing a planeswalker can be doing (R5).
   if (ability.kind === 'loyalty' && kinds.some(k => WANTED.has(k))) {
     return (ability.costs[0]?.amount ?? 0) >= 0 ? 7 : 6;
+  }
+  // EDHREC cluster 152 — Homeward Path: worth its tap when the seat gets back
+  // more of its own creatures than it hands back to their owners.
+  if (state && kinds.length === 1 && kinds[0] === 'homeward') {
+    const statics = computeStatics(state);
+    let back = 0, lost = 0;
+    for (const at of seatsOf(state)) for (const c of state[zoneKey(at, 'Battlefield')] || []) {
+      if (c.phasedOut || !/\bcreature\b/i.test(effectiveTypeLine(c, statics))) continue;
+      const owner = ownerOf(c, at), worth = 1 + (Number(c.cmc) || 0);
+      if (owner === 'ai' && at !== 'ai') back += worth;
+      if (at === 'ai' && owner !== 'ai') lost += worth;
+    }
+    return back > lost ? 6 : 0;
   }
   if (!kinds.some(k => WANTED.has(k))) return 0;
   // Prefer cheap, repeatable value; deprioritise anything that costs cards.

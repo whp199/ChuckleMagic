@@ -36,7 +36,7 @@ import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
 import { computeStatics, staticsFor, legendRuleExemptionOf } from './statics';
 import { effectiveTypeLine } from './replacements';
-import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers } from './events';
+import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
@@ -47,7 +47,7 @@ import { ownerOf, revertControlWhere } from './ownership';
 // seat vocabulary: the toughness sweep walks `seatsOf`, the control-revert
 // predicate asks which SEAT holds a permanent, and "still in play" is a
 // question over every field (`allOf`). At N=2 every read is the two-key one.
-import { seatsOf, zoneKey, allOf, seatOfPermanent, seatIsAi, labelFor, isSeatId } from './seats';
+import { seatsOf, zoneKey, allOf, seatOfPermanent, seatIsAi, labelFor, isSeatId, isEliminated } from './seats';
 // 0.8.5 S19 — the legend rule's human choice parks on the card-pick slot with
 // a continuation, and is answered through requests.js's one resume channel;
 // this module registers the key at load, as resolution.js does for its rungs.
@@ -481,6 +481,26 @@ const sbaPass = (state,ctx={}) => {
  * change stats or attachments: applyMutations, combat damage, counter
  * changes, statics sources entering/leaving.
  */
+// EDHREC cluster 152 — the state triggers (CR 603.8): Bronze Bombshell's
+// "When a player other than this creature's owner controls it", checked with
+// the state-based actions whatever put the permanent under that control (a
+// put under an opponent's control, a steal, an exchange). One waiting on the
+// stack is not raised again; none is raised while a resolution waits on a
+// question — the next check, once it has finished, raises it.
+const raiseStateTriggers = (state, ctx) => {
+  if (state.pendingResolutionChoice) return state;
+  let next = state;
+  for (const seat of seatsOf(state)) {
+    if (isEliminated(state, seat)) continue;
+    for (const card of state[zoneKey(seat, 'Battlefield')] || []) {
+      if (card.phasedOut || ownerOf(card, seat) === seat || !EVENT_CATALOG.nonOwnerControl.selfMatches(card)) continue;
+      if ((next.stack || []).some(i => i.card?.instanceId === `${card.instanceId}${NON_OWNER_CONTROL_SUFFIX}`)) continue;
+      next = emitEvent(next, { type: 'nonOwnerControl', controller: seat, subject: card }, { ...ctx, forceStackTriggers: true }).state;
+    }
+  }
+  return next === state ? state : orderSimultaneousTriggers(next, state.stack);
+};
+
 export const runStateBasedActions = (state,ctx={}) => {
   if (isInstructionParkKey(state.pendingResolutionChoice?.resumeKey)) return state;
   let updated = state;
@@ -567,5 +587,5 @@ export const runStateBasedActions = (state,ctx={}) => {
     if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed &&
         !attachmentsChanged && !control.changed && !departed.changed) break;
   }
-  return observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack));
+  return raiseStateTriggers(observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack)),ctx);
 };

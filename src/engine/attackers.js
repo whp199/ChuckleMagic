@@ -46,6 +46,8 @@ import {
   canDeclareAttacker, hasKeywordWithStatics, parseManaCost, solveManaPayment, normalizeCounters
 } from '../services/rules';
 import { applyTapPlanSacrifices } from './mutations';
+import { ownerOf } from './ownership';
+import { cantAttackItsOwner } from './selfRestrictions';
 import { emitEvent,stackPendingTappedTriggers } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { isPlaneswalker } from './planeswalkers';
@@ -92,8 +94,11 @@ export const DECLARE_FIRST_RULE =
  * attackOptionsFor. Goad can require attacking its own goader when no other
  * player can be attacked, so it must never become an absolute restriction.
  */
-export const canAttackSeat = (card, seat, statics = null) => {
+export const canAttackSeat = (card, seat, statics = null, { walker = false } = {}) => {
   if (!card || !isSeatId(seat)) return false;
+  // EDHREC cluster 152 — Alexios "can't attack its owner": the PLAYER; the
+  // owner's planeswalkers stay attackable.
+  if (!walker && cantAttackItsOwner(card) && ownerOf(card, null) === seat) return false;
   if (card.cantAttackSeats?.includes(seat)) return false;
   // EDHREC cluster 111 — Promise of Loyalty: locked out of a seat for as long
   // as the creature keeps the counter the lock names.
@@ -113,11 +118,11 @@ export const canAttackSeat = (card, seat, statics = null) => {
  */
 export const attackOptionsFor = (state, side, card, statics = computeStatics(state)) => {
   const goaders = [...goadersOf(state, card, statics),...attackRequirementsFor(state,side).filter(r=>r.otherPlayer).map(r=>r.controller)];
-  const options = opponentsOf(state, side).filter(seat => canAttackSeat(card, seat, statics)).flatMap(defender => [
-    { defender, walkerId: null, tax: attackTaxFor(state, defender),
-      score: goaders.filter(g => g !== defender).length },
-    ...(state[zoneKey(defender, 'Battlefield')] || []).filter(c => !c.phasedOut && isPlaneswalker(c))
-      .map(c => ({ defender, walkerId: c.instanceId, tax: attackTaxFor(state,defender,true), score: 0 }))
+  const options = opponentsOf(state, side).flatMap(defender => [
+    ...(canAttackSeat(card, defender, statics) ? [{ defender, walkerId: null, tax: attackTaxFor(state, defender),
+      score: goaders.filter(g => g !== defender).length }] : []),
+    ...(canAttackSeat(card, defender, statics, { walker: true }) ? (state[zoneKey(defender, 'Battlefield')] || []).filter(c => !c.phasedOut && isPlaneswalker(c))
+      .map(c => ({ defender, walkerId: c.instanceId, tax: attackTaxFor(state,defender,true), score: 0 })) : [])
   ]);
   if (!goaders.length) return options;
   const required = Math.max(0, ...options.filter(o => o.tax === 0).map(o => o.score));
@@ -437,13 +442,13 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       if (!opponents.includes(named)) {
         return { reason: `"${card.name}" can't attack ${labelFor(named)} — ${isEliminated(state, named) ? 'that player has left the game' : 'not an opponent at this table'}.` };
       }
-      if (!canAttackSeat(card, named, statics)) return { reason: `"${card.name}" can't attack ${labelFor(named)}.` };
       const walker = walkerOn(state, entry.walkerId, [named]);
+      if (!canAttackSeat(card, named, statics, { walker: !!walker })) return { reason: `"${card.name}" can't attack ${labelFor(named)}.` };
       return { defender: named, walker: walker ? walker.card : null };
     }
     const walker = walkerOn(state, entry.walkerId, opponents);
     if (walker) {
-      if (!canAttackSeat(card, walker.seat, statics)) return { reason: `"${card.name}" can't attack ${labelFor(walker.seat)}.` };
+      if (!canAttackSeat(card, walker.seat, statics, { walker: true })) return { reason: `"${card.name}" can't attack ${labelFor(walker.seat)}.` };
       return { defender: walker.seat, walker: walker.card };
     }
     const sole = defaultDefender(state, side);

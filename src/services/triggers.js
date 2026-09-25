@@ -396,7 +396,17 @@ const MUST_ATTACK_RE = /\b(?:this creature|[A-Z][\w' ,-]*?) attacks each combat 
 // if able" (Goblin Rabblemaster): a static about the OTHER creatures of a
 // type, read by the same declaration.
 const OTHERS_MUST_ATTACK_RE = /\bother ([A-Z][\w-]*) creatures you control attack each combat if able\b/i;
-export const mustAttackServed = (sentence) => MUST_ATTACK_RE.test(String(sentence || '')) || OTHERS_MUST_ATTACK_RE.test(String(sentence || ''));
+// EDHREC cluster 152 — the claim covers the sentence's sibling restrictions
+// too, and only those the engine reads (engine/selfRestrictions.js: Alexios'
+// "can't be sacrificed, and can't attack its owner"); an unread sibling
+// leaves the sentence unclaimed rather than silently dropped.
+const MUST_ATTACK_SIBLINGS_RE = /^(?:,? (?:and )?can['’]t (?:be sacrificed|attack its owner))*\.?$/i;
+export const mustAttackServed = (sentence) => {
+  const text = String(sentence || '').trim();
+  const m = MUST_ATTACK_RE.exec(text);
+  if (m) return MUST_ATTACK_SIBLINGS_RE.test(text.slice(m.index + m[0].length));
+  return OTHERS_MUST_ATTACK_RE.test(text);
+};
 export const othersMustAttackTypeOf = (card) => { const m = String(card?.rulesText || '').replace(/\([^()]*\)/g, '').match(OTHERS_MUST_ATTACK_RE); return m ? m[1] : null; };
 export const mustAttackEachCombat = (card) => MUST_ATTACK_RE.test(String(card?.rulesText || '').replace(/\([^()]*\)/g, ''));
 

@@ -1,5 +1,28 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.32.0: cluster 152 — control changes
+(2026-09-25).** [The milestone](milestones/edhrec-control-152.md):
+- **The anchor.** A plain "gain control of target creature" lasts after its
+  source is gone (CR 611.2; it used to hand Keiga's creature straight back);
+  only "for as long as you control …" anchors, the source by name too
+  (Kellogg, `boundName`).
+- **The riders and the gifts.** "Untap that permanent" (Zealous Conscripts),
+  "It becomes a Vampire …" (Captivating Vampire), riders on a permanent the
+  controller already controls; Humble Defector, Homeward Path, Insurrection.
+- **Gilded Drake.** Its own no-fizzle arm: no exchange, and it is sacrificed.
+- **Bronze Bombshell.** The state trigger (CR 603.8), raised with the
+  state-based actions whatever put it under a non-owner's control.
+- **Alexios.** The upkeep pass (`passSelf`); `engine/selfRestrictions.js` —
+  "can't be sacrificed" in the sacrifice pools and MOVE_CARD, "can't attack
+  its owner" in `canAttackSeat` (its walkers stay attackable).
+- **Coveted Jewel.** The `unblockedOnYou` event, once per attacker/defender.
+
+Validation: 12,526 passing tests plus one expected failure across 678 files
+(19 new). The fixed audit is unchanged at 980/1,000 and 1,786/1,825; the live
+top 3,000 reads 2,461/3,000 and 4,852/5,933. Drive:
+scripts/drive-control-152.mjs. Next: cluster 153, drawback creatures, then
+release 0.33.0.
+
 **Development checkpoint after 0.32.0: cluster 151 — graveyard tutors
 (2026-09-25).** [The milestone](milestones/edhrec-graveyard-tutors-151.md):
 - **The filter.** "nonlegendary" in `parseSearchFilter` and both matchers

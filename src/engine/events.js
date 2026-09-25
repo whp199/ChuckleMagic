@@ -1085,6 +1085,8 @@ const ringListenerMatches = (listener, side, event, state, eventType) => {
   }).some(a => !onField || !isGraveyardReturnAbility(a));
 };
 
+export const NON_OWNER_CONTROL_SUFFIX = '_non_owner_control';
+
 export const EVENT_CATALOG = {
   // EDHREC cluster 131 — "Whenever the Ring tempts you" (Nazgûl, Ringwraiths)
   // and "Whenever you choose a creature as your Ring-bearer" (Call of the Ring).
@@ -1707,8 +1709,36 @@ export const EVENT_CATALOG = {
     fallbackRules: (card, event) =>
       `"${event.subject?.name}" attacks and is unblocked. Triggered ability of ${card.name}: ${card.rulesText}`,
     stackLog: (names, event) => `[Trigger] "${event.subject?.name}" attacks unblocked — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // EDHREC cluster 152 — Bronze Bombshell's state trigger, "When a player
+  // other than this creature's owner controls it" (CR 603.8): raised by the
+  // state-based check (engine/sba.js) while the condition holds and its
+  // trigger is not already on the stack, whatever put it under that control.
+  nonOwnerControl: {
+    mode: 'observed', checkSubject: true, forceStack: true,
+    selfMatches: card => /\bwhen a player other than (?:this creature|this permanent|this artifact)['’]s owner controls it\b/i.test(withoutReminder(card)),
+    observes: () => false,
+    idSuffix: NON_OWNER_CONTROL_SUFFIX,
+    stackName: card => `${card.name} Control Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} controls "${event.subject?.name}", which they don't own — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // …and Coveted Jewel's "Whenever one or more creatures an opponent controls
+  // attack you and aren't blocked": once per defending player once blocks are
+  // declared (engine/combatDeclarations.js), the event's controller the
+  // attacking player — the "that player" who draws and takes the Jewel.
+  unblockedOnYou: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'unblockedOnYou', {
+      state, controller: side, subjectController: event.controller, ...event.payload
+    }).length > 0,
+    idSuffix: '_unblocked_on_you',
+    stackName: card => `${card.name} Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)}'s creatures attack ${labelFor(event.payload?.defender)} unblocked — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   }
 };
+
 
 // 0.7.23 ZQ — patterns are matched against the text with REMINDER TEXT
 // removed (CR 207.2: reminder text has no rules meaning). Vanishing's own

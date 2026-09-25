@@ -1585,6 +1585,9 @@ const allTargetsInvalid = (state, item) => {
     ? item.targetCardIds
     : (item.targetCardId ? [item.targetCardId] : []);
   if (ids.length === 0) return isAura(item.card) && !item.card.isAbility && !item.card.isTrigger && enchantScope(item.card) !== 'player';
+  // EDHREC cluster 152 — Gilded Drake's "This ability still resolves if its
+  // target becomes illegal": its own arm resolves it either way.
+  if (item.card?.ability?.effects?.some(e => e.kind === 'exchangeSelfWithTarget')) return false;
   // Round-3 game (2026-09-18) — a PERMANENT spell with no cast-time target of
   // its own (Angel of Finality: "When this creature enters, exile all cards
   // from target player's graveyard") carrying an id a model seat meant for its
@@ -3251,6 +3254,29 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       resolvingCard: card
     });
     return { handled: true, state: next };
+  }
+
+  // EDHREC cluster 152 — Gilded Drake: "exchange control of this creature and
+  // up to one target creature an opponent controls. If you don't or can't
+  // make an exchange, sacrifice this creature. This ability still resolves if
+  // its target becomes illegal." No fizzle: a target gone illegal, or none,
+  // is no exchange, and the Drake is sacrificed (the emitter decides which).
+  // An engine seat takes the opponent's creature of the highest mana value.
+  if (card.isTrigger && card.ability?.effects?.length === 1 && card.ability.effects[0].kind === 'exchangeSelfWithTarget') {
+    const original = card.originalCard || card;
+    const spec = triggerTargetSpec(card.ability, original);
+    const legal = legalTargetsForSpec(state, spec, original, controller);
+    let targetId = item.targetCardIds?.[0] || item.targetCardId || null;
+    if (!targetId && seatIsAi(state, controller) && legal.length)
+      targetId = [...legal].sort((a, b) => spellManaValue({ ...b, xValue: 0 }) - spellManaValue({ ...a, xValue: 0 }) ||
+        (Number(effectiveStats(state, b).power) || 0) - (Number(effectiveStats(state, a).power) || 0))[0].instanceId;
+    if (!targetId && seatIsHuman(state, controller) && !ctx.skipTargeting && legal.length) return { handled: false };
+    if (targetId && !legal.some(c => c.instanceId === targetId)) targetId = null;
+    const muts = toMutations(card.ability, { controller, sourceCard: original, targetId, state });
+    const popped = popStack(state);
+    return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+      `[Trigger] "${original.name}": ${targetId ? 'the exchange is made' : 'no creature is chosen for the exchange'}.`] },
+      muts, controller, { ...ctx, resolvingCard: card }) };
   }
 
   // 0.6.0 E7 — a compiled TRIGGER that targets (Noxious Gearhulk). It was

@@ -60,6 +60,7 @@ import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy } from './events';
+import { cantBeSacrificed } from './selfRestrictions';
 import { spellCantBeCountered } from './uncounterable';
 import {orderNewControllerTriggers} from './triggerOrder';
 import { runStateBasedActions } from './sba';
@@ -2188,6 +2189,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             foundCard={...back,transformCount:0};
           }
           const fromZone = parseZoneKey(foundZone);
+          // EDHREC cluster 152 — a permanent that "can't be sacrificed"
+          // (Alexios) stays where it is; the choice pools never offer it, so
+          // this is the backstop for a sacrifice named by id.
+          if (mut.sacrifice && fromZone?.zone === 'Battlefield' && cantBeSacrificed(foundCard)) {
+            logs.push(`[Rules] "${foundCard.name}" can't be sacrificed — it stays on the battlefield.`);
+            break;
+          }
           // An effect puts a modal card onto the battlefield front face up.
           // An instant/sorcery front cannot enter, even after its land was blinked.
           if(to==='battlefield'&&foundCard.layout==='modal_dfc'&&!foundCard.modalFront&&!isPermanentCard(foundCard)){
@@ -5590,7 +5598,18 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           // The permanent is found on WHICHEVER seat's field holds it — a
           // steal between two AI seats is the same move as any other.
           const found = findPermanent(updated, cardId);
-          if (!found || (found.seat === taker && !found.card.controlEffects && !mut.whileSourcePresent)) break;
+          if (!found) break;
+          if (found.seat === taker && !found.card.controlEffects && !mut.whileSourcePresent) {
+            // EDHREC cluster 152 — no control changes hands, but the riders
+            // still happen: Zealous Conscripts on its controller's own
+            // permanent untaps it and gives it haste; Alexios at its
+            // controller's upkeep untaps.
+            if (untap || haste) {
+              const key = zoneKey(found.seat, 'Battlefield');
+              updated[key] = updated[key].map(c => c.instanceId !== cardId ? c : { ...c, ...(untap ? { tapped: false } : {}), ...(haste ? { haste: true } : {}) });
+            }
+            break;
+          }
           if (!atTable(updated, taker)) {
             logs.push(`${labelFor(taker)} is not at this table — "${found.card.name}" stays with ${labelFor(found.seat)}.`);
             break;

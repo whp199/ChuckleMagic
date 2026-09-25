@@ -18,6 +18,7 @@ import { normalizeCounters, activationSummoningSick } from '../services/rules';
 import { computeStatics, effectiveStats } from './statics';
 import { lastKnownRecord } from './lastKnown';
 import { sacrificePreference } from './sacrificePreference';
+import { cantBeSacrificed } from './selfRestrictions';
 import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
@@ -183,8 +184,10 @@ export const candidatesFor = (state, side, atom, source) => {
   switch (atom.kind) {
     // EDHREC cluster 120 — the Flares' "a nontoken white creature": the
     // qualifiers a type line cannot judge ride the atom as fields.
+    // EDHREC cluster 152 — a permanent that can't be sacrificed (Alexios)
+    // pays no sacrifice cost.
     case 'sacrifice':
-      return field.filter(c => matchesFilter(c, atom.filter, source, statics) &&
+      return field.filter(c => matchesFilter(c, atom.filter, source, statics) && !cantBeSacrificed(c) &&
         (!atom.nontoken || !c.isToken) && (!atom.color || cardColors(c, statics).has(atom.color)));
     case 'tapOther':
       return field.filter(c => !c.tapped && matchesFilter(c, atom.filter, source, statics) &&

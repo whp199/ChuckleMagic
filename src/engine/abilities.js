@@ -41,6 +41,8 @@ import {damageTokenAtom, damageTokenGrant} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
 import {entryAttachmentShape} from './entryAttachmentShape';
 import {apnapOrder} from './seats';
+import {ownerOf} from './ownership';
+import {cantBeSacrificed} from './selfRestrictions';
 import {canChooseDraw} from './drawLimits';
 import {powerTriggerShape} from './powerTriggerShape';
 import {powerBlockRestrictionOf,powerTriggerDoublerOf} from './powerStaticShape';
@@ -3844,6 +3846,27 @@ const EFFECT_TEMPLATES = [
     re: /^gain control of target (.+?) for as long as you control (?:this creature|this permanent|it)\.?$/i,
     build: (m) => ({ kind: 'gainControl', target: m[1].trim(), boundToSource: true })
   },
+  // EDHREC cluster 152 — the source by its NAME ("for as long as you control
+  // Kellogg"); the emitter holds the name to the source.
+  {
+    re: /^gain control of target (.+?) for as long as you control ([^.]+?)\.?$/i,
+    build: (m) => /^[A-Z]/.test(m[2]) && !/\b(?:this|that|those|it)\b/i.test(m[2])
+      ? { kind: 'gainControl', target: m[1].trim(), boundToSource: true, boundName: m[2].trim() } : { kind: 'unparsed' }
+  },
+  // …and the riders that follow a control change: "Untap that permanent"
+  // (Zealous Conscripts) folds onto it as "Untap it" does; "It becomes a
+  // Vampire in addition to its other types" (Captivating Vampire) types it.
+  { re: /^untap that (?:permanent|creature)\.?$/i, build: () => ({ kind: 'untapIt' }) },
+  { re: /^[Ii]t becomes an? ([A-Z][\w-]*) in addition to its other types\.?$/, build: (m) => ({ kind: 'addTypeIt', types: [m[1]] }) },
+  // "Target opponent gains control of this creature" (Humble Defector).
+  { re: /^target opponent gains control of (?:this creature|this permanent|this artifact)\.?$/i, build: () => ({ kind: 'donateSelf', target: 'target opponent' }) },
+  // A permanent passed to the event's player, untapped and grown (Alexios:
+  // "that player gains control of Alexios, untaps it, and puts a +1/+1
+  // counter on it"); the name is held to the source by the emitter.
+  { re: /^that player gains control of ([^,.]+?), untaps it, and puts an? ([+-]\d+\/[+-]\d+) counter on it\.?$/i,
+    build: (m) => ({ kind: 'passSelf', selfName: m[1].trim(), untap: true, counterType: m[2] }) },
+  // "Each player gains control of all creatures they own" (Homeward Path).
+  { re: /^each player gains control of all creatures they own\.?$/i, build: () => ({ kind: 'homeward' }) },
   {
     re: /^gain control of target (.+?)\.?$/i,
     // "…for as long as you control Xantcha", "…until you lose control of…" —
@@ -6313,6 +6336,11 @@ const parseVillainousOption = (text) => {
  * other vocabulary in this file, and grows by measurement.
  */
 const parseSentence = (sentence, depth = 0) => {
+  // EDHREC cluster 152 — Coveted Jewel: "that player draws three cards and
+  // gains control of this artifact" — the event's player draws, then takes it.
+  const jewel = sentence.match(/^that player draws (\w+) cards? and gains control of (?:this artifact|this permanent|this creature)\.?$/i);
+  if (jewel && Number.isSafeInteger(toCount(jewel[1])) && toCount(jewel[1]) > 0)
+    return [{ kind: 'draw', amount: toCount(jewel[1]), who: 'subjectController', raw: sentence }, { kind: 'passSelf', raw: sentence }];
   if(/^put your commander into your hand from the command zone\.?$/i.test(sentence))return [{kind:'commanderToHand',raw:sentence}];
   // EDHREC cluster 147 — the punishers (engine/punisherParse.js): "… loses N
   // life unless they discard a card", and one per counter (Rottenmouth Viper).
@@ -7091,6 +7119,18 @@ export const parseEffectAtoms = (right) => {
       {kind:'putFromHand',types:['permanent'],tapped:false,count:toCount(uginTen[3]),optional:true,raw:wholeText}];
   // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
   const splitSearch=splitSearchAtomOf(wholeText);if(splitSearch)return [splitSearch];
+  // EDHREC cluster 152 — Insurrection: every creature untapped, taken until
+  // end of turn and hasty (the caster's own untapped and hasty too).
+  if(/^untap all creatures and gain control of them until end of turn\. They gain haste until end of turn\.?$/i.test(wholeText))
+    return [{kind:'threatenAll',filter:'creature',raw:wholeText}];
+  // Bronze Bombshell's trigger: the non-owner who controls it sacrifices it;
+  // if they do, it deals the damage to them.
+  const bombshell=wholeText.match(/^that player sacrifices it\. If the player does, this creature deals (\d+) damage to the player\.?$/i);
+  if(bombshell)return [{kind:'sacrificeSelfThenDamage',amount:Number(bombshell[1]),raw:wholeText}];
+  // Gilded Drake: exchange control with up to one target creature an opponent
+  // controls; no exchange, the Drake is sacrificed.
+  if(/^exchange control of this creature and up to one target creature an opponent controls\. If you don't or can't make an exchange, sacrifice this creature\. This ability still resolves if its target becomes illegal\.?$/i.test(wholeText))
+    return [{kind:'exchangeSelfWithTarget',target:'creature an opponent controls',optional:true,sacrificeIfNone:true,raw:wholeText}];
   // EDHREC cluster 151 — Old Stickfingers' cast trigger: reveal until X
   // creature cards, those to the graveyard, the rest to the bottom at random.
   if(/^reveal cards from the top of your library until you reveal X creature cards\. Put all creature cards revealed this way into your graveyard, then put the rest on the bottom of your library in a random order\.?$/i.test(wholeText))
@@ -9803,8 +9843,16 @@ function foldSpellRiders(abilities, card) {
   return out;
 }
 
+// EDHREC cluster 152 — "for as long as you control Kellogg": a name that is
+// not this card's own is a wording the compiler cannot read (Xantcha-class).
+const foreignBound = (e, card) => !!e?.boundName && !namesCard(e.boundName, card);
+const withOwnBoundName = (a, card) => {
+  if (!(a.effects || []).some(e => foreignBound(e, card))) return a;
+  const effects = a.effects.map(e => foreignBound(e, card) ? { kind: 'unparsed', raw: e.raw } : e);
+  return { ...a, effects, confidence: effects.every(e => e.kind === 'unparsed') ? 'unparsed' : 'partial' };
+};
 export const compileAbilities = (card, statics) => [
-  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : compilePrintedAbilities(card).map(a => withOwnRansomOnly(a, card))),
+  ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : compilePrintedAbilities(card).map(a => withOwnBoundName(withOwnRansomOnly(a, card), card))),
   ...activeBorrowedAbilities(card, statics),
   ...(statics?.get(card?.instanceId)?.equipGrants||[]).flatMap(grant=>
     compilePrintedAbilities({...card,rulesText:`Equip ${grant.cost}`,keywords:[]}).filter(a=>a.keyword==='equip')
@@ -10830,6 +10878,10 @@ const targetedSpecFor = (e) =>
 
 const TARGETING_KINDS = {
   attachEntryEquipment:specFor,
+  // EDHREC cluster 152 — Humble Defector's target opponent; Gilded Drake's
+  // "up to one target creature an opponent controls".
+  donateSelf: () => ({ zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false }),
+  exchangeSelfWithTarget: e => ({ ...specFor(e), min: 0, max: 1 }),
   // EDHREC cluster 146 — the doubling aimed at the ability's target.
   doubleCounters: e => (e.target ? specFor(e) : null),
   // EDHREC cluster 130 — Dawn Charm's and Asceticism's "Regenerate target creature".
@@ -11313,7 +11365,7 @@ export const soleKeepSacrifice = (ability) => {
 export const sacrificePool = (cards, filter = 'creature', { nontoken = false, staticsMap = null } = {}) => {
   // EDHREC cluster 130 — "a creature token of their choice" (Sheoldred's Edict).
   const tokenOnly = / token$/.test(String(filter)), types = String(filter).replace(/ token$/, '');
-  return (cards || []).filter(c => !c.phasedOut &&
+  return (cards || []).filter(c => !c.phasedOut && !cantBeSacrificed(c) &&
     // EDHREC — "a nontoken creature of their choice" (Accursed Marauder).
     !(nontoken && c.isToken) && !(tokenOnly && !c.isToken) &&
     // EDHREC cluster 123 — "a creature or planeswalker" (Vraska's Fall).
@@ -13865,6 +13917,87 @@ export const toMutations = (ability, ctx = {}) => {
         }
         break;
       }
+      // EDHREC cluster 152 — "It becomes a Vampire in addition to its other
+      // types" after a control change (Captivating Vampire): the permanent
+      // the change just took, on its new controller's side.
+      case 'addTypeIt': {
+        const take = [...out].reverse().find(m => m.type === 'GAIN_CONTROL');
+        if (take) out.push({ type: 'ADD_PERMANENT_TYPES', controller: take.controller, types: e.types, cardIds: [take.cardId] });
+        break;
+      }
+      // Alexios and Coveted Jewel: the event's player takes this permanent
+      // (untapped, with a counter, when printed).
+      case 'passSelf': {
+        const home = sourceCard?.originalCard || sourceCard;
+        if (e.selfName && !namesCard(e.selfName, home)) break;
+        const side = sideFor({ who: 'subjectController' });
+        const live = state && home?.instanceId ? findPermanent(state, home.instanceId) : null;
+        if (!side || !live) break;
+        out.push({ type: 'GAIN_CONTROL', cardId: live.card.instanceId, controller: side, ...(e.untap ? { untap: true } : {}) });
+        if (e.counterType) out.push({ type: 'ADD_COUNTER', cardId: live.card.instanceId, counterType: e.counterType, amount: 1 });
+        break;
+      }
+      // Humble Defector: the target opponent takes this permanent.
+      case 'donateSelf': {
+        const self = sourceCard?.originalCard?.instanceId || sourceCard?.instanceId;
+        if (!state || !self || !targetId || !opponentsOf(state, controller).includes(targetId) ||
+            !legalPlayerTargets(state, controller).includes(targetId)) break;
+        out.push({ type: 'GAIN_CONTROL', cardId: self, controller: targetId });
+        break;
+      }
+      // Homeward Path: every creature back to its owner.
+      case 'homeward': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        for (const seat of seatsOf(state)) for (const c of state[zoneKey(seat, 'Battlefield')] || []) {
+          const owner = ownerOf(c, seat);
+          if (c.phasedOut || owner === seat || !/\bcreature\b/i.test(effectiveTypeLine(c, statics)) || isEliminated(state, owner)) continue;
+          out.push({ type: 'GAIN_CONTROL', cardId: c.instanceId, controller: owner });
+        }
+        break;
+      }
+      // Insurrection: every creature untapped, taken until end of turn,
+      // hasty — the caster's own untapped and hasty in place.
+      case 'threatenAll': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        const mine = asSeat(controller, 'ai');
+        for (const seat of seatsOf(state)) for (const c of state[zoneKey(seat, 'Battlefield')] || []) {
+          if (c.phasedOut || !/\bcreature\b/i.test(effectiveTypeLine(c, statics))) continue;
+          if (seat === mine) {
+            out.push({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false });
+            out.push({ type: 'GRANT_TEMP', cardIds: [c.instanceId], flags: ['haste'] });
+          } else out.push({ type: 'GAIN_CONTROL', cardId: c.instanceId, controller: mine, duration: 'endOfTurn', untap: true, haste: true });
+        }
+        break;
+      }
+      // Bronze Bombshell: its controller (a player other than its owner)
+      // sacrifices it; if they do, it deals the damage to them.
+      case 'sacrificeSelfThenDamage': {
+        const snapshot = sourceCard?.originalCard || sourceCard;
+        const live = state && snapshot ? findPermanent(state, snapshot.instanceId) : null;
+        if (!live || live.seat !== asSeat(controller, 'ai') || (live.card.enteredAt ?? null) !== (snapshot.enteredAt ?? null)) {
+          out.push({ type: 'LOG_MESSAGE', message: `"${snapshot?.name || 'It'}": ${labelFor(asSeat(controller, 'ai'))} no longer controls it — nothing is sacrificed.` });
+          break;
+        }
+        out.push({ type: 'MOVE_CARD', cardId: live.card.instanceId, to: 'graveyard', sacrifice: true });
+        out.push({ type: 'CHANGE_LIFE', target: live.seat, amount: -e.amount, isDamage: true, sourceCard: live.card, sourceSide: live.seat });
+        break;
+      }
+      // Gilded Drake: the exchange with the chosen creature, or no exchange
+      // and the Drake is sacrificed.
+      case 'exchangeSelfWithTarget': {
+        const self = sourceCard?.originalCard?.instanceId || sourceCard?.instanceId;
+        const mineNow = state && self ? findPermanent(state, self) : null;
+        const other = state && targetId ? findPermanent(state, targetId) : null;
+        if (mineNow && other && other.seat !== mineNow.seat && /\bcreature\b/i.test(effectiveTypeLine(other.card, computeStatics(state)))) {
+          out.push({ type: 'EXCHANGE_CONTROL', cardIds: [self, targetId] });
+        } else if (mineNow) {
+          out.push({ type: 'LOG_MESSAGE', message: `"${mineNow.card.name}": no exchange is made — it is sacrificed.` });
+          out.push({ type: 'MOVE_CARD', cardId: self, to: 'graveyard', sacrifice: true });
+        }
+        break;
+      }
       // EDHREC cluster 151 — Old Stickfingers' reveal, sized by the spell's X.
       case 'revealUntilCount': {
         const n = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : e.amount;
@@ -15055,14 +15188,19 @@ export const toMutations = (ability, ctx = {}) => {
       // permanent, so it emits nothing and the enactor sees the raw text.
       case 'gainControl':
         if (targetId) {
+          // EDHREC cluster 152 — "for as long as you control Kellogg": the
+          // bound name must be this source's own.
+          if (e.boundName && !namesCard(e.boundName, sourceCard)) break;
           out.push({
             type: 'GAIN_CONTROL',
             cardId: targetId,
             controller,
             duration: e.duration,
-            // A permanent granting control indefinitely hands the creature
-            // back when it leaves — Mind Control's aura is the source.
-            sourceId: e.duration ? undefined : sourceCard?.instanceId
+            // EDHREC cluster 152 — control is tied to the source ONLY when the
+            // text says so ("for as long as you control …"): an ability's
+            // plain "gain control of target creature" (Treachery, Captivating
+            // Vampire) lasts after its source is gone (CR 611.2).
+            sourceId: e.boundToSource ? sourceCard?.instanceId : undefined
           });
         }
         break;

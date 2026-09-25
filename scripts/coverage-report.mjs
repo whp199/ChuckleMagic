@@ -80,6 +80,19 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (ability.keyword === 'station' && source) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield, source]
   };
+  // EDHREC cluster 152 — the control changes of the permanent ITSELF (Gilded
+  // Drake's exchange, Humble Defector's donation, Alexios' and Coveted
+  // Jewel's pass, Bronze Bombshell's sacrifice) resolve with it on the
+  // battlefield, where the game has it.
+  if (source && (ability?.effects || []).some(e => ['exchangeSelfWithTarget', 'donateSelf', 'passSelf', 'sacrificeSelfThenDamage'].includes(e.kind))) baseState = {
+    ...baseState, playerBattlefield: [...baseState.playerBattlefield, source]
+  };
+  // EDHREC cluster 152 — Homeward Path returns creatures to their OWNERS:
+  // the board it is used on holds one another player took.
+  if ((ability?.effects || []).some(e => e.kind === 'homeward')) baseState = {
+    ...baseState, aiBattlefield: [...baseState.aiBattlefield,
+      { instanceId: 'player_probe_taken', owner: 'player', name: 'Probe Taken', typeLine: 'Creature — Bear', tapped: false, power: '2', toughness: '2' }]
+  };
   const eachFilters = (ability?.effects || [])
     .map(e => (e.kind === 'counter' && typeof e.target === 'string')
       ? (e.target.match(/^each\s+(.+?)(?:\s+you control)?$/i)?.[1] ?? null)

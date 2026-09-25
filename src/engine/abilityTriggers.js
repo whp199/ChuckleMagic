@@ -24,6 +24,7 @@ import { spellManaValue } from './delayedMana';
 import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition, namesCard} from './abilities';
 import { zoneKey, asSeat, opponentsOf, findPermanent, liveSeats } from './seats';
 import { goadersOf } from './goad';
+import { ownerOf } from './ownership';
 import { computeStatics, effectiveStats } from './statics';
 import {linkedCastCard} from './linkedCastExile';
 import { effectiveTypeLine } from './replacements';
@@ -48,6 +49,12 @@ const typeOf = (card,state=null) => lower(state?effectiveTypeLine(card,computeSt
  * "enters" case, and combat damage before the bare "deals damage".
  */
 const EVENT_PATTERNS = [
+  // EDHREC cluster 152 — Bronze Bombshell's state trigger (CR 603.8), checked
+  // with the state-based actions (engine/sba.js), and Coveted Jewel's once-a-
+  // combat "one or more creatures an opponent controls attack you and aren't
+  // blocked" (engine/combatDeclarations.js) — ahead of the attack rows.
+  [/^when a player other than (?:this creature|this permanent|this artifact)['’]s owner controls it$/i, 'nonOwnerControl'],
+  [/^whenever one or more creatures an opponent controls attack you and aren['’]?t blocked$/i, 'unblockedOnYou'],
   // EDHREC cluster 131 — the Ring (CR 701.54).
   [/^when(?:ever)? the ring tempts you$/i,'ringTempts'],
   [/^whenever you choose a creature as your ring-bearer$/i,'ringBearerChosen'],
@@ -541,6 +548,11 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   if(eventType==='classLevel')return subject?.instanceId===card.instanceId&&
     Number(ability.trigger.match(/becomes level (\d+)/i)?.[1])===ctx.level;
+  // EDHREC cluster 152 — Coveted Jewel: the attacking player (the event's)
+  // is an opponent and the listener's controller the one attacked; Bronze
+  // Bombshell: its own control by a player other than its owner.
+  if (eventType === 'unblockedOnYou') return !!subjectController && subjectController !== controller && (ctx.defender ?? ctx.payload?.defender) === controller;
+  if (eventType === 'nonOwnerControl') return !!subject && subject.instanceId === card?.instanceId && !!controller && ownerOf(card, controller) !== controller;
   if (eventType === 'milled') return (ctx.milledCards || []).some(c => /\bcreature\b/i.test(c.typeLine || ''));
   if (ability.opponentOwnedEntry) return eventType === 'etb' && controller === subjectController &&
     opponentsOf(ctx.state, controller).includes(subject?.owner) &&

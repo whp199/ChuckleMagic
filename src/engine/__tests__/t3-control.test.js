@@ -212,14 +212,23 @@ describe('the compiler reads the two printed shapes and nothing looser', () => {
     });
   });
 
-  it('the permanent form anchors to its source instead of a duration', () => {
-    const card = { instanceId: 'player_a1', owner: 'player', name: 'Mind Control',
-      typeLine: 'Enchantment — Aura', rulesText: 'Gain control of target creature' };
+  // EDHREC cluster 152 — only the printed "for as long as you control …"
+  // anchors control to its source. A plain one-shot "gain control of target
+  // creature" (Agent of Treachery, Captivating Vampire, Keiga's death trigger)
+  // lasts after the source is gone (CR 611.2); anchoring it handed Keiga's
+  // creature straight back, its source already in the graveyard.
+  it('the permanent form lasts; only "for as long as you control" anchors to its source', () => {
+    const card = { instanceId: 'player_a1', owner: 'player', name: 'Agent',
+      typeLine: 'Creature — Human Rogue', rulesText: 'When this creature enters, gain control of target permanent.' };
     const [ability] = compileAbilities(card);
     const muts = toMutations(ability, { controller: 'player', sourceCard: card, targetId: 'ai_c1' });
-
     expect(muts[0].duration).toBeUndefined();
-    expect(muts[0].sourceId).toBe('player_a1');
+    expect(muts[0].sourceId).toBeUndefined();
+
+    const bound = { instanceId: 'player_a2', owner: 'player', name: 'Binder', typeLine: 'Creature — Human',
+      rulesText: '{T}: Gain control of target creature for as long as you control this creature.' };
+    const steal = compileAbilities(bound).find(a => a.kind === 'activated');
+    expect(toMutations(steal, { controller: 'player', sourceCard: bound, targetId: 'ai_c1' })[0].sourceId).toBe('player_a2');
   });
 
   it('emits NOTHING without a target — silence is the safe answer', () => {

@@ -21,6 +21,16 @@ export const finishBlockDeclarations = (state, ctx = {}) => {
     if (!defender) continue;
     next = emitEvent(next, { type: card.blockedBy?.length ? 'becomesBlocked' : 'attackUnblocked', controller: side, subject: card, defender }, ctx).state;
   }
+  // EDHREC cluster 152 — "one or more creatures an opponent controls attack
+  // you and aren't blocked" (Coveted Jewel): once per attacking player and
+  // attacked PLAYER — a creature attacking a planeswalker attacks no player.
+  const unblockedOn = new Map();
+  for (const { card, side, defender } of attackers) {
+    if (!defender || card.blockedBy?.length || card.attackingWalkerId) continue;
+    if (!unblockedOn.has(`${side}>${defender}`)) unblockedOn.set(`${side}>${defender}`, { side, defender });
+  }
+  for (const { side, defender } of unblockedOn.values())
+    next = emitEvent(next, { type: 'unblockedOnYou', controller: side, subject: null, payload: { defender } }, ctx).state;
   // EDHREC cluster 125 — each blocker's own "whenever this creature blocks".
   for (const side of liveSeats(next)) for (const blocker of (next[zoneKey(side, 'Battlefield')] || []).filter(c => c.blocking && !c.phasedOut)) {
     next = emitEvent(next, { type: 'block', controller: side, subject: blocker, payload: { attackerId: blocker.blocking } }, ctx).state;
