@@ -168,7 +168,7 @@ const EVENT_PATTERNS = [
   // the condition cannot yet be true. Guiltfeeder therefore fired every combat
   // it attacked, blocked or not, at the wrong step — a trigger that was
   // reachable, counted, and wrong.
-  [/attacks and isn'?t blocked/i, 'attackUnblocked'],
+  [/attacks(?: a player)? and isn'?t blocked/i, 'attackUnblocked'],
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
   // EDHREC cluster 61 — "Whenever you attack" (Karlach): once per declaration.
   [/^whenever you attack$/i, 'attackDeclared'],

@@ -176,7 +176,7 @@ import {
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
-  soleAnyTargetDamage, soleTargetPlayerDrawLose, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
+  soleAnyTargetDamage, soleTargetPlayerDrawLose, drawLoseAmountsFor, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana, punisherShape,
   soleTapXPump, soleDamageScryX,
   // 0.7.19 — the impulse-exile cluster's shapes. Every one of them is the SAME
@@ -3443,11 +3443,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
     const drawLose = spell ? soleTargetPlayerDrawLose(spell) : null;
     if (drawLose) {
+      // EDHREC cluster 149 — the amounts are the chosen player's own when the
+      // card halves them (Peer into the Abyss), read before anything is drawn.
+      const amountsOf = (side) => drawLoseAmountsFor(state, drawLose, side);
       const drawLoseFor = (side) => [
-        { type: 'DRAW_CARDS', controller: side, amount: drawLose.draw },
-        { type: 'CHANGE_LIFE', target: side, amount: -drawLose.lose }
+        { type: 'DRAW_CARDS', controller: side, amount: amountsOf(side).draw },
+        { type: 'CHANGE_LIFE', target: side, amount: -amountsOf(side).lose }
       ];
-      if (seatIsHuman(state, controller)) {
+      // EDHREC cluster 149 — a player the human TARGETED when casting (the
+      // cast-time player choice) is the target: asked once, not again here.
+      const castTarget = item.targetCardId && legalPlayerTargets(state, controller).includes(item.targetCardId) ? item.targetCardId : null;
+      if (seatIsHuman(state, controller) && !castTarget) {
         // 3E — "target player" is ONE chooser and ONE answer: every live
         // seat, the controller first (Sign in Blood may target yourself).
         const seats = [controller, ...opponentsOf(state, controller)];
@@ -3457,8 +3463,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           requests: [{
             type: 'chooseOne', who: 'player', sourceCardName: card.name,
             labels: seats.map(side => side === controller
-              ? `You draw ${drawLose.draw} and lose ${drawLose.lose} life`
-              : `${pod ? faceLabel(state, side) : 'The AI'} draws ${drawLose.draw} and loses ${drawLose.lose} life`),
+              ? `You draw ${amountsOf(side).draw} and lose ${amountsOf(side).lose} life`
+              : `${pod ? faceLabel(state, side) : 'The AI'} draws ${amountsOf(side).draw} and loses ${amountsOf(side).lose} life`),
             min: 1, max: 1,
             optionMutations: seats.map(side => drawLoseFor(side))
           }]
@@ -3472,7 +3478,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, named === controller
           ? `[Stack Resolve] "${card.name}": ${labelFor(controller)} targets itself.`
-          : `[Stack Resolve] "${card.name}": ${labelFor(controller)} targets ${labelFor(named)} — ${labelFor(named)} draws ${drawLose.draw} and loses ${drawLose.lose} life.`] },
+          : `[Stack Resolve] "${card.name}": ${labelFor(controller)} targets ${labelFor(named)} — ${labelFor(named)} draws ${amountsOf(named).draw} and loses ${amountsOf(named).lose} life.`] },
         drawLoseFor(named), controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }

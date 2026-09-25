@@ -645,7 +645,10 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn','ringBearer'
+    'wasCast', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn','ringBearer',
+    // EDHREC cluster 149 — facts about ONE visit: the life Soulgorger Orgg's
+    // entry took, and a combat this creature assigns no damage in.
+    'entryLifeLost', 'noCombatDamage'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -4819,6 +4822,28 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const sourceController=mut.controller||controller;
           updated.attackRequirements=[...(updated.attackRequirements||[]),{controller:sourceController,duration:mut.duration,otherPlayer:!!mut.otherPlayer}];
           logs.push(`[Combat] ${mut.sourceName||labelFor(sourceController)}: opponents' creatures must attack if able${mut.otherPlayer?' and attack another player if able':''} ${mut.duration==='thisTurn'?'this turn':'until '+labelFor(sourceController)+"'s next turn"}.`);
+          break;
+        }
+        // EDHREC cluster 149 — Soulgorger Orgg: the life lost as it entered,
+        // remembered on THAT object (enteredAt) for its leaves-the-battlefield
+        // half; a creature that has already left (or come back as a new
+        // object) is not stamped, and its departure gained nothing.
+        case 'REMEMBER_ENTRY_LIFE_LOSS': {
+          const found = findPermanent(updated, mut.cardId);
+          if (!found || (found.card.enteredAt ?? null) !== (mut.enteredAt ?? null)) break;
+          const key = zoneKey(found.seat, 'Battlefield');
+          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, entryLifeLost: Math.max(0, Number(mut.amount) || 0) } : c);
+          break;
+        }
+        // Master of Cruelties — the source assigns no combat damage in THIS
+        // combat (services/combatResolve.js reads the combat it names).
+        case 'NO_COMBAT_DAMAGE': {
+          const found = findPermanent(updated, mut.cardId);
+          if (!found || (found.card.enteredAt ?? null) !== (mut.enteredAt ?? null)) break;
+          const key = zoneKey(found.seat, 'Battlefield');
+          const combat = { turn: turnOrdinal(updated), combat: updated.combatOrdinal || 1 };
+          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, noCombatDamage: combat } : c);
+          logs.push(`[Combat] "${found.card.name}" assigns no combat damage this combat.`);
           break;
         }
         case 'GOAD': {

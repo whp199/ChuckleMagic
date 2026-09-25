@@ -53,7 +53,7 @@ import { isLifeLocked } from '../engine/playerProtection';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from '../engine/lifeGain';
 import { ownerOf } from '../engine/ownership';
 import { damagePlaneswalker, loyaltyOf } from '../engine/planeswalkers';
-import { isCombatStep } from '../engine/phases';
+import { isCombatStep, turnOrdinal } from '../engine/phases';
 import { seatsOf, liveSeats, seatIsHuman, isEliminated, zoneKey, labelFor } from '../engine/seats';
 import { defenderOf, defenderFallbackNote } from '../engine/attackers';
 import {
@@ -151,6 +151,14 @@ export const resolveCombatDamage = (state, { damageOrder = null, damageAssignmen
       if (note) logs.push(note);
       const defender = defenderOf(prev, c, attackerSeat);
       if (!defender) return;
+      // EDHREC cluster 149 — "This creature assigns no combat damage this
+      // combat" (Master of Cruelties, stamped when its unblocked trigger
+      // resolves): an unblocked creature stamped for THIS combat deals none.
+      const quiet = c.noCombatDamage;
+      if (quiet && !(c.blockedBy || []).length && quiet.turn === turnOrdinal(prev) && quiet.combat === (prev.combatOrdinal || 1)) {
+        logs.push(`Combat: "${c.name}" assigns no combat damage this combat.`);
+        return;
+      }
       if (!byDefender.has(defender)) byDefender.set(defender, []);
       byDefender.get(defender).push(c);
     });

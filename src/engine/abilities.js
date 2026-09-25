@@ -306,6 +306,13 @@ export const casualtyCountOf = (definition) => {
 
 export const parseXDescriptor = (definition) => {
   const t = String(definition || '').trim();
+  // EDHREC cluster 149 — "half the number of Zombies you control, rounded
+  // down" (Endless Ranks of the Dead): this vocabulary's own size, halved.
+  const halved = t.match(/^half (.+?), rounded (up|down)$/i);
+  if (halved) {
+    const of = parseXDescriptor(halved[1]);
+    return of ? { kind: 'half', of, round: halved[2].toLowerCase() } : null;
+  }
   if (/^(?:the number of )?opponents(?: you have)?$/i.test(t)) return { kind: 'opponents' };
   const powerCount = t.match(/^(?:the number of )?creatures? you control with power (\d+) or (greater|less)$/i);
   if (powerCount) return /^less$/i.test(powerCount[2]) ? { kind: 'creaturesWithPower', max: Number(powerCount[1]) } : { kind: 'creaturesWithPower', min: Number(powerCount[1]) };
@@ -644,6 +651,27 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // this way" counts what the bound removal actually took; "its toughness"
     // after "If a creature is destroyed this way" is that creature's as it
     // last existed. No ledger (a read outside its batch) is no number.
+    // EDHREC cluster 149 — HALF of another size, rounded as printed ("half
+    // your life, rounded up", "half their library, rounded down", "half the
+    // number of Zombies you control"). Half of nothing is nothing; a size this
+    // vocabulary cannot read is no number.
+    case 'half': {
+      const n = resolveXAmount(xFrom.of, { state, controller, sourceCard, targetId, subject, costPaid, subjectSide, xValue, casualties, eventAmount });
+      if (!Number.isFinite(n)) return null;
+      const whole = Math.max(0, n);
+      return xFrom.round === 'up' ? Math.ceil(whole / 2) : Math.floor(whole / 2);
+    }
+    // …and the two sizes it halves: a PLAYER's life total and library, the
+    // player the atom addresses (`subjectSide`), else the controller.
+    case 'playerLife': {
+      const seat = subjectSide ?? controller;
+      const life = Number(state?.[zoneKey(asSeat(seat, 'ai'), 'Life')]);
+      return state && Number.isFinite(life) ? Math.max(0, life) : null;
+    }
+    case 'librarySize': {
+      const seat = subjectSide ?? controller;
+      return state ? (state[zoneKey(asSeat(seat, 'ai'), 'Library')] || []).length : null;
+    }
     case 'casualties':
       return Array.isArray(casualties) ? casualtiesFor(casualties, xFrom).length : null;
     case 'casualtyStat': {
@@ -1149,6 +1177,14 @@ export const parseTokenSpec = (sentence) => {
   if (thatMany) {
     const token = parseTokenSpec(`create two ${thatMany[1]}`);
     return token && token.amount === 2 && !token.xFrom ? { ...token, amount: 'X', xFrom: { kind: 'eventAmount' } } : null;
+  }
+  // EDHREC cluster 149 — "create half X Food tokens, rounded up" (The Goose
+  // Mother): the card's own X halved, bound as its sibling X atoms are.
+  const halfX = text.match(/^create half X (.+?) tokens?, rounded (up|down)\.?$/i);
+  if (halfX) {
+    const token = parseTokenSpec(`create two ${halfX[1]} tokens`);
+    return token && token.amount === 2 && !token.xFrom
+      ? { ...token, amount: 'X', xFrom: { kind: 'half', of: { kind: 'costX' }, round: halfX[2].toLowerCase() } } : null;
   }
   const opponentCount = text.match(/^create a number of (.+?) tokens equal to the number of opponents you have$/i);
   if (opponentCount) return parseTokenSpec(`create a ${opponentCount[1]} token for each opponent`);
@@ -2653,6 +2689,53 @@ const EFFECT_TEMPLATES = [
   {
     re: new RegExp(`^you gain ${COUNT_RE} life`, 'i'),
     build: (m) => ({ kind: 'life', amount: toCount(m[1]) ?? 1, who: 'you' })
+  },
+  // EDHREC cluster 149 — halves. A life total halved and rounded as printed,
+  // sized for the player the atom addresses AS IT RESOLVES (resolveXAmount's
+  // 'half' over 'playerLife'): Ebonblade Reaper's own loss when it attacks,
+  // the damaged player's (Ebonblade Reaper, Unstoppable Slasher's "they",
+  // Quietus Spike).
+  {
+    re: /^you lose half your life, rounded (up|down)\.?$/i,
+    build: m => ({ kind: 'life', who: 'you', sign: -1, per: 1, xFrom: { kind: 'half', of: { kind: 'playerLife' }, round: m[1].toLowerCase() } })
+  },
+  {
+    re: /^(that player|they|target player|target opponent|each opponent) loses? half (?:their|his or her) life, rounded (up|down)\.?$/i,
+    build: m => ({ kind: 'life', who: 'opponent', scope: /^they$/i.test(m[1]) ? 'damaged' : subjectScopeOf(m[1]), sign: -1, per: 1,
+      xFrom: { kind: 'half', of: { kind: 'playerLife' }, round: m[2].toLowerCase() } })
+  },
+  // …and "that player's life total becomes N" (Master of Cruelties): the
+  // player gains or loses the difference (CR 119.5), read as it resolves.
+  {
+    re: /^(that player|target player|target opponent|each opponent)['’]s life total becomes (\d+)\.?$/i,
+    build: m => ({ kind: 'setLife', who: 'opponent', scope: subjectScopeOf(m[1]), value: Number(m[2]) })
+  },
+  // Soulgorger Orgg: "you lose all but 1 life" — and the amount lost is
+  // remembered on the source for its leaves-the-battlefield half.
+  // Master of Cruelties' rider: the source assigns no combat damage in THIS
+  // combat (stamped with the combat, read by services/combatResolve.js).
+  { re: /^this creature assigns no combat damage this combat\.?$/i, build: () => ({ kind: 'noCombatDamage' }) },
+  { re: /^you lose all but (one|1) life\.?$/i, build: () => ({ kind: 'loseAllButOne' }) },
+  { re: /^you gain life equal to the life you lost when it entered\.?$/i, build: () => ({ kind: 'gainEntryLifeLoss' }) },
+  // A library halved: "target player mills half their library, rounded
+  // down" (Traumatize; Overture's "target opponent"), and every opponent's
+  // (Maddening Cacophony kicked).
+  {
+    re: /^(target player|target opponent) mills half (?:their|his or her) library, rounded (up|down)\.?$/i,
+    build: m => ({ kind: 'millPlayer', target: /opponent/i.test(m[1]) ? 'opponent' : 'any player', amount: 'X',
+      xFrom: { kind: 'half', of: { kind: 'librarySize' }, round: m[2].toLowerCase() } })
+  },
+  {
+    re: /^each (opponent|player) mills half (?:their|his or her) library, rounded (up|down)\.?$/i,
+    build: m => ({ kind: 'millPlayers', who: m[1].toLowerCase(), scope: /opponent/i.test(m[1]) ? 'each' : 'all', amount: 'X',
+      xFrom: { kind: 'half', of: { kind: 'librarySize' }, round: m[2].toLowerCase() } })
+  },
+  // The card's own X halved: "draw half X cards, rounded down" (Wan Shi
+  // Tong's entry). `costX` is rebound as its sibling atoms are (the entry's X
+  // on a self-entry trigger, the spell's X on a spell).
+  {
+    re: /^(?:then )?draw half X cards?, rounded (up|down)\.?$/i,
+    build: m => ({ kind: 'draw', who: 'you', amount: 'X', xFrom: { kind: 'half', of: { kind: 'costX' }, round: m[1].toLowerCase() } })
   },
   {
     // 0.7.20 ZF — an X here is the SPELL's own X (Exsanguinate, Torment of
@@ -6926,6 +7009,17 @@ export const parseEffectAtoms = (right) => {
   if(rummageUpTo)return [{kind:'rummageUpTo',max:toCount(rummageUpTo[1]),raw:wholeText}];
   const sacrificeReanimate=wholeText.match(/^sacrifice an? (artifact|creature|enchantment)\. If you do, return target \1 card from your graveyard to the battlefield\.?$/i);
   if(sacrificeReanimate)return [{kind:'sacrificeReanimate',cardType:sacrificeReanimate[1].toLowerCase(),raw:wholeText}];
+  // EDHREC cluster 149 — Maddening Cacophony: a printed mill, and the kicked
+  // cast's "instead" — every opponent's library halved (the millPlayers
+  // atom carries both; the emitter reads the cast's kicker).
+  const kickedHalfMill=wholeText.match(new RegExp(`^each opponent mills ${COUNT_RE} cards?\\. If this spell was kicked, instead each opponent mills half their library, rounded (up|down)\\.?$`,'i'));
+  if(kickedHalfMill&&typeof toCount(kickedHalfMill[1])==='number')
+    return [{kind:'millPlayers',who:'opponent',scope:'each',amount:toCount(kickedHalfMill[1]),
+      kickedInstead:{amount:'X',xFrom:{kind:'half',of:{kind:'librarySize'},round:kickedHalfMill[2].toLowerCase()}},raw:wholeText}];
+  // EDHREC cluster 149 — Peer into the Abyss: Sign in Blood's shape with both
+  // amounts halved off the chosen player, rounded up each time.
+  if(/^target player draws cards equal to half the number of cards in their library and loses half their life\. Round up each time\.?$/i.test(wholeText))
+    return [{kind:'targetPlayerDrawLose',draw:'halfLibrary',lose:'halfLife',round:'up',raw:wholeText}];
   // The Beamtown Bullies — the opponent whose turn it is takes the card, with
   // its riders; the player target restricts WHEN it may be activated.
   const opponentReanimate=opponentReanimateAtomOf(wholeText);
@@ -7886,6 +7980,12 @@ const isMana = (effects) => effects.some(e => e.kind === 'mana') && effects.ever
 // A bare token count X needs an explicit producer. Keep the standalone token
 // parser conservative; bind only a complete single effect on a paid-X ability
 // or the self-entry trigger of a permanent whose mana cost contains X.
+// EDHREC cluster 149 — a card's own {X} inside a halved size ("draw half X
+// cards", "create half X Food tokens") is rebound with the plain form: the
+// entry's X on a self-entry trigger, the spell's X on a spell.
+const readsCostX = atom => atom?.xFrom?.kind === 'costX' || (atom?.xFrom?.kind === 'half' && atom.xFrom.of?.kind === 'costX');
+const rebindCostX = (atom, kind) => atom?.xFrom?.kind === 'costX' ? { ...atom, xFrom: { kind } }
+  : atom?.xFrom?.kind === 'half' && atom.xFrom.of?.kind === 'costX' ? { ...atom, xFrom: { ...atom.xFrom, of: { kind } } } : atom;
 const bindCostXTokens = (effects,kind) => {
   if(effects.length!==1 || effects[0].kind!=='unparsed' || !/^create x\s/i.test(effects[0].raw||''))return effects;
   const token=parseTokenSpec(effects[0].raw.replace(/^create x\s/i,'Create a ').replace(/\.$/,''));
@@ -8519,7 +8619,7 @@ const classifyClause = (clause, card, index) => {
       triggeredEffects=[{kind:'attachEntryEquipment',scope:selfEntry?'self':selfOrEquipment?'selfOrEquipment':'equipment',
         optional:!!attachment[1],legendary:!!attachment[2],target:`${attachment[2]||''}creature you control`,raw:effectText}];
     if (selfEntry && namesCard(selfEntry[1],card) && /\{X\}/i.test(card?.manaCost||'')) {
-      triggeredEffects = bindCostXTokens(triggeredEffects,'entryX');
+      triggeredEffects = bindCostXTokens(triggeredEffects,'entryX').map(e => rebindCostX(e, 'entryX'));
     }
     const powerBranch=/^draw a card if its power is (\d+) or greater\. Otherwise, put (one|two|three|\d+) \+1\/\+1 counters? on it\.?$/i.exec(effectText);
     if(powerBranch)triggeredEffects=[{kind:'entryPowerBranch',minPower:Number(powerBranch[1]),draw:1,counters:toCount(powerBranch[2]),raw:effectText}];
@@ -9141,6 +9241,12 @@ const classifyClause = (clause, card, index) => {
       /^this creature can['’]t attack a player it has already attacked this turn\.?$/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
+  // EDHREC cluster 149 — "This creature can only attack alone" (Master of
+  // Cruelties), claimed where the attack declaration reads it
+  // (engine/attackers.js `attacksOnlyAlone`).
+  if (/^(?:this creature|~) can only attack alone\.?$/i.test(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
   // 0.8.0 S11 — "attacks each combat if able", claimed where the attack
   // declaration (engine/attackers.js) reads it.
   if (mustAttackServed(clause)) {
@@ -9171,8 +9277,8 @@ const classifyClause = (clause, card, index) => {
     }
   }
   const effects = parseEffectAtoms(clause).map(atom => {
-    if(atom.xFrom?.kind==='costX')return /\{X\}/i.test(card?.manaCost||'')
-      ? {...atom,xFrom:{kind:'spellX'}} : {kind:'unparsed',raw:atom.raw};
+    if(readsCostX(atom))return /\{X\}/i.test(card?.manaCost||'')
+      ? rebindCostX(atom,'spellX') : {kind:'unparsed',raw:atom.raw};
     const self = atom.kind === 'unparsed' && String(atom.raw || '').match(/^exile (.+?)\.?$/i);
     return /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && self &&
       (self[1].toLowerCase() === String(name(card)).toLowerCase() || /^this spell$/i.test(self[1]))
@@ -10646,7 +10752,7 @@ const TARGETING_KINDS = {
   damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
   // EDHREC cluster 147 — "Target player loses 3 life unless …" (Tergrid's Lantern).
   punisher: e => (e.who === 'target' ? { zone: 'players', ...(e.opponentOnly ? { opponentOnly: true } : {}), hint: e.opponentOnly ? 'opponent' : 'player', legal: () => false } : null),
-  millPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
+  millPlayer: (e) => ({zone:'players',hint:e?.target==='opponent'?'opponent':'player',...(e?.target==='opponent'?{opponentOnly:true}:{}),legal:()=>false}),
   // EDHREC cluster 128 — Ulamog, the Defiler's "target opponent", Emrakul, the World Anew's "target player".
   exileTopHalfTarget: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
   gainControlAllOfPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
@@ -12100,6 +12206,18 @@ export const soleTargetPlayerDrawLose = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1 || effects[0].kind !== 'targetPlayerDrawLose') return null;
   return effects[0];
+};
+/**
+ * EDHREC cluster 149 — the draw and the loss for ONE player: printed numbers
+ * (Sign in Blood) or halves of that player's library and life, rounded as
+ * printed (Peer into the Abyss), read before anything is drawn.
+ */
+export const drawLoseAmountsFor = (state, atom, side) => {
+  const half = n => (atom?.round === 'up' ? Math.ceil(n / 2) : Math.floor(n / 2));
+  const library = (state?.[zoneKey(asSeat(side, 'ai'), 'Library')] || []).length;
+  const life = Math.max(0, Number(state?.[zoneKey(asSeat(side, 'ai'), 'Life')]) || 0);
+  return { draw: atom?.draw === 'halfLibrary' ? half(library) : atom?.draw,
+    lose: atom?.lose === 'halfLife' ? half(life) : atom?.lose };
 };
 
 export const soleAnyTargetDamage = (ability) => {
@@ -13653,6 +13771,40 @@ export const toMutations = (ability, ctx = {}) => {
         }
         break;
       }
+      // EDHREC cluster 149 — "that player's life total becomes N" (Master of
+      // Cruelties): the difference, gained or lost (CR 119.5), read as it
+      // resolves; a total already at N changes nothing.
+      case 'setLife': {
+        if (!state) break;
+        const sides = seatsFor(e, e, 'drain');
+        if (!sides) break;
+        for (const side of sides) {
+          const life = Number(state[zoneKey(asSeat(side, 'ai'), 'Life')]);
+          if (!Number.isFinite(life) || life === e.value) continue;
+          out.push({ type: 'CHANGE_LIFE', target: side, amount: e.value - life + 0 });
+        }
+        break;
+      }
+      // Soulgorger Orgg — all but one life, and the amount lost remembered on
+      // THIS object for its leaves-the-battlefield half (CR 607.2a: the two
+      // abilities are linked). Nothing lost is remembered as nothing.
+      case 'loseAllButOne': {
+        if (!state) break;
+        const life = Number(state[zoneKey(asSeat(controller, 'ai'), 'Life')]);
+        const lost = Number.isFinite(life) ? Math.max(0, life - 1) : 0;
+        if (lost > 0) out.push({ type: 'CHANGE_LIFE', target: controller, amount: -lost });
+        if (sourceCard?.instanceId) out.push({ type: 'REMEMBER_ENTRY_LIFE_LOSS', cardId: sourceCard.instanceId, enteredAt: sourceCard.enteredAt ?? null, amount: lost });
+        break;
+      }
+      case 'gainEntryLifeLoss': {
+        const n = Math.max(0, Number(sourceCard?.entryLifeLost) || 0);
+        if (n > 0) out.push({ type: 'CHANGE_LIFE', target: controller, amount: n });
+        else out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'This creature'}": no life was lost when it entered — nothing is gained.` });
+        break;
+      }
+      case 'noCombatDamage':
+        if (sourceCard?.instanceId) out.push({ type: 'NO_COMBAT_DAMAGE', cardId: sourceCard.instanceId, enteredAt: sourceCard.enteredAt ?? null });
+        break;
 
       // 0.3.3 U2. Who discards is resolved here, exactly as `draw` does.
       case 'discard': {
@@ -15511,8 +15663,11 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'millPlayer': {
         if (!legalPlayerTargets(state, controller).includes(targetId)) break;
-        // EDHREC — Altar of Dementia's sacrificed-power mill.
-        const base = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : e.amount;
+        // EDHREC cluster 149 — "target opponent mills …" (Overture).
+        if (e.target === 'opponent' && !opponentsOf(state, controller).includes(targetId)) break;
+        // EDHREC — Altar of Dementia's sacrificed-power mill; cluster 149 —
+        // a size read off the TARGET ("half their library").
+        const base = e.amount === 'X' ? resolveXAmount(e.xFrom, { ...xctx, subjectSide: targetId }) : e.amount;
         if (base === null) break;
         const amount = base * (e.per ?? 1);
         if (amount === 0) { logX0(); break; }
@@ -15569,17 +15724,19 @@ export const toMutations = (ability, ctx = {}) => {
           ? seatsFor(e, e, 'mill')
           : seatsFor(e, { who: 'each', scope: 'all' }, 'mill');
         if (!sides) break;
+        // EDHREC cluster 149 — the kicked cast's instead (Maddening Cacophony).
+        const mill = e.kickedInstead && sourceCard?.isKicked ? { ...e, ...e.kickedInstead } : e;
         // EDHREC cluster 137 — an amount read off the board (The Water
         // Crystal's hand), each seat's own when the count says "their".
-        if (e.amount === 'X') {
+        if (mill.amount === 'X') {
           sides.forEach(side => {
-            const n = e.xUnit ? 1 : resolveXAmount(e.xFrom, { ...xctx, subjectSide: side });
+            const n = mill.xUnit ? 1 : resolveXAmount(mill.xFrom, { ...xctx, subjectSide: side });
             if (Number.isFinite(n) && n > 0) out.push({ type: 'MILL', controller: side, amount: n });
             else if (n === 0) logX0();
           });
           break;
         }
-        sides.forEach(side => out.push({ type: 'MILL', controller: side, amount: e.amount }));
+        sides.forEach(side => out.push({ type: 'MILL', controller: side, amount: mill.amount }));
         break;
       }
 

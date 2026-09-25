@@ -70,6 +70,13 @@ const poolKeyFor = (side) => zoneKey(asSeat(side, 'ai'), 'ManaPool');
  * The refusal shown to the player who tries to cast or activate in their own
  * declare attackers step before declaring. One string, used by every gate.
  */
+
+// EDHREC cluster 149 — "This creature can only attack alone." (Master of
+// Cruelties); a creature that has lost its abilities has lost this too.
+const ATTACK_ALONE_LINE = /^(?:this creature|~) can only attack alone\.?$/i;
+export const attacksOnlyAlone = (card, statics = null) => !hasLostAllAbilities(statics, card) &&
+  String(card?.rulesText || '').split('\n').some(line => ATTACK_ALONE_LINE.test(line.replace(/\([^)]*\)/g, '').trim()));
+
 export const DECLARE_FIRST_RULE =
   'Declare your attackers first — nobody receives priority in the declare attackers step until the declaration is made (CR 508.1). ' +
   'To crew a Vehicle or animate a land before attacking, act in the beginning of combat step: the game stops there when you control one, and a stop can be set in the priority settings.';
@@ -460,6 +467,18 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     }
     return taxes.get(key);
   };
+  // EDHREC cluster 149 — "This creature can only attack alone" (Master of
+  // Cruelties): in a declaration of more than one attacker it is refused,
+  // and the rest of the declaration stands.
+  if (!sandbox && wanted.length > 1) {
+    for (let i = wanted.length - 1; i >= 0 && wanted.length > 1; i--) {
+      const card = (state[fieldKey] || []).find(c => c.instanceId === wanted[i].cardId);
+      if (card && attacksOnlyAlone(card, statics)) {
+        refused.push({ card, reason: `"${card.name}" can only attack alone.` });
+        wanted.splice(i, 1);
+      }
+    }
+  }
   const attackerIds = new Set(wanted.map(e => e.cardId));
   // EDHREC cluster 132 — the attack caps (Silent Arbiter, Crawlspace, The
   // Eternal Wanderer, a tapped Mirri): a creature required to attack takes

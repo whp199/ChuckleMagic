@@ -69,7 +69,9 @@ const modalTargetSpec = (ability, sourceCard) => {
 
 export const playerMillTargetSpec = ability => ability?.effects?.length === 1 &&
   ability.effects[0].kind === 'millPlayer'
-  ? {zone:'players',hint:'player',legal:()=>false} : null;
+  // EDHREC cluster 149 — "target opponent mills …" (Overture).
+  ? {zone:'players',hint:ability.effects[0].target==='opponent'?'opponent':'player',
+    ...(ability.effects[0].target==='opponent'?{opponentOnly:true}:{}),legal:()=>false} : null;
 
 // EDHREC cluster 120 — Endurance's entry: up to one target player's
 // graveyard to the bottom of their library. The engine seat aims it at the

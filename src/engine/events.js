@@ -1697,7 +1697,10 @@ export const EVENT_CATALOG = {
     mode: 'observed',
     forceStack: true,
     checkSubject: true,
-    selfMatches: (card) => hasSelfTrigger(card, "attacks and isn'?t blocked"),
+    // EDHREC cluster 149 — "attacks A PLAYER and isn't blocked" (Master of
+    // Cruelties) is the same moment, and not when it attacked a planeswalker.
+    selfMatches: (card, event) => hasSelfTrigger(card, "attacks and isn'?t blocked") ||
+      (hasSelfTrigger(card, "attacks a player and isn'?t blocked") && !(event?.subject || card)?.attackingWalkerId),
     observes: () => false,
     idSuffix: '_attack_unblocked_trigger',
     stackName: (card) => `${card.name} Unblocked Attack Trigger`,

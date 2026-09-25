@@ -1,5 +1,30 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.32.0: cluster 149 — halves and life
+totals (2026-09-25).** [The milestone](milestones/edhrec-halves-149.md):
+- **The size.** `resolveXAmount`: `half` (another size halved, rounded as
+  printed) over `playerLife` and `librarySize` (the addressed seat's, else
+  the controller's); `parseXDescriptor` reads "half <size>, rounded up|down".
+- **The templates.** Halved life loss (Ebonblade Reaper both ways,
+  Unstoppable Slasher, Quietus Spike), halved mills (Traumatize, Overture —
+  opponent-only when printed so — and Maddening Cacophony's kicked instead on
+  the one mill atom), Peer into the Abyss (`drawLoseAmountsFor`), half X
+  draws and tokens (Wan Shi Tong, The Goose Mother; `rebindCostX`), "life
+  total becomes N" (`setLife`), Soulgorger Orgg's linked loss and regain
+  (`REMEMBER_ENTRY_LIFE_LOSS`, `entryLifeLost`, scrubbed on a new object).
+- **Master of Cruelties.** "attacks a player and isn't blocked" joins the
+  unblocked trigger (not against a planeswalker); `NO_COMBAT_DAMAGE` stamps
+  the combat and combatResolve.js skips a stamped unblocked attacker;
+  `attacksOnlyAlone` (attackers.js) refuses it in company.
+- **Sign in Blood's human path.** A player targeted at cast is not asked
+  again at resolution.
+
+Validation: 12,489 passing tests plus one expected failure across 675 files
+(19 new). The fixed audit is unchanged at 979/1,000 and 1,785/1,825; the live
+top 3,000 reads 2,448/3,000 and 4,831/5,933 (six cards, nine abilities).
+Drive: scripts/drive-halves-149.mjs. Next: cluster 150, puts from hand
+(the opponents' too).
+
 **Development checkpoint after 0.32.0: the 0.32.0 play report
 (2026-09-25).** [The milestone](milestones/play-report-0320.md):
 - **The freeze.** An engine seat's plan parked behind the human's
