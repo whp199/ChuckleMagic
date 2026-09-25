@@ -60,6 +60,7 @@ import {FLASH_COST_LINE} from './flashCost';
 import {sharedDrawTargetSpec} from './sharedDrawShape';
 import {opponentSequenceTargetSpec} from './opponentSequenceShape';
 import {opponentReanimateAtomOf} from './opponentReanimationShape';
+import {handPutWalkShape} from './handPuts';
 import {revealedHandShape,revealedHandTargetSpec} from './revealedHandShape';
 import {GRAVEYARD_PILE_LINE} from './graveyardPile';
 import {MIRACLE_LINE, EISENHORN_REVEAL} from './drawReveals';
@@ -1752,6 +1753,12 @@ const EFFECT_TEMPLATES = [
     re: /^put a land card from your hand onto the battlefield( tapped)?\.?$/i,
     build: (m) => ({ kind: 'putLandFromHand', tapped: !!m[1] })
   },
+  // EDHREC cluster 150 — Kodama of the East Tree: a permanent card no costlier
+  // than the permanent that entered, stamped as put by this ability.
+  {
+    re: /^put a permanent card with equal or lesser mana value from your hand onto the battlefield\.?$/i,
+    build: () => ({ kind: 'putFromHand', types: ['permanent'], tapped: false, mvMax: 'subjectMv', putBy: true })
+  },
   // 0.6.0 E10a — the TYPED put ("put a Construct, Robot, or Vehicle card
   // from your hand onto the battlefield", Dr. Eggman's villainous option).
   // Sits BELOW the land form, which keeps its own kind for the E9a rung.
@@ -1766,6 +1773,31 @@ const EFFECT_TEMPLATES = [
         .filter(w => w && w !== 'or' && w !== 'a' && w !== 'an');
       if (types.length === 0) return { kind: 'unparsed' };
       return { kind: 'putFromHand', types, tapped: !!m[3], ...(m[2] ? { mvMax: 'landsYouControl' } : {}) };
+    }
+  },
+  // EDHREC cluster 150 — puts of SEVERAL cards, or by other players: "put any
+  // number of creature cards from your hand onto the battlefield" (Ghalta;
+  // Wrenn and Seven's lands, tapped), "up to N" (Ugin's −10), and the puts a
+  // drawback gives away — "each opponent may put any number of artifact,
+  // creature, enchantment, and/or land cards from their hand" (Tempting
+  // Wurm), "each other player may put a creature card from their hand"
+  // (Hunted Wumpus). The walk (engine/handPutWalk.js) asks each putter.
+  {
+    re: /^put (any number of|up to (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+)) ((?:[\w-]+,?\s+)*?(?:(?:and\/)?or\s+)?[\w-]+) cards from your hand onto the battlefield( tapped)?\.?$/i,
+    build: (m) => {
+      const types = putTypeWords(m[2]);
+      const upTo = m[1].match(/^up to (.+)$/i);
+      const count = upTo ? toCount(upTo[1]) : 'any';
+      return types && (count === 'any' || (Number.isInteger(count) && count > 0))
+        ? { kind: 'putFromHand', types, tapped: !!m[3], count, optional: true } : { kind: 'unparsed' };
+    }
+  },
+  {
+    re: /^each (opponent|other player) may put (any number of|an?) ((?:[\w-]+,?\s+)*?(?:(?:and\/)?or\s+)?[\w-]+) cards? from their hand onto the battlefield\.?$/i,
+    build: (m) => {
+      const types = putTypeWords(m[3]);
+      return types ? { kind: 'putFromHand', types, tapped: false, count: /^any/i.test(m[2]) ? 'any' : 1, optional: true,
+        putter: /opponent/i.test(m[1]) ? 'eachOpponent' : 'eachOther' } : { kind: 'unparsed' };
     }
   },
   // EDHREC cluster 59 — the riders on a hand-to-battlefield put (Sneak
@@ -6836,6 +6868,14 @@ const multiTargetRange = (words) => {
   const n = toCount(w.replace(/^up to /, ''));
   return { min: /^up to /.test(w) ? 0 : n, max: n };
 };
+// EDHREC cluster 150 — the card types a put names: "creature", "artifact,
+// creature, enchantment, and/or land", "permanent". Card types and the
+// permanent word only; anything else refuses the put.
+const PUT_TYPE_WORDS = new Set(['artifact', 'creature', 'enchantment', 'land', 'planeswalker', 'battle', 'permanent']);
+const putTypeWords = (list) => {
+  const words = String(list || '').toLowerCase().split(/\s*,\s*(?:and\/or\s+|and\s+|or\s+)?|\s+and\/or\s+|\s+and\s+|\s+or\s+/).map(w => w.trim()).filter(Boolean);
+  return words.length && words.every(w => PUT_TYPE_WORDS.has(w)) ? words : null;
+};
 const MULTI_TARGET_TYPES = { artifacts: 'artifact', creatures: 'creature', enchantments: 'enchantment', lands: 'land',
   planeswalkers: 'planeswalker', permanents: 'permanent', 'nonland permanents': 'nonland permanent' };
 const multiTargetTypes = (list) => {
@@ -7009,6 +7049,13 @@ export const parseEffectAtoms = (right) => {
   if(rummageUpTo)return [{kind:'rummageUpTo',max:toCount(rummageUpTo[1]),raw:wholeText}];
   const sacrificeReanimate=wholeText.match(/^sacrifice an? (artifact|creature|enchantment)\. If you do, return target \1 card from your graveyard to the battlefield\.?$/i);
   if(sacrificeReanimate)return [{kind:'sacrificeReanimate',cardType:sacrificeReanimate[1].toLowerCase(),raw:wholeText}];
+  // EDHREC cluster 150 — Ugin, the Spirit Dragon's −10: the gain and the
+  // draw, then up to seven permanent cards from the hand — the draw lands
+  // before the put asks (the walk applies the atoms before it first).
+  const uginTen=wholeText.match(new RegExp(`^you gain (\\d+) life, draw ${COUNT_RE} cards?, then put up to ${COUNT_RE} permanent cards from your hand onto the battlefield\\.?$`,'i'));
+  if(uginTen&&Number.isInteger(toCount(uginTen[2]))&&Number.isInteger(toCount(uginTen[3])))
+    return [{kind:'life',amount:Number(uginTen[1]),who:'you',raw:wholeText},{kind:'draw',amount:toCount(uginTen[2]),who:'you',raw:wholeText},
+      {kind:'putFromHand',types:['permanent'],tapped:false,count:toCount(uginTen[3]),optional:true,raw:wholeText}];
   // EDHREC cluster 149 — Maddening Cacophony: a printed mill, and the kicked
   // cast's "instead" — every opponent's library halved (the millPlayers
   // atom carries both; the emitter reads the cast's kicker).
@@ -10630,7 +10677,7 @@ export const compiledSpellEffects = (card) => {
   // Breach) escapes for the put rung, which asks or answers which card and
   // hands the riders to the entry; cluster 60 — a typed graveyard exile with
   // riders as a spell escapes for the graveyard-exile rung the same way.
-  if (abilities.length === 1 && (solePutFromHandShape(abilities[0]) || graveyardExileRiderShape(abilities[0]))) return abilities;
+  if (abilities.length === 1 && (solePutFromHandShape(abilities[0]) || handPutWalkShape(abilities[0]) || graveyardExileRiderShape(abilities[0]))) return abilities;
   // EDHREC — the change-the-target spell escapes for its own rung; a life
   // rider (Imp's Mischief) rides along, anything else refuses whole.
   if (soleChangeTarget(abilities)) return abilities;
@@ -11965,7 +12012,9 @@ export const decisionServedActivated = (ability) => {
   if(['activated','loyalty'].includes(ability?.kind)&&graveyardTargetSpec(ability)?.graveyardIdentity)return true;
   // EDHREC cluster 59 — the hand-to-battlefield put (Sneak Attack, Elvish
   // Piper): the put rung asks or answers which card.
-  if (['activated', 'loyalty'].includes(ability?.kind) && solePutFromHandShape(ability)) return true;
+  if (['activated', 'loyalty'].includes(ability?.kind) && (solePutFromHandShape(ability) || handPutWalkShape(ability))) return true;
+  // EDHREC cluster 150 — the activated put-land (Horizon of Progress, PuPu UFO).
+  if (['activated', 'loyalty'].includes(ability?.kind) && solePutLandShape(ability)) return true;
   // EDHREC cluster 60 — the typed graveyard exile with its riders (Deathrite
   // Shaman, Scavenging Ooze): the graveyard-exile rung exiles the announced
   // target and settles the riders, the colour included.
@@ -12348,7 +12397,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -12436,7 +12485,7 @@ export const decisionServedTrigger = (ability) => {
   if (soleDamagedPlayerImpulse(ability)) return true;
   // EDHREC clusters 59/60 — the triggered forms of the put and the typed
   // graveyard exile resolve at the same rungs as the activated ones.
-  if (ability?.kind === 'triggered' && (solePutFromHandShape(ability) || graveyardExileRiderShape(ability))) return true;
+  if (ability?.kind === 'triggered' && (solePutFromHandShape(ability) || handPutWalkShape(ability) || graveyardExileRiderShape(ability))) return true;
   // EDHREC cluster 119 — the draw-then-put (Anticausal Vestige's leave trigger).
   if (ability?.kind === 'triggered' && drawThenPutOneShape(ability)) return true;
   if(ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(ability.effects[0].kind))return true;

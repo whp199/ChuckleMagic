@@ -612,6 +612,8 @@ const freshOnEntry = (card) => {
     // each time it was kicked" is a fact about a CAST, and a permanent that
     // re-enters was not cast at all.
     'timesKicked', 'castManaSpent',
+    // EDHREC cluster 150 — a put's `putBy` belongs to the visit it stamped.
+    'putBy',
     // EDHREC cluster 58 — `dashed` is consumed by the entry it rides in on;
     // `dashHaste` and `dashId` are THIS object's (CR 400.7): a dashed Ragavan
     // that returned to hand and was cast again normally has neither.
@@ -648,7 +650,9 @@ const freshOnEntry = (card) => {
     'wasCast', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn','ringBearer',
     // EDHREC cluster 149 — facts about ONE visit: the life Soulgorger Orgg's
     // entry took, and a combat this creature assigns no damage in.
-    'entryLifeLost', 'noCombatDamage'
+    'entryLifeLost', 'noCombatDamage',
+    // EDHREC cluster 150 — which source's put brought THIS visit (Kodama).
+    'putBy'
   ].forEach(f => { delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
@@ -1529,6 +1533,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const putRiders = overrides.putRiders || null;
   const putId = putRiders?.departure ? generateInstanceId('put') : null;
   if (putRiders?.haste) cardToInsert = { ...cardToInsert, putHaste: true };
+  if (putRiders?.putBy) cardToInsert = { ...cardToInsert, putBy: putRiders.putBy };
   if (putId) cardToInsert = { ...cardToInsert, putId };
   // EDHREC cluster 124 — ninjutsu: the card enters attacking whom the
   // returned creature attacked, and unblocked — it was never declared as an

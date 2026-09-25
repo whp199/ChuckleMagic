@@ -1,5 +1,24 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.32.0: cluster 150 — puts from hand
+(2026-09-25).** [The milestone](milestones/edhrec-hand-puts-150.md):
+- **The walk.** `putFromHand` learns `count` ("any number of", "up to N") and
+  `putter` (each opponent, each other player); `handPutWalkShape` (the put
+  last, after self-emitting atoms) is served by `engine/handPutWalk.js`: the
+  putters in APNAP order, the human asked which cards, engine seats by
+  `aiPutPicks`, everything entering together. Ghalta, Wrenn and Seven's 0,
+  Ugin's −10, Tempting Wurm, Hunted Wumpus.
+- **Kodama of the East Tree.** The put capped by the entering permanent's
+  mana value (`mvCap`), stamped `putBy` on what it brings, and the
+  `notPutBySource` intervening condition.
+- **The activated put-land.** Horizon of Progress and PuPu UFO resolve
+  through the put-land rung.
+
+Validation: 12,499 passing tests plus one expected failure across 676 files
+(10 new). The fixed audit reads 980/1,000 and 1,786/1,825 (Kodama); the live
+top 3,000 reads 2,451/3,000 and 4,837/5,933. Drive:
+scripts/drive-hand-puts-150.mjs. Next: cluster 151, graveyard tutors.
+
 **Development checkpoint after 0.32.0: cluster 149 — halves and life
 totals (2026-09-25).** [The milestone](milestones/edhrec-halves-149.md):
 - **The size.** `resolveXAmount`: `half` (another size halved, rounded as

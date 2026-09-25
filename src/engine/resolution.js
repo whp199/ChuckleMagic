@@ -101,7 +101,8 @@ import { allocateMana, automaticManaAllocation } from './manaAllocation';
 import { payManaPool, applyManaTapPlan } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, graveyardExileRiderShape, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
 import { solePutFromHandShape, drawThenPutShape, drawThenPutOneShape } from './abilities';
-import { putCandidates, putRidersOf, aiPutPick } from './handPuts';
+import { putCandidates, putRidersOf, aiPutPick, handPutWalkShape } from './handPuts';
+import { resolveHandPutWalk } from './handPutWalk';
 import { soleOpponentReanimate } from './opponentReanimationShape';
 import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
@@ -2547,18 +2548,28 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       pick ? [{ type: 'PUT_FROM_HAND', controller, cardId: pick.instanceId, types: drawPut.put.types, ...(drawPut.put.tapped ? { tapped: true } : {}) }] : [],
       controller, { ...ctx, resolvingCard: isRealCard ? card : null }) };
   }
-  const putShape = solePutFromHandShape(zoneAbility);
-  if (putShape && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
+  // EDHREC cluster 150 — several cards, or several putters (Ghalta, Wrenn and
+  // Seven, Ugin's −10, Tempting Wurm, Hunted Wumpus): engine/handPutWalk.js.
+  const handPutWalk = handPutWalkShape(zoneAbility);
+  if (handPutWalk && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) return resolveHandPutWalk(state, item, handPutWalk, ctx);
+  const printedPut = solePutFromHandShape(zoneAbility);
+  if (printedPut && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
     const original = card.originalCard || card;
     const handKey = zoneKey(controller, 'Hand');
+    // EDHREC cluster 150 — Kodama of the East Tree: capped by the mana value
+    // of the permanent whose entry fired it (its object as it entered).
+    const subject = item.triggerContext?.subject || item.triggerContext?.subjectLastKnown;
+    const putShape = printedPut.mvMax === 'subjectMv'
+      ? { ...printedPut, mvCap: Math.max(0, Number(subject?.cmc) || 0) } : printedPut;
     const types = (putShape.types || []).map(t => String(t).toLowerCase());
     const legal = putCandidates(state, controller, putShape);
-    const riders = putRidersOf(putShape, original.name);
+    const riders = putRidersOf(putShape, original.name, original.instanceId);
     const typeWords = types.join(' or ');
     if (legal.length === 0) return declineWith(`[Resolve] "${original.name}": no ${typeWords} card in hand to put onto the battlefield.${graveNote}`);
     if (seatIsHuman(state, controller)) {
       return { handled: true, requests: [{
-        type: 'cardPick', zone: handKey, filterTypes: types, count: 1, min: putShape.optional ? 0 : 1,
+        type: 'cardPick', zone: handKey, ...(Number.isFinite(putShape.mvCap) ? { candidateIds: legal.map(c => c.instanceId) } : { filterTypes: types }),
+        count: 1, min: putShape.optional ? 0 : 1,
         action: 'putToBattlefield', tapped: !!putShape.tapped, ...(riders ? { riders } : {}),
         label: `put a ${typeWords} card from your hand onto the battlefield${putShape.tapped ? ' tapped' : ''}${putShape.haste ? ' with haste' : ''}${putShape.departure ? ` — ${putShape.departure} it at the beginning of the next end step` : ''}`,
         sourceCardName: original.name
@@ -4874,6 +4885,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         plAbility = abilities.find(a => solePutLandShape(a) && decisionServedTrigger(a)) || null;
         if (plAbility) plShape = solePutLandShape(plAbility);
       }
+    } else if (card.isAbility && ['activated', 'loyalty'].includes(card.ability?.kind)) {
+      // EDHREC cluster 150 — an ACTIVATED put-land (Horizon of Progress's
+      // "{3}, {T}: You may put a land card from your hand onto the
+      // battlefield tapped", PuPu UFO's "{T}: …"): the same question.
+      plShape = solePutLandShape(card.ability);
+      plAbility = plShape ? card.ability : null;
     }
     if (plAbility && (plShape || plRepeat)) {
       const sourceCard = card.originalCard || card;

@@ -44,6 +44,9 @@ const parameterized=[
  [/^if you have (\w+) or more creature cards in your graveyard,\s*(.+)$/i,'graveyardCreatures',m=>({min:num(m[1])})],
  [/^if you control (\w+) or more permanents you don['’]t own,\s*(.+)$/i,'permanentsNotOwned',m=>({min:num(m[1])})],
  [/^if no creatures are on the battlefield,\s*(.+)$/i,'noCreatures',()=>({})],
+ // EDHREC cluster 150 — Kodama of the East Tree: the entering permanent was
+ // not put there by THIS source's put (the `putBy` stamp the put leaves).
+ [/^if it wasn['’]t put onto the battlefield with this ability,\s*(.+)$/i,'notPutBySource',()=>({})],
  [/^if you control an? (white|blue|black|red|green) permanent,\s*(.+)$/i,'colorPermanent',m=>({color:m[1].toLowerCase()})],
 // (Valakut's "at least five other Mountains" is not read yet: lands a search
 // puts onto the battlefield enter one at a time, so the count would come up
@@ -84,6 +87,10 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='sourceCounters'){
   const counters=normalizeCounters(sourceForCondition(ctx))[params.counterType]||0;
   return params.below!=null?counters<params.below:counters>=params.min;
+ }
+ if(kind==='notPutBySource'){
+  const source=sourceForCondition(ctx),mark=(ctx.subject||ctx.subjectLastKnown)?.putBy;
+  return !(mark&&source&&mark.sourceId===source.instanceId);
  }
  if(kind==='sourceUntapped'){
   const snapshot=sourceForCondition(ctx);

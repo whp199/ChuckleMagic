@@ -30,14 +30,19 @@ export const putTypeMatches = (card, types) => {
  */
 export const putCandidates = (state, controller, shape) => {
   const lands = (state[zoneKey(controller, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bland\b/i.test(c.typeLine || '')).length;
-  const cap = shape?.mvMax === 'landsYouControl' ? lands : Infinity;
+  // EDHREC cluster 150 — a cap the rung read off the event (Kodama: the
+  // entering permanent's mana value), carried as a number.
+  const cap = shape?.mvMax === 'landsYouControl' ? lands : Number.isFinite(shape?.mvCap) ? shape.mvCap : Infinity;
   return (state[zoneKey(controller, 'Hand')] || [])
     .filter(c => putTypeMatches(c, shape?.types) && (Number(c.cmc) || 0) <= cap);
 };
 
 /** The riders a put shape stamps on the entering card, or null when it prints none. */
-export const putRidersOf = (shape, sourceName) => (shape?.haste || shape?.departure)
-  ? { ...(shape.haste ? { haste: true } : {}), ...(shape.departure ? { departure: shape.departure } : {}), sourceName }
+export const putRidersOf = (shape, sourceName, sourceId = null) => (shape?.haste || shape?.departure || (shape?.putBy && sourceId))
+  ? { ...(shape.haste ? { haste: true } : {}), ...(shape.departure ? { departure: shape.departure } : {}),
+    // EDHREC cluster 150 — "put onto the battlefield with this ability"
+    // (Kodama of the East Tree): the entry remembers which source put it.
+    ...(shape.putBy && sourceId ? { putBy: { sourceId } } : {}), sourceName }
   : null;
 
 /**
@@ -46,3 +51,25 @@ export const putRidersOf = (shape, sourceName) => (shape?.haste || shape?.depart
  */
 export const aiPutPick = (cards) => [...(cards || [])].sort((a, b) =>
   ((b.cmc || 0) - (a.cmc || 0)) || (getStats(b).power - getStats(a).power))[0] || null;
+
+/**
+ * EDHREC cluster 150 — a put the walk (engine/handPutWalk.js) serves: SEVERAL
+ * cards ("any number of", "up to N") or a putter other than the controller
+ * ("each opponent may put", "each other player may put"), as the LAST atom,
+ * after atoms that emit on their own (Ugin's −10 gains and draws first).
+ * `{ pre, put }` or null.
+ */
+export const handPutWalkShape = (ability) => {
+  const effects = ability?.effects || [];
+  const put = effects[effects.length - 1];
+  if (put?.kind !== 'putFromHand') return null;
+  if (put.count === undefined && (!put.putter || put.putter === 'you')) return null;
+  const pre = effects.slice(0, -1);
+  const plain = e => (e.kind === 'life' && Number.isFinite(e.amount) && e.amount > 0 && (!e.who || e.who === 'you')) ||
+    (e.kind === 'draw' && Number.isInteger(e.amount) && e.amount > 0 && (!e.who || e.who === 'you') && !e.variable);
+  return pre.every(plain) ? { pre, put } : null;
+};
+
+/** The practice seat's picks: the costliest first, as many as the put allows. */
+export const aiPutPicks = (cards, max) => [...(cards || [])].sort((a, b) =>
+  ((b.cmc || 0) - (a.cmc || 0)) || (getStats(b).power - getStats(a).power)).slice(0, Math.max(0, max));
