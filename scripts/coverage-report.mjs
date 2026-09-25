@@ -1009,7 +1009,7 @@ const classifyFaceAbilities = (card, engine) => {
   }
 
   const table = A.diceTable?.(card) || null;
-  const rows = abilities.map((a, i) => {
+  const rowOf = (a, i) => {
     const text = (a.raw || a.effectText || '').split('\n')[0].slice(0, 70);
     if (a.grantsExtort) return {text,served:true,by:'extort grant'};
     // EDHREC cluster 133 — a flashback row is served only when the card really
@@ -1329,6 +1329,14 @@ const classifyFaceAbilities = (card, engine) => {
     }
     if (emits(a)) return { text, served: true, by: 'emits' };
     return { text, served: false, by: null };
+  };
+  // EDHREC cluster 146 — "If this is the second time this ability has
+  // resolved this turn, …": served only when every way it can resolve is.
+  const rows = abilities.map((a, i) => {
+    const variants = A.nthResolutionVariants?.(a);
+    if (!variants) return rowOf(a, i);
+    const each = variants.map(v => rowOf(v, i)), dead = each.find(r => !r.served);
+    return dead ? { ...each[0], served: false, by: dead.by } : { ...each[0], by: 'nth resolution' };
   }).concat(extras);
   // The survey past the fixed top 1,000 clusters dead rows by mechanism, and
   // the 70-character `text` cuts the clause it needs to read.

@@ -129,6 +129,7 @@ import { turnOrdinal, windowExpiry, endStepKeyOf, phaseTriggerEventFor, phaseTri
 // must go through the one roll function, so a dice replacement on the same
 // battlefield applies to it. engine/dice imports only services/gameEngine.
 import { diceEntrySeed, performRoll, rollLogLines } from './dice';
+import { applyNthResolutionStamp, nthResolutionLine } from './nthResolution';
 
 /**
  * Wave-3 3E — the `resumeKey` a parked CHOOSE_PLAYER carries: the APPLIER's
@@ -563,7 +564,7 @@ const freshOnEntry = (card) => {
   //
   // Everything below must SURVIVE end of turn and must NOT survive a zone
   // change, which is exactly why it is here and not in the shared list.
-  ['attacksThisTurn', 'attackedSeatsThisTurn', 'attackedPlayersThisTurn', 'discoveredTurn', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
+  ['attacksThisTurn', 'attackedSeatsThisTurn', 'attackedPlayersThisTurn', 'discoveredTurn', 'nthResolutions', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
     // EDHREC cluster 110 — a grant that lasts until its controller's next turn ends with the zone change too (CR 400.7).
     'nextTurnGrants',
     // EDHREC cluster 111 — a lock that lasts as long as a counter goes with the counters (Promise of Loyalty).
@@ -2047,6 +2048,15 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       if(['CREATE_TOKEN','CREATE_TOKEN_BATCH'].includes(rawMut.type)&&hasDeferredEntry(updated)){
         entryRest=withPriorCasualties(mutations.slice(mutIndex));halted=true;return;
       }
+      // EDHREC cluster 146 — what a rummage says after its discard ("…, then
+      // draw a card", and Ashling's branches) waits for the discard the player
+      // is choosing; the completion handler applies it in order.
+      if (rawMut.afterDiscardOf && updated.pendingDiscardRequest?.side === rawMut.afterDiscardOf) {
+        const { afterDiscardOf, ...parked } = rawMut, req = updated.pendingDiscardRequest;
+        if (!(req.thenMutations || []).length) logs.push(`${labelFor(afterDiscardOf)} will finish "${resolvingCard?.name || ctx.resolvingCard?.name || 'the ability'}" once the discard is chosen.`);
+        updated.pendingDiscardRequest = { ...req, thenMutations: [...(req.thenMutations || []), parked] };
+        return;
+      }
       const withSource = rawMut.type === 'DAMAGE_CREATURE' || (rawMut.type === 'CHANGE_LIFE' && rawMut.isDamage)
         ? { ...rawMut, sourceCard: damageSource(rawMut) } : rawMut;
       const replaced = replacements.length > 0 && !['CREATE_TOKEN','CREATE_TOKEN_BATCH'].includes(rawMut.type)
@@ -3161,6 +3171,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         case 'DRAW_FOR_OPPONENTS_WHO_DREW': {
           const count=mut.subjects.filter(row=>(updated.drawsThisTurn?.[row.controller]||0)>row.draws).length;
           if(count>0)draw(mut.controller||controller,count);
+          break;
+        }
+        // EDHREC cluster 146 — a resolution's count, carried by a question's
+        // answers (engine/nthResolution.js).
+        case 'NTH_RESOLUTION_STAMP': {
+          updated = applyNthResolutionStamp(updated, mut);
+          logs.push(nthResolutionLine(mut));
           break;
         }
         case 'DRAW_CARDS': {

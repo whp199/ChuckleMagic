@@ -1,5 +1,35 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.31.0: cluster 146 — the Nth time an
+ability resolves (2026-09-24).** [The milestone](milestones/edhrec-nth-146.md):
+- **The count.** `engine/nthResolution.js`: `nthResolutionClause` splits "If
+  this is the second time this ability has resolved this turn, …" off the
+  clause; abilities.js `classifyClause` compiles the base and parses each
+  branch onto `ability.nthResolution` (an unread branch unreads the whole);
+  a card stamped `nthOrdinal` compiles as that resolution's variant. The
+  counting rung (top of `resolveScriptedItem`) stamps the count —
+  `nthResolutions[key]` on the source object (enteredAt), `nthBefore` on its
+  waiting triggers — and re-enters with the chosen ability; a request-only
+  result carries the count as an `NTH_RESOLUTION_STAMP` mutation; a fizzle
+  is not counted. Rumor Gatherer, Tannuk, Scythecat Cub, Nissa, Ashling,
+  Sephiroth.
+- **Also.** The rummage ("discard a card, then draw a card": the human's
+  draw parks on the discard request's `thenMutations`); "each opponent and
+  each creature (and planeswalker) they control" damage; `leadingAnyColorMana`
+  (a colour asked or chosen, the rest applied with it); doubling "that
+  creature" (the branch's own target).
+- **Mana retention.** `engine/manaRetention.js` read by
+  `emptyManaAtBoundary(pool, nextTurn, retention)` at every pool reset in
+  services/gameEngine.js and combatDamage.js: a colour (Ashling, Leyline
+  Tyrant, Electro, Omnath), all (Upwelling), or colorless instead (Kruphix),
+  restricted lots kept; pools now also empty entering the draw step.
+- **Review.** The chosen variant keeps `nthOrdinal` (stackedEffectRequired,
+  so an unforced trigger still resolves) and `nthBranches`; the trigger's
+  own snapshot keeps the count if the source died; `countedOutsideRungs` for
+  the enactor and "Resolve It Myself"; everything after a rummage's discard
+  is marked `afterDiscardOf` and parked; scenarios round-trip
+  `nthResolutionsThisTurn`.
+
 **Development checkpoint after 0.31.0: cluster 145 — discover and granted
 cascade (2026-09-24).** [The milestone](milestones/edhrec-discover-145.md):
 - **Discover.** `engine/discover.js`: `discoverAtomOf` (a number, X off the

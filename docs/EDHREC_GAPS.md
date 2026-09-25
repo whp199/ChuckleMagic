@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 145
+# EDHREC gaps after cluster 146
 
 The fixed top-1,000 audit has 35 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -570,6 +570,14 @@ Beanstalk's cast half and the Unsealings' "4, 5, or 6" are read. The fixed set
 gains Chimil (978/1,000, 1,784/1,825); the live top 3,000 reads 2,426/3,000
 and 4,786/5,933. Digsite Conservator's paid discover and the mana-source
 discovers (Tecutlan, Rain of Riches) wait.
+
+[Cluster 146](milestones/edhrec-nth-146.md) serves **the Nth time an ability
+resolves** — Rumor Gatherer, Tannuk, Scythecat Cub, Nissa, Resurgent Animist,
+Ashling, Flame Dancer and Sephiroth — with the rummage (Fear of Missing Out),
+"each opponent and each creature they control" damage (End the Festivities,
+Tectonic Hazard) and mana kept as steps end (Leyline Tyrant, Electro). The
+fixed set is unchanged; the live top 3,000 reads 2,434/3,000 and
+4,798/5,933.
 
 The fixed set now has 978 executable buckets and 1,784/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

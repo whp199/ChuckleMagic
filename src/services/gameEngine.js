@@ -3,6 +3,7 @@ import {offerFirstDraw} from '../engine/drawReveals';
 import { activeDrawReplacements, emptyLibraryDrawRequest, dredgeOptions, dredgeDrawRequest } from '../engine/drawReplacements';
 import {backgroundPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
+import { manaRetentionFor } from '../engine/manaRetention';
 import {collectUntapTriggers} from '../engine/untap';
 // Core MTG Commander Game State Engine
 
@@ -649,7 +650,7 @@ export const clearCleanupEffects = (state) => {
   delete updatedState.combatPreventionEffects;
   delete updatedState.temporaryManaBonuses;
   seats.forEach(seat=>{
-    updatedState[zoneKey(seat,'ManaPool')]=emptyManaAtBoundary(updatedState[zoneKey(seat,'ManaPool')],turnOrdinal(nextClock));
+    updatedState[zoneKey(seat,'ManaPool')]=emptyManaAtBoundary(updatedState[zoneKey(seat,'ManaPool')],turnOrdinal(nextClock),manaRetentionFor(updatedState,seat));
     const key=zoneKey(seat,'Battlefield');
     updatedState[key]=mapKeepingIdentity(updatedState[key],c=>c.floatingFrom?{...c,floatingFrom:undefined}:c);
   });
@@ -726,7 +727,9 @@ export const progressPhase = (state) => {
     // CR 500.4 — pools empty at the end of each step, this transition
     // included; the pre-float tags die with the mana they described.
     seats.forEach(seat => {
-      extra[zoneKey(seat, 'ManaPool')] = createEmptyManaPool();
+      // EDHREC cluster 146 — a seat's retention keeps its mana here too.
+      const retention = manaRetentionFor(state, seat);
+      extra[zoneKey(seat, 'ManaPool')] = retention ? emptyManaAtBoundary(state[zoneKey(seat, 'ManaPool')], turnOrdinal(state), retention) : createEmptyManaPool();
       extra[zoneKey(seat, 'Battlefield')] = mapKeepingIdentity(state[zoneKey(seat, 'Battlefield')], c =>
         c.floatingFrom !== undefined ? { ...c, floatingFrom: undefined } : c);
     });
@@ -961,7 +964,11 @@ export const progressPhase = (state) => {
       updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
         c.loyaltyActivatedThisTurn && activatesLoyaltyAtInstantSpeed(c) ? { ...c, loyaltyActivatedThisTurn: false } : c);
     });
-    updatedState[zoneKey(nextActivePlayer, 'ManaPool')] = createEmptyManaPool();
+    {
+      const retention = manaRetentionFor(updatedState, nextActivePlayer);
+      updatedState[zoneKey(nextActivePlayer, 'ManaPool')] = retention ? emptyManaAtBoundary(updatedState[zoneKey(nextActivePlayer, 'ManaPool')],
+        turnOrdinal({ ...updatedState, turnNumber: nextTurnNumber, activePlayer: nextActivePlayer }), retention) : createEmptyManaPool();
+    }
     newLogs.push(`[Turn] ${labelFor(nextActivePlayer)} skips the untap step of this extra turn${updatedState.currentExtraTurn.source ? ` ("${updatedState.currentExtraTurn.source}")` : ''}.`);
   }
 
@@ -1043,9 +1050,12 @@ export const progressPhase = (state) => {
     const untapTriggers=collectUntapTriggers(beforeUntap,updatedState,c=>!hasLostAllAbilities(computeStatics(updatedState),c));
     if (untapTriggers.length) updatedState.pendingUntapTriggers=[...(updatedState.pendingUntapTriggers||[]),...untapTriggers];
 
-    // Reset active player's mana pool
+    // Reset active player's mana pool — EDHREC cluster 146: but for what
+    // its retention keeps (Ashling's red, Upwelling's all).
     const manaKey = zoneKey(nextActivePlayer, 'ManaPool');
-    updatedState[manaKey] = createEmptyManaPool();
+    const retention = manaRetentionFor(updatedState, nextActivePlayer);
+    updatedState[manaKey] = retention ? emptyManaAtBoundary(updatedState[manaKey],
+      turnOrdinal({ ...updatedState, turnNumber: nextTurnNumber, activePlayer: nextActivePlayer }), retention) : createEmptyManaPool();
     newLogs.push(`System: Untapped all permanents for ${labelFor(nextActivePlayer)} and cleared mana pool.`);
   }
 
@@ -1061,7 +1071,22 @@ export const progressPhase = (state) => {
     passedInSuccession: 0
   });
 
+  // Mana pools empty as phases change (real MTG rule); untap already reset the
+  // active player's pool above, this covers floating mana left in other phases.
+  // Per-source pre-float tags die with the emptied pools. Every seat's (2A);
+  // a field with no tag keeps its identity. EDHREC cluster 146 (review) — the
+  // draw step's early return below had skipped it, so upkeep mana survived
+  // into the draw step; and a seat's retention keeps what it keeps.
+  const emptyPools = () => seats.forEach(seat => {
+    updatedState[zoneKey(seat,'ManaPool')]=emptyManaAtBoundary(updatedState[zoneKey(seat,'ManaPool')],
+      turnOrdinal({...updatedState,turnNumber:nextTurnNumber,activePlayer:nextActivePlayer}),manaRetentionFor(updatedState,seat));
+    const key = zoneKey(seat, 'Battlefield');
+    updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
+      c.floatingFrom ? { ...c, floatingFrom: undefined } : c);
+  });
+
   if (nextPhaseName === 'draw') {
+    emptyPools();
     // Active player draws a card (decking-aware)
     const before = { ...updatedState, logHistory: newLogs };
     // 2A / CR 800.4 — a departed active seat takes no turn-based action: no
@@ -1092,17 +1117,7 @@ export const progressPhase = (state) => {
     });
   }
 
-  // Mana pools empty as phases change (real MTG rule); untap already reset the
-  // active player's pool above, this covers floating mana left in other phases.
-  // Per-source pre-float tags die with the emptied pools. Every seat's (2A);
-  // a field with no tag keeps its identity.
-  seats.forEach(seat => {
-    updatedState[zoneKey(seat,'ManaPool')]=emptyManaAtBoundary(updatedState[zoneKey(seat,'ManaPool')],
-      turnOrdinal({...updatedState,turnNumber:nextTurnNumber,activePlayer:nextActivePlayer}));
-    const key = zoneKey(seat, 'Battlefield');
-    updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
-      c.floatingFrom ? { ...c, floatingFrom: undefined } : c);
-  });
+  emptyPools();
 
   return triggerNextMainMana(openPriority({
     ...updatedState,

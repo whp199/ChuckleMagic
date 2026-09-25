@@ -1,4 +1,5 @@
 import { emptyManaAtBoundary } from './manaPool';
+import { manaRetentionFor } from './manaRetention';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import { turnOrdinal } from './phases';
 // Damage, triggers and state-based actions for one combat damage step.
@@ -231,7 +232,8 @@ export const resolveCombatDamageStep = (state, options = {}, ctx = {}) => {
   const continuation = state.pendingCombatDamage || null;
   const assignment=assignmentOptions(state,options,continuation);
   if(assignment.request)return {...state,pendingResolutionChoice:assignment.request};
-  if(continuation){state={...state};for(const side of seatsOf(state))state[zoneKey(side,'ManaPool')]=emptyManaAtBoundary(state[zoneKey(side,'ManaPool')],turnOrdinal(state));}
+  // EDHREC cluster 146 (review) — the step between the two damage steps keeps a seat's retained mana too.
+  if(continuation){state={...state};for(const side of seatsOf(state))state[zoneKey(side,'ManaPool')]=emptyManaAtBoundary(state[zoneKey(side,'ManaPool')],turnOrdinal(state),manaRetentionFor(state,side));}
   // Damage persists until cleanup, including damage dealt before combat and
   // changes made in the priority window between the two damage steps.
   const priorMarked = allOf(state, 'Battlefield').filter(c => c.damageMarked > 0 || c.damageDeathtouch)

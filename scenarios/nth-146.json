@@ -1,0 +1,65 @@
+{
+ "name": "nth-146",
+ "note": "EDHREC cluster 146 \u2014 \"If this is the second time this ability has resolved this turn\" through the real table: Tannuk's second landfall draws, Scythecat Cub doubles its target's counters the second time, Nissa digs for an Elf the second time, and Ashling's rummage asks the human to discard before the draw while her red mana stays as the step ends.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  {
+   "id": "player",
+   "kind": "human"
+  },
+  {
+   "id": "ai",
+   "kind": "ai",
+   "personaId": "chandra"
+  },
+  {
+   "id": "ai2",
+   "kind": "ai",
+   "personaId": "jace"
+  },
+  {
+   "id": "ai3",
+   "kind": "ai",
+   "personaId": "liliana"
+  }
+ ],
+ "player": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai2": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai3": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ }
+}

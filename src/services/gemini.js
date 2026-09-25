@@ -78,6 +78,7 @@ import {zoneTargetCandidates} from '../engine/zoneTargets';
 // EDHREC cluster 114 — a split card in hand is cast as one half the model names.
 import {faceChoicesOf, faceLayoutOf} from '../engine/castFaces';
 import { targetedReanimateSpell } from '../engine/effects';
+import { nthResolutionOrdinal } from '../engine/nthResolution';
 
 /**
  * 4C (plan §8.2) — THE BOARD BUDGET, in characters of rendered prompt.
@@ -833,7 +834,7 @@ To ensure 100% legal moves, fill the "thoughtProcess" field with a SHORT rules c
 
 For a spell with Delve, CAST_SPELL may include an optional \`delveIds\` array of your graveyard card IDs to exile as payment. Each pays one generic mana; colored mana still must be paid. Omit the array for automatic payment, or use [] to keep every graveyard card.
 
-1. **Mana Generation**: To cast a spell, you MUST have mana in your pool. You can generate mana by tapping a land permanent. Include a 'TAP_CARD' action for the land, and specify adding mana. Only permanents on YOUR BATTLEFIELD can be tapped — a land still in your hand must be played with 'PLAY_LAND' first (one per turn), and can then be tapped later in the same action list. Never tap a land unless the same action list spends its mana: floating mana is lost, and untapped lands are what let you respond on other players' turns.
+1. **Mana Generation**: To cast a spell, you MUST have mana in your pool. You can generate mana by tapping a land permanent. Include a 'TAP_CARD' action for the land, and specify adding mana. Only permanents on YOUR BATTLEFIELD can be tapped — a land still in your hand must be played with 'PLAY_LAND' first (one per turn), and can then be tapped later in the same action list. Never tap a land unless the same action list spends its mana: floating mana is lost as the step ends (unless one of your permanents says you don't lose unspent mana), and untapped lands are what let you respond on other players' turns.
 2. **Casting Spells & The Stack**: When you execute a 'CAST_SPELL' action, it does NOT resolve immediately. Instead, it enters the shared FILO **Stack**.
    - If the player has a spell on the stack and you are holding an Instant-speed spell (like *Counterspell*, *Arcane Denial*, or *Cancel*) and have enough mana in your pool, you can response-cast it to counter their threat!
    - When countering a spell, you MUST specify \`targetCardId\` as the instance ID of the card currently on the Stack that you want to counter, e.g.: \`{"type": "CAST_SPELL", "cardId": "your_counterspell_id", "payMana": {"U": 2}, "targetCardId": "player_spell_stack_id"}\`.
@@ -1956,7 +1957,8 @@ RESOLVING CARD:
 - Controller: ${controller.toUpperCase()}
 - Kicked status: ${card.isKicked ? 'KICKED' : 'Not kicked'}
 ${stackItem.triggerContext ? `
-TRIGGER EVENT CONTEXT (this is a triggered ability, not a cast spell):
+TRIGGER EVENT CONTEXT (this is a triggered ability, not a cast spell):${nthResolutionOrdinal(gameState, stackItem) ? `
+- This is the ${nthResolutionOrdinal(gameState, stackItem)}${['th', 'st', 'nd', 'rd'][nthResolutionOrdinal(gameState, stackItem)] || 'th'} time this ability has resolved this turn — apply its "If this is the … time" sentences accordingly.` : ''}
 - Event: ${stackItem.triggerContext.eventType}
 - Event subject: "${stackItem.triggerContext.subjectName}"${stackItem.triggerContext.payload ? `
 - Details: ${JSON.stringify(stackItem.triggerContext.payload)}` : ''}

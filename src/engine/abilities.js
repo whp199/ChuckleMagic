@@ -145,8 +145,11 @@ import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } fro
 import { emblemStaticServed } from './statics';
 import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
 import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
+import { nthResolutionClause, nthResolutionVariants, nthResolutionAbility } from './nthResolution';
+import { manaRetentionOf } from './manaRetention';
 import { cascadeGrantOf } from './resolutionCast';
 export { soleDiscover } from './discover';
+export { nthResolutionVariants } from './nthResolution';
 import { attachedActivatedGrantsOf } from './grantedActivations';
 import { attachTransformServed } from './statics';
 import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsAi, allOf, seatOfPermanent, labelFor, isSeatId, findPermanent } from './seats';
@@ -2959,8 +2962,9 @@ const EFFECT_TEMPLATES = [
     build: m => ({kind:'adapt',amount:Number(m[1])})
   },
   {
-    re: /^double the number of \+1\/\+1 counters on (this creature|each creature you control)\.?$/i,
-    build: m => ({kind:'doubleCounters',scope:/^each/i.test(m[1])?'ownCreatures':'self'})
+    re: /^double the number of \+1\/\+1 counters on (this creature|each creature you control|that creature)\.?$/i,
+    // EDHREC cluster 146 — "on that creature": the ability's own target (Scythecat Cub's branch).
+    build: m => ({kind:'doubleCounters',scope:/^each/i.test(m[1])?'ownCreatures':/^that/i.test(m[1])?'thatTarget':'self'})
   },
   {
     re: /^put a \+1\/\+1 counter on each creature target player controls\.?$/i,
@@ -6207,6 +6211,15 @@ const parseSentence = (sentence, depth = 0) => {
   const diceCounters = sentence.match(/^if the result is greater than the damage dealt or the result is (\d+), double the number of \+1\/\+1 counters on that creature$/i);
   if (diceCounters) return [{ kind: 'resultDoubleSubjectCounters', alwaysOn: Number(diceCounters[1]), raw: sentence }];
   if (/^sacrifice (?:it|this (?:creature|permanent|token|artifact|enchantment|land|planeswalker|battle))$/i.test(sentence)) return [{ kind: 'sacrificeSelf', raw: sentence }];
+  // EDHREC cluster 146 — "discard a card, then draw a card" (Ashling): the
+  // rummage, the discard first — what follows it waits for a discard still
+  // being chosen (toMutations marks it `afterDiscardOf`, mutations.js parks it).
+  const rummage = sentence.match(/^(?:you )?(discard (?:a|an|one|two|three|\d+) cards?), then (draw (?:a|an|one|two|three|\d+) cards?)\.?$/i);
+  if (rummage) {
+    const shed = parseSentence(rummage[1], depth + 1), drawn = parseSentence(rummage[2], depth + 1);
+    if (shed.length === 1 && shed[0].kind === 'discard' && drawn.length === 1 && drawn[0].kind === 'draw' && Number.isFinite(drawn[0].amount))
+      return [{ ...shed[0], rummage: true, raw: sentence }, { ...drawn[0], raw: rummage[2] }];
+  }
   // EDHREC cluster 108 — "Exile this artifact" as an EFFECT (Midnight Clock's
   // twelfth hour), the exile sibling of the self-sacrifice: the source
   // permanent leaves for exile when it is still the object that triggered.
@@ -7982,7 +7995,30 @@ const splitTriggerClause = (clause, card) => {
   };
 };
 
+// EDHREC cluster 146 — the branches of "If this is the second time this
+// ability has resolved this turn, …", parsed beside the ability compiled
+// without them. A branch's "that creature" is the ability's own target
+// (Scythecat Cub). Any branch not read leaves the whole ability unread.
+const withNthResolution = (ability, nth, clause) => {
+  if (ability?.kind !== 'triggered' || (ability.effects || []).some(e => e.kind === 'unparsed'))
+    return { ...ability, raw: clause, effects: [{ kind: 'unparsed', raw: clause }], confidence: 'unparsed' };
+  const aimed = (ability.effects || []).find(e => /\btarget\b/i.test(String(e.target || '')));
+  const branches = nth.branches.map(b => ({ ...b, effects: parseEffectAtoms(b.text).map(e =>
+    e.scope === 'thatTarget' ? (aimed ? { ...e, target: aimed.target } : { kind: 'unparsed', raw: e.raw }) : e) }));
+  if (branches.some(b => !b.effects.length || b.effects.some(e => e.kind === 'unparsed')))
+    return { ...ability, raw: clause, effects: [{ kind: 'unparsed', raw: clause }], confidence: 'unparsed' };
+  return { ...ability, raw: clause, nthResolution: branches };
+};
+
 const classifyClause = (clause, card, index) => {
+  const nth = nthResolutionClause(clause);
+  if (nth) {
+    // A card stamped with the count it is resolving for (the counting rung's
+    // `nthOrdinal`) compiles as that resolution, so a rung that re-matches
+    // the ability from the card reads the same effects.
+    const full = withNthResolution(classifyClause(nth.baseClause, card, index), nth, clause);
+    return card?.nthOrdinal && full.nthResolution ? nthResolutionAbility(full, card.nthOrdinal) : full;
+  }
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
   const counterStorage=parseCounterStorage(clause,card);if(counterStorage)return {...base,...counterStorage};
   const nextUpkeepCost=/\b(?:instant|sorcery)\b/i.test(card?.typeLine||'')&&upkeepPaymentCost(clause);
@@ -8373,6 +8409,11 @@ const classifyClause = (clause, card, index) => {
   // as a STATIC bonus on the enchanted land (statics.js manaBonusOf), so it
   // is claimed here, ahead of the trigger classification.
   if (manaBonusServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+  // EDHREC cluster 146 — "You don't lose unspent red mana as steps and phases
+  // end." and its kin: read where a pool empties (engine/manaRetention.js).
+  if (manaRetentionOf(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // 0.8.5 S19 — a mana multiplier ("If you tap a permanent for mana, it
@@ -10553,6 +10594,8 @@ const targetedSpecFor = (e) =>
 
 const TARGETING_KINDS = {
   attachEntryEquipment:specFor,
+  // EDHREC cluster 146 — the doubling aimed at the ability's target.
+  doubleCounters: e => (e.target ? specFor(e) : null),
   // EDHREC cluster 130 — Dawn Charm's and Asceticism's "Regenerate target creature".
   regenerateTarget: specFor,
   equip: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) && (!e.legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}),
@@ -12141,7 +12184,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -12714,6 +12757,21 @@ export const drawThenPutOneShape = (ability) => {
   return { draw, put };
 };
 
+/**
+ * EDHREC cluster 146 — "add one mana of any color. Then …" (Nissa,
+ * Resurgent Animist's second landfall): the any-colour atom first, then atoms
+ * that emit on their own. The colour is asked (or chosen) by the resolution
+ * rung, the rest applied with it.
+ */
+export const leadingAnyColorMana = (ability) => {
+  const [first, ...rest] = ability?.effects || [];
+  const mana = first ? soleAnyColorMana({ effects: [first] }) : null;
+  if (!mana || !rest.length) return null;
+  if (rest.some(e => e.kind === 'unparsed' || e.optional || e.kind === 'mana' || RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
+    (TARGETING_KINDS[e.kind] && e.target))) return null;
+  return { amount: mana.amount, rest };
+};
+
 export const soleAnyColorMana = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1) return null;
@@ -12939,6 +12997,7 @@ export const toMutations = (ability, ctx = {}) => {
   // creatures); single-target atoms keep reading `targetId`.
   const targetIds = Array.isArray(ctx.targetIds) && ctx.targetIds.length > 0 ? ctx.targetIds : (targetId ? [targetId] : []);
   const out = [];
+  let rummageMark = null;
 
   // -------------------------------------------------------------------------
   // Step 3D — the audiences (plan §9.2). "The opponent" is never a value
@@ -13539,6 +13598,8 @@ export const toMutations = (ability, ctx = {}) => {
             : [controller];
         if (!seats) break;
         seats.forEach(s => out.push({ type: 'DISCARD', controller: s, amount: e.amount }));
+        // EDHREC cluster 146 — the rest of a rummage's ability follows the discard.
+        if (e.rummage && seats.length === 1 && rummageMark === null) rummageMark = { from: out.length, side: seats[0] };
         break;
       }
 
@@ -14274,6 +14335,24 @@ export const toMutations = (ability, ctx = {}) => {
             faces.forEach(faceHit);
             break;
           }
+          // EDHREC cluster 146 — "each opponent and each creature they control"
+          // (Ashling), "… each creature and planeswalker they control"
+          // (Sarkhan's Unsealing): every opponent's face and permanents of
+          // those kinds, served whole (a walker loses loyalty through the
+          // creature hit's own planeswalker arm).
+          const oppAndTheirs = phrase.match(/^each opponent and each (creature(?: and planeswalker)?) they control$/i);
+          if (oppAndTheirs) {
+            if (!state) break;
+            const faces = seatsFor(e, { who: 'opponent', scope: subjectScopeOf('each opponent') }, 'damage');
+            if (!faces) break;
+            const statics = computeStatics(state), walkers = /planeswalker/i.test(oppAndTheirs[1]);
+            faces.forEach(seat => (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut &&
+              (/\bcreature\b/i.test(effectiveTypeLine(c, statics)) || (walkers && /\bplaneswalker\b/i.test(effectiveTypeLine(c, statics)))))
+              .forEach(c => out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: dmgAmount, sourceName: dmgSource?.name,
+                sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide })));
+            faces.forEach(faceHit);
+            break;
+          }
           if (FACE_PHRASE.test(phrase)) {
             const ownFace = /^you$/i.test(phrase) || /its controller/i.test(phrase);
             if (ownFace) { faceHit(controller); break; }
@@ -14316,8 +14395,11 @@ export const toMutations = (ability, ctx = {}) => {
       case 'adapt':
       case 'doubleCounters': {
         if (!state) break;
+        // "that creature" read as nothing's target is no instruction at all.
+        if (e.scope === 'thatTarget' && !e.target) break;
         const recipients = e.scope === 'ownCreatures'
           ? (state[zoneKey(controller,'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c,computeStatics(state))))
+          : e.scope === 'thatTarget' ? allOf(state,'Battlefield').filter(c => !c.phasedOut && !!targetId && c.instanceId === targetId)
           : allOf(state,'Battlefield').filter(c => !c.phasedOut && c.instanceId === sourceCard?.instanceId &&
             (c.enteredAt ?? null) === (sourceCard?.enteredAt ?? null));
         let placed = false;
@@ -15656,5 +15738,8 @@ export const toMutations = (ability, ctx = {}) => {
   };
 
   emit(ability?.effects || []);
+  // EDHREC cluster 146 — everything after a rummage's discard waits for a
+  // discard the player is still choosing (mutations.js parks `afterDiscardOf`).
+  if (rummageMark) for (let i = rummageMark.from; i < out.length; i++) out[i] = { ...out[i], afterDiscardOf: rummageMark.side };
   return out;
 };

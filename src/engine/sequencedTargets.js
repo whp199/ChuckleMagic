@@ -374,6 +374,11 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     .filter(({card}) => ability.keyword!=='equip' || canAttachEquipment(source,card,statics))
     .filter(({ card, seat: at }) => eligible.includes(at) && aiMayAim(card, at, seat, statics));
   if (pool.length === 0) return null;
-  const best = pool.reduce((hi, x) => (permanentValue(x.card, statics) > permanentValue(hi.card, statics) ? x : hi));
+  // EDHREC cluster 146 — an ability that may double its target's +1/+1
+  // counters (Scythecat Cub's second landfall) grows the creature carrying the most.
+  const doubles = [...(ability?.nthResolution || []), ...(ability?.nthBranches || [])].some(b => (b.effects || []).some(e => e.kind === 'doubleCounters' && e.scope === 'thatTarget'));
+  const plus = card => normalizeCounters(card)['+1/+1'] || 0;
+  const best = pool.reduce((hi, x) => (doubles && plus(x.card) !== plus(hi.card) ? (plus(x.card) > plus(hi.card) ? x : hi)
+    : permanentValue(x.card, statics) > permanentValue(hi.card, statics) ? x : hi));
   return { targetCardId: best.card.instanceId };
 };

@@ -588,6 +588,10 @@ export const loadScenario = async (spec) => {
   }
   for(const side of sides)for(const [index,entry] of (spec[side]?.battlefield||[]).entries()){
     if(entryMods(entry).sharedPlayUsed&&state[zoneKey(side,'Battlefield')][index])state[zoneKey(side,'Battlefield')][index].sharedExilePlayedTurn=turnOrdinal(state);
+    // EDHREC cluster 146 — this turn's resolution counts, re-keyed to the new id.
+    const counts=entryMods(entry).nthResolutionsThisTurn,placed=state[zoneKey(side,'Battlefield')][index];
+    if(counts&&typeof counts==='object'&&placed)placed.nthResolutions=Object.fromEntries(Object.entries(counts)
+      .filter(([,count])=>Number.isSafeInteger(count)&&count>0).map(([ability,count])=>[`${placed.instanceId}#${ability}`,{turn:turnOrdinal(state),count}]));
   }
   for (const side of sides) {
     const key = zoneKey(side, 'Exile');
@@ -846,6 +850,9 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.damageMarked > 0) mods.damageMarked = card.damageMarked;
     if (card.damageDeathtouch) mods.damageDeathtouch = true;
     if(card.sharedExilePlayedTurn===turnOrdinal(state))mods.sharedPlayUsed=true;
+    // EDHREC cluster 146 — "the Nth time this ability has resolved this turn", by ability index.
+    const counts=Object.entries(card.nthResolutions||{}).filter(([key,v])=>v?.turn===turnOrdinal(state)&&key.startsWith(`${card.instanceId}#`));
+    if(counts.length)mods.nthResolutionsThisTurn=Object.fromEntries(counts.map(([key,v])=>[key.slice(card.instanceId.length+1),v.count]));
     if (card.activationLimits) mods.activationLimits={...card.activationLimits};
     if(card.mustBlockThisTurn)mods.mustBlockThisTurn=card.mustBlockThisTurn;
     if (card.graveyardObjectId) mods.graveyardObjectId=card.graveyardObjectId;

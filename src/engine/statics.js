@@ -57,6 +57,7 @@ import {combatAssignmentShape} from './combatAssignmentShape';
 import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf} from './namedActivations';
 import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated } from './seats';
+import { manaRetentionOf } from './manaRetention';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -4007,5 +4008,7 @@ export const staticClauseServed = (card, sentence) => {
   if(instantLoyaltyClause(s))return true;
   // EDHREC cluster 124 — Silver-Fur Master's ninjutsu discount (abilities.js manaCostOf).
   if(/^ninjutsu abilities you activate cost \{1\} less to activate\.?$/i.test(s))return true;
+  // EDHREC cluster 146 — mana kept as steps end (engine/manaRetention.js, read by gameEngine.js).
+  if(manaRetentionOf(s))return true;
   return ownsStaticGrant({ ...card, rulesText: s });
 };

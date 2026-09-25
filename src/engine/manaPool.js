@@ -43,12 +43,38 @@ export const manaSpentFor = (payment, free = false) => {
   return tapped || pool;
 };
 
-export const emptyManaAtBoundary = (pool,nextTurn) => {
+export const emptyManaAtBoundary = (pool,nextTurn,retention=null) => {
   const next=Object.fromEntries(COLORS.map(c=>[c,0]));
-  const lots=(pool?.lots||[]).filter(lot=>Number.isFinite(lot.retainThroughTurn)&&lot.retainThroughTurn>=nextTurn);
+  const lots=[];
+  for(const lot of pool?.lots||[]){
+    if(Number.isFinite(lot.retainThroughTurn)&&lot.retainThroughTurn>=nextTurn){lots.push(lot);continue;}
+    if(!retention)continue;
+    // EDHREC cluster 146 (review) — a retention keeps a restricted lot's
+    // mana of a kept colour, restriction and all; under Kruphix the rest of
+    // it becomes colorless, still restricted.
+    const mana=Object.fromEntries(COLORS.map(c=>[c,0]));
+    for(const color of COLORS){
+      const n=lot.mana?.[color]||0;
+      if(!n)continue;
+      if(retention.all||retention.colors?.has(color))mana[color]+=n;
+      else if(retention.colorless)mana.C+=n;
+    }
+    if(COLORS.some(c=>mana[c]>0))lots.push({...lot,mana});
+  }
   if(lots.length){
     next.lots=lots;
     for(const lot of lots)for(const color of COLORS)next[color]+=lot.mana[color]||0;
+  }
+  // EDHREC cluster 146 — a seat's retention (engine/manaRetention.js): the
+  // pool's own mana of a kept colour stays, or all of it (Upwelling), or the
+  // rest becomes colorless (Kruphix). Lot mana was settled above.
+  if(retention){
+    for(const color of COLORS){
+      const plain=Math.max(0,(pool?.[color]||0)-(pool?.lots||[]).reduce((n,lot)=>n+(lot.mana?.[color]||0),0));
+      if(!plain)continue;
+      if(retention.all||retention.colors?.has(color))next[color]+=plain;
+      else if(retention.colorless)next.C+=plain;
+    }
   }
   return next;
 };

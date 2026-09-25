@@ -7,6 +7,7 @@ import {millSelectionShape} from './millSelectionShape';
 import {resolveMillSelection} from './millSelectionResolution';
 import {anthemEmblemShape,addAnthemEmblem} from './anthemEmblem';
 import { soleDiscover, discoverAmount, beginDiscoverResolution, discoverOnceSpent, spendDiscoverOnce, largerDiscoverWaits, discoverMayRequest } from './discover';
+import { nthResolutionStamp, applyNthResolutionStamp, nthResolutionAbility, nthResolutionLine, carryNthResolutionStamp, countedOutsideRungs } from './nthResolution';
 import {consultationForItem,resolveConsultation} from './consultationResolution';
 import {extraVillainousChoices,resolveRepeatedVillainous} from './villainousRepeat';
 import {targetedCopyShape} from './targetedCopyShape';
@@ -172,7 +173,7 @@ import {
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
   soleAnyTargetDamage, soleTargetPlayerDrawLose, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
-  soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition,
+  soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana,
   soleTapXPump, soleDamageScryX,
   // 0.7.19 — the impulse-exile cluster's shapes. Every one of them is the SAME
   // answer `decisionServedTrigger` / `decisionServedActivated` and
@@ -2048,6 +2049,29 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     };
   }
 
+  // EDHREC cluster 146 — "If this is the second time this ability has
+  // resolved this turn, …" (engine/nthResolution.js): count this resolution,
+  // then resolve the ability as it is this time through the rungs below. A
+  // resolution the rungs hand back (a target still to choose) or that fizzles
+  // is not counted.
+  if (card.isTrigger && card.ability?.nthResolution?.length) {
+    const { ordinal, mutation } = nthResolutionStamp(state, item);
+    const chosenItem = { ...item, card: { ...card, ability: nthResolutionAbility(card.ability, ordinal),
+      ...(card.originalCard ? { originalCard: { ...card.originalCard, nthOrdinal: ordinal } } : {}) } };
+    const swapIn = (from, it) => ({ ...from, stack: (from.stack || []).map(i => i.instanceId === item.instanceId ? it : i) });
+    const next = swapIn(applyNthResolutionStamp(state, mutation), chosenItem);
+    const result = resolveScriptedItem({ ...next, logHistory: [...next.logHistory, nthResolutionLine(mutation)] }, chosenItem, rawCtx);
+    // A question asked first (the human's colour) carries the count with its answers.
+    if (result.handled && !result.state && result.requests) return { ...result, requests: result.requests.map(r => carryNthResolutionStamp(r, mutation)) };
+    // (the whole ability's fizzle — not one modal mode losing its target)
+    const fizzled = result.handled && result.state && result.state.logHistory.slice(next.logHistory.length)
+      .some(l => /^\[Fizzle\]/.test(l) && !/\bmode “.*” loses its target and is skipped\.$/.test(l));
+    if (!fizzled) return result;
+    const first = { ...item, card: { ...card, ability: nthResolutionAbility(card.ability, 1),
+      ...(card.originalCard ? { originalCard: { ...card.originalCard, nthOrdinal: 1 } } : {}) } };
+    return resolveScriptedItem(swapIn(state, first), first, rawCtx);
+  }
+
   const topExileAbility=card.ability || (isRealCard&&compiledSpellEffects(card).length===1?compiledSpellEffects(card)[0]:null);
   const topExile=soleExileTop(topExileAbility);
   if(topExile)return {handled:true,state:applyMutations(popStack(state),(state[zoneKey(controller,'Library')]||[]).slice(0,topExile.amount).map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'exile'})),controller,{...ctx,resolvingCard:isRealCard?card:null})};
@@ -3265,8 +3289,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         for (const pickSide of pickSides) {
           const pickField = state[zoneKey(pickSide, 'Battlefield')] || [];
           const legal = pickField.filter(c => spec.legal(c, trigStatics) && canTarget(original, controller, c, pickSide, trigStatics));
+          // EDHREC cluster 146 — an ability that may double its target's
+          // counters (Scythecat Cub) grows the creature carrying the most.
+          const doubles = (targetedAbility.nthBranches || []).some(b => (b.effects || []).some(e => e.kind === 'doubleCounters' && e.scope === 'thatTarget'));
+          const plus = c => normalizeCounters(c)['+1/+1'] || 0;
           const pick = Number.isFinite(dmgAmount) && legal.length > 1
             ? [...legal].sort((a, b) => Number(kills(b)) - Number(kills(a)) || spellManaValue({ ...b, xValue: 0 }) - spellManaValue({ ...a, xValue: 0 }))[0]
+            : doubles && legal.length > 1 ? [...legal].sort((a, b) => plus(b) - plus(a))[0]
             : legal[0];
           if (pick) { targetId = pick.instanceId; break; }
         }
@@ -3987,6 +4016,26 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // Leak): the target's controller decides, through its own rung.
     const tax = soleCounterUnlessPay(compiledSpellEffects(card));
     if (tax) return resolveCounterUnlessPay({ state, item, card, controller, ctx, popStack, tax });
+  }
+
+  // EDHREC cluster 146 — "add one mana of any color. Then …" (Nissa's second
+  // landfall): the colour asked of the human (the chooseOne channel, as Lotus
+  // Cobra's below) or chosen by policy, and the rest applied with it.
+  if (card.isTrigger && card.ability && leadingAnyColorMana(card.ability)) {
+    const { amount, rest } = leadingAnyColorMana(card.ability);
+    const original = card.originalCard || card;
+    const restMutations = toMutations({ effects: rest }, { controller, sourceCard: original, targetId: null, state,
+      subject: item.triggerContext?.subject || null, subjectController: item.triggerContext?.subjectController || null });
+    if (restMutations.length) {
+      const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
+      const withColor = sym => [{ type: 'ADD_MANA', controller, mana: { [sym]: amount } }, ...restMutations];
+      if (seatIsHuman(state, controller)) return { handled: true, requests: [{ type: 'chooseOne', who: 'player', sourceCardName: original.name,
+        labels: Object.entries(COLOR_NAMES).map(([sym, name]) => `Add ${amount}×{${sym}} (${name})`), min: 1, max: 1,
+        optionMutations: Object.keys(COLOR_NAMES).map(withColor) }] };
+      const pick = preferredManaColor(state, controller), popped = popStack(state);
+      return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+        `[Trigger] "${original.name}": ${labelFor(controller)} adds ${amount}×{${pick}}; ${card.ability.effectText || ''}`.trim()] }, withColor(pick), controller, { ...ctx, resolvingCard: card }) };
+    }
   }
 
   // 0.6.0 E7b — trigger effects aimed at ANY target or a target PLAYER
@@ -7038,11 +7087,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
  * with the item as the resolving card and its exile-on-resolve honoured (a
  * flashback spell a model resolved is exiled like any other).
  */
-export const applyEnactorResolution = (state, item, accepted, ctx = {}) => applyMutations(
-  { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) },
-  accepted, item.controller, { ...ctx, resolvingCard: item.card, ...(item.exileOnResolve ? { exileOnResolve: true } : {}) });
+// EDHREC cluster 146 (review) — both count "the Nth time this ability has
+// resolved this turn" as the rungs do (engine/nthResolution.js).
+export const applyEnactorResolution = (state, item, accepted, ctx = {}) => {
+  const counted = countedOutsideRungs(state, item);
+  return applyMutations({ ...counted, stack: (counted.stack || []).filter(s => s.instanceId !== item.instanceId) },
+    accepted, item.controller, { ...ctx, resolvingCard: item.card, ...(item.exileOnResolve ? { exileOnResolve: true } : {}) });
+};
 
-export const resolveWithFallback = (state, item, ctx = {}) => {
+export const resolveWithFallback = (rawState, item, ctx = {}) => {
+  const state = countedOutsideRungs(rawState, item);
   const popped = {
     ...state,
     stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId)
