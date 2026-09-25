@@ -19,7 +19,7 @@ import { computeStatics, effectiveStats } from './statics';
 import { lastKnownRecord } from './lastKnown';
 import { sacrificePreference } from './sacrificePreference';
 import { effectiveTypeLine } from './replacements';
-import { distinctCardTypes } from './cardTypes';
+import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
 import { zoneKey, asSeat, labelFor, opponentsOf, isSeatId, seatOfPermanent, defaultDefender, nextSeatAfter, liveSeats } from './seats';
 import { creatureTypeNames } from './creatureTypeEffects';
@@ -392,7 +392,7 @@ export const activationConditionHolds = (condition, state, side) => {
     const grave = state?.[zoneKey(asSeat(side, 'ai'), 'Graveyard')] || [];
     // EDHREC cluster 136 — "permanent types" (Matzalantli): kindred is a card
     // type but not a permanent type.
-    const types = distinctCardTypes(grave.map(c => c.typeLine))
+    const types = distinctCardTypes(grave.flatMap(cardTypeLinesOf))
       .filter(type => !condition.permanentTypes || PERMANENT_TYPES.includes(String(type).toLowerCase()));
     if (types.length >= condition.min) return { ok: true, reason: null };
     return {

@@ -1,0 +1,146 @@
+// EDHREC cluster 148 — statics that hold "as long as" something is true:
+// "This creature has haste as long as an opponent has 10 or less life."
+// (Bloodghast), "As long as you have 30 or more life, this creature gets
+// +5/+5 and has flying." (Serra Ascendant), "Saprolings you control get +2/+2
+// as long as you have the city's blessing." (Tendershoot Dryad), and the rest
+// of the family. The condition is read here and asked each time the statics
+// map is built (statics.js activeGrantSentences); the static sentence behind
+// it is the anthem path's, or the self static below.
+import { zoneKey, opponentsOf, isEliminated, seatsOf } from './seats';
+import { normalizeCounters } from '../services/rules';
+import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
+
+const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const num = w => (/^\d+$/.test(w) ? Number(w) : WORDS[String(w).toLowerCase()] ?? null);
+const N = '(one|two|three|four|five|six|seven|eight|nine|ten|\\d+)';
+// One pattern per type word, built once: the conditions are asked every time
+// the statics map is built, over every permanent and graveyard card.
+const TYPE_RES = new Map();
+const typeRe = type => {
+  if (!TYPE_RES.has(type)) TYPE_RES.set(type, new RegExp(`\\b${type}\\b`, 'i'));
+  return TYPE_RES.get(type);
+};
+
+const CONDITIONS = [
+  [new RegExp(`^you have ${N} or more life$`, 'i'), m => ({ kind: 'lifeAtLeast', n: num(m[1]) })],
+  [new RegExp(`^an opponent has ${N} or less life$`, 'i'), m => ({ kind: 'opponentLifeAtMost', n: num(m[1]) })],
+  [/^you have the city['’]s blessing$/i, () => ({ kind: 'cityBlessing' })],
+  [new RegExp(`^there are ${N} or more card types among cards in your graveyard$`, 'i'), m => ({ kind: 'graveyardCardTypes', min: num(m[1]) })],
+  [new RegExp(`^there are ${N} or more (land|creature|instant|sorcery|artifact|enchantment) cards in your graveyard$`, 'i'),
+    m => ({ kind: 'graveyardTypeCount', min: num(m[1]), type: m[2].toLowerCase() })],
+  [new RegExp(`^you have at least ${N} life more than your starting life total$`, 'i'), m => ({ kind: 'lifeOverStarting', n: num(m[1]) })],
+  [/^it['’]s untapped$/i, () => ({ kind: 'selfUntapped' })],
+  [new RegExp(`^it has ${N} or more \\+1\\/\\+1 counters on it$`, 'i'), m => ({ kind: 'selfCounters', counterType: '+1/+1', min: num(m[1]) })],
+  [new RegExp(`^you control ${N} or more (artifacts|creatures|enchantments|lands)$`, 'i'), m => ({ kind: 'controlCount', min: num(m[1]), type: m[2].toLowerCase().slice(0, -1) })],
+  [/^you control your commander$/i, () => ({ kind: 'controlsCommander' })],
+  [/^an opponent controls an? (planeswalker|creature|artifact|enchantment)$/i, m => ({ kind: 'opponentControls', type: m[1].toLowerCase() })]
+];
+
+/** A condition clause read, or null. */
+export const readStaticCondition = (text) => {
+  const t = String(text || '').trim().replace(/\.$/, '');
+  for (const [re, build] of CONDITIONS) {
+    const m = t.match(re);
+    if (m) { const c = build(m); return Object.values(c).every(v => v !== null) ? c : null; }
+  }
+  return null;
+};
+
+/**
+ * "As long as C, S" or "S as long as C": `{ sentence, condition }`, or null
+ * when either half is not read. "… also get …" (Jetmir) is the anthem's own
+ * sentence ("also" only says it adds to the line above it).
+ */
+export const staticConditionOf = (text) => {
+  if (!/\bas long as\b/i.test(text || '')) return null;
+  const t = String(text || '').replace(/\s*\([^)]*\)/g, '').trim().replace(/\.$/, '');
+  const leading = t.match(/^as long as (.+?), (.+)$/i);
+  const trailing = !leading && t.match(/^(.+?) as long as (.+)$/i);
+  const [sentence, clause] = leading ? [leading[2], leading[1]] : trailing ? [trailing[1], trailing[2]] : [null, null];
+  const condition = clause && readStaticCondition(clause);
+  if (!condition) return null;
+  return { sentence: sentence.replace(/\byou control also (get|have)\b/i, 'you control $1'), condition };
+};
+
+const lifeOf = (state, seat) => Number(state?.[zoneKey(seat, 'Life')]) || 0;
+const fieldOf = (state, seat) => (state?.[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut);
+
+/** Does the condition hold for `side`, the controller of `source`, now? */
+export const staticConditionHolds = (condition, state, side, source) => {
+  if (!condition || !state) return false;
+  switch (condition.kind) {
+    case 'lifeAtLeast': return lifeOf(state, side) >= condition.n;
+    case 'opponentLifeAtMost': return opponentsOf(state, side).some(s => !isEliminated(state, s) && lifeOf(state, s) <= condition.n);
+    // The stamped designation (ascend.js keeps it); a board of ten with an
+    // ascend source counts before the stamp lands. Read without the statics
+    // map, which is the one being built.
+    case 'cityBlessing': return !!state.cityBlessing?.[side] ||
+      (fieldOf(state, side).length >= 10 && fieldOf(state, side).some(c => /(?:^|\n)ascend\b/i.test(c.rulesText || '')));
+    // A split card counts both halves' types (CR 709.4).
+    case 'graveyardCardTypes': return distinctCardTypes((state[zoneKey(side, 'Graveyard')] || []).flatMap(cardTypeLinesOf)).length >= condition.min;
+    case 'graveyardTypeCount': return (state[zoneKey(side, 'Graveyard')] || [])
+      .filter(c => cardTypeLinesOf(c).some(line => typeRe(condition.type).test(line))).length >= condition.min;
+    case 'lifeOverStarting': {
+      const start = state.startingLife?.[side];
+      return lifeOf(state, side) >= (Number.isFinite(start) ? start : 40) + condition.n;
+    }
+    case 'selfUntapped': return !!source && !source.tapped;
+    case 'selfCounters': return (normalizeCounters(source || {})[condition.counterType] || 0) >= condition.min;
+    case 'controlCount': return fieldOf(state, side).filter(c => typeRe(condition.type).test(c.typeLine || '')).length >= condition.min;
+    case 'controlsCommander': return fieldOf(state, side).some(c => c.isCommander && (c.owner ?? side) === side);
+    case 'opponentControls': return seatsOf(state).some(s => s !== side && !isEliminated(state, s) &&
+      fieldOf(state, s).some(c => typeRe(condition.type).test(c.typeLine || '')));
+    default: return false;
+  }
+};
+
+/**
+ * A static about the source itself: "this creature gets +5/+5 and has
+ * flying", "Syr Ginger has trample, hexproof, and haste", "this creature gets
+ * +2/+2, has flying, and attacks each combat if able". Returns `{ power,
+ * toughness, keywordText, mustAttack }` (the keyword text is parsed by the
+ * statics' own keyword reader), or null. Read once per (name, sentence):
+ * the anthem loop asks every sentence of every source each time the map is
+ * built, and the records are read, never written.
+ */
+const SELF_STATICS = new Map();
+export const selfStaticOf = (sentence, source) => {
+  const key = `${source?.name || ''}\u0001${sentence || ''}`;
+  if (SELF_STATICS.has(key)) return SELF_STATICS.get(key);
+  if (SELF_STATICS.size > 5000) SELF_STATICS.clear();
+  const read = readSelfStatic(sentence, source);
+  SELF_STATICS.set(key, read);
+  return read;
+};
+
+const readSelfStatic = (sentence, source) => {
+  const t = String(sentence || '').trim().replace(/\.$/, '');
+  const full = String(source?.name || '').split(' // ')[0];
+  const names = [full, full.split(',')[0]].filter(Boolean).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const subject = t.match(new RegExp(`^(?:this creature|~${names.length ? `|${names.join('|')}` : ''}) (.+)$`, 'i'));
+  if (!subject) return null;
+  // A sentence with a condition of its own is not a self static: "has
+  // hexproof unless it's attacking" (Tromokratis), "has flying and trample if
+  // it devoured a creature" (Hellkite Hatchling). "… if able" is the
+  // requirement's own wording, not a condition.
+  if (/\b(?:unless|while|except|during)\b|\bif\b(?! able\b)/i.test(subject[1])) return null;
+  let rest = subject[1], power = 0, toughness = 0, mustAttack = false, keywordText = '';
+  const pt = rest.match(/^gets ([+-]\d+)\/([+-]\d+)(.*)$/i);
+  if (pt) { power = Number(pt[1]); toughness = Number(pt[2]); rest = pt[3]; }
+  rest = rest.replace(/^,?\s*(?:and\s+)?/i, '');
+  const attack = /,?\s*(?:and\s+)?attacks each combat if able$/i;
+  if (attack.test(rest)) { mustAttack = true; rest = rest.replace(attack, '').trim(); }
+  if (rest) {
+    const has = rest.match(/^has (.+)$/i);
+    if (!has) return null;
+    keywordText = has[1];
+  }
+  return pt || keywordText || mustAttack ? { power, toughness, keywordText, mustAttack } : null;
+};
+
+/** "this creature gets +2/+2 and other creatures you control get +2/+2 and
+ * have trample" (Thunderfoot Baloth): the self part and the lord part. */
+export const splitSelfAndOthers = (sentence) => {
+  const m = String(sentence || '').trim().replace(/\.$/, '').match(/^(this creature gets [+-]\d+\/[+-]\d+) and (other creatures you control get .+)$/i);
+  return m ? [m[1], m[2]] : null;
+};

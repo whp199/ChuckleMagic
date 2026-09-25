@@ -1,5 +1,27 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.31.0: cluster 148 — statics that hold "as
+long as" (2026-09-25).** [The milestone](milestones/edhrec-conditional-148.md):
+- **The condition.** `engine/staticConditions.js`: `staticConditionOf`
+  (leading and trailing "as long as"), `staticConditionHolds` (life, an
+  opponent's life, the city's blessing from its stamp, graveyard types and
+  counts, life over the starting total, untapped, counters on it, controlled
+  counts, your commander, an opponent's permanent); statics.js
+  conditionalGrants pushes `{ text, condition }` for any line the older forms
+  did not take; activeGrantSentences asks it as the map is built.
+- **The static.** An anthem the lord path reads, or the new self static
+  (`selfStaticOf`, refused whole unless every keyword reads —
+  `wholeKeywordTail`); `mustAttack` read by attackers.js. The audit credits a
+  line through the `ownsStaticGrant` recursion over conditionalGrants.
+- **The review.** A sentence with its own "unless"/"if" is no self static;
+  "has …" must be keywords only; attached subjects are left to the attach
+  path; `cardTypeLinesOf` (engine/cardTypes.js) gives a split card both
+  halves' types in a graveyard; a forced attacker never pays an attack tax;
+  Tabletop's PASS_PHASE declares for every seat and `advanceStepFrom`
+  declares at an undeclared declare-attackers step (the ribbon walk stops if
+  anything attacked); `grantedKeywordsNow` feeds the preview's "Has now:"
+  line and the prompt's; the grant and self-static parses are cached per text.
+
 **Development checkpoint after 0.31.0: cluster 147 — the punishers and the
 Courts' monarch branch (2026-09-25).** [The milestone](milestones/edhrec-punisher-147.md):
 - **The punishers.** `engine/punisherParse.js` (a leaf) reads "… loses N life

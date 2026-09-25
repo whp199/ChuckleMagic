@@ -28,3 +28,14 @@ export const distinctCardTypes = (typeLines = []) => {
   });
   return [...found];
 };
+
+/**
+ * EDHREC cluster 148 (review) — the type lines a card has outside the stack.
+ * A split card's are both halves' (CR 709.4: Commit // Memory in a graveyard
+ * is an instant AND a sorcery for delirium), though the import keeps its front
+ * half's line in `typeLine`; an adventurer, a transforming or a modal card
+ * has one face's there already (CR 715.4, 712.8).
+ */
+export const cardTypeLinesOf = (card) => /^(?:split|aftermath)$/i.test(card?.layout || '') && card.cardFaces?.length > 1
+  ? card.cardFaces.map(face => face.typeLine || '')
+  : [card?.typeLine || ''];

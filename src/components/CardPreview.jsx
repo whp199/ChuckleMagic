@@ -1,6 +1,6 @@
 import {effectiveTypeLine} from '../engine/replacements';
 import { useEffect, useState } from 'react';
-import { normalizeCounters, getStats } from '../services/rules';
+import { normalizeCounters, getStats, grantedKeywordsNow } from '../services/rules';
 import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers';
 
 /**
@@ -130,6 +130,18 @@ export default function CardPreview({ card, statics }) {
       {statics?.get?.(card.instanceId)?.ringBearerLevel>=1&&(
         <div data-ring-preview="1" style={{background:'#2a1d05',border:'1px solid #fcd34d',borderRadius:8,padding:'8px 12px',color:'#fde68a',fontSize:'.85rem'}}>
           Ring-bearer — it has the abilities of its controller's Ring (see the Ring on the scoreboard).
+        </div>
+      )}
+      {/* EDHREC cluster 148 (review) — what a static gives it now: Serra
+          Ascendant's flying at 30 life, Dragon's Rage Channeler's attack. */}
+      {grantedKeywordsNow(card, statics).length>0&&(
+        <div data-granted-keywords="1" style={{background:'#20102f',border:'1px solid #8c60ac',borderRadius:8,padding:'8px 12px',color:'#e9d5ff',fontSize:'.85rem'}}>
+          Has now: {grantedKeywordsNow(card, statics).join(', ')}
+        </div>
+      )}
+      {statics?.get?.(card.instanceId)?.mustAttack&&(
+        <div data-must-attack="1" style={{background:'#2f1d10',border:'1px solid #ac8060',borderRadius:8,padding:'8px 12px',color:'#ffe3c5',fontSize:'.85rem'}}>
+          Attacks each combat if able.
         </div>
       )}
       {card.mustBlockThisTurn>0&&(

@@ -1333,6 +1333,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // any more than it could over the ones checked above.
     if (live.pendingCardPick) return live;
 
+    // EDHREC cluster 148 (review) — the declaration is the declare-attackers
+    // step's turn-based action (CR 508.1). A walk past it undeclared (the
+    // ribbon jump, Skip to End) declares none through the engine, which adds
+    // every creature a requirement compels; if one attacked or something
+    // triggered, the step stays for the table to answer.
+    if (!sandboxMode && normalizeStep(live.currentPhase) === 'declareAttackers' && declarationPending(live, live.activePlayer)) {
+      const declared = declareAttackers(live, live.activePlayer, [], { tokensData });
+      if (declared.declared.length > 0 || (declared.state.stack || []).length > 0) return declared.state;
+      live = declared.state;
+    }
+
     // Every defender declares before the response round can end. Damage
     // starts only after that round; a block timer must never skip priority.
     if (normalizeStep(live.currentPhase) === 'declareBlockers') {
@@ -3606,8 +3617,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // upkeep triggers with its own hand-rolled copy, which is the third list
     // the funnel exists to remove.
     for (let i = startIdx; i < targetIdx; i++) {
+      const before = state;
       state = advanceStepFrom(state);
       if ((state.stack || []).length > 0) break; // needs resolution first
+      // EDHREC cluster 148 (review) — a creature a requirement compels
+      // attacked as the walk declared: the combat is the table's to play.
+      if (!anyAttackers(before) && anyAttackers(state)) break;
     }
     setGameState(state);
   };
@@ -4074,9 +4089,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           // 0.8.0 S2 — the player's declare-attackers step is turn-based
           // until the declaration is made (0.7.20 ZC); a queue that ends the
           // step without one has declared "no attackers".
+          // EDHREC cluster 148 (review) — for every seat: an AI seat that
+          // holds its creatures back still declares, so a creature a
+          // requirement compels attacks (Dragon's Rage Channeler with
+          // delirium, a goaded creature, Toski).
           let base = prev;
-          if (seat === 'player' && !sandboxMode && declarationPending(prev, 'player')) {
-            base = declareAttackers(prev, 'player', [], { tokensData }).state;
+          if (!sandboxMode && declarationPending(prev, seat)) {
+            base = declareAttackers(prev, seat, [], { tokensData }).state;
             if ((base.stack || []).length > 0) return base;
           }
           const { state, action } = passPriority(base);

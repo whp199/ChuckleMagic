@@ -15,7 +15,7 @@ import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/com
 // Gemini API Interaction Service
 
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
-import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, canActivateSorcerySpeed, formatManaCost } from './rules';
+import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, grantedKeywordsNow, canActivateSorcerySpeed, formatManaCost } from './rules';
 import { normalizeStep as stepOf, labelOf as stepLabelOf, extraTurnOf } from '../engine/phases';
 
 // EDHREC cluster 126 — ward, named only when an opponent's permanent has one:
@@ -188,12 +188,18 @@ const statNote = (c, staticsMap = null) => {
   // EDHREC cluster 138 — a floor on the blockers' power (Wrecking Ball Arm):
   // the validator refuses a smaller blocker, so the model is told.
   const floor = staticsMap?.get?.(c.instanceId)?.minBlockerPower;
+  // EDHREC cluster 148 (review) — the keywords a static gives it now (Serra
+  // Ascendant's flying at 30 life, an anthem's trample), and an attack it
+  // must make (Dragon's Rage Channeler with delirium).
+  const kws = grantedKeywordsNow(c, staticsMap);
   // EDHREC cluster 142 (review) — and a death-return grant (Undying Malice's
   // "When this creature dies, return it …"), which the model otherwise could
   // not see before it removes the creature.
   const grants = activeAttackGrants(c, staticsMap).map((grant,index) => ` | Until end of turn: ${attackGrantAbility(grant,index).raw}`).join('') +
     activeDeathReturnGrants(c, staticsMap).map((grant,index) => ` | Until end of turn: ${deathReturnGrantAbility(grant,index).raw}`).join('') +
-    (Number.isFinite(floor) ? ` | BLOCK LIMIT: only creatures with power ${floor} or greater can block it` : '');
+    (Number.isFinite(floor) ? ` | BLOCK LIMIT: only creatures with power ${floor} or greater can block it` : '') +
+    (kws.length ? ` | Has now: ${kws.join(', ')}` : '') +
+    (staticsMap?.get?.(c.instanceId)?.mustAttack ? ' | MUST ATTACK each combat if able' : '');
   if (c.power === null || c.power === undefined || c.toughness === null || c.toughness === undefined) {
     if(!/\bcreature\b/i.test(effectiveTypeLine(c,staticsMap)))return grants;
     const eff=getStats(c,staticsMap?.get?.(c.instanceId));

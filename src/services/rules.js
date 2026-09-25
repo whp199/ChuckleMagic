@@ -184,6 +184,17 @@ export const hasKeywordWithStatics = (card, keyword, staticsMap) => {
   return hasKeyword(card, kw);
 };
 
+/**
+ * EDHREC cluster 148 (review) — the keywords the statics map gives a card now
+ * that it would not have without it (Serra Ascendant's flying at 30 life, an
+ * anthem's trample): what the preview and the model's prompt say it "has now".
+ */
+export const grantedKeywordsNow = (card, staticsMap) => {
+  const rec = staticsMap?.get?.(card?.instanceId);
+  return [...new Set((rec?.grantedKeywords || []).map(k => String(k).toLowerCase()))]
+    .filter(kw => !hasKeyword(card, kw) && hasKeywordWithStatics(card, kw, staticsMap));
+};
+
 export const activationSummoningSick = (card, staticsMap) => !!card?.summoningSickness &&
   !hasKeywordWithStatics(card, 'haste', staticsMap) && !staticsMap?.get(card.instanceId)?.activateAsThoughHaste;
 

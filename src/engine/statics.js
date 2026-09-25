@@ -58,6 +58,7 @@ import {namedActivationProhibitionServed, namedActivationScopeOf, activationProh
 import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated } from './seats';
 import { manaRetentionOf } from './manaRetention';
+import { staticConditionOf, staticConditionHolds, selfStaticOf, splitSelfAndOthers } from './staticConditions';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -928,10 +929,23 @@ export const staticClauses = (card) => {
 
 // Conditional continuous grants reuse the ordinary anthem/keyword readers
 // only while their printed condition holds, including abilities in a graveyard.
+// EDHREC cluster 148 (review) — read once per text: the map asks every
+// permanent and graveyard card each time it is built, and the grants are a
+// function of the live text alone. Readers never write the records.
+const CONDITIONAL_GRANTS = new Map();
 const conditionalGrants = (card) => {
+  const text = liveStationText(card);
+  if (CONDITIONAL_GRANTS.has(text)) return CONDITIONAL_GRANTS.get(text);
+  if (CONDITIONAL_GRANTS.size > 5000) CONDITIONAL_GRANTS.clear();
+  const grants = readConditionalGrants(text);
+  CONDITIONAL_GRANTS.set(text, grants);
+  return grants;
+};
+
+const readConditionalGrants = (liveText) => {
   const out = [];
   let gated = false;
-  for (const raw of liveStationText(card).split('\n')) {
+  for (const raw of liveText.split('\n')) {
     if (BACK_MARKER.test(raw) || LEVEL_MARKER.test(raw)) gated = true;
     if (gated) continue;
     const text = raw.trim().replace(ABILITY_WORD_PREFIX, '').replace(/\.$/, '');
@@ -960,6 +974,18 @@ const conditionalGrants = (card) => {
     const lead = text.match(/^as long as you control (one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more (artifacts|creatures|enchantments|lands), (lands you control have ".+)$/i);
     if (lead) out.push({ zone: 'Battlefield', text: lead[3], type: lead[2].slice(0, -1),
       count: ({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 })[lead[1].toLowerCase()] || Number(lead[1]) });
+    // EDHREC cluster 148 — every other "as long as" the condition reader
+    // takes (engine/staticConditions.js): a self static or an anthem, asked
+    // as the map is built; Thunderfoot Baloth's self-and-others sentence as
+    // its two parts. Not an Aura's or an Equipment's "enchanted/equipped
+    // creature …": the attach path reads those, and "it" there would be the
+    // attachment rather than the creature.
+    if (!count && !lead) {
+      const conditional = staticConditionOf(text);
+      if (conditional && !/^(?:enchanted|equipped|fortified)\b/i.test(conditional.sentence))
+        (splitSelfAndOthers(conditional.sentence) || [conditional.sentence])
+          .forEach(sentence => out.push({ zone: 'Battlefield', text: sentence, condition: conditional.condition }));
+    }
   }
   return out;
 };
@@ -970,6 +996,10 @@ const activeGrantSentences = (source, state, side, zone = 'Battlefield') => {
   const field = state[zoneKey(side, 'Battlefield')] || [];
   for (const grant of conditionalGrants(source)) {
     if (grant.zone !== zone) continue;
+    if (grant.condition) {
+      if (staticConditionHolds(grant.condition, state, side, source)) clauses.push(grant.text);
+      continue;
+    }
     if(grant.counterType){
       if((normalizeCounters(source)[grant.counterType]||0)>=grant.count)clauses.push(grant.text);
       continue;
@@ -1672,6 +1702,22 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // source itself, and — when bestowed — the host it is attached to. Both
         // subjects of the sentence are served or neither is, so there is no
         // half-claim; a count nobody can evaluate grants nothing at all.
+        // EDHREC cluster 148 — a static about the source itself, reached only
+        // through its condition: "this creature gets +5/+5 and has flying"
+        // (Serra Ascendant), "Syr Ginger has trample, hexproof, and haste",
+        // Dragon's Rage Channeler's "… and attacks each combat if able".
+        const self = zone === 'Battlefield' ? selfStaticOf(sentence, source) : null;
+        if (self) {
+          // All of it or none of it: a keyword this map cannot express refuses the sentence.
+          if (self.keywordText && !wholeKeywordTail(self.keywordText)) return;
+          const kws = self.keywordText ? expressibleKeywords(self.keywordText, parseKeywords(self.keywordText)) : [];
+          const rec = ensure(source.instanceId);
+          rec.powerDelta += self.power;
+          rec.toughnessDelta += self.toughness;
+          grantKeywords(rec, kws, source);
+          if (self.mustAttack) rec.mustAttack = true;
+          return;
+        }
         const boost = selfCountBoostOf(sentence, source);
         if (boost) {
           const n = evaluateStaticCount(boost.count, state, side, { statics:out,selfId: source.instanceId, host: source, source });
@@ -3994,6 +4040,18 @@ export const attachClauseServed = (sentence) => {
   if (forEach?.count?.metric === 'sourceCounters') source.counters = { [forEach.count.counter]: 1 };
   return grantsAnything(computeStatics({ playerBattlefield: [source, host, ...extras], aiBattlefield: [], playerLife: 40, aiLife: 40 })
     .get(host.instanceId));
+};
+
+// EDHREC cluster 148 — a self static's "has …" is keywords and nothing else,
+// each one this map expresses: "has hexproof and can't be blocked" (Slippery
+// Scoundrel) and a quoted trigger (Stormsurge Kraken) are refused whole. The
+// audit credits a conditional line through ownsStaticGrant, which applies
+// its sentence.
+const wholeKeywordTail = tail => {
+  const items = String(tail || '').toLowerCase().split(/,\s*(?:and\s+)?|\s+and\s+/).map(item => item.trim()).filter(Boolean);
+  const parsed = parseKeywords(tail);
+  return items.length > 0 && items.every(item => KEYWORD_WORDS.includes(item)) &&
+    expressibleKeywords(tail, parsed).length === parsed.length;
 };
 
 export const staticClauseServed = (card, sentence) => {

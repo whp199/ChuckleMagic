@@ -1,4 +1,4 @@
-# EDHREC gaps after cluster 147
+# EDHREC gaps after cluster 148
 
 The fixed top-1,000 audit has 34 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
@@ -587,6 +587,12 @@ Ambition and Court of Grace. The fixed set gains Torment of Hailfire
 4,805/5,933. Court of Garenbrig (distributed counters on a trigger), Court
 of Cunning (any number of target players) and Regal Behemoth (a
 monarch-gated mana bonus) wait.
+
+[Cluster 148](milestones/edhrec-conditional-148.md) serves **statics that
+hold "as long as"** — Bloodghast, Serra Ascendant, Dragon's Rage Channeler,
+Righteous Valkyrie, Thunderfoot Baloth, Fecund Greenshell, Tendershoot Dryad,
+Illustrious Wanderglyph, Jetmir and more. The fixed set is unchanged; the
+live top 3,000 reads 2,442/3,000 and 4,821/5,933.
 
 The fixed set now has 979 executable buckets and 1,785/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,

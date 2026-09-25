@@ -366,7 +366,8 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   const effectRequirements=attackRequirementsFor(state,side);
   const playerRequirement=c=>goadersOf(state,c,statics).length>0||effectRequirements.some(r=>r.otherPlayer);
   // Under a requirement (CR 508.1d) — named in the entries or not.
-  const underRequirement = c => (mustAttackEachCombat(c) && !hasLostAllAbilities(statics, c)) || !!c.mustAttackThisTurn || othersCompel(c) ||
+  // EDHREC cluster 148 — and one a condition grants (Dragon's Rage Channeler's delirium).
+  const underRequirement = c => (mustAttackEachCombat(c) && !hasLostAllAbilities(statics, c)) || !!statics?.get?.(c.instanceId)?.mustAttack || !!c.mustAttackThisTurn || othersCompel(c) ||
     effectRequirements.length>0 || goadersOf(state, c, statics).length > 0;
   const compelled = sandbox ? [] : (state[fieldKey] || []).filter(c =>
     !c.attacking && !seen.has(c.instanceId) && underRequirement(c) && canDeclareAttacker(c, statics).ok);
@@ -380,7 +381,12 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       logs.push(`Combat: "${c.name}" ${goadersOf(state,c,statics).length?'is goaded and must attack':'must attack if able'}.`);
       return;
     }
-    const candidates = opponents.filter(s => canAttackSeat(c, s, statics));
+    // A requirement never obliges paying to attack (CR 508.1d): a seat behind
+    // a Propaganda is not one it must attack, and with only such seats it
+    // stays home, as the goad branch above already does.
+    const attackable = opponents.filter(s => canAttackSeat(c, s, statics));
+    const candidates = attackable.filter(s => attackTaxFor(state, s) === 0);
+    if (attackable.length && !candidates.length) return;
     let defender = null;
     if (candidates.length === 1) {
       defender = candidates[0];
@@ -398,6 +404,12 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       refused.push({ card: c, reason: `"${c.name}" attacks each combat if able but can attack none of ${opponents.map(labelFor).join(', ') || 'the table'}.` });
       return;
     }
+    // EDHREC cluster 148 (review) — a requirement that comes and goes with
+    // its condition (Dragon's Rage Channeler's delirium) is said at every
+    // table size, so the log shows why the creature joined the attack.
+    if (statics?.get?.(c.instanceId)?.mustAttack && !mustAttackEachCombat(c) &&
+      !logs.some(line => line.startsWith(`Combat: "${c.name}" attacks each combat if able`)))
+      logs.push(`Combat: "${c.name}" attacks each combat if able.`);
     wanted.push({ cardId: c.instanceId, defender });
   });
 
