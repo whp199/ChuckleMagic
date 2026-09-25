@@ -10,14 +10,20 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.32.0 — Discovery and Dilemma** adds triggers with an
-intervening "if" (The Gaffer, Felidar Sovereign, Queen Marchesa, Runaway
-Steam-Kin), discover and granted cascade (Chimil, Trumpeting Carnosaur, Hit
-the Mother Lode, Imoti), abilities that count their own resolutions each turn
-(Tannuk, Scythecat Cub, Nissa, Ashling), the punishers (Torment of Hailfire,
-Painful Quandary, Tergrid's Lantern, Mogis) with the Courts' monarch branch,
-and statics that hold "as long as" something is true (Bloodghast, Serra
-Ascendant, Dragon's Rage Channeler, Righteous Valkyrie, Jetmir)
+Version **0.33.0 — Gifts and Grudges** fixes a game that could freeze in an
+engine seat's turn and The Beamtown Bullies' ability, and adds halved life
+totals and libraries (Ebonblade Reaper, Traumatize, Peer into the Abyss),
+puts from hand of several cards (Ghalta, Tempting Wurm, Hunted Wumpus),
+graveyard tutors that split their finds (Intuition, Gifts Ungiven, Jarad's
+Orders), control changes (Gilded Drake, Insurrection, Homeward Path, Alexios)
+and the drawback creatures (Phyrexian Negator, Eater of Days, Worldgorger
+Dragon, Breaker of Armies)
+([release notes](docs/milestones/gifts-and-grudges-0330.md)).
+
+Version 0.32.0 — Discovery and Dilemma brought triggers with an intervening
+"if", discover and granted cascade, abilities that count their own
+resolutions each turn, the punishers with the Courts' monarch branch, and
+statics that hold "as long as" something is true
 ([release notes](docs/milestones/discovery-and-dilemma-0320.md)).
 
 Version 0.31.0 — Quotes and Casualties brought effects that read what a
@@ -122,9 +128,9 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.32.0 includes Commander rules clusters 109–148, the card menu, the
-table-talk setting, the fixes from the 0.24.0 play report and the in-app
-updater. See the [release notes](docs/milestones/discovery-and-dilemma-0320.md).
+Version 0.33.0 includes Commander rules clusters 109–153, the card menu, the
+table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
+in-app updater. See the [release notes](docs/milestones/gifts-and-grudges-0330.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

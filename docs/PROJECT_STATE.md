@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Release 0.33.0 — Gifts and Grudges (2026-09-25).** [The release
+notes](milestones/gifts-and-grudges-0330.md): the 0.32.0 play report (the
+parked-queue freeze and its backstop, The Beamtown Bullies, Illusionist's
+Bracers) and clusters 149 (halves and life totals), 150 (puts from hand),
+151 (graveyard tutors), 152 (control changes) and 153 (drawback creatures).
+Validation: 12,542 passing tests plus one expected failure across 679 files.
+The fixed audit reads 980/1,000 and 1,786/1,825. The live top 3,000 reads
+2,464/3,000 and 4,856/5,933. Publication status is in
+release/STATUS-0.33.0.md. Nine releases are up (0.25–0.33); the owner
+should run the prune script. Next: Riftsweeper's target in exile, morph
+(Ebonblade Reaper), Treasure Nabber's mana-ability trigger, or the next
+mechanism family by frequency in the top 3,000's dead rows.
+
 **Development checkpoint after 0.32.0: cluster 153 — drawback creatures
 (2026-09-25).** [The milestone](milestones/edhrec-drawbacks-153.md):
 - **Negator and Mindslicer.** "sacrifice that many permanents" (the damage
