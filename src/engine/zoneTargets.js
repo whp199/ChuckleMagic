@@ -24,6 +24,7 @@ import {graveyardReturnTargetSpec} from './graveyardReturns';
 import {millDamageTargetSpec} from './punisherShape';
 import {opponentSequenceTargetSpec} from './opponentSequenceShape';
 import {revealedHandTargetSpec} from './revealedHandShape';
+import {opponentReanimateTargetSpec} from './opponentReanimationShape';
 
 // EDHREC cluster 63 — mentor (Legion Warboss): "put a +1/+1 counter on target
 // attacking creature with lesser power", the power compared as it stands.
@@ -138,6 +139,8 @@ export const graveyardExileRiderShape = (ability) => {
 
 export const graveyardTargetSpec = (ability,triggerContext=null) => {
   const returning=graveyardReturnTargetSpec(ability,triggerContext);if(returning)return returning;
+  // The Beamtown Bullies — the card the opponent whose turn it is will take.
+  const donated=opponentReanimateTargetSpec(ability);if(donated)return donated;
   const exileShape=graveyardExileRiderShape(ability);
   if(exileShape){
     const {cardTypes=[],audience}=exileShape.exile;

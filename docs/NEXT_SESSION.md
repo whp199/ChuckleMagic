@@ -1,5 +1,42 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.32.0: the 0.32.0 play report
+(2026-09-25).** [The milestone](milestones/play-report-0320.md):
+- **The freeze.** An engine seat's plan parked behind the human's
+  instant-speed play (the busy-stack guard) was never woken when the
+  resolution ended in the graveyard pick: its completion was the one
+  answering handler without `resumeAiQueueIfIdle`, so the seat stayed flagged
+  executing, the loop answered "queue owns it", and the game froze with an
+  empty stack. The pick's completion and close, the may-gate and the pay-gate
+  answers resume a parked queue; the pick gates the priority loop
+  (`COMPONENT_PROMPTS` `gates`); and a backstop effect arms the resume for any
+  queue nothing will wake (entries parked, no run, no wake-up armed, an empty
+  stack, no question open), recorded in the debug capture.
+- **The Beamtown Bullies.** `engine/opponentReanimationShape.js` +
+  `engine/opponentReanimation.js`: one rung-only atom for "Target opponent
+  whose turn it is puts target nonlegendary creature card from your
+  graveyard onto the battlefield under their control. It gains haste. Goad
+  it. At the beginning of the next end step, exile it." The card is the
+  activation's graveyard target (followed as that object); the player is the
+  active opponent, enforced as an activation condition
+  (`activeOpponentTarget`); the resolution re-checks both, moves the card
+  with the put riders (`putHaste`, the delayed exile) and goads it for the
+  activator. The reanimation entry no longer claims "under their control".
+- **Illusionist's Bracers.** `equippedAbilityCopyOf` (stackCopies.js) reads
+  the free, mandatory copy beside Battlemage's paid one; only the copy's
+  targets are asked.
+- **Drive.** `scripts/drive-opponent-reanimation.mjs` (scenario
+  `opponent-reanimation`): Necromancy flashed in an engine seat's main phase
+  with its plan parked — the pick wakes the plan (the 0.32.0 Tabletop times
+  out there); the Bullies with the Bracers give that seat two hasty, goaded
+  creatures, exiled into the human's exile at the end step.
+
+Validation: 12,470 passing tests plus one expected failure across 674 files
+(20 new); lint is clean of errors (three stale imports removed). The fixed
+audit is unchanged at 979/1,000 and 1,785/1,825; the live top 3,000 reads
+2,442/3,000 and 4,822/5,933 (Illusionist's Bracers). Next: clusters 149–153
+toward 0.33.0.
+
 **Release 0.32.0 — Discovery and Dilemma (2026-09-25).** [The release
 notes](milestones/discovery-and-dilemma-0320.md): clusters 144 (intervening
 conditions), 145 (discover and granted cascade), 146 (the Nth time an

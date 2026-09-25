@@ -30,6 +30,7 @@ import { normalizeStep, labelOf,turnOrdinal, COMBAT_STEPS } from './phases';
 import { activationRestrictionError } from './namedActivations';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { cardColors } from './colors';
+import { activeOpponentTargetOf } from './opponentReanimationShape';
 
 const typeOf = (card) => String(card?.typeLine || '').toLowerCase();
 const isCreature = (card) => typeOf(card).includes('creature');
@@ -379,6 +380,11 @@ export const activationConditionHolds = (condition, state, side) => {
   // EDHREC cluster 123 — corrupted: some live opponent has the poison.
   if (condition.kind === 'opponentPoisonAtLeast') return opponentsOf(state, side).some(seat => (playerCountersOf(state, seat).poison || 0) >= condition.min)
     ? { ok: true, reason: null } : { ok: false, reason: `Activate only if an opponent has ${condition.min} or more poison counters.` };
+  // The Beamtown Bullies — "target opponent whose turn it is": the ability has
+  // a legal player target only during a live opponent's turn, and only while
+  // that opponent may be targeted (CR 601.2c via 602.2b).
+  if (condition.kind === 'activeOpponentTarget') return activeOpponentTargetOf(state, side) ? { ok: true, reason: null }
+    : { ok: false, reason: "Its target is the opponent whose turn it is — activate it during an opponent's turn." };
   if (condition.kind === 'cityBlessing') return hasCityBlessing(state,side) ? {ok:true,reason:null}
     : {ok:false,reason:"Activate only if you have the city's blessing."};
   if (condition.kind === 'noCreatures') {

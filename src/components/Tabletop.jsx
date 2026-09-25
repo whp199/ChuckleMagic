@@ -405,11 +405,15 @@ const EMPTY_COMMAND_ZONE = Object.freeze({ inZone: false, commander: null, taxCo
 //   closed — the value that means "not open" (a plain null for most; the two
 //            with an `isOpen` flag keep their whole record's shape)
 //   open   — the field that says it is open, when it is not the value itself
-//   gates  — this prompt STOPS the priority loop while it is open. Only the
-//            two 0.7.3 GATE prompts do: they are questions asked DURING a
+//   gates  — this prompt STOPS the priority loop while it is open. The two
+//            0.7.3 GATE prompts do: they are questions asked DURING a
 //            resolution, so resolving the next stack item under them silently
-//            clobbers the first. The rest are the human's own turn actions;
-//            gating the loop on them would be a two-player behaviour change.
+//            clobbers the first. So does the graveyard pick (play report): the
+//            resolution that opened it is not over until it is answered, and
+//            an ungated pick let the loop walk an AI's turn on — or park its
+//            queue for good — while the human was still choosing. The rest
+//            are the human's own turn actions; gating the loop on them would
+//            be a two-player behaviour change.
 //   answerable — the AI-in-the-human-chair auto-answer (`answerFor`) has an
 //            arm for this prompt, so `componentPromptOpen` may report it as
 //            the question the table is waiting on. `true`, or the NAME of a
@@ -471,7 +475,7 @@ const COMPONENT_PROMPTS = Object.freeze([
   { state: 'kickerPrompt', closed: CLOSED_KICKER, open: 'isOpen' },
   { state: 'squadPrompt', closed: null },
   { state: 'multikickerPrompt', closed: null },
-  { state: 'reanimatePick', closed: null },
+  { state: 'reanimatePick', closed: null, gates: true },
   { state: 'overloadChoice', closed: null },
   { state: 'evokeChoice', closed: null },
   { state: 'giftChoice', closed: null },
@@ -2234,6 +2238,34 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setIsAiExecuting(rest.length > 0);
     if (rest.length > 0) armQueueResume(); else cancelQueueResume();
   }, [gameState?.seats]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Play report — THE BACKSTOP for a parked queue nobody wakes. A queue parked
+  // on a resolution (the busy-stack guard, `shouldPause`) is woken by
+  // `resumeAiQueueIfIdle`, which every answering handler is meant to call;
+  // the graveyard pick's completion did not, so an AI whose main phase the
+  // pick came in stayed flagged executing, the priority loop answered "queue
+  // owns it", the phase automation would not ask it for a fresh decision, and
+  // the game froze with an empty stack and no question open. So, after every
+  // commit: entries parked, no run in flight, no wake-up armed, nothing on
+  // the stack and no question open anywhere (state-carried or component) is a
+  // queue nothing will ever wake, and it is armed here — through the same
+  // single slot, so a handler that already armed makes this a no-op. The
+  // flag with an EMPTY queue and no run is cleared the way
+  // `resumeAiQueueIfIdle` clears it. Both are recorded in the debug capture.
+  const promptOpenNow = anyComponentPrompt();
+  useEffect(() => {
+    if (!gameState || gameState.gameOver || gameState.mulliganPhase) return;
+    if (!isAiExecuting || isAiThinking || aiRunRef.current || queueResumeRef.current) return;
+    if ((gameState.stack || []).length > 0) return;
+    if (gameState.isSearchingLibrary || gameState.isBrainstorming || pendingDecisionOf(gameState) || promptOpenNow) return;
+    if ((aiActionQueueRef.current || []).length === 0) {
+      record('queue', { note: 'executing flag with no queue and no run — cleared' });
+      setIsAiExecuting(false);
+      return;
+    }
+    record('queue', { note: 'parked queue had no wake-up armed — resuming it' });
+    armQueueResume();
+  }, [gameState, isAiExecuting, isAiThinking, aiActionQueue, promptOpenNow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 0.8.0 S2 — an AI in the player's seat answers the prompts the resolver
   // still opens for that side (an opponent's choice on the AI's own spell,
@@ -4948,7 +4980,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }));
       return;
     }
-    setGameState(prev => {
+    // Play report — the gate finishes its resolution here, so a queue parked
+    // on that resolution resumes here, as the other answering handlers do.
+    const answered = (prev) => {
       if (!take) {
         return {
           ...prev,
@@ -4969,7 +5003,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (tail.length === 0) return afterHead;
       return applyMutations(afterHead,
         toMutations({ effects: tail }, ctxFor(afterHead)), 'player', { tokensData });
-    });
+    };
+    setGameState(prev => resumeAiQueueIfIdle(answered(prev)));
   };
 
   // 0.6.0 E8 — the player answered a pay-gate. Option 0 = pay. The mana
@@ -4982,7 +5017,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const pay = (selectedIndices || [])[0] === 0;
     setPayGatePrompt(null);
     recordHistory();
-    setGameState(prev => {
+    // Play report — as the may-gate: the answer resumes a parked queue.
+    const paid = (prev) => {
       if (!pay) {
         const declined = { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] "${req.sourceCardName}": PLAYER declines (${req.costLabel}).`] };
         // Deck D — the decline arm (the upkeep ransom sacrifices its source).
@@ -5036,7 +5072,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER discards ${req.discard} for "${req.sourceCardName}".`] },
         [{ type: 'DISCARD', controller: 'player', amount: req.discard, thenEffects: req.thenEffects, thenSubject: req.subject, thenSourceCard: req.sourceCard || null }],
         'player', { tokensData });
-    });
+    };
+    setGameState(prev => resumeAiQueueIfIdle(paid(prev)));
   };
 
   // 0.6.0 E8b — the player chose which creatures to KEEP; the rest are
@@ -8592,12 +8629,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // Graveyard pick completion (0.2.2 Q5; generalised 0.3.1 S3). The chosen
   // card returns to the battlefield or to hand; Reanimate's life cost applies
   // where printed.
+  //
+  // Play report — and the resolution this pick finishes ends HERE, so a queue
+  // parked on it resumes here (`resumeAiQueueIfIdle`), as every other
+  // answering handler does. Without it an AI whose turn the pick came in (The
+  // Beamtown Bullies, activated in that AI's main phase) stayed parked on
+  // "queue owns it" with nothing scheduled to wake it, and the game froze.
   const handleReanimatePickComplete = (pickedCard) => {
     if (!reanimatePick) return;
     const { sourceCardName, lifePerMv, gainPerMv, attachSource, sourceCardId, destination = 'battlefield' } = reanimatePick;
     recordHistory();
     setReanimatePick(null);
-    setGameState(prev => {
+    const pickResult = (prev) => {
       const lifeCost = lifePerMv ? (pickedCard.cmc || 0) : 0;
       // 0.7.4 T2 — the gain twin, computed from the PICK the same way the
       // cost is: Sister Hospitaller returning a mana-value-3 creature gains 3.
@@ -8632,7 +8675,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         logHistory: [...applied.logHistory,
           `[Aura] "${sourceCardName}" attaches to "${host.name}".`]
       };
-    });
+    };
+    setGameState(prev => resumeAiQueueIfIdle(pickResult(prev)));
+  };
+  // Closing the picker without a pick finishes the resolution with nothing
+  // returned — and wakes a parked queue the same way.
+  const handleReanimatePickClose = () => {
+    if (!reanimatePick) return;
+    const { sourceCardName } = reanimatePick;
+    setReanimatePick(null);
+    setGameState(prev => resumeAiQueueIfIdle({ ...prev,
+      logHistory: [...prev.logHistory, `"${sourceCardName}": PLAYER returns nothing.`] }));
   };
 
   // --- PREMIUM MTG COMBAT CORE HANDLERS ---
@@ -10470,6 +10523,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           cards: resolutionCastCandidates(live()).map(c => c.name) };
         if (manaPayment) return { kind: 'manaPayment', card: manaPayment.card?.name };
         if (modalChoice) return { kind: 'modalChoice' };
+        // Play report — the graveyard pick (a resolution's question since it gates the loop).
+        if (reanimatePick) return { kind: 'graveyardPick', source: reanimatePick.sourceCardName, destination: reanimatePick.destination || 'battlefield' };
         if (castModalChoice) return { kind: 'castModalChoice', card: castModalChoice.card?.name };
         if (payGatePrompt) return { kind: 'payGate', source: payGatePrompt.sourceCardName, cost: payGatePrompt.costLabel };
         if (mayGatePrompt) return { kind: 'mayGate', source: mayGatePrompt.sourceCardName, effect: mayGatePrompt.effectText };
@@ -13101,7 +13156,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             onPick: handleReanimatePickComplete
           }}
           onHover={setHoveredCard}
-          onClose={() => setReanimatePick(null)}
+          onClose={handleReanimatePickClose}
         />
       )}
 

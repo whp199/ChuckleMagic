@@ -1327,6 +1327,12 @@ export const EFFECT_REGISTRY = [
       // the E11 machinery) own it.
       const sentence = text.split(/[.\n]/).find(s => RECURSION_TO_FIELD.test(s));
       if (sentence && /\b(?:when|if) you do\b/.test(sentence)) return false;
+      // (3) A card put onto the battlefield under ANOTHER player's control
+      // (The Beamtown Bullies: "… under their control. It gains haste. Goad
+      // it. …") is not this entry's return: it put the card under its
+      // owner's control and dropped every rider. engine/opponentReanimation.js
+      // owns that sentence group.
+      if (sentence && /\bunder their control\b/.test(sentence)) return false;
       if (!RECURSION_TO_FIELD.test(text)) return false;
       // 0.7.7 review — the same rule-9 refusal O2 gave `recursion-to-hand`,
       // which was wired into ONE of the two recursion entries and should

@@ -59,6 +59,7 @@ import {STRIVE_LINE, LAUNCH_LINE} from './strive';
 import {FLASH_COST_LINE} from './flashCost';
 import {sharedDrawTargetSpec} from './sharedDrawShape';
 import {opponentSequenceTargetSpec} from './opponentSequenceShape';
+import {opponentReanimateAtomOf} from './opponentReanimationShape';
 import {revealedHandShape,revealedHandTargetSpec} from './revealedHandShape';
 import {GRAVEYARD_PILE_LINE} from './graveyardPile';
 import {MIRACLE_LINE, EISENHORN_REVEAL} from './drawReveals';
@@ -117,7 +118,7 @@ import {imprintCharacteristics} from './imprint';
 import {cardColors} from './colors';
 import {linkedCastCard} from './linkedCastExile';
 import {printedCommanderPermission,chooseBackground} from './commanderPermission';
-import {equippedAbilityCopyCost,hasOpposingEntryCopy} from './stackCopies';
+import {equippedAbilityCopyOf,hasOpposingEntryCopy} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
 import {sacrificeArchiveAbility,archiveReturnEffect} from './sacrificeArchiveShape';
 import {classLevelOf} from './classLevels';
@@ -145,10 +146,10 @@ import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } fro
 import { emblemStaticServed } from './statics';
 import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
 import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
-import { nthResolutionClause, nthResolutionVariants, nthResolutionAbility } from './nthResolution';
+import { nthResolutionClause, nthResolutionAbility } from './nthResolution';
 import { manaRetentionOf } from './manaRetention';
 import { punisherAtomOf, repeatedPunisherOf, perCounterPunisherOf } from './punisherParse';
-import { conditionBranchClause, conditionBranchAbility, conditionBranchVariants } from './conditionBranches';
+import { conditionBranchClause, conditionBranchAbility } from './conditionBranches';
 import { cascadeGrantOf } from './resolutionCast';
 export { soleDiscover } from './discover';
 export { nthResolutionVariants } from './nthResolution';
@@ -6925,6 +6926,10 @@ export const parseEffectAtoms = (right) => {
   if(rummageUpTo)return [{kind:'rummageUpTo',max:toCount(rummageUpTo[1]),raw:wholeText}];
   const sacrificeReanimate=wholeText.match(/^sacrifice an? (artifact|creature|enchantment)\. If you do, return target \1 card from your graveyard to the battlefield\.?$/i);
   if(sacrificeReanimate)return [{kind:'sacrificeReanimate',cardType:sacrificeReanimate[1].toLowerCase(),raw:wholeText}];
+  // The Beamtown Bullies — the opponent whose turn it is takes the card, with
+  // its riders; the player target restricts WHEN it may be activated.
+  const opponentReanimate=opponentReanimateAtomOf(wholeText);
+  if(opponentReanimate)return [{kind:'activationCondition',condition:{kind:'activeOpponentTarget'}},opponentReanimate];
   const emblem=parseAnthemEmblem(wholeText);if(emblem)return [emblem];
   // EDHREC cluster 145 — Hit the Mother Lode: discover 10 and its Treasures.
   const lode=discoverWithTreasuresOf(wholeText);if(lode)return [{...lode,raw:wholeText}];
@@ -8138,7 +8143,8 @@ const classifyClause = (clause, card, index) => {
   const archive=sacrificeArchiveAbility({rulesText:clause});if(archive)return {...base,...archive};
   if (/^exploit\.?$/i.test(clause)) return {...base,kind:'triggered',keyword:'exploit',
     trigger:'When this creature enters',costs:[],effects:[{kind:'exploit'}],confidence:'exact'};
-  if(equippedAbilityCopyCost(clause))return {...base,kind:'triggered',trigger:'Whenever an ability of equipped creature is activated',costs:[],effects:[{kind:'equippedAbilityCopy',cost:equippedAbilityCopyCost(clause)}],confidence:'exact'};
+  const equippedCopy=equippedAbilityCopyOf(clause);
+  if(equippedCopy)return {...base,kind:'triggered',trigger:'Whenever an ability of equipped creature is activated',costs:[],effects:[{kind:'equippedAbilityCopy',cost:equippedCopy.cost,...(equippedCopy.mandatory?{mandatory:true}:{})}],confidence:'exact'};
   if(hasOpposingEntryCopy(clause))return {...base,kind:'triggered',trigger:'Whenever an opposing entering creature ability triggers',
     costs:[],effects:[{kind:'opposingEntryCopy'}],confidence:'exact'};
   if(/^demonstrate\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'demonstrate',trigger:'When you cast this spell',costs:[],effects:[{kind:'demonstrate'}],confidence:'exact'};
@@ -10267,6 +10273,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'chooseTypePump', 'chooseTypeEffect',
   'castFromHandFree',
   'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence', 'revealEntrySelfDamage', 'damagedPlayerWipe','activationLimit','linkedControlLock','rummageUpTo','sacrificeReanimate','artifactReturnEmblem','anthemEmblem',
+  // The Beamtown Bullies — the opponent's reanimation (engine/opponentReanimation.js).
+  'opponentReanimate',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
   // EDHREC cluster 66 — Valakut Awakening's count is the controller's decision.
   'handBottomDraw',

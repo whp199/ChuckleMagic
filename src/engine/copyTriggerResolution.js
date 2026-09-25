@@ -115,6 +115,8 @@ export const resolveCopyInstruction=(state,item,ctx={})=>{
  if(isEliminated(state,item.controller))return {handled:true,state:finish(state,data,ctx)};
  if(['replicate','storm'].includes(instruction.kind))return {handled:true,state:Number.isSafeInteger(instruction.count)&&instruction.count>0
   ?chooseTargets(state,{...data,remainingCopies:instruction.count,index:0,targetCardIds:[]},ctx):finish(state,data,ctx)};
+ // Illusionist's Bracers — the copy is not a "may": only its targets are asked.
+ if(instruction.mandatory&&!instruction.cost)return {handled:true,state:acceptCopy(state,data,ctx)};
  if(!seatIsHuman(state,item.controller))return {handled:true,state:data.canCopy?acceptCopy(state,data,ctx):finish(state,data,ctx)};
  return {handled:true,state:ask(state,data,data.canCopy?[instruction.cost?`Pay ${instruction.cost} and copy the ability`:
   original.card.isTrigger||original.card.isAbility?'Copy this ability':'Copy this spell','Do not copy']:[`Do not copy (${instruction.cost} unavailable)`])};

@@ -102,6 +102,8 @@ import { payManaPool, applyManaTapPlan } from './manaPool';
 import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, graveyardExileRiderShape, zoneTargetCandidates, zoneTargetLegal, linkedExileKey } from './zoneTargets';
 import { solePutFromHandShape, drawThenPutShape, drawThenPutOneShape } from './abilities';
 import { putCandidates, putRidersOf, aiPutPick } from './handPuts';
+import { soleOpponentReanimate } from './opponentReanimationShape';
+import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
 import {graveyardTokenCopyShape} from './graveyardTokenCopy';
 import { resolveHandRenewal } from './handRenewal';
@@ -2198,6 +2200,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(sacrificeRoll)return resolveSacrificeRoll(state,item,sacrificeRoll,ctx);
   const emblem=anthemEmblemShape(card.ability);
   if(emblem&&(card.isAbility||card.isTrigger))return {handled:true,state:applyMutations(addAnthemEmblem(popStack(state),controller,emblem,card.originalCard,generateInstanceId),[],controller,ctx)};
+  // The Beamtown Bullies — the opponent whose turn it is takes the targeted
+  // card, hasty and goaded, until the next end step exiles it. Above the
+  // registry: its reanimation entry reads the same sentence as the
+  // activator's own return and would drop every rider.
+  const opponentReanimate=(card.isAbility||card.isTrigger)&&soleOpponentReanimate(card.ability);
+  if(opponentReanimate)return resolveOpponentReanimate(state,item,opponentReanimate,ctx);
   const loyaltyChoice=loyaltyChoiceShape(card.ability);
   if(loyaltyChoice){
     if(loyaltyChoice.kind==='artifactReturnEmblem')return {handled:true,state:applyMutations(addArtifactReturnEmblem(popStack(state),controller,generateInstanceId),[],controller,ctx)};

@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import fixture from './fixtures/edhrec-punisher-147.json';
 import { fourSeatState, human } from './deckd.fixture';
 import { compileAbilities, compiledSpellEffects, decisionServedTrigger, decisionServedActivated, stackedEffectRequired, punisherShape } from '../abilities';
-import { applyMutations, fireUpkeepEndTriggers } from '../mutations';
+import { fireUpkeepEndTriggers } from '../mutations';
 import { resolveScriptedItem } from '../resolution';
 import { pushSpellToStack } from '../events';
 import { resumeRequest } from '../requests';

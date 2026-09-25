@@ -64,7 +64,7 @@ import { extraTurnLossTriggersFor } from './extraTurns';
 import {artifactEmblemTriggersFor} from './artifactEmblem';
 import {ringTriggersFor} from './theRing';
 import { quotedEmblemTriggersFor, emblemStormCount, withoutEmblemQuotes } from './quotedEmblem';
-import {equippedAbilityCopyCost,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
+import {equippedAbilityCopyOf,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
@@ -1772,7 +1772,7 @@ export const triggerReachable = (card, ability) => {
   if(ability.selfGraveyardArrival)return true;
   if(ability.sacrificeArchive&&sacrificeArchiveAbility(card))return true;
   if(hasOpposingEntryCopy(ability?.raw))return true;
-  if(equippedAbilityCopyCost(ability?.raw))return true;
+  if(equippedAbilityCopyOf(ability?.raw))return true;
   // The observer path resolves through compiledTriggerMutations, which matches
   // on triggerEventsOf — so an event this bus HAS is the first and best answer.
   //
@@ -2640,15 +2640,17 @@ export const emitActivatedAbility = (state,stackItem) => {
   const source=allOf(state,'Battlefield').find(c=>c.instanceId===sourceId&&!c.phasedOut);
   if(!source||!/\bcreature\b/i.test(effectiveTypeLine(source,statics)))return state;
   const items=apnapOrder(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).flatMap(equipment=>{
-    const cost=equippedAbilityCopyCost(equipment.rulesText);
-    if(!cost||equipment.phasedOut||hasLostAllAbilities(statics,equipment)||equipment.attachedTo!==sourceId)return [];
+    const copyOf=equippedAbilityCopyOf(equipment.rulesText);
+    if(!copyOf||equipment.phasedOut||hasLostAllAbilities(statics,equipment)||equipment.attachedTo!==sourceId)return [];
+    const {cost,mandatory}=copyOf;
     const event={type:'activated',controller:stackItem.controller,subject:source};
     return Array.from({length:1+extraTriggerTimes(state,equipment,side,event)},()=>({instanceId:generateInstanceId('trigger'),controller:side,isTrigger:true,
       card:{instanceId:generateInstanceId('trigger_card'),name:`${equipment.name} Trigger`,typeLine:'Triggered Ability',isTrigger:true,originalCard:equipment,
-        copyInstruction:{kind:'equippedAbility',cost,original:stackItem},rulesText:'You may pay '+cost+' to copy the activated ability. You may choose new targets.'}}));
+        copyInstruction:{kind:'equippedAbility',cost,...(mandatory?{mandatory:true}:{}),original:stackItem},
+        rulesText:cost?'You may pay '+cost+' to copy the activated ability. You may choose new targets.':'Copy the activated ability. You may choose new targets for the copy.'}}));
   }));
   return items.length?afterStackPush({...state,stack:[...state.stack,...items],logHistory:[...state.logHistory,
-    ...items.map(i=>`[Trigger] "${i.card.originalCard.name}" can copy "${stackItem.card.name}".`)]},stackItem.controller):state;
+    ...items.map(i=>`[Trigger] "${i.card.originalCard.name}" ${i.card.copyInstruction.mandatory?'copies':'can copy'} "${stackItem.card.name}".`)]},stackItem.controller):state;
 };
 
 // Called only when a new stack copy is created; casts of card copies use cast.

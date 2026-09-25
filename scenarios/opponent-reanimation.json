@@ -1,0 +1,18 @@
+{
+ "name": "opponent-reanimation",
+ "note": "An engine seat's main phase with its action queue parked behind the human's instant-speed play. (1) Necromancy cast at instant speed opens the graveyard pick; answering it resumes the parked queue (the seat used to freeze on 'queue owns it'). (2) The Beamtown Bullies, wearing Illusionist's Bracers, activated on that seat's turn: the seat takes two creature cards from the human's graveyard, hasty and goaded, and they are exiled at the end step.",
+ "turn": 6,
+ "phase": "main1",
+ "activePlayer": "ai3",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "liliana" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "chandra" }
+ ],
+ "player": { "library": ["Swamp", "Swamp", "Swamp", "Swamp", "Swamp", "Swamp"] },
+ "ai": { "library": ["Island", "Island", "Island", "Island"] },
+ "ai2": { "library": ["Plains", "Plains", "Plains", "Plains"] },
+ "ai3": { "library": ["Mountain", "Mountain", "Mountain", "Mountain"] }
+}

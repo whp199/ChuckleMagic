@@ -1,8 +1,15 @@
 // Copiable stack choices are separate from the facts about casting a card.
-export const equippedAbilityCopyCost = text => {
- const match=String(text||'').match(/^Whenever an ability of equipped creature is activated, if it isn't a mana ability, you may pay (\{\d+\})\. If you do, copy that ability\. You may choose new targets for the copy\.?$/im);
- return match?.[1]||null;
+// Battlemage's Bracers pays for its copy ("you may pay {1}. If you do, …");
+// Illusionist's Bracers copies for free, and its copy is not optional — only
+// the new targets are.
+export const equippedAbilityCopyOf = text => {
+ const s=String(text||'');
+ const paid=s.match(/^Whenever an ability of equipped creature is activated, if it isn't a mana ability, you may pay (\{\d+\})\. If you do, copy that ability\. You may choose new targets for the copy\.?$/im);
+ if(paid)return {cost:paid[1],mandatory:false};
+ return /^Whenever an ability of equipped creature is activated, if it isn't a mana ability, copy that ability\. You may choose new targets for the copy\.?$/im.test(s)
+  ?{cost:null,mandatory:true}:null;
 };
+export const equippedAbilityCopyCost = text => equippedAbilityCopyOf(text)?.cost||null;
 export const hasDemonstrate = card => String(card?.rulesText||'').replace(/\([^)]*\)/g,'').split('\n').some(line=>/^demonstrate\.?$/i.test(line.trim()));
 export const stormInstances = card => String(card?.rulesText||'').replace(/\([^)]*\)/g,'').split('\n').filter(line=>/^storm\.?$/i.test(line.trim())).length;
 
