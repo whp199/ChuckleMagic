@@ -1,5 +1,20 @@
 # Next session — Commander support remains in progress
 
+**Release 0.32.0 — Discovery and Dilemma (2026-09-25).** [The release
+notes](milestones/discovery-and-dilemma-0320.md): clusters 144 (intervening
+conditions), 145 (discover and granted cascade), 146 (the Nth time an
+ability resolves, with mana kept between steps), 147 (the punishers and the
+Courts' monarch branch) and 148 (statics that hold "as long as").
+Validation: 12,450 passing tests plus one expected failure across 673 files.
+The fixed audit reads 979/1,000 and 1,785/1,825. The live top 3,000 reads
+2,442/3,000 and 4,821/5,933. Publication status is in
+release/STATUS-0.32.0.md. Eight releases are up (0.25–0.32); the owner
+should run the prune script. Next: the Courts still waiting (Court of
+Garenbrig's distributed counters, Court of Cunning's any number of target
+players, Regal Behemoth's monarch-gated mana), an Equipment's own "as long
+as" (Caduceus), or the next mechanism family by frequency in the top
+3,000's dead rows.
+
 **Development checkpoint after 0.31.0: cluster 148 — statics that hold "as
 long as" (2026-09-25).** [The milestone](milestones/edhrec-conditional-148.md):
 - **The condition.** `engine/staticConditions.js`: `staticConditionOf`

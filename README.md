@@ -10,13 +10,19 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.31.0 — Quotes and Casualties** adds effects that read what their
-removal took (Fumigate, Blood Money, Terastodon, Settle the Wreckage) or what
-a sacrifice took (Fling, Birthing Pod, Neoform, Life's Legacy), effects sized
-by the event that fired them (Niv-Mizzet, Visionary, Stuffy Doll, Hornet Nest,
-Questing Beast) and abilities granted in quotation marks — tokens' abilities,
-Undying Malice, Combat Research, Paradise Mantle, Umbral Mantle, Bootleggers'
-Stash, Zombie Master and the emblems of Chandra, Nissa, Liliana and Ral
+Version **0.32.0 — Discovery and Dilemma** adds triggers with an
+intervening "if" (The Gaffer, Felidar Sovereign, Queen Marchesa, Runaway
+Steam-Kin), discover and granted cascade (Chimil, Trumpeting Carnosaur, Hit
+the Mother Lode, Imoti), abilities that count their own resolutions each turn
+(Tannuk, Scythecat Cub, Nissa, Ashling), the punishers (Torment of Hailfire,
+Painful Quandary, Tergrid's Lantern, Mogis) with the Courts' monarch branch,
+and statics that hold "as long as" something is true (Bloodghast, Serra
+Ascendant, Dragon's Rage Channeler, Righteous Valkyrie, Jetmir)
+([release notes](docs/milestones/discovery-and-dilemma-0320.md)).
+
+Version 0.31.0 — Quotes and Casualties brought effects that read what a
+removal or a sacrifice took, effects sized by the event that fired them and
+abilities granted in quotation marks, with emblems
 ([release notes](docs/milestones/quotes-and-casualties-0310.md)).
 
 Version 0.30.0 — Faces and Figures brought library digs, a second pass over
@@ -116,9 +122,9 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.31.0 includes Commander rules clusters 109–143, the card menu, the
+Version 0.32.0 includes Commander rules clusters 109–148, the card menu, the
 table-talk setting, the fixes from the 0.24.0 play report and the in-app
-updater. See the [release notes](docs/milestones/quotes-and-casualties-0310.md).
+updater. See the [release notes](docs/milestones/discovery-and-dilemma-0320.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
