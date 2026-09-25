@@ -1,0 +1,263 @@
+{
+  "note": "Scryfall oracle text for cluster 151: graveyard tutors.",
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Unmarked Grave",
+      "typeLine": "Sorcery",
+      "rulesText": "Search your library for a nonlegendary card, put that card into your graveyard, then shuffle.",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Final Parting",
+      "typeLine": "Sorcery",
+      "rulesText": "Search your library for two cards. Put one into your hand and the other into your graveyard. Then shuffle.",
+      "manaCost": "{3}{B}{B}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Jarad's Orders",
+      "typeLine": "Sorcery",
+      "rulesText": "Search your library for up to two creature cards and reveal them. Put one into your hand and the other into your graveyard. Then shuffle.",
+      "manaCost": "{2}{B}{G}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B",
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Intuition",
+      "typeLine": "Instant",
+      "rulesText": "Search your library for three cards and reveal them. Target opponent chooses one. Put that card into your hand and the rest into your graveyard. Then shuffle.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Gifts Ungiven",
+      "typeLine": "Instant",
+      "rulesText": "Search your library for up to four cards with different names and reveal them. Target opponent chooses two of those cards. Put the chosen cards into your graveyard and the rest into your hand. Then shuffle.",
+      "manaCost": "{3}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Oriq Loremage",
+      "typeLine": "Creature — Human Warlock",
+      "rulesText": "{T}: Search your library for a card, put it into your graveyard, then shuffle. If it's an instant or sorcery card, put a +1/+1 counter on this creature.",
+      "manaCost": "{2}{B}{B}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Fauna Shaman",
+      "typeLine": "Creature — Elf Shaman",
+      "rulesText": "{G}, {T}, Discard a creature card: Search your library for a creature card, reveal it, put it into your hand, then shuffle.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Old Stickfingers",
+      "typeLine": "Legendary Creature — Horror",
+      "rulesText": "When you cast this spell, reveal cards from the top of your library until you reveal X creature cards. Put all creature cards revealed this way into your graveyard, then put the rest on the bottom of your library in a random order.\nOld Stickfingers's power and toughness are each equal to the number of creature cards in your graveyard.",
+      "manaCost": "{X}{B}{G}",
+      "cmc": 2,
+      "power": "*",
+      "toughness": "*",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B",
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Entomb",
+      "typeLine": "Instant",
+      "rulesText": "Search your library for a card, put that card into your graveyard, then shuffle.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Buried Alive",
+      "typeLine": "Sorcery",
+      "rulesText": "Search your library for up to three creature cards, put them into your graveyard, then shuffle.",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Colossal Dreadmaw",
+      "typeLine": "Creature — Dinosaur",
+      "rulesText": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "manaCost": "{4}{G}{G}",
+      "cmc": 6,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Trample"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Teysa Karlov",
+      "typeLine": "Legendary Creature — Human Advisor",
+      "rulesText": "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nCreature tokens you control have vigilance and lifelink.",
+      "manaCost": "{2}{W}{B}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    }
+  ]
+}

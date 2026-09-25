@@ -143,7 +143,9 @@ export const SIDE_VALUE_KEYS = new Set([
   // id) and the seat an event named ("that player").
   'damagedId', 'damaged',
   // EDHREC cluster 147 — the players a punisher walk asks (engine/punisher.js).
-  'facingSeats'
+  'facingSeats',
+  // EDHREC cluster 151 — the targeted opponent who splits a search (engine/splitSearch.js).
+  'chooserSeat'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

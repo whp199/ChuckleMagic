@@ -125,8 +125,9 @@ describe('the filter', () => {
       .map(a => a.kind)).toEqual(['unparsed']);
     expect(parseEffectAtoms('Search your library for any number of creature cards with total power 6 or less, put them onto the battlefield, then shuffle.')
       .map(a => a.kind)).toEqual(['unparsed']);
+    // EDHREC cluster 151 — "nonlegendary" is represented now (Unmarked Grave).
     expect(parseEffectAtoms('Search your library for a nonlegendary creature card, put it into your hand, then shuffle.')
-      .map(a => a.kind)).toEqual(['unparsed']);
+      .map(a => [a.kind, a.filter])).toEqual([['search', { types: ['creature'], basicOnly: false, nonlegendary: true }]]);
   });
 
   it('reads the either-of filters whole (Waterlogged Teachings, Moonsilver Key), and the picker agrees', () => {

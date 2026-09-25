@@ -143,7 +143,9 @@ const fourSeatState = () => ({
     // wave-3 3E — the split search's deciding opponent (a `search` request field).
     decidingSeat: 'ai', startingSeat: 'ai2', spellController: 'ai2',
     // EDHREC cluster 147 — a punisher walk's players.
-    facingSeats: ['ai', 'ai3']
+    facingSeats: ['ai', 'ai3'],
+    // EDHREC cluster 151 — the targeted opponent who splits a search.
+    chooserSeat: 'ai3'
   }],
   pendingCardPick: {
     type: 'cardPick', zone: 'ai2Graveyard', zones: ['ai2Graveyard', 'aiGraveyard'], candidateIds: ['ai2_g1', 'ai_g1'],

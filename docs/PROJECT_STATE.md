@@ -1,5 +1,24 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.32.0: cluster 151 — graveyard tutors
+(2026-09-25).** [The milestone](milestones/edhrec-graveyard-tutors-151.md):
+- **The filter.** "nonlegendary" in `parseSearchFilter` and both matchers
+  (Unmarked Grave).
+- **The split searches.** `engine/splitSearch.js`: the searcher picks (as
+  many as printed, different names when printed), the chooser — the
+  controller or the targeted opponent — splits the finds between hand and
+  graveyard, then the moves, the rider, the shuffle. Final Parting, Jarad's
+  Orders, Intuition, Gifts Ungiven, Oriq Loremage. `chooserSeat` is a mirror
+  key; coverage-report credits `soleSplitSearch` spells.
+- **The typed discard cost.** "Discard a creature card" (Fauna Shaman,
+  Survival of the Fittest).
+- **Old Stickfingers.** `REVEAL_UNTIL_COUNT`.
+
+Validation: 12,507 passing tests plus one expected failure across 677 files
+(8 new). The fixed audit is unchanged at 980/1,000 and 1,786/1,825; the live
+top 3,000 reads 2,457/3,000 and 4,843/5,933 (six cards). Drive:
+scripts/drive-graveyard-tutors-151.mjs. Next: cluster 152, control changes.
+
 **Development checkpoint after 0.32.0: cluster 150 — puts from hand
 (2026-09-25).** [The milestone](milestones/edhrec-hand-puts-150.md):
 - **The walk.** `putFromHand` learns `count` ("any number of", "up to N") and

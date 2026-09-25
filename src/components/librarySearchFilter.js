@@ -67,6 +67,7 @@ const buildPrintedSelectableCheck = ({
       // EDHREC cluster 119 — the supertype, the printed-stat caps, a keyword
       // and a mana ability: the same qualifiers matchesSearchFilter reads.
       if (cardFilter.legendary && !type.includes('legendary')) return false;
+      if (cardFilter.nonlegendary && type.includes('legendary')) return false;
       if (cardFilter.powerMax != null && printedStat(card.power) > cardFilter.powerMax) return false;
       if (cardFilter.powerMin != null && printedStat(card.power) < cardFilter.powerMin) return false;
       if (cardFilter.toughnessMax != null && printedStat(card.toughness) > cardFilter.toughnessMax) return false;

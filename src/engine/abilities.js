@@ -831,6 +831,10 @@ const parseCostSegment = (segment, card) => {
     return n === null ? null : [{ kind: 'discard', amount: n }];
   }
   if (/^discard your hand$/i.test(lower)) return [{ kind: 'discard', amount: 'hand' }];
+  // EDHREC cluster 151 — a typed discard cost (Fauna Shaman's "Discard a
+  // creature card"): the pick is limited to that type (abilityCosts.js).
+  m = lower.match(/^discard an? (creature|land|artifact|enchantment|instant|sorcery|planeswalker) card$/i);
+  if (m) return [{ kind: 'discard', amount: 1, filter: m[1].toLowerCase() }];
 
   // Remove N <type> counter(s) from ~
   m = seg.match(new RegExp(`^remove ${COUNT_RE} ([\\w+/-]+) counters? from (.+)$`, 'i'));
@@ -4933,6 +4937,12 @@ export const parseSearchFilter = (phrase) => {
   if (colored) { const rest = parseSearchFilter(colored[2]); return rest ? {...rest, color:colored[1]} : null; }
   // EDHREC cluster 119 — the supertype (The Seriema's "a legendary creature
   // card"): a conjunctive qualifier, like `basic`, on whatever it qualifies.
+  // EDHREC cluster 151 — and its negation (Unmarked Grave's "a nonlegendary
+  // card"), read first: "nonlegendary" contains the word "legendary".
+  if (/\bnon-?legendary\b/.test(t)) {
+    const rest = parseSearchFilter(t.replace(/\bnon-?legendary\b/g, '').replace(/\s+/g, ' ').trim());
+    return rest ? { ...rest, nonlegendary: true } : null;
+  }
   if (/\blegendary\b/.test(t)) {
     const rest = parseSearchFilter(t.replace(/\blegendary\b/g, '').replace(/\s+/g, ' ').trim());
     return rest ? { ...rest, legendary: true } : null;
@@ -5381,6 +5391,7 @@ export const matchesSearchFilter = (card, filter, statics=null) => {
       Number(card?.cmc ?? card?.manaValue ?? 0) > filter.mvMax)) return false;
   if (filter?.mvMin != null && Number(card?.cmc ?? card?.manaValue ?? 0) < filter.mvMin) return false;
   if (filter?.legendary && !/\blegendary\b/i.test(effectiveTypeLine(card, statics))) return false;
+  if (filter?.nonlegendary && /\blegendary\b/i.test(effectiveTypeLine(card, statics))) return false;
   // EDHREC cluster 119 — the printed-stat caps ("a creature card with power 2 or less").
   const printedStat = v => /\*/.test(String(v ?? '')) ? 0 : Number(v) || 0;
   if (filter?.powerMax != null && printedStat(card?.power) > filter.powerMax) return false;
@@ -6884,6 +6895,28 @@ const multiTargetTypes = (list) => {
   return words.length && types.every(Boolean) ? types : null;
 };
 
+// EDHREC cluster 151 — searches whose finds are split between the hand and
+// the graveyard, or all sent to the graveyard with a rider on what was found:
+// Final Parting, Jarad's Orders, Intuition, Gifts Ungiven, Oriq Loremage.
+const SPLIT_TYPES = '(?:creature|land|artifact|enchantment|instant|sorcery|planeswalker)';
+const splitSearchAtomOf = (text) => {
+  const t = String(text || '').trim();
+  const kept = new RegExp(`^search your library for (up to )?(two) (?:(${SPLIT_TYPES}) )?cards( and reveal them)?\\. Put one into your hand and the other into your graveyard\\. Then shuffle\\.?$`, 'i').exec(t);
+  if (kept) return { kind: 'splitSearch', count: 2, upTo: !!kept[1], filter: kept[3] ? { types: [kept[3].toLowerCase()] } : { any: true },
+    reveal: !!kept[4], chooser: 'you', chosenCount: 1, chosenTo: 'hand', restTo: 'graveyard', raw: t };
+  const intuition = /^search your library for three cards and reveal them\. Target opponent chooses one\. Put that card into your hand and the rest into your graveyard\. Then shuffle\.?$/i.exec(t);
+  if (intuition) return { kind: 'splitSearch', count: 3, upTo: false, filter: { any: true }, reveal: true,
+    chooser: 'targetOpponent', chosenCount: 1, chosenTo: 'hand', restTo: 'graveyard', raw: t };
+  const gifts = /^search your library for up to four cards with different names and reveal them\. Target opponent chooses two of those cards\. Put the chosen cards into your graveyard and the rest into your hand\. Then shuffle\.?$/i.exec(t);
+  if (gifts) return { kind: 'splitSearch', count: 4, upTo: true, differentNames: true, filter: { any: true }, reveal: true,
+    chooser: 'targetOpponent', chosenCount: 2, chosenTo: 'graveyard', restTo: 'hand', raw: t };
+  const oriq = /^search your library for a card, put it into your graveyard, then shuffle\. If it's an instant or sorcery card, put a \+1\/\+1 counter on this creature\.?$/i.exec(t);
+  if (oriq) return { kind: 'splitSearch', count: 1, upTo: false, filter: { any: true }, reveal: false, chooser: null,
+    restTo: 'graveyard', foundRider: { types: ['instant', 'sorcery'], counterType: '+1/+1' }, raw: t };
+  return null;
+};
+export const soleSplitSearch = (ability) => (ability?.effects?.length === 1 && ability.effects[0].kind === 'splitSearch' ? ability.effects[0] : null);
+
 export const parseEffectAtoms = (right) => {
   // A tutor can put its destination in the next sentence. Keep the search
   // and that destination together; disposal remains a separate effect.
@@ -7056,6 +7089,12 @@ export const parseEffectAtoms = (right) => {
   if(uginTen&&Number.isInteger(toCount(uginTen[2]))&&Number.isInteger(toCount(uginTen[3])))
     return [{kind:'life',amount:Number(uginTen[1]),who:'you',raw:wholeText},{kind:'draw',amount:toCount(uginTen[2]),who:'you',raw:wholeText},
       {kind:'putFromHand',types:['permanent'],tapped:false,count:toCount(uginTen[3]),optional:true,raw:wholeText}];
+  // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
+  const splitSearch=splitSearchAtomOf(wholeText);if(splitSearch)return [splitSearch];
+  // EDHREC cluster 151 — Old Stickfingers' cast trigger: reveal until X
+  // creature cards, those to the graveyard, the rest to the bottom at random.
+  if(/^reveal cards from the top of your library until you reveal X creature cards\. Put all creature cards revealed this way into your graveyard, then put the rest on the bottom of your library in a random order\.?$/i.test(wholeText))
+    return [{kind:'revealUntilCount',matchType:'creature',amount:'X',xFrom:{kind:'ownX'},raw:wholeText}];
   // EDHREC cluster 149 — Maddening Cacophony: a printed mill, and the kicked
   // cast's "instead" — every opponent's library halved (the millPlayers
   // atom carries both; the emitter reads the cast's kicker).
@@ -10428,6 +10467,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'combatRollRestrictions', 'rollTokensPass', 'targetPlayerTokens', 'playerSequence', 'revealEntrySelfDamage', 'damagedPlayerWipe','activationLimit','linkedControlLock','rummageUpTo','sacrificeReanimate','artifactReturnEmblem','anthemEmblem',
   // The Beamtown Bullies — the opponent's reanimation (engine/opponentReanimation.js).
   'opponentReanimate',
+  // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
+  'splitSearch',
   'lookTargetHand', 'pickFromHand', 'discardChosen',
   // EDHREC cluster 66 — Valakut Awakening's count is the controller's decision.
   'handBottomDraw',
@@ -10677,7 +10718,7 @@ export const compiledSpellEffects = (card) => {
   // Breach) escapes for the put rung, which asks or answers which card and
   // hands the riders to the entry; cluster 60 — a typed graveyard exile with
   // riders as a spell escapes for the graveyard-exile rung the same way.
-  if (abilities.length === 1 && (solePutFromHandShape(abilities[0]) || handPutWalkShape(abilities[0]) || graveyardExileRiderShape(abilities[0]))) return abilities;
+  if (abilities.length === 1 && (solePutFromHandShape(abilities[0]) || handPutWalkShape(abilities[0]) || soleSplitSearch(abilities[0]) || graveyardExileRiderShape(abilities[0]))) return abilities;
   // EDHREC — the change-the-target spell escapes for its own rung; a life
   // rider (Imp's Mischief) rides along, anything else refuses whole.
   if (soleChangeTarget(abilities)) return abilities;
@@ -12015,6 +12056,8 @@ export const decisionServedActivated = (ability) => {
   if (['activated', 'loyalty'].includes(ability?.kind) && (solePutFromHandShape(ability) || handPutWalkShape(ability))) return true;
   // EDHREC cluster 150 — the activated put-land (Horizon of Progress, PuPu UFO).
   if (['activated', 'loyalty'].includes(ability?.kind) && solePutLandShape(ability)) return true;
+  // EDHREC cluster 151 — Oriq Loremage's search and rider (engine/splitSearch.js).
+  if (['activated', 'loyalty'].includes(ability?.kind) && soleSplitSearch(ability)) return true;
   // EDHREC cluster 60 — the typed graveyard exile with its riders (Deathrite
   // Shaman, Scavenging Ooze): the graveyard-exile rung exiles the announced
   // target and settles the riders, the colour included.
@@ -12761,6 +12804,8 @@ export const compiledSpellTargetSpec = (card) => {
     // model seat named was checked as a permanent, found nowhere, and the
     // spell fizzled; the rung then always drew for the caster anyway.
     if (soleTargetPlayerDrawLose(ability)) return { zone: 'players', hint: 'player', legal: () => false, playerDrawLose: true };
+    // EDHREC cluster 151 — "Target opponent chooses" (Intuition, Gifts Ungiven).
+    if (soleSplitSearch(ability)?.chooser === 'targetOpponent') return { zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false };
     // EDHREC cluster 66 — "Look at target player's hand" (Gitaxian Probe)
     // aims at a player the same way.
     if (lookHandSpellShape(compiledSpellEffects(card))) return { zone: 'players', hint: 'player', legal: () => false, lookHand: true };
@@ -13818,6 +13863,14 @@ export const toMutations = (ability, ctx = {}) => {
           if (amount === null) break;
           out.push({ type: 'CHANGE_LIFE', target: side, amount });
         }
+        break;
+      }
+      // EDHREC cluster 151 — Old Stickfingers' reveal, sized by the spell's X.
+      case 'revealUntilCount': {
+        const n = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : e.amount;
+        if (!Number.isFinite(n)) break;
+        if (n === 0) { logX0(); break; }
+        out.push({ type: 'REVEAL_UNTIL_COUNT', controller, matchType: e.matchType, amount: n });
         break;
       }
       // EDHREC cluster 149 — "that player's life total becomes N" (Master of

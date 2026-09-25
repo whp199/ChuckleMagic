@@ -103,6 +103,7 @@ import { graveyardSpellShape, graveyardCopyShape, graveyardTargetSpec, graveyard
 import { solePutFromHandShape, drawThenPutShape, drawThenPutOneShape } from './abilities';
 import { putCandidates, putRidersOf, aiPutPick, handPutWalkShape } from './handPuts';
 import { resolveHandPutWalk } from './handPutWalk';
+import { resolveSplitSearch } from './splitSearch';
 import { soleOpponentReanimate } from './opponentReanimationShape';
 import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
@@ -177,7 +178,7 @@ import {
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
-  soleAnyTargetDamage, soleTargetPlayerDrawLose, drawLoseAmountsFor, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
+  soleAnyTargetDamage, soleTargetPlayerDrawLose, drawLoseAmountsFor, soleSplitSearch, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
   soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana, punisherShape,
   soleTapXPump, soleDamageScryX,
   // 0.7.19 — the impulse-exile cluster's shapes. Every one of them is the SAME
@@ -2548,6 +2549,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       pick ? [{ type: 'PUT_FROM_HAND', controller, cardId: pick.instanceId, types: drawPut.put.types, ...(drawPut.put.tapped ? { tapped: true } : {}) }] : [],
       controller, { ...ctx, resolvingCard: isRealCard ? card : null }) };
   }
+  // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
+  const splitSearch = soleSplitSearch(zoneAbility);
+  if (splitSearch && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) return resolveSplitSearch(state, item, splitSearch, ctx);
   // EDHREC cluster 150 — several cards, or several putters (Ghalta, Wrenn and
   // Seven, Ugin's −10, Tempting Wurm, Hunted Wumpus): engine/handPutWalk.js.
   const handPutWalk = handPutWalkShape(zoneAbility);

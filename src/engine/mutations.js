@@ -4409,6 +4409,36 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 151 — Old Stickfingers: reveal from the top until N
+        // cards of a type are revealed (or the library runs out); those go to
+        // the graveyard, the rest of the REVEALED cards to the bottom in a
+        // random order (the unseen cards keep theirs).
+        case 'REVEAL_UNTIL_COUNT': {
+          const side = asSeat(mut.controller || controller, 'ai');
+          const libKey = zoneKey(side, 'Library');
+          const lib = updated[libKey] || [];
+          const want = Math.max(0, parseInt(mut.amount, 10) || 0);
+          const type = String(mut.matchType || 'creature').toLowerCase();
+          const isHit = c => String(c.typeLine || '').toLowerCase().split(/[\s—–-]+/).includes(type);
+          if (want === 0 || lib.length === 0) { logs.push(`${labelFor(side)} reveals nothing.`); break; }
+          let hits = 0, cut = lib.length;
+          for (let i = 0; i < lib.length; i++) { if (isHit(lib[i]) && ++hits === want) { cut = i + 1; break; } }
+          const revealed = lib.slice(0, cut);
+          const matched = revealed.filter(isHit), rest = shuffle(revealed.filter(c => !isHit(c)));
+          logs.push(`${labelFor(side)} reveals ${revealed.map(c => `"${c.name}"`).join(', ')}${hits < want ? ` — only ${hits} ${type} card${hits === 1 ? '' : 's'} in the whole library` : ''}.`);
+          // The matched cards move as cards do (a library-to-graveyard
+          // watcher sees them); then the rest go under what was never seen.
+          if (matched.length) {
+            const moved = applyMutations({ ...updated, logHistory: logs.splice(0) },
+              matched.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard' })), side, { ...ctx, resolvingCard: null });
+            updated = { ...moved, logHistory: [] };
+            logs.push(...moved.logHistory);
+          }
+          const restIds = new Set(rest.map(c => c.instanceId));
+          updated[libKey] = [...(updated[libKey] || []).filter(c => !restIds.has(c.instanceId)), ...rest];
+          if (rest.length) logs.push(`The other ${rest.length} revealed card${rest.length === 1 ? '' : 's'} go${rest.length === 1 ? 'es' : ''} to the bottom of ${labelFor(side)}'s library in a random order.`);
+          break;
+        }
         case 'REVEAL_UNTIL_MV': {
           const side = asSeat(mut.controller || controller, 'ai');
           const libKey = zoneKey(side, 'Library');

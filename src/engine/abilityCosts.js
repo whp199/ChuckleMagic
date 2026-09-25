@@ -196,7 +196,9 @@ export const candidatesFor = (state, side, atom, source) => {
         /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
       return field.filter(c => matchesFilter(c, atom.filter, source, statics));
     case 'discard':
-      return state[handKey(side)] || [];
+      // EDHREC cluster 151 — a TYPED discard ("Discard a creature card",
+      // Fauna Shaman) offers only the cards of that type.
+      return (state[handKey(side)] || []).filter(c => !atom.filter || matchesFilter(c, atom.filter, source, statics));
     case 'exile':
       return (state[zoneKey(side, 'Graveyard')] || []).filter(c => matchesFilter(c, atom.filter, source, statics));
     // 0.7.0 P7 — crew taps UNTAPPED CREATURES you control, and the Vehicle
@@ -588,6 +590,11 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
           break;
         }
         const need = atom.amount === 'hand' ? 0 : atom.amount;
+        if (atom.filter) {
+          const typed = candidatesFor(state, side, atom, source);
+          if (typed.length < need) return { ok: false, reason: `You need ${need} ${atom.filter} card(s) in hand to discard (you have ${typed.length}).` };
+          break;
+        }
         if (hand.length < need) {
           return { ok: false, reason: `You need ${need} card(s) in hand to discard (you have ${hand.length}).` };
         }

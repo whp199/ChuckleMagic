@@ -659,6 +659,9 @@ const classify = (card, engine) => {
     if (compiled.length === 1 && engine.abilities.soleDiscover?.(compiled[0])) return { bucket: 'spellExecutes', executable: true };
     // EDHREC cluster 147 — a punisher spell (Torment of Hailfire): the punisher rung.
     if (compiled.length === 1 && engine.abilities.punisherShape?.(compiled[0])) return { bucket: 'spellExecutes', executable: true };
+    // EDHREC cluster 151 — the split searches (engine/splitSearch.js), and
+    // cluster 150's hand-put walk as a spell.
+    if (compiled.length === 1 && (engine.abilities.soleSplitSearch?.(compiled[0]) || engine.handPuts?.handPutWalkShape?.(compiled[0]))) return { bucket: 'spellExecutes', executable: true };
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
     // Parses cleanly but produces nothing the applier can run — a UI-driven
     // effect with no rung to service it. Honest to call this not executable.
@@ -1218,6 +1221,7 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.soleDiscover?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
     // EDHREC cluster 147 — a punisher spell (Torment of Hailfire): the punisher rung.
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.punisherShape?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
+    if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.soleSplitSearch?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
     // EDHREC — the counter-unless-pay tax.
     if (a.kind === 'spell' && A.compiledSpellEffects(card)?.[0]?.effects?.[0]?.kind === 'counterUnlessPay') return { text, served: true, by: 'decision' };
     // EDHREC — the fight spells and the target-power sweep (engine/fight.js).
