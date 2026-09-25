@@ -1,0 +1,365 @@
+{
+  "note": "Scryfall oracle text for cluster 153: drawback creatures.",
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Phyrexian Negator",
+      "typeLine": "Creature — Phyrexian Horror",
+      "rulesText": "Trample\nWhenever this creature is dealt damage, sacrifice that many permanents.",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Trample"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Mindslicer",
+      "typeLine": "Creature — Horror",
+      "rulesText": "When this creature dies, each player discards their hand.",
+      "manaCost": "{2}{B}{B}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Eater of Days",
+      "typeLine": "Artifact Creature — Leviathan",
+      "rulesText": "Flying, trample\nWhen this creature enters, you skip your next two turns.",
+      "manaCost": "{4}",
+      "cmc": 4,
+      "power": "9",
+      "toughness": "8",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Trample"
+      ],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Leveler",
+      "typeLine": "Artifact Creature — Juggernaut",
+      "rulesText": "When this creature enters, exile all cards from your library.",
+      "manaCost": "{5}",
+      "cmc": 5,
+      "power": "10",
+      "toughness": "10",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Inverter of Truth",
+      "typeLine": "Creature — Eldrazi",
+      "rulesText": "Devoid (This card has no color.)\nFlying\nWhen this creature enters, exile all cards from your library face down, then shuffle all cards from your graveyard into your library.",
+      "manaCost": "{2}{B}{B}",
+      "cmc": 4,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Devoid"
+      ],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Worldgorger Dragon",
+      "typeLine": "Creature — Nightmare Dragon",
+      "rulesText": "Flying, trample\nWhen this creature enters, exile all other permanents you control.\nWhen this creature leaves the battlefield, return the exiled cards to the battlefield under their owners' control.",
+      "manaCost": "{3}{R}{R}{R}",
+      "cmc": 6,
+      "power": "7",
+      "toughness": "7",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Trample"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Bane of Bala Ged",
+      "typeLine": "Creature — Eldrazi",
+      "rulesText": "Whenever this creature attacks, defending player exiles two permanents they control.",
+      "manaCost": "{7}",
+      "cmc": 7,
+      "power": "7",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Breaker of Armies",
+      "typeLine": "Creature — Eldrazi",
+      "rulesText": "All creatures able to block this creature do so.",
+      "manaCost": "{8}",
+      "cmc": 8,
+      "power": "10",
+      "toughness": "8",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Hellcarver Demon",
+      "typeLine": "Creature — Demon",
+      "rulesText": "Flying\nWhenever this creature deals combat damage to a player, sacrifice all other permanents you control and discard your hand. Exile the top six cards of your library. You may cast any number of spells from among cards exiled this way without paying their mana costs.",
+      "manaCost": "{3}{B}{B}{B}",
+      "cmc": 6,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Boldwyr Heavyweights",
+      "typeLine": "Creature — Giant Warrior",
+      "rulesText": "Trample\nWhen this creature enters, each opponent may search their library for a creature card and put it onto the battlefield. Then each player who searched their library this way shuffles.",
+      "manaCost": "{2}{R}{R}",
+      "cmc": 4,
+      "power": "8",
+      "toughness": "8",
+      "loyalty": null,
+      "keywords": [
+        "Trample"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Riftsweeper",
+      "typeLine": "Creature — Elf Shaman",
+      "rulesText": "When this creature enters, choose target face-up exiled card. Its owner shuffles it into their library.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Master of Cruelties",
+      "typeLine": "Creature — Demon",
+      "rulesText": "First strike, deathtouch\nThis creature can only attack alone.\nWhenever this creature attacks a player and isn't blocked, that player's life total becomes 1. This creature assigns no combat damage this combat.",
+      "manaCost": "{3}{B}{R}",
+      "cmc": 5,
+      "power": "1",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "First strike",
+        "Deathtouch"
+      ],
+      "colors": [
+        "B",
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Sting, the Glinting Dagger",
+      "typeLine": "Legendary Artifact — Equipment",
+      "rulesText": "Equipped creature gets +1/+1 and has haste.\nAt the beginning of each combat, untap equipped creature.\nEquipped creature has first strike as long as it's blocking or blocked by a Goblin or Orc.\nEquip {2}",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Equip"
+      ],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Magus of the Wheel",
+      "typeLine": "Creature — Human Wizard",
+      "rulesText": "{1}{R}, {T}, Sacrifice this creature: Each player discards their hand, then draws seven cards.",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Colossal Dreadmaw",
+      "typeLine": "Creature — Dinosaur",
+      "rulesText": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "manaCost": "{4}{G}{G}",
+      "cmc": 6,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Trample"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_20",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

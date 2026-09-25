@@ -87,6 +87,15 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (source && (ability?.effects || []).some(e => ['exchangeSelfWithTarget', 'donateSelf', 'passSelf', 'sacrificeSelfThenDamage'].includes(e.kind))) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield, source]
   };
+  // EDHREC cluster 153 — Worldgorger Dragon's return reads what it exiled,
+  // and Sting untaps what it is attached to: the board they resolve on.
+  if (source && (ability?.effects || []).some(e => e.kind === 'returnLinkedExiled')) baseState = {
+    ...baseState, playerExile: [...(baseState.playerExile || []),
+      { instanceId: 'player_probe_linked', owner: 'player', name: 'Probe Linked', typeLine: 'Creature — Bear', linkedExile: `${source.instanceId}:${source.enteredAt ?? 'initial'}` }]
+  };
+  if (source && (ability?.effects || []).some(e => e.kind === 'untapHost')) baseState = {
+    ...baseState, playerBattlefield: [...baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, tapped: true } : c), { ...source, attachedTo: 'probe_c1' }]
+  };
   // EDHREC cluster 152 — Homeward Path returns creatures to their OWNERS:
   // the board it is used on holds one another player took.
   if ((ability?.effects || []).some(e => e.kind === 'homeward')) baseState = {

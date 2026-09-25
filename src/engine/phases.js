@@ -390,11 +390,25 @@ export const nextTurnOf = (state, skip = () => false) => {
   const slot = current ? current.slot : positionalOrdinal(state);
   const queue = [...(state?.extraTurns || [])];
   const skipped = [];
+  // EDHREC cluster 153 — "you skip your next two turns" (Eater of Days): a
+  // seat's pending skips (`turnSkips`) are spent on the turns it would begin,
+  // an extra turn included; `turnsSkipped` names them, `turnSkips` is what
+  // remains once this turn begins.
+  const turnSkips = { ...(state?.turnSkips || {}) };
+  const turnsSkipped = [];
+  const spend = (seat, extra = false) => {
+    if (!((Number(turnSkips[seat]) || 0) > 0)) return false;
+    turnSkips[seat] -= 1;
+    if (!turnSkips[seat]) delete turnSkips[seat];
+    turnsSkipped.push({ seat, extra });
+    return true;
+  };
   while (queue.length) {
     const head = queue.shift();
     const index = (current ? current.index : 0) + 1;
     if (isEliminated(state, head.seat) || !seats.includes(head.seat) || index > MAX_EXTRA_TURN_CHAIN || skip(head)) { skipped.push(head); continue; }
-    return { activePlayer: head.seat, turnNumber: state.turnNumber, extraTurns: queue, skipped,
+    if (spend(head.seat, true)) continue;
+    return { activePlayer: head.seat, turnNumber: state.turnNumber, extraTurns: queue, skipped, turnSkips, turnsSkipped,
       currentExtraTurn: { ...head, slot, slotSeat, index } };
   }
   let activePlayer = slotSeat;
@@ -402,10 +416,13 @@ export const nextTurnOf = (state, skip = () => false) => {
   const from = seats.indexOf(slotSeat);
   for (let k = 1; k <= n; k += 1) {
     const candidate = seats[(Math.max(0, from) + k) % n];
-    if (candidate !== slotSeat && !isEliminated(state, candidate)) { activePlayer = candidate; break; }
+    if (candidate !== slotSeat && !isEliminated(state, candidate)) {
+      if (spend(candidate)) continue;
+      activePlayer = candidate; break;
+    }
   }
   const tick = seats.indexOf(activePlayer) <= Math.max(0, from);
-  return { activePlayer, turnNumber: (state?.turnNumber || 0) + (tick ? 1 : 0), extraTurns: [], skipped, currentExtraTurn: null };
+  return { activePlayer, turnNumber: (state?.turnNumber || 0) + (tick ? 1 : 0), extraTurns: [], skipped, turnSkips, turnsSkipped, currentExtraTurn: null };
 };
 
 /**

@@ -3647,6 +3647,8 @@ export const attackTaxSources = (state, defendingSide, planeswalker=false) => [.
  * every cost reducer in the corpus. Measured, not assumed — Lightning Greaves,
  * Champion's Helm, Etherium Sculptor and Foundry Inspector were the proof.
  */
+const ATTACK_ALONE_CLAUSE = /^(?:this creature|~) can only attack alone\.?$/i;
+const LURE_STATIC_CLAUSE = /^all creatures able to block (?:this creature|~|enchanted creature|equipped creature) do so\.?$/i;
 export const ownsStaticGrant = (card) => {
   if (!card) return false;
   // EDHREC cluster 142 — an Aura's or Equipment's quoted trigger the bus
@@ -3712,6 +3714,9 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(s => staysTappedServed(s) || untapsOnOthersServed(s) || untapsAllOnOthersServed(s))) return true;
   // 0.8.0 S11 — "attacks each combat if able", read by the attack declaration.
   if (staticClauses(card).some(mustAttackServed)) return true;
+  // EDHREC clusters 149/153 — "can only attack alone" (engine/attackers.js)
+  // and the Lure requirement (engine/blockRequirements.js).
+  if (staticClauses(card).some(s => ATTACK_ALONE_CLAUSE.test(s) || LURE_STATIC_CLAUSE.test(s))) return true;
   // 0.8.2 S13 — the mana-bonus Aura sentence, stamped on the host above.
   if (manaBonusServed(card?.rulesText)) return true;
   // 0.8.5 S19 — a mana multiplier or a land echo, asked of the scan on a
@@ -4068,5 +4073,8 @@ export const staticClauseServed = (card, sentence) => {
   if(/^ninjutsu abilities you activate cost \{1\} less to activate\.?$/i.test(s))return true;
   // EDHREC cluster 146 — mana kept as steps end (engine/manaRetention.js, read by gameEngine.js).
   if(manaRetentionOf(s))return true;
+  // EDHREC clusters 149/153 — "This creature can only attack alone"
+  // (engine/attackers.js) and the Lure requirement (engine/blockRequirements.js).
+  if(ATTACK_ALONE_CLAUSE.test(s)||LURE_STATIC_CLAUSE.test(s))return true;
   return ownsStaticGrant({ ...card, rulesText: s });
 };

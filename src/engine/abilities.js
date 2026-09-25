@@ -84,7 +84,7 @@ import { changeTargetSpec, soleChangeTarget } from './changeTargetSpec';
 // EDHREC — re-exported so scripts/coverage-report.mjs can ask the shape of
 // the abilities module it already loads.
 export { changeTargetSpec, soleChangeTarget };
-import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, graveyardExileRiderShape, playerMillTargetSpec, graveyardBottomTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal } from './zoneTargets';
+import { goadTargetSpec, graveyardSpellShape, graveyardTargetSpec, graveyardExileRiderShape, playerMillTargetSpec, graveyardBottomTargetSpec, playerBoardPumpSpec, playerCreatureCounterSpec, sacrificeOrDamageTargetSpec, entryDamageTargetSpec,activatedDamageTargetSpec,zoneTargetLegal, linkedExileKey } from './zoneTargets';
 export { graveyardExileRiderShape };
 import {namedActivationProhibitionServed, activationProhibitionOf} from './namedActivations';
 import { castLimitClause } from './castLimitShape';
@@ -3865,6 +3865,28 @@ const EFFECT_TEMPLATES = [
   // counter on it"); the name is held to the source by the emitter.
   { re: /^that player gains control of ([^,.]+?), untaps it, and puts an? ([+-]\d+\/[+-]\d+) counter on it\.?$/i,
     build: (m) => ({ kind: 'passSelf', selfName: m[1].trim(), untap: true, counterType: m[2] }) },
+  // EDHREC cluster 153 — the drawback creatures.
+  // Phyrexian Negator: "sacrifice that many permanents" — the damage it was
+  // dealt, read off the event by the keep-sacrifice rung (0 anywhere else).
+  { re: /^sacrifice that many (permanents|creatures|artifacts|lands)\.?$/i,
+    build: (m) => ({ kind: 'keepSacrifice', sacrifice: 0, sacrificeFrom: 'eventAmount', filter: m[1].toLowerCase().replace(/s$/, ''), scope: 'own' }) },
+  // Mindslicer: "each player discards their hand".
+  { re: /^each player discards their hand\.?$/i, build: () => ({ kind: 'discardHands', audience: 'all' }) },
+  { re: /^discard your hand\.?$/i, build: () => ({ kind: 'discardHands', audience: 'own' }) },
+  // Eater of Days: "you skip your next two turns" (engine/phases.js nextTurnOf).
+  { re: /^(?:you )?skip your next (?:(one|two|three|four|\d+) )?turns?\.?$/i,
+    build: (m) => ({ kind: 'skipTurns', amount: m[1] ? toCount(m[1]) : 1 }) },
+  // Leveler: "exile all cards from your library" (face down: Inverter of Truth).
+  { re: /^exile all cards from your library( face down)?\.?$/i, build: (m) => ({ kind: 'exileLibrary', ...(m[1] ? { faceDown: true } : {}) }) },
+  { re: /^shuffle all cards from your graveyard into your library\.?$/i, build: () => ({ kind: 'shuffleZonesIntoLibrary', zones: ['graveyard'] }) },
+  // Worldgorger Dragon: the linked exile and its return (CR 607.2a).
+  { re: /^exile all other permanents you control\.?$/i, build: () => ({ kind: 'exileOwnOthersLinked' }) },
+  { re: /^return the exiled cards to the battlefield under their owners?['’] control\.?$/i, build: () => ({ kind: 'returnLinkedExiled' }) },
+  // Bane of Bala Ged: the defending player's choice (engine/defenderExile.js).
+  { re: /^defending player exiles (a|an|one|two|three|\d+) permanents? they control\.?$/i,
+    build: (m) => ({ kind: 'defenderExiles', count: /^an?$/i.test(m[1]) ? 1 : toCount(m[1]), filter: 'permanent' }) },
+  // Sting, the Glinting Dagger: "untap equipped creature".
+  { re: /^untap (?:equipped|enchanted) creature\.?$/i, build: () => ({ kind: 'untapHost' }) },
   // "Each player gains control of all creatures they own" (Homeward Path).
   { re: /^each player gains control of all creatures they own\.?$/i, build: () => ({ kind: 'homeward' }) },
   {
@@ -6338,6 +6360,10 @@ const parseVillainousOption = (text) => {
 const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 152 — Coveted Jewel: "that player draws three cards and
   // gains control of this artifact" — the event's player draws, then takes it.
+  // EDHREC cluster 153 — Inverter of Truth: the library exiled face down,
+  // THEN the graveyard shuffled in.
+  if (/^exile all cards from your library face down, then shuffle all cards from your graveyard into your library\.?$/i.test(sentence))
+    return [{ kind: 'exileLibrary', faceDown: true, raw: sentence }, { kind: 'shuffleZonesIntoLibrary', zones: ['graveyard'], raw: sentence }];
   const jewel = sentence.match(/^that player draws (\w+) cards? and gains control of (?:this artifact|this permanent|this creature)\.?$/i);
   if (jewel && Number.isSafeInteger(toCount(jewel[1])) && toCount(jewel[1]) > 0)
     return [{ kind: 'draw', amount: toCount(jewel[1]), who: 'subjectController', raw: sentence }, { kind: 'passSelf', raw: sentence }];
@@ -7131,6 +7157,17 @@ export const parseEffectAtoms = (right) => {
   // controls; no exchange, the Drake is sacrificed.
   if(/^exchange control of this creature and up to one target creature an opponent controls\. If you don't or can't make an exchange, sacrifice this creature\. This ability still resolves if its target becomes illegal\.?$/i.test(wholeText))
     return [{kind:'exchangeSelfWithTarget',target:'creature an opponent controls',optional:true,sacrificeIfNone:true,raw:wholeText}];
+  // EDHREC cluster 153 — Hellcarver Demon: everything else sacrificed and the
+  // hand discarded, the top six exiled, and any number of them cast free
+  // (the rung: resolution.js, the resolution cast).
+  const hellcarver=wholeText.match(/^sacrifice all other permanents you control and discard your hand\. Exile the top (\w+) cards of your library\. You may cast any number of spells from among cards exiled this way without paying their mana costs\.?$/i);
+  if(hellcarver&&toCount(hellcarver[1])>0)return [{kind:'sacrificeOthersDiscardHand',raw:wholeText},{kind:'exileTopSelf',amount:toCount(hellcarver[1]),raw:wholeText},{kind:'castExiledThisWayFree',raw:wholeText}];
+  // Boldwyr Heavyweights: each opponent may search for a creature card to put
+  // onto the battlefield; each who searched shuffles (the search rung's walk).
+  if(/^each opponent may search their library for a creature card and put it onto the battlefield\. Then each player who searched their library this way shuffles\.?$/i.test(wholeText)){
+    const spec=parseSearchSpec('a creature','search their library for a creature card, put it onto the battlefield, then shuffle');
+    if(spec)return [{...spec,who:'each',scope:'opponents',optional:true,raw:wholeText}];
+  }
   // EDHREC cluster 151 — Old Stickfingers' cast trigger: reveal until X
   // creature cards, those to the graveyard, the rest to the bottom at random.
   if(/^reveal cards from the top of your library until you reveal X creature cards\. Put all creature cards revealed this way into your graveyard, then put the rest on the bottom of your library in a random order\.?$/i.test(wholeText))
@@ -9373,6 +9410,12 @@ const classifyClause = (clause, card, index) => {
   if (/^(?:this creature|~) can only attack alone\.?$/i.test(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
+  // EDHREC cluster 153 — the block requirement "All creatures able to block
+  // this creature do so" (Breaker of Armies; Lure's enchanted creature),
+  // claimed where the block plans read it (engine/blockRequirements.js).
+  if (LURE_CLAUSE.test(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
   // 0.8.0 S11 — "attacks each combat if able", claimed where the attack
   // declaration (engine/attackers.js) reads it.
   if (mustAttackServed(clause)) {
@@ -9851,6 +9894,8 @@ const withOwnBoundName = (a, card) => {
   const effects = a.effects.map(e => foreignBound(e, card) ? { kind: 'unparsed', raw: e.raw } : e);
   return { ...a, effects, confidence: effects.every(e => e.kind === 'unparsed') ? 'unparsed' : 'partial' };
 };
+// EDHREC cluster 153 — the block requirement (engine/blockRequirements.js).
+export const LURE_CLAUSE = /^all creatures able to block (?:this creature|~|enchanted creature|equipped creature) do so\.?$/i;
 export const compileAbilities = (card, statics) => [
   ...(statics?.get(card?.instanceId)?.losesAbilities ? [] : compilePrintedAbilities(card).map(a => withOwnBoundName(withOwnRansomOnly(a, card), card))),
   ...activeBorrowedAbilities(card, statics),
@@ -10472,6 +10517,9 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  // EDHREC cluster 153 — the defending player's exile choice (Bane of Bala
+  // Ged) and Hellcarver Demon's free casts: answered by their rungs.
+  'defenderExiles', 'castExiledThisWayFree',
   'storeDepartedCounters', 'moveSelfCounters', 'moveCounter', 'targetedStackCopy', 'exileUntil',
   // EDHREC cluster 145 (review) — discover is the discover rung's alone: a
   // pay gate paid into it (Digsite Conservator) and did nothing.
@@ -12067,7 +12115,25 @@ export const xBoundToTargetMv = (ability) =>
 export const soleVoidPlay = (ability) => ability?.kind === 'activated' && (ability.effects || []).length === 1 &&
   ability.effects[0].kind === 'voidPlay' ? ability.effects[0] : null;
 
+/**
+ * EDHREC cluster 153 — Hellcarver Demon's trigger: the sacrifices and the
+ * discard, the top N exiled, then any number of them cast free (served by
+ * resolution.js through the resolution cast).
+ */
+export const hellcarverShape = (ability) => {
+  const e = ability?.effects || [];
+  return e.length === 3 && e[0].kind === 'sacrificeOthersDiscardHand' && e[1].kind === 'exileTopSelf' && Number.isInteger(e[1].amount) && e[1].amount > 0 &&
+    e[2].kind === 'castExiledThisWayFree' ? { pre: e[0], exile: e[1] } : null;
+};
+/** EDHREC cluster 153 — the defending player's exile choice (Bane of Bala Ged). */
+export const soleDefenderExile = (ability) => {
+  const e = ability?.effects || [];
+  return ability?.kind === 'triggered' && e.length === 1 && e[0].kind === 'defenderExiles' && Number.isInteger(e[0].count) && e[0].count > 0 ? e[0] : null;
+};
+
 export const decisionServedActivated = (ability) => {
+  // EDHREC cluster 153 — Magus of the Wheel: the hand renewal resolves through its rung.
+  if (ability?.kind === 'activated' && ability.effects?.length === 1 && ability.effects[0].kind === 'handRenewal') return true;
   // EDHREC cluster 136 — Kefka's edict, then its transform.
   if (keepSacrificeRiderShape(ability)) return true;
   if(counterMovementShape(ability))return true;
@@ -12560,6 +12626,9 @@ export const decisionServedTrigger = (ability) => {
   if (ability?.kind === 'triggered' && soleDiscover(ability)) return true;
   // EDHREC cluster 147 — the punisher walk (engine/punisher.js).
   if (ability?.kind === 'triggered' && punisherShape(ability)) return true;
+  // EDHREC cluster 153 — Hellcarver Demon's free casts and Bane of Bala Ged's
+  // defending-player exile (resolution.js, engine/defenderExile.js).
+  if (ability?.kind === 'triggered' && (hellcarverShape(ability) || soleDefenderExile(ability))) return true;
   // EDHREC cluster 144 — an intervening "if" makes the trigger use the stack
   // (stackedEffectRequired), which serves the check, not an effect nobody
   // reads (Ocelot Pride's city's blessing, Witch of the Moors, Alesha).
@@ -13923,6 +13992,64 @@ export const toMutations = (ability, ctx = {}) => {
       case 'addTypeIt': {
         const take = [...out].reverse().find(m => m.type === 'GAIN_CONTROL');
         if (take) out.push({ type: 'ADD_PERMANENT_TYPES', controller: take.controller, types: e.types, cardIds: [take.cardId] });
+        break;
+      }
+      // EDHREC cluster 153 — the drawback creatures.
+      // Mindslicer (every seat still in the game, APNAP) and Hellcarver's own hand.
+      case 'discardHands': {
+        if (!state) break;
+        const seats = e.audience === 'all' ? apnapOrder(state).filter(s => !isEliminated(state, s)) : [asSeat(controller, 'ai')];
+        if (seats.length) out.push({ type: 'DISCARD_HANDS', subjects: seats.map(seat => ({ controller: seat })) });
+        break;
+      }
+      // Eater of Days.
+      case 'skipTurns':
+        if (Number.isSafeInteger(e.amount) && e.amount > 0) out.push({ type: 'SKIP_TURNS', controller, amount: e.amount, sourceName: (sourceCard?.originalCard || sourceCard)?.name || null });
+        break;
+      // Leveler and Inverter of Truth: the whole library to exile.
+      case 'exileLibrary': {
+        if (!state) break;
+        const seat = asSeat(controller, 'ai');
+        out.push({ type: 'EXILE_TOP', from: seat, amount: (state[zoneKey(seat, 'Library')] || []).length, all: true, ...(e.faceDown ? { faceDown: true } : {}) });
+        break;
+      }
+      // Worldgorger Dragon: every other permanent its controller controls,
+      // exiled and linked to this object (the return reads the link).
+      case 'exileOwnOthersLinked': {
+        const home = sourceCard?.originalCard || sourceCard;
+        if (!state || !home?.instanceId) break;
+        const seat = asSeat(controller, 'ai');
+        const others = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && c.instanceId !== home.instanceId).map(c => c.instanceId);
+        if (others.length) out.push({ type: 'DESTROY_ALL', filter: { side: seat, cardIds: others }, exile: true, linkedExile: linkedExileKey(home) });
+        break;
+      }
+      case 'returnLinkedExiled': {
+        const home = sourceCard?.originalCard || sourceCard;
+        if (!state || !home?.instanceId) break;
+        const key = linkedExileKey(home);
+        for (const seat of seatsOf(state)) for (const c of state[zoneKey(seat, 'Exile')] || []) {
+          if (c.linkedExile !== key) continue;
+          const owner = ownerOf(c, seat);
+          if (isEliminated(state, owner)) continue;
+          out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: owner });
+        }
+        break;
+      }
+      // Hellcarver Demon's first sentence.
+      case 'sacrificeOthersDiscardHand': {
+        const home = sourceCard?.originalCard || sourceCard;
+        if (!state) break;
+        const seat = asSeat(controller, 'ai');
+        const others = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && c.instanceId !== home?.instanceId).map(c => c.instanceId);
+        if (others.length) out.push({ type: 'SACRIFICE_ALL', filter: { side: seat, cardIds: others } });
+        out.push({ type: 'DISCARD_HANDS', subjects: [{ controller: seat }] });
+        break;
+      }
+      // Sting: the permanent this Equipment (or Aura) is attached to.
+      case 'untapHost': {
+        const home = sourceCard?.originalCard || sourceCard;
+        const live = state && home?.instanceId ? findPermanent(state, home.instanceId) : null;
+        if (live?.card.attachedTo && findPermanent(state, live.card.attachedTo)) out.push({ type: 'TAP_UNTAP_CARD', cardId: live.card.attachedTo, tapped: false });
         break;
       }
       // Alexios and Coveted Jewel: the event's player takes this permanent

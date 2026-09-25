@@ -1,7 +1,8 @@
-import {zoneKey} from './seats';
+import {zoneKey,allOf} from './seats';
+import {selfNamesOf} from './cardNames';
 import {blockTaxFor} from './blockCosts';
 import {attackersAimedAt} from './attackers';
-import {computeStatics} from './statics';
+import {computeStatics,hasLostAllAbilities} from './statics';
 import {effectiveTypeLine} from './replacements';
 import {blockPairError,menaceError,minBlockersFor} from '../services/combat';
 import {blockRoomFor,blockRoomError} from './combatLimits';
@@ -16,6 +17,22 @@ export const blockingContext=(state,defender)=>{
 export const currentBlockPlan=(state,defender)=>blockingContext(state,defender).blockers
  .filter(c=>c.blocking).map(c=>({blockerId:c.instanceId,attackerId:c.blocking}));
 const weight=card=>Math.max(0,Number(card.mustBlockThisTurn)||0);
+// EDHREC cluster 153 — "All creatures able to block this creature do so"
+// (Breaker of Armies), and an attachment's "… enchanted/equipped creature do
+// so" (Lure): each is a requirement on every creature able to block that
+// attacker, obeyed only by blocking IT (CR 509.1c) — counted per pair.
+const LURE_ATTACHED=/\ball creatures able to block (?:enchanted|equipped) creature do so\b/i;
+const lureSelf=card=>{
+ const names=selfNamesOf(card).map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+ return new RegExp(`\\ball creatures able to block (?:this creature|~${names.map(n=>`|${n}`).join('')}) do so\\b`,'i').test(card?.rulesText||'');
+};
+export const lureCount=(state,attacker,map)=>{
+ if(!attacker)return 0;
+ const own=!hasLostAllAbilities(map,attacker)&&lureSelf(attacker)?1:0;
+ const attached=allOf(state,'Battlefield').filter(c=>!c.phasedOut&&c.attachedTo===attacker.instanceId&&LURE_ATTACHED.test(c.rulesText||'')).length;
+ return own+attached;
+};
+const pairScore=(state,map,blocker,attacker)=>weight(blocker)+(attacker?lureCount(state,attacker,map):0);
 
 // Search only required blockers. Optional blockers are needed only to finish
 // a lone menace block; matching those helpers avoids enumerating whole boards.
@@ -25,9 +42,11 @@ export const requiredBlockPlan=(state,defender)=>{
  const {room}=blockRoomFor(state,defender,map);
  // CR 509.1c: no obligation to pay a blocking cost, including for a helper.
  if(blockTaxFor(state)>0)return {score:0,assignments:[]};
+ const lures=new Map(attackers.map(a=>[a.instanceId,lureCount(state,a,map)]));
+ const lure=a=>lures.get(a.instanceId)||0;
  const eligible=blockers.map(card=>({card,targets:attackers.filter(a=>legal(card,a))}));
- const required=eligible.filter(e=>weight(e.card)&&e.targets.length).sort((a,b)=>a.targets.length-b.targets.length||weight(b.card)-weight(a.card));
- const upper=required.reduce((n,e)=>n+weight(e.card),0);let best={score:0,assignments:[]};
+ const required=eligible.filter(e=>e.targets.length&&(weight(e.card)||e.targets.some(lure))).sort((a,b)=>a.targets.length-b.targets.length||weight(b.card)-weight(a.card));
+ const upper=required.reduce((n,e)=>n+weight(e.card)+Math.max(0,...e.targets.map(lure)),0);let best={score:0,assignments:[]};
  const complete=(plan,remaining=[])=>{
   const used=new Set(plan.map(p=>p.blockerId)),counts=new Map();
   for(const p of plan)counts.set(p.attackerId,(counts.get(p.attackerId)||0)+1);
@@ -52,13 +71,13 @@ export const requiredBlockPlan=(state,defender)=>{
   // Prune here instead of exploring every subset of an impossible board.
   if(!complete(plan,required.slice(index)))return;
   if(index===required.length){const result=complete(plan);if(!result)return;
-   const total=result.reduce((n,p)=>n+weight(blockers.find(c=>c.instanceId===p.blockerId)),0);
+   const total=result.reduce((n,p)=>n+weight(blockers.find(c=>c.instanceId===p.blockerId))+lure(attackers.find(c=>c.instanceId===p.attackerId)),0);
    if(total>best.score)best={score:total,assignments:result};return;
   }
-  const remaining=required.slice(index).reduce((n,e)=>n+weight(e.card),0);
+  const remaining=required.slice(index).reduce((n,e)=>n+weight(e.card)+Math.max(0,...e.targets.map(lure)),0);
   if(score+remaining<=best.score)return;
   const {card,targets}=required[index];
-  for(const attacker of targets)visit(index+1,[...plan,{blockerId:card.instanceId,attackerId:attacker.instanceId}],score+weight(card));
+  for(const attacker of targets)visit(index+1,[...plan,{blockerId:card.instanceId,attackerId:attacker.instanceId}],score+weight(card)+lure(attacker));
   visit(index+1,plan,score);
  };
  visit(0,[],0);return best;
@@ -71,7 +90,7 @@ export const blockPlanProblem=(state,defender,plan)=>{
  }
  {const capped=blockRoomError(state,defender,plan.length);if(capped)return capped;}
  for(const attacker of attackers){const error=menaceError(attacker,plan.filter(p=>p.attackerId===attacker.instanceId).length,map);if(error)return error;}
- const score=plan.reduce((n,p)=>n+weight(blockers.find(c=>c.instanceId===p.blockerId)),0);
+ const score=plan.reduce((n,p)=>n+pairScore(state,map,blockers.find(c=>c.instanceId===p.blockerId),attackers.find(c=>c.instanceId===p.attackerId)),0);
  if(score<requiredBlockPlan(state,defender).score)return 'More creatures are required to block if able. Assign blocks that satisfy as many blocking requirements as possible.';
  return null;
 };

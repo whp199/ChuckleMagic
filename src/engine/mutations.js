@@ -1902,8 +1902,8 @@ const wipeFilterMatcher = (state, filter, statics) => (c) => {
 };
 // Indestructible saves a permanent from DESTRUCTION, never from exile —
 // which is exactly why Farewell is played over a Wrath.
-const wipeSurvivor = (c, mut, statics) => mut.type !== 'SACRIFICE_ALL' && mut.exile !== true &&
-  ((mut.filter || {}).excludeIndestructible !== false) && hasKeywordWithStatics(c, 'indestructible', statics);
+const wipeSurvivor = (c, mut, statics) => (mut.type === 'SACRIFICE_ALL' && cantBeSacrificed(c)) || (mut.type !== 'SACRIFICE_ALL' && mut.exile !== true &&
+  ((mut.filter || {}).excludeIndestructible !== false) && hasKeywordWithStatics(c, 'indestructible', statics));
 
 /**
  * EDHREC cluster 139 — what a DESTROY_ALL / SACRIFICE_ALL would take, read
@@ -4138,17 +4138,29 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // so the cards land in the owner's exile while `castPermission.by`
         // records who may cast them — the two are routinely different
         // (Villainous Wealth exiles THEIR cards for YOU to cast).
+        // EDHREC cluster 153 — "you skip your next two turns" (Eater of Days):
+        // counted per seat, spent where a turn would begin (engine/phases.js).
+        case 'SKIP_TURNS': {
+          const seat = asSeat(mut.controller || controller, 'ai');
+          const n = Math.max(0, Number(mut.amount) || 0);
+          if (n === 0 || !atTable(updated, seat)) break;
+          updated.turnSkips = { ...(updated.turnSkips || {}), [seat]: (Number(updated.turnSkips?.[seat]) || 0) + n };
+          logs.push(`${labelFor(seat)} will skip their next ${n === 1 ? 'turn' : `${n} turns`}${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         case 'EXILE_TOP': {
           const from = asSeat(mut.from || controller, 'ai');
           const libKey = zoneKey(from, 'Library');
           const exKey = zoneKey(from, 'Exile');
-          const n = Math.max(0, mut.amount ?? 0);
           const lib = updated[libKey] || [];
+          // EDHREC cluster 153 — the whole library (Leveler), face down when
+          // printed (Inverter of Truth).
+          const n = mut.all ? lib.length : Math.max(0, mut.amount ?? 0);
           if (n === 0 || lib.length === 0) {
             logs.push(`${labelFor(from)} exiles nothing${lib.length === 0 ? ' — the library is empty' : ''}.`);
             break;
           }
-          const taken = lib.slice(0, n);
+          const taken = lib.slice(0, n).map(c => (mut.faceDown ? { ...c, faceDown: true } : c));
           updated[libKey] = lib.slice(taken.length);
           const permission = mut.castPermission
             ? { ...mut.castPermission, maxMv: mut.castPermission.maxMv ?? null }
@@ -4167,7 +4179,9 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               ? { ...c, castPermission: permission }
               : c)
           ];
-          logs.push(`${labelFor(from)} exiles ${taken.length} card(s) from the top of their library: ${taken.map(c => `"${c.name}"`).join(', ')}.`);
+          logs.push(mut.all
+            ? `${labelFor(from)} exiles their library (${taken.length} card${taken.length === 1 ? '' : 's'})${mut.faceDown ? ' face down' : ''}.`
+            : `${labelFor(from)} exiles ${taken.length} card(s) from the top of their library${mut.faceDown ? ' face down' : `: ${taken.map(c => `"${c.name}"`).join(', ')}`}.`);
           exiledFromZones.push(from);   // 0.7.6 V1 — batched, fired below
           if (permission) {
             const castable = updated[exKey].filter(c => c.castPermission === permission).map(c => c.name);
@@ -5761,7 +5775,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
                 const owner = ownerOf(c, side);
                 const destKey = zoneKey(owner, exiling ? 'Exile' : 'Graveyard');
                 // EDHREC cluster 64 — the turn it reached the graveyard from the battlefield (Thrilling Encore).
-                updated[destKey] = [...(updated[destKey] || []), exiling ? (mut.exile === true ? c : deathExileCard(beforeWipe, c, side)) : { ...c, graveyardFromBattlefieldTurn: turnOrdinal(beforeWipe) }];
+                // EDHREC cluster 153 — an exile linked to its source (Worldgorger
+                // Dragon), which the source's return reads.
+                const exiled = exiling ? (mut.exile === true ? c : deathExileCard(beforeWipe, c, side)) : null;
+                updated[destKey] = [...(updated[destKey] || []), exiling ? (mut.linkedExile ? { ...exiled, linkedExile: mut.linkedExile } : exiled) : { ...c, graveyardFromBattlefieldTurn: turnOrdinal(beforeWipe) }];
                 logs.push(`"${c.name}" is ${exiling ? 'exiled' : sacrificing?'sacrificed and moves':'destroyed and moves'} to ${labelFor(owner)}'s ${exiling ? 'Exile' : 'Graveyard'}.`);
               }
               casualties.push({ card: c, side, exiling });

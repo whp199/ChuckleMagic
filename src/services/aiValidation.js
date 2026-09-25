@@ -1304,6 +1304,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   REMEMBER_ENTRY_LIFE_LOSS  EDHREC cluster 149: Soulgorger Orgg's entry only; a model minting one would bank any life total for the leaves-the-battlefield gain.
       //   NO_COMBAT_DAMAGE   EDHREC cluster 149: Master of Cruelties' rider only; a model minting one would switch off any creature's combat damage.
       //   REVEAL_UNTIL_COUNT EDHREC cluster 151: Old Stickfingers' cast trigger only; a model minting one would mill a library at will.
+      //   SKIP_TURNS         EDHREC cluster 153: Eater of Days' entry only; a model minting one would take a seat's turns away.
       //   GRANT_FLASH_UNTIL_NEXT_TURN  EDHREC cluster 132: Teferi's +1 only; a model minting it would cast sorceries at instant speed for free.
       //   GRANT_FLASHBACK    EDHREC cluster 133: Snapcaster Mage, Flashback and Past in Flames only; a model minting it would recast its graveyard.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,

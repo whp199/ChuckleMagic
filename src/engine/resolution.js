@@ -109,6 +109,7 @@ import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
 import {graveyardTokenCopyShape} from './graveyardTokenCopy';
 import { resolveHandRenewal } from './handRenewal';
+import { resolveDefenderExile } from './defenderExile';
 import { resolveConnive } from './connive';
 import { counterTargetSpec } from './counterTargets';
 // Stack resolution engine (pure part). The component layer calls
@@ -173,7 +174,7 @@ import {
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
-  soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher,
+  soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
@@ -2405,7 +2406,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (loot) return resolveHandRenewal(state, item, loot, ctx);
   // EDHREC — connive (Ledger Shredder): draw, the discard pick, the counter.
   if (card.isTrigger && soleConnive(zoneAbility)) return resolveConnive(state, item, ctx);
-  if (card.isTrigger && zoneAbility?.effects?.length === 1 && zoneAbility.effects[0].kind === 'handRenewal') {
+  // EDHREC cluster 153 — and an activated ability's (Magus of the Wheel).
+  if ((card.isTrigger || card.isAbility) && zoneAbility?.effects?.length === 1 && zoneAbility.effects[0].kind === 'handRenewal') {
     return resolveHandRenewal(state, item, zoneAbility.effects[0], ctx);
   }
   if(card.isTrigger&&zoneAbility?.effects?.length===1&&zoneAbility.effects[0].kind==='exileGraveyardCopySelf'){
@@ -3256,6 +3258,23 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return { handled: true, state: next };
   }
 
+  // EDHREC cluster 153 — Hellcarver Demon: everything else sacrificed and the
+  // hand discarded, the top N exiled, then any number of those cast free.
+  if (card.isTrigger && hellcarverShape(card.ability)) {
+    const { pre, exile } = hellcarverShape(card.ability);
+    const original = card.originalCard || card;
+    const exiledIds = (state[zoneKey(controller, 'Library')] || []).slice(0, exile.amount).map(c => c.instanceId);
+    const muts = [...toMutations({ effects: [pre] }, { controller, sourceCard: original, state }), { type: 'EXILE_TOP', from: controller, amount: exile.amount }];
+    const applied = applyMutations(state, muts, controller, { ...ctx, resolvingCard: null, deferTriggerAnnouncement: true, forceStackTriggers: true });
+    const cards = allOf(applied, 'Exile').filter(c => exiledIds.includes(c.instanceId));
+    const begun = beginExiledResolutionCast(applied, item, cards, { multiple: true });
+    return { handled: true, state: seatIsAi(applied, controller) ? resolveAutomaticCastChoice(begun, ctx) : begun };
+  }
+  // …and Bane of Bala Ged: the defending player exiles permanents of their choice.
+  if (card.isTrigger && soleDefenderExile(card.ability)) {
+    return { handled: true, state: resolveDefenderExile(state, item, soleDefenderExile(card.ability), ctx) };
+  }
+
   // EDHREC cluster 152 — Gilded Drake: "exchange control of this creature and
   // up to one target creature an opponent controls. If you don't or can't
   // make an exchange, sacrifice this creature. This ability still resolves if
@@ -4000,7 +4019,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     });
     const ksAbility = abilities.find(a => soleKeepSacrifice(a));
     if (ksAbility) {
-      const ks = soleKeepSacrifice(ksAbility);
+      // EDHREC cluster 153 — "sacrifice that many permanents" (Phyrexian
+      // Negator): the number the event carried (the damage it was dealt).
+      const printedKs = soleKeepSacrifice(ksAbility);
+      const ks = printedKs.sacrificeFrom === 'eventAmount'
+        ? { ...printedKs, sacrifice: Math.max(0, eventAmountOf(item.triggerContext.eventType, item.triggerContext.payload, ksAbility) || 0) }
+        : printedKs;
       // 0.6.7 M2 — the shared pool answer, and the filter is not always
       // `creature`: Earth-Cult Elemental says `permanent`.
       const shape = { ...ks, filter: ks.filter || 'creature' };
@@ -6727,7 +6751,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // pre-atom of the human's own request when a human is at the table (the
       // table applies a rung's request, never its state), inline otherwise.
       if (spec.who === 'each') {
-        const seats = apnapOrder(state);
+        // EDHREC cluster 153 — "each opponent may search" (Boldwyr
+        // Heavyweights): the controller's opponents only.
+        const seats = spec.scope === 'opponents' ? apnapOrder(state).filter(s => opponentsOf(state, controller).includes(s)) : apnapOrder(state);
         const human = seats.find(s => seatIsHuman(state, s)) || null;
         const policies = seats.filter(s => s !== human).map(s => policySearchMutation(s, spec, sourceName));
         if (human) return { handled: true, requests: [humanRequest(human, [...riderMutations, ...policies])] };

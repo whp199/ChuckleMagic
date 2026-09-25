@@ -1,5 +1,26 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.32.0: cluster 153 — drawback creatures
+(2026-09-25).** [The milestone](milestones/edhrec-drawbacks-153.md):
+- **Negator and Mindslicer.** "sacrifice that many permanents" (the damage
+  event's number, read by the keep-sacrifice rung); "each player discards
+  their hand".
+- **Eater of Days.** SKIP_TURNS and `turnSkips` (a mirror key), spent in
+  `nextTurnOf` wherever the seat's turn — an extra one too — would begin.
+- **Leveler, Inverter of Truth, Worldgorger Dragon.** The library exiled
+  (face down); the linked exile and its return to the owners.
+- **Bane of Bala Ged.** `engine/defenderExile.js`, the defending player's
+  choice. **Breaker of Armies.** The Lure requirement per blocker–attacker
+  pair in `engine/blockRequirements.js`.
+- **Hellcarver Demon, Boldwyr Heavyweights, Magus of the Wheel, Sting.** The
+  free resolution cast, the opponents' search walk, the activated wheel, and
+  "untap equipped/enchanted creature".
+
+Validation: 12,542 passing tests plus one expected failure across 679 files
+(16 new). The fixed audit is unchanged at 980/1,000 and 1,786/1,825; the live
+top 3,000 reads 2,464/3,000 and 4,856/5,933. Drive:
+scripts/drive-drawbacks-153.mjs. Next: release 0.33.0.
+
 **Development checkpoint after 0.32.0: cluster 152 — control changes
 (2026-09-25).** [The milestone](milestones/edhrec-control-152.md):
 - **The anchor.** A plain "gain control of target creature" lasts after its

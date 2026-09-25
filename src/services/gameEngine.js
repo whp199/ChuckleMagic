@@ -521,6 +521,8 @@ export const upcomingTurn = (state) => {
   const logs = next.skipped.map(r => skippers.has(r.id)
     ? `[Turn] ${labelFor(r.seat)} skips the extra turn${r.source ? ` from "${r.source}"` : ''} ("${skippers.get(r.id).name}").`
     : `[Turn] ${labelFor(r.seat)}'s extra turn${r.source ? ` from "${r.source}"` : ''} is not taken — that player has left the game.`);
+  // EDHREC cluster 153 — the turns a pending "skip your next turn" took.
+  logs.push(...(next.turnsSkipped || []).map(r => `[Turn] ${labelFor(r.seat)} skips ${r.extra ? 'an extra turn' : 'their turn'}.`));
   return { ...next, logs };
 };
 
@@ -763,6 +765,9 @@ export const progressPhase = (state) => {
     newLogs.push(...upcoming.logs);
     // Set only now: the sweeps above read the turn that is ending.
     updatedState.extraTurns = upcoming.extraTurns;
+    // EDHREC cluster 153 — the skips the turn about to begin spent.
+    if (Object.keys(upcoming.turnSkips || {}).length) updatedState.turnSkips = upcoming.turnSkips;
+    else delete updatedState.turnSkips;
     if (upcoming.currentExtraTurn) updatedState.currentExtraTurn = upcoming.currentExtraTurn;
     else delete updatedState.currentExtraTurn;
 
