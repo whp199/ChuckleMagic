@@ -1,5 +1,29 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.31.0: cluster 147 — the punishers and the
+Courts' monarch branch (2026-09-25).** [The milestone](milestones/edhrec-punisher-147.md):
+- **The punishers.** `engine/punisherParse.js` (a leaf) reads "… loses N life
+  / deals N damage … unless they sacrifice a <type> or discard N cards",
+  "Repeat the following process X times.", "Then for each <kind> counter on
+  it,"; the `punisher` atom is rung-only (`punisherShape`: the punisher last
+  after emitting pre-effects; a spell escape); `engine/punisher.js` walks
+  rounds × APNAP seats — the human via a resumable 'options' then 'cards'
+  request (resumer `punisher`, the next question parked by settle), engine
+  seats via `punisherPolicy` — and applies each round's choices together.
+  Torment of Hailfire, Painful Quandary, Tergrid's Lantern, Rottenmouth
+  Viper, Court of Ambition, Mogis.
+- **The monarch branch.** `engine/conditionBranches.js`: ". If you're the
+  monarch, … instead" / "Then if you're the monarch, …" onto
+  `ability.conditionBranches`; asked at resolution; the variant (stamped
+  `conditionHolds`, also on originalCard for re-matches) re-enters the rungs.
+  Court of Grace, Court of Ambition.
+- **Review.** The walk's players are `facingSeats` (registered in mirror.js
+  SIDE_VALUE_KEYS — an ai2/ai3 walk resolved on its seat view had punished
+  its caster); rounds and pre-effects apply with `punisherDeferred` (triggers
+  stacked, announcement and SBAs deferred to `finish`); each question has its
+  own `payload.index`; a departed seat is walked past; the rung re-matches
+  the curse scan's ability-less items (Torment of Scarabs).
+
 **Development checkpoint after 0.31.0: cluster 146 — the Nth time an
 ability resolves (2026-09-24).** [The milestone](milestones/edhrec-nth-146.md):
 - **The count.** `engine/nthResolution.js`: `nthResolutionClause` splits "If

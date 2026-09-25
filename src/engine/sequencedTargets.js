@@ -350,6 +350,13 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat).sort((a,b)=>worth(b.instanceId)-worth(a.instanceId))[0];
     return pick?{targetCardId:pick.instanceId}:null;
   }
+  // EDHREC cluster 147 — a punisher at a target player (Tergrid's Lantern):
+  // the opponent with the least life, who pays the most for it.
+  if(zoneSpec?.zone==='players'&&(ability?.effects||[]).some(e=>e.kind==='punisher')){
+    const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat)
+      .sort((a,b)=>(Number(state[a.instanceId+'Life'])||0)-(Number(state[b.instanceId+'Life'])||0))[0];
+    return pick?{targetCardId:pick.instanceId}:null;
+  }
   if(zoneSpec?.zone==='players') {
     const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat && (state[c.instanceId+'Library']||[]).length>0)
       .sort((a,b)=>state[a.instanceId+'Library'].length-state[b.instanceId+'Library'].length)[0];

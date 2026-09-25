@@ -8,6 +8,8 @@ import {resolveMillSelection} from './millSelectionResolution';
 import {anthemEmblemShape,addAnthemEmblem} from './anthemEmblem';
 import { soleDiscover, discoverAmount, beginDiscoverResolution, discoverOnceSpent, spendDiscoverOnce, largerDiscoverWaits, discoverMayRequest } from './discover';
 import { nthResolutionStamp, applyNthResolutionStamp, nthResolutionAbility, nthResolutionLine, carryNthResolutionStamp, countedOutsideRungs } from './nthResolution';
+import { resolvePunisher, punisherDeferred } from './punisher';
+import { conditionHolds, conditionBranchAbility } from './conditionBranches';
 import {consultationForItem,resolveConsultation} from './consultationResolution';
 import {extraVillainousChoices,resolveRepeatedVillainous} from './villainousRepeat';
 import {targetedCopyShape} from './targetedCopyShape';
@@ -173,7 +175,7 @@ import {
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
   soleLookPick, diceTable, diceRowFor, modalAbilityClause, modalAbilityTargetSpecs,
   soleAnyTargetDamage, soleTargetPlayerDrawLose, soleGraveyardCastWindow, soleFightPumpAbility, predationShape, countXPermanents, sacrificePool, sacrificeCountFor,
-  soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana,
+  soleAnyColorMana, preferredManaColor, MAY_GATE_PICKER_KINDS, splitAtCondition, leadingAnyColorMana, punisherShape,
   soleTapXPump, soleDamageScryX,
   // 0.7.19 — the impulse-exile cluster's shapes. Every one of them is the SAME
   // answer `decisionServedTrigger` / `decisionServedActivated` and
@@ -2054,6 +2056,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // then resolve the ability as it is this time through the rungs below. A
   // resolution the rungs hand back (a target still to choose) or that fizzles
   // is not counted.
+  // EDHREC cluster 147 — "If you're the monarch, … instead" (the Courts,
+  // engine/conditionBranches.js): asked as the ability resolves; the ability
+  // resolves as it is this time through the rungs below.
+  if (card.isTrigger && card.ability?.conditionBranches?.length) {
+    const holds = card.ability.conditionBranches.every(b => conditionHolds(state, controller, b.condition));
+    const chosenItem = { ...item, card: { ...card, ability: conditionBranchAbility(card.ability, holds),
+      ...(card.originalCard ? { originalCard: { ...card.originalCard, conditionHolds: holds } } : {}) } };
+    return resolveScriptedItem({ ...state, stack: (state.stack || []).map(i => i.instanceId === item.instanceId ? chosenItem : i) }, chosenItem, rawCtx);
+  }
   if (card.isTrigger && card.ability?.nthResolution?.length) {
     const { ordinal, mutation } = nthResolutionStamp(state, item);
     const chosenItem = { ...item, card: { ...card, ability: nthResolutionAbility(card.ability, ordinal),
@@ -3016,6 +3027,30 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const next = beginDiscoverResolution(spendDiscoverOnce(state, item, discoverAtom), item, amount, { rider: discoverAtom.rider || null });
     if (!next.pendingResolutionCast || seatIsHuman(next, controller)) return { handled: true, state: next };
     return { handled: true, state: resolveAutomaticCastChoice(next, ctx) };
+  }
+  // EDHREC cluster 147 — the punishers (engine/punisher.js): the effects
+  // printed before it first (Rottenmouth Viper's blight counter), then each
+  // player facing it chooses, round by round.
+  // (a trigger the curse scan stacks carries no ability — Torment of
+  // Scarabs' "enchanted player's upkeep" — and is re-matched off its card)
+  const punisherAbility = card.isTrigger ? (card.ability || (card.originalCard && item.triggerContext?.eventType
+      ? matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, { controller, state,
+        subjectController: item.triggerContext.subjectController || controller, subject: item.triggerContext.subject || null,
+        ...(item.triggerContext.payload || {}) }).find(a => punisherShape(a)) : null))
+    : card.isAbility ? card.ability
+    : (compiledSpellEffects(card).length === 1 ? compiledSpellEffects(card)[0] : null);
+  const punisher = punisherAbility ? punisherShape(punisherAbility) : null;
+  if (punisher) {
+    const source = card.originalCard || card;
+    // Rottenmouth Viper's "put a blight counter on it": on the object that
+    // triggered, not on a new one that left and came back (CR 400.7).
+    const live = findPermanent(state, source.instanceId)?.card;
+    const sameObject = !!live && (live.enteredAt ?? null) === (source.enteredAt ?? null);
+    const preAtoms = punisher.pre.filter(e => sameObject || e.kind !== 'counter');
+    const pre = preAtoms.length ? toMutations({ effects: preAtoms }, { controller, sourceCard: source, targetId: null, state,
+      subject: item.triggerContext?.subject || null, subjectController: item.triggerContext?.subjectController || null }) : [];
+    const next = pre.length ? applyMutations(state, pre, controller, punisherDeferred(ctx)) : state;
+    return resolvePunisher(next, item, punisher.atom, ctx);
   }
   if (card.isTrigger && card.rebound) {
     const candidate = reboundCard(state, card.rebound);

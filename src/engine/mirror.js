@@ -141,7 +141,9 @@ export const SIDE_VALUE_KEYS = new Set([
   'slotSeat',
   // EDHREC cluster 141 — who a damage event hit (a seat, or a permanent's
   // id) and the seat an event named ("that player").
-  'damagedId', 'damaged'
+  'damagedId', 'damaged',
+  // EDHREC cluster 147 — the players a punisher walk asks (engine/punisher.js).
+  'facingSeats'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

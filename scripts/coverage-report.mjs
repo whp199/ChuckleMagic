@@ -657,6 +657,8 @@ const classify = (card, engine) => {
     }
     // EDHREC cluster 145 — discover (Hit the Mother Lode): the discover rung.
     if (compiled.length === 1 && engine.abilities.soleDiscover?.(compiled[0])) return { bucket: 'spellExecutes', executable: true };
+    // EDHREC cluster 147 — a punisher spell (Torment of Hailfire): the punisher rung.
+    if (compiled.length === 1 && engine.abilities.punisherShape?.(compiled[0])) return { bucket: 'spellExecutes', executable: true };
     if (compiled.some(emits)) return { bucket: 'spellExecutes', executable: true };
     // Parses cleanly but produces nothing the applier can run — a UI-driven
     // effect with no rung to service it. Honest to call this not executable.
@@ -1214,6 +1216,8 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && A.soleHandRenewal?.(A.compiledSpellEffects(card))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 145 — discover (Hit the Mother Lode): the discover rung.
     if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.soleDiscover?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
+    // EDHREC cluster 147 — a punisher spell (Torment of Hailfire): the punisher rung.
+    if (a.kind === 'spell' && A.compiledSpellEffects(card).length === 1 && A.punisherShape?.(A.compiledSpellEffects(card)[0])) return { text, served: true, by: 'decision' };
     // EDHREC — the counter-unless-pay tax.
     if (a.kind === 'spell' && A.compiledSpellEffects(card)?.[0]?.effects?.[0]?.kind === 'counterUnlessPay') return { text, served: true, by: 'decision' };
     // EDHREC — the fight spells and the target-power sweep (engine/fight.js).
@@ -1333,10 +1337,10 @@ const classifyFaceAbilities = (card, engine) => {
   // EDHREC cluster 146 — "If this is the second time this ability has
   // resolved this turn, …": served only when every way it can resolve is.
   const rows = abilities.map((a, i) => {
-    const variants = A.nthResolutionVariants?.(a);
+    const variants = A.nthResolutionVariants?.(a) || A.conditionBranchVariants?.(a);
     if (!variants) return rowOf(a, i);
     const each = variants.map(v => rowOf(v, i)), dead = each.find(r => !r.served);
-    return dead ? { ...each[0], served: false, by: dead.by } : { ...each[0], by: 'nth resolution' };
+    return dead ? { ...each[0], served: false, by: dead.by } : { ...each[0], by: a.nthResolution ? 'nth resolution' : 'monarch branch' };
   }).concat(extras);
   // The survey past the fixed top 1,000 clusters dead rows by mechanism, and
   // the 70-character `text` cuts the clause it needs to read.

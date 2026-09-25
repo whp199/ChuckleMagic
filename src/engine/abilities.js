@@ -147,9 +147,12 @@ import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
 import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
 import { nthResolutionClause, nthResolutionVariants, nthResolutionAbility } from './nthResolution';
 import { manaRetentionOf } from './manaRetention';
+import { punisherAtomOf, repeatedPunisherOf, perCounterPunisherOf } from './punisherParse';
+import { conditionBranchClause, conditionBranchAbility, conditionBranchVariants } from './conditionBranches';
 import { cascadeGrantOf } from './resolutionCast';
 export { soleDiscover } from './discover';
 export { nthResolutionVariants } from './nthResolution';
+export { conditionBranchVariants } from './conditionBranches';
 import { attachedActivatedGrantsOf } from './grantedActivations';
 import { attachTransformServed } from './statics';
 import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsAi, allOf, seatOfPermanent, labelFor, isSeatId, findPermanent } from './seats';
@@ -6184,6 +6187,10 @@ const parseVillainousOption = (text) => {
  */
 const parseSentence = (sentence, depth = 0) => {
   if(/^put your commander into your hand from the command zone\.?$/i.test(sentence))return [{kind:'commanderToHand',raw:sentence}];
+  // EDHREC cluster 147 — the punishers (engine/punisherParse.js): "… loses N
+  // life unless they discard a card", and one per counter (Rottenmouth Viper).
+  const punisher = punisherAtomOf(sentence) || perCounterPunisherOf(sentence);
+  if (punisher) return [{ ...punisher, raw: sentence }];
   // EDHREC cluster 143 — "You get an emblem with "…"": taken only when the
   // engine reads the quote (quotedEmblemServed); otherwise the enactor's.
   const emblemText = quotedEmblemText(sentence);
@@ -6773,6 +6780,10 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  // EDHREC cluster 147 — "Repeat the following process X times. Each
+  // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
+  const repeatedPunisher = repeatedPunisherOf(wholeText);
+  if (repeatedPunisher) return [{ ...repeatedPunisher, raw: wholeText }];
   // The library reference belongs to the whole shuffle/exile instruction.
   if (/^shuffle your library, then exile the top card\. Until end of turn, you may play that card without paying its mana cost\.?$/i.test(wholeText))
     return [{kind:'shuffle'},{kind:'exileTopSelf',amount:1},{kind:'playExiledWindow',duration:'endOfTurn',verb:'play',free:true}];
@@ -8010,7 +8021,26 @@ const withNthResolution = (ability, nth, clause) => {
   return { ...ability, raw: clause, nthResolution: branches };
 };
 
+// EDHREC cluster 147 — the monarch branch ("If you're the monarch, …
+// instead"), parsed beside the ability compiled without it; any branch not
+// read leaves the whole ability unread.
+const withConditionBranches = (ability, branched, clause) => {
+  if (ability?.kind !== 'triggered' || (ability.effects || []).some(e => e.kind === 'unparsed'))
+    return { ...ability, raw: clause, effects: [{ kind: 'unparsed', raw: clause }], confidence: 'unparsed' };
+  const branches = branched.branches.map(b => ({ ...b, effects: parseEffectAtoms(b.text) }));
+  if (branches.some(b => !b.effects.length || b.effects.some(e => e.kind === 'unparsed')))
+    return { ...ability, raw: clause, effects: [{ kind: 'unparsed', raw: clause }], confidence: 'unparsed' };
+  return { ...ability, raw: clause, conditionBranches: branches };
+};
+
 const classifyClause = (clause, card, index) => {
+  const branched = !nthResolutionClause(clause) && conditionBranchClause(clause);
+  if (branched) {
+    // A card stamped with the answer its resolution read (`conditionHolds`)
+    // compiles as that resolution, so a rung that re-matches reads the same.
+    const full = withConditionBranches(classifyClause(branched.baseClause, card, index), branched, clause);
+    return typeof card?.conditionHolds === 'boolean' && full.conditionBranches ? conditionBranchAbility(full, card.conditionHolds) : full;
+  }
   const nth = nthResolutionClause(clause);
   if (nth) {
     // A card stamped with the count it is resolving for (the counting rung's
@@ -10200,6 +10230,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // EDHREC cluster 145 (review) — discover is the discover rung's alone: a
   // pay gate paid into it (Digsite Conservator) and did nothing.
   'discover',
+  // EDHREC cluster 147 — the punisher walk (engine/punisher.js).
+  'punisher',
   // EDHREC cluster 140 — the resolution-time sacrifice gate (engine/sacrificeGate.js).
   'sacrificeGate',
   // EDHREC cluster 127 — the void-counter play (Dauthi Voidwalker).
@@ -10449,6 +10481,8 @@ export const compiledSpellEffects = (card) => {
   if (abilities.length === 1 && (abilities[0].effects || []).length === 1 && abilities[0].effects[0].kind === 'graveyardVariableReturn') return abilities;
   // EDHREC cluster 145 — a sole discover (Hit the Mother Lode) escapes for the discover rung.
   if (abilities.length === 1 && soleDiscover(abilities[0])) return abilities;
+  // EDHREC cluster 147 — a punisher spell (Torment of Hailfire) escapes for the punisher rung.
+  if (abilities.length === 1 && punisherShape(abilities[0])) return abilities;
   // EDHREC cluster 112 — the tempting offer (Tempt with Discovery) escapes for
   // its rung, engine/temptingOffer.js, which asks each opponent and searches.
   if (soleTemptingOffer(abilities)) return abilities;
@@ -10602,6 +10636,8 @@ const TARGETING_KINDS = {
   destroyOrExileType: specFor,
   destroyAndLoseStats:e=>({...specFor(e),battlefieldIdentity:true}),
   damageUnlessSacrifice: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
+  // EDHREC cluster 147 — "Target player loses 3 life unless …" (Tergrid's Lantern).
+  punisher: e => (e.who === 'target' ? { zone: 'players', ...(e.opponentOnly ? { opponentOnly: true } : {}), hint: e.opponentOnly ? 'opponent' : 'player', legal: () => false } : null),
   millPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
   // EDHREC cluster 128 — Ulamog, the Defiler's "target opponent", Emrakul, the World Anew's "target player".
   exileTopHalfTarget: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
@@ -11827,6 +11863,8 @@ export const decisionServedActivated = (ability) => {
   // EDHREC cluster 145 (review) — an activated discover (Quintorius Kand's
   // −3, Buried Treasure): the discover rung takes ability items too.
   if (['activated', 'loyalty'].includes(ability?.kind) && soleDiscover(ability)) return true;
+  // EDHREC cluster 147 — an activated punisher (Tergrid's Lantern).
+  if (['activated', 'loyalty'].includes(ability?.kind) && punisherShape(ability)) return true;
   if (ability?.kind !== 'activated') return false;
   if (ability.effects?.length===1 && ['playerSequence','revealEntrySelfDamage','damagedPlayerWipe'].includes(ability.effects[0].kind)) return true;
   if (soleRollTokensPass(ability)) return true;
@@ -12184,7 +12222,8 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
+export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+  !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
   ability?.interveningIf?.kind === 'noManaSpent' || !!soleConnive(ability) ||
@@ -12249,6 +12288,8 @@ export const decisionServedTrigger = (ability) => {
   if (eventSizedWithoutEvent(ability)) return false;
   // EDHREC cluster 145 — discover: the discover rung (engine/discover.js).
   if (ability?.kind === 'triggered' && soleDiscover(ability)) return true;
+  // EDHREC cluster 147 — the punisher walk (engine/punisher.js).
+  if (ability?.kind === 'triggered' && punisherShape(ability)) return true;
   // EDHREC cluster 144 — an intervening "if" makes the trigger use the stack
   // (stackedEffectRequired), which serves the check, not an effect nobody
   // reads (Ocelot Pride's city's blessing, Witch of the Moors, Alesha).
@@ -12770,6 +12811,23 @@ export const leadingAnyColorMana = (ability) => {
   if (rest.some(e => e.kind === 'unparsed' || e.optional || e.kind === 'mana' || RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
     (TARGETING_KINDS[e.kind] && e.target))) return null;
   return { amount: mana.amount, rest };
+};
+
+/**
+ * EDHREC cluster 147 — the punisher shape: one punisher atom, last, after
+ * effects that emit on their own (Rottenmouth Viper's blight counter).
+ */
+export const punisherShape = (ability) => {
+  const effects = ability?.effects || [];
+  const at = effects.findIndex(e => e.kind === 'punisher');
+  if (at < 0 || at !== effects.length - 1) return null;
+  // "that player" is an event's player: only a trigger has one.
+  if (effects[at].who === 'subjectController' && ability?.kind !== 'triggered') return null;
+  const pre = effects.slice(0, at);
+  // (a self-reference — "put a blight counter on it" — is no target: the word decides)
+  if (pre.some(e => e.kind === 'unparsed' || e.optional || RUNG_ONLY_EFFECT_KINDS.includes(e.kind) ||
+    (TARGETING_KINDS[e.kind] && /\btarget\b/i.test(String(e.target || ''))))) return null;
+  return { pre, atom: effects[at] };
 };
 
 export const soleAnyColorMana = (ability) => {

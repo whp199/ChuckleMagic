@@ -1,6 +1,6 @@
-# EDHREC gaps after cluster 146
+# EDHREC gaps after cluster 147
 
-The fixed top-1,000 audit has 35 cards with an unserved ability or face-access
+The fixed top-1,000 audit has 34 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.
 Continue by shared mechanism and keep behavioral checks for false credit.
 
@@ -579,7 +579,16 @@ Tectonic Hazard) and mana kept as steps end (Leyline Tyrant, Electro). The
 fixed set is unchanged; the live top 3,000 reads 2,434/3,000 and
 4,798/5,933.
 
-The fixed set now has 978 executable buckets and 1,784/1,825 served rows
+[Cluster 147](milestones/edhrec-punisher-147.md) serves **the punishers and
+the Courts' monarch branch** — Torment of Hailfire (in the fixed set),
+Painful Quandary, Tergrid's Lantern, Rottenmouth Viper, Mogis, Court of
+Ambition and Court of Grace. The fixed set gains Torment of Hailfire
+(979/1,000, 1,785/1,825); the live top 3,000 reads 2,438/3,000 and
+4,805/5,933. Court of Garenbrig (distributed counters on a trigger), Court
+of Cunning (any number of target players) and Regal Behemoth (a
+monarch-gated mana bonus) wait.
+
+The fixed set now has 979 executable buckets and 1,785/1,825 served rows
 (the dredge, aftermath, escalate and spree lines are casting properties,
 and spree's costed lines are one modal row — the denominator shrinks with
 each).
@@ -629,7 +638,6 @@ from the fixed cached ranking; it does not claim a live September ranking.
 | Tibalt's Trickery | 0/1 |
 | Hydroelectric Specimen // Hydroelectric Laboratory | 4/5 |
 | Mangara, the Diplomat | 2/3 |
-| Torment of Hailfire | 0/1 |
 | Archdruid's Charm | 0/1 |
 | Caretaker's Talent | 4/5 |
 | Windbrisk Heights | 2/4 |
