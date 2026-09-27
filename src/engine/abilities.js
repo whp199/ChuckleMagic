@@ -129,7 +129,7 @@ import {STATION_BAND_RE,hasStationBands,chargeCountersOf,stationBandOf} from './
 import { parseManaCost, formatManaCost, addCosts, getManaProduction, parseManaRestriction, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
-  parseCountPhrase, evaluateCount, countMatching, computeStatics, selfCostClauseServed
+  parseCountPhrase, evaluateCount, countMatching, computeStatics, selfCostClauseServed, activationDiscountFor
 } from './statics';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { attachmentHost } from './attachmentMemory';
@@ -4830,6 +4830,12 @@ const EFFECT_TEMPLATES = [
   {
     re: /^this ability costs \{(\d+)\} less to activate for each legendary creature you control\.?$/i,
     build: (m) => ({ kind: 'activationReduction', amount: Number(m[1]), per: 'legendaryCreature' })
+  },
+  // EDHREC cluster 157 — the same rider over any count the shared vocabulary
+  // reads ("for each Vampire you control", Voldaren Estate).
+  {
+    re: /^this ability costs \{(\d+)\} less to activate for each (.+? you control)\.?$/i,
+    build: (m) => { const per = parseCountPhrase(m[2]); return per && !per.metric ? { kind: 'activationReduction', amount: Number(m[1]), per } : { kind: 'unparsed' }; }
   },
   // EDHREC — Talon Gates of Madara's "{4}: Put this card from your hand onto
   // the battlefield": the source itself moves, from the hand it is activated in.
@@ -13555,6 +13561,8 @@ export const activationReductionCount = (reduction, state, side) => {
   // EDHREC cluster 124 — each permanent of yours that makes ninjutsu cheaper.
   if (reduction?.per === 'ninjutsuDiscount' && state && side) return (state[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [])
     .filter(c => !c.phasedOut && String(c.rulesText || '').split('\n').some(line => NINJUTSU_DISCOUNT_LINE.test(line.trim()))).length;
+  // EDHREC cluster 157 — a counted rider (Voldaren Estate's Vampires).
+  if (reduction?.per?.kind === 'count' && state && side) return evaluateCount(reduction.per, state, asSeat(side, 'ai'), { statics: computeStatics(state) }) || 0;
   if (reduction?.per !== 'legendaryCreature' || !state || !side) return 0;
   return (state[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut &&
     /\blegendary\b/i.test(String(c.typeLine || '')) && /\bcreature\b/i.test(String(c.typeLine || ''))).length;
@@ -13567,10 +13575,28 @@ export const activationReductionCount = (reduction, state, side) => {
 export const manaCostOf = (ability, state = null, side = null) => {
   const atom = (ability?.costs || []).find(c => c.kind === 'mana');
   if (!atom) return null;
+  if (!state || !side) return atom.cost;
+  let cost = atom.cost;
   const reduction = ability?.activationReduction;
-  if (!reduction || !state || !side) return atom.cost;
-  const off = Math.min(atom.cost.generic || 0, (reduction.amount || 0) * activationReductionCount(reduction, state, side));
-  return off > 0 ? { ...atom.cost, generic: atom.cost.generic - off } : atom.cost;
+  if (reduction) {
+    const off = Math.min(cost.generic || 0, (reduction.amount || 0) * activationReductionCount(reduction, state, side));
+    if (off > 0) cost = { ...cost, generic: cost.generic - off };
+  }
+  // EDHREC cluster 157 — the board's discounts on this source's abilities
+  // (Training Grounds, Forensic Gadgeteer, Fighter Class's equip): generic
+  // only, and never below one mana where the discount says so.
+  const sourceId = String(ability?.id || '').split('#')[0];
+  const source = sourceId ? findPermanent(state, sourceId)?.card : null;
+  if (source) {
+    const discount = activationDiscountFor(state, side, ability, source);
+    if (discount.amount > 0) {
+      const total = (cost.generic || 0) + Object.values(cost.pips || {}).reduce((n, v) => n + (Number(v) || 0), 0) +
+        (cost.hybrid || []).length + (cost.phyrexian || []).length;
+      const off = Math.min(cost.generic || 0, discount.amount, discount.floorOne ? Math.max(0, total - 1) : Infinity);
+      if (off > 0) cost = { ...cost, generic: cost.generic - off };
+    }
+  }
+  return cost;
 };
 
 /** Human-readable cost, for buttons and logs: "{2}{G}, {T}, Sacrifice a creature". */

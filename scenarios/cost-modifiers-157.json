@@ -1,0 +1,18 @@
+{
+ "name": "cost-modifiers-157",
+ "note": "EDHREC cluster 157 — cost modifiers through the real table: an opponent's God-Pharaoh's Statue taxing the human's creature spell, Training Grounds discounting Ulvenwald Tracker's fight.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Plains", "Plains", "Plains", "Plains", "Plains", "Plains", "Plains", "Plains"] },
+ "ai": { "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain"] },
+ "ai2": { "library": ["Island", "Island", "Island", "Island", "Island", "Island"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

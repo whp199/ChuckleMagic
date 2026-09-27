@@ -1,5 +1,25 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.33.0: cluster 157 — cost modifiers
+(2026-09-27).** [The milestone](milestones/edhrec-cost-modifiers-157.md):
+- **The taxes and discounts on other spells.** "Spells your opponents cast
+  cost {1} more" (Grand Arbiter Augustin IV, God-Pharaoh's Statue), with
+  types (Aura of Silence) or zones (Aven Interrupter); graveyard and exile
+  discounts (Emet-Selch, Doc Aurlock); a mana-value floor (It That Heralds the
+  End); creature types (Ancient Cellarspawn).
+- **The self-reductions.** Embercleave, Ancient Stone Idol, Emrakul, the
+  Promised End, Bloodsoaked Insight, Hagra Mauling, Cavern-Hoard Dragon,
+  Metalwork Colossus.
+- **The activation discounts.** Training Grounds, Forensic Gadgeteer, Fighter
+  Class's equip, Voldaren Estate's Vampires.
+
+Validation: 12,604 passing tests plus one expected failure across 683 files
+(13 new). The fixed audit is unchanged at 980/1,000 and 1,787/1,825; the live
+top 3,000 reads 2,506/3,000 and 4,907/5,926 (eight cards; seven self-cost
+lines are now casting properties, not rows). Drive:
+scripts/drive-cost-modifiers-157.mjs. Next: cluster 158, drains and
+compound riders, then release 0.34.0.
+
 **Development checkpoint after 0.33.0: cluster 156 — mass returns and
 qualified wipes (2026-09-27).** [The milestone](milestones/edhrec-mass-returns-156.md):
 - **The mass returns.** Several card types, "legendary permanent", a mana
