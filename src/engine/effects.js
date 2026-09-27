@@ -159,7 +159,9 @@ export const recursionUpgradeMin = (text) => {
  */
 export const recursionHandFilter = (text) => {
   const m = String(text || '').toLowerCase().match(
-    new RegExp(`returns?\\s+(?:another\\s+)?(?:target\\s+|an\\s+|a\\s+)?(${ADJ})cards?${OR_ALT.replace(ADJ, `(${ADJ})`)}\\s+from\\s+${GRAVE}\\s+to\\s+(?:your|their)\\s+hand`, 'i'));
+    // EDHREC cluster 158 — "up to one target …" too (Sword of Light and
+    // Shadow), the compiled template's own alternation.
+    new RegExp(`returns?\\s+(?:another\\s+)?(?:up to one\\s+)?(?:target\\s+|an\\s+|a\\s+)?(${ADJ})cards?${OR_ALT.replace(ADJ, `(${ADJ})`)}\\s+from\\s+${GRAVE}\\s+to\\s+(?:your|their)\\s+hand`, 'i'));
   if (!m) return null;
   const filter = recursionFilterOf(m);
   return filter === 'card' ? null : filter; // null = any card

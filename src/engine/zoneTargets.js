@@ -96,7 +96,8 @@ export const activatedDamageTargetSpec = (ability,sourceCard=null) =>
 
 export const triggeredFlatDamageTargetSpec = (ability,sourceCard=null) => {
   const atom=ability?.kind==='triggered'&&!ability.entrySelfOrType&&soleAnyTargetDamage(ability);
-  return atom&&!ability.effects[0].optional&&Number.isFinite(atom.amount)
+  // EDHREC cluster 158 — or sized by the cast spell's mana value (Kaervek).
+  return atom&&!ability.effects[0].optional&&(Number.isFinite(atom.amount)||atom.subjectMv)
     ? {zone:'damageTargets',hint:'any target',sourceCard,entryIdentity:true,legal:()=>false}:null;
 };
 

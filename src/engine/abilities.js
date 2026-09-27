@@ -606,6 +606,13 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // atom's own subject ("counters equal to its power" on the entering
     // creature) and of its target ("+X/+X, where X is that creature's
     // power"), live; a negative power sizes nothing (CR 107.1b).
+    // EDHREC cluster 158 — the subject's toughness (an entering creature's).
+    case 'subjectToughness': {
+      if (!state || !subject?.instanceId) return null;
+      const live = allOf(state, 'Battlefield').find(c => c.instanceId === subject.instanceId) || subject;
+      const t = effectiveStats(state, live).toughness;
+      return Number.isFinite(t) ? Math.max(0, t) : null;
+    }
     case 'subjectPower':
     case 'targetPower': {
       const id = xFrom.kind === 'targetPower' ? targetId : subject?.instanceId;
@@ -2681,12 +2688,14 @@ const EFFECT_TEMPLATES = [
     // four times in one game. The two runs are joined with " or " because
     // `matchesFilter` already splits filters on `or` (abilityCosts.js), so the
     // disjunction is answered in the one place every filtered pool asks.
-    re: /^(?:you may\s+)?returns?\s+(?:another\s+)?(?:target\s+|an\s+|a\s+)?((?:[\w-]+\s+){0,3})cards?(?:\s+or\s+(?:an\s+|a\s+)?((?:[\w-]+\s+){0,3})cards?)?\s+from\s+(?:your|a|their)\s+graveyard\s+to\s+(?:your|their)\s+hand/i,
+    re: /^(?:you may\s+)?returns?\s+(?:another\s+)?(up to one\s+)?(?:target\s+|an\s+|a\s+)?((?:[\w-]+\s+){0,3})cards?(?:\s+or\s+(?:an\s+|a\s+)?((?:[\w-]+\s+){0,3})cards?)?\s+from\s+(?:your|a|their)\s+graveyard\s+to\s+(?:your|their)\s+hand/i,
     build: (m) => {
-      const filter = recursionFilterOf(m);
+      // EDHREC cluster 158 — "up to one target …" (Sword of Light and
+      // Shadow): the same return, which may find nothing.
+      const filter = recursionFilterOf([m[0], m[2], m[3]]);
       // Declining the way every other template does — "not mine", so the
       // sentence stays unread rather than becoming a filter nothing matches.
-      return SELF_REF_FILTER.test(filter) ? { kind: 'unparsed' } : { kind: 'regrowth', filter };
+      return SELF_REF_FILTER.test(filter) ? { kind: 'unparsed' } : { kind: 'regrowth', filter, ...(m[1] ? { optional: true } : {}) };
     }
   },
 
@@ -2871,6 +2880,13 @@ const EFFECT_TEMPLATES = [
     build: (m) => (toCount(m[1]) === 'X'
       ? { kind: 'life', amount: 'X', sign: -1, who: 'you' }
       : { kind: 'life', amount: -(toCount(m[1]) ?? 1), who: 'you' })
+  },
+  // EDHREC cluster 158 — "Each player loses 2 life" (Summon: Primal Odin,
+  // Stormfist Crusader's "each player draws a card and loses 1 life"): every
+  // live seat, the caster's too.
+  {
+    re: new RegExp(`^each player loses ${COUNT_RE} life\\.?$`, 'i'),
+    build: (m) => (Number.isFinite(toCount(m[1])) ? { kind: 'life', amount: -toCount(m[1]), who: 'eachPlayer' } : { kind: 'unparsed' })
   },
   {
     // Step 3D — the subject is captured for its scope; "defending player
@@ -3294,6 +3310,19 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'drainEqualLifeLost' })
   },
 
+  // EDHREC cluster 158 — Sword of War and Peace: "this Equipment deals
+  // damage to that player equal to the number of cards in their hand" — the
+  // damaged player, sized by their own hand.
+  {
+    re: /^(?:this equipment|this creature|it) deals damage to that player equal to the number of cards in their hand\.?$/i,
+    build: () => ({ kind: 'damage', amount: 'X', target: 'that player', xFrom: { kind: 'count', zone: 'hand', of: 'subject', filter: null }, countSeat: 'eventPlayer' })
+  },
+  // Kaervek the Merciless: "Kaervek deals damage equal to that spell's mana
+  // value to any target" — the cast spell's, through the any-target rung.
+  {
+    re: /^(?:it|this creature|[A-Z][\w'’ ,-]*?) deals damage equal to that spell['’]s mana value to any target\.?$/,
+    build: () => ({ kind: 'damage', amount: 'X', target: 'any target', xFrom: { kind: 'subjectMv' } })
+  },
   // EDHREC cluster 155 — the survivor wipes (engine/survivorWipe.js): each
   // player keeps one of each printed type (Cataclysm, Cataclysmic Gearhulk),
   // one of each permanent type (Liliana, Dreadhorde General), one creature or
@@ -4228,7 +4257,7 @@ const EFFECT_TEMPLATES = [
   // (bindItsStat) — a self-sacrifice's paid record (Syr Ginger) or the
   // creature that died (Conclave Mentor); anything else is unread.
   {
-    re: /^you gain life equal to its (power|toughness)\.?$/i,
+    re: /^you gain life equal to (?:its|that creature['’]s) (power|toughness)\.?$/i,
     build: (m) => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: { kind: 'itsStat', stat: m[1].toLowerCase() } })
   },
   // Nasty End's rider, folded onto the draw before it (parseEffectAtoms).
@@ -6897,7 +6926,23 @@ const parseSentence = (sentence, depth = 0) => {
   const subjectMill=sentence.match(new RegExp(`^that (?:permanent|creature|artifact|land)['’]s controller mills ${COUNT_RE} cards?\\.?$`,'i'));
   if(subjectMill) return [{kind:'mill',who:'subjectController',amount:toCount(subjectMill[1])}];
   if(/^that player draws an additional card\.?$/i.test(sentence))return [{kind:'draw',who:'subjectController',amount:1}];
+  // EDHREC cluster 158 — Suture Priest and Blood Seeker: "you may have that
+  // player lose 1 life" — the event's player, at the controller's option.
+  // …and the plain "that player loses 2 life" as the head of a compound
+  // (Kambal, Consul of Allocation's "… and you gain 2 life").
+  const thatPlayerLoses = sentence.match(/^(?:that player|they) loses? (\d+) life\.?$/i);
+  if (thatPlayerLoses) return [{ kind: 'subjectControllerLifeLoss', amount: Number(thatPlayerLoses[1]), raw: sentence }];
+  const haveLose = sentence.match(/^(you may )?have that player lose (\d+) life\.?$/i);
+  if (haveLose) return [{ kind: 'subjectControllerLifeLoss', amount: Number(haveLose[2]), ...(haveLose[1] ? { optional: true } : {}), raw: sentence }];
   const itsController = sentence.match(/^(?:(?:its|that (?:creature|permanent|card)'?s?) controller|that player(?= may search their library))\s+(.+)$/i);
+  // EDHREC cluster 158 — "… controller loses 1 life and you gain 1 life"
+  // (Revenge of Ravens, Parasitic Impetus): only the head is theirs.
+  const controllerAndYou = itsController && itsController[1].match(/^(.+?),? and you ((?:draw|gain|lose|scry|create)\b.+)$/i);
+  if (controllerAndYou) {
+    const head = parseSentence(`${itsController[0].slice(0, itsController[0].length - itsController[1].length)}${controllerAndYou[1]}`, depth + 1);
+    const tail = parseSentence(`you ${controllerAndYou[2]}`, depth + 1);
+    if (!head.some(a => a.kind === 'unparsed') && !tail.some(a => a.kind === 'unparsed')) return [...head, ...tail];
+  }
   if (itsController) {
     const deconjugated = deconjugate(itsController[1].trim());
     let inner = parseSentence(deconjugated, depth + 1);
@@ -7036,6 +7081,18 @@ const parseSentence = (sentence, depth = 0) => {
     return inner.map(a => (a.kind === 'extraLandDrop' || a.kind === 'flashThisTurn' ? a : { ...a, optional: true }));
   }
 
+  // EDHREC cluster 158 — "<a sentence> and you <a sentence>" (Midnight
+  // Reaper's "this creature deals 1 damage to you and you draw a card", the
+  // Swords' "… deals 2 damage to any target and you draw a card", Kambal's
+  // "that player loses 2 life and you gain 2 life"): when no template reads
+  // it whole, both halves read on their own, the second as the controller's.
+  const andYouSplit = () => {
+    if (depth > 5) return null;
+    const pair = sentence.match(/^(.+?),? and you ((?:draw|gain|lose|scry|mill|get|create|put|return|discard|may)\b.+)$/i);
+    if (!pair) return null;
+    const head = parseSentence(pair[1], depth + 1), tail = parseSentence(`you ${pair[2]}`, depth + 1);
+    return head.some(a => a.kind === 'unparsed') || tail.some(a => a.kind === 'unparsed') ? null : [...head, ...tail];
+  };
   for (const { re, build, whole } of EFFECT_TEMPLATES) {
     const m = sentence.match(re);
     if (!m) continue;
@@ -7053,7 +7110,7 @@ const parseSentence = (sentence, depth = 0) => {
     // game-defined line (the Lander's "…, then shuffle."), never a capture.
     if (Object.entries(atom).some(([k, v]) =>
       k !== 'raw' && !(k === 'rulesText' && atom.kind === 'token') && typeof v === 'string' && swallowedClause(v))) {
-      return [{ kind: 'unparsed', raw: sentence }];
+      return andYouSplit() || [{ kind: 'unparsed', raw: sentence }];
     }
     if (whole) return [atom];
 
@@ -7089,13 +7146,13 @@ const parseSentence = (sentence, depth = 0) => {
     }
 
     if (restAtoms.some(a => a.kind === 'unparsed')) {
-      return [{ kind: 'unparsed', raw: sentence }];
+      return andYouSplit() || [{ kind: 'unparsed', raw: sentence }];
     }
     // The trailing atoms carry the whole sentence as `raw` for the enactor's
     // benefit only if they are ever surfaced; their own text is more useful.
     return [atom, ...restAtoms];
   }
-  return [{ kind: 'unparsed', raw: sentence }];
+  return andYouSplit() || [{ kind: 'unparsed', raw: sentence }];
 };
 
 /**
@@ -7189,6 +7246,12 @@ export const parseEffectAtoms = (right) => {
   if(returnPower)return [{kind:'graveyardReturn',filter:returnPower[3].toLowerCase(),destination:'hand',
     boardCondition:{filter:returnPower[2].slice(0,-1).toLowerCase(),min:toCount(returnPower[1]),another:false},
     returnedPowerDrain:{filter:returnPower[2].slice(0,-1).toLowerCase(),min:toCount(returnPower[4]),another:false},raw:wholeText}];
+
+  // EDHREC cluster 158 — Dark Confidant's and Yuriko's reveal: the top card
+  // put into the hand (not drawn), then life lost equal to its mana value —
+  // by the controller, or by each opponent.
+  const bobReveal = wholeText.match(/^reveal the top card of your library and put that card into your hand\. (you lose|each opponent loses) life equal to (?:its|that card['’]s) mana value\.?$/i);
+  if (bobReveal) return [{ kind: 'revealTopToHandLoseMv', loser: /^you/i.test(bobReveal[1]) ? 'you' : 'opponents', raw: wholeText }];
 
   // EDHREC cluster 155 — the survivor wipes printed in two sentences:
   // Divine Reckoning, Tragic Arrogance, The Eternal Wanderer's −4, and the
@@ -9038,6 +9101,13 @@ const classifyClause = (clause, card, index) => {
       ? { kind: 'unparsed', raw: e.raw } : e);
     const conditionalWin=/^if\b/i.test(effectText) && triggeredEffects.length===1 && triggeredEffects[0].kind==='conditional' &&
       triggeredEffects[0].then?.length===1 && triggeredEffects[0].then[0].kind==='winGame';
+    // EDHREC cluster 158 — in a trigger that targets nothing, "that
+    // creature's controller" / "its controller" is the controller of the
+    // creature the event named (Revenge of Ravens' attacker, Parasitic
+    // Impetus's enchanted creature), never a spell beneath on the stack.
+    if (triggeredEffects.some(e => e.who === 'targetController' && e.kind === 'life') &&
+        !triggeredEffects.some(e => /\btarget\b/i.test(String(e.target || ''))))
+      triggeredEffects = triggeredEffects.map(e => e.who === 'targetController' && e.kind === 'life' ? { ...e, who: 'subjectController' } : e);
     return {
       ...base, kind: 'triggered', costs: [], timing: 'triggered',
       trigger: split ? split.trigger : triggerText,
@@ -10082,6 +10152,10 @@ function bindItsStat(ability, card) {
     if (e.xFrom?.kind !== 'itsStat') return e;
     if (ability.kind === 'activated' && selfSacrifice) return { ...e, xFrom: { kind: e.xFrom.stat === 'power' ? 'costPaid.sacrificedPower' : 'costPaid.sacrificedToughness' } };
     if (diesSelf && e.xFrom.stat === 'power') return { ...e, xFrom: { kind: 'subjectPower' } };
+    // EDHREC cluster 158 — an ENTRY trigger's creature (Righteous Valkyrie,
+    // Verdant Sun's Avatar, Wolverine Riders): the one that entered, live.
+    if (ability.kind === 'triggered' && /\benters?\b/i.test(String(ability.trigger || '')) && !dies)
+      return { ...e, xFrom: { kind: e.xFrom.stat === 'power' ? 'subjectPower' : 'subjectToughness' } };
     return { kind: 'unparsed', raw: e.raw };
   }) };
 }
@@ -12704,7 +12778,12 @@ export const soleAnyTargetDamage = (ability) => {
   // rides every option the rung offers (it is not a decision), so the shape
   // still has one question — where the damage goes.
   const riders = effects.slice(1);
-  if (effects.length < 1 || riders.some(e => e.kind !== 'amass')) return null;
+  // EDHREC cluster 158 — and, on a trigger, "and you draw a card" / "you
+  // gain N life" (Sword of Fire and Ice): riders that follow any target.
+  const plainRider = e => e.kind === 'amass' || (ability?.kind === 'triggered' &&
+    ((e.kind === 'draw' && (!e.who || e.who === 'you') && Number.isFinite(e.amount)) ||
+     (e.kind === 'life' && (!e.who || e.who === 'you') && Number.isFinite(e.amount) && e.amount > 0)));
+  if (effects.length < 1 || !riders.every(plainRider)) return null;
   const atom = effects[0];
   if (atom.kind !== 'damage') return null;
   if (!/^any target$/i.test(String(atom.target || '').trim())) return null;
@@ -12720,6 +12799,8 @@ export const soleAnyTargetDamage = (ability) => {
   if (atom.amountFromCost) return withRiders({ fromCost: atom.amountFromCost });
   // EDHREC cluster 141 — the firing event's number (Wrathful Red Dragon),
   // with the type the target may not be and the subject dealing it.
+  // EDHREC cluster 158 — "damage equal to that spell's mana value" (Kaervek).
+  if (atom.amount === 'X' && atom.xFrom?.kind === 'subjectMv') return withRiders({ subjectMv: true });
   if (atom.amount === 'thatMuch') return withRiders({ eventAmount: true,
     ...(atom.excludeType ? { excludeType: atom.excludeType } : {}), ...(atom.sourceIsSubject ? { sourceIsSubject: true } : {}) });
   return null;
@@ -14244,7 +14325,9 @@ export const toMutations = (ability, ctx = {}) => {
         // defender beside the controller.
         const sides = e.who === 'selfAndDamaged'
           ? [controller, ctx.defender ?? ctx.damaged].filter((seat, i, all) => seat && all.indexOf(seat) === i && (!state || !isEliminated(state, seat)))
-          : e.who === 'opponent' ? seatsFor(e, e, 'drain') : [sideFor(e)];
+          // EDHREC cluster 158 — every live seat, in APNAP order.
+          : e.who === 'eachPlayer' ? (state ? apnapOrder(state).filter(seat => !isEliminated(state, seat)) : [])
+            : e.who === 'opponent' ? seatsFor(e, e, 'drain') : [sideFor(e)];
         if (!sides || !sides[0]) break;
         const amountFor = (side) => {
           let amount = e.amount;
@@ -14289,6 +14372,22 @@ export const toMutations = (ability, ctx = {}) => {
           const amount = amountFor(side);
           if (amount === null) break;
           out.push({ type: 'CHANGE_LIFE', target: side, amount });
+        }
+        break;
+      }
+      // EDHREC cluster 158 — Dark Confidant, Yuriko: the top card revealed and
+      // put into the hand (a move, not a draw), then its mana value lost.
+      case 'revealTopToHandLoseMv': {
+        if (!state) break;
+        const seat = asSeat(controller, 'ai');
+        const top = (state[zoneKey(seat, 'Library')] || [])[0];
+        if (!top) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": ${labelFor(seat)}'s library is empty — nothing is revealed.` }); break; }
+        const mv = spellManaValue({ ...top, xValue: 0 });
+        out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The ability'}": ${labelFor(seat)} reveals "${top.name}" (mana value ${mv}) and puts it into their hand.` });
+        out.push({ type: 'MOVE_CARD', cardId: top.instanceId, to: 'hand', controller: seat });
+        if (mv > 0) {
+          const losers = e.loser === 'you' ? [seat] : opponentsOf(state, seat).filter(s => !isEliminated(state, s));
+          losers.forEach(s => out.push({ type: 'CHANGE_LIFE', target: s, amount: -mv }));
         }
         break;
       }

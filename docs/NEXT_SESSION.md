@@ -1,5 +1,24 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.33.0: cluster 158 — drains and compound
+riders (2026-09-27).** [The milestone](milestones/edhrec-drains-158.md):
+- **"… and you …"** read as two sentences when no template reads it whole:
+  Midnight Reaper, the Swords of Fire and Ice, War and Peace, Light and
+  Shadow, Kambal, Consul of Allocation, Quintorius Kand, Aurelia.
+- **Every player.** "Each player loses N life" (Stormfist Crusader, Summon:
+  Primal Odin).
+- **The event's player.** "That creature's controller" in a trigger that
+  targets nothing (Revenge of Ravens, Parasitic Impetus, Hissing Miasma);
+  "you may have that player lose 1 life" (Suture Priest, Blood Seeker).
+- **The entering creature's toughness** (Righteous Valkyrie, Verdant Sun's
+  Avatar, Wolverine Riders); **Kaervek's** mana-value damage; **Dark
+  Confidant's and Yuriko's** reveal.
+
+Validation: 12,615 passing tests plus one expected failure across 684 files
+(10 new). The fixed audit is unchanged at 980/1,000 and 1,787/1,825; the live
+top 3,000 reads 2,516/3,000 and 4,926/5,926 (ten cards). Drive:
+scripts/drive-drains-158.mjs. Next: release 0.34.0 (clusters 154–158).
+
 **Development checkpoint after 0.33.0: cluster 157 — cost modifiers
 (2026-09-27).** [The milestone](milestones/edhrec-cost-modifiers-157.md):
 - **The taxes and discounts on other spells.** "Spells your opponents cast

@@ -1718,6 +1718,12 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
     const n = trigger ? eventAmountOf(trigger.eventType, trigger.payload, item.card?.ability) : null;
     return Number.isFinite(n) ? n : null;
   }
+  // EDHREC cluster 158 — Kaervek: the mana value of the spell whose cast
+  // fired the trigger (its X included).
+  if (shape.subjectMv) {
+    const subject = item?.triggerContext?.subject;
+    return subject ? Math.max(0, (Number(subject.cmc) || 0) + (Number(subject.xValue) || 0)) : null;
+  }
   // EDHREC cluster 140 — Fling and Kazuul's Fury: "damage equal to the
   // sacrificed creature's power", as it was at payment.
   if (shape.fromCost === 'sacrificedPower' || shape.fromCost === 'sacrificedToughness') {

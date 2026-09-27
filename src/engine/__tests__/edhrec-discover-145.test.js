@@ -217,8 +217,11 @@ describe('145: the review', () => {
       stack: [{ instanceId: 'st_q', controller: 'ai2', card: { ...quintorius, isAbility: true, ability: minus, originalCard: quintorius, sourceId: quintorius.instanceId } }] });
     const r = top(s);
     expect(r.state.logHistory.some(l => /Quintorius Kand.*discovers 4 — exiles "Craterhoof Behemoth", "Island", "Opt"/.test(l))).toBe(true);
-    // Opt is cast from exile, which is Quintorius's own cast trigger.
-    expect(r.state.stack.map(i => i.card.name)).toEqual(['Opt', 'Quintorius Kand Cast Trigger']);
+    // Opt is cast from exile, which is Quintorius's own cast trigger — read
+    // since cluster 158 ("… deals 2 damage to each opponent and you gain 2
+    // life"), so it resolves as the spell is cast.
+    expect(r.state.stack.map(i => i.card.name)).toEqual(['Opt']);
+    expect([r.state.playerLife, r.state.aiLife, r.state.ai2Life, r.state.ai3Life]).toEqual([38, 38, 42, 38]);
     expect(r.state.ai2Battlefield.map(c => c.name)).toContain('Quintorius Kand');
     const buried = card('Buried Treasure');
     const fromGrave = activated('Buried Treasure', a => (a.effects || []).some(e => e.kind === 'discover'));

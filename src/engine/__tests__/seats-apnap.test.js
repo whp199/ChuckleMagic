@@ -313,10 +313,13 @@ describe('observesAttack — the defender arms', () => {
   it('"attacks you" fires for the defender only', () => {
     const board = { ai2Battlefield: [miasma('ai2')], ai3Battlefield: [miasma('ai3')], playerBattlefield: [bear('player')] };
     const atAi2 = emitEvent(fourSeatState(board), { type: 'attack', controller: 'player', subject: bear('player'), defender: 'ai2' }, {});
-    expect(atAi2.stacked).toEqual(['Hissing Miasma']);
-    expect(controllers(atAi2.state)).toEqual(['ai2']);
+    // EDHREC cluster 158 — "its controller" is the attacker's controller now,
+    // so the trigger resolves inline rather than waiting on the stack: the
+    // attacking player loses the life.
+    expect([...atAi2.stacked, ...atAi2.fired]).toEqual(['Hissing Miasma']);
+    expect(atAi2.state.playerLife).toBe(39);
     const atAi = emitEvent(fourSeatState(board), { type: 'attack', controller: 'player', subject: bear('player'), defender: 'ai' }, {});
-    expect(atAi.stacked).toEqual([]);
+    expect([...atAi.stacked, ...atAi.fired]).toEqual([]);
     expect(atAi.state.stack).toHaveLength(0);
   });
 
@@ -336,10 +339,10 @@ describe('observesAttack — the defender arms', () => {
     // wordings change at two seats — a named fix for the wave record.)
     const theirs = emitEvent(twoSeatState({ aiBattlefield: [miasma('ai'), bear('ai')], playerBattlefield: [bear('player')] }),
       { type: 'attack', controller: 'player', subject: bear('player') }, {});
-    expect(theirs.stacked).toEqual(['Hissing Miasma']);
+    expect([...theirs.stacked, ...theirs.fired]).toEqual(['Hissing Miasma']);
     const own = emitEvent(twoSeatState({ aiBattlefield: [miasma('ai'), bear('ai')] }),
       { type: 'attack', controller: 'ai', subject: bear('ai') }, {});
-    expect(own.stacked).toEqual(['Hissing Miasma']);
+    expect([...own.stacked, ...own.fired]).toEqual(['Hissing Miasma']);
     const mine = emitEvent(twoSeatState({ playerBattlefield: [lich('player'), bear('player')] }),
       { type: 'attack', controller: 'player', subject: bear('player') }, {});
     expect(mine.stacked).toEqual(['Calculating Lich']);
@@ -351,7 +354,7 @@ describe('observesAttack — the defender arms', () => {
   it('at two seats WITH a stamped defender the arms read it (what 2C\'s stamp turns on)', () => {
     const board = { aiBattlefield: [miasma('ai'), lich('ai'), bear('ai')], playerBattlefield: [bear('player')] };
     const atAi = emitEvent(twoSeatState(board), { type: 'attack', controller: 'player', subject: bear('player'), defender: 'ai' }, {});
-    expect(atAi.stacked).toEqual(['Hissing Miasma']);
+    expect([...atAi.stacked, ...atAi.fired]).toEqual(['Hissing Miasma']);
     const atPlayer = emitEvent(twoSeatState(board), { type: 'attack', controller: 'ai', subject: bear('ai'), payload: { defender: 'player' } }, {});
     expect(atPlayer.stacked).toEqual(['Calculating Lich']);
   });
