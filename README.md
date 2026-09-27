@@ -10,14 +10,20 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.33.0 — Gifts and Grudges** fixes a game that could freeze in an
-engine seat's turn and The Beamtown Bullies' ability, and adds halved life
-totals and libraries (Ebonblade Reaper, Traumatize, Peer into the Abyss),
-puts from hand of several cards (Ghalta, Tempting Wurm, Hunted Wumpus),
-graveyard tutors that split their finds (Intuition, Gifts Ungiven, Jarad's
-Orders), control changes (Gilded Drake, Insurrection, Homeward Path, Alexios)
-and the drawback creatures (Phyrexian Negator, Eater of Days, Worldgorger
-Dragon, Breaker of Armies)
+Version **0.34.0 — Tolls and Tokens** adds token makers sized by X or by the
+board (Secure the Wastes, Wurmcoil Engine, Mahadi), edicts aimed at a player
+or at the greatest creature and the wipes that keep one of each (Liliana of
+the Veil, Crackling Doom, Cataclysm, Single Combat), mass returns and
+qualified wipes (Brilliant Restoration, Damning Verdict, Nevinyrral's Disk),
+the cost taxes and discounts (Grand Arbiter Augustin IV, Embercleave,
+Training Grounds) and the life drains (Midnight Reaper, Sword of Fire and
+Ice, Dark Confidant, Kambal)
+([release notes](docs/milestones/tolls-and-tokens-0340.md)).
+
+Version 0.33.0 — Gifts and Grudges brought a fix for a game that could
+freeze in an engine seat's turn, halved life totals and libraries, puts from
+hand of several cards, graveyard tutors that split their finds, control
+changes and the drawback creatures
 ([release notes](docs/milestones/gifts-and-grudges-0330.md)).
 
 Version 0.32.0 — Discovery and Dilemma brought triggers with an intervening
@@ -128,9 +134,9 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.33.0 includes Commander rules clusters 109–153, the card menu, the
+Version 0.34.0 includes Commander rules clusters 109–158, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/gifts-and-grudges-0330.md).
+in-app updater. See the [release notes](docs/milestones/tolls-and-tokens-0340.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

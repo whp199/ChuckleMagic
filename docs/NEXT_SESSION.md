@@ -1,5 +1,17 @@
 # Next session — Commander support remains in progress
 
+**Release 0.34.0 — Tolls and Tokens (2026-09-27).** [The release
+notes](milestones/tolls-and-tokens-0340.md): clusters 154 (token counts),
+155 (edicts and survivor wipes), 156 (mass returns and qualified wipes), 157
+(cost modifiers) and 158 (drains and compound riders). Validation: 12,615
+passing tests plus one expected failure across 684 files. The fixed audit
+reads 980/1,000 and 1,787/1,825. The live top 3,000 reads 2,516/3,000 and
+4,926/5,926. Publication status is in release/STATUS-0.34.0.md. Ten releases
+are up (0.25–0.34); the owner should run the prune script. Next: the next
+mechanism families by frequency in the top 3,000's dead rows (the
+attacked-curse cycle, tempting offers of tokens, "choose any number" modes,
+the second-card-drawn triggers, counter replacements).
+
 **Development checkpoint after 0.33.0: cluster 158 — drains and compound
 riders (2026-09-27).** [The milestone](milestones/edhrec-drains-158.md):
 - **"… and you …"** read as two sentences when no template reads it whole:
