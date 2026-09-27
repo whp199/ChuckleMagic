@@ -786,6 +786,13 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
     if (lock.scope === 'creature' && !creature) continue;
     return { name: lock.source, controller: lock.seat, why: 'lock', scope: lock.scope, ...(lock.self ? { self: true } : {}) };
   }
+  // EDHREC cluster 155 — a lock on every player until the end of its
+  // controller's next turn (Single Combat's creature and planeswalker spells).
+  for (const lock of state.castLocksUntil || []) {
+    const types = Array.isArray(lock?.types) ? lock.types : [];
+    if (!types.some(t => t === 'noncreature' ? !creature : new RegExp(`\\b${t}\\b`, 'i').test(String(card.typeLine || '')))) continue;
+    return { name: lock.source, controller: lock.seat, why: 'lock', scope: types.join(' or ') };
+  }
   // EDHREC cluster 132 — the printed cast limits: a count limit binds every
   // seat, its controller's too (Archon of Emeria, Deafening Silence,
   // Ethersworn Canonist); Teferi's sorcery timing and Void Winnower's even
@@ -823,6 +830,14 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
   }
   return null;
 };
+
+/**
+ * EDHREC cluster 155 — "until the end of your next turn": a lock ends as its
+ * seat's first turn begun after it was written ends (`since` is the turn
+ * ordinal it was written on).
+ */
+export const expireCastLocks = (locks, endingSeat, endingOrdinal) =>
+  (locks || []).filter(l => !(l?.seat === endingSeat && endingOrdinal > (l.since ?? -1)));
 
 /** EDHREC cluster 132 — the live cast restrictions on `seat` (the model's prompt, the held-instant advice). */
 export const castRestrictionsFor = (state, seat) => {

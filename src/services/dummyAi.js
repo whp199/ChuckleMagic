@@ -51,6 +51,7 @@ import {printedCastTimingProblem} from '../engine/castingTiming';
 import { allowedModes, modeVeto } from './modeChoice';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor, autoCostChoices, costNeeds, candidatesFor as candidatesForCost } from '../engine/abilityCosts';
 import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planeswalkers';
+import { survivorWipeForecast } from '../engine/survivorWipe';
 import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
 import { effectiveStats, staticClauses } from '../engine/statics';
 import { escalateManaCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
@@ -61,7 +62,7 @@ import { respondableOptions } from '../engine/priority';
 import { shouldHoldUp } from '../engine/manaHold';
 import { isAura, enchantScope, canEnchant } from '../engine/auras';
 import { canTarget } from '../engine/targeting';
-import { compiledSpellTargetSpec, compiledSpellEffects } from '../engine/abilities';
+import { compiledSpellTargetSpec, compiledSpellEffects, survivorWipeShape } from '../engine/abilities';
 // 0.8.5 S19 — the AI's targets for Oko's two aimed abilities, by policy.
 // 0.9.2 fix pass — and `aiSingleTargetFor` for every OTHER targeted ability,
 // so this rung never proposes an activation with a spec and no target.
@@ -242,6 +243,18 @@ export const sweepWorth = (state, card, seat = 'ai') => {
     }
   }
   return { mine, theirs, taken };
+};
+// EDHREC cluster 155 — a survivor wipe's worth to this seat, the same
+// measure as a sweep's: a permanent is one card plus its power.
+export const survivorWipeWorth = (state, atom, seat = 'ai') => {
+  const opponents = opponentsOf(state, seat);
+  let mine = 0, theirs = 0;
+  for (const { seat: at, doomed } of survivorWipeForecast(state, seat, atom))
+    for (const c of doomed) {
+      const v = 1 + Math.max(0, Number(effectiveStats(state, c).power) || 0);
+      if (at === seat) mine += v; else if (opponents.includes(at)) theirs += v;
+    }
+  return { mine, theirs };
 };
 const giftChoiceOf = (card) => ({ ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}) });
 export const aiGiftPromise = (state, card) => {
@@ -594,6 +607,21 @@ const abilityValue = (ability,state,source) => {
       const discards = effects.filter(e => e.kind === 'discard').reduce((n, e) => n + (Number(e.amount) || 0), 0);
       if (effects.some(e => e.kind === 'draw')) return x > discards ? 4 : 0;
     }
+  }
+  // EDHREC cluster 155 — an edict at the opponents (Liliana of the Veil's −2,
+  // Professor Onyx's −3) is worth it when one of them has something to give
+  // up; a survivor wipe (Liliana's −9, The Eternal Wanderer's −4, Mount Doom)
+  // when the opponents lose more than this seat.
+  if (state && kinds.length === 1 && kinds[0] === 'keepSacrifice' && ['loyalty', 'activated'].includes(ability.kind)) {
+    const e = ability.effects[0];
+    if (!e.targetPlayer && !/^each opponent\b/i.test(String(e.raw || '').trim())) return 0;
+    const statics = computeStatics(state);
+    return opponentsOf(state, 'ai').some(seat => sacrificePool(state[zoneKey(seat, 'Battlefield')] || [], e.filter || 'creature',
+      { nontoken: !!e.nontoken, staticsMap: statics, greatest: e.greatest, state }).length > 0) ? 6 : 0;
+  }
+  if (state && survivorWipeShape(ability)) {
+    const { mine, theirs } = survivorWipeWorth(state, ability.effects[0], 'ai');
+    return theirs > mine ? 6 : 0;
   }
   // Loyalty abilities are free value once per turn; a plus ability that also
   // grows the walker is the best thing a planeswalker can be doing (R5).
@@ -1068,6 +1096,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // from this seat, its payoff counted: the seat used to cast a Wrath into
       // its own three creatures against one.
       {
+        // EDHREC cluster 155 — and a survivor wipe (Single Combat, Cataclysm).
+        const wipe = survivorWipeShape(compiledSpellEffects(card)[0]);
+        const kept = wipe ? survivorWipeWorth(gameState, wipe.atom, 'ai') : null;
+        if (kept && kept.mine >= kept.theirs) {
+          thoughts.push(`Holding ${card.name} — it would cost me ${kept.mine} against their ${kept.theirs}.`);
+          continue;
+        }
         const sweep = sweepWorth(gameState, card, 'ai');
         if (sweep && (sweep.taken === 0 || sweep.mine >= sweep.theirs)) {
           thoughts.push(`Holding ${card.name} — ${sweep.taken ? `its sweep costs me ${sweep.mine} against their ${sweep.theirs}` : 'its sweep would take nothing'}.`);

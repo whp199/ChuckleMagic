@@ -7514,7 +7514,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // 0.6.7 M2 — the shared pool answer, and the filter travels: it is
             // not always `creature`.
             const ksFilter = request.filter || 'creature';
-            const pool = sacrificePool(popped.playerBattlefield, ksFilter, { nontoken: !!request.nontoken, staticsMap:computeStatics(popped) });
+            const pool = sacrificePool(popped.playerBattlefield, ksFilter, { nontoken: !!request.nontoken, staticsMap:computeStatics(popped), greatest: request.greatest, state: popped });
             return {
               ...popped,
               pendingKeepSacrifice: {
@@ -10071,7 +10071,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     if (s.pendingKeepSacrifice) {
       const req = s.pendingKeepSacrifice;
-      const pool = sacrificePool(s.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken, staticsMap:computeStatics(s) });
+      const pool = sacrificePool(s.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken, staticsMap:computeStatics(s), greatest: req.greatest, state: s });
       // FIRST fix pass, 0.9.2 — through the ENGINE's `keepSacrificePolicy`,
       // the third and last hand-rolled copy of this answer. It was neither
       // wrong-sized nor wrong-meaning (unlike the Cancel copy the triage pass
@@ -12434,7 +12434,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           slice did. */}
       {gameState?.pendingKeepSacrifice && (() => {
         const ksReq = gameState.pendingKeepSacrifice;
-        const ksCandidates = sacrificePool(gameState.playerBattlefield, ksReq.filter || 'creature', { nontoken: !!ksReq.nontoken, staticsMap:computeStatics(gameState) });
+        const ksCandidates = sacrificePool(gameState.playerBattlefield, ksReq.filter || 'creature', { nontoken: !!ksReq.nontoken, staticsMap:computeStatics(gameState), greatest: ksReq.greatest, state: gameState });
         const ksSacrificing = Number.isFinite(ksReq.sacrifice);
         const ksCount = Math.min(ksSacrificing ? ksReq.sacrifice : ksReq.keep, ksCandidates.length);
         return (

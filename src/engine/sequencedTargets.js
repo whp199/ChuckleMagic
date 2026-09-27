@@ -38,7 +38,7 @@ import { findPermanent, opponentsOf, zoneKey } from './seats';
 import { computeStatics, staticsFor, effectiveStats } from './statics';
 import { getStats, hasKeywordWithStatics } from '../services/rules';
 import { canTarget, wardCost, wardCosts } from './targeting';
-import { sequencedTargetSpecs, triggerTargetSpec, soleFight, resolveXAmount } from './abilities';
+import { sequencedTargetSpecs, triggerTargetSpec, soleFight, resolveXAmount, sacrificePool } from './abilities';
 // 0.9.2 fix pass — WHICH SIDE a single-target ability is aimed at, from the
 // one classifier that already answers it for the modal cast path. Imports
 // only `./seats`, so there is no cycle back into this module.
@@ -356,6 +356,16 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat)
       .sort((a,b)=>(Number(state[a.instanceId+'Life'])||0)-(Number(state[b.instanceId+'Life'])||0))[0];
     return pick?{targetCardId:pick.instanceId}:null;
+  }
+  // EDHREC cluster 155 — a targeted edict (Liliana of the Veil's −2): the
+  // opponent with the fewest candidates, so the one they lose hurts most.
+  const edict=(ability?.effects||[]).find(e=>e.kind==='keepSacrifice'&&e.targetPlayer);
+  if(zoneSpec?.zone==='players'&&edict){
+    const statics=staticsMap||computeStatics(state);
+    const pools=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat)
+      .map(c=>({seat:c.instanceId,n:sacrificePool(state[c.instanceId+'Battlefield']||[],edict.filter||'creature',{nontoken:!!edict.nontoken,staticsMap:statics}).length}))
+      .filter(p=>p.n>0).sort((a,b)=>a.n-b.n);
+    return pools.length?{targetCardId:pools[0].seat}:null;
   }
   if(zoneSpec?.zone==='players') {
     const pick=zoneTargetCandidates(state,zoneSpec,seat).filter(c=>c.instanceId!==seat && (state[c.instanceId+'Library']||[]).length>0)

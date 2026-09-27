@@ -423,6 +423,8 @@ export const loadScenario = async (spec) => {
     // as on a played board before either resolves.
     ...(spec.flashThisTurn ? { flashThisTurn: { ...spec.flashThisTurn } } : {}),
     ...(spec.castLockThisTurn?.length ? { castLockThisTurn: spec.castLockThisTurn.map(r => ({ ...r })) } : {}),
+    // EDHREC cluster 155 — Single Combat's lock until the end of a seat's next turn.
+    ...(spec.castLocksUntil?.length ? { castLocksUntil: spec.castLocksUntil.map(({ seat, types, since, source }) => ({ seat, types: [...(types || [])], since, source })) } : {}),
     gameOver: null,
     ...(spec.monarch ? { monarch: spec.monarch } : {}),
     ...(spec.cityBlessing ? {cityBlessing:{...spec.cityBlessing}} : {}),
@@ -972,6 +974,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...((state.blockTaxes||[]).some(t=>t.untilTurn===turnOrdinal(state))?{blockTaxes:state.blockTaxes.filter(t=>t.untilTurn===turnOrdinal(state)).map(({amount,controller,sourceName})=>({amount,controller,sourceName}))}:{}),
     ...(state.blockLimits?.length?{blockLimits:state.blockLimits.map(({controller,max,combat,sourceName})=>({controller,max,combat,sourceName}))}:{}),
     ...(state.flashUntilNextTurn?.length?{flashUntilNextTurn:state.flashUntilNextTurn.map(({seat,scope,source})=>({seat,scope,source}))}:{}),
+    ...(state.castLocksUntil?.length?{castLocksUntil:state.castLocksUntil.map(({seat,types,since,source})=>({seat,types:[...(types||[])],since,source}))}:{}),
     ...(state.blockChooser?.untilTurn===turnOrdinal(state)?{blockChooser:{controller:state.blockChooser.controller,sourceName:state.blockChooser.sourceName}}:{}),
     ...(state.entryOrdinal!==undefined?{entryOrdinal:state.entryOrdinal}:{}),
     ...(state.upkeepsBegun?{upkeepsBegun:state.upkeepsBegun}:{}),

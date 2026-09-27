@@ -1146,6 +1146,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      the flag the compiled atom set.
       //   FORBID_OPPONENT_CASTS_THIS_TURN  Silence's lock on the other seats for
       //                      the turn, on the same terms (EDHREC).
+      //   ADD_CAST_LOCK      Single Combat's lock on every player until the end
+      //                      of its caster's next turn (EDHREC cluster 155), the
+      //                      compiled atom's emission on the same terms.
       //   ADD_END_STEP       turn structure is the engine's alone (0.7.19,
       //                      Y'shtola's named registry entry emits it); a
       //                      model minting extra steps would let one bad

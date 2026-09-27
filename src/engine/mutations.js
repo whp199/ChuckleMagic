@@ -2638,6 +2638,18 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           if (locked.length) logs.push(`${mut.sourceName ? `"${mut.sourceName}": ` : ''}${locked.map(n => `"${n}"`).join(', ')} can't attack ${labelFor(seat)} or their planeswalkers for as long as ${locked.length === 1 ? 'it has' : 'they have'} a ${counterType} counter.`);
           break;
         }
+        // EDHREC cluster 155 — Single Combat: no player may cast spells of
+        // those types until the end of the caster's next turn (the first turn
+        // of theirs to begin after this one; statics.js expireCastLocks).
+        case 'ADD_CAST_LOCK': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          const types = (Array.isArray(mut.types) ? mut.types : []).filter(t => ['creature', 'planeswalker', 'noncreature', 'artifact', 'enchantment', 'instant', 'sorcery'].includes(t));
+          if (!types.length) break;
+          updated.castLocksUntil = [...(updated.castLocksUntil || []), { seat, types, since: turnOrdinal(updated), source: mut.sourceName || null }];
+          logs.push(`Players can't cast ${types.join(' or ')} spells until the end of ${labelFor(seat)}'s next turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
+
         case 'FORBID_OPPONENT_CASTS_THIS_TURN': {
           const seat = asSeat(mut.controller || controller, 'player');
           const scope = ['noncreature', 'creature'].includes(mut.scope) ? mut.scope : 'spells';

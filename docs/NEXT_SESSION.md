@@ -1,5 +1,25 @@
 # Next session — Commander support remains in progress
 
+**Development checkpoint after 0.33.0: cluster 155 — edicts and survivor
+wipes (2026-09-27).** [The milestone](milestones/edhrec-edicts-155.md):
+- **The targeted edict.** "Target player sacrifices a creature" (Liliana of
+  the Veil's −2, Diabolic Edict) aims at a player; the walk asks that seat.
+- **The edict of the greatest.** Soul Shatter, Flare of Malice, Professor
+  Onyx's −3 and Crackling Doom (after its damage): the pool is the tie for
+  greatest power or mana value.
+- **The survivor wipes** (`engine/survivorWipe.js`): Cataclysm, Cataclysmic
+  Gearhulk, Liliana, Dreadhorde General's −9, Single Combat, Divine
+  Reckoning, Slaughter the Strong, Tragic Arrogance, The Eternal Wanderer's
+  −4, Duneblast and Mount Doom — one question per slot, the rest sacrificed
+  or destroyed at once; Single Combat's cast lock until the end of its
+  caster's next turn (`castLocksUntil`).
+
+Validation: 12,576 passing tests plus one expected failure across 681 files
+(16 new). The fixed audit reads 980/1,000 and 1,787/1,825; the live top
+3,000 reads 2,484/3,000 and 4,881/5,933 (six cards, eleven abilities).
+Drive: scripts/drive-edicts-155.mjs. Next: cluster 156, mass returns and
+qualified wipes.
+
 **Development checkpoint after 0.33.0: cluster 154 — token counts
 (2026-09-27).** [The milestone](milestones/edhrec-token-counts-154.md):
 - **The bare X.** "Create X …" with no where-tail is the {X} spell's own X

@@ -825,6 +825,13 @@ const parseCostSegment = (segment, card) => {
     return n === null ? null : [{ kind: 'life', amount: n }];
   }
 
+  // EDHREC cluster 155 — "Sacrifice Mount Doom and a legendary artifact":
+  // the source and one more permanent, two sacrifice costs.
+  m = seg.match(/^sacrifice (.+?) and (an? .+)$/i);
+  if (m) {
+    const first = parseCostSegment(`Sacrifice ${m[1]}`, card), second = parseCostSegment(`Sacrifice ${m[2]}`, card);
+    if (first?.length === 1 && first[0].self && second?.length === 1 && !second[0].self) return [...first, ...second];
+  }
   // Sacrifice <this> / Sacrifice N <filter>
   m = seg.match(new RegExp(`^sacrifice (?:${COUNT_RE} )?(.+)$`, 'i'));
   if (m) {
@@ -3272,6 +3279,66 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'drainEqualLifeLost' })
   },
 
+  // EDHREC cluster 155 — the survivor wipes (engine/survivorWipe.js): each
+  // player keeps one of each printed type (Cataclysm, Cataclysmic Gearhulk),
+  // one of each permanent type (Liliana, Dreadhorde General), one creature or
+  // planeswalker (Single Combat), or creatures of total power N or less
+  // (Slaughter the Strong), and sacrifices the rest.
+  {
+    re: /^each (player|opponent) chooses from among the permanents they control (an? [a-z]+(?:, an? [a-z]+)*,? and an? [a-z]+), then sacrifices the rest\.?$/i,
+    build: (m) => survivorSlotsAtom({ audience: /opponent/i.test(m[1]) ? 'opponents' : 'each', chooser: 'owner', list: m[2], scope: 'permanent', action: 'sacrifice' })
+  },
+  {
+    re: /^each player chooses (an? [a-z]+(?:, an? [a-z]+)*,? and an? [a-z]+) from among the nonland permanents they control, then sacrifices the rest\.?$/i,
+    build: (m) => survivorSlotsAtom({ audience: 'each', chooser: 'owner', list: m[1], scope: 'nonland', action: 'sacrifice' })
+  },
+  {
+    re: /^each (player|opponent) chooses a permanent they control of each permanent type and sacrifices the rest\.?$/i,
+    build: (m) => ({ kind: 'survivorWipe', audience: /opponent/i.test(m[1]) ? 'opponents' : 'each', chooser: 'owner',
+      slots: SURVIVOR_PERMANENT_TYPES.map(t => [t]), scope: 'permanent', action: 'sacrifice' })
+  },
+  {
+    re: /^each player chooses a (creature or planeswalker|creature) they control, then sacrifices the rest\.?$/i,
+    build: (m) => ({ kind: 'survivorWipe', audience: 'each', chooser: 'owner', slots: [m[1].toLowerCase().split(' or ')],
+      scope: m[1].toLowerCase(), action: 'sacrifice' })
+  },
+  {
+    re: /^each player chooses any number of creatures they control with total power (\d+) or less, then sacrifices all other creatures they control\.?$/i,
+    build: (m) => ({ kind: 'survivorWipe', audience: 'each', chooser: 'owner', slots: null, powerCap: Number(m[1]), scope: 'creature', action: 'sacrifice' })
+  },
+  // Mount Doom's "Choose up to two creatures, then destroy the rest." (the
+  // two-sentence Duneblast form is read whole in parseEffectAtoms).
+  {
+    re: /^choose up to (one|two|three) creatures?, then destroy the rest\.?$/i,
+    build: (m) => ({ kind: 'survivorWipe', global: true, chooser: 'controller', upTo: toCount(m[1]), slots: null, scope: 'creature', action: 'destroy' })
+  },
+  // …and Single Combat's lock: "Players can't cast creature or planeswalker
+  // spells until the end of your next turn."
+  {
+    re: /^players can['’]t cast (creature or planeswalker|creature|planeswalker|noncreature) spells until the end of your next turn\.?$/i,
+    build: (m) => ({ kind: 'castLockUntil', types: m[1].toLowerCase().split(' or '), until: 'endOfYourNextTurn' })
+  },
+  // EDHREC cluster 155 — the TARGETED edict: "Target player sacrifices a
+  // creature" (Liliana of the Veil's −2, Diabolic Edict). The player is
+  // chosen as the spell or ability is put on the stack; the keep-sacrifice
+  // walk asks that seat (resolution.js reads the stack item's target).
+  {
+    re: /^target (player|opponent) sacrifices (a|an|one|two|three|\d+) (nontoken )?(creature or planeswalker|creature|planeswalker|permanent|artifact|enchantment|land)s?(?: of their choice)?\.?$/i,
+    build: (m) => ({ kind: 'keepSacrifice', sacrifice: /^(a|an)$/i.test(m[2]) ? 1 : (toCount(m[2]) ?? 1), filter: m[4].toLowerCase(),
+      ...(m[3] ? { nontoken: true } : {}), targetPlayer: true, target: `target ${m[1].toLowerCase()}`,
+      ...(/^opponent$/i.test(m[1]) ? { opponentOnly: true } : {}) })
+  },
+  // …and the edict of the GREATEST: "Each opponent sacrifices a creature or
+  // planeswalker with the greatest mana value among creatures and
+  // planeswalkers they control" (Soul Shatter, Flare of Malice), "… a
+  // creature with the greatest power among creatures that player controls"
+  // (Crackling Doom, Professor Onyx). Each opponent chooses among the ones
+  // tied for greatest (`greatest`, read by the shared pool).
+  {
+    re: /^each opponent sacrifices a (creature or planeswalker|creature) with the greatest (mana value|power) among (?:creatures and planeswalkers|creatures) (?:they control|that player controls)\.?$/i,
+    build: (m) => ({ kind: 'keepSacrifice', sacrifice: 1, filter: m[1].toLowerCase(),
+      greatest: /^power$/i.test(m[2]) ? 'power' : 'manaValue' })
+  },
   // 0.6.7 M2 — the DUAL of the line below, and the more common printing:
   // "Each opponent sacrifices a creature of their choice." Same decision, made
   // by the same player, served by the same rung — stated as how many go rather
@@ -7076,6 +7143,22 @@ export const parseEffectAtoms = (right) => {
     boardCondition:{filter:returnPower[2].slice(0,-1).toLowerCase(),min:toCount(returnPower[1]),another:false},
     returnedPowerDrain:{filter:returnPower[2].slice(0,-1).toLowerCase(),min:toCount(returnPower[4]),another:false},raw:wholeText}];
 
+  // EDHREC cluster 155 — the survivor wipes printed in two sentences:
+  // Divine Reckoning, Tragic Arrogance, The Eternal Wanderer's −4, and the
+  // global "Choose up to N creatures. Destroy the rest." (Duneblast, Mount Doom).
+  if (/^each player chooses a creature they control\. destroy the rest\.?$/i.test(wholeText))
+    return [{ kind: 'survivorWipe', audience: 'each', chooser: 'owner', slots: [['creature']], scope: 'creature', action: 'destroy', raw: wholeText }];
+  const arrogance = wholeText.match(/^for each player, you choose from among the permanents that player controls (an? [a-z]+(?:, an? [a-z]+)*,? and an? [a-z]+)\. then each player sacrifices all other nonland permanents they control\.?$/i);
+  if (arrogance) {
+    const atom = survivorSlotsAtom({ audience: 'each', chooser: 'controller', list: arrogance[1], scope: 'nonland', action: 'sacrifice' });
+    return [{ ...atom, raw: wholeText }];
+  }
+  if (/^for each player, choose a creature that player controls\. each player sacrifices all creatures they control not chosen this way\.?$/i.test(wholeText))
+    return [{ kind: 'survivorWipe', audience: 'each', chooser: 'controller', slots: [['creature']], scope: 'creature', action: 'sacrifice', raw: wholeText }];
+  const survivorsGlobal = wholeText.match(/^choose up to (one|two|three) creatures?(?:\. |, then )destroy the rest\.?$/i);
+  if (survivorsGlobal)
+    return [{ kind: 'survivorWipe', global: true, chooser: 'controller', upTo: toCount(survivorsGlobal[1]), slots: null, scope: 'creature', action: 'destroy', raw: wholeText }];
+
   // EDHREC cluster 62 — "Exile any number of target creatures you control.
   // Return those cards to the battlefield under their owner's control at the
   // beginning of the next end step." (Eerie Interlude): two sentences, one
@@ -10607,6 +10690,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // EDHREC cluster 153 — the defending player's exile choice (Bane of Bala
   // Ged) and Hellcarver Demon's free casts: answered by their rungs.
   'defenderExiles', 'castExiledThisWayFree',
+  // EDHREC cluster 155 — the survivor wipes (engine/survivorWipe.js).
+  'survivorWipe',
   'storeDepartedCounters', 'moveSelfCounters', 'moveCounter', 'targetedStackCopy', 'exileUntil',
   // EDHREC cluster 145 (review) — discover is the discover rung's alone: a
   // pay gate paid into it (Digsite Conservator) and did nothing.
@@ -10897,6 +10982,9 @@ export const compiledSpellEffects = (card) => {
   // escapes for its own rung, which walks every printed seat through the
   // same request the trigger printing has always used.
   if (abilities.length === 1 && soleKeepSacrifice(abilities[0])) return abilities;
+  // EDHREC cluster 155 — and after an untargeted effect (Crackling Doom);
+  // the survivor wipes (Single Combat) escape for their rung.
+  if (abilities.length === 1 && (edictAfterEffectsShape(abilities[0]) || survivorWipeShape(abilities[0]))) return abilities;
   // EDHREC cluster 59 — the hand-to-battlefield put SPELL (Through the
   // Breach) escapes for the put rung, which asks or answers which card and
   // hands the riders to the entry; cluster 60 — a typed graveyard exile with
@@ -11032,6 +11120,8 @@ const TARGETING_KINDS = {
   exileTopHalfTarget: () => ({zone:'players',opponentOnly:true,hint:'opponent',legal:()=>false}),
   gainControlAllOfPlayer: () => ({zone:'players',hint:'player',legal:()=>false}),
   sacrificeGainToughness: () => ({ zone: 'players', hint: 'player', legal: () => false }),
+  // EDHREC cluster 155 — the targeted edict (Liliana of the Veil's −2).
+  keepSacrifice: e => e.targetPlayer ? { zone: 'players', hint: e.opponentOnly ? 'opponent' : 'player', ...(e.opponentOnly ? { opponentOnly: true } : {}), legal: () => false, edict: true } : null,
   goad: specFor,
   gainControl: specFor,
   // 0.8.5 S19 — Oko's +1 ("Target artifact or creature loses all abilities and
@@ -11486,6 +11576,20 @@ export const soleKeepSacrifice = (ability) => {
   return effects[0];
 };
 
+// EDHREC cluster 155 — an edict SPELL after an effect every opponent takes
+// alike (Crackling Doom: "deals 2 damage to each opponent. Each opponent
+// sacrifices …"): the untargeted damage or life atoms first, then the edict's
+// walk. Anything targeted or decided keeps the spell off this shape.
+export const edictAfterEffectsShape = (ability) => {
+  const effects = ability?.effects || [];
+  if (effects.length < 2) return null;
+  const edict = effects[effects.length - 1], pre = effects.slice(0, -1);
+  if (edict.kind !== 'keepSacrifice' || edict.targetPlayer || !/^each (?:opponent|player)\b/i.test(String(edict.raw || '').trim())) return null;
+  const plain = e => (e.kind === 'damage' && /^each opponent$/i.test(String(e.target || '')) && Number.isFinite(e.amount)) ||
+    (e.kind === 'life' && Number.isFinite(e.amount) && !e.xFrom && !/\btarget\b/i.test(String(e.raw || '')));
+  return pre.every(plain) ? { pre, edict } : null;
+};
+
 /**
  * 0.6.7 M2 — what a keep-sacrifice choice may pick from.
  *
@@ -11497,14 +11601,37 @@ export const soleKeepSacrifice = (ability) => {
  * Elemental's "permanent" arrived. A pool computed four ways is four chances to
  * disagree about what the player was even choosing from.
  */
-export const sacrificePool = (cards, filter = 'creature', { nontoken = false, staticsMap = null } = {}) => {
+// EDHREC cluster 155 — a survivor wipe's slots, read off "an artifact, a
+// creature, an enchantment, and a land": one card type per slot, each a
+// permanent type, or the whole sentence refuses.
+const SURVIVOR_PERMANENT_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
+const survivorSlotsAtom = ({ list, ...rest }) => {
+  const types = String(list || '').toLowerCase().split(/,\s*(?:and\s+)?|\s+and\s+/).map(w => w.trim().replace(/^an?\s+/, '')).filter(Boolean);
+  if (!types.length || types.some(t => !SURVIVOR_PERMANENT_TYPES.includes(t)) || new Set(types).size !== types.length) return { kind: 'unparsed' };
+  return { kind: 'survivorWipe', ...rest, slots: types.map(t => [t]) };
+};
+/** EDHREC cluster 155 — the survivor wipe, alone or with Single Combat's cast lock after it. */
+export const survivorWipeShape = (ability) => {
+  const e = ability?.effects || [];
+  if (!e.length || e[0].kind !== 'survivorWipe' || !e.slice(1).every(x => x.kind === 'castLockUntil')) return null;
+  return { atom: e[0], after: e.slice(1) };
+};
+
+export const sacrificePool = (cards, filter = 'creature', { nontoken = false, staticsMap = null, greatest = null, state = null } = {}) => {
   // EDHREC cluster 130 — "a creature token of their choice" (Sheoldred's Edict).
   const tokenOnly = / token$/.test(String(filter)), types = String(filter).replace(/ token$/, '');
-  return (cards || []).filter(c => !c.phasedOut && !cantBeSacrificed(c) &&
+  const pool = (cards || []).filter(c => !c.phasedOut && !cantBeSacrificed(c) &&
     // EDHREC — "a nontoken creature of their choice" (Accursed Marauder).
     !(nontoken && c.isToken) && !(tokenOnly && !c.isToken) &&
     // EDHREC cluster 123 — "a creature or planeswalker" (Vraska's Fall).
     (types === 'permanent' || types.split(' or ').some(f => effectiveTypeLine(c,staticsMap).toLowerCase().includes(f))));
+  // EDHREC cluster 155 — "… with the greatest power / mana value among …"
+  // (Crackling Doom, Soul Shatter): only the ones tied for greatest, the
+  // power live (it needs the board), the mana value printed.
+  if (!greatest || !pool.length) return pool;
+  const value = c => greatest === 'power' ? (state ? effectiveStats(state, c).power : Number(c.power) || 0) : spellManaValue({ ...c, xValue: 0 });
+  const best = Math.max(...pool.map(value));
+  return pool.filter(c => value(c) === best);
 };
 
 /**
@@ -12219,6 +12346,8 @@ export const soleDefenderExile = (ability) => {
 };
 
 export const decisionServedActivated = (ability) => {
+  // EDHREC cluster 155 — the survivor wipes (The Eternal Wanderer, Liliana, Mount Doom).
+  if (['activated', 'loyalty'].includes(ability?.kind) && survivorWipeShape(ability)) return true;
   // EDHREC cluster 153 — Magus of the Wheel: the hand renewal resolves through its rung.
   if (ability?.kind === 'activated' && ability.effects?.length === 1 && ability.effects[0].kind === 'handRenewal') return true;
   // EDHREC cluster 136 — Kefka's edict, then its transform.
@@ -12716,6 +12845,8 @@ export const decisionServedTrigger = (ability) => {
   // EDHREC cluster 153 — Hellcarver Demon's free casts and Bane of Bala Ged's
   // defending-player exile (resolution.js, engine/defenderExile.js).
   if (ability?.kind === 'triggered' && (hellcarverShape(ability) || soleDefenderExile(ability))) return true;
+  // EDHREC cluster 155 — a survivor wipe on a trigger (Cataclysmic Gearhulk).
+  if (ability?.kind === 'triggered' && survivorWipeShape(ability)) return true;
   // EDHREC cluster 144 — an intervening "if" makes the trigger use the stack
   // (stackedEffectRequired), which serves the check, not an effect nobody
   // reads (Ocelot Pride's city's blessing, Witch of the Moors, Alesha).
@@ -14576,6 +14707,11 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'opponentsCantCastThisTurn':
         out.push({ type: 'FORBID_OPPONENT_CASTS_THIS_TURN', controller, scope: e.scope, sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 155 — Single Combat: every player, those types, until
+      // the end of the caster's next turn.
+      case 'castLockUntil':
+        out.push({ type: 'ADD_CAST_LOCK', controller, types: e.types, until: e.until, sourceName: sourceCard?.name || null });
         break;
 
       case 'crew':

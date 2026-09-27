@@ -25,7 +25,7 @@ import {expireAttackRequirementsAtTurn} from '../engine/attackRequirements';
 import { stripUntilEndOfTurn } from '../engine/temporary';
 import { clearPlayerProtection, clearPlayerHexproof } from '../engine/playerProtection';
 import { phaseInFor } from '../engine/phasing';
-import { computeStatics, hasLostAllAbilities } from '../engine/statics';
+import { computeStatics, hasLostAllAbilities, expireCastLocks } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
 import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
@@ -647,6 +647,8 @@ export const clearCleanupEffects = (state) => {
 
   updatedState.flashThisTurn={};
   updatedState.castLockThisTurn=[];
+  // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
+  if(state.castLocksUntil?.length)updatedState.castLocksUntil=expireCastLocks(state.castLocksUntil,state.activePlayer,turnOrdinal(state));
   updatedState.nextSpellUncounterable={};
   updatedState.nextSpellImprovise={};
   delete updatedState.combatPreventionEffects;
@@ -794,6 +796,8 @@ export const progressPhase = (state) => {
     if (updatedState.flashUntilNextTurn?.length) updatedState.flashUntilNextTurn = updatedState.flashUntilNextTurn.filter(g => g.seat !== nextActivePlayer);
     delete updatedState.combatPreventionEffects;
     updatedState.castLockThisTurn = [];
+    // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
+    if (state.castLocksUntil?.length) updatedState.castLocksUntil = expireCastLocks(state.castLocksUntil, state.activePlayer, turnOrdinal(state));
     // EDHREC cluster 110 — "until your next turn" grants (Elspeth, Storm
     // Slayer's flying) end as the turn they name begins: every entry whose
     // recorded ordinal the new turn has reached is dropped, on every field.

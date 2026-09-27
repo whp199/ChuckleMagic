@@ -110,6 +110,7 @@ import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens'
 import {graveyardTokenCopyShape} from './graveyardTokenCopy';
 import { resolveHandRenewal } from './handRenewal';
 import { resolveDefenderExile } from './defenderExile';
+import { resolveSurvivorWipe } from './survivorWipe';
 import { resolveConnive } from './connive';
 import { counterTargetSpec } from './counterTargets';
 // Stack resolution engine (pure part). The component layer calls
@@ -174,7 +175,7 @@ import {
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
-  soleKeepSacrifice, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
+  soleKeepSacrifice, edictAfterEffectsShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
@@ -901,6 +902,8 @@ const keepSacrificeShapeOf = (request) => {
     ...(src?.counter ? { counter: String(src.counter), ...(src.attackLock ? { attackLock: true } : {}) } : {}),
     // EDHREC cluster 123 — Vraska's Fall's poison rider.
     ...(Number(src?.poison) > 0 ? { poison: Number(src.poison) } : {}),
+    // EDHREC cluster 155 — "with the greatest power / mana value" (Crackling Doom).
+    ...(['power', 'manaValue'].includes(src?.greatest || request?.greatest) ? { greatest: src?.greatest || request?.greatest } : {}),
     ...(Number.isFinite(src?.sacrifice) ? { sacrifice: src.sacrifice } : { keep: src?.keep ?? 0 }),
     // EDHREC cluster 136 — Kefka's transform after the edict: TRANSFORM
     // riders only, at most four; anything else a request carries is dropped.
@@ -934,7 +937,7 @@ const edictWithReturn = (muts, shape, controller, sourceCardName) => {
  */
 export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) => {
   const picked = new Set(pickedIds || []);
-  const pool = sacrificePool(state.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken, staticsMap: computeStatics(state) });
+  const pool = sacrificePool(state.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken, staticsMap: computeStatics(state), greatest: req.greatest, state });
   // 0.6.7 M2 — Archfiend's picks what stays; "sacrifices a creature of their
   // choice" picks what goes, and reading one as the other sacrifices the board.
   const doomed = Number.isFinite(req.sacrifice) ? pool.filter(c => picked.has(c.instanceId)) : pool.filter(c => !picked.has(c.instanceId));
@@ -952,7 +955,7 @@ export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) =>
 
 /** What a seat may give up, and how many of them go. */
 const keepSacrificeFor = (state, seat, shape) => {
-  const pool = sacrificePool(state[zoneKey(seat, 'Battlefield')] || [], shape.filter, { nontoken: !!shape.nontoken, staticsMap:computeStatics(state) });
+  const pool = sacrificePool(state[zoneKey(seat, 'Battlefield')] || [], shape.filter, { nontoken: !!shape.nontoken, staticsMap:computeStatics(state), greatest: shape.greatest, state });
   return { pool, going: sacrificeCountFor(shape, pool.length) };
 };
 
@@ -1022,6 +1025,7 @@ const keepSacrificeDecide = (shape, sourceCardName) => (state, seat) => {
     sacrifice: Number.isFinite(shape.sacrifice) ? shape.sacrifice : null,
     filter: shape.filter,
     ...(shape.nontoken ? { nontoken: true } : {}),
+    ...(shape.greatest ? { greatest: shape.greatest } : {}),
     // EDHREC cluster 136 — what runs after the sacrifice (Kefka's transform),
     // for the table's two-seat completion.
     ...(shape.after?.length || shape.returnAfter ? { payload: { ...(shape.after?.length ? { after: shape.after } : {}),
@@ -1948,12 +1952,16 @@ const resolveEachImpulse = (state, item, shape, ctx) => {
 // The printed-audience edict ("Each player / Each opponent sacrifices …") of a
 // spell, an activated ability or one chosen MODE (EDHREC cluster 130), walked
 // seat by seat; null when the printing names no such audience.
-const keepSacrificeSpellArm = ({ state, card, controller, ctx, popStack, ksAbility, after = [] }) => {
+const keepSacrificeSpellArm = ({ state, card, controller, ctx, popStack, ksAbility, after = [], item = null }) => {
   const ks = soleKeepSacrifice(ksAbility);
   if (!ks) return null;
   const printed = String(ks.raw || ksAbility.effectText || '').trim().toLowerCase();
-  const printedAudience = /^each player\b/.test(printed) ? apnapOrder(state)
-    : /^each opponent\b/.test(printed) ? opponentsOf(state, controller) : null;
+  // EDHREC cluster 155 — "Target player sacrifices …": the seat the spell or
+  // ability was aimed at, and nobody when that player has gone.
+  const targetSeat = ks.targetPlayer ? asSeat(item?.targetCardId, null) : null;
+  const printedAudience = ks.targetPlayer ? (targetSeat ? [targetSeat] : [])
+    : /^each player\b/.test(printed) ? apnapOrder(state)
+      : /^each opponent\b/.test(printed) ? opponentsOf(state, controller) : null;
   if (!printedAudience) return null;
   return walkKeepSacrifice({
     state, card, controller, ctx, shape: { ...ks, filter: ks.filter || 'creature', ...(after.length ? { after } : {}), ...(ks.returnAfter ? { controller } : {}) },
@@ -3258,6 +3266,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return { handled: true, state: next };
   }
 
+  // EDHREC cluster 155 — the survivor wipes (engine/survivorWipe.js): a spell
+  // (Single Combat, Tragic Arrogance), a loyalty or activated ability
+  // (Liliana, Dreadhorde General; The Eternal Wanderer; Mount Doom) or a
+  // trigger (Cataclysmic Gearhulk). Single Combat's cast lock rides the settle.
+  {
+    const spells = !card.isTrigger && !card.isAbility ? compiledSpellEffects(card) : [];
+    const wipe = survivorWipeShape(card.isTrigger || card.isAbility ? card.ability : (spells.length === 1 ? spells[0] : null));
+    if (wipe) {
+      const after = toMutations({ effects: wipe.after }, { controller, sourceCard: card.originalCard || card, state });
+      return { handled: true, state: resolveSurvivorWipe(state, item, wipe.atom, ctx, after) };
+    }
+  }
   // EDHREC cluster 153 — Hellcarver Demon: everything else sacrificed and the
   // hand discarded, the top N exiled, then any number of those cast free.
   if (card.isTrigger && hellcarverShape(card.ability)) {
@@ -4042,7 +4062,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // the difference between "every seat" and "the step owner" the day the
       // parser learns the printing — 3D's `who`/`scope` pair is read first for
       // the same reason, so a tagged atom needs no edit here.
-      const printedAudience = ks.scope==='own' ? [controller] : (ks.who === 'each' || ks.scope === 'all' || /^each player\b/.test(printed))
+      // EDHREC cluster 155 — a targeted edict's player is the trigger's target.
+      const printedAudience = ks.targetPlayer ? (asSeat(item.targetCardId, null) ? [asSeat(item.targetCardId, null)] : [])
+        : ks.scope==='own' ? [controller] : (ks.who === 'each' || ks.scope === 'all' || /^each player\b/.test(printed))
         ? apnapOrder(state)
         // "each OPPONENT sacrifices …" — every live opponent answers.
         : (ks.scope === 'each' || /^each (?:opponent|other player)\b/.test(printed))
@@ -4094,9 +4116,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // with the trigger arm, which has a step owner to read.
   {
     let ksAbility = null;
+    let edictState = state;
     if (!card.isAbility && !card.isTrigger) {
       const spells = compiledSpellEffects(card);
       if (spells.length === 1 && soleKeepSacrifice(spells[0])) ksAbility = spells[0];
+      // EDHREC cluster 155 — Crackling Doom: the damage every opponent takes
+      // first (state-based actions wait for the resolution to end), then the edict.
+      const preEdict = spells.length === 1 && !ksAbility ? edictAfterEffectsShape(spells[0]) : null;
+      if (preEdict) {
+        ksAbility = { ...spells[0], effects: [preEdict.edict] };
+        edictState = applyMutations(state, toMutations({ effects: preEdict.pre }, { controller, sourceCard: card, state }), controller,
+          { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+      }
     } else if (card.isAbility && card.ability && soleKeepSacrifice(card.ability)) {
       ksAbility = card.ability;
     }
@@ -4109,7 +4140,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ksAbility = { ...card.ability, effects: [rider.edict] };
       after = toMutations({ effects: rider.after }, { controller, sourceCard: card.originalCard || card, state });
     }
-    const walked = ksAbility ? keepSacrificeSpellArm({ state, card, controller, ctx, popStack, ksAbility, after }) : null;
+    const walked = ksAbility ? keepSacrificeSpellArm({ state: edictState, card, controller, ctx, popStack, ksAbility, after, item }) : null;
     if (walked) return walked;
   }
 
