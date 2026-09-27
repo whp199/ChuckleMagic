@@ -2083,6 +2083,21 @@ const EFFECT_TEMPLATES = [
   // battlefield tapped." inside a sentence list (Will of the Sultai, Lumra).
   { re: /^return all (land|creature|artifact) cards from your graveyard to the battlefield( tapped)?\.?$/i,
     build: m => ({ kind: 'returnAllGraveyard', cardType: m[1].toLowerCase(), tapped: !!m[2] }) },
+  // EDHREC cluster 156 — "Return all artifact and enchantment cards …"
+  // (Brilliant Restoration), "all enchantment cards" (Resurgent Belief), "all
+  // legendary permanent cards" (Primevals' Glorious Rebirth), "all creature
+  // cards with mana value 2 or less" (Raise the Past), "all creature and
+  // planeswalker cards with mana value X or less" (Ascend from Avernus).
+  { re: /^return all (legendary )?([a-z]+(?:(?:,\s*(?:and\s+)?|\s+and\s+)[a-z]+)*) cards( with mana value (?:\d+|X) or less)? from your graveyard to the battlefield( tapped)?\.?$/i,
+    build: m => {
+      const types = m[2].toLowerCase().split(/,\s*(?:and\s+)?|\s+and\s+/).map(t => t.trim()).filter(Boolean);
+      const PERMANENT = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker', 'permanent'];
+      if (!types.length || types.some(t => !PERMANENT.includes(t))) return { kind: 'unparsed' };
+      const cap = (m[3] || '').match(/(\d+|X) or less/i);
+      return { kind: 'returnAllGraveyard', cardType: types.length === 1 ? types[0] : types, ...(m[1] ? { legendary: true } : {}),
+        ...(cap ? (/^x$/i.test(cap[1]) ? { maxManaValue: 'X', xFrom: { kind: 'costX' } } : { maxManaValue: Number(cap[1]) }) : {}),
+        tapped: !!m[4] };
+    } },
   // EDHREC — Altar of Dementia: "Target player mills cards equal to the
   // sacrificed creature's power", sized by the paid record.
   {
@@ -4923,12 +4938,22 @@ function parseWipeFilter(raw) {
     mvMax = Number(mvCap[1]);
     text = text.slice(0, mvCap.index).trim();
   }
+  // EDHREC cluster 156 — the qualifiers a trailing clause adds: "with no
+  // counters on them" (Damning Verdict), "that aren't enchanted" (Winds of
+  // Rath), "that entered this turn" (Force of Despair), "that aren't
+  // legendary" (Urza's Ruinous Blast). Stripped before the type is read.
+  const flags = {};
+  for (const [re, key] of [[/\s+with no counters on them$/, 'noCounters'], [/\s+that aren['’]t enchanted$/, 'notEnchanted'],
+    [/\s+that entered(?: the battlefield)? this turn$/, 'enteredThisTurn'], [/\s+that aren['’]t legendary$/, 'nonlegendary']]) {
+    const hit = text.match(re);
+    if (hit) { flags[key] = true; text = text.slice(0, hit.index).trim(); }
+  }
   // EDHREC cluster 130 — "tapped creatures" / "untapped creatures" (Split Up).
   let tapped;
   const tapState = text.match(/^(tapped|untapped)\s+/);
   if (tapState) { tapped = tapState[1] === 'tapped'; text = text.slice(tapState[0].length).trim(); }
   const withPower = (atom) => (atom ? { ...atom, ...(powerGt !== undefined ? { powerGt } : {}), ...(mvMax !== undefined ? { mvMax } : {}),
-    ...(tapped !== undefined ? { tapped } : {}) } : atom);
+    ...(tapped !== undefined ? { tapped } : {}), ...flags } : atom);
 
   const TYPES = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land', 'permanent', 'battle'];
   const nonToken=text.match(/^nontoken (creatures|artifacts|enchantments|planeswalkers|lands|permanents|battles)$/);
@@ -4955,7 +4980,9 @@ function parseWipeFilter(raw) {
   //  * " and " only, never " or ". Nothing prints "destroy all X or Y", and
   //    widening to `or` would let the overload converter turn a "destroy target
   //    A or B" clause into a two-type wipe.
-  const parts = text.split(/\s+and\s+(?:all\s+)?/);
+  // EDHREC cluster 156 — and a comma list ("artifacts, creatures, and
+  // enchantments", Nevinyrral's Disk), read the same disjunctive way.
+  const parts = text.split(/,\s*(?:and\s+)?(?:all\s+)?|\s+and\s+(?:all\s+)?/);
   if (parts.length > 1) {
     const types = [];
     for (const part of parts) {
@@ -6649,6 +6676,20 @@ const parseSentence = (sentence, depth = 0) => {
     return [{ kind: 'massBounce', filter: `${creatureHead ? 'creature' : 'nonland permanent'}${massBounce[4] || ''}`.toLowerCase(),
       ...(massBounce[1] ? { attacking: true } : {}), ...(nontoken ? { nontoken: true } : {}), ...(head === 'creature tokens' ? { tokensOnly: true } : {}), raw: sentence }];
   }
+  // EDHREC cluster 156 — the "each … to its owner's hand" printings: "each
+  // creature without a +1/+1 counter on it" (Wave Goodbye), "each nonland
+  // permanent that's not historic" (Desynchronization), "each creature your
+  // opponents control with toughness X or less …, where X is …" (Scourge of
+  // Fleets).
+  const eachBounce = sentence.match(/^return each (creature|nonland permanent)( your opponents control| you don'?t control| you control)?( without an? ([\w+/-]+) counter on it| that's not historic)?( with toughness (X|\d+) or less)? to its owner['’]s hand(?:, where X is (.+?))?\.?$/i);
+  if (eachBounce) {
+    const cap = eachBounce[6], xFrom = cap && /^x$/i.test(cap) ? (eachBounce[7] ? parseXDescriptor(eachBounce[7]) : null) : null;
+    if ((cap && /^x$/i.test(cap) && !xFrom) || (!cap && eachBounce[7])) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'massBounce', filter: `${eachBounce[1].toLowerCase()}${(eachBounce[2] || '').toLowerCase()}`,
+      ...(eachBounce[4] ? { withoutCounter: eachBounce[4].toLowerCase() } : {}),
+      ...(/historic/i.test(eachBounce[3] || '') ? { notHistoric: true } : {}),
+      ...(cap ? (xFrom ? { toughnessMax: 'X', xFrom } : { toughnessMax: Number(cap) }) : {}), raw: sentence }];
+  }
   const massDamage = sentence.match(/^.+? deals (X|\d+) damage to (each (?:other )?(?:non-?[a-z]+ )*creature(?: you control| you don'?t control| your opponents control)?)( without flying)?( and each planeswalker)?(?:, where X is (.+))?$/i);
   if (massDamage) {
     const amount = /^x$/i.test(massDamage[1]) ? 'X' : Number(massDamage[1]);
@@ -7671,6 +7712,11 @@ export const parseEffectAtoms = (right) => {
   }
   if (/^choose a creature type\. draw a card for each permanent you control of that type\.?$/i.test(wholeText)) {
     return [{ kind: 'chooseTypeEffect', effect: 'drawPerOwn', raw: wholeText }];
+  }
+  // EDHREC cluster 156 — "Return all creature cards of the chosen type from
+  // your graveyard to the battlefield." (Bloodline Bidding).
+  if (/^choose a creature type\. return all creature cards of the chosen type from your graveyard to the battlefield\.?$/i.test(wholeText)) {
+    return [{ kind: 'chooseTypeEffect', effect: 'returnOwnOfType', raw: wholeText }];
   }
   if (/^exile target creature\. until the end of your next turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell\.?$/i.test(wholeText)) {
     return [{ kind: 'exileTarget', target: 'target creature', castWindow: { duration: 'endOfNextTurn', anyColor: true }, raw: wholeText }];
@@ -14103,7 +14149,7 @@ export const toMutations = (ability, ctx = {}) => {
       case 'returnAllGraveyard': {
         // EDHREC cluster 64 — the X cap is the spell's X as it was cast.
         const cap = e.maxManaValue === 'X' ? Math.max(0, Number(ctx.xValue ?? sourceCard?.xValue) || 0) : e.maxManaValue;
-        out.push({type:'RETURN_ALL_GRAVEYARD',controller,cardType:e.cardType,from:e.from,tapped:!!e.tapped,
+        out.push({type:'RETURN_ALL_GRAVEYARD',controller,cardType:e.cardType,from:e.from,tapped:!!e.tapped,...(e.legendary?{legendary:true}:{}),
           ...(e.each ? { each: true } : {}), ...(e.colors ? { colors: e.colors } : {}),
           ...(Number.isFinite(cap) ? { maxManaValue: cap } : {}), ...(e.diedThisTurn ? { diedThisTurn: true } : {}),
           ...(e.departure ? { departure: e.departure } : {}), sourceName: sourceCard?.name || null});
@@ -15519,9 +15565,11 @@ export const toMutations = (ability, ctx = {}) => {
         // Step 3D — "you don't control" is every live opponent: a seat list,
         // or the sole opponent as the scalar it always was at two seats.
         const others = othersOf();
-        const side = /you don'?t control/.test(f) ? (others.length === 1 ? others[0] : others)
+        const side = /you don'?t control|your opponents control/.test(f) ? (others.length === 1 ? others[0] : others)
           : /you control/.test(f) ? controller
             : 'both';
+        // EDHREC cluster 156 — a toughness cap sized by a count nobody can read is no bounce.
+        if (e.toughnessMax === 'X' && resolveXAmount(e.xFrom, xctx) === null) break;
         const TYPE_WORDS = ['creature', 'artifact', 'enchantment', 'planeswalker', 'land'];
         const type = TYPE_WORDS.find(t => new RegExp(`\\b${t}\\b`).test(f.replace(/nonland/g, '')));
         out.push({
@@ -15534,7 +15582,12 @@ export const toMutations = (ability, ctx = {}) => {
             ...(e.attacking ? { attacking: true } : {}),
             // EDHREC cluster 130 — tokens only, or nontoken only.
             ...(e.tokensOnly ? { tokensOnly: true } : {}),
-            ...(e.nontoken ? { nontoken: true } : {})
+            ...(e.nontoken ? { nontoken: true } : {}),
+            // EDHREC cluster 156 — "without a +1/+1 counter on it", "that's
+            // not historic", "with toughness X or less".
+            ...(e.withoutCounter ? { withoutCounter: e.withoutCounter } : {}),
+            ...(e.notHistoric ? { notHistoric: true } : {}),
+            ...(e.toughnessMax !== undefined ? { toughnessMax: e.toughnessMax === 'X' ? resolveXAmount(e.xFrom, xctx) : e.toughnessMax } : {})
           }
         });
         break;
@@ -16160,6 +16213,11 @@ export const toMutations = (ability, ctx = {}) => {
             ...(e.colored ? { colored: true } : {}),
             // EDHREC cluster 139 — "all attacking creatures" (Settle).
             ...(e.attacking ? { attacking: true } : {}),
+            // EDHREC cluster 156 — the trailing qualifiers.
+            ...(e.noCounters ? { noCounters: true } : {}),
+            ...(e.notEnchanted ? { notEnchanted: true } : {}),
+            ...(e.enteredThisTurn ? { enteredThisTurn: true } : {}),
+            ...(e.nonlegendary ? { nonlegendary: true } : {}),
             ...thresholdFields
           },
           exile: !!e.exile

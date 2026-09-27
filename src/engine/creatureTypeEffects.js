@@ -78,6 +78,13 @@ export const creatureTypeEffectOptions = (state, controller, shape) => {
       const mine = permanents.filter(c => own(c) && isType(c, type, statics));
       return { type, score: mine.length, mutations: mine.length ? [{ type: 'DRAW_CARDS', controller, amount: mine.length }] : [] };
     }
+    // EDHREC cluster 156 — Bloodline Bidding: the creature cards of the type
+    // in the chooser's graveyard return, scored by what they bring back.
+    if (shape.effect === 'returnOwnOfType') {
+      const back = (state[`${controller}Graveyard`] || []).filter(c => /\bcreature\b/i.test(c.typeLine || '') && isType(c, type, statics));
+      const score = back.reduce((n, c) => n + (Number(c.power) || 0) + (Number(c.toughness) || 0) + (c.cmc || 0), 0);
+      return { type, score, mutations: back.length ? [{ type: 'RETURN_ALL_GRAVEYARD', controller, cardType: 'creature', cardIds: back.map(c => c.instanceId) }] : [] };
+    }
     const affected = creatures.filter(c => !isType(c, type, statics));
     // The chooser's own losses weigh double: a type nobody has sweeps the
     // whole table, and at four seats that tied with the type that spares the

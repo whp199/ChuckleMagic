@@ -1,5 +1,23 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.33.0: cluster 156 — mass returns and
+qualified wipes (2026-09-27).** [The milestone](milestones/edhrec-mass-returns-156.md):
+- **The mass returns.** Several card types, "legendary permanent", a mana
+  value cap or the spell's X (Brilliant Restoration, Resurgent Belief,
+  Primevals' Glorious Rebirth, Raise the Past, Ascend from Avernus);
+  Bloodline Bidding's chosen type.
+- **The qualified wipes.** "with no counters on them", "that aren't
+  enchanted", "that entered this turn", "that aren't legendary" and a comma
+  list (Damning Verdict, Winds of Rath, Force of Despair, Urza's Ruinous
+  Blast, Nevinyrral's Disk).
+- **The "each … to its owner's hand" bounces.** Wave Goodbye,
+  Desynchronization, Scourge of Fleets.
+
+Validation: 12,590 passing tests plus one expected failure across 682 files
+(14 new). The fixed audit is unchanged at 980/1,000 and 1,787/1,825; the live
+top 3,000 reads 2,498/3,000 and 4,895/5,933 (fourteen cards). Drive:
+scripts/drive-mass-returns-156.mjs. Next: cluster 157, cost modifiers.
+
 **Development checkpoint after 0.33.0: cluster 155 — edicts and survivor
 wipes (2026-09-27).** [The milestone](milestones/edhrec-edicts-155.md):
 - **The targeted edict.** "Target player sacrifices a creature" (Liliana of

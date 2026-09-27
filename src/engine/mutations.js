@@ -1880,6 +1880,13 @@ const wipeFilterMatcher = (state, filter, statics) => (c) => {
   if (filter.tapped !== undefined && !!c.tapped !== filter.tapped) return false;
   // EDHREC cluster 139 — "all attacking creatures" (Settle the Wreckage).
   if (filter.attacking && !c.attacking) return false;
+  // EDHREC cluster 156 — "with no counters on them", "that aren't enchanted",
+  // "that entered this turn", "that aren't legendary".
+  if (filter.noCounters && Object.values(normalizeCounters(c)).some(n => Number(n) > 0)) return false;
+  if (filter.notEnchanted && allOf(state, 'Battlefield').some(a => a.attachedTo === c.instanceId && !a.phasedOut &&
+    /\baura\b/i.test(effectiveTypeLine(a, statics)))) return false;
+  if (filter.enteredThisTurn && c.enteredTurn !== turnOrdinal(state)) return false;
+  if (filter.nonlegendary && /\blegendary\b/i.test(effectiveTypeLine(c, statics))) return false;
   if (filter.mvMax !== undefined && spellManaValue({ ...c, xValue: 0 }) > filter.mvMax) return false;
   // EDHREC cluster 65 — All Is Dust: "permanents … that are one or more colors".
   if (filter.colored && cardColors(c, statics).size === 0) return false;
@@ -5395,7 +5402,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
           const owners = mut.each ? apnapOrder(updated).filter(s => !isEliminated(updated, s)) : [side];
           const piles = mut.from === 'all' ? liveSeats(updated) : owners;
           const now = turnOrdinal(updated);
-          const wanted = c => String(c.typeLine || '').toLowerCase().includes(mut.cardType || 'artifact')
+          // EDHREC cluster 156 — several types, "permanent" (any permanent
+          // card), "legendary", or the chosen cards by id (Bloodline Bidding).
+          const PERMANENT_WORDS = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
+          const typeWords = (Array.isArray(mut.cardType) ? mut.cardType : [mut.cardType || 'artifact']).flatMap(t => t === 'permanent' ? PERMANENT_WORDS : [t]);
+          const wanted = c => typeWords.some(t => new RegExp(`\\b${t}\\b`).test(String(c.typeLine || '').toLowerCase()))
+            && (!mut.legendary || /\blegendary\b/i.test(c.typeLine || ''))
+            && (!mut.cardIds || mut.cardIds.includes(c.instanceId))
             && (!mut.colors || mut.colors.some(letter => cardColors(c).has(COLOR_LETTERS[letter] || letter)))
             && (mut.maxManaValue === undefined || spellManaValue({ ...c, xValue: 0 }) <= mut.maxManaValue)
             && (!mut.diedThisTurn || c.graveyardFromBattlefieldTurn === now);
@@ -5427,8 +5440,8 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), ...records] };
               if (records.length) logs.push(`[Return] ${records.length} creature(s) will be ${mut.departure.action === 'exile' ? 'exiled' : 'sacrificed'} at the beginning of ${labelFor(owner)}'s next upkeep ("${mut.sourceName}").`);
             }
-            if (mut.each || !mut.from) logs.push(`${labelFor(owner)} returns ${entering.length} ${mut.cardType||'artifact'} card(s) from the graveyard${mut.haste ? ' with haste until end of turn' : ''}.`);
-            else logs.push(`${labelFor(owner)} returns ${entering.length} ${mut.cardType||'artifact'} card(s) from the graveyard${mut.haste ? ' with haste until end of turn' : ''}.`);
+            const typeWord = `${mut.legendary ? 'legendary ' : ''}${Array.isArray(mut.cardType) ? mut.cardType.join(' and ') : (mut.cardType || 'artifact')}`;
+            logs.push(`${labelFor(owner)} returns ${entering.length} ${typeWord} card(s) from the graveyard${mut.haste ? ' with haste until end of turn' : ''}.`);
           }
           for(const entry of prep.blocked)logs.push(`[Aura] "${entry.card.name}" remains in the graveyard — it cannot enter attached.`);
           break;
@@ -5711,6 +5724,13 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             if (filter.attacking && !c.attacking) return false;
             if (filter.tokensOnly && !c.isToken) return false;
             if (filter.nontoken && c.isToken) return false;
+            // EDHREC cluster 156 — Wave Goodbye, Desynchronization, Scourge of Fleets.
+            if (filter.withoutCounter && (normalizeCounters(c)[filter.withoutCounter] || 0) > 0) return false;
+            if (filter.notHistoric && /\b(?:artifact|legendary|saga)\b/.test(tl)) return false;
+            if (filter.toughnessMax !== undefined) {
+              const t = effectiveStats(updated, c).toughness;
+              if (!Number.isFinite(filter.toughnessMax) || !Number.isFinite(t) || t > filter.toughnessMax) return false;
+            }
             return true;
           };
           let moved = 0;
