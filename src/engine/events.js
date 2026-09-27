@@ -2104,7 +2104,10 @@ const emitEventCore = (state, event, ctx = {}) => {
   if(event.type==='cast'&&allOf(observerState,'Battlefield').some(c=>compileAbilities(c).some(a=>isMagecraftTrigger(a.trigger))))ctx={...ctx,forceStackTriggers:true};
   const copyListeners=opposingEntryCopyListeners(observerState,event);
   if(copyListeners.length)ctx={...ctx,forceStackTriggers:true};
-  if(event.type==='dies'&&!leftGameEvent(event)&&/\bcreature\b/i.test(event.subject?.lastKnownTypeLine||event.subject?.typeLine||''))state={...state,creatureDiedThisTurn:true};
+  // EDHREC cluster 154 — and how many ("a Treasure token for each creature
+  // that died this turn", Mahadi), counted per death event.
+  if(event.type==='dies'&&!leftGameEvent(event)&&/\bcreature\b/i.test(event.subject?.lastKnownTypeLine||event.subject?.typeLine||''))
+    state={...state,creatureDiedThisTurn:true,creaturesDiedThisTurn:(Number(state.creaturesDiedThisTurn)||0)+1};
   const inherent = monarchTriggerFor(state, event);
   const rebound = reboundTriggersFor(state, event, generateInstanceId);
   const suspend=suspendTriggersFor(rebound.state,event,generateInstanceId);

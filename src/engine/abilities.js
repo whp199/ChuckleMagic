@@ -307,6 +307,19 @@ export const casualtyCountOf = (definition) => {
     ...(m[1] ? { nontoken: true } : {}) };
 };
 
+// EDHREC cluster 154 — "that enchantment's mana value" after the removal
+// that took it (Aura Mutation's Saprolings): the removed permanent's stat as
+// it last existed, off the casualty ledger — the same binding as the counts
+// above (the post-pass in parseEffectAtoms refuses it with no removal before).
+export const casualtyStatOf = (definition) => {
+  const m = String(definition || '').trim().replace(/\.$/, '')
+    .match(/^that (creature|artifact|enchantment|planeswalker|land|permanent)['’]s (mana value|power|toughness)$/i);
+  if (!m) return null;
+  const noun = m[1].toLowerCase();
+  return { kind: 'casualtyStat', stat: { 'mana value': 'manaValue', power: 'power', toughness: 'toughness' }[m[2].toLowerCase()],
+    types: [noun] };
+};
+
 export const parseXDescriptor = (definition) => {
   const t = String(definition || '').trim();
   // EDHREC cluster 149 — "half the number of Zombies you control, rounded
@@ -346,6 +359,8 @@ export const parseXDescriptor = (definition) => {
   const namedPower = /^([A-Z][\w' ,-]*?)['’]s power$/.exec(t);
   if (namedPower) return { kind: 'selfPower', on: namedPower[1].trim() };
   if (/^(?:the number of )?cards? you['’]ve drawn this turn$/i.test(t)) return { kind: 'drawsThisTurn' };
+  // EDHREC cluster 154 — the turn's death tally (events.js), every seat's.
+  if (/^(?:the number of )?creatures? (?:that )?died this turn$/i.test(t)) return { kind: 'creaturesDiedThisTurn' };
   if (/^the number of tokens you['’]ve created this turn$|^the number of tokens you created this turn$/i.test(t)) return { kind: 'tokensCreatedThisTurn' };
   // EDHREC cluster 118 — the fogs that pay for themselves: "the number of
   // creatures attacking you" (Arachnogenesis) and "the number of attacking
@@ -585,6 +600,8 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state ? (state.drawsThisTurn?.[controller] || 0) : null;
     case 'tokensCreatedThisTurn':
       return state ? (state.tokensCreatedThisTurn?.[controller] || 0) : null;
+    case 'creaturesDiedThisTurn':
+      return state ? (Number(state.creaturesDiedThisTurn) || (state.creatureDiedThisTurn ? 1 : 0)) : null;
     // Template-local sizes (never from parseXDescriptor): the power of the
     // atom's own subject ("counters equal to its power" on the entering
     // creature) and of its target ("+X/+X, where X is that creature's
@@ -923,7 +940,7 @@ export const parseCostAtoms = (left, card) => {
 // ---------------------------------------------------------------------------
 
 const COLOR_WORDS = ['white', 'blue', 'black', 'red', 'green', 'colorless', 'multicolored'];
-const TOKEN_NOISE = ['artifact', 'creature', 'enchantment', 'legendary', 'token', 'tokens', 'and'];
+const TOKEN_NOISE = ['artifact', 'creature', 'enchantment', 'land', 'legendary', 'token', 'tokens', 'and'];
 
 // Riders the CREATE_TOKEN applier cannot honour. A token clause carrying one
 // of these must NOT be compiled — the enactor's guess beats our wrong one.
@@ -959,6 +976,24 @@ export const PREDEFINED_TOKENS = {
     subtype: 'Powerstone', typeLine: 'Token Artifact — Powerstone', color: null,
     power: null, toughness: null,
     rulesText: "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell."
+  },
+  // EDHREC cluster 154 — the Gold (Curse of Opulence), Blood (Voldaren
+  // Estate) and Lander (Horizon Explorer) tokens: each one's game-defined
+  // ability compiles whole as the token's own line.
+  gold: {
+    subtype: 'Gold', typeLine: 'Token Artifact — Gold', color: null,
+    power: null, toughness: null,
+    rulesText: 'Sacrifice this token: Add one mana of any color.'
+  },
+  blood: {
+    subtype: 'Blood', typeLine: 'Token Artifact — Blood', color: null,
+    power: null, toughness: null,
+    rulesText: '{1}, {T}, Discard a card, Sacrifice this token: Draw a card.'
+  },
+  lander: {
+    subtype: 'Lander', typeLine: 'Token Artifact — Lander', color: null,
+    power: null, toughness: null,
+    rulesText: '{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.'
   }
 };
 
@@ -1214,10 +1249,16 @@ export const parseTokenSpec = (sentence) => {
   // token. A count it cannot read refuses.
   const perCount = text.match(/^(create (?:a|an|one|two|three|four|\d+) .+?) for each (?!opponent\b)(.+?)\.?$/i);
   if (perCount) {
-    const xFrom = parseXDescriptor(perCount[2]) || casualtyCountOf(perCount[2]);
+    // EDHREC cluster 154 — "for each artifact that player controls"
+    // (Cavern-Hoard Dragon): the count over the battlefield of the player
+    // the trigger's event names — the damaged player, the actor.
+    const thatPlayer = perCount[2].match(/^(.+?) that player controls$/i);
+    const own = thatPlayer ? parseXDescriptor(`${thatPlayer[1]} you control`) : null;
+    const xFrom = thatPlayer ? (own?.kind === 'count' && own.of === 'you' && !own.metric ? { ...own, of: 'subject' } : null)
+      : parseXDescriptor(perCount[2]) || casualtyCountOf(perCount[2]);
     const inner = xFrom ? parseTokenSpec(perCount[1]) : null;
     if (!inner || typeof inner.amount !== 'number') return null;
-    return { ...inner, amount: 'X', per: inner.amount, xFrom };
+    return { ...inner, amount: 'X', per: inner.amount, xFrom, ...(thatPlayer ? { countSeat: 'eventPlayer' } : {}) };
   }
   // 0.7.19 — a ", where X is <definition>" tail is a fact about the AMOUNT
   // (or the P/T), not part of the token phrase — the same split the damage
@@ -1229,7 +1270,7 @@ export const parseTokenSpec = (sentence) => {
   {
     const { target: mainText, xDefinition } = splitXDefinition(text);
     if (xDefinition) {
-      xDesc = parseXDescriptor(xDefinition);
+      xDesc = parseXDescriptor(xDefinition) || casualtyStatOf(xDefinition);
       if (!xDesc) return null;
       text = mainText;
     }
@@ -1239,10 +1280,12 @@ export const parseTokenSpec = (sentence) => {
   // attacking" rider TOKEN_RIDERS exists to refuse. Strip it before the
   // rider guard so the guard keeps catching the rider form.
   let entersTapped = false;
-  const tappedPrefix = text.match(/^create (a|an|one|two|three|\d+) tapped /i);
+  // EDHREC cluster 154 — any printed count ("Create thirteen tapped 2/2
+  // black Zombie creature tokens", Army of the Damned), and X.
+  const tappedPrefix = text.match(new RegExp(`^create ${COUNT_RE} tapped `, 'i'));
   if (tappedPrefix) {
     entersTapped = true;
-    text = text.replace(/^create ((?:a|an|one|two|three|\d+)) tapped /i, 'create $1 ');
+    text = text.replace(new RegExp(`^create ${COUNT_RE} tapped `, 'i'), 'create $1 ');
   }
   if (TOKEN_RIDERS.test(text) || TOKEN_SECOND.test(text)) return null;
 
@@ -1291,7 +1334,9 @@ export const parseTokenSpec = (sentence) => {
   const pt = body.match(/(X|\d+)\s*\/\s*(X|\d+)/i);
   if (!pt) return null;
   const ptX = /^x$/i.test(pt[1]) || /^x$/i.test(pt[2]);
-  if (ptX && (!xDesc || amount === 'X' || !/^x$/i.test(pt[1]) || !/^x$/i.test(pt[2]))) return null;
+  // EDHREC cluster 154 — or an X/N body (Urabrask's Forge's "X/1 red
+  // Phyrexian Horror"): the power alone is the where-tail's X.
+  if (ptX && (!xDesc || amount === 'X' || !/^x$/i.test(pt[1]))) return null;
   // A tail that defined an X no field carries was read and used by nothing —
   // refuse rather than silently dropping it.
   if (xDesc && amount !== 'X' && !ptX) return null;
@@ -1313,7 +1358,9 @@ export const parseTokenSpec = (sentence) => {
   // Golbez's enters-surveil, his four/eight-artifact counts, affinity
   // (reported live). Synthesize the full type line here; the toMutations
   // token case already prefers an explicit e.typeLine.
-  const extraTypes = ['artifact', 'enchantment']
+  // EDHREC cluster 154 — and "land" (Awaken the Woods' "Forest Dryad land
+  // creature tokens": a Land Creature whose Forest subtype taps for {G}).
+  const extraTypes = ['artifact', 'enchantment', 'land']
     .filter(t => new RegExp(`\\b${t}\\b`, 'i').test(body))
     .map(t => t[0].toUpperCase() + t.slice(1));
 
@@ -1321,13 +1368,29 @@ export const parseTokenSpec = (sentence) => {
     kind: 'token', amount, subtype, color,
     ...(colors.length > 1 ? { colors: colors.map(c => ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' })[c]) } : {}),
     power: ptX ? 'X' : parseInt(pt[1], 10),
-    toughness: ptX ? 'X' : parseInt(pt[2], 10),
+    toughness: /^x$/i.test(pt[2]) ? 'X' : parseInt(pt[2], 10),
     keywords: (m[4] || '').trim(),
     ...(xDesc && (amount === 'X' || ptX) ? { xFrom: xDesc } : {}),
     ...(extraTypes.length ? { typeLine: `Token ${extraTypes.join(' ')} Creature — ${subtype}` } : {}),
     ...(name ? { name } : {}),
     ...(entersTapped ? { tapped: true } : {})
   };
+};
+
+// EDHREC cluster 154 — "Create X <token>" with no where-tail: the X of the
+// card's own cost ({kind:'costX'}, bound by the caller — the spell's X on a
+// spell), "Create twice X …" two per unit (Pest Infestation), and "If X is N
+// or more, (also) create X …" gated on the printed minimum (Finale of
+// Glory). Null for anything else, so the standalone parser stays as
+// conservative as its comment asks.
+export const bareXTokenSpec = (sentence) => {
+  const text = String(sentence || '').trim().replace(/\.$/, '');
+  const gate = text.match(/^if x is (\d+) or more, (?:also )?(create .+)$/i);
+  const body = (gate ? gate[2] : text).match(/^create (twice )?x (.+)$/i);
+  if (!body) return null;
+  const token = parseTokenSpec(`create two ${body[2]}`);
+  if (!token || token.kind !== 'token' || token.amount !== 2 || token.xFrom || token.power === 'X') return null;
+  return { ...token, amount: 'X', xFrom: { kind: 'costX' }, ...(body[1] ? { per: 2 } : {}), ...(gate ? { xMin: Number(gate[1]) } : {}) };
 };
 
 /**
@@ -6872,8 +6935,10 @@ const parseSentence = (sentence, depth = 0) => {
     // clause, the sentence was not read and must not pretend it was. Applied
     // here rather than inside each template so a template added later inherits
     // the guard instead of having to remember it.
+    // EDHREC cluster 154 — a token's rules text is its own printed or
+    // game-defined line (the Lander's "…, then shuffle."), never a capture.
     if (Object.entries(atom).some(([k, v]) =>
-      k !== 'raw' && typeof v === 'string' && swallowedClause(v))) {
+      k !== 'raw' && !(k === 'rulesText' && atom.kind === 'token') && typeof v === 'string' && swallowedClause(v))) {
       return [{ kind: 'unparsed', raw: sentence }];
     }
     if (whole) return [atom];
@@ -7483,7 +7548,9 @@ export const parseEffectAtoms = (right) => {
     return [{ kind: 'returnAuraAfterHostDies', subtype: 'Horror', raw: wholeText }];
   }
   if (/^create /i.test(wholeText)) {
-    const parts = wholeText.replace(/\.$/, '').split(/,\s+(?:and\s+)?(?=(?:a|an|one|two|three|\d+)\s+\d+\/\d+)/i);
+    // EDHREC cluster 154 — or "… with deathtouch and a 3/3 … token with
+    // lifelink" (Wurmcoil Engine): two different tokens joined by "and".
+    const parts = wholeText.replace(/\.$/, '').split(/(?:,\s+(?:and\s+)?|\s+and\s+)(?=(?:a|an|one|two|three|\d+)\s+\d+\/\d+)/i);
     if (parts.length > 1) {
       const tokens = parts.map((part, i) => parseTokenSpec(i ? `create ${part}` : part));
       if (tokens.every(Boolean)) return [{ kind: 'tokenGroup', tokens, raw: wholeText }];
@@ -9446,6 +9513,17 @@ const classifyClause = (clause, card, index) => {
     }
   }
   const effects = parseEffectAtoms(clause).map(atom => {
+    // EDHREC cluster 154 — the bare "Create X …" (Secure the Wastes), and
+    // White Sun's Twilight's "If X is 5 or more, destroy all other creatures"
+    // (moved before the mint below, so "other" spares the new tokens — the
+    // Martial Coup reading).
+    if (atom.kind === 'unparsed') {
+      const bareX = bareXTokenSpec(atom.raw);
+      const otherWipe = String(atom.raw || '').match(/^if x is (\d+) or more, destroy all other creatures\.?$/i);
+      if (bareX) atom = { ...bareX, raw: atom.raw };
+      else if (otherWipe) atom = { kind: 'wipe', filter: 'creature', side: 'both', xMin: Number(otherWipe[1]), xGate: { kind: 'costX' }, beforeTokens: true, raw: atom.raw };
+    }
+    if (atom.xGate?.kind === 'costX') atom = /\{X\}/i.test(card?.manaCost || '') ? { ...atom, xGate: { kind: 'spellX' } } : { kind: 'unparsed', raw: atom.raw };
     if(readsCostX(atom))return /\{X\}/i.test(card?.manaCost||'')
       ? rebindCostX(atom,'spellX') : {kind:'unparsed',raw:atom.raw};
     const self = atom.kind === 'unparsed' && String(atom.raw || '').match(/^exile (.+?)\.?$/i);
@@ -9453,6 +9531,15 @@ const classifyClause = (clause, card, index) => {
       (self[1].toLowerCase() === String(name(card)).toLowerCase() || /^this spell$/i.test(self[1]))
       ? {kind:'exileSelfSpell',raw:atom.raw} : atom;
   });
+  {
+    const firstToken = effects.findIndex(e => e.kind === 'token');
+    const early = effects.filter(e => e.beforeTokens);
+    if (early.length && firstToken >= 0) {
+      const rest = effects.filter(e => !e.beforeTokens);
+      rest.splice(rest.findIndex(e => e.kind === 'token'), 0, ...early);
+      effects.splice(0, effects.length, ...rest);
+    } else if (early.length) effects.forEach((e, i) => { if (e.beforeTokens) effects[i] = { kind: 'unparsed', raw: e.raw }; });
+  }
   return {
     ...base, kind: 'spell', costs: [], effects, timing: null, targetSpec: null,
     confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'unparsed'
@@ -13560,10 +13647,14 @@ export const toMutations = (ability, ctx = {}) => {
   // Step 3D — at three or more seats `sideFor` has no SINGLE opponent to
   // name; the pre-scan asks "can this X be resolved at all?", which any live
   // opponent answers, and the life emitter sizes each seat by its own board.
-  const xctxFor = (e) => ({
-    ...xctx,
-    subjectSide: sideFor(e || {}) ?? (e?.who === 'opponent' ? (othersOf()[0] || null) : null)
-  });
+  const xctxFor = (e) => e?.countSeat === 'eventPlayer'
+    // EDHREC cluster 154 — a count over "that player"'s board: the damaged
+    // or attacked player, else the event's actor. None is not knowable.
+    ? { ...xctx, subjectSide: ctx.defender ?? ctx.damaged ?? ctx.subjectController ?? null }
+    : {
+      ...xctx,
+      subjectSide: sideFor(e || {}) ?? (e?.who === 'opponent' ? (othersOf()[0] || null) : null)
+    };
   // EDHREC — the amount the firing EVENT carried: the life gained, the life
   // lost, or the damage dealt, in that order of specificity. NaN when the
   // context carries none, which every reader treats as "not knowable".
@@ -13689,6 +13780,18 @@ export const toMutations = (ability, ctx = {}) => {
 
   const emitOne = (e, idx, effects) => {
     if (refusedByProtection(e)) return;
+    // EDHREC cluster 154 — "If X is N or more, …" on a token or a wipe
+    // (Finale of Glory's Angels, White Sun's Twilight's wipe): the spell's X,
+    // gated on the printed minimum; below it the atom is a logged nothing.
+    // (Finale of Devastation's mass pump reads its own.)
+    if (e.xMin != null && e.kind !== 'massPump') {
+      const x = resolveXAmount(e.xGate || e.xFrom, xctx);
+      if (x === null) return;
+      if (x < e.xMin) {
+        out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The spell'}": X is ${x}, below ${e.xMin} — no effect.` });
+        return;
+      }
+    }
     switch (e.kind) {
       // 0.3.3 U4 — board conditionals. Evaluated HERE because this is the
       // moment of resolution and `state` is the board as it stands; a
@@ -14366,6 +14469,20 @@ export const toMutations = (ability, ctx = {}) => {
           if (neg) return !isType(neg[1].toLowerCase());
           return tl.includes(e.filter);
         }).map(c => c.instanceId);
+        // EDHREC cluster 154 — "Create X … tokens. Creatures you control gain
+        // indestructible until end of turn." (Grand Crescendo, Song of
+        // Totentanz): the creature tokens this ability just minted are the
+        // controller's creatures by the time the grant applies, so each mint
+        // enters with it (the token factory's end-of-turn keyword grant).
+        if (e.kind === 'massGrant' && !e.filter && !e.subtypes && !e.without && e.minPower == null && !e.audience && !e.targetPlayer &&
+            e.scope !== 'permanent' && (e.keywords || []).length && !(e.protection || []).length && !e.counters) {
+          const grantMint = m => {
+            if (m?.type !== 'CREATE_TOKEN' || m.controller !== controller || !/\bcreature\b/i.test(m.typeLine || '')) return;
+            m.grantedKeywords = [...new Set([...(m.grantedKeywords || []), ...e.keywords])];
+            m.temporaryKeywords = [...new Set([...(m.temporaryKeywords || []), ...e.keywords])];
+          };
+          out.forEach(m => m?.type === 'COUNT_SIZED' ? (m.parts || []).forEach(p => grantMint(p.mutation)) : grantMint(m));
+        }
         if (ids.length === 0) {
           if(e.counters)out.push({type:'LOG_MESSAGE',message:`${sourceCard?.name||'The ability'}: no creatures to receive counters or abilities.`});
           break;
@@ -15127,7 +15244,7 @@ export const toMutations = (ability, ctx = {}) => {
         let power = e.power;
         let toughness = e.toughness;
         if (amount === 'X' || power === 'X' || toughness === 'X') {
-          const x = e.xUnit ? 1 : resolveXAmount(e.xFrom, xctx);
+          const x = e.xUnit ? 1 : resolveXAmount(e.xFrom, e.countSeat ? xctxFor(e) : xctx);
           if (x === null) break;
           if (x === 0) { logX0(); break; }
           // EDHREC cluster 137 — N per unit of a "for each" count.
@@ -15477,9 +15594,17 @@ export const toMutations = (ability, ctx = {}) => {
       // guaranteed by parseEffectAtoms; a partner that emitted nothing (no
       // target) leaves nothing to stamp, which is the right nothing.
       case 'lastTokenAtNextEndStep': {
+        // EDHREC cluster 154 — a mint sized late (Urabrask's Forge's X/1
+        // after its oil counter) rides a COUNT_SIZED wrapper: its parts are
+        // the mints stamped.
+        const stamp = m => {
+          if (m?.type === 'CREATE_TOKEN') { m.atNextEndStep = e.action; return true; }
+          const minted = m?.type === 'COUNT_SIZED' ? (m.parts || []).filter(p => p.mutation?.type === 'CREATE_TOKEN') : [];
+          minted.forEach(p => { p.mutation.atNextEndStep = e.action; });
+          return minted.length > 0;
+        };
         let i = out.length - 1;
-        while (i >= 0 && out[i].type === 'CREATE_TOKEN') {
-          out[i].atNextEndStep = e.action;
+        while (i >= 0 && stamp(out[i])) {
           i -= 1;
           if (!e.plural) break;
         }

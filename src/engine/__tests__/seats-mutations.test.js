@@ -604,6 +604,8 @@ describe('1A — the two-seat game is the special case (pre-step output, built b
       playerGraveyard: [{ ...Object.fromEntries(Object.entries(bear).filter(([key]) => key !== 'counters')), graveyardFromBattlefieldTurn: turnOrdinal(state) }],
       aiGraveyard: [{ ...Object.fromEntries(Object.entries(titan).filter(([key]) => key !== 'counters')), graveyardFromBattlefieldTurn: turnOrdinal(state) }],
       creatureDiedThisTurn: true,
+      // EDHREC cluster 154 — and how many (Mahadi's Treasures).
+      creaturesDiedThisTurn: 2,
       logHistory: [
         '"Grizzly Bears" is destroyed and moves to PLAYER\'s Graveyard.',
         '"Grave Titan" is destroyed and moves to AI\'s Graveyard.'

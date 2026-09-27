@@ -185,14 +185,19 @@ describe('R4 — token clauses we refuse to compile', () => {
     )).toBeNull();
   });
 
-  it('a refused token clause leaves the whole trigger unreadable, so it stacks', () => {
+  // EDHREC cluster 154 — the sentence is read one level up, as a group of
+  // two tokens (parseTokenSpec alone still refuses it, above), so Wurmcoil's
+  // trigger mints both Wurms.
+  it('the two-token sentence is read as a group, so Wurmcoil mints both Wurms', () => {
     const wurmcoil = card('Wurmcoil Engine', {
       instanceId: 'wc1', typeLine: 'Artifact Creature — Phyrexian Wurm',
       rulesText: 'Deathtouch, lifelink\nWhen Wurmcoil Engine dies, create a 3/3 colorless Phyrexian Wurm artifact creature token with deathtouch and a 3/3 colorless Phyrexian Wurm artifact creature token with lifelink.'
     });
-    expect(compiledTriggerMutations(wurmcoil, 'dies', {
+    const minted = compiledTriggerMutations(wurmcoil, 'dies', {
       controller: 'player', subjectController: 'player', subject: wurmcoil
-    })).toEqual([]);
+    }).filter(m => m.type === 'CREATE_TOKEN');
+    expect(minted.map(m => m.rulesText).sort()).toEqual([
+      '3/3 colorless Phyrexian Wurm creature token with deathtouch.', '3/3 colorless Phyrexian Wurm creature token with lifelink.']);
   });
 });
 

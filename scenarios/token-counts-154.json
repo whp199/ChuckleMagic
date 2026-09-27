@@ -1,0 +1,18 @@
+{
+ "name": "token-counts-154",
+ "note": "EDHREC cluster 154 — token counts through the real table: Secure the Wastes' X Warriors, White Sun's Twilight's wipe before its Mites, Wurmcoil Engine's two Wurms, Cavern-Hoard Dragon's Treasures for the damaged player's artifacts.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  { "id": "player", "kind": "human" },
+  { "id": "ai", "kind": "ai", "personaId": "chandra" },
+  { "id": "ai2", "kind": "ai", "personaId": "jace" },
+  { "id": "ai3", "kind": "ai", "personaId": "liliana" }
+ ],
+ "player": { "library": ["Plains", "Plains", "Plains", "Plains", "Plains", "Plains", "Plains", "Plains"] },
+ "ai": { "library": ["Mountain", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain"] },
+ "ai2": { "library": ["Island", "Island", "Island", "Island", "Island", "Island"] },
+ "ai3": { "library": ["Forest", "Forest", "Forest", "Forest", "Forest", "Forest"] }
+}

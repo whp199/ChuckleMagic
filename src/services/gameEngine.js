@@ -825,6 +825,7 @@ export const progressPhase = (state) => {
     // like the two counters above it.
     updatedState.lifeLostThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     delete updatedState.creatureDiedThisTurn;
+    delete updatedState.creaturesDiedThisTurn;
     delete updatedState.temporaryManaBonuses;
     updatedState.drawsThisTurn = Object.fromEntries(seats.map(s => [s, 0]));
     updatedState.lifeGainedThisTurn = Object.fromEntries(seats.map(s => [s, 0]));

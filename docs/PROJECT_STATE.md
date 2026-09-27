@@ -1,5 +1,27 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.33.0: cluster 154 — token counts
+(2026-09-27).** [The milestone](milestones/edhrec-token-counts-154.md):
+- **The bare X.** "Create X …" with no where-tail is the {X} spell's own X
+  (Secure the Wastes, Grand Crescendo, Song of Totentanz); Awaken the Woods'
+  Forest Dryads are Land Creatures that tap for {G}.
+- **If X is N or more.** Finale of Glory's Angels gated on X; White Sun's
+  Twilight's wipe of every other creature moved before its Mites.
+- **The grant after the mint.** "Creatures you control gain …" reaches the
+  tokens the same ability just made.
+- **Counts and bodies.** Army of the Damned's thirteen; Wurmcoil Engine's two
+  Wurms; Mahadi's deaths this turn (`creaturesDiedThisTurn`); Cavern-Hoard
+  Dragon's damaged player's artifacts; Goldvein Hydra's power; Aura
+  Mutation's destroyed enchantment's mana value (the casualty ledger);
+  Urabrask's Forge's X/1.
+- **Gold, Blood and Lander tokens** (Curse of Opulence, Voldaren Estate,
+  Horizon Explorer).
+
+Validation: 12,558 passing tests plus one expected failure across 680 files
+(16 new). The fixed audit is unchanged at 980/1,000 and 1,786/1,825; the live
+top 3,000 reads 2,478/3,000 and 4,870/5,933 (fourteen cards). Drive:
+scripts/drive-token-counts-154.mjs. Next: cluster 155, the selective edicts.
+
 **Release 0.33.0 — Gifts and Grudges (2026-09-25).** [The release
 notes](milestones/gifts-and-grudges-0330.md): the 0.32.0 play report (the
 parked-queue freeze and its backstop, The Beamtown Bullies, Illusionist's

@@ -398,6 +398,7 @@ export const loadScenario = async (spec) => {
     // when the scenario states it.
     ...(spec.lifeGainedThisTurn && typeof spec.lifeGainedThisTurn === 'object' ? { lifeGainedThisTurn: {} } : {}),
     ...(spec.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
+    ...(Number(spec.creaturesDiedThisTurn)>0?{creaturesDiedThisTurn:Number(spec.creaturesDiedThisTurn)}:{}),
     damageToPlayersThisTurn: {},
     spellsCastThisTurn: {},
     // EDHREC cluster 65 — the seats' casts by name this game (Approach of the Second Sun).
@@ -979,6 +980,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.blockTriggersFired!==undefined?{blockTriggersFired:!!state.blockTriggersFired}:{}),
     ...(state.blocksDeclaredBy?{blocksDeclaredBy:{...state.blocksDeclaredBy}}:{}),
     ...(state.creatureDiedThisTurn?{creatureDiedThisTurn:true}:{}),
+    ...(Number(state.creaturesDiedThisTurn)>0?{creaturesDiedThisTurn:Number(state.creaturesDiedThisTurn)}:{}),
     ...(Object.values(state.lifeLostThisTurn||{}).some(n=>n>0)?{lifeLostThisTurn:{...state.lifeLostThisTurn}}:{}),
     // EDHREC cluster 144 — the turn's tallies the intervening conditions read.
     ...(Object.values(state.lifeGainedThisTurn||{}).some(n=>n>0)?{lifeGainedThisTurn:{...state.lifeGainedThisTurn}}:{}),
