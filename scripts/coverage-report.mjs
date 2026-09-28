@@ -96,6 +96,11 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (source && (ability?.effects || []).some(e => e.kind === 'untapHost')) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, tapped: true } : c), { ...source, attachedTo: 'probe_c1' }]
   };
+  // EDHREC cluster 161 — The Scarab God's delayed return reads the card in
+  // its graveyard, where the game has it when the dies trigger resolves.
+  if (source && (ability?.effects || []).some(e => e.kind === 'delayedReturnSelfToHand')) baseState = {
+    ...baseState, playerGraveyard: [...baseState.playerGraveyard, source]
+  };
   // EDHREC cluster 152 — Homeward Path returns creatures to their OWNERS:
   // the board it is used on holds one another player took.
   if ((ability?.effects || []).some(e => e.kind === 'homeward')) baseState = {
@@ -167,8 +172,13 @@ const manaProbeCtx = (_text,source) => ({battlefield:[
   {instanceId:'probe_mana_elf',name:'Elvish Mystic',typeLine:'Creature — Elf Druid',rulesText:'{T}: Add {G}.',manaCost:'{G}',colors:['G']}
 ]});
 
-const probeSourceFor = (card) =>
-  /\{X\}/i.test(String(card.manaCost || card.mana_cost || '')) ? { ...card, xValue: 3 } : card;
+// EDHREC cluster 161 — and a chosen type, as the mana probe wears one: "for
+// each token you control of the chosen type" (Renewed Solidarity) reads the
+// source's, which the game stamps as it enters.
+const probeSourceFor = (card) => {
+  const withX = /\{X\}/i.test(String(card.manaCost || card.mana_cost || '')) ? { ...card, xValue: 3 } : card;
+  return /of the chosen type/i.test(String(card.rulesText || '')) && !withX.chosenType ? { ...withX, chosenType: 'Elf' } : withX;
+};
 
 // 0.7.19 — a payment record, supplied ONLY where the game would record one:
 // an ability whose cost list carries a controller-sized 'X' count. The
@@ -247,7 +257,10 @@ const PROBE_STATE = {
     // against a board that cannot supply it, and scoring that as "parses but
     // does nothing" is the over-strict lie in the other direction. Second
     // Harvest copies every token you control.
-    { instanceId: 'probe_t1', name: 'Elf Warrior', typeLine: 'Token Creature — Elf Warrior', tapped: false, power: '1', toughness: '1', isToken: true },
+    // EDHREC cluster 161 — and it entered THIS turn (turnOrdinal of this
+    // two-seat state with no turn number is 2): "for each token you control
+    // that entered this turn" (Ocelot Pride, Renewed Solidarity).
+    { instanceId: 'probe_t1', name: 'Elf Warrior', typeLine: 'Token Creature — Elf Warrior', tapped: false, power: '1', toughness: '1', isToken: true, enteredTurn: 2 },
     // EDHREC — a TAPPED nonland permanent, for the same reason the lands
     // above are tapped: "Untap all nonland permanents you control" (Dramatic
     // Reversal) emits nothing against a board with none to untap.

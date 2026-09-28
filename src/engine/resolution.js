@@ -2480,7 +2480,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         muts.push(...toMutations({ effects: thenEffects }, mctx));
         continue;
       }
-      muts.push(...toMutations({ effects: [rider] }, mctx));
+      muts.push(...toMutations({ effects: [rider] }, rider.kind === 'tokenCopyOfSubject' ? { ...mctx, subject: victim } : mctx));
     }
     if (anyColor > 0) {
       const COLOR_NAMES = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
@@ -2618,6 +2618,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const target=(state[zoneKey(controller,'Graveyard')]||[]).find(c=>c.instanceId===record.cardId&&c.graveyardObjectId===record.graveyardObjectId);
       if(!target)return declineWith(`"${card.name}" cannot find the same card in its owner's graveyard.`);
       return {handled:true,state:applyMutations(popStack(state),[{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller}],controller,ctx)};
+    }
+    // EDHREC cluster 161 — The Scarab God: the same card, still in a graveyard,
+    // to its owner's hand.
+    if(record.action==='handFromGraveyard'){
+      const seat=seatsOf(state).find(s=>(state[zoneKey(s,'Graveyard')]||[]).some(c=>c.instanceId===record.cardId&&(record.graveyardObjectId==null||c.graveyardObjectId===record.graveyardObjectId)));
+      if(!seat)return declineWith(`"${card.name}" cannot find that card in a graveyard — it already left.`);
+      return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
+        `[Delayed] "${record.sourceName}" returns to its owner's hand at the beginning of the end step.`]},
+        [{type:'MOVE_CARD',cardId:record.cardId,to:'hand'}],controller,ctx)};
     }
     // EDHREC cluster 62 — Eerie Interlude's return: the card still in exile
     // (any seat's pile; a card that left exile in between is a new object

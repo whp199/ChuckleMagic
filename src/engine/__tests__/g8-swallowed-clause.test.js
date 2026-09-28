@@ -150,7 +150,10 @@ describe('the guard sits in ONE place', () => {
   // template added later inherits it instead of having to remember it. These
   // four are different templates reaching the same guard.
   it('catches it across unrelated atom kinds', () => {
-    expect(kinds('deal 3 damage to any target and you scry 1')).toEqual(['unparsed']);       // damage
+    // (EDHREC cluster 161 — "… and you scry 1" now reads as the controller's
+    // scry, the cluster-158 split; a second clause no template reads still
+    // refuses the damage.)
+    expect(kinds('deal 3 damage to any target and you draw cards equal to the number of Wizards in exile')).toEqual(['unparsed']); // damage
     expect(kinds('tap target creature and goad it')).toEqual(['unparsed']);                  // tapTarget
     expect(kinds('Exile target creature, then return it to the battlefield')).toEqual(['unparsed']); // exileTarget
     // The COUNTER template no longer reaches the guard: 0.7.15 ZJ narrowed its

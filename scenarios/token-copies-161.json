@@ -1,0 +1,95 @@
+{
+ "name": "token-copies-161",
+ "note": "EDHREC cluster 161 \u2014 token copies through the real table: The Scarab God exiling a card from a graveyard and copying it as a 4/4 black Zombie; Homunculus Horde copying itself on the human's second draw of the turn.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  {
+   "id": "player",
+   "kind": "human"
+  },
+  {
+   "id": "ai",
+   "kind": "ai",
+   "personaId": "chandra"
+  },
+  {
+   "id": "ai2",
+   "kind": "ai",
+   "personaId": "jace"
+  },
+  {
+   "id": "ai3",
+   "kind": "ai",
+   "personaId": "liliana"
+  }
+ ],
+ "player": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai": {
+  "library": [
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain"
+  ]
+ },
+ "ai2": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai3": {
+  "library": [
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest"
+  ]
+ }
+}

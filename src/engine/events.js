@@ -632,7 +632,7 @@ const observesDraw = (listener, listenerController, event, state) => {
   // draws invisible to the bus. The card observes the event when ANY of its
   // clauses admits the drawer; the matcher then picks the clause that fires.
   const drawerIsListener = event.controller === listenerController;
-  for (const m of text.matchAll(/\bwhenever\s+(you|an opponent|each opponent|a player|another player)\s+draws?\s+(?:a\s+card|their second card each turn)/gi)) {
+  for (const m of text.matchAll(/\bwhenever\s+(you|an opponent|each opponent|a player|another player)\s+draws?\s+(?:a\s+card|their second card each turn|your second card each turn)/gi)) {
     const who = m[1].toLowerCase();
     if (who === 'you' && !drawerIsListener) continue;
     if ((who === 'an opponent' || who === 'each opponent' || who === 'another player') && drawerIsListener) continue;
@@ -1349,7 +1349,7 @@ export const EVENT_CATALOG = {
   },
   draw: {
     mode: 'observed',
-    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? (?:a card|their second card each turn)/i],
+    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? (?:a card|their second card each turn|your second card each turn)/i],
     observes: observesDraw,
     idSuffix: '_draw',
     stackName: (card) => `${card.name} Draw Trigger`,

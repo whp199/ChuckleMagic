@@ -5007,6 +5007,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
 
         // --- Scripted-effect-only mutations (not in the LLM schema) ---
 
+        // EDHREC cluster 161 — a delayed "at the beginning of the next end
+        // step" record written by an effect (The Scarab God's return to hand).
+        case 'SCHEDULE_DELAYED_DEPARTURE': {
+          if (!mut.record?.cardId) break;
+          updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), { ...mut.record, controller: asSeat(mut.record.controller || controller, 'ai') }] };
+          logs.push(`[Delayed] "${mut.record.sourceName || 'The card'}" returns to its owner's hand at the beginning of the next end step.`);
+          break;
+        }
         case 'SCHEDULE_UPKEEP_PAYMENT':
           updated=scheduleUpkeepPayment(updated,{controller:mut.controller||controller,manaCost:mut.manaCost,sourceName:mut.sourceName});
           break;

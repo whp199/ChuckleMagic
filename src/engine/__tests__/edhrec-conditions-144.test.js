@@ -186,11 +186,13 @@ describe('144: "that player" and the audit', () => {
     const cast = settle(pushSpellToStack(fruition, { instanceId: 'stack_opt', card: card('Opt', 'ai3'), controller: 'ai3' }, ctx()).state);
     expect(cast.ai3Hand.length).toBeGreaterThanOrEqual(7);
   });
-  it('a condition read beside an unread effect is not credited: Ocelot Pride, Witch of the Moors, Claim Jumper', () => {
-    for (const n of ['Ocelot Pride', 'Witch of the Moors', 'Claim Jumper']) {
+  it('a condition read beside an unread effect is not credited: Claim Jumper', () => {
+    // EDHREC cluster 161 — Ocelot Pride's city's-blessing copies and Witch of
+    // the Moors' "and you return …" now read whole, so both are credited.
+    for (const [n, served] of [['Ocelot Pride', true], ['Witch of the Moors', true], ['Claim Jumper', false]]) {
       const conditioned = triggered(n).filter(a => a.interveningIf?.kind === 'boardTrigger');
       expect(conditioned, n).toHaveLength(1);
-      expect(decisionServedTrigger(conditioned[0]), n).toBe(false);
+      expect(decisionServedTrigger(conditioned[0]), n).toBe(served);
     }
     expect(decisionServedTrigger(triggered('The Gaffer')[0])).toBe(true);
   });
@@ -228,11 +230,11 @@ describe('144: the human\'s questions (found by the drive)', () => {
 });
 
 describe('144: the review', () => {
-  it('a read condition beside an unread effect still reaches the enactor (Ocelot Pride), and Fevered Visions\' conditional damage stays unread', () => {
+  it('a read condition reaches the stack and, read whole since cluster 161, resolves (Ocelot Pride); Fevered Visions\' conditional damage stays unread', () => {
     const s = fourSeatState({ activePlayer: 'ai2', priorityPlayer: 'ai2', currentPhase: 'end', ai2Battlefield: [card('Ocelot Pride')], lifeGainedThisTurn: { ai2: 1 } });
     const fired = fireUpkeepEndTriggers(s, 'endStep', 'ai2', ctx()).state;
     expect(fired.stack).toHaveLength(1);
-    expect(resolveScriptedItem(fired, fired.stack.at(-1), ctx()).handled).toBe(false);
+    expect(resolveScriptedItem(fired, fired.stack.at(-1), ctx()).handled).toBe(true);
     const visions = triggered('Fevered Visions')[0];
     expect(visions.effects.map(e => e.kind)).toEqual(['draw', 'unparsed']);
   });

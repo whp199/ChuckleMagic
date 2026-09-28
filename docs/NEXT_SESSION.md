@@ -12,6 +12,29 @@ mechanism families by frequency in the top 3,000's dead rows (the
 attacked-curse cycle, tempting offers of tokens, "choose any number" modes,
 the second-card-drawn triggers, counter replacements).
 
+**Development checkpoint after 0.34.0: cluster 161 — token copies
+(2026-09-28).** [The milestone](milestones/edhrec-token-copies-161.md):
+- **Of the source itself.** Giant Adephage, Homunculus Horde, Bloodforged
+  Battle-Axe.
+- **Of a target.** Caretaker's Talent ("target token you control"), Astral
+  Dragon ("target noncreature permanent", 3/3 flying Dragons).
+- **Of what died or was exiled.** Ratadrabik of Urborg's 2/2 black Zombie;
+  The Scarab God's 4/4 black Zombie overlay through the graveyard-exile rung.
+- **Wedding Ring** ("if it was cast"), **Ocelot Pride** (the city's
+  blessing) and **Renewed Solidarity** (the tokens that entered this turn).
+- **"Whenever you draw your second card each turn"** (Homunculus Horde,
+  Alandra, Jolrael, Emrakul's Messenger, Mischievous Mystic).
+- **The Scarab God's** upkeep ("… and you scry X, where X is …") and delayed
+  return to hand (The Locust God too).
+
+Validation: 12,658 passing tests plus one expected failure across 687 files
+(11 new; the Ocelot Pride / Witch of the Moors "not credited" pins and a
+swallowed-clause example updated — both now read whole). The fixed audit
+reads 980/1,000 and 1,788/1,825 (The Locust God's return); the live top
+3,000 reads 2,541/3,000 and 4,971/5,926 (thirteen cards). Drive:
+scripts/drive-token-copies-161.mjs. Next: cluster 162, clones and "becomes a
+copy".
+
 **Development checkpoint after 0.34.0: cluster 160 — mill, draw, life,
 damage and proliferate replacements (2026-09-28).** [The milestone](milestones/edhrec-replacements-160.md):
 - **Mills.** Bruvac's "twice that many" and The Water Crystal's "plus four"

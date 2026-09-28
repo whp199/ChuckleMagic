@@ -114,6 +114,7 @@ import { counterTargetSpec, withinControllerGraveyard } from './counterTargets';
 
 import { extortProperty, extortAbility } from './extort';
 import {creatureTypeNames,CREATURE_TYPES,cardHasCreatureSubtype} from './creatureTypeEffects';
+import { staticConditionHolds } from './staticConditions';
 import { selfNamesOf } from './cardNames';
 import {graveyardGrants,canCastSelfFromGraveyard} from './graveyardCasting';
 export {conditionalGraveyardCastOf} from './graveyardCasting';
@@ -1134,8 +1135,27 @@ export const copyExceptionsOf = (text) => {
     return k ? { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) }, addColors: [COPY_COLOR_LETTERS[m[3]]],
       addTypes: ['Creature'], addSubtypes: [m[4]], exceptKeywords: k } : null;
   }
+  // EDHREC cluster 161 — Mirror Room's "it's a Reflection in addition to its
+  // other creature types"; Ratadrabik's nonlegendary 2/2 black Zombie in
+  // addition; The Scarab God's and Lazotep Quarry's "it's a 4/4 black Zombie"
+  // (an overlay: that colour and that creature type INSTEAD — the ruling);
+  // Astral Dragon's "they're 3/3 Dragon creatures in addition to their other
+  // types, and they have flying".
+  if ((m = /^it's an? ([A-Z][a-z]+) in addition to its other creature types$/.exec(t)) && isCreatureTypeWord(m[1])) return { addSubtypes: [m[1]] };
+  if ((m = /^it's not legendary and it's a (\d+)\/(\d+) (white|blue|black|red|green) ([A-Z][a-z]+) in addition to its other colors and types$/.exec(t)) && isCreatureTypeWord(m[4]))
+    return { nonLegendary: true, exceptPT: { power: Number(m[1]), toughness: Number(m[2]) }, addColors: [COPY_COLOR_LETTERS[m[3]]], addTypes: ['Creature'], addSubtypes: [m[4]] };
+  if ((m = /^it's a (\d+)\/(\d+) (white|blue|black|red|green) ([A-Z][a-z]+)$/.exec(t)) && isCreatureTypeWord(m[4]))
+    return { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) }, setColors: [COPY_COLOR_LETTERS[m[3]]], setSubtypes: [m[4]] };
+  if ((m = /^they're (\d+)\/(\d+) ([A-Z][a-z]+) creatures in addition to their other types, and they have (.+)$/.exec(t)) && isCreatureTypeWord(m[3])) {
+    const k = keywordsOf(m[4]);
+    return k ? { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) }, addTypes: ['Creature'], addSubtypes: [m[3]], exceptKeywords: k } : null;
+  }
   return null;
 };
+// Built on first use: CREATURE_TYPES arrives through an import cycle and is
+// not yet defined while this module first evaluates.
+let creatureTypesLower = null;
+const isCreatureTypeWord = word => (creatureTypesLower ||= new Set(CREATURE_TYPES.map(t => String(t).toLowerCase()))).has(String(word || '').toLowerCase());
 
 /**
  * "create two 1/1 white Soldier creature tokens with flying" ->
@@ -2161,6 +2181,8 @@ const EFFECT_TEMPLATES = [
         : { kind: 'unparsed' };
     }
   },
+  // EDHREC cluster 161 — "scry X, where X is <a count>" (The Scarab God).
+  { re: /^scry X, where X is (.+?)\.?$/i, build: (m) => { const xFrom = parseXDescriptor(m[1]); return xFrom ? { kind: 'scry', amount: 'X', xFrom } : { kind: 'unparsed' }; } },
   { re: new RegExp(`^scry ${COUNT_RE}`, 'i'), build: (m) => ({ kind: 'scry', amount: toCount(m[1]) ?? 1 }) },
 
   // 0.4.3 Z3 — "look at the top N, then put them back in any order" (Ponder,
@@ -3649,7 +3671,9 @@ const EFFECT_TEMPLATES = [
     // artifact in addition to its other types" (Molten Duplication), a quoted
     // ability (Electroduplicate) and a stat-and-type overlay (The Jolly
     // Balloon Man). A rider outside that vocabulary refuses the sentence.
-    re: /^create (a token that's a copy|(?:two|three|four|five|six|seven|\d+) tokens that are copies) of (another )?target (nonlegendary )?(creature|artifact or creature|artifact or enchantment|nonland permanent|artifact|permanent)( you control)?(?:, except (.+?))?\.?$/i,
+    // EDHREC cluster 161 — and "token" (Caretaker's Talent) and "noncreature
+    // permanent" (Astral Dragon).
+    re: /^create (a token that's a copy|(?:two|three|four|five|six|seven|\d+) tokens that are copies) of (another )?target (nonlegendary )?(creature|artifact or creature|artifact or enchantment|nonland permanent|noncreature permanent|artifact|permanent|token)( you control)?(?:, except (.+?))?\.?$/i,
     build: (m) => {
       const amount = /^a token/i.test(m[1]) ? 1 : toCount(m[1].split(' ')[0]);
       if (!amount) return { kind: 'unparsed' };
@@ -3695,6 +3719,33 @@ const EFFECT_TEMPLATES = [
   // The `except` tail is served here and NOT on 0.7.0 P6's Aura path, and the
   // difference is real: a minted token's type line is written once at creation
   // and read by everyone as printed, so there is no layer to thread.
+  // EDHREC cluster 161 — The Scarab God's "When The Scarab God dies, return it
+  // to its owner's hand at the beginning of the next end step": a delayed
+  // trigger on the card in its graveyard (the same object only).
+  {
+    re: /^return (?:it|this card) to its owner'?s hand at the beginning of the next end step\.?$/i,
+    build: () => ({ kind: 'delayedReturnSelfToHand' })
+  },
+  // EDHREC cluster 161 — a copy of the SOURCE itself, named as "this
+  // creature" / "this Equipment" (Giant Adephage, Homunculus Horde,
+  // Bloodforged Battle-Axe): the live source, or as it last existed.
+  {
+    re: /^create (a|two|three|\d+) tokens? that(?:'s a copy| are copies) of this (creature|equipment|artifact|enchantment|permanent|land)\.?$/i,
+    build: (m) => ({ kind: 'tokenCopyOfSelf', amount: toCount(m[1]) ?? 1, ofSource: true })
+  },
+  // EDHREC cluster 161 — Wedding Ring: "target opponent creates a token
+  // that's a copy of it" — the source, minted under the target player.
+  {
+    re: /^target opponent creates a token that's a copy of (?:it|this (?:artifact|creature|enchantment|permanent))\.?$/i,
+    build: () => ({ kind: 'tokenCopyOfSelf', amount: 1, ofSource: true, forTargetOpponent: true })
+  },
+  // EDHREC cluster 161 — "for each token you control [of the chosen type]
+  // that entered this turn, create a token that's a copy of it" (Ocelot
+  // Pride's city's-blessing half, Renewed Solidarity).
+  {
+    re: /^for each token you control( of the chosen type)? that entered this turn, create a token that's a copy of it\.?$/i,
+    build: (m) => ({ kind: 'tokenCopyEachToken', enteredThisTurn: true, ...(m[1] ? { chosenType: true } : {}) })
+  },
   {
     re: /^if it(?:'s| is)? (?:not|isn't) a token, create (a|an|one|two|three|four|five|\d+) tokens? that(?:'s a copy| is a copy| are copies) of it(?:, except it's an? ([A-Za-z]+) in addition to its other types)?\.?$/i,
     build: (m) => ({
@@ -6387,6 +6438,7 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   }
   // 0.8.0 S7 — the source's own tapped state, read off the LIVE permanent
   // (the compiled source is a snapshot from cast or trigger time).
+  if (condition.kind === 'cityBlessing') return staticConditionHolds(condition, state, asSeat(controller, 'ai'), sourceCard);
   if (condition.kind === 'selfTapped') {
     const live = allOf(state, 'Battlefield')
       .find(c => c.instanceId === sourceCard?.instanceId) || sourceCard;
@@ -6789,7 +6841,9 @@ const parseSentence = (sentence, depth = 0) => {
     if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
     return [{ kind: 'conditional', condition: { kind: 'exiledCardType', type: exiledWas[1].toLowerCase() }, then, raw: sentence }];
   }
-  const castSelf = sentence.match(/^if you cast it,\s*(.+)$/i);
+  // EDHREC cluster 161 — and "if it was cast" (Wedding Ring: cast by anyone,
+  // the same stamp).
+  const castSelf = sentence.match(/^if (?:you cast it|it was cast),\s*(.+)$/i);
   if (castSelf) {
     const then = parseSentence(deconjugate(castSelf[1].trim()), depth + 1);
     if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
@@ -6825,6 +6879,14 @@ const parseSentence = (sentence, depth = 0) => {
       { kind: 'playerProtection', who: 'you', everything: false, lifeLock: true, until: 'endOfTurn', raw: sentence },
       { kind: 'massGrant', keywords: ['hexproof', 'indestructible'], protection: [], filter: null, scope: 'permanent', raw: sentence }
     ];
+  }
+  // EDHREC cluster 161 — "Then if you have the city's blessing, …" (Ocelot
+  // Pride's second sentence), read by staticConditionHolds like the static.
+  const blessed = sentence.match(/^(?:then )?if you have the city['’]s blessing,\s*(.+)$/i);
+  if (blessed) {
+    const then = parseSentence(deconjugate(blessed[1].trim()), depth + 1);
+    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'conditional', condition: { kind: 'cityBlessing' }, then, raw: sentence }];
   }
   const selfTapped = sentence.match(/^if (?:this (?:artifact|creature|permanent|land)|it) is tapped,\s*(.+)$/i);
   if (selfTapped) {
@@ -7088,9 +7150,22 @@ const parseSentence = (sentence, depth = 0) => {
   // it whole, both halves read on their own, the second as the controller's.
   const andYouSplit = () => {
     if (depth > 5) return null;
-    const pair = sentence.match(/^(.+?),? and you ((?:draw|gain|lose|scry|mill|get|create|put|return|discard|may)\b.+)$/i);
+    // EDHREC cluster 161 — a trailing ", where X is …" sizes both halves that
+    // name X (The Scarab God: "each opponent loses X life and you scry X,
+    // where X is the number of Zombies you control").
+    const where = sentence.match(/^(.+?)(, where X is .+)$/i);
+    const body = where ? where[1] : sentence, withX = t => (where && /\bX\b/.test(t) ? `${t}${where[2]}` : t);
+    const pair = body.match(/^(.+?),? and you ((?:draw|gain|lose|scry|mill|get|create|put|return|discard|may)\b.+)$/i);
     if (!pair) return null;
-    const head = parseSentence(pair[1], depth + 1), tail = parseSentence(`you ${pair[2]}`, depth + 1);
+    const head = parseSentence(withX(pair[1]), depth + 1);
+    // One X, counted twice: safe only when the first half cannot change what X
+    // counts — a life change. A damage head (Alibou's "deals X damage … and you
+    // scry X") could kill what it counts, and stays the one-atom reading.
+    if (where && head.some(a => a.kind !== 'life')) return null;
+    // The controller's half read with its subject, else as the imperative it
+    // stands for ("you scry X" is "scry X").
+    let tail = parseSentence(withX(`you ${pair[2]}`), depth + 1);
+    if (tail.some(a => a.kind === 'unparsed')) tail = parseSentence(withX(pair[2]), depth + 1);
     return head.some(a => a.kind === 'unparsed') || tail.some(a => a.kind === 'unparsed') ? null : [...head, ...tail];
   };
   for (const { re, build, whole } of EFFECT_TEMPLATES) {
@@ -9126,7 +9201,7 @@ const classifyClause = (clause, card, index) => {
       ...(/^whenever a nonland permanent an opponent owns enters the battlefield under your control$/i.test(split?.trigger || '') ? { opponentOwnedEntry: true } : {}),
       ...(/^whenever one or more artifact creatures you control enter$/i.test(split?.trigger || '') ? { artifactCreatureEntry: true } : {}),
       // EDHREC — the opponent-draw qualifiers (see abilityTriggers.js).
-      ...(/\bdraws their second card each turn$/i.test(split?.trigger || '') ? { drawOrdinal: 2 } : {}),
+      ...(/\b(?:draws their|draw your) second card each turn$/i.test(split?.trigger || '') ? { drawOrdinal: 2 } : {}),
       ...(/^when this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps$/i.test(split?.trigger || '')
         ? { entersOrOpponentDraw: { exceptFirstOfDrawStep: true } } : {}),
       ...(/^whenever you attack a player$/i.test(split?.trigger || '') ? { playerAttack: 'own' } : {}),
@@ -11370,6 +11445,9 @@ const legalForFilter = (filter) => {
   // you control"). A token is read off the object, not the type line —
   // "Token Artifact — Treasure" contains "artifact" and passed. Narrowing only.
   const nontoken = /\bnontoken\b/.test(want);
+  // EDHREC cluster 161 — "target token you control" (Caretaker's Talent): a
+  // token, read off the object as "nontoken" is.
+  const tokenOnly = /(?:^|\s)token\b/.test(want) && !nontoken;
   // EDHREC — "nonbasic land" (Boseiju's Channel): a land whose type line is
   // not Basic. Read here so a basic land is never a legal target for it.
   const nonbasic = /\bnonbasic\b/.test(want);
@@ -11425,6 +11503,7 @@ const legalForFilter = (filter) => {
     if (nonbasic && tl.includes('land') && /\bbasic\b/.test(tl)) return false;
     if (want.includes('with a +1/+1 counter on it') && !(normalizeCounters(c)['+1/+1']>0)) return false;
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
+    if (tokenOnly && !(c?.isToken || /^token\b/.test(tl))) return false;
     if (/\blegendary\b/.test(want) && !/\blegendary\b/.test(tl)) return false;
     if (powerCap && !eitherCap) {
       const withMap = !!staticsMap && typeof staticsMap.get === 'function';
@@ -13748,6 +13827,16 @@ const applyCopyExceptions = (spec, e, source) => {
     spec.colors = [...new Set([...(Array.isArray(spec.colors) ? spec.colors : []), ...e.addColors])];
     if (!spec.color) spec.color = COPY_LETTER_WORDS[e.addColors[0]] || '';
   }
+  // EDHREC cluster 161 — an overlay colour and creature type ("it's a 4/4
+  // black Zombie"): the copy is that colour and that type only.
+  if (e.setColors?.length) {
+    spec.colors = [...e.setColors];
+    spec.color = COPY_LETTER_WORDS[e.setColors[0]] || '';
+  }
+  if (e.setSubtypes?.length) {
+    const [types] = String(spec.typeLine || '').split(/\s+—\s+/);
+    spec.typeLine = `${/\bcreature\b/i.test(types) ? types : addTypesToLine(types, ['Creature'])} — ${e.setSubtypes.join(' ')}`;
+  }
   if (e.addedAbilities?.length) {
     spec.rulesText = [String(spec.rulesText || '').trim(), ...e.addedAbilities].filter(Boolean).join('\n');
     spec.copyAddedAbilities = [...(spec.copyAddedAbilities || []), ...e.addedAbilities];
@@ -15838,6 +15927,9 @@ export const toMutations = (ability, ctx = {}) => {
       case 'tokenCopyOfSubject': {
         // 0.7.1 Q1 — through the shared minter. Same six fields, one definition.
         // EDHREC cluster 117 — with its copy exceptions (Miirym's nonlegendary copy).
+        // EDHREC cluster 161 — after "Exile target creature card from a
+        // graveyard" (The Scarab God) the graveyard-exile rung hands the
+        // exiled card over as the subject (resolution.js).
         const spec = tokenCopySpec(ctx.subject, { controller, amount: 1 });
         if (spec) out.push(applyCopyExceptions(spec, e, ctx.subject));
         break;
@@ -15983,10 +16075,30 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
+      // EDHREC cluster 161 — the card as it lies in a graveyard now; one that
+      // already left is a new object nothing returns.
+      case 'delayedReturnSelfToHand': {
+        const inYard = sourceCard?.instanceId && state ? allOf(state, 'Graveyard').find(c => c.instanceId === sourceCard.instanceId) : null;
+        if (!inYard) break;
+        out.push({ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { controller, cardId: inYard.instanceId,
+          ...(inYard.graveyardObjectId != null ? { graveyardObjectId: inYard.graveyardObjectId } : {}),
+          action: 'handFromGraveyard', sourceName: sourceCard.name } });
+        break;
+      }
       // 0.7.1 Q3 — a copy of the permanent this trigger belongs to.
       case 'tokenCopyOfSelf': {
-        const subj = ctx.subject || ctx.sourceCard;
+        // EDHREC cluster 161 — "this creature": the source as it is now, or
+        // as it last existed when it has left.
+        const liveSource = e.ofSource && sourceCard?.instanceId && state
+          ? allOf(state, 'Battlefield').find(c => c.instanceId === sourceCard.instanceId && (c.enteredAt ?? null) === (sourceCard.enteredAt ?? null)) : null;
+        const subj = e.ofSource ? (liveSource || ctx.sourceLastKnown || sourceCard) : (ctx.subject || ctx.sourceCard);
         if (!subj) break;
+        if (e.forTargetOpponent) {
+          if (!targetId || targetId === controller || (state && !liveSeats(state).includes(targetId))) break;
+          const gift = tokenCopySpec(subj, { controller: targetId, amount: 1 });
+          if (gift) out.push(gift);
+          break;
+        }
         // The intervening-if, checked where the subject is known. A token that
         // copies itself is how one Gruff Triplets fills a battlefield.
         if (e.notToken && subj.isToken) break;
@@ -16013,7 +16125,14 @@ export const toMutations = (ability, ctx = {}) => {
       // emits nothing, which is what the card does.
       case 'tokenCopyEachToken': {
         const field = ctx.state?.[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
-        const tokens=field.filter(c=>c.isToken&&!c.phasedOut).map(token=>tokenCopySpec(token,{controller,amount:1})).filter(Boolean);
+        // EDHREC cluster 161 — "that entered this turn" (the entry stamp) and
+        // "of the chosen type" (the source's own chosen type).
+        const ord = e.enteredThisTurn && ctx.state ? turnOrdinal(ctx.state) : null;
+        const chosen = e.chosenType ? String(sourceCard?.chosenType || '').toLowerCase() : null;
+        if (e.chosenType && !chosen) break;
+        const tokens=field.filter(c=>c.isToken&&!c.phasedOut&&(!e.enteredThisTurn||c.enteredTurn===ord)&&
+          (!chosen||creatureTypeNames(c).map(t=>String(t).toLowerCase()).includes(chosen)))
+          .map(token=>tokenCopySpec(token,{controller,amount:1})).filter(Boolean);
         if(tokens.length)out.push({type:'CREATE_TOKEN_BATCH',tokens});
         break;
       }
@@ -16664,12 +16783,16 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'LEVEL_UP', cardId: sourceCard?.instanceId, to: e.to, sourceEnteredAt:sourceCard?.enteredAt??null });
         break;
       case 'scry':
-      case 'surveil':
+      case 'surveil': {
+        // EDHREC cluster 161 — an X amount read as it resolves; X=0 is no scry.
+        const amount = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : (e.amount ?? 1);
+        if (!(amount > 0)) break;
         out.push({
           type: 'LOOK_TOP', mode: e.kind, controller,
-          amount: e.amount ?? 1, sourceName: sourceCard?.name
+          amount, sourceName: sourceCard?.name
         });
         break;
+      }
       // EDHREC cluster 134 — a library dig, made concrete as it resolves: its
       // X, the event's "that many" and the source's chosen creature type are
       // numbers and names in the mutation, so a saved request and a replayed
