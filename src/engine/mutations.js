@@ -2183,7 +2183,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
         case 'ATTACH_EQUIPMENT': {
-          const result=resolveEquipAttachment(updated,mut.sourceCard,mut.targetId,controller,mut.targetEnteredAt);
+          const result=resolveEquipAttachment(updated,mut.sourceCard,mut.targetId,controller,mut.targetEnteredAt,{opponentsCreature:!!mut.opponentsCreature});
           updated=result.state;logs.push(`[Equip] ${result.message}`);break;
         }
         case 'ADD_REGENERATION_SHIELD': {
@@ -2788,6 +2788,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 186 — Roiling Vortex: the controller's opponents can't
+        // gain life until the turn changes (lifeGain.js reads the record).
+        case 'LOCK_OPPONENTS_LIFE_GAIN': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          updated.lifeGainLocksThisTurn = [...(updated.lifeGainLocksThisTurn || []), { seat, source: mut.sourceName || null }];
+          logs.push(`${labelFor(seat)}'s opponents can't gain life this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         // EDHREC cluster 182 — Nezahal: "Return it to the battlefield tapped
         // under its owner's control at the beginning of the next end step" —
         // the delayed-departure record the end step raises (returnFromExile).

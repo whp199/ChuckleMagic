@@ -1161,6 +1161,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      (EDHREC cluster 182), the compiled atom's emission.
       //   SCHEDULE_DELAYED_RETURN  Nezahal's return at the next end step
       //                      (EDHREC cluster 182), the compiled atom's emission.
+      //   LOCK_OPPONENTS_LIFE_GAIN  Roiling Vortex: the opponents can't gain
+      //                      life this turn (EDHREC cluster 186).
       //   ADD_END_STEP       turn structure is the engine's alone (0.7.19,
       //                      Y'shtola's named registry entry emits it); a
       //                      model minting extra steps would let one bad

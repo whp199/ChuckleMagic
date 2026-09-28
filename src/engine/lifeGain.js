@@ -23,6 +23,8 @@ const appliesTo = (prohibition, controller, side) =>
 export const lifeGainBlockers = (state, side) => {
   if (!state || typeof state !== 'object' || !side) return [];
   const out = [];
+  // EDHREC cluster 186 — Roiling Vortex's turn-long lock on its controller's opponents.
+  for (const lock of state.lifeGainLocksThisTurn || []) if (lock?.seat && lock.seat !== side) out.push({ name: lock.source || 'This turn', controller: lock.seat });
   let statics = null;
   for (const seat of seatsOf(state)) {
     for (const card of state[zoneKey(seat, 'Battlefield')] || []) {

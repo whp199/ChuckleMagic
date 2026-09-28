@@ -200,7 +200,9 @@ const RESTRICTION_BOARD = [
   {instanceId:'probe_mana_relic_1',name:'Probe Relic',typeLine:'Artifact',rulesText:''},
   {instanceId:'probe_mana_relic_2',name:'Probe Relic',typeLine:'Artifact',rulesText:''},
   {instanceId:'probe_mana_relic_3',name:'Probe Relic',typeLine:'Artifact',rulesText:''},
-  {instanceId:'probe_mana_dragon',name:'Probe Dragon',typeLine:'Legendary Creature — Dragon',rulesText:'',power:'5',toughness:'5',colors:['R']}
+  {instanceId:'probe_mana_dragon',name:'Probe Dragon',typeLine:'Legendary Creature — Dragon',rulesText:'',power:'5',toughness:'5',colors:['R']},
+  // EDHREC cluster 186 — three lands sharing a name (Sceptre of Eternal Glory).
+  ...[1,2,3].map(i=>({instanceId:`probe_mana_island_${i}`,name:'Probe Island',typeLine:'Land — Island',rulesText:'({T}: Add {U}.)'}))
 ];
 const manaProbeCtx = (text,source) => ({battlefield:[
   ...(source?[source]:[]),

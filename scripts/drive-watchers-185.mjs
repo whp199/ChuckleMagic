@@ -12,6 +12,7 @@ try {
   await t.aimAt('AI', 'ai');
   await t.progress("!s.stack.length&&!p&&s.aiLife===37&&s.playerLife===39", 'the Bolt and the Manabarbs trigger resolve');
   const s = await t.raw();
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Lightning Bolt'), 'the Bolt resolved');
   t.noFallback(s);
   console.log('PASS: Manabarbs — 1 damage to the human for the Mountain tapped; the Bolt dealt 3.');
 } finally { await t.close(); }

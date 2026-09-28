@@ -82,12 +82,15 @@ export const canAttachEquipment = (equipment, host, statics = null) => !!equipme
   !hasProtectionFromSource(host, equipment, statics);
 
 /** Resolve the announced attachment without finding a replacement source or target. */
-export const resolveEquipAttachment = (state, source, targetId, controller, targetEnteredAt) => {
+// EDHREC cluster 186 — `opponentsCreature`: "Attach this Equipment to target
+// creature an opponent controls" (Bloodthirsty Blade). Equip itself (CR
+// 702.6a) is your own creature only; an attach instruction says whose.
+export const resolveEquipAttachment = (state, source, targetId, controller, targetEnteredAt, { opponentsCreature = false } = {}) => {
   const found = findPermanent(state, source?.instanceId), target = findPermanent(state, targetId);
   const statics = computeStatics(state);
   if (!found || (found.card.enteredAt ?? null) !== (source.enteredAt ?? null) ||
       !target || (targetEnteredAt !== undefined && (target.card.enteredAt ?? null) !== targetEnteredAt) ||
-      target.seat !== controller || !canAttachEquipment(found.card, target.card, statics) ||
+      (opponentsCreature ? target.seat === controller : target.seat !== controller) || !canAttachEquipment(found.card, target.card, statics) ||
       !canTarget(found.card, controller, target.card, target.seat, statics)) {
     return {state, message: `"${source?.name || 'Equipment'}" cannot attach to its announced target.`};
   }

@@ -1710,10 +1710,11 @@ const EFFECT_TEMPLATES = [
   {re:/^regenerate each creature you control\.?$/i,build:()=>({kind:'regenerateAll'})},
   {re:/^regenerate target creature\.?$/i,build:()=>({kind:'regenerateTarget',target:'creature'})},
   // EDHREC cluster 182 — Swarmyard: "Regenerate target Insect, Rat, Spider, or Squirrel".
-  {re:/^regenerate target ([a-z]+(?:, [a-z]+)*,? or [a-z]+)\.?$/i,build:m=>{
-    const subtypes=m[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(w=>w.trim()).filter(Boolean)
+  // EDHREC cluster 186 — and one type, "another" (Ezuri: "Regenerate another target Elf").
+  {re:/^regenerate (another )?target ([a-z]+(?:, [a-z]+)*(?:,? or [a-z]+)?)\.?$/i,build:m=>{
+    const subtypes=m[2].split(/,\s*(?:or\s+)?|\s+or\s+/).map(w=>w.trim()).filter(Boolean)
       .map(w=>CREATURE_TYPES.find(t=>t.toLowerCase()===w.toLowerCase())||null);
-    return subtypes.every(Boolean)?{kind:'regenerateTarget',target:'creature',subtypes}:{kind:'unparsed'};}},
+    return subtypes.every(Boolean)?{kind:'regenerateTarget',target:`${m[1]?'another ':''}creature`,subtypes}:{kind:'unparsed'};}},
   {re:/^exile target instant or sorcery card from your graveyard\.?$/i,
     build:()=>({kind:'graveyardSpell',action:'linkedExile',audience:'own'})},
   {re:/^exile target instant or sorcery card from an opponent'?s graveyard\. you may cast it this turn, and mana of any type can be spent to cast that spell\. if that spell would be put into a graveyard, exile it instead\.?$/i,
@@ -6860,6 +6861,23 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 177 — "Then discard a card unless you attacked this turn" (Chart a Course).
   if (/^then discard a card unless you attacked this turn\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'notAttackedThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
+  // EDHREC cluster 186 — Cranial Plating / Bloodthirsty Blade: "Attach this
+  // Equipment to target creature you control / an opponent controls" — the
+  // equip effect, at the ability's own timing.
+  { const attach = sentence.match(/^[Aa]ttach this [Ee]quipment to (target creature(?: you control| an opponent controls)?)\.?$/);
+    if (attach) return [{ kind: 'equip', target: attach[1], raw: sentence }]; }
+  // EDHREC cluster 186 — Endbringer: "Target creature can't attack or block this turn".
+  if (/^target creature can['’]t attack or block this turn\.?$/i.test(sentence)) return [{ kind: 'targetGrant', target: 'creature', keywords: ['cantAttack', 'cantBlock'], protection: [], raw: sentence }];
+  // EDHREC cluster 186 — Assault Formation: "Target creature with defender can
+  // attack this turn as though it didn't have defender".
+  if (/^target creature with defender can attack this turn as though it didn['’]t have defender\.?$/i.test(sentence)) return [{ kind: 'targetGrant', target: 'creature with defender', keywords: ['attacksDespiteDefender'], protection: [], raw: sentence }];
+  // EDHREC cluster 186 — Roiling Vortex: "Your opponents can't gain life this turn".
+  if (/^your opponents can['’]t gain life this turn\.?$/i.test(sentence)) return [{ kind: 'lockOpponentsLifeGain', raw: sentence }];
+  // EDHREC cluster 186 — Ainok Strike Leader: "Creature tokens you control gain
+  // indestructible until end of turn".
+  { const tokens = sentence.match(/^creature tokens you control gain (.+?) until end of turn\.?$/i);
+    const parsed = tokens && parseKeywordList(tokens[1]);
+    if (parsed && !parsed.protection.length) return [{ kind: 'tokenGrant', keywords: parsed.keywords, raw: sentence }]; }
   // EDHREC cluster 183 — Ghalta and Mavren: "Create a tapped and attacking
   // X/X green Dinosaur creature token with trample, where X is …" — the X/X
   // token path, tapped and attacking.
@@ -15221,6 +15239,17 @@ export const toMutations = (ability, ctx = {}) => {
         if (ids.length) out.push({ type: 'ANIMATE_PERMANENT', cardIds: ids, power: e.power, toughness: e.toughness, cardTypes: ['Artifact'], flags: [], sourceName: sourceCard?.name || null });
         break;
       }
+      // EDHREC cluster 186 — Roiling Vortex's lock, and Ainok Strike Leader's token grant.
+      case 'lockOpponentsLifeGain':
+        out.push({ type: 'LOCK_OPPONENTS_LIFE_GAIN', controller, sourceName: sourceCard?.name || null });
+        break;
+      case 'tokenGrant': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        const ids = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut && c.isToken && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).map(c => c.instanceId);
+        if (ids.length) out.push({ type: 'GRANT_TEMP', cardIds: ids, flags: e.keywords, protection: [] });
+        break;
+      }
       // EDHREC cluster 183 — Replicating Ring: every counter of that kind off the source.
       case 'removeAllOwnCounters':
         if (sourceCard?.instanceId) out.push({ type: 'REMOVE_COUNTER', cardId: sourceCard.instanceId, counterType: e.counterType, amount: 'all' });
@@ -15719,7 +15748,8 @@ export const toMutations = (ability, ctx = {}) => {
       // creature, so this emits nothing rather than guessing — silence is the
       // safe answer.
       case 'equip':
-        out.push({type:'ATTACH_EQUIPMENT',sourceCard, targetId, targetEnteredAt:ctx.equipTargetEnteredAt});
+        out.push({type:'ATTACH_EQUIPMENT',sourceCard, targetId, targetEnteredAt:ctx.equipTargetEnteredAt,
+          ...(/an opponent controls/i.test(e.target || '') ? { opponentsCreature: true } : {})});
         break;
 
       // EDHREC — Talon Gates of Madara: the source moves from the hand it was
