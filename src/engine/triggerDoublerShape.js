@@ -1,0 +1,17 @@
+// Complete clauses only: these effects add trigger instances, not copies of
+// abilities already on the stack. Their controller and source scopes differ.
+export const scopedTriggerDoublerOf = text => {
+  const line = String(text || '').trim();
+  if (/^if a triggered ability of a legendary creature you control triggers, that ability triggers an additional time\.?$/i.test(line))
+    return 'legendaryCreature';
+  if (/^if a triggered ability of a colorless spell you control or another colorless permanent you control triggers, that ability triggers an additional time\.?$/i.test(line))
+    return 'colorless';
+  if (/^as long as (.+?) is equipped, if a (?:triggered )?ability of \1 or an equipment attached to it triggers, that ability triggers an additional time\.?$/i.test(line))
+    return 'equippedSource';
+  if (/^if a legendary permanent or an artifact entering or leaving the battlefield causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time\.?$/i.test(line))
+    return 'legendaryOrArtifactArrivalDeparture';
+  return null;
+};
+
+export const scopedTriggerDoublers = card => String(card?.rulesText || '').split('\n').map(scopedTriggerDoublerOf).filter(Boolean);
+export const hasScopedTriggerDoubler = card => scopedTriggerDoublers(card).length > 0;

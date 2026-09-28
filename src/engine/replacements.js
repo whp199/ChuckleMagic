@@ -15,6 +15,7 @@ import { isClass, classLevelOf } from './classLevels';
 import { liveStationText } from './station';
 import { computeStatics } from './statics';
 import {powerTriggerDoublerOf} from './powerStaticShape';
+import {scopedTriggerDoublers,hasScopedTriggerDoubler} from './triggerDoublerShape';
 import {getStats} from '../services/rules';
 import { zoneKey, asSeat, seatsOf, findPermanent, seatOfPermanent } from './seats';
 // Replacement effects (CR 614). 0.5.0 B1.
@@ -1094,6 +1095,7 @@ export const causeDoublerOf = (card) => {
 
 const causeApplies = (doubler, event, doublerSide) => {
   if (!doubler || !event) return false;
+  if (Array.isArray(event.causes)) return event.causes.some(cause => causeApplies(doubler, cause, doublerSide));
   const cause=event.type==='landfall'?'etb':event.type==='leavesBattlefield'&&event.payload?.departureZone==='graveyard'?'dies':event.type;
   if(cause!==doubler.event)return false;
   const subject = event.subject;
@@ -1123,7 +1125,41 @@ export const extraTriggerTimes = (state, listener, side, event = null, statics =
     if(/\bcreature\b/i.test(effectiveTypeLine(listener,statics)))
       causeExtra+=powerDoubler.filter(d=>getStats(listener,statics.get(listener.instanceId)).power<=d.maxPower).length;
   });
-  return causeExtra + throneExtraTimes(state, listener, side, statics);
+  return causeExtra + throneExtraTimes(state, listener, side, statics) + scopedTriggerExtraTimes(state, listener, side, event, statics);
+};
+
+const sameObject = (a, b) => a?.instanceId === b?.instanceId && (a?.enteredAt ?? null) === (b?.enteredAt ?? null);
+const scopedTriggerExtraTimes = (state, listener, side, event, statics) => {
+  const ownField = state[zoneKey(side, 'Battlefield')] || [];
+  const permanent = ownField.find(c => !c.phasedOut && sameObject(c, listener));
+  const spell = (state.stack || []).some(i => i.controller === side && i.card?.instanceId === listener.instanceId &&
+    !(i.isAbility || i.isTrigger || i.card.isAbility || i.card.isTrigger));
+  const line = effectiveTypeLine(listener, statics);
+  let extra = 0;
+  for (const sourceSide of seatsOf(state)) {
+    const field = state[zoneKey(sourceSide, 'Battlefield')] || [];
+    for (const source of field) {
+      if (source.phasedOut || statics.get(source.instanceId)?.losesAbilities) continue;
+      for (const scope of scopedTriggerDoublers(source)) {
+        // Cloud's text does not say "you control": an opponent's Equipment
+        // attached to it also gets an extra trigger under that opponent.
+        if (scope === 'equippedSource') {
+          const attached = seatsOf(state).flatMap(s => state[zoneKey(s, 'Battlefield')] || [])
+            .filter(c => !c.phasedOut && c.attachedTo === source.instanceId && /\bequipment\b/i.test(effectiveTypeLine(c, statics)));
+          if (attached.length && permanent && (sameObject(listener, source) || attached.some(c => sameObject(c, listener)))) extra++;
+          continue;
+        }
+        if (sourceSide !== side) continue;
+        if (scope === 'legendaryCreature' && permanent && /\blegendary\b/i.test(line) && /\bcreature\b/i.test(line)) extra++;
+        if (scope === 'colorless' && cardColors(listener, statics).size === 0 &&
+          (spell || permanent && !sameObject(listener, source))) extra++;
+        if (scope === 'legendaryOrArtifactArrivalDeparture' && permanent && (event?.causes || [event]).some(cause => cause?.subject &&
+          ['etb', 'landfall', 'dies', 'leavesBattlefield'].includes(cause.type) &&
+          /\b(?:legendary|artifact)\b/i.test(cause.subject.lastKnownTypeLine || effectiveTypeLine(cause.subject, statics)))) extra++;
+      }
+    }
+  }
+  return extra;
 };
 
 const throneExtraTimes = (state, listener, side, statics) => {
@@ -1255,7 +1291,7 @@ export const hasReplacementEffect = (card) => {
   if (text.split('\n').some(line => entryCounterGrantOf(line))) return true;
   // Deck D — the draw replacements and the life-gain doublers, read by the
   // draw loop and the life writers rather than by this module's layer.
-  if(hasTypeTriggerDoubler(card)||hasSpellTriggerDoubler(card))return true;
+  if(hasTypeTriggerDoubler(card)||hasSpellTriggerDoubler(card)||hasScopedTriggerDoubler(card))return true;
   if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;
   if (TOKEN_MULTIPLY_CREATURE.test(text) || TOKEN_ADD_NAMED.test(text) || TOKEN_EXTRA_NAMED.test(text) || TOKEN_ONE_OF_EACH.test(text)) return true;
   if (hasMillReplacement(card) || hasProliferateReplacement(card) || hasCopyReplacement(card)) return true;

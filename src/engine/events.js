@@ -76,6 +76,7 @@ import { extortTriggersFor } from './extort';
 import { myriadTriggersFor } from './myriad';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
+import {hasScopedTriggerDoubler} from './triggerDoublerShape';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
 import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveManaPayment, parseManaCost } from '../services/rules';
@@ -2185,7 +2186,7 @@ const emitEventCore = (state, event, ctx = {}) => {
   // Use the look-back battlefield for simultaneous deaths, just as the
   // doubling evaluator does when it counts those instances.
   const powerState=ctx.eventBattlefieldState||(['dies','leavesBattlefield','sacrificed'].includes(event.type)&&ctx.beforeBattlefieldState)||state;
-  const powerDoublers=allOf(powerState,'Battlefield').filter(c=>!c.phasedOut&&(hasTypeTriggerDoubler(c)||hasSpellTriggerDoubler(c)||String(c.rulesText||'').split('\n').some(line=>powerTriggerDoublerOf(line.trim()))));
+  const powerDoublers=allOf(powerState,'Battlefield').filter(c=>!c.phasedOut&&(hasTypeTriggerDoubler(c)||hasSpellTriggerDoubler(c)||hasScopedTriggerDoubler(c)||String(c.rulesText||'').split('\n').some(line=>powerTriggerDoublerOf(line.trim()))));
   if(powerDoublers.length&&powerDoublers.some(c=>!hasLostAllAbilities(computeStatics(powerState),c)))ctx={...ctx,forceStackTriggers:true};
   if(splitSecondSpell(state))ctx={...ctx,forceStackTriggers:true};
   if(event.type==='cast'&&allOf(observerState,'Battlefield').some(c=>compileAbilities(c).some(a=>isMagecraftTrigger(a.trigger))))ctx={...ctx,forceStackTriggers:true};

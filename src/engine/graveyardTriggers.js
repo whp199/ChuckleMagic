@@ -17,9 +17,15 @@ export const graveyardTriggersForBatch=(before,state,owner,arriving,makeId)=>{
    if(!matching.length)continue;
    const batches=draw?[matching]:matching.map(card=>[card]);
    for(const batch of batches){
-    const deaths=batch.map(card=>findPermanent(before,card.instanceId)).filter(Boolean);
-    const departure=deaths.find(d=>/\bcreature\b/i.test(effectiveTypeLine(d.card,computeStatics(before))));
-    const cause=departure?{type:'dies',controller:departure.seat,subject:{...departure.card,typeLine:effectiveTypeLine(departure.card,computeStatics(before))}}:null;
+    // A single "one or more" arrival may have several battlefield causes.
+    // Each doubler applies once if any cause qualifies (including a legendary
+    // land or a noncreature artifact), using the post-event listener board.
+    const departures=batch.map(card=>findPermanent(before,card.instanceId)).filter(Boolean);
+    const cause={type:'graveyardArrival',causes:departures.map(d=>{
+     const line=effectiveTypeLine(d.card,computeStatics(before));
+     return {type:/\bcreature\b/i.test(line)?'dies':'leavesBattlefield',controller:d.seat,
+      subject:{...d.card,typeLine:line,lastKnownTypeLine:line}};
+    })};
     const times=1+extraTriggerTimes(state,{...source,typeLine:effectiveTypeLine(source,statics)},controller,cause);
     for(let i=0;i<times;i++)items.push({instanceId:makeId('stack'),controller,isTrigger:true,
      card:{instanceId:makeId('trigger'),name:`${source.name} Graveyard Trigger`,typeLine:'Triggered Ability',isTrigger:true,originalCard:source,ability,rulesText:ability.raw},
