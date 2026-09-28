@@ -2,7 +2,7 @@ import {evaluateCondition} from './abilities';
 import {effectiveStats} from './statics';
 import {opponentsOf} from './seats';
 import {spellManaValue} from './delayedMana';
-import {isEliminated,seatIsHuman,zoneKey,liveSeats,labelFor} from './seats';
+import {isEliminated,seatIsHuman,zoneKey,liveSeats,labelFor,findPermanent} from './seats';
 import {applyMutations} from './mutations';
 import {registerResumer} from './resumers';
 import {rankForAi} from './cardPick';
@@ -30,6 +30,11 @@ export const graveyardReturnShape=ability=>{
   return {...atom,destination:'hand'};
  return null;
 };
+// EDHREC cluster 183 — the source's live power (Alesha); gone, nothing qualifies.
+const sourcePowerOf=(state,ability)=>{
+ const live=state&&ability?.source?findPermanent(state,ability.source)?.card:null;
+ return live&&!live.phasedOut?effectiveStats(state,live).power:-1;
+};
 export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
  const shape=graveyardReturnShape(ability);
  if(!shape)return null;
@@ -39,7 +44,9 @@ export const graveyardReturnTargetSpec=(ability,triggerContext=null)=>{
    // to the battlefield must never replace that trigger's mana-value limit.
    const subject=triggerContext?.subject||triggerContext?.subjectLastKnown;
    const cap=shape.lesser?(subject?spellManaValue({...subject,xValue:0}):0):
-    shape.maxManaValue==='lifeGainedThisTurn'?state?.lifeGainedThisTurn?.[controller]||0:shape.maxManaValue??Infinity;
+    shape.maxManaValue==='lifeGainedThisTurn'?state?.lifeGainedThisTurn?.[controller]||0:
+    // EDHREC cluster 183 — Alesha: the source's power now (none once it has left).
+    shape.maxManaValue==='sourcePower'?sourcePowerOf(state,ability):shape.maxManaValue??Infinity;
    const type=shape.filter==='permanent'?/\b(?:creature|land|artifact|enchantment|planeswalker|battle)\b/i:
     new RegExp(`\\b${shape.filter}\\b`,'i');
    const value=spellManaValue({...card,xValue:0});

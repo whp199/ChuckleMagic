@@ -3311,7 +3311,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const { cardId, counterType, amount } = mut;
           if (!cardId) break;
           const type = counterType || '+1/+1';
-          const countAmt = amount !== undefined ? amount : 1;
+          // EDHREC cluster 183 — 'all' (Replicating Ring's "remove all of them").
+          const countAmt = amount === 'all' ? Infinity : amount !== undefined ? amount : 1;
           let hit = false;
           const suspendCasts=[];
           for (const zone of [...battlefieldKeys(updated),...liveSeats(updated).map(s=>zoneKey(s,'Exile'))]) {
@@ -3332,7 +3333,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               return c;
             });
           }
-          if (hit) logs.push(`Removed ${countAmt} ${type} counter(s) from card ID "${cardId}".`);
+          if (hit) logs.push(`Removed ${countAmt === Infinity ? 'all' : countAmt} ${type} counter(s) from card ID "${cardId}".`);
           if(suspendCasts.length)updated={...updated,stack:[...updated.stack,...suspendCasts]};
           break;
         }

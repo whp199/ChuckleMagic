@@ -6452,8 +6452,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // live state knows which turn it is and whose it is.
   if (card.isTrigger && card.originalCard && item.triggerContext?.eventType) {
     const original = card.originalCard;
+    // EDHREC cluster 183 — the event's own subject (Sword of Forge and
+    // Frontier's equipped creature), the listener only when none was stamped.
     const abilities = triggerAbilitiesFor(card, item, {
-      controller, subjectController: controller, subject: original, state
+      controller, subjectController: controller, subject: item.triggerContext.subject || original, state
     });
     // Fixed counts only: a trigger carries no spell X, so an X-count member
     // has nothing to read and is refused rather than silently exiling zero.
@@ -6463,7 +6465,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const popped = popStack(state);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${selfImpulseLog(shape, shape.amount)}`] },
-        [selfImpulseMutation(shape, state, controller, original.name, shape.amount)],
+        [selfImpulseMutation(shape, state, controller, original.name, shape.amount),
+          // EDHREC cluster 183 — Sword of Forge and Frontier's extra land.
+          ...(shape.extraLand ? [{ type: 'EXTRA_LAND_DROP', controller, amount: shape.extraLand }] : [])],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }

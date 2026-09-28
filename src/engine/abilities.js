@@ -328,6 +328,12 @@ export const parseXDescriptor = (definition) => {
   const t = String(definition || '').trim();
   // EDHREC cluster 149 — "half the number of Zombies you control, rounded
   // down" (Endless Ranks of the Dead): this vocabulary's own size, halved.
+  // EDHREC cluster 183 — "… minus one" (Proft's Eidetic Memory): never below zero.
+  const minus = t.match(/^(.+?) minus (one|two|three|\d+)$/i);
+  if (minus) {
+    const of = parseXDescriptor(minus[1]);
+    return of && Number.isFinite(toCount(minus[2])) ? { kind: 'minus', of, n: toCount(minus[2]) } : null;
+  }
   const halved = t.match(/^half (.+?), rounded (up|down)$/i);
   if (halved) {
     const of = parseXDescriptor(halved[1]);
@@ -371,6 +377,9 @@ export const parseXDescriptor = (definition) => {
   // creatures" (Galadhrim Ambush), read when the spell resolves.
   if (/^(?:the number of )?creatures attacking you$/i.test(t)) return { kind: 'creaturesAttackingYou' };
   if (/^(?:the number of )?attacking creatures$/i.test(t)) return { kind: 'attackingCreatures' };
+  // EDHREC cluster 183 — Ghalta and Mavren: the OTHER attackers (not the source).
+  if (/^(?:the number of )?other attacking creatures$/i.test(t)) return { kind: 'attackingCreatures', excludeSource: true };
+  if (/^the greatest power among other attacking creatures$/i.test(t)) return { kind: 'greatestAttackingPower', excludeSource: true };
   if (/^that (?:artifact|creature|permanent)['’]s mana value$/i.test(t)) return { kind: 'targetMv' };
   // EDHREC — Aetherflux Reservoir: "for each spell you've cast this turn".
   // The per-turn tally pushSpellToStack keeps, read for the listener's own
@@ -614,10 +623,19 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       const statics = computeStatics(state);
       return seatsOf(state).flatMap(seat => (state[zoneKey(seat, 'Battlefield')] || []).map(card => ({ card, seat })))
         .filter(({ card, seat }) => card.attacking && !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) &&
+          (!xFrom.excludeSource || card.instanceId !== sourceCard?.instanceId) &&
           (xFrom.kind === 'attackingCreatures' || card.attackingPlayer === controller ||
             // an unstamped attacker at two seats attacks the sole opponent
             (!card.attackingPlayer && !card.attackingWalkerId && opponentsOf(state, seat).length === 1 && opponentsOf(state, seat)[0] === controller)))
         .length;
+    }
+    // EDHREC cluster 183 — the greatest power among the (other) attackers.
+    case 'greatestAttackingPower': {
+      if (!state) return null;
+      const statics = computeStatics(state);
+      return allOf(state, 'Battlefield').filter(c => c.attacking && !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+        (!xFrom.excludeSource || c.instanceId !== sourceCard?.instanceId))
+        .reduce((best, c) => Math.max(best, effectiveStats(state, c).power), 0);
     }
     case 'targetMv': {
       if (!state || !targetId) return null;
@@ -715,6 +733,10 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // your life, rounded up", "half their library, rounded down", "half the
     // number of Zombies you control"). Half of nothing is nothing; a size this
     // vocabulary cannot read is no number.
+    case 'minus': {
+      const n = resolveXAmount(xFrom.of, { state, controller, sourceCard, targetId, subject, costPaid, subjectSide, xValue, casualties, eventAmount });
+      return Number.isFinite(n) ? Math.max(0, n - xFrom.n) : null;
+    }
     case 'half': {
       const n = resolveXAmount(xFrom.of, { state, controller, sourceCard, targetId, subject, costPaid, subjectSide, xValue, casualties, eventAmount });
       if (!Number.isFinite(n)) return null;
@@ -2741,6 +2763,13 @@ const EFFECT_TEMPLATES = [
       ? { kind: 'unparsed' }
       : { kind: 'graveyardReturn', filter: m[1].toLowerCase(),
         maxManaValue: m[2].toUpperCase() === 'X' ? 'lifeGainedThisTurn' : Number(m[2]) }
+  },
+  // EDHREC cluster 183 — Alesha, Who Laughs at Fate: "… with mana value less
+  // than or equal to Alesha's power …" — the source's power as the target is
+  // chosen and as it resolves (ownGrants checks the name is the card's own).
+  {
+    re: /^return target creature card with mana value less than or equal to (this creature|.+?)['’]s power from your graveyard to the battlefield\.?$/i,
+    build: m => ({ kind: 'graveyardReturn', filter: 'creature', maxManaValue: 'sourcePower', subjectName: m[1] })
   },
   // EDHREC cluster 173 — a noncreature card back from the graveyard: "return
   // target land card …" (Titania), "… Equipment card …" (Forge Anew), "you may
@@ -6577,6 +6606,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'anyOf') return (condition.of || []).map(c => conditionDescription(c)).join(' or ');
   if (condition.kind === 'selfCountersTotal') return `it has ${condition.min} or more counters`;
   if (condition.kind === 'handAtLeast') return `you have ${condition.min} or more cards in hand`;
+  if (condition.kind === 'selfCountersAtLeast') return `it has ${condition.min} or more ${condition.counterType} counters`;
   if (condition.kind === 'exiledCardType') return `the exiled card was a ${condition.type} card`;
   if (condition.kind === 'countAtLeast') return condition.phrase;
   if (condition.kind === 'selfTapped') return 'it is tapped';
@@ -6629,6 +6659,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
     return !(live || sourceCard)?.escaped;
   }
   if (condition.kind === 'anyOf') return (condition.of || []).some(c => evaluateCondition(state, c, controller, sourceCard));
+  // EDHREC cluster 183 — Replicating Ring's night counters, read live.
+  if (condition.kind === 'selfCountersAtLeast') return (Number(normalizeCounters(sourceCard || {})[condition.counterType]) || 0) >= condition.min;
   if (condition.kind === 'selfCountersTotal') {
     const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
     return Object.values(normalizeCounters(live || sourceCard || {})).reduce((n, v) => n + (Number(v) || 0), 0) >= condition.min;
@@ -6825,6 +6857,22 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 177 — "Then discard a card unless you attacked this turn" (Chart a Course).
   if (/^then discard a card unless you attacked this turn\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'notAttackedThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
+  // EDHREC cluster 183 — Ghalta and Mavren: "Create a tapped and attacking
+  // X/X green Dinosaur creature token with trample, where X is …" — the X/X
+  // token path, tapped and attacking.
+  { const tappedX = sentence.match(/^create a tapped and attacking (X\/X .+ creature token.*)$/i);
+    if (tappedX) { const spec = parseTokenSpec(`create an ${tappedX[1]}`);
+      if (spec?.kind === 'token' && spec.power === 'X' && spec.xFrom) return [{ ...spec, attacking: true, tapped: true, raw: sentence }]; } }
+  // EDHREC cluster 183 — Replicating Ring: "Then if it has eight or more night
+  // counters on it, remove all of them and create eight colorless snow
+  // artifact tokens named Replicated Ring with "{T}: Add one mana of any
+  // color."" — read live, after the counter this ability just put on it.
+  { const ring = sentence.match(/^[Tt]hen if it has (\w+) or more ([\w+/-]+) counters on it, remove all of them and create (\w+) colorless (snow )?artifact tokens named ([A-Z][\w' ]+?) with "(\{T\}: Add one mana of any color\.)"\.?$/);
+    if (ring && Number.isFinite(toCount(ring[1])) && Number.isFinite(toCount(ring[3])))
+      return [{ kind: 'conditional', live: true, condition: { kind: 'selfCountersAtLeast', counterType: ring[2].toLowerCase(), min: toCount(ring[1]) },
+        then: [{ kind: 'removeAllOwnCounters', counterType: ring[2].toLowerCase() },
+          { kind: 'token', amount: toCount(ring[3]), name: ring[5], subtype: null, typeLine: `Token ${ring[4] ? 'Snow ' : ''}Artifact`, color: null, power: null, toughness: null, rulesText: ring[6] }],
+        raw: sentence }]; }
   // EDHREC cluster 182 — Nezahal, Primal Tide: "Exile Nezahal. Return it to
   // the battlefield tapped under its owner's control at the beginning of the
   // next end step." The name must be the card's own (ownGrants checks it).
@@ -10730,7 +10778,9 @@ const compilePrintedAbilities = (card) => {
         /\bequipment\b/i.test(card?.typeLine||''));
       const invalidSelf=['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
         // EDHREC cluster 182 — "Exile Nezahal": only the card's own name.
-        e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card);
+        e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card) ||
+        // EDHREC cluster 183 — Alesha's power: its own.
+        e.kind==='graveyardReturn'&&e.maxManaValue==='sourcePower'&&!/^this creature$/i.test(e.subjectName||'')&&!namesCard(e.subjectName,card);
       const death=e.kind==='returnDepartedSelf'&&e.transformed&&/^when (.+?) dies$/i.exec(a.trigger||'');
       return invalidSelf || e.kind==='returnDepartedSelf'&&e.transformed&&(!death||!namesCard(death[1],card))?{kind:'unparsed',raw:e.raw}:e;
     });
@@ -12750,8 +12800,10 @@ export const soleSelfImpulse = (ability) => {
   // Future's "if this spell was cast from a graveyard, you may play cards this
   // way without paying their mana costs". Anything else in the third slot is a
   // clause nobody serves and refuses the whole shape, as before.
+  // EDHREC cluster 183 — or Sword of Forge and Frontier's "You may play an
+  // additional land this turn", carried as `extraLand` and emitted after.
   if (effects.length === 3) {
-    if (effects[2].kind !== 'windowFreeIfGraveyard') return null;
+    if (!['windowFreeIfGraveyard', 'extraLandDrop'].includes(effects[2].kind)) return null;
   } else if (effects.length !== 2) return null;
   if (effects[0].kind !== 'exileTopSelf') return null;
   if (effects[1].kind !== 'playExiledWindow') return null;
@@ -12780,7 +12832,8 @@ export const soleSelfImpulse = (ability) => {
     // saying nothing. Every consumer narrows on the member it serves.
     ...(fromDamage ? { fromDamage: true } : {}),
     ...(shuffleFirst ? { shuffleFirst: true } : {}),
-    ...(effects.length === 3 ? { freeIfGraveyard: true } : {})
+    ...(effects.length === 3 && effects[2].kind === 'windowFreeIfGraveyard' ? { freeIfGraveyard: true } : {}),
+    ...(effects.length === 3 && effects[2].kind === 'extraLandDrop' ? { extraLand: effects[2].amount || 1 } : {})
   };
 };
 
@@ -15159,6 +15212,10 @@ export const toMutations = (ability, ctx = {}) => {
         if (ids.length) out.push({ type: 'ANIMATE_PERMANENT', cardIds: ids, power: e.power, toughness: e.toughness, cardTypes: ['Artifact'], flags: [], sourceName: sourceCard?.name || null });
         break;
       }
+      // EDHREC cluster 183 — Replicating Ring: every counter of that kind off the source.
+      case 'removeAllOwnCounters':
+        if (sourceCard?.instanceId) out.push({ type: 'REMOVE_COUNTER', cardId: sourceCard.instanceId, counterType: e.counterType, amount: 'all' });
+        break;
       // EDHREC cluster 182 — Nezahal: the exiled source comes back at the next end step.
       case 'returnSelfNextEndStep':
         if (sourceCard?.instanceId) out.push({ type: 'SCHEDULE_DELAYED_RETURN', cardId: sourceCard.instanceId, owner: asSeat(sourceCard.owner, controller), controller, tapped: !!e.tapped, sourceName: sourceCard.name });

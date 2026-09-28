@@ -44,6 +44,8 @@ const parameterized=[
  [/^if you have (\w+) or more creature cards in your graveyard,\s*(.+)$/i,'graveyardCreatures',m=>({min:num(m[1])})],
  [/^if you control (\w+) or more permanents you don['’]t own,\s*(.+)$/i,'permanentsNotOwned',m=>({min:num(m[1])})],
  [/^if no creatures are on the battlefield,\s*(.+)$/i,'noCreatures',()=>({})],
+ // EDHREC cluster 183 — Proft's Eidetic Memory: "if you've drawn more than one card this turn".
+ [/^if you['’]ve drawn more than one card this turn,\s*(.+)$/i,'drawsAtLeast',()=>({min:2})],
  // EDHREC cluster 150 — Kodama of the East Tree: the entering permanent was
  // not put there by THIS source's put (the `putBy` stamp the put leaves).
  [/^if it wasn['’]t put onto the battlefield with this ability,\s*(.+)$/i,'notPutBySource',()=>({})],
@@ -103,6 +105,7 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='opponentCreatures')return opponentsOf(state,controller).some(side=>creatures(side)>=params.min);
  if(kind==='graveyardCreatures')return (state[zoneKey(controller,'Graveyard')]||[]).filter(c=>/\bcreature\b/i.test(c.typeLine||'')).length>=params.min;
  if(kind==='permanentsNotOwned')return own.filter(c=>!c.phasedOut&&ownerOf(c,controller)!==controller).length>=params.min;
+ if(kind==='drawsAtLeast')return (Number(state.drawsThisTurn?.[controller])||0)>=params.min;
  if(kind==='noCreatures')return !allOf(state,'Battlefield').some(c=>isType(c,'creature'));
  if(kind==='colorPermanent')return own.some(c=>!c.phasedOut&&cardColors(c,statics).has(params.color));
  if(kind==='fourCreatures')return own.filter(c=>isType(c,'creature')).length>=4;

@@ -10,6 +10,15 @@ and 1,791/1,823. The live top 3,000 reads 2,615/3,000 and 5,131/5,916.
 Publication status is in release/STATUS-0.38.0.md. Next: clusters 179–183
 → 0.39.0.
 
+**Development checkpoint after 0.38.0: cluster 183 — combat and step
+payoffs (2026-09-28).** [The milestone](milestones/edhrec-payoffs-183.md):
+Sword of Forge and Frontier (and the impulse rung's subject), Alesha,
+Proft's Eidetic Memory, Replicating Ring, Ghalta and Mavren.
+
+Validation: 12,851 passing tests plus one expected failure across 709 files
+(5 new). The fixed audit reads 981/1,000 and 1,792/1,823; the live top
+3,000 reads 2,630/3,000 and 5,173/5,916. Drive: scripts/drive-payoffs-183.mjs.
+
 **Development checkpoint after 0.38.0: cluster 182 — activated abilities
 (2026-09-28).** [The milestone](milestones/edhrec-activations-182.md): Spire
 of Industry, Siren Stormtamer, Swarmyard, Blast Zone, Tyrite Sanctum,
