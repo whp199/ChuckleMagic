@@ -1,13 +1,14 @@
 # Next session — Commander support remains in progress
 
-**Release 0.37.0 — Moons and Umbras (2026-09-28).** [The release
-notes](milestones/moons-and-umbras-0370.md): clusters 169 (target-gated
-grants, keyword loss, player hexproof), 170 (land and turn-structure
-statics), 171 (keyword mechanics), 172 (activated abilities) and 173 (entry
-and step triggers). Validation: 12,767 passing tests plus one expected
-failure across 699 files. The fixed audit reads 981/1,000 and 1,791/1,823.
-The live top 3,000 reads 2,599/3,000 and 5,091/5,916. Publication status is
-in release/STATUS-0.37.0.md. Next: clusters 174–178 → 0.38.0.
+**Release 0.38.0 — Loyalty and Locks (2026-09-28).** [The release
+notes](milestones/loyalty-and-locks-0380.md): clusters 174 (planeswalker
+abilities and turn shields), 175 (attack and combat-damage payoffs), 176
+(casting permissions and board statics), 177 (spell sentences) and 178
+(combat restrictions and small triggers). Validation: 12,809 passing tests
+plus one expected failure across 704 files. The fixed audit reads 981/1,000
+and 1,791/1,823. The live top 3,000 reads 2,615/3,000 and 5,131/5,916.
+Publication status is in release/STATUS-0.38.0.md. Next: clusters 179–183
+→ 0.39.0.
 
 **Development checkpoint after 0.37.0: cluster 178 — combat restrictions
 and small triggers (2026-09-28).** [The milestone](milestones/edhrec-restrictions-178.md):
@@ -66,6 +67,15 @@ Validation: 12,774 passing tests plus one expected failure across 700 files
 (5 new; the transposition fixture carries the new seat map). The fixed audit
 reads 981/1,000 and 1,791/1,823; the live top 3,000 reads 2,599/3,000 and
 5,097/5,916. Drive: scripts/drive-loyalty-174.mjs.
+
+**Release 0.37.0 — Moons and Umbras (2026-09-28).** [The release
+notes](milestones/moons-and-umbras-0370.md): clusters 169 (target-gated
+grants, keyword loss, player hexproof), 170 (land and turn-structure
+statics), 171 (keyword mechanics), 172 (activated abilities) and 173 (entry
+and step triggers). Validation: 12,767 passing tests plus one expected
+failure across 699 files. The fixed audit reads 981/1,000 and 1,791/1,823.
+The live top 3,000 reads 2,599/3,000 and 5,091/5,916. Publication status is
+in release/STATUS-0.37.0.md. Next: clusters 174–178 → 0.38.0.
 
 **Development checkpoint after 0.36.0: cluster 173 — entry and step
 triggers (2026-09-28).** [The milestone](milestones/edhrec-phases-173.md): a

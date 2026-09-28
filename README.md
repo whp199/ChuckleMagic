@@ -10,146 +10,24 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.37.0 — Moons and Umbras** adds grants gated on the creature
-that receives them and keywords a static takes away (Duskshell Crawler,
-Herald of Secret Streams, Colossus Hammer), land statics (Spelunking, Blood
-Moon, Thalia, Heretic Cathar), keyword mechanics (Umbra armor, Living weapon,
-Offspring), unread activated abilities (Mutavault, Dark Depths, Elixir of
-Immortality) and entry triggers (Skysovereign, Titania)
+Version **0.38.0 — Loyalty and Locks** adds planeswalker abilities and
+turn-long "can't be countered" shields (Liliana of the Dark Realms, Veil of
+Summer), attack payoffs (Drana, Nature's Will), casting permissions (One with
+the Multiverse, Meekstone), spell sentences (Orim's Chant, Price of Progress,
+Beacon of Immortality) and combat restrictions and small triggers (Wayward
+Swordtooth, Magda, Baral, Mikaeus)
+([release notes](docs/milestones/loyalty-and-locks-0380.md)).
+
+Version 0.37.0 — Moons and Umbras brought grants gated on the creature that
+receives them, land statics such as Blood Moon, keyword mechanics such as
+Umbra armor, unread activated abilities and entry triggers
 ([release notes](docs/milestones/moons-and-umbras-0370.md)).
-
-Version 0.36.0 — Attacks and Arrivals brought mana triggers, discard
-triggers, attack triggers that count or qualify the attackers, entering and
-dying triggers that read what the creature was, and cards leaving a
-graveyard ([release notes](docs/milestones/attacks-and-arrivals-0360.md)).
-
-Version 0.35.0 — Replicas and Replacements brought the replacement effects
-on counters, tokens, mills, draws, life and damage, token copies, clones and
-activation conditions, and copies of spells and abilities
-([release notes](docs/milestones/replicas-and-replacements-0350.md)).
-
-Version 0.34.0 — Tolls and Tokens brought token makers sized by X or by the
-board, targeted and greatest-creature edicts with the survivor wipes, mass
-returns and qualified wipes, the cost taxes and discounts, and the life
-drains ([release notes](docs/milestones/tolls-and-tokens-0340.md)).
-
-Version 0.33.0 — Gifts and Grudges brought a fix for a game that could
-freeze in an engine seat's turn, halved life totals and libraries, puts from
-hand of several cards, graveyard tutors that split their finds, control
-changes and the drawback creatures
-([release notes](docs/milestones/gifts-and-grudges-0330.md)).
-
-Version 0.32.0 — Discovery and Dilemma brought triggers with an intervening
-"if", discover and granted cascade, abilities that count their own
-resolutions each turn, the punishers with the Courts' monarch branch, and
-statics that hold "as long as" something is true
-([release notes](docs/milestones/discovery-and-dilemma-0320.md)).
-
-Version 0.31.0 — Quotes and Casualties brought effects that read what a
-removal or a sacrifice took, effects sized by the event that fired them and
-abilities granted in quotation marks, with emblems
-([release notes](docs/milestones/quotes-and-casualties-0310.md)).
-
-Version 0.30.0 — Faces and Figures brought library digs, a second pass over
-modal spells, transforming double-faced cards, effects sized by a count and
-power and toughness that count the board
-([release notes](docs/milestones/faces-and-figures-0300.md)).
-
-Version 0.29.0 — Rings and Restraints brought a table-talk setting, adventures
-and modal back faces, the Ring tempting you, the stax pieces and flashback
-granted by Snapcaster Mage, Past in Flames and Lier
-([release notes](docs/milestones/rings-and-restraints-0290.md)).
-
-Version 0.28.0 — Titans and Wards brought a new card menu — click a card
-to see what it can do right now, labelled and full size — plus the bite and the
-fight, ward paid with permanents or cards, the "instead of the graveyard"
-replacements (Blightsteel Colossus, Rest in Peace, Dauthi Voidwalker) and the
-Eldrazi titans' cast triggers ([release notes](docs/milestones/titans-and-wards-0280.md)).
-
-Version 0.27.0 — Turns and Toxins added extra turns (Time Warp, Nexus of Fate,
-Final Fortune, Trouble in Pairs), toxic and the poison family, and ninjutsu
-([release notes](docs/milestones/turns-and-toxins-0270.md)).
-
-Version 0.26.0 — Force and Formation added Edge of Eternities' Station and
-Warp, the pitch costs (Force of Will and its family, the Flares, evoke by
-pitching) and banding ([release notes](docs/milestones/force-and-formation-0260.md)).
-
-Version 0.25.0 — Mirrors and Mists made the desktop app update itself: it
-checks for new releases and, when you choose, downloads and installs them. It
-also took the Commander work past the fixed top 1,000 with the token-copy
-vocabulary and the prevention family ([release notes](docs/milestones/mirrors-and-mists-0250.md)).
-
-Version 0.24.1 — Paid in Full fixed five failures reported from a
-four-seat game: the human's Pay button for Rhystic Study and every other
-"unless that player pays" tax, reanimation spells and abilities cast by AI
-seats (Zombify, Unburial Rites, Priest of Fell Rites), Threefold
-Thunderhulk's Gnomes, and Deflecting Swat's redirect of a trigger aimed at
-its caster ([release notes](docs/milestones/paid-in-full-0241.md)).
-
-Version 0.24.0 — Halves and Offers added seven rules clusters: the
-graveyard family (Life from the Loam's dredge, Agadeem's Awakening's
-graveyard X, Conduit of Worlds' window), the counters leftovers (Forgotten
-Ancient's counter movement, Elspeth's flying until your next turn), vows and
-ripples (Promise of Loyalty, Ripples of Potential), Breach and Tempt (Breach
-the Multiverse, Tempt with Discovery's tempting offer), and the first split
-cards cast as a face — Dusk // Dawn's aftermath half, the half choice for
-any split card, and the modal costs (Collective Resistance's escalate as
-mana, Return the Favor's spree). 0.23.0 added the shared searches and the
-counters family.
-
-Version 0.20.0 added card selection and self-copy riders
-([release notes](docs/milestones/chain-and-iteration-0200.md)); 0.19.0 added
-attack payoffs, symmetric mass reanimation and conditional spells
-([release notes](docs/milestones/rally-and-ruin-0190.md)).
-
-Version 0.18.0 added the additional combat phase, the multi-target blink and
-mass phase-out, Goldspan Dragon's trigger and the round-3 showcase pod
-([release notes](docs/milestones/encore-and-interlude-0180.md)); 0.17.0
-added hand-to-battlefield puts and the typed graveyard exile
-([release notes](docs/milestones/sneaks-and-shamans-0170.md)); 0.16.0 added
-fight, imprint, the reanimation Auras, gift and dash
-([release notes](docs/milestones/fights-gifts-getaways-0160.md)).
-
-Version 0.15.1 added Etali’s entry, poison and proliferate, infect/wither,
-attached damage abilities, split second, combat evasion, Pact payments, and
-continuous win/loss protection ([release notes](docs/milestones/poison-pacts-protection-0151.md)).
-
-Version 0.15.0 introduced **Appearance & profile** on the home screen
-and beside your battlefield: choose Obsidian, Midnight or High Contrast, and
-give your planeswalker a portrait, name, title and roleplay description.
-Profiles import from SillyTavern JSON/PNG cards and export as JSON; preferences
-save locally. This also fixes Mesmeric Orb and Meathook Massacre interactions
-reported in 0.14.0. See the [checkpoint](docs/milestones/playtest-orb-profile-themes.md)
-for validation and the [0.15.0 release notes](docs/milestones/planeswalkers-at-the-table-0150.md)
-for the full scope.
-
-You can also use **a different model for every AI seat**.
-Click **Change** on a seat's model row to inherit the table default, choose
-another model on the same connection, use a separate local/hosted connection,
-or run that seat in Practice. Enable **Let an AI play my seat** to watch a
-Gemma-versus-Qwen matchup. Model IDs can be loaded from compatible servers or
-entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai-models.md).
-
-> ChuckleMagic is an unofficial deck-playtesting tool, not a game product. It
-> is not affiliated with, endorsed, sponsored, or approved by Wizards of the
-> Coast. Magic: The Gathering, its card names and card text are property of
-> Wizards of the Coast LLC.
->
-> The tool itself is free software under the [AGPL-3.0-or-later](LICENSE). That
-> licence covers this project's code, not the game content — see
-> [`NOTICE`](NOTICE) and [License](#license).
-
----
-
-## For players (no coding required)
-
-### 1. Install it
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.37.0 includes Commander rules clusters 109–173, the card menu, the
+Version 0.38.0 includes Commander rules clusters 109–178, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/moons-and-umbras-0370.md).
+in-app updater. See the [release notes](docs/milestones/loyalty-and-locks-0380.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
