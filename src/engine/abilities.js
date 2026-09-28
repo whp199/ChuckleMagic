@@ -48,6 +48,7 @@ import {powerTriggerShape} from './powerTriggerShape';
 import {powerBlockRestrictionOf,powerTriggerDoublerOf} from './powerStaticShape';
 import {counterChoiceShape} from './counterChoiceShape';
 import {boardTriggerCondition} from './boardTriggerConditions';
+import {playerHasMost} from './playerMetrics';
 import {selfTapDamage,selfManaTapToken} from './tappedTriggerShape';
 import {drawAfterShape,drawAfterTargetSpec} from './drawAfterShape';
 import {counterGrowthAbility} from './counterGrowthShape';
@@ -6603,6 +6604,7 @@ export const canCastFree = (card, state, controller) => {
  */
 export const conditionDescription = (condition) => {
   if (!condition) return 'condition';
+  if (condition.kind === 'playerMost') return `that player has strictly more ${condition.metric === 'hand' ? 'cards in hand' : condition.metric} than each other player`;
   if (condition.kind === 'graveyardCount') {
     return `${condition.min}+ cards in ${condition.who === 'opponent' ? "an opponent's" : 'your'} graveyard`;
   }
@@ -6657,6 +6659,9 @@ const countScaleOf = (atom, m) => {
 
 export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (!condition) return false;
+  // EDHREC cluster 193 — compare the damaged player with every other live
+  // player, including this ability's controller. Ties do not qualify.
+  if (condition.kind === 'playerMost') return playerHasMost(state, condition.defender, condition.metric);
   // EDHREC cluster 174 — "if your library has no cards in it".
   if (condition.kind === 'libraryEmpty') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).length === 0;
   // EDHREC cluster 177 — "If this spell was kicked, …" (Orim's Chant).
@@ -6852,6 +6857,15 @@ const parseVillainousOption = (text) => {
  * other vocabulary in this file, and grows by measurement.
  */
 const parseSentence = (sentence, depth = 0) => {
+  // EDHREC cluster 193 — Battle Angels of Tyr's independent rewards. These
+  // are resolution-time conditions, not intervening-if trigger conditions.
+  const most = sentence.match(/^(?:then )?((?:you )?(?:draw (?:a|one|two|three|\d+) cards?|create (?:a|one|two|three|\d+) Treasure tokens?|gain \d+ life)) if that player (has more cards in hand|controls more lands|has more life) than each other player\.?$/i);
+  if (most) {
+    const then = parseSentence(most[1], depth + 1);
+    if (then.some(e => e.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    const metric = /hand/i.test(most[2]) ? 'hand' : /lands/i.test(most[2]) ? 'lands' : 'life';
+    return [{ kind: 'conditional', live: true, condition: { kind: 'playerMost', metric }, then, raw: sentence }];
+  }
   // EDHREC cluster 152 — Coveted Jewel: "that player draws three cards and
   // gains control of this artifact" — the event's player draws, then takes it.
   // EDHREC cluster 153 — Inverter of Truth: the library exiled face down,
@@ -13665,6 +13679,10 @@ export const stackedEffectRequired = ability => !!counterStorageShape(ability) |
   // the stack, where a response can save a creature, rather than landing
   // inline at the moment of death.
   !!soleSacrificeUnlessPay(ability) || massDamageEffect(ability) ||
+  // Comparisons must wait for resolution, including a player leaving after
+  // lethal combat damage but before the reward ability resolves.
+  (!!ability?.effects?.some(e => e.kind === 'conditional' && e.condition?.kind === 'playerMost') &&
+    !ability.effects.some(e => e.kind === 'unparsed')) ||
   // Deck D — the mandatory mill-then-choose lands its mill and then asks.
   !!soleMillThenPick(ability) ||
   // EDHREC — an event-sized life change ("that much") resolves at the rung
@@ -14844,7 +14862,8 @@ export const toMutations = (ability, ctx = {}) => {
         // atoms before it (Jace, Wielder of Mysteries' empty library).
         if (e.live) {
           const thenMuts = toMutations({ effects: e.then || [] }, ctx);
-          if (thenMuts.length) out.push({ type: 'CONDITIONAL', condition: e.condition, controller,
+          const condition = e.condition.kind === 'playerMost' ? { ...e.condition, defender: ctx.defender ?? ctx.damaged ?? null } : e.condition;
+          if (thenMuts.length) out.push({ type: 'CONDITIONAL', condition, controller,
             sourceCardId: sourceCard?.instanceId ?? null, sourceName: sourceCard?.name ?? null, then: thenMuts });
           break;
         }

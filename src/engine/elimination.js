@@ -1,4 +1,5 @@
 import {playerCountersOf} from './playerCounters';
+import {currentPlayerMetrics} from './playerMetrics';
 import {restoreCastFace} from './castFaces';
 import {sharedExileLossTriggers} from './sharedExile';
 import {generateInstanceId} from '../services/gameEngine';
@@ -301,8 +302,9 @@ const asExiled = (card) => {
 
 // The record (clause 10), stamped BEFORE the departure runs — the header's
 // re-entrancy reason: a sweep stamps every loser first, then departs them.
-const stampEliminated = (state, seat, { reason, by, sweep }) => ({
+const stampEliminated = (state, seat, { reason, by, sweep, metrics = currentPlayerMetrics(state, seat) }) => ({
   ...state,
+  departedPlayerMetrics: [...(state.departedPlayerMetrics || []).filter(record => record.controller !== seat), metrics],
   eliminationSweeps: Math.max(num(state.eliminationSweeps), sweep),
   seats: {
     ...(state.seats || {}),
@@ -616,7 +618,8 @@ export const sweepEliminatedSeats = (state, ctx = {}) => {
   // Every loser is stamped BEFORE any of them departs (the header): the
   // nested state-based pass a live seat's leaves-the-battlefield trigger
   // runs during the announcement then sees every loser as gone.
-  let updated = reasons.reduce((s, { seat, reason, by }) => stampEliminated(s, seat, { reason, by, sweep }), state);
+  let updated = reasons.reduce((s, { seat, reason, by }) => stampEliminated(s, seat,
+    { reason, by, sweep, metrics: currentPlayerMetrics(state, seat) }), state);
   const beforeDeparture = updated;
   // Every loser's objects leave before ANY departure is announced: a seat
   // that loses alongside has no observer left standing when the bus hears

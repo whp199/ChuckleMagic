@@ -5,19 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
-**Development checkpoint after 0.40.0: cluster 192 — annihilator grants
-(2026-09-28).** [The milestone](milestones/edhrec-annihilator-grants-192.md):
-Eldrazi Conscription now grants independent annihilator triggers with the
-creature's controller and defending player, including capture/restore.
-Validation: 12,952 passing tests plus one expected failure across 719 files;
+**Development checkpoint after 0.40.0: cluster 193 — comparative rewards
+(2026-09-28).** [The milestone](milestones/edhrec-comparative-rewards-193.md):
+Battle Angels of Tyr checks each damaged player's hand, land and life lead
+at resolution, including last known metrics after departure and paused draws.
+Validation: 12,968 passing tests plus one expected failure across 720 files;
 lint, build, browser drives, a four-seat Practice pod and coverage regression gates pass.
 The fixed audit reads 981/1,000 and 1,793/1,823; the top 3,000 reads 2,647/3,000
-and 5,213/5,917. The supplied corpus remains 298/310 and 545/584.
+and 5,214/5,917. The supplied corpus remains 298/310 and 545/584.
 The [Bane defender investigation](milestones/bane-defender-routing.md) found
 correct exile and damage in the reported final combat and adds regression
-coverage. Clusters 189 (instant-speed equip), 190 (myriad) and 191 (scoped trigger
-doublers) are also complete. Next: cluster 193, comparative combat rewards;
-aim for clusters 189–193 in 0.41.0.
+coverage. Clusters 189–193 are complete. Next: package and publish 0.41.0,
+then continue with approximately five clusters per release.
 
 **Release 0.40.0 — Cages and Councils (2026-09-28).** [The release
 notes](milestones/cages-and-councils-0400.md): clusters 184 (locks,
