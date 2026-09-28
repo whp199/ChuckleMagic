@@ -1,16 +1,17 @@
 # ChuckleMagic — Project State
 
-**Release 0.34.0 — Tolls and Tokens (2026-09-27).** [The release
-notes](milestones/tolls-and-tokens-0340.md): clusters 154 (token counts),
-155 (edicts and survivor wipes), 156 (mass returns and qualified wipes), 157
-(cost modifiers) and 158 (drains and compound riders). Validation: 12,615
-passing tests plus one expected failure across 684 files. The fixed audit
-reads 980/1,000 and 1,787/1,825. The live top 3,000 reads 2,516/3,000 and
-4,926/5,926. Publication status is in release/STATUS-0.34.0.md. Ten releases
-are up (0.25–0.34); the owner should run the prune script. Next: the next
-mechanism families by frequency in the top 3,000's dead rows (the
-attacked-curse cycle, tempting offers of tokens, "choose any number" modes,
-the second-card-drawn triggers, counter replacements).
+**Release 0.35.0 — Replicas and Replacements (2026-09-28).** [The release
+notes](milestones/replicas-and-replacements-0350.md): clusters 159 (counter,
+token and entry-counter replacements), 160 (mill, draw, life, damage and
+proliferate replacements), 161 (token copies), 162 (clones, becoming a copy,
+and activation conditions) and 163 (spell and ability copies). Validation:
+12,678 passing tests plus one expected failure across 689 files. The fixed
+audit reads 980/1,000 and 1,787/1,825. The live top 3,000 reads 2,552/3,000
+and 4,989/5,926. Publication status is in release/STATUS-0.35.0.md. Eleven
+releases are up (0.25–0.35); the owner should run the prune script. Next:
+the next mechanism families by frequency in the top 3,000's dead rows (the
+tempting offers and the attacked-curse cycle, "choose any number" modes,
+"when you next cast" delayed copies, Rooms, the graveyard-sourced clones).
 
 **Development checkpoint after 0.34.0: cluster 163 — spell and ability
 copies (2026-09-28).** [The milestone](milestones/edhrec-spell-copies-163.md):
@@ -109,6 +110,18 @@ Validation: 12,632 passing tests plus one expected failure across 685 files
 top 3,000 reads 2,521/3,000 and 4,940/5,926 (five cards, fourteen abilities).
 Drive: scripts/drive-replacements-159.mjs. Next: cluster 160, the mill,
 draw, life and damage replacements.
+
+**Release 0.34.0 — Tolls and Tokens (2026-09-27).** [The release
+notes](milestones/tolls-and-tokens-0340.md): clusters 154 (token counts),
+155 (edicts and survivor wipes), 156 (mass returns and qualified wipes), 157
+(cost modifiers) and 158 (drains and compound riders). Validation: 12,615
+passing tests plus one expected failure across 684 files. The fixed audit
+reads 980/1,000 and 1,787/1,825. The live top 3,000 reads 2,516/3,000 and
+4,926/5,926. Publication status is in release/STATUS-0.34.0.md. Ten releases
+are up (0.25–0.34); the owner should run the prune script. Next: the next
+mechanism families by frequency in the top 3,000's dead rows (the
+attacked-curse cycle, tempting offers of tokens, "choose any number" modes,
+the second-card-drawn triggers, counter replacements).
 
 **Development checkpoint after 0.33.0: cluster 158 — drains and compound
 riders (2026-09-27).** [The milestone](milestones/edhrec-drains-158.md):

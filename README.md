@@ -10,15 +10,19 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.34.0 — Tolls and Tokens** adds token makers sized by X or by the
-board (Secure the Wastes, Wurmcoil Engine, Mahadi), edicts aimed at a player
-or at the greatest creature and the wipes that keep one of each (Liliana of
-the Veil, Crackling Doom, Cataclysm, Single Combat), mass returns and
-qualified wipes (Brilliant Restoration, Damning Verdict, Nevinyrral's Disk),
-the cost taxes and discounts (Grand Arbiter Augustin IV, Embercleave,
-Training Grounds) and the life drains (Midnight Reaper, Sword of Fire and
-Ice, Dark Confidant, Kambal)
-([release notes](docs/milestones/tolls-and-tokens-0340.md)).
+Version **0.35.0 — Replicas and Replacements** adds the replacement effects
+on counters, tokens, mills, draws, life and damage (Winding Constrictor,
+Chatterfang, Divine Visitation, Bruvac, Notion Thief, Dictate of the Twin
+Gods, Tekuthal), token copies (Giant Adephage, The Scarab God, Ratadrabik),
+clones that keep something of their own and abilities with an activation
+condition (Chameleon, Sakashima, Imposter Mech, Rivendell, Mox Opal), and
+copies of spells and abilities (Thousand-Year Storm, Jin-Gitaxias, Twinning
+Staff) ([release notes](docs/milestones/replicas-and-replacements-0350.md)).
+
+Version 0.34.0 — Tolls and Tokens brought token makers sized by X or by the
+board, targeted and greatest-creature edicts with the survivor wipes, mass
+returns and qualified wipes, the cost taxes and discounts, and the life
+drains ([release notes](docs/milestones/tolls-and-tokens-0340.md)).
 
 Version 0.33.0 — Gifts and Grudges brought a fix for a game that could
 freeze in an engine seat's turn, halved life totals and libraries, puts from
@@ -134,9 +138,9 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.34.0 includes Commander rules clusters 109–158, the card menu, the
+Version 0.35.0 includes Commander rules clusters 109–163, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/tolls-and-tokens-0340.md).
+in-app updater. See the [release notes](docs/milestones/replicas-and-replacements-0350.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
