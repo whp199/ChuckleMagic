@@ -54,7 +54,7 @@ import {observeGraveyardArrivals} from './graveyardArrivals';
 import {setGraveyardReplacementApplier} from './graveyardReplacement';
 import { escapeCostOf, impendingOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters, isOffspring } from '../services/rules';
-import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource, opponentLandEntersTappedSource, landsEnterUntappedSource } from './statics';
+import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource, opponentLandEntersTappedSource, landsEnterUntappedSource, graveyardLibraryEntryLock } from './statics';
 import {enteringCreatureTypeLine} from './continuousTypes';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
@@ -2287,6 +2287,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           if (mut.sacrifice && fromZone?.zone === 'Battlefield' && cantBeSacrificed(foundCard)) {
             logs.push(`[Rules] "${foundCard.name}" can't be sacrificed — it stays on the battlefield.`);
             break;
+          }
+          // EDHREC cluster 184 — Grafdigger's Cage: a creature card in a
+          // graveyard or library can't enter the battlefield.
+          if (to === 'battlefield' && ['Graveyard', 'Library'].includes(fromZone?.zone) && /\bcreature\b/i.test(String(foundCard.typeLine || ''))) {
+            const cage = graveyardLibraryEntryLock(updated);
+            if (cage) { logs.push(`[Rules] "${foundCard.name}" can't enter the battlefield from a ${fromZone.zone.toLowerCase()} ("${cage}").`); break; }
           }
           // An effect puts a modal card onto the battlefield front face up.
           // An instant/sorcery front cannot enter, even after its land was blinked.

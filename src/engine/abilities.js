@@ -148,7 +148,7 @@ import { selfImpulseMutation } from './selfImpulse';
 import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
-import { emblemStaticServed } from './statics';
+import { emblemStaticServed, staticFreeCastFor } from './statics';
 import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
 import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
 import { nthResolutionClause, nthResolutionAbility } from './nthResolution';
@@ -6573,6 +6573,8 @@ export const ghostHandEntries = (state, controller) => {
 
 export const canCastFree = (card, state, controller) => {
   if (resolutionCastAllowed(state, card, controller)) return !state.pendingResolutionCast.alternativeCost;
+  // EDHREC cluster 184 — Omniscience, Dracogenesis, Rooftop Storm (never an X spell).
+  if (staticFreeCastFor(state, asSeat(controller, 'ai'), card)) return true;
   const option = freeCastOption(card);
   if (!option) return false;
   const { condition } = option;

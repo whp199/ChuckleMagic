@@ -9,6 +9,16 @@ failure across 709 files. The fixed audit reads 981/1,000 and 1,792/1,823.
 The live top 3,000 reads 2,630/3,000 and 5,173/5,916. Publication status is
 in release/STATUS-0.39.0.md. Next: clusters 184–188 → 0.40.0.
 
+**Development checkpoint after 0.39.0: cluster 184 — locks, restrictions
+and free casts (2026-09-28).** [The milestone](milestones/edhrec-locks-184.md):
+Glacial Chasm, Grafdigger's Cage (entry and cast locks), Archangel of
+Tithes' tax while untapped, Animar's two-colour protection, Omniscience,
+Dracogenesis, Rooftop Storm.
+
+Validation: 12,859 passing tests plus one expected failure across 710 files
+(7 new). The fixed audit reads 981/1,000 and 1,792/1,823; the live top
+3,000 reads 2,635/3,000 and 5,181/5,916. Drive: scripts/drive-locks-184.mjs.
+
 **Development checkpoint after 0.38.0: cluster 183 — combat and step
 payoffs (2026-09-28).** [The milestone](milestones/edhrec-payoffs-183.md):
 Sword of Forge and Frontier (and the impulse rung's subject), Alesha,

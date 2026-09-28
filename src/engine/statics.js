@@ -814,6 +814,54 @@ export const cantCastDuringMyTurnOf = (sentence) => {
  * cast that names where it came from; a commander cast from the command zone
  * is the case the card is played for.
  */
+// EDHREC cluster 184 — Grafdigger's Cage: "Players can't cast spells from
+// graveyards or libraries." Every player, those two zones.
+export const cantCastFromZonesOf = (sentence) => /^players can'?t cast spells from graveyards or libraries\.?$/i.test(String(sentence || '').trim()) ? ['graveyard', 'library'] : null;
+// …and "Creature cards in graveyards and libraries can't enter the
+// battlefield": the source named when a live one is out (mutations.js MOVE_CARD).
+const CAGE_ENTRY_RE = /^creature cards in graveyards and libraries can'?t enter the battlefield\.?$/i;
+export const graveyardLibraryEntryLock = (state) => {
+  let statics = null;
+  for (const source of allOf(state, 'Battlefield')) {
+    if (source.phasedOut || !printedLines(source).some(l => CAGE_ENTRY_RE.test(l.trim()))) continue;
+    if (statics === null) statics = computeStatics(state);
+    if (!hasLostAllAbilities(statics, source)) return source.name;
+  }
+  return null;
+};
+// EDHREC cluster 184 — the free-cast statics (abilities.js canCastFree):
+// "You may cast spells from your hand without paying their mana costs"
+// (Omniscience), "You may cast Dragon spells without paying their mana costs"
+// (Dracogenesis), "You may pay {0} rather than pay the mana cost for Zombie
+// creature spells you cast" (Rooftop Storm). { fromHand } | { subtype, creature }.
+export const freeCastStaticOf = (line) => {
+  const t = String(line || '').trim();
+  if (/^you may cast spells from your hand without paying their mana costs\.?$/i.test(t)) return { fromHand: true };
+  const typed = t.match(/^[Yy]ou may cast ([A-Z][a-z]+) spells without paying their mana costs\.?$/);
+  if (typed && creatureTypeCatalog.types.includes(typed[1])) return { subtype: typed[1] };
+  const zero = t.match(/^[Yy]ou may pay \{0\} rather than pay the mana cost for ([A-Z][a-z]+) (creature )?spells you cast\.?$/);
+  if (zero && creatureTypeCatalog.types.includes(zero[1])) return { subtype: zero[1], creature: !!zero[2] };
+  return null;
+};
+export const staticFreeCastFor = (state, seat, card) => {
+  if (!state || !seat || !card || /\{X\}/i.test(String(card.manaCost || ''))) return null;
+  const inHand = (state[zoneKey(seat, 'Hand')] || []).some(c => c.instanceId === card.instanceId);
+  let statics = null;
+  for (const source of state[zoneKey(seat, 'Battlefield')] || []) {
+    if (source.phasedOut) continue;
+    for (const line of printedLines(source)) {
+      const free = freeCastStaticOf(line);
+      if (!free) continue;
+      if (statics === null) statics = computeStatics(state);
+      if (hasLostAllAbilities(statics, source)) continue;
+      if (free.fromHand ? inHand : new RegExp(`\\b${free.subtype}\\b`).test(String(card.typeLine || '')) && (!free.creature || /\bcreature\b/i.test(String(card.typeLine || ''))))
+        return source.name;
+    }
+  }
+  return null;
+};
+// EDHREC cluster 184 — Glacial Chasm: "Creatures you control can't attack."
+const OWN_CANT_ATTACK_RE = /^creatures you control can'?t attack\.?$/i;
 export const cantCastOutsideHandOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
   return /^your opponents can'?t cast spells from anywhere other than their hands$/i.test(s);
@@ -870,6 +918,13 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
   }
   if (!card) return null;
   const from = castFrom || castZoneOf(state, seat, card);
+  // EDHREC cluster 184 — Grafdigger's Cage binds every player.
+  if (from === 'graveyard' || from === 'library') {
+    for (const other of seatsOf(state)) for (const source of state[zoneKey(other, 'Battlefield')] || []) {
+      if (!printedLines(source).some(l => cantCastFromZonesOf(l)?.includes(from)) || !live(source)) continue;
+      return { name: source.name, controller: other, why: 'zone' };
+    }
+  }
   if (from && from !== 'hand') {
     for (const other of seatsOf(state)) {
       if (other === seat) continue;
@@ -2734,6 +2789,14 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       }
     }
   }
+  // EDHREC cluster 184 — Glacial Chasm: its controller's creatures can't attack.
+  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities||!printedLines(source).some(l=>OWN_CANT_ATTACK_RE.test(l.trim())))continue;
+    for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
+      if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
+      const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||source.name;
+    }
+  }
   // EDHREC cluster 180 — Leyline of the Guildpact: "Each nonland permanent
   // you control is all colors" (layer 5, after any colour an attached
   // transform set).
@@ -4064,7 +4127,7 @@ const attackTaxes = (state, defendingSide, planeswalker=false) => {
  if(!candidates.length)return [];
  const statics=computeStatics(state);
  const enchantments=field.filter(c=>!c.phasedOut&&/\benchantment\b/i.test(effectiveTypeLine(c,statics))).length;
- return candidates.filter(({source})=>!statics.get(source.instanceId)?.losesAbilities).map(({source,shape})=>({source,amount:shape.countEnchantments?enchantments:shape.amount}));
+ return candidates.filter(({source,shape})=>!statics.get(source.instanceId)?.losesAbilities&&!(shape.whileUntapped&&source.tapped)).map(({source,shape})=>({source,amount:shape.countEnchantments?enchantments:shape.amount}));
 };
 export const attackTaxFor = (state, defendingSide, planeswalker=false) => attackTaxes(state,defendingSide,planeswalker).reduce((n,t)=>n+t.amount,0);
 export const attackTaxSources = (state, defendingSide, planeswalker=false) => [...new Set(attackTaxes(state,defendingSide,planeswalker).filter(t=>t.amount>0).map(t=>t.source))];
@@ -4100,6 +4163,8 @@ export const ownsStaticGrant = (card) => {
   if(String(card.rulesText||'').split('\n').some(line=>devotionTypeOf(card,line)||ownTurnKeywordsOf(card,line)))return true;
   if(String(card.rulesText||'').split('\n').some(winLossRestrictionOf))return true;
   if(printedLines(card).some(line=>ALL_COLORS_STATIC_RE.test(line.trim())))return true;
+  // EDHREC cluster 184 — Glacial Chasm, Grafdigger's Cage.
+  if(printedLines(card).some(line=>OWN_CANT_ATTACK_RE.test(line.trim())||CAGE_ENTRY_RE.test(line.trim())||cantCastFromZonesOf(line)||freeCastStaticOf(line)))return true;
   if(printedLines(card).some(line=>powerBlockRestrictionOf(line)||sharedCreatureTypeAnthemOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;
