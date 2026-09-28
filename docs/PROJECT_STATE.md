@@ -9,6 +9,16 @@ failure across 709 files. The fixed audit reads 981/1,000 and 1,792/1,823.
 The live top 3,000 reads 2,630/3,000 and 5,173/5,916. Publication status is
 in release/STATUS-0.39.0.md. Next: clusters 184–188 → 0.40.0.
 
+**Development checkpoint after 0.39.0: cluster 188 — graveyard and equip
+permissions (2026-09-28).** [The milestone](milestones/edhrec-permissions-188.md):
+Squee, the Immortal, The Indomitable, Bruenor Battlehammer, Forge Anew's
+free equip.
+
+Validation: 12,885 passing tests plus one expected failure across 714 files
+(4 new). The fixed audit reads 981/1,000 and 1,792/1,823; the live top
+3,000 reads 2,641/3,000 and 5,202/5,916. Drive:
+scripts/drive-permissions-188.mjs.
+
 **Development checkpoint after 0.39.0: cluster 187 — spell sentences
 (2026-09-28).** [The milestone](milestones/edhrec-spells-187.md): Crimson
 Wisps, Shadow Rift, Escape to the Wilds, Inspired Tinkering, Taunt from the

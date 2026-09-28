@@ -829,6 +829,23 @@ export const graveyardLibraryEntryLock = (state) => {
   }
   return null;
 };
+// EDHREC cluster 188 — Bruenor Battlehammer: "You may pay {0} rather than
+// pay the equip cost of the first equip ability you activate each turn";
+// Forge Anew: "… during each of your turns". { ownTurnOnly } or null.
+const FREE_FIRST_EQUIP_RE = /^you may pay \{0\} rather than pay the equip cost of the first equip ability you activate (each turn|during each of your turns)\.?$/i;
+export const freeFirstEquipOf = (line) => { const m = String(line || '').trim().match(FREE_FIRST_EQUIP_RE); return m ? { ownTurnOnly: /your turns/i.test(m[1]) } : null; };
+export const firstEquipIsFree = (state, side) => {
+  if (!state || !side || state.equipsActivatedTurn?.[side] === turnOrdinal(state)) return false;
+  let statics = null;
+  for (const source of state[zoneKey(side, 'Battlefield')] || []) {
+    if (source.phasedOut) continue;
+    const free = printedLines(source).map(freeFirstEquipOf).find(Boolean);
+    if (!free || (free.ownTurnOnly && state.activePlayer !== side)) continue;
+    if (statics === null) statics = computeStatics(state);
+    if (!hasLostAllAbilities(statics, source)) return true;
+  }
+  return false;
+};
 // EDHREC cluster 184 — the free-cast statics (abilities.js canCastFree):
 // "You may cast spells from your hand without paying their mana costs"
 // (Omniscience), "You may cast Dragon spells without paying their mana costs"
@@ -4164,7 +4181,7 @@ export const ownsStaticGrant = (card) => {
   if(String(card.rulesText||'').split('\n').some(winLossRestrictionOf))return true;
   if(printedLines(card).some(line=>ALL_COLORS_STATIC_RE.test(line.trim())))return true;
   // EDHREC cluster 184 — Glacial Chasm, Grafdigger's Cage.
-  if(printedLines(card).some(line=>OWN_CANT_ATTACK_RE.test(line.trim())||CAGE_ENTRY_RE.test(line.trim())||cantCastFromZonesOf(line)||freeCastStaticOf(line)))return true;
+  if(printedLines(card).some(line=>OWN_CANT_ATTACK_RE.test(line.trim())||CAGE_ENTRY_RE.test(line.trim())||cantCastFromZonesOf(line)||freeCastStaticOf(line)||freeFirstEquipOf(line)))return true;
   if(printedLines(card).some(line=>powerBlockRestrictionOf(line)||sharedCreatureTypeAnthemOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;

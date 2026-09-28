@@ -72,6 +72,7 @@ import { withStartingLoyalty, damagePlaneswalker, isPlaneswalker, loyaltyOf } fr
 import { emitDamageEvents } from './damageEvents';
 import {activeDamageGrants} from './grantedTriggers';
 import { ownerOf } from './ownership';
+import { printedExileSelfCast } from './graveyardCasting';
 // Four-seat series, step 1A — every zone is reached through the seat
 // vocabulary: `zoneKey(seat, Suffix)` for a key, `allOf` for "every
 // battlefield", `seatsOf` for "each player", `asSeat(token, bias)` to read a
@@ -2499,9 +2500,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
                 : foundCard;
               // EDHREC cluster 131 — a new object is no Ring-bearer (CR 400.7).
               if (fromZone?.zone === 'Battlefield' && unattached.ringBearer) { unattached = { ...unattached }; delete unattached.ringBearer; }
-              const placedCard = deathMarks && to === 'exile'
+              const markedCard = deathMarks && to === 'exile'
                 ? { ...unattached, ...Object.fromEntries(['counters', 'replacementCounters', 'exiledWith', 'exiledWithName', 'replacementGain'].filter(k => k in deathMarks).map(k => [k, deathMarks[k]])) }
                 : unattached;
+              // EDHREC cluster 188 — Squee, the Immortal: "You may cast this card
+              // … from exile" — its owner's standing permission, stamped as it lands.
+              const placedCard = to === 'exile' && !markedCard.castPermission && printedExileSelfCast(markedCard)
+                ? { ...markedCard, castPermission: { by: ownerOf(markedCard, destController), printed: true } }
+                : markedCard;
               // 0.7.19 — a NUMERIC position is a depth: "just beneath the top N
               // cards of that library" (Underdark Rift). Read here rather than
               // in a second mover so the tuck inherits everything this case

@@ -104,7 +104,9 @@ export const SIDE_KEYED_MAPS = new Set([
   // wave-0 0B — which attacked seats have declared their blocks (2C/4A write it).
   'blocksDeclaredBy',
   // EDHREC cluster 153 — a seat's pending turn skips (Eater of Days).
-  'turnSkips'
+  'turnSkips',
+  // EDHREC cluster 188 — the turn of a seat's first equip (Bruenor, Forge Anew).
+  'equipsActivatedTurn'
 ]);
 
 /** Fields whose VALUE names a seat (a string, or an array of them), anywhere in the tree. */

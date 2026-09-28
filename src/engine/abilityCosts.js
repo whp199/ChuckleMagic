@@ -948,5 +948,7 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
   if(ability.activationLimit)next[fKey]=(next[fKey]||[]).map(c=>c.instanceId===source.instanceId?{
     ...c,activationLimits:{...c.activationLimits,[ability.id.split('#').at(-1)]:turnOrdinal(state)}
   }:c);
+  // EDHREC cluster 188 — the turn's first equip is spent (Bruenor, Forge Anew).
+  if(ability.keyword==='equip')next={...next,equipsActivatedTurn:{...(next.equipsActivatedTurn||{}),[side]:turnOrdinal(state)}};
   return { state: next, logs, mutations, paid };
 };

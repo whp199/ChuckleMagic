@@ -148,7 +148,7 @@ import { selfImpulseMutation } from './selfImpulse';
 import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
-import { emblemStaticServed, staticFreeCastFor } from './statics';
+import { emblemStaticServed, staticFreeCastFor, firstEquipIsFree } from './statics';
 import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
 import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
 import { nthResolutionClause, nthResolutionAbility } from './nthResolution';
@@ -14396,6 +14396,8 @@ export const manaCostOf = (ability, state = null, side = null) => {
   const atom = (ability?.costs || []).find(c => c.kind === 'mana');
   if (!atom) return null;
   if (!state || !side) return atom.cost;
+  // EDHREC cluster 188 — Bruenor / Forge Anew: the turn's first equip costs {0}.
+  if (ability?.keyword === 'equip' && firstEquipIsFree(state, asSeat(side, 'ai'))) return parseManaCost('{0}');
   let cost = atom.cost;
   const reduction = ability?.activationReduction;
   if (reduction) {
