@@ -1,14 +1,13 @@
 # Next session — Commander support remains in progress
 
-**Release 0.38.0 — Loyalty and Locks (2026-09-28).** [The release
-notes](milestones/loyalty-and-locks-0380.md): clusters 174 (planeswalker
-abilities and turn shields), 175 (attack and combat-damage payoffs), 176
-(casting permissions and board statics), 177 (spell sentences) and 178
-(combat restrictions and small triggers). Validation: 12,809 passing tests
-plus one expected failure across 704 files. The fixed audit reads 981/1,000
-and 1,791/1,823. The live top 3,000 reads 2,615/3,000 and 5,131/5,916.
-Publication status is in release/STATUS-0.38.0.md. Next: clusters 179–183
-→ 0.39.0.
+**Release 0.39.0 — Depths and Deals (2026-09-28).** [The release
+notes](milestones/depths-and-deals-0390.md): clusters 179 (state, departure
+and self-sacrifice triggers), 180 (colour, count, tax and lord statics), 181
+(wheels, taxes and mass damage), 182 (activated abilities) and 183 (combat
+and step payoffs). Validation: 12,851 passing tests plus one expected
+failure across 709 files. The fixed audit reads 981/1,000 and 1,792/1,823.
+The live top 3,000 reads 2,630/3,000 and 5,173/5,916. Publication status is
+in release/STATUS-0.39.0.md. Next: clusters 184–188 → 0.40.0.
 
 **Development checkpoint after 0.38.0: cluster 183 — combat and step
 payoffs (2026-09-28).** [The milestone](milestones/edhrec-payoffs-183.md):
@@ -59,6 +58,16 @@ Twenty-Toed Toad, Soulherder.
 Validation: 12,820 passing tests plus one expected failure across 705 files
 (9 new). The fixed audit reads 981/1,000 and 1,791/1,823; the live top
 3,000 reads 2,617/3,000 and 5,141/5,916. Drive: scripts/drive-triggers-179.mjs.
+
+**Release 0.38.0 — Loyalty and Locks (2026-09-28).** [The release
+notes](milestones/loyalty-and-locks-0380.md): clusters 174 (planeswalker
+abilities and turn shields), 175 (attack and combat-damage payoffs), 176
+(casting permissions and board statics), 177 (spell sentences) and 178
+(combat restrictions and small triggers). Validation: 12,809 passing tests
+plus one expected failure across 704 files. The fixed audit reads 981/1,000
+and 1,791/1,823. The live top 3,000 reads 2,615/3,000 and 5,131/5,916.
+Publication status is in release/STATUS-0.38.0.md. Next: clusters 179–183
+→ 0.39.0.
 
 **Development checkpoint after 0.37.0: cluster 178 — combat restrictions
 and small triggers (2026-09-28).** [The milestone](milestones/edhrec-restrictions-178.md):

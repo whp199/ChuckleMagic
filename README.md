@@ -10,24 +10,24 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.38.0 — Loyalty and Locks** adds planeswalker abilities and
-turn-long "can't be countered" shields (Liliana of the Dark Realms, Veil of
-Summer), attack payoffs (Drana, Nature's Will), casting permissions (One with
-the Multiverse, Meekstone), spell sentences (Orim's Chant, Price of Progress,
-Beacon of Immortality) and combat restrictions and small triggers (Wayward
-Swordtooth, Magda, Baral, Mikaeus)
-([release notes](docs/milestones/loyalty-and-locks-0380.md)).
+Version **0.39.0 — Depths and Deals** adds state and departure triggers
+(Dark Depths and Marit Lage, Uro, Korvold, Soulherder), colour, count, tax
+and lord statics (Tarmogoyf, Defense Grid, Death Baron), wheels and mass
+damage (Timetwister, Dark Deal, Earthquake), activated abilities (Blast
+Zone, Arcane Lighthouse, Nezahal) and combat payoffs (Sword of Forge and
+Frontier, Ghalta and Mavren)
+([release notes](docs/milestones/depths-and-deals-0390.md)).
 
-Version 0.37.0 — Moons and Umbras brought grants gated on the creature that
-receives them, land statics such as Blood Moon, keyword mechanics such as
-Umbra armor, unread activated abilities and entry triggers
-([release notes](docs/milestones/moons-and-umbras-0370.md)).
+Version 0.38.0 — Loyalty and Locks brought planeswalker abilities and turn
+shields, attack payoffs, casting permissions, spell sentences such as Orim's
+Chant, and combat restrictions
+([release notes](docs/milestones/loyalty-and-locks-0380.md)).
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.38.0 includes Commander rules clusters 109–178, the card menu, the
+Version 0.39.0 includes Commander rules clusters 109–183, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/loyalty-and-locks-0380.md).
+in-app updater. See the [release notes](docs/milestones/depths-and-deals-0390.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
