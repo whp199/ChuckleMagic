@@ -40,7 +40,7 @@ import { payManaPool, applyManaTapPlan } from './manaPool';
 //
 // Pure: reads `state`, returns a new one. React and the AI queue stay outside.
 
-import { computeStatics, attackTaxFor, attackTaxSources, hasLostAllAbilities } from './statics';
+import { computeStatics, attackTaxFor, attackTaxSources, hasLostAllAbilities, effectiveStats } from './statics';
 import { mustAttackEachCombat, othersMustAttackTypeOf } from '../services/triggers';
 import {
   canDeclareAttacker, hasKeywordWithStatics, parseManaCost, solveManaPayment, normalizeCounters
@@ -60,7 +60,7 @@ import { bandProblem } from './banding';
 import { liveAttackLimits, attackLimitError } from './combatLimits';
 import {
   zoneKey, asSeat, isSeatId, seatOf, seatIsAi, isEliminated, opponentsOf, liveSeats,
-  defaultDefender, nextSeatAfter, findPermanent, seatOfPermanent, labelFor
+  defaultDefender, nextSeatAfter, findPermanent, seatOfPermanent, labelFor, allOf
 } from './seats';
 
 // Any seat's keys (four-seat series, step 1D); an unknown side reads the AI's,
@@ -701,15 +701,29 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   });
 
   // EDHREC cluster 61 — one "whenever you attack" event per declaration.
+  // EDHREC cluster 166 — and each attack's facts as declared, for the
+  // qualified declarations (the attackers' creature types, power, whom they
+  // attack, whether equipped or a commander), carried on the payload so a
+  // stacked or saved trigger still knows them.
+  const declaredStatics = computeStatics(next);
+  const equippedIds = new Set(allOf(next, 'Battlefield').filter(c => c.attachedTo && /\bequipment\b/i.test(c.typeLine || '')).map(c => c.attachedTo));
+  const attackFacts = declared.map(d => {
+    const live = (next[fieldKey] || []).find(c => c.instanceId === d.card.instanceId) || d.card;
+    return { cardId: d.card.instanceId, defender: d.defender, walker: !!d.walker,
+      subtypes: creatureTypeNames(live, declaredStatics).map(t => String(t).toLowerCase()),
+      power: effectiveStats(next, live).power, equipped: equippedIds.has(d.card.instanceId), isCommander: !!live.isCommander };
+  });
   if (declared.length > 0) {
     const res = emitEvent(next, { type: 'attackDeclared', controller: side,
-      payload: { attackers: declared.map(d => d.card.instanceId), defenders: [...new Set(declared.map(d => d.defender))] } }, triggerCtx);
+      payload: { attackers: declared.map(d => d.card.instanceId), defenders: [...new Set(declared.map(d => d.defender))], attacks: attackFacts } }, triggerCtx);
     next = res.state; fired.push(...res.fired);
   }
   for (const defender of new Set(declared.filter(d => !d.walker).map(d => d.defender))) {
     // EDHREC cluster 122 — how many creatures attack that player (Trouble in Pairs' "two or more").
     const attackerCount = declared.filter(d => !d.walker && d.defender === defender).length;
-    const res = emitEvent(next, { type: 'playerAttack', controller: side, payload: { defender, attackerCount } }, triggerCtx);
+    // EDHREC cluster 166 — whether one of them is equipped (Akiri).
+    const equippedAttacker = attackFacts.some(a => !a.walker && a.defender === defender && a.equipped);
+    const res = emitEvent(next, { type: 'playerAttack', controller: side, payload: { defender, attackerCount, equippedAttacker } }, triggerCtx);
     next = res.state; fired.push(...res.fired);
   }
   return { state: stackPendingTappedTriggers(next,{},state.stack), declared: declared.map(d => d.card), refused, fired };

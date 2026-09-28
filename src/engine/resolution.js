@@ -2549,7 +2549,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (drawPut && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
     const original = card.originalCard || card;
     const handKey = zoneKey(controller, 'Hand');
-    const drawMutations = toMutations({ effects: [drawPut.draw] }, { controller, sourceCard: card, targetId: null, state });
+    // EDHREC cluster 166 — a "that many" draw reads the trigger's event (The Ur-Dragon).
+    const drawMutations = toMutations({ effects: [drawPut.draw] }, { controller, sourceCard: card, targetId: null, state,
+      ...(card.isTrigger ? eventFactsOf(item.triggerContext, zoneAbility) : {}) });
     const drawn = drawMutations.length ? applyMutations(state, drawMutations, controller, { ...ctx, resolvingCard: null }) : state;
     const legal = putCandidates(drawn, controller, drawPut.put);
     const typeWords = (drawPut.put.types || []).join(' or ');
@@ -2563,9 +2565,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }] };
     }
     const popped = popStack(drawn);
+    const drawnCount = drawMutations.reduce((n, m) => n + (m.type === 'DRAW_CARDS' ? Number(m.amount) || 0 : 0), 0);
     const pick = seatIsHuman(state, controller) ? null : aiPutPick(legal);
     return { handled: true, state: applyMutations(
-      { ...popped, logHistory: [...popped.logHistory, `[Resolve] "${original.name}": ${labelFor(controller)} draws ${drawPut.draw.amount === 1 ? 'a card' : `${drawPut.draw.amount} cards`}${pick ? ` and puts "${pick.name}" from hand onto the battlefield${tappedWord}` : ` — no ${typeWords} card in hand it may put onto the battlefield`}.`] },
+      { ...popped, logHistory: [...popped.logHistory, `[Resolve] "${original.name}": ${labelFor(controller)} draws ${drawnCount === 1 ? 'a card' : `${drawnCount} cards`}${pick ? ` and puts "${pick.name}" from hand onto the battlefield${tappedWord}` : ` — no ${typeWords} card in hand it may put onto the battlefield`}.`] },
       pick ? [{ type: 'PUT_FROM_HAND', controller, cardId: pick.instanceId, types: drawPut.put.types, ...(drawPut.put.tapped ? { tapped: true } : {}) }] : [],
       controller, { ...ctx, resolvingCard: isRealCard ? card : null }) };
   }
@@ -6712,6 +6715,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (spec.filter.mvFromSacrifice != null && (paid?.length !== 1 || !Number.isFinite(paid[0].manaValue))) return {handled:false};
       spec = {...spec,filter:{...spec.filter,mvMax:spec.filter.mvFromSacrifice != null
         ? Math.max(0,paid[0].manaValue + spec.filter.mvFromSacrifice) : Math.max(0,Number(card.xValue)||0)}};
+    }
+    // EDHREC cluster 166 — "up to that many" (The Earth King): the count the
+    // trigger's event carried; none carried is no search.
+    if (spec?.amount === 'thatMany') {
+      const n = card.isTrigger ? eventAmountOf(item.triggerContext?.eventType, item.triggerContext?.payload, searchAbilities[0]) : null;
+      if (!Number.isFinite(n) || n <= 0) return {handled:false};
+      spec = { ...spec, amount: n };
     }
     // EDHREC cluster 107 — a mass pump is exempt from the emit-something
     // guard: Finale of Devastation's pump reaches the creature the search is

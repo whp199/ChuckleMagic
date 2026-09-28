@@ -6,6 +6,7 @@ import {computeStatics} from './statics';
 import {effectiveTypeLine} from './replacements';
 import {applyMutations} from './mutations';
 import {registerResumer} from './resumers';
+import {normalizeCounters} from '../services/rules';
 
 // A blink is a new object. A phased-out object supplies information but
 // cannot receive counters; its stats were recorded before phasing removed
@@ -59,6 +60,13 @@ export const resolvePowerTrigger = (state,item,ctx={}) => {
  // or triggered choice interrupts the instructions of this one ability.
  const counted = applyMutations(state,before.card ? [{type:'ADD_COUNTER',cardId:before.card.instanceId,counterType:'+1/+1',amount:1}] : [],
   item.controller,{...ctx,resolvingCard:null,forceStackTriggers:true,deferStateBasedActions:true,deferTriggerAnnouncement:true});
- const after = objectFor(counted,source,item.triggerContext?.sourceLastKnown), amount = Math.max(0,after.power);
- return finish(counted,Number.isFinite(amount) && amount > 0 ? toMutations({effects:[{...shape.token,amount}]},{state:counted,controller:item.controller,sourceCard:source}) : []);
+ const after = objectFor(counted,source,item.triggerContext?.sourceLastKnown);
+ // EDHREC cluster 166 — Anim Pakal counts its +1/+1 counters, and its
+ // attacking tokens join the declaration's (first) defender.
+ const amount = shape.countFrom === 'plusCounters'
+  ? Number(normalizeCounters(after.card || item.triggerContext?.sourceLastKnown || {})['+1/+1']) || 0
+  : Math.max(0,after.power);
+ const defender = item.triggerContext?.payload?.defender ?? item.triggerContext?.payload?.defenders?.[0];
+ return finish(counted,Number.isFinite(amount) && amount > 0 ? toMutations({effects:[{...shape.token,amount}]},{state:counted,controller:item.controller,sourceCard:source,
+  ...(defender ? {defender} : {})}) : []);
 };

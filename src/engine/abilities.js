@@ -5260,7 +5260,7 @@ export const parseSearchFilter = (phrase) => {
   let t = String(phrase || '').toLowerCase().trim()
     .replace(/\bcards?\b/g, '')
     // EDHREC cluster 107 — "any number of" is a count, read by parseSearchSpec.
-    .replace(/^(?:up to \w+|any number of|a|an|one|two|three)\b\s*/, '')
+    .replace(/^(?:up to that many|up to \w+|any number of|a|an|one|two|three)\b\s*/, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!t) return { any: true };
@@ -5432,10 +5432,13 @@ function parseSearchSpec(filterPhrase, sentence) {
   // which the destination scan below catches by seeing two of them.
   const phrase = filterPhrase.toLowerCase();
   const upTo = phrase.match(/\bup to (two|three|four|\d+)\b/);
+  // EDHREC cluster 166 — "up to that many" (The Earth King): the trigger's
+  // event count, read by the search rung (eventAmount.js).
+  const upToThatMany = /\bup to that many\b/.test(phrase);
   // EDHREC cluster 107 — "any number of God cards" (The World Tree): the
   // amount is every legal card; the request sizes its slot by the library.
   const anyNumber = /\bany number of\b/.test(phrase);
-  const amount = anyNumber ? 'any' : upTo ? (toCount(upTo[1]) ?? 1) : 1;
+  const amount = anyNumber ? 'any' : upToThatMany ? 'thatMany' : upTo ? (toCount(upTo[1]) ?? 1) : 1;
   if (!upTo && !anyNumber && /\btwo\b|\bthree\b/.test(phrase)) return null;
   // EDHREC cluster 107 — "Search your library and/or graveyard" (Finale of
   // Devastation): the graveyard is a second pool for the same pick.
@@ -7167,6 +7170,11 @@ const parseSentence = (sentence, depth = 0) => {
 
   const may = sentence.match(/^(?:you\s+)?may\s+(.+)$/i);
   if (may) {
+    // EDHREC cluster 166 — "you may have target attacking creature gain double
+    // strike until end of turn" (Duelist's Heritage): the causative "have …
+    // gain/get" is the target's own sentence, conjugated.
+    const causative = may[1].trim().match(/^have (target .+?) (gain|get) (.+)$/i);
+    if (causative) may[1] = `${causative[1]} ${causative[2]}s ${causative[3]}`;
     let inner = parseSentence(may[1].trim(), depth + 1);
     // EDHREC — "you may gain 1 life" (Soul's Attendant): the stripped tail
     // "gain 1 life" names no subject; re-read with the "you" the sentence
@@ -7485,7 +7493,8 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 63 — attacking tokens: Adeline's one per opponent, each
   // attacking that opponent; Hero of Bladehold's "that are tapped and
   // attacking" (the trigger's own defender, through the emitter's context).
-  const perOpponentAttacking=wholeText.match(/^for each opponent, (create .+? token) that(?:'s| is) tapped and attacking that player or a planeswalker they control\.?$/i);
+  // EDHREC cluster 166 — or "attacking that player" alone (Ainok Strike Leader).
+  const perOpponentAttacking=wholeText.match(/^for each opponent, (create .+? token) that(?:'s| is) tapped and attacking that player(?: or a planeswalker they control)?\.?$/i);
   if(perOpponentAttacking){const token=parseTokenSpec(perOpponentAttacking[1]);if(token)return [{...token,attacking:true,tapped:true,perOpponent:true,raw:wholeText}];}
   const plainAttacking=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) tapped and attacking\.?$/i);
   if(plainAttacking){const token=parseTokenSpec(plainAttacking[1]);if(token)return [{...token,attacking:true,tapped:true,raw:wholeText}];}
@@ -7777,6 +7786,14 @@ export const parseEffectAtoms = (right) => {
   // greatest toughness (or power) among the caster's creatures, then any
   // number of creature cards from the now-larger hand onto the battlefield.
   // Two atoms; the put rung applies the draw first, then asks (resolution.js).
+  // EDHREC cluster 166 — The Ur-Dragon: "draw that many cards, then you may put
+  // a permanent card from your hand onto the battlefield" — the event's count,
+  // then the draw-then-put rung's one card (drawThenPutOneShape).
+  { const drawPut = wholeText.match(/^(draw that many cards), then (you may put an? [\w ,-]+? card from your hand onto the battlefield(?: tapped)?)\.?$/i);
+    if (drawPut) {
+      const put = parseEffectAtoms(drawPut[2]);
+      if (put.length === 1 && put[0].kind === 'putFromHand') return [{ kind: 'draw', who: 'you', amount: 'thatMany', raw: wholeText }, { ...put[0], raw: wholeText }];
+    } }
   { const march = wholeText.match(/^draw cards equal to the greatest (power|toughness) among creatures you control, then put any number of creature cards from your hand onto the battlefield\.?$/i);
     if (march) return [
       { kind: 'draw', who: 'you', variable: march[1].toLowerCase() === 'power' ? 'greatestPower' : 'greatestToughness', filter: null, raw: wholeText },
@@ -9179,8 +9196,11 @@ const classifyClause = (clause, card, index) => {
     // Ring-bearer" (Gandalf, Galadriel, Faramir), read off the event.
     const ringOtherMatch = effectText.match(/^if you chose a creature other than (.+?) as your ring-bearer,\s*(.+)$/i);
     const ringOther = ringOtherMatch && namesCard(ringOtherMatch[1], card) ? ringOtherMatch : null;
+    // EDHREC cluster 166 — Mangara: "if two or more of those creatures are
+    // attacking you and/or planeswalkers you control", read off the declaration.
+    const attackersAtYou = effectText.match(/^if (two|three|\d+) or more of those creatures are attacking you and\/or planeswalkers you control,\s*(.+)$/i);
     let triggeredEffects = parseEffectAtoms(boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
-      : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : effectText);
+      : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2] : effectText);
     const namedPump=/^(.+?) gets \+(\d+)\/\+(\d+) until end of turn\.?$/i.exec(effectText);
     if(namedPump&&namesCard(namedPump[1],card))triggeredEffects=[{kind:'selfPump',power:Number(namedPump[2]),toughness:Number(namedPump[3]),raw:effectText}];
     const castSubtypes = castSubtypesOf(split?.trigger);
@@ -9200,6 +9220,14 @@ const classifyClause = (clause, card, index) => {
     if(powerTokens&&namesCard(powerTokens[2],card)){
       const token=parseTokenSpec(`create a ${powerTokens[1]} token`);
       if(token)triggeredEffects=[{kind:'counterThenPowerTokens',token,raw:effectText}];
+    }
+    // EDHREC cluster 166 — Anim Pakal: "put a +1/+1 counter on ~, then create X
+    // … tokens that are tapped and attacking, where X is the number of +1/+1
+    // counters on ~" — the power rung's counter-then-tokens, counted by counters.
+    const counterTokens=/^put a \+1\/\+1 counter on (.+?), then create X (.+?) tokens that are tapped and attacking, where X is the number of \+1\/\+1 counters on (.+?)\.?$/i.exec(effectText);
+    if(counterTokens&&namesCard(counterTokens[1],card)&&namesCard(counterTokens[3],card)){
+      const token=parseTokenSpec(`create a ${counterTokens[2]} token`);
+      if(token)triggeredEffects=[{kind:'counterThenPowerTokens',token:{...token,attacking:true,tapped:true},countFrom:'plusCounters',raw:effectText}];
     }
     if(/^return a land you control to its owner['’]s hand\.?$/i.test(effectText))triggeredEffects=[{kind:'returnControlledLand',raw:effectText}];
     const sacrificeForSelf=/^sacrifice (.+?) unless you sacrifice (?:a|an) (land|creature|artifact|enchantment)\.?$/i.exec(effectText);
@@ -9223,6 +9251,12 @@ const classifyClause = (clause, card, index) => {
     const dragonTargeted = /^whenever a Dragon you control becomes the target of a spell or ability an opponent controls$/i.test(split?.trigger || '') &&
       /^(?:this creature|Thunderbreak Regent) deals 3 damage to that player\.?$/i.test(effectText);
     if (dragonTargeted) triggeredEffects = [{kind:'targetingPlayerDamage',amount:3,raw:effectText}];
+    // EDHREC cluster 166 — Firemane Commando: "they draw a card if none of
+    // those creatures attacked you" — the attacking player draws, gated on the
+    // declaration (which no later change can alter) like Mangara's count.
+    const noneAtYou = /^whenever another player attacks with/i.test(split?.trigger || '') &&
+      /^they draw a card if none of those creatures attacked you\.?$/i.test(effectText);
+    if (noneAtYou) triggeredEffects = [{ kind: 'draw', who: 'subjectController', amount: 1, raw: effectText }];
     // EDHREC cluster 145 (review) — "using mana produced by <this>" is a
     // qualifier no gate reads (Tecutlan): the trigger is the enactor's.
     if (/\busing mana produced by\b/i.test(split?.trigger || '')) triggeredEffects = [{ kind: 'unparsed', raw: effectText }];
@@ -9288,6 +9322,8 @@ const classifyClause = (clause, card, index) => {
       ...(mainPhaseCondition ? { interveningIf: { kind: 'yourMainPhase' } } : {}),
       ...(firstCombatCondition ? { interveningIf: { kind: 'firstCombatOfTurn' } } : {}),
       ...(mostLifeCondition ? { interveningIf: { kind: 'attackingMostLife' } } : {}),
+      ...(attackersAtYou ? { interveningIf: { kind: 'attackersAtYou', min: toCount(attackersAtYou[1]) } } : {}),
+      ...(noneAtYou ? { interveningIf: { kind: 'attackersAtYou', max: 0 } } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
       // list (not card types, so subjectTypeOf cannot see them) and Ledger
       // Shredder's ordinal.
@@ -13634,7 +13670,8 @@ export const drawThenPutOneShape = (ability) => {
   const effects = ability?.effects || [];
   if (!['triggered', 'activated', 'spell'].includes(ability?.kind) || effects.length !== 2) return null;
   const [draw, put] = effects;
-  if (draw.kind !== 'draw' || !Number.isInteger(draw.amount) || draw.amount < 1 || draw.variable || (draw.who && draw.who !== 'you')) return null;
+  // EDHREC cluster 166 — or "that many" (The Ur-Dragon), the trigger's event count.
+  if (draw.kind !== 'draw' || !(Number.isInteger(draw.amount) && draw.amount >= 1 || draw.amount === 'thatMany' && ability.kind === 'triggered') || draw.variable || (draw.who && draw.who !== 'you')) return null;
   if (put.kind !== 'putFromHand' || put.count !== undefined || !put.optional) return null;
   return { draw, put };
 };

@@ -13,6 +13,24 @@ the next mechanism families by frequency in the top 3,000's dead rows (the
 tempting offers and the attacked-curse cycle, "choose any number" modes,
 "when you next cast" delayed copies, Rooms, the graveyard-sourced clones).
 
+**Development checkpoint after 0.35.0: cluster 166 — attack-declaration
+triggers (2026-09-28).** [The milestone](milestones/edhrec-attacks-166.md):
+the qualified declarations ("two or more creatures", "one or more Dragons you
+control", "power 4 or greater", "non-Gnome", "this creature and/or your
+commander", "another player", "an opponent") fire once per declaration off
+the attack facts `declareAttackers` now carries; Mangara's and Firemane
+Commando's attackers at you; Akiri's equipped attacker; The Ur-Dragon's "draw
+that many" then a put from hand; The Earth King's "up to that many basic
+land cards"; Ainok Strike Leader's Goblins attacking each opponent; Anim
+Pakal's counter-counted Gnomes; Duelist's Heritage's "you may have target …
+gain".
+
+Validation: 12,703 passing tests plus one expected failure across 692 files
+(10 new). The fixed audit reads 981/1,000 and 1,789/1,825; the live top
+3,000 reads 2,564/3,000 and 5,014/5,926. Drive:
+scripts/drive-attacks-166.mjs. Next: cluster 167, entering and dying
+qualifiers.
+
 **Development checkpoint after 0.35.0: cluster 165 — discard triggers
 (2026-09-28).** [The milestone](milestones/edhrec-discards-165.md): the
 discard observer reads every clause (Bone Miser's and Waste Not's land

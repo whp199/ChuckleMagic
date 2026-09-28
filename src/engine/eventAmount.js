@@ -15,9 +15,46 @@ const finite = v => (v === null || v === undefined || v === '' || !Number.isFini
 export const namesRecipient = (ability) =>
   /\bdeals? (?:combat |noncombat )?damage to\b/i.test(String(ability?.trigger || ''));
 
+// EDHREC cluster 166 — the attack DECLARATIONS a trigger qualifies, read off
+// its text (a leaf: the matcher and the amount reader both ask it):
+//   "Whenever you attack with two or more creatures"      (Firemane Commando)
+//   "Whenever you attack with one or more non-Gnome creatures" (Anim Pakal)
+//   "Whenever one or more Dragons you control attack"      (The Ur-Dragon)
+//   "Whenever one or more creatures you control with power 4 or greater
+//    attack"                                               (The Earth King)
+//   "Whenever an opponent attacks with creatures"          (Mangara)
+//   "Whenever you attack with this creature and/or your commander" (Ainok)
+// `counts`: the event's "that many" is the number of qualifying attackers.
+const COUNT_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+const countOf = w => COUNT_WORDS[String(w).toLowerCase()] ?? Number(w);
+// "Dragons" → dragon, "Elves" → elf, "Foxes" → fox.
+const singular = w => String(w).toLowerCase().replace(/ves$/, 'f').replace(/(ch|sh|x|ss)es$/, '$1').replace(/s$/, '');
+export const attackDeclarationOf = (trigger) => {
+  const t = String(trigger || '').trim().replace(/\.$/, '');
+  let m;
+  if ((m = t.match(/^whenever you attack with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'you', min: countOf(m[1]) };
+  if ((m = t.match(/^whenever another player attacks with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'other', min: countOf(m[1]) };
+  if ((m = t.match(/^[Ww]henever you attack with one or more non-([A-Z][a-z]+) creatures$/))) return { who: 'you', min: 1, notSubtype: m[1].toLowerCase() };
+  if ((m = t.match(/^[Ww]henever one or more ([A-Z][a-z]+) you control attack$/))) return { who: 'you', min: 1, subtype: singular(m[1]), counts: true };
+  if ((m = t.match(/^whenever one or more creatures you control with power (\d+) or greater attack$/i))) return { who: 'you', min: 1, minPower: Number(m[1]), counts: true };
+  if (/^whenever an opponent attacks with creatures$/i.test(t)) return { who: 'opponent', min: 1 };
+  if (/^whenever you attack with this creature and\/or your commander$/i.test(t)) return { who: 'you', min: 1, selfOrCommander: true };
+  return null;
+};
+/** The declared attacks that satisfy a declaration's qualifier (`self` is the listener). */
+export const qualifyingAttacks = (shape, payload, self = null) => (payload?.attacks || []).filter(a =>
+  (!shape.notSubtype || !(a.subtypes || []).includes(shape.notSubtype)) &&
+  (!shape.subtype || (a.subtypes || []).includes(shape.subtype)) &&
+  (!shape.minPower || Number(a.power) >= shape.minPower) &&
+  (!shape.selfOrCommander || a.cardId === self?.instanceId || a.isCommander));
+
 export const eventAmountOf = (eventType, payload = {}, ability = null) => {
   const p = payload || {};
   switch (eventType) {
+    case 'attackDeclared': {
+      const shape = attackDeclarationOf(ability?.trigger);
+      return shape?.counts ? qualifyingAttacks(shape, p).length : null;
+    }
     case 'lifeLost': return finite(p.lifeLost);
     case 'lifeGained': return finite(p.lifeGained);
     case 'damageReceived':
@@ -50,7 +87,7 @@ export const eventFactsOf = (triggerContext, ability = null) => {
 // The trigger wordings whose event carries a number: life lost or gained,
 // damage dealt or received, counters put. Read off the text so the parser's
 // leaf answers stay free of the trigger bus.
-const AMOUNT_TRIGGER = /\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more [\w+/-]+ counters? on\b/i;
+const AMOUNT_TRIGGER = /\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more [\w+/-]+ counters? on\b|^whenever one or more [^,]+ you control(?: with power \d+ or greater)? attack$/i;
 const flat = effects => (effects || []).flatMap(e => [e, ...(Array.isArray(e?.then) ? flat(e.then) : [])]);
 
 /** Does the ability read its event's number ("that much", "that many")? */

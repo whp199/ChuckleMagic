@@ -1,4 +1,4 @@
-import { eventAmountOf } from './eventAmount';
+import { eventAmountOf, attackDeclarationOf, qualifyingAttacks } from './eventAmount';
 import {HOST_DEPARTURE_RETURN} from './departureReturnShape';
 import { cardColors } from './colors';
 import {entryAttachmentShape} from './entryAttachmentShape';
@@ -178,9 +178,17 @@ const EVENT_PATTERNS = [
   // it attacked, blocked or not, at the wrong step — a trigger that was
   // reachable, counted, and wrong.
   [/attacks(?: a player)? and isn'?t blocked/i, 'attackUnblocked'],
+  // EDHREC cluster 166 — the qualified declarations (eventAmount.js
+  // attackDeclarationOf): ahead of the plural attack row, which would claim
+  // "one or more Dragons you control attack" for a per-creature event its
+  // scan cannot qualify. "One or more creatures attack" stays on that row.
+  [/^[Ww]henever (?:you attack with (?:one|two|three|four|five|\d+) or more (?:non-[A-Z][a-z]+ )?creatures|another player attacks with (?:one|two|three|four|five|\d+) or more creatures|one or more [A-Z][a-z]+ you control attack|one or more creatures you control with power \d+ or greater attack|an opponent attacks with creatures|you attack with this creature and\/or your commander)$/, 'attackDeclared'],
   [/whenever one or more[^,]*\battack\b/i, 'attack'],
   // EDHREC cluster 61 — "Whenever you attack" (Karlach): once per declaration.
   [/^whenever you attack$/i, 'attackDeclared'],
+  // EDHREC cluster 166 — Akiri's "a player with one or more equipped
+  // creatures", on the per-player event.
+  [/^whenever you attack a player with one or more equipped creatures$/i, 'playerAttack'],
   [/^whenever you attack a player$|^whenever an opponent attacks another one of your opponents$/i, 'playerAttack'],
   [/\battacks\b/i, 'attack'],
   [/\benters?\b/i, 'etb']
@@ -450,6 +458,14 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const most = Math.max(...liveSeats(ctx.state).map(s => ctx.state[zoneKey(s, 'Life')] ?? 0));
     return (ctx.state[zoneKey(defender, 'Life')] ?? 0) >= most;
   }
+  // EDHREC cluster 166 — Mangara: "if two or more of those creatures are
+  // attacking you and/or planeswalkers you control" (a planeswalker's attack
+  // names its controller as the defender).
+  // Firemane Commando's "if none of those creatures attacked you" is `max: 0`.
+  if (ability.interveningIf.kind === 'attackersAtYou') {
+    const atYou = (ctx.attacks ?? ctx.payload?.attacks ?? []).filter(a => a.defender === ctx.controller).length;
+    return ability.interveningIf.max != null ? atYou <= ability.interveningIf.max : atYou >= ability.interveningIf.min;
+  }
   if (ability.interveningIf.kind === 'subjectHasMoreLands') {
     if (!ctx.state || !ctx.controller || !ctx.subjectController) return false;
     const lands = side => (ctx.state[zoneKey(side, 'Battlefield')] || [])
@@ -633,6 +649,20 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   const hostReturn = ability.effects?.find(e => e.kind === 'returnAuraAfterHostDies');
   if (hostReturn && !new RegExp(`\\b${hostReturn.subtype}\\b`, 'i').test(subject?.lastKnownTypeLine ?? subject?.typeLine ?? '') &&
       !(subject?.lastKnownChangeling ?? hasKeyword(subject, 'changeling'))) return false;
+  // EDHREC cluster 166 — a qualified attack declaration (eventAmount.js):
+  // whose declaration, and how many of its attackers qualify.
+  if (eventType === 'attackDeclared') {
+    const shape = attackDeclarationOf(ability.trigger);
+    if (shape) {
+      if (shape.who === 'you' && subjectController !== controller) return false;
+      if ((shape.who === 'opponent' || shape.who === 'other') && subjectController === controller) return false;
+      const payload = ctx.payload || ctx;
+      return qualifyingAttacks(shape, payload, card).length >= shape.min;
+    }
+  }
+  // EDHREC cluster 166 — Akiri: a player attacked by one or more equipped creatures.
+  if (eventType === 'playerAttack' && /^whenever you attack a player with one or more equipped creatures$/i.test(ability.trigger || ''))
+    return subjectController === controller && !!(ctx.equippedAttacker ?? ctx.payload?.equippedAttacker);
   if (ability.playerAttack) return eventType === 'playerAttack' && !!ctx.defender &&
     (ability.playerAttack === 'own' ? subjectController === controller :
       subjectController !== controller && ctx.defender !== controller);
