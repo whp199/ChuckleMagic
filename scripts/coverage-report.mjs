@@ -1241,6 +1241,13 @@ const classifyFaceAbilities = (card, engine) => {
       { playerBattlefield: [card], aiBattlefield: [], playerHand: [], aiHand: [] }, 'player'))) {
       if (/no maximum hand size/i.test(a.raw || '')) return { text, served: true, by: 'handSize' };
     }
+    // EDHREC cluster 170 — an explicit maximum (Twenty-Toed Toad's twenty) and
+    // an opponent's reduction (Jin-Gitaxias, Core Augur), asked the same way:
+    // the rung's answer moves off the default seven.
+    if (/maximum hand size/i.test(a.raw || '') && (
+      engine.handSize?.maxHandSizeFor?.({ playerBattlefield: [card], aiBattlefield: [], playerHand: [], aiHand: [] }, 'player') !== 7 ||
+      engine.handSize?.maxHandSizeFor?.({ playerBattlefield: [], aiBattlefield: [card], playerHand: [], aiHand: [] }, 'player') !== 7))
+      return { text, served: true, by: 'handSize' };
     if (engine.equipment?.isEquipment?.(card) && /^equip\b/i.test((a.raw || '').trim())) {
       return { text, served: true, by: 'equipment' };
     }

@@ -18,12 +18,19 @@ const NO_MAXIMUM = /\byou have no maximum hand size\b/i;
 
 // "Your maximum hand size is N" — Null Profusion, Venser's Journal's opposite
 // number. Written out as words because oracle text does.
-const EXPLICIT_MAX = /\byour maximum hand size is (one|two|three|four|five|six|seven|eight|nine|ten|\d+)\b/i;
+// EDHREC cluster 170 — up to "twenty" (Twenty-Toed Toad).
+const EXPLICIT_MAX = /\byour maximum hand size is (one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|\d+)\b/i;
+// EDHREC cluster 170 — "Each opponent's maximum hand size is reduced by
+// seven." (Jin-Gitaxias, Core Augur): read off every OTHER seat's permanents.
+const OPPONENT_REDUCED = /\beach opponent['’]s maximum hand size is reduced by (one|two|three|four|five|six|seven|\d+)\b/i;
 
 const WORD_TO_N = {
   one: 1, two: 2, three: 3, four: 4, five: 5,
-  six: 6, seven: 7, eight: 8, nine: 9, ten: 10
+  six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, twenty: 20
 };
+const otherFields = (state, side) => Object.keys(state || {})
+  .filter(k => /^(?:player|ai\d*)Battlefield$/.test(k) && k !== zoneKey(asSeat(side, 'ai'), 'Battlefield')).flatMap(k => state[k] || []);
 
 // Any seat's zones (four-seat series, step 1D); an unknown side reads the
 // AI's, the bias this file has always had.
@@ -59,7 +66,11 @@ export const maxHandSizeFor = (state, side) => {
     const n = WORD_TO_N[m[1].toLowerCase()] ?? Number(m[1]);
     if (Number.isFinite(n)) explicit = explicit === null ? n : Math.min(explicit, n);
   });
-  return explicit === null ? DEFAULT_MAX_HAND_SIZE : explicit;
+  const reduced = otherFields(state, side).reduce((n, c) => {
+    const m = String(c?.rulesText || '').match(OPPONENT_REDUCED);
+    return m ? n + (WORD_TO_N[m[1].toLowerCase()] ?? Number(m[1])) : n;
+  }, 0);
+  return Math.max(0, (explicit === null ? DEFAULT_MAX_HAND_SIZE : explicit) - reduced);
 };
 
 /**

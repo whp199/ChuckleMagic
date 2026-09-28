@@ -297,13 +297,19 @@ export const fireTriggers = (event, { state, battlefield, controller, card, dama
  * Static extra-land allowance from permanents on the battlefield
  * (e.g. Aesi grants one additional land drop per turn).
  */
-export const getExtraLandAllowance = (battlefield) =>
+// EDHREC cluster 170 — "Each player may play an additional land on each of
+// their turns." (Rites of Flourishing): read off every battlefield when the
+// caller hands the whole state.
+const EACH_PLAYER_EXTRA_LAND_RE = /\beach player may play an additional land on each of their turns\b/i;
+export const eachPlayerExtraLandServed = (sentence) => EACH_PLAYER_EXTRA_LAND_RE.test(String(sentence || ''));
+const everyBattlefield = state => Object.keys(state || {}).filter(k => /^(?:player|ai\d*)Battlefield$/.test(k)).flatMap(k => state[k] || []);
+export const getExtraLandAllowance = (battlefield, state = null) =>
   (battlefield || []).reduce((extra, card) => {
     const entry = TRIGGER_REGISTRY.find(t => t.statics?.extraLands && matchesCard(t, card));
     // A registry entry is an exact override; the printed sentence is read only
     // where there is none, so Aesi is never counted twice.
     return extra + (entry ? entry.statics.extraLands : extraLandsPerTurnOf(card));
-  }, 0);
+  }, 0) + (state ? everyBattlefield(state).filter(c => !c?.phasedOut && EACH_PLAYER_EXTRA_LAND_RE.test(String(c?.rulesText || ''))).length : 0);
 
 /**
  * 0.7.20 ZD — "You may play an additional land on each of your turns."
@@ -370,13 +376,14 @@ const UNTAPS_ON_OTHERS_RE = /\buntap this (?:artifact|creature|permanent|land) d
 // permanents you control during each other player's untap step." — and the
 // class forms, Unwinding Clock's "Untap all artifacts you control during each
 // other player's untap step" (the untap step reads the class word).
-const UNTAPS_ALL_ON_OTHERS_RE = /^untap all (permanents|artifacts|creatures|lands) you control during each other player's untap step\.?$/i;
+// EDHREC cluster 170 — and "Untap each creature you control …" (Dazzling Theater).
+const UNTAPS_ALL_ON_OTHERS_RE = /^untap (?:all|each) (permanents?|artifacts?|creatures?|lands?) you control during each other player['’]s untap step\.?$/i;
 export const untapsAllOnOthersServed = (sentence) => UNTAPS_ALL_ON_OTHERS_RE.test(String(sentence || '').trim());
 /** The class word ('permanents' | 'artifacts' | 'creatures' | 'lands') the card untaps at each other player's untap step, or null. */
 export const untapsAllDuringOthersUntap = (card) => {
   for (const line of String(card?.rulesText || '').split('\n')) {
     const m = line.trim().match(UNTAPS_ALL_ON_OTHERS_RE);
-    if (m) return m[1].toLowerCase();
+    if (m) return m[1].toLowerCase().replace(/s?$/, 's');
   }
   return null;
 };

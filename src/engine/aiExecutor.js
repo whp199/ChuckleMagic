@@ -805,7 +805,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const land=landFaceForPlay(candidate,action.faceIndex);
       if (land) {
         // 0.7.20 ZD — plus this turn's one-shot allowance, the same sum the player's gate reads.
-        const maxLands = 1 + getExtraLandAllowance(updated.aiBattlefield) + (updated.extraLandDrops?.ai || 0);
+        const maxLands = 1 + getExtraLandAllowance(updated.aiBattlefield, updated) + (updated.extraLandDrops?.ai || 0);
         const currentPlayed = updated.landsPlayedThisTurn || (updated.hasPlayedLandThisTurn ? 1 : 0);
 
         if (currentPlayed >= maxLands) {

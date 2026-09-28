@@ -49,7 +49,7 @@ import { spellManaValue } from './delayedMana';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
-import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
+import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
 import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature} from './station';
@@ -687,14 +687,44 @@ export const ownLandsEveryTypeOf = (sentence) =>
 export const entersTappedTypesOf = (sentence) => {
   // EDHREC cluster 132 — "Nonbasic lands your opponents control enter tapped." (Archon of Emeria).
   if (/^nonbasic lands your opponents control enter tapped$/i.test(String(sentence || '').trim().replace(/\.$/, ''))) return ['nonbasic land'];
-  const m = String(sentence || '').trim().replace(/\.$/, '').match(/^((?:artifacts|creatures|enchantments|lands)(?:,? (?:and )?(?:artifacts|creatures|enchantments|lands))*) your opponents control enter tapped$/i);
-  return m ? m[1].toLowerCase().replace(/\band\b/g, ',').split(/[\s,]+/).filter(Boolean).map(t => t.replace(/s$/, '')) : null;
+  // EDHREC cluster 170 — and "nonbasic lands" inside a list (Thalia, Heretic
+  // Cathar: "Creatures and nonbasic lands your opponents control enter tapped").
+  const m = String(sentence || '').trim().replace(/\.$/, '').match(/^((?:artifacts|creatures|enchantments|lands|nonbasic lands)(?:,? (?:and )?(?:artifacts|creatures|enchantments|lands|nonbasic lands))*) your opponents control enter tapped$/i);
+  return m ? m[1].toLowerCase().replace(/nonbasic lands/g, 'nonbasic_land').replace(/\band\b/g, ',').split(/[\s,]+/).filter(Boolean)
+    .map(t => t === 'nonbasic_land' ? 'nonbasic land' : t.replace(/s$/, '')) : null;
 };
 
 // The printed lines of a card, reminder text dropped — for readers whose
 // sentence `staticClauses` would refuse ("during your turn" reads as a
 // condition, "enter tapped" as a trigger opener).
 const printedLines = (card) => String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').map(s => s.trim()).filter(Boolean);
+
+// EDHREC cluster 170 — "Lands you control enter untapped." (Spelunking,
+// Horizon Explorer): it wins over every enters-tapped instruction, a land's
+// own and an effect's "onto the battlefield tapped" alike (the controller
+// orders the replacements, and applies this one last).
+const LANDS_ENTER_UNTAPPED_RE = /^lands you control enter untapped\.?$/i;
+export const landsEnterUntappedServed = (sentence) => LANDS_ENTER_UNTAPPED_RE.test(String(sentence || '').trim());
+export const landsEnterUntappedSource = (state, seat) => {
+  let statics = null;
+  for (const source of state?.[zoneKey(seat, 'Battlefield')] || []) {
+    if (!source || source.phasedOut || !printedLines(source).some(l => LANDS_ENTER_UNTAPPED_RE.test(l))) continue;
+    if (statics === null) statics = computeStatics(state);
+    if (hasLostAllAbilities(statics, source)) continue;
+    return source.name;
+  }
+  return null;
+};
+// EDHREC cluster 170 — "Nonbasic lands are Mountains." (Blood Moon, Magus of
+// the Moon): every nonbasic land on the battlefield is a basic-typed land that
+// has lost its other abilities (CR 305.7), tapping for that type's mana.
+const NONBASIC_ARE_RE = /^nonbasic lands are (mountains|islands|forests|swamps|plains)\.?$/i;
+export const nonbasicLandsAreOf = (sentence) => {
+  const m = String(sentence || '').trim().match(NONBASIC_ARE_RE);
+  if (!m) return null;
+  const word = m[1].toLowerCase();
+  return { subtype: word === 'plains' ? 'Plains' : word[0].toUpperCase() + word.slice(1, -1) };
+};
 
 /** Does an OPPONENT of `seat` make `card` enter tapped? Returns the source name or null. */
 export const opponentEntersTappedSource = (state, seat, card) => {
@@ -1644,6 +1674,24 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       });
     });
 
+
+  // EDHREC cluster 170 — Blood Moon and Magus of the Moon: each nonbasic
+  // land becomes a basic-typed land with only that type's mana ability.
+  allPermanents.forEach(source => {
+    if (source.phasedOut || out.get(source.instanceId)?.losesAbilities) return;
+    const moon = printedLines(source).map(nonbasicLandsAreOf).find(Boolean);
+    if (!moon) return;
+    allPermanents.forEach(land => {
+      if (land.phasedOut || !/\bland\b/i.test(land.typeLine || '') || /\bbasic\b/i.test(land.typeLine || '')) return;
+      const rec = ensure(land.instanceId);
+      rec.losesAbilities = true;
+      rec.losesAbilitiesInLayerFour = true;
+      rec.abilityLossSources = [...(rec.abilityLossSources || []), abilityLossKey(source)];
+      rec.abilityLossAt = Math.max(rec.abilityLossAt ?? -1, effectTimestamp(source));
+      if (effectTimestamp(source) >= (rec.typeSetAt ?? -1)) { rec.typeLineOverride = `Land — ${moon.subtype}`; rec.typeSetAt = effectTimestamp(source); rec.cardTypeSetAt = effectTimestamp(source); }
+      rec.manaGrant = BASIC_LAND_MANA[moon.subtype.toLowerCase()];
+    });
+  });
 
   // Attachment type effects start in layer four, before ability removal and
   // tribal counts. Reattachment supplies a new timestamp; later subtype-setting
@@ -3976,6 +4024,9 @@ export const ownsStaticGrant = (card) => {
   // EDHREC — the enters-tapped and casting-restriction statics, read by the
   // entry path and the cast-timing check.
   if (printedLines(card).some(s => !!entersTappedTypesOf(s) || !!cantCastDuringMyTurnOf(s) || cantCastOutsideHandOf(s))) return true;
+  // EDHREC cluster 170 — Spelunking's untapped lands (the land entry reads
+  // it) and Blood Moon's nonbasic lands (the scan above).
+  if (printedLines(card).some(s => landsEnterUntappedServed(s) || !!nonbasicLandsAreOf(s))) return true;
   if(String(card.rulesText||'').split('\n').some(counterTransformOf))return true;
   if(String(card.rulesText||'').split('\n').some(combatAssignmentShape))return true;
   if (String(card.rulesText || '').split('\n').some(activationHasteServed)) return true;
@@ -3989,6 +4040,8 @@ export const ownsStaticGrant = (card) => {
   // 0.7.20 ZD — the extra land drop is a static with its own hook too: the
   // land-play gates on both sides read getExtraLandAllowance, never a delta.
   if (extraLandsPerTurnOf(card) > 0) return true;
+  // EDHREC cluster 170 — the every-player extra land (getExtraLandAllowance with the state).
+  if (staticClauses(card).some(eachPlayerExtraLandServed)) return true;
   // 0.7.21 ZH — a transform Aura's sentence is served by the record above.
   if (attachClauses(card).some(s => attachedTransformOf(s))) return true;
   // 0.7.21 ZL — the board-wide land mana grant, stamped by the scan above.

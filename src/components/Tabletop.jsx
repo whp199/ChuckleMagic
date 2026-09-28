@@ -5551,7 +5551,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const live = gameStateRef.current || gameState;
     if(!sandboxMode&&!canPlayLandNow(live,'player').ok){notifyRule(canPlayLandNow(live,'player').reason);return;}
     // 0.7.20 ZD — plus this turn's one-shot allowance (Explore's EXTRA_LAND_DROP).
-    const maxLands = 1 + getExtraLandAllowance(live.playerBattlefield || playerBattlefield) + (live.extraLandDrops?.player || 0);
+    const maxLands = 1 + getExtraLandAllowance(live.playerBattlefield || playerBattlefield, live) + (live.extraLandDrops?.player || 0);
     const currentPlayed = live.landsPlayedThisTurn || (live.hasPlayedLandThisTurn ? 1 : 0);
     const liveActive = live.activePlayer ?? activePlayer;
 
@@ -5576,7 +5576,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
     setGameState(prev => {
       if(!sandboxMode&&(!canPlayLandNow(prev,'player').ok||
-        (prev.landsPlayedThisTurn||(prev.hasPlayedLandThisTurn?1:0))>=1+getExtraLandAllowance(prev.playerBattlefield)+(prev.extraLandDrops?.player||0)))return prev;
+        (prev.landsPlayedThisTurn||(prev.hasPlayedLandThisTurn?1:0))>=1+getExtraLandAllowance(prev.playerBattlefield, prev)+(prev.extraLandDrops?.player||0)))return prev;
       const physical=[...prev.playerHand,...(prev.playerGraveyard||[]),...(prev.playerLibrary||[]).slice(0,1),
         ...seatsOf(prev).flatMap(side=>prev[zoneKey(side,'Exile')]||[])].find(c=>c.instanceId===chosen.instanceId);
       const card=landFaceForPlay(physical,chosen.modalFaceIndex??faceIndex);

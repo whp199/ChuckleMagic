@@ -146,7 +146,7 @@ import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
 import { selfImpulseMutation } from './selfImpulse';
 import { resolutionCastAllowed } from './resolutionCastPermission';
-import { extraLandStaticServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
+import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
 import { emblemStaticServed } from './statics';
 import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
@@ -9945,7 +9945,8 @@ const classifyClause = (clause, card, index) => {
   // static owned by services/triggers.js's extraLandsPerTurnOf, which both
   // land-play gates read. Claimed here only where that reader reads it —
   // architecture rule 9, the attachClauseServed contract.
-  if (extraLandStaticServed(clause)) {
+  // EDHREC cluster 170 — and Rites of Flourishing's every-player form.
+  if (extraLandStaticServed(clause) || eachPlayerExtraLandServed(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // 0.7.22 ZM — "You may play lands from your graveyard", the same way.

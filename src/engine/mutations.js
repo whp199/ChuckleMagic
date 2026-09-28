@@ -54,7 +54,7 @@ import {observeGraveyardArrivals} from './graveyardArrivals';
 import {setGraveyardReplacementApplier} from './graveyardReplacement';
 import { escapeCostOf, impendingOf } from './abilities';
 import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
-import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource, opponentLandEntersTappedSource } from './statics';
+import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource, opponentLandEntersTappedSource, landsEnterUntappedSource } from './statics';
 import {enteringCreatureTypeLine} from './continuousTypes';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
@@ -1668,7 +1668,11 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
       // EDHREC cluster 132 — an opponent's Archon of Emeria / Kismet taps it.
       const landTappedBy = overrides.tapped === true ? null : opponentLandEntersTappedSource(updated, seat, cardToInsert);
       if (landTappedBy) updated.logHistory = [...(updated.logHistory || []), `"${cardToInsert.name}" enters tapped ("${landTappedBy}").`];
-      const evaluation = evaluateLandEntry(updated, cardToInsert, controller, overrides.tapped === true || !!landTappedBy);
+      let evaluation = evaluateLandEntry(updated, cardToInsert, controller, overrides.tapped === true || !!landTappedBy);
+      // EDHREC cluster 170 — Spelunking: the land enters untapped whatever
+      // said otherwise, and a shock land's life payment is never asked.
+      const untappedBy = landsEnterUntappedSource(updated, seat);
+      if (untappedBy && (evaluation.tapped || evaluation.lifeDelta || evaluation.request)) evaluation = { tapped: false, log: `"${cardToInsert.name}" enters untapped ("${untappedBy}").` };
       // Apply tapped state + any life delta / AI auto-behavior
       if (evaluation.tapped !== cardToInsert.tapped) {
         cardToInsert = { ...cardToInsert, tapped: evaluation.tapped };

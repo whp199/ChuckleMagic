@@ -71,7 +71,7 @@ const landDropProblem = (state, seat) => {
   const now = canPlayLandNow(state, seat);
   if (!now.ok) return now.reason;
   if (state.activePlayer !== seat) return 'You can only play lands during your own turn.';
-  const max = 1 + getExtraLandAllowance(state[zoneKey(seat, 'Battlefield')] || []) + (state.extraLandDrops?.[seat] || 0);
+  const max = 1 + getExtraLandAllowance(state[zoneKey(seat, 'Battlefield')] || [], state) + (state.extraLandDrops?.[seat] || 0);
   const played = state.landsPlayedThisTurn || (state.hasPlayedLandThisTurn ? 1 : 0);
   return played >= max ? `You have already played ${max === 1 ? 'a land' : `${max} lands`} this turn.` : null;
 };

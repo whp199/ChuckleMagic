@@ -10,6 +10,17 @@ triggers). Validation: 12,728 passing tests plus one expected failure across
 release/STATUS-0.36.0.md. Next: clusters 169–173 → 0.37.0, by mechanism
 frequency in the top 3,000's dead rows.
 
+**Development checkpoint after 0.36.0: cluster 170 — land and
+turn-structure statics (2026-09-28).** [The milestone](milestones/edhrec-lands-170.md):
+"Lands you control enter untapped" (Spelunking, Horizon Explorer), Thalia,
+Heretic Cathar's nonbasic lands, Blood Moon and Magus of the Moon, maximum
+hand size twenty and an opponent's reduced by seven, Rites of Flourishing,
+Dazzling Theater.
+
+Validation: 12,743 passing tests plus one expected failure across 696 files
+(6 new). The fixed audit reads 981/1,000 and 1,791/1,825; the live top
+3,000 reads 2,588/3,000 and 5,066/5,926. Drive: scripts/drive-lands-170.mjs.
+
 **Development checkpoint after 0.36.0: cluster 169 — target-gated grants,
 keyword loss, player hexproof (2026-09-28).** [The milestone](milestones/edhrec-grants-169.md):
 grants gated on a +1/+1 counter, on flying, on power or toughness 1 or less,

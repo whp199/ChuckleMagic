@@ -685,7 +685,7 @@ export const turnActionAvailable = (state, side) => {
     const fieldKey = zoneKey(side, 'Battlefield');
     const handKey = zoneKey(side, 'Hand');
     const isLand = (c) => /\bland\b/i.test(String(c?.typeLine || ''));
-    const drops = 1 + getExtraLandAllowance(state[fieldKey] || []) + (state.extraLandDrops?.[side] || 0);
+    const drops = 1 + getExtraLandAllowance(state[fieldKey] || [], state) + (state.extraLandDrops?.[side] || 0);
     const played = state.landsPlayedThisTurn || (state.hasPlayedLandThisTurn ? 1 : 0);
     if (played < drops &&
         ((state[handKey] || []).some(isLand) || ghostHandEntries(state, side).some(e => isLand(e.card)))) {
