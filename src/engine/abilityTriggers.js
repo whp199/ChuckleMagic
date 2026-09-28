@@ -356,6 +356,14 @@ export const attackingSubtypeOf = (condition) => {
   return m && !SUBJECT_TYPES.includes(m[1].toLowerCase()) ? m[1] : null;
 };
 
+const CAST_TYPE = '(?:artifact|creature|enchantment|instant|sorcery|planeswalker|battle|land)';
+const CAST_TYPE_LIST = new RegExp(`\\bcasts? an? ((?:${CAST_TYPE}, )+(?:or|and) ${CAST_TYPE}|${CAST_TYPE} or ${CAST_TYPE}) spell\\b`, 'i');
+/** EDHREC cluster 163 — the card types a cast trigger lists, or null. */
+export const castTypeListOf = (trigger) => {
+  const m = String(trigger || '').match(CAST_TYPE_LIST);
+  return m ? m[1].toLowerCase().split(/,\s*(?:or\s+|and\s+)?|\s+or\s+/).map(t => t.trim()).filter(Boolean) : null;
+};
+
 export const subjectTypeOf = (condition) => {
   // EDHREC cluster 141 — a damage condition's type word belongs to its
   // subject half: Phyrexian Obliterator's "a source deals damage to this
@@ -775,7 +783,12 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (!chosen || !subject || !(typeOf(subject,ctx.state).split(/\W+/).includes(chosen)||creatureTypeNames(subject,ctx.state&&computeStatics(ctx.state)).some(type=>type.toLowerCase()===chosen))) return false;
   }
 
-  const wantType = subjectTypeOf(ability.trigger);
+  // EDHREC cluster 163 — a cast trigger naming a LIST of card types ("an
+  // artifact, instant, or sorcery spell", Jin-Gitaxias) takes any of them;
+  // the first type word alone refused every instant.
+  const castTypes = eventType === 'cast' ? castTypeListOf(ability.trigger) : null;
+  if (castTypes && subject && !castTypes.some(t => new RegExp(`\\b${t}\\b`).test(typeOf(subject, ctx.state)))) return false;
+  const wantType = castTypes ? null : subjectTypeOf(ability.trigger);
   if (wantType && subject && !(ability.interveningIf?.kind==='departedCounters'?lower(subject.lastKnownTypeLine||typeOf(subject,ctx.state)):typeOf(subject,ctx.state)).includes(wantType)) return false;
   // EDHREC cluster 145 (review) — "a permanent spell": an artifact, creature,
   // enchantment, planeswalker or battle spell (Tecutlan), never an instant.

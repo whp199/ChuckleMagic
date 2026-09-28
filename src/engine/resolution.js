@@ -1930,7 +1930,8 @@ const resolveCopySpell = ({ state, item, ability, spellItem, controller, ctx, po
   const muts = toMutations(ability, {
     controller, sourceCard, state,
     targetId: spellItem.instanceId, copyStackItemId: spellItem.instanceId,
-    ...(newTargetId ? { copyNewTargetId: newTargetId } : {})
+    ...(newTargetId ? { copyNewTargetId: newTargetId } : {}),
+    ...(item.triggerContext?.payload ? { eventPayload: item.triggerContext.payload } : {})
   });
   if (muts.length === 0) return { handled: false };
   const popped = popStack(state);

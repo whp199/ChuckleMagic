@@ -108,7 +108,7 @@ import { distinctCardTypes } from './cardTypes';
 // component's player half share ONE definition of what a pick does.
 import { poolFor, rankForAi, pickActionMutations, defaultPickLabel, CHOICE_ACTIONS } from './cardPick';
 import { withFirstLoreCounter, withNextLoreCounter, isSaga, loreOf } from './sagas';
-import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTypeLine, entryCounterGrantOf, replaceMillAmount, proliferateTimes } from './replacements';
+import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTypeLine, entryCounterGrantOf, replaceMillAmount, proliferateTimes, twinningExtraCopies } from './replacements';
 // 0.8.4 S18 — a player's protection from everything / a locked life total,
 // and phasing's holding zones.
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
@@ -5160,41 +5160,53 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             logs.push('The spell to copy was no longer on the stack — nothing is copied.');
             break;
           }
-          const copyId = generateInstanceId('copy');
-          const copyCard = { ...src.card, instanceId: `${copyId}_card`, isCopy: true, owner: copier };
-          delete copyCard.castPermission;
-          delete copyCard.suspendHaste;
+          // EDHREC cluster 163 — a copy count (Thousand-Year Storm) and Twinning
+          // Staff's "that many times plus an additional time", once per copy
+          // event; every copy takes the same new target, if any.
+          const staffs = twinningExtraCopies(updated, copier);
+          const times = Math.max(1, Number(mut.times) || 1) + staffs.count;
+          if (staffs.count) logs.push(`[Replacement] ${staffs.names.map(n => `"${n}"`).join(', ')}: ${times - staffs.count} cop${times - staffs.count === 1 ? 'y' : 'ies'} of "${src.card.name}" become${times - staffs.count === 1 ? 's' : ''} ${times}.`);
           const everywhere = allOf(updated, 'Battlefield');
-          const singleTarget = !src.chosenModes && !src.targetGroups &&
-            (!Array.isArray(src.targetCardIds) || src.targetCardIds.length <= 1);
-          let newTarget = mut.newTargetId && singleTarget
-            ? everywhere.find(c => c.instanceId === mut.newTargetId) || null : null;
-          // EDHREC cluster 67 — a new target in a GRAVEYARD (Sevinne's
-          // Reclamation's copy): the card's graveyard identity rides the copy
-          // so the return rung follows that exact visit to the zone.
-          const graveyardTarget = mut.newTargetId && singleTarget && mut.newTargetZone === 'graveyard'
-            ? seatsOf(updated).flatMap(s => updated[zoneKey(s, 'Graveyard')] || []).find(c => c.instanceId === mut.newTargetId) || null : null;
-          if(newTarget&&isAura(copyCard)){
-            const hostController=findPermanent(updated,newTarget.instanceId)?.seat,statics=computeStatics(updated);
-            if(newTarget.phasedOut||!canEnchant(copyCard,newTarget,statics,{state:updated,auraController:copier,hostController})||
-              !canTarget(copyCard,copier,newTarget,hostController,statics))newTarget=null;
+          let nextStack = [...stack];
+          for (let copyIndex = 0; copyIndex < times; copyIndex++) {
+            const copyId = generateInstanceId('copy');
+            const copyCard = { ...src.card, instanceId: `${copyId}_card`, isCopy: true, owner: copier };
+            delete copyCard.castPermission;
+            delete copyCard.suspendHaste;
+            const singleTarget = !src.chosenModes && !src.targetGroups &&
+              (!Array.isArray(src.targetCardIds) || src.targetCardIds.length <= 1);
+            let newTarget = mut.newTargetId && singleTarget
+              ? everywhere.find(c => c.instanceId === mut.newTargetId) || null : null;
+            // EDHREC cluster 67 — a new target in a GRAVEYARD (Sevinne's
+            // Reclamation's copy): the card's graveyard identity rides the copy
+            // so the return rung follows that exact visit to the zone.
+            const graveyardTarget = mut.newTargetId && singleTarget && mut.newTargetZone === 'graveyard'
+              ? seatsOf(updated).flatMap(s => updated[zoneKey(s, 'Graveyard')] || []).find(c => c.instanceId === mut.newTargetId) || null : null;
+            if(newTarget&&isAura(copyCard)){
+              const hostController=findPermanent(updated,newTarget.instanceId)?.seat,statics=computeStatics(updated);
+              if(newTarget.phasedOut||!canEnchant(copyCard,newTarget,statics,{state:updated,auraController:copier,hostController})||
+                !canTarget(copyCard,copier,newTarget,hostController,statics))newTarget=null;
+            }
+            const copy = {
+              ...src,
+              instanceId: copyId,
+              card: copyCard,
+              controller: copier,
+              countered: false,
+              isCopy: true,
+              targetCardId: newTarget ? newTarget.instanceId : graveyardTarget ? graveyardTarget.instanceId : (src.targetCardId ?? null),
+              ...(newTarget && Array.isArray(src.targetCardIds) ? { targetCardIds: [newTarget.instanceId] } : {}),
+              ...(graveyardTarget ? { targetGraveyardObjectId: mut.newTargetGraveyardObjectId ?? graveyardTarget.graveyardObjectId ?? null } : {})
+            };
+            ['exileOnResolve', 'castFrom', 'castBy', 'evoked', 'isCommander', 'copyNewTargetId', 'observedTargets']
+              .forEach(k => { delete copy[k]; });
+            nextStack = [...nextStack, copy];
+            logs.push(`[Copy] ${labelFor(copier)} copies "${src.card.name}"${mut.sourceName ? ` with "${mut.sourceName}"` : ''}` +
+              `${newTarget || graveyardTarget ? ` — the copy targets "${(newTarget || graveyardTarget).name}"` : ''}. The copy is on top of the Stack.`);
+            updated=emitSpellCopy({...updated,stack:nextStack,logHistory:[]},copy,ctx);
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+            nextStack = updated.stack || nextStack;
           }
-          const copy = {
-            ...src,
-            instanceId: copyId,
-            card: copyCard,
-            controller: copier,
-            countered: false,
-            isCopy: true,
-            targetCardId: newTarget ? newTarget.instanceId : graveyardTarget ? graveyardTarget.instanceId : (src.targetCardId ?? null),
-            ...(newTarget && Array.isArray(src.targetCardIds) ? { targetCardIds: [newTarget.instanceId] } : {}),
-            ...(graveyardTarget ? { targetGraveyardObjectId: mut.newTargetGraveyardObjectId ?? graveyardTarget.graveyardObjectId ?? null } : {})
-          };
-          ['exileOnResolve', 'castFrom', 'castBy', 'evoked', 'isCommander', 'copyNewTargetId', 'observedTargets']
-            .forEach(k => { delete copy[k]; });
-          let nextStack = [...stack, copy];
-          logs.push(`[Copy] ${labelFor(copier)} copies "${src.card.name}"${mut.sourceName ? ` with "${mut.sourceName}"` : ''}` +
-            `${newTarget || graveyardTarget ? ` — the copy targets "${(newTarget || graveyardTarget).name}"` : ''}. The copy is on top of the Stack.`);
           if (mut.returnToHand) {
             nextStack = nextStack.filter(s => s.instanceId !== src.instanceId);
             if (src.isCopy) {
@@ -5218,8 +5230,7 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               }
             }
           }
-          updated=emitSpellCopy({...updated,stack:nextStack,logHistory:[]},copy,ctx);
-          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          updated={...updated,stack:nextStack};
           break;
         }
 

@@ -230,7 +230,10 @@ const PROBE_EVENT_PAYLOADS = {
   damageDealt: { damage: 3, damageBySource: 3, damageToRecipient: 3, defender: 'ai', targetKind: 'player', isCombat: true },
   combatDamageToPlayer: { damage: 3, defender: 'ai' },
   countersPlaced: { amount: 3, counterType: '+1/+1', total: 3, by: 'player' },
-  playerAttack: { attackerCount: 3, defender: 'ai' }
+  playerAttack: { attackerCount: 3, defender: 'ai' },
+  // EDHREC cluster 163 — a cast event always carries its spell's stack id
+  // ("counter that spell", Jin-Gitaxias; Boromir).
+  cast: { stackInstanceId: 'probe_cast_spell' }
 };
 const probeEventFacts = (ability, engine) => {
   if (ability?.kind !== 'triggered') return {};

@@ -3671,19 +3671,26 @@ const EFFECT_TEMPLATES = [
   {
     // EDHREC cluster 115 — and the four-way "instant spell, sorcery spell,
     // activated ability, or triggered ability" (Return the Favor).
-    re: /^copy target (triggered ability|activated ability|activated or triggered ability|permanent spell|instant or sorcery spell|instant spell, sorcery spell, activated ability, or triggered ability)( you control)?\.?$/i,
-    build: m => ({ kind: 'targetedStackCopy', target: m[1].toLowerCase() + (m[2] || ''), ownOnly: !!m[2],
+    // EDHREC cluster 163 — "… you control from an enchantment source" (Weaver
+    // of Harmony): the ability's source must be of that type.
+    re: /^copy target (triggered ability|activated ability|activated or triggered ability|permanent spell|instant or sorcery spell|instant spell, sorcery spell, activated ability, or triggered ability)( you control)?(?: from an? (enchantment|artifact|creature|land|planeswalker) source)?\.?$/i,
+    build: m => ({ kind: 'targetedStackCopy', target: m[1].toLowerCase() + (m[2] || ''), ownOnly: !!m[2], ...(m[3] ? { sourceType: m[3].toLowerCase() } : {}),
       types: /permanent/.test(m[1]) ? ['permanent'] :
         [...(/spell/.test(m[1]) ? ['instantSorcery'] : []), ...(/activated/.test(m[1]) ? ['activated'] : []), ...(/triggered/.test(m[1]) ? ['triggered'] : [])] })
   },
   { re: /^copy that spell\.?$/i, build: () => ({ kind: 'copySpell', subject: 'that spell' }) },
+  // EDHREC cluster 163 — "copy it" on a cast trigger (Echoes of Eternity,
+  // Nalfeshnee), and Thousand-Year Storm's "for each other instant and
+  // sorcery spell you've cast before it this turn" (the cast's own ordinal).
+  { re: /^copy it( for each other instant and sorcery spell you['’]ve cast before it this turn)?\.?$/i,
+    build: (m) => ({ kind: 'copySpell', subject: 'it', ...(m[1] ? { times: 'instantSorceryBefore' } : {}) }) },
   {
     // 0.8.4 S16 — "You may choose new targets for the copy" is a RIDER on the
     // copy the sentence before it made, never an effect of its own:
     // parseEffectAtoms folds it onto the copySpell atom as `mayRetarget` and
     // refuses it without a partner. The "you may" prefix is stripped by
     // parseSentence before this template sees the sentence.
-    re: /^choose new targets for (?:the|that) copy\.?$/i,
+    re: /^choose new targets for (?:the|that) cop(?:y|ies)\.?$/i,
     build: () => ({ kind: 'copyNewTargets' })
   },
   {
@@ -8643,6 +8650,9 @@ const splitTriggerClause = (clause, card) => {
   // draw a card." The list's commas are not the clause boundary. Masked with
   // a same-length placeholder so the slice below still reads the original.
   masked = masked.replace(/\b(?:an?) (?:[A-Z][\w-]+, )+(?:or|and) [A-Z][\w-]+ spell\b/g, (m) => m.replace(/,/g, '\u0001'));
+  // EDHREC cluster 163 — and a list of card TYPES ("an artifact, instant, or
+  // sorcery spell", Jin-Gitaxias).
+  masked = masked.replace(/\b(?:an?) (?:(?:artifact|creature|enchantment|instant|sorcery|planeswalker|battle|land), )+(?:or|and) (?:artifact|creature|enchantment|instant|sorcery|planeswalker|battle|land) spell\b/gi, (m) => m.replace(/,/g, '\u0001'));
   // EDHREC cluster 122 — Trouble in Pairs: "Whenever an opponent attacks you
   // with two or more creatures, draws their second card each turn, or casts
   // their second spell each turn, you draw a card." The compound's commas
@@ -16034,8 +16044,18 @@ export const toMutations = (ability, ctx = {}) => {
       case 'copySpell': {
         const itemId = e.target ? targetId : (ctx.copyStackItemId || null);
         if (!itemId) break;
+        // EDHREC cluster 163 — Thousand-Year Storm: one copy per instant and
+        // sorcery its caster cast this turn before it (the cast's own ordinal,
+        // carried on the trigger's event; none before it, no copy).
+        let times = 1;
+        if (e.times === 'instantSorceryBefore') {
+          const ordinal = Number(ctx.eventPayload?.instantSorceryOrdinal ?? state?.spellsCastThisTurn?.[asSeat(controller, 'ai')]?.instantSorcery);
+          times = Number.isFinite(ordinal) ? Math.max(0, ordinal - 1) : 0;
+          if (times === 0) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The trigger'}": no other instant or sorcery spell was cast before it this turn — no copy.` }); break; }
+        }
         out.push({
           type: 'COPY_SPELL', stackItemId: itemId, controller,
+          ...(times > 1 ? { times } : {}),
           ...(ctx.copyNewTargetId ? { newTargetId: ctx.copyNewTargetId } : {}),
           ...(e.returnToHand ? { returnToHand: true } : {}),
           sourceName: sourceCard?.name || null

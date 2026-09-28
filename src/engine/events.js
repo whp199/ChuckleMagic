@@ -679,7 +679,9 @@ const observesCast = (listener, listenerController, event, state = null) => {
     // A subtype list's commas ("an Aura, Equipment, or Vehicle spell") would
     // stop the qualifier match below short of "spell"; the list is read as
     // one qualifier and castQualifierOk takes any of its members.
-    .replace(/\b(an?) ((?:[A-Z][\w-]+, )+(?:or|and) [A-Z][\w-]+) spell\b/g, (m) => m.replace(/,/g, ''));
+    .replace(/\b(an?) ((?:[A-Z][\w-]+, )+(?:or|and) [A-Z][\w-]+) spell\b/g, (m) => m.replace(/,/g, ''))
+    // EDHREC cluster 163 — and a list of card types (Jin-Gitaxias).
+    .replace(/\b(an?) ((?:(?:artifact|creature|enchantment|instant|sorcery|planeswalker|battle|land), )+(?:or|and) (?:artifact|creature|enchantment|instant|sorcery|planeswalker|battle|land)) spell\b/gi, (m) => m.replace(/,/g, ''));
   // 0.7.19 — "Whenever ENCHANTED PLAYER casts a noncreature spell" (Maddening
   // Hex). The person match below reads only "you / an opponent / a player /
   // any player", so a Curse enchanting a player matched nothing and never woke
@@ -695,12 +697,15 @@ const observesCast = (listener, listenerController, event, state = null) => {
     if (!listener.attachedToPlayer || listener.attachedToPlayer !== event.controller) return false;
     return castQualifierOk(enchantedPlayer[1], event);
   }
-  const m = text.match(/\bwhenever\s+(you|an opponent|a player|any player)\s+casts?\s+(?:a|an|their first|your first|their second)?\s*([^.,\n]{0,40}?)\s*spell/i);
-  if (!m) return false;
-  const who = m[1].toLowerCase();
+  // EDHREC cluster 163 — EVERY cast clause on the card, as observesDraw reads
+  // every draw clause: Jin-Gitaxias prints "Whenever you cast …" and then
+  // "Whenever an opponent casts …", and reading only the first made an
+  // opponent's spells invisible to its counter.
   const casterIsListener = event.controller === listenerController;
-  if (who === 'you' && !casterIsListener) return false;
-  if (who === 'an opponent' && casterIsListener) return false;
+  const clauses = [...text.matchAll(/\bwhenever\s+(you|an opponent|a player|any player)\s+casts?\s+(?:a|an|their first|your first|their second)?\s*([^.,\n]{0,40}?)\s*spell/gi)]
+    .filter(c => !(c[1].toLowerCase() === 'you' && !casterIsListener) && !(c[1].toLowerCase() === 'an opponent' && casterIsListener));
+  if (!clauses.length) return false;
+  const m = clauses.find(c => castQualifierOk(c[2], event)) || clauses[0];
   // 0.8.4 S16 — "a spell OF THE CHOSEN TYPE" (Reflections of Littjara): the
   // qualifier sits AFTER "spell", where the lazy group above cannot see it,
   // so the listener's as-enters choice is asked here. A listener with no
@@ -2833,7 +2838,9 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     payload: {
       stackInstanceId: stackItem.instanceId,
       ...(typeof stackItem.manaSpent === 'boolean' ? { manaSpent: stackItem.manaSpent } : {}),
-      castOrdinal: counted.spellsCastThisTurn[side].all
+      castOrdinal: counted.spellsCastThisTurn[side].all,
+      // EDHREC cluster 163 — Thousand-Year Storm's count, as the cast had it.
+      ...(counted.spellsCastThisTurn[side].instantSorcery ? { instantSorceryOrdinal: counted.spellsCastThisTurn[side].instantSorcery } : {})
     }
   }, ctx);
 };

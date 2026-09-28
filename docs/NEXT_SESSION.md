@@ -12,6 +12,24 @@ mechanism families by frequency in the top 3,000's dead rows (the
 attacked-curse cycle, tempting offers of tokens, "choose any number" modes,
 the second-card-drawn triggers, counter replacements).
 
+**Development checkpoint after 0.34.0: cluster 163 — spell and ability
+copies (2026-09-28).** [The milestone](milestones/edhrec-spell-copies-163.md):
+- **"Copy it"** on a cast trigger (Echoes of Eternity).
+- **Thousand-Year Storm's** count, from the cast event's
+  instant-and-sorcery ordinal.
+- **Jin-Gitaxias**: the "artifact, instant, or sorcery spell" type list (the
+  split and the matcher), and its opponent-side counter (the cast observer
+  reads every "whenever … cast" clause).
+- **Twinning Staff's** one more copy per copy event; **Weaver of Harmony's**
+  enchantment source.
+
+Validation: 12,678 passing tests plus one expected failure across 689 files
+(7 new; the cast payload pin gains the ordinal). The fixed audit is
+unchanged at 980/1,000 and 1,787/1,825; the live top 3,000 reads
+2,552/3,000 and 4,989/5,926 (three cards). Drive:
+scripts/drive-spell-copies-163.mjs. Next: release 0.35.0 (clusters
+159–163).
+
 **Development checkpoint after 0.34.0: cluster 162 — clones, becoming a
 copy, and activation conditions (2026-09-28).** [The milestone](milestones/edhrec-clones-162.md):
 - **Clones.** Mirrormade, Masterwork of Ingenuity, Chameleon (its own

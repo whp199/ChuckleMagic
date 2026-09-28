@@ -938,6 +938,19 @@ export const proliferateTimes = (state, side) => {
   return { times: 2 ** sources.length, sources: sources.map(c => c.name) };
 };
 
+// EDHREC cluster 163 — Twinning Staff: "If you would copy a spell one or more
+// times, instead copy it that many times plus an additional time." One more
+// copy per Staff the copier controls, once per copy event.
+const COPY_PLUS_ONE = /^if you would copy a spell one or more times, instead copy it that many times plus an additional time\.?(?: you may choose new targets for the additional copy\.?)?$/i;
+export const hasCopyReplacement = card => plainLines(card?.rulesText).some(line => COPY_PLUS_ONE.test(line));
+export const twinningExtraCopies = (state, side) => {
+  if (!state || !side) return { count: 0, names: [] };
+  const statics = computeStatics(state);
+  const staffs = (state[zoneKey(side, 'Battlefield')] || []).filter(c => c && !c.phasedOut &&
+    !statics.get(c.instanceId)?.losesAbilities && hasCopyReplacement(c));
+  return { count: staffs.length, names: staffs.map(c => c.name) };
+};
+
 /** EDHREC — does a token recipe match a replacement's filter word? None means every token. */
 export const tokenRecipeMatches = (filter, recipe) => {
   if (!filter) return true;
@@ -1245,7 +1258,7 @@ export const hasReplacementEffect = (card) => {
   if(hasTypeTriggerDoubler(card)||hasSpellTriggerDoubler(card))return true;
   if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;
   if (TOKEN_MULTIPLY_CREATURE.test(text) || TOKEN_ADD_NAMED.test(text) || TOKEN_EXTRA_NAMED.test(text) || TOKEN_ONE_OF_EACH.test(text)) return true;
-  if (hasMillReplacement(card) || hasProliferateReplacement(card)) return true;
+  if (hasMillReplacement(card) || hasProliferateReplacement(card) || hasCopyReplacement(card)) return true;
   // EDHREC cluster 159.
   if ([TOKEN_MULTIPLY_ANY, PLUS_COUNTER_MULTIPLY_ANY, PLAYER_COUNTER_PLUS, PUTTER_OWN_COUNTER_PLUS, OPPONENT_PUTTER_COUNTER_HALF,
     TOKEN_PLUS_THAT_MANY, TOKEN_EXTRA_CREATURE, TOKEN_REPLACE_CREATURE].some(re => re.test(text))) return true;

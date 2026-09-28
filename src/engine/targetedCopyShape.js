@@ -13,6 +13,10 @@ export const targetedCopySpec = (ability, excludeStackId = null) => {
       if (!item?.card || item.countered || item.instanceId === excludeStackId) return false;
       const trigger = !!(item.isTrigger || item.card.isTrigger || /^Triggered Ability$/i.test(item.card.typeLine));
       const ability = trigger || !!(item.isAbility || item.card.isAbility || /^Activated Ability$/i.test(item.card.typeLine));
+      // EDHREC cluster 163 — "from an enchantment source" (Weaver of Harmony):
+      // an ability whose source is of that type; a source nobody recorded is
+      // not one.
+      if (shape.sourceType && (!ability || !new RegExp(`\\b${shape.sourceType}\\b`, 'i').test(String(item.card.originalCard?.typeLine || '')))) return false;
       if (shape.types.includes('triggered') && trigger) return true;
       if (shape.types.includes('activated') && ability && !trigger) return true;
       return !ability && (shape.types.includes('instantSorcery') && /\b(?:instant|sorcery)\b/i.test(item.card.typeLine) ||
