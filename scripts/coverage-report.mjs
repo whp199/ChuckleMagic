@@ -1385,7 +1385,10 @@ const classifyFaceAbilities = (card, engine) => {
     // …", Inventors' Fair): the same rung, the same predicate, asked for the
     // ability in any zone. The card-level measure asked activatableAbilities
     // all along; this row was scored dead while the search modal opened.
-    if (a.kind === 'activated' && A.soleSearchSpec?.([a])) {
+    // EDHREC cluster 174 — and a planeswalker's loyalty search (Liliana of the
+    // Dark Realms' +1, Tezzeret, Cruel Captain's −3): the loyalty item is an
+    // ability item, served by the same rung.
+    if ((a.kind === 'activated' || a.kind === 'loyalty') && A.soleSearchSpec?.([a])) {
       return { text, served: true, by: 'search' };
     }
     if (a.kind === 'altCast' && a.bestowCost && A.bestowCostOf?.(card)) return { text, served: true, by: 'bestow' };

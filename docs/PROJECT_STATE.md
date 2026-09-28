@@ -9,6 +9,18 @@ failure across 699 files. The fixed audit reads 981/1,000 and 1,791/1,823.
 The live top 3,000 reads 2,599/3,000 and 5,091/5,916. Publication status is
 in release/STATUS-0.37.0.md. Next: clusters 174–178 → 0.38.0.
 
+**Development checkpoint after 0.37.0: cluster 174 — planeswalker abilities
+and turn shields (2026-09-28).** [The milestone](milestones/edhrec-loyalty-174.md):
+loyalty searches credited and driven (Liliana of the Dark Realms, Tezzeret),
+Tyvar's untap, Tezzeret's artifact-creature counter, Jace, Wielder of
+Mysteries' live empty-library win, and "can't be countered this turn"
+(Domri, Veil of Summer).
+
+Validation: 12,773 passing tests plus one expected failure across 700 files
+(5 new; the transposition fixture carries the new seat map). The fixed audit
+reads 981/1,000 and 1,791/1,823; the live top 3,000 reads 2,599/3,000 and
+5,097/5,916. Drive: scripts/drive-loyalty-174.mjs.
+
 **Development checkpoint after 0.36.0: cluster 173 — entry and step
 triggers (2026-09-28).** [The milestone](milestones/edhrec-phases-173.md): a
 damage target narrowed by its controller (Annie Joins Up, Skysovereign),

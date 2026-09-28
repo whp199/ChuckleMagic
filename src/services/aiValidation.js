@@ -1132,6 +1132,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   SCHEDULE_DELAYED_DEPARTURE delayed timing and the same-object record are engine-owned
       //   EMIT_ATOMS_LIVE    a compiled ability's own atoms, re-read after its token (EDHREC cluster 168)
       //   ATTACH_TO_NEWEST_TOKEN living weapon's attachment to the Germ it just made (EDHREC cluster 171)
+      //   GRANT_UNCOUNTERABLE_THIS_TURN a compiled atom's turn shield (EDHREC cluster 174)
       //   COUNTER_STACK_ITEM documented scripted-only
       //   BOUNCE_ALL         a board-wide bounce with no filter the validator
       //                      could bound; DESTROY_ALL's filter has no twin here

@@ -2620,6 +2620,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // EDHREC — Mistrise Village: "The next spell you cast this turn can't be
         // countered." A per-seat one-shot on state; the cast funnel stamps the
         // next spell that seat casts and clears it, the turn change clears it.
+        // EDHREC cluster 174 — the seat's spells (of these types) can't be
+        // countered for the rest of the turn (Domri, Veil of Summer).
+        case 'GRANT_UNCOUNTERABLE_THIS_TURN': {
+          const seat = asSeat(mut.controller || controller, 'ai');
+          updated.uncounterableThisTurn = { ...(updated.uncounterableThisTurn || {}), [seat]: [...(updated.uncounterableThisTurn?.[seat] || []), { types: mut.types || null, source: mut.sourceName || null }] };
+          logs.push(`${labelFor(seat)}'s ${mut.types ? mut.types.join(' and ') + ' ' : ''}spells can't be countered this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         case 'GRANT_NEXT_SPELL_UNCOUNTERABLE': {
           const seat = asSeat(mut.controller || controller, 'player');
           updated.nextSpellUncounterable = { ...(updated.nextSpellUncounterable || {}), [seat]: mut.sourceName || true };

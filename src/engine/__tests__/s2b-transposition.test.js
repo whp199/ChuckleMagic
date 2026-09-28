@@ -120,6 +120,8 @@ const fourSeatState = () => ({
   attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },
   // EDHREC — the next-spell shield, the turn's flash permission, the turn's cast locks.
   nextSpellUncounterable: { ai2: 'Mistrise Village' },
+  // EDHREC cluster 174 — the turn's shield (Domri, Veil of Summer).
+  uncounterableThisTurn: { ai2: [{ types: ['creature'], source: 'Domri, Anarch of Bolas' }] },
   nextSpellImprovise: { ai3: 'Archway of Innovation' },
   upkeepsBegun: { player: 2, ai: 3, ai2: 4, ai3: 5 },
   faces: ['player','ai2','ai3'],

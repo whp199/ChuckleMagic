@@ -667,6 +667,7 @@ export const clearCleanupEffects = (state) => {
   // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
   if(state.castLocksUntil?.length)updatedState.castLocksUntil=expireCastLocks(state.castLocksUntil,state.activePlayer,turnOrdinal(state));
   updatedState.nextSpellUncounterable={};
+  updatedState.uncounterableThisTurn={};
   updatedState.nextSpellImprovise={};
   delete updatedState.combatPreventionEffects;
   delete updatedState.temporaryManaBonuses;
@@ -805,6 +806,7 @@ export const progressPhase = (state) => {
     updatedState.extraLandDrops = {};
     // EDHREC — Mistrise Village's "next spell you cast this turn" is the turn's.
     updatedState.nextSpellUncounterable = {};
+    updatedState.uncounterableThisTurn = {};
     updatedState.nextSpellImprovise = {};
     // EDHREC — and so are Borne Upon a Wind's flash permission and Silence's
     // cast lock: both say "this turn".

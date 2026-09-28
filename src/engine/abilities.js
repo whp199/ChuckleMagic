@@ -4831,6 +4831,13 @@ const EFFECT_TEMPLATES = [
   // "Exile each opponent's graveyard" (Soul-Guide Lantern).
   { re: /^[Rr]emove (?:a|an|one) ([\w+/-]+) counter from (this (?:creature|artifact|land|enchantment|permanent)|[A-Z][^.]*?)\.?$/, build: (m) => ({ kind: 'removeOwnCounter', counterType: m[1].toLowerCase(), on: m[2] }) },
   { re: /^tap enchanted creature\.?$/i, build: () => ({ kind: 'tapHost' }) },
+  // EDHREC cluster 174 — "Untap up to one target creature" (Tyvar, Jubilant
+  // Brawler): the untap, none a legal choice.
+  { re: /^(tap|untap) up to one target (.+?)\.?$/i, build: (m) => ({ kind: 'tapTarget', untap: /untap/i.test(m[1]), target: m[2].trim(), targetMin: 0 }) },
+  // EDHREC cluster 174 — "If it's an artifact creature, put a +1/+1 counter on
+  // it" (Tezzeret, Cruel Captain's 0): the same target, when it has every type.
+  { re: /^if it'?s an? (artifact creature|artifact|creature|land creature|enchantment creature), put (a|an|one|two) ([\w+/-]+) counters? on it\.?$/i,
+    build: (m) => ({ kind: 'counterIfTargetTypes', types: m[1].toLowerCase().split(/\s+/), counterType: m[3].toLowerCase(), amount: toCount(m[2]) ?? 1 }) },
   // EDHREC cluster 172 — "Untap Tergrid's Lantern." (a self untap by name).
   { re: /^[Uu]ntap ([A-Z][^.]*?)\.?$/, build: (m) => ({ kind: 'untapNamed', name: m[1].trim() }) },
   { re: /^exile each opponent'?s graveyard\.?$/i, build: () => ({ kind: 'exileZone', zone: 'graveyard', side: 'opponent', scope: 'each' }) },
@@ -6524,6 +6531,7 @@ export const conditionDescription = (condition) => {
     return `${condition.min}+ cards in ${condition.who === 'opponent' ? "an opponent's" : 'your'} graveyard`;
   }
   if (condition.kind === 'castSelf') return 'it was not cast';
+  if (condition.kind === 'libraryEmpty') return 'your library has no cards in it';
   if (condition.kind === 'exiledCardType') return `the exiled card was a ${condition.type} card`;
   if (condition.kind === 'countAtLeast') return condition.phrase;
   if (condition.kind === 'selfTapped') return 'it is tapped';
@@ -6566,6 +6574,8 @@ const countScaleOf = (atom, m) => {
 
 export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (!condition) return false;
+  // EDHREC cluster 174 — "if your library has no cards in it".
+  if (condition.kind === 'libraryEmpty') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).length === 0;
   // EDHREC cluster 60 — the exiled card is the rung's to know (resolution.js
   // resolveGraveyardExile); read anywhere else, the condition does not hold.
   if (condition.kind === 'exiledCardType') return false;
@@ -7154,6 +7164,16 @@ const parseSentence = (sentence, depth = 0) => {
     const inner = parseSentence(`create ${thatPlayerCreates[1]}`, depth + 1);
     if (inner.length && inner.every(a => a.kind === 'token')) return inner.map(a => ({ ...a, who: 'subjectController', raw: sentence }));
   }
+  // EDHREC cluster 174 — "Then if your library has no cards in it, you win the
+  // game." (Jace, Wielder of Mysteries' −8): checked AFTER the draw before it,
+  // by the applier (a live CONDITIONAL).
+  if (/^(?:then )?if your library has no cards in it, you win the game\.?$/i.test(sentence))
+    return [{ kind: 'conditional', condition: { kind: 'libraryEmpty' }, then: [{ kind: 'winGame', raw: sentence }], live: true, raw: sentence }];
+  // EDHREC cluster 174 — "Creature spells you cast this turn can't be
+  // countered" (Domri, Anarch of Bolas' +1), "Spells you control can't be
+  // countered this turn" (Veil of Summer): the seat's shield until the turn ends.
+  { const shield = sentence.match(/^(?:(creature|noncreature|instant and sorcery|instant|sorcery) )?spells you (?:cast|control) (?:this turn )?can'?t be countered(?: this turn)?\.?$/i);
+    if (shield && /this turn/i.test(sentence)) return [{ kind: 'uncounterableThisTurn', types: shield[1] ? shield[1].toLowerCase().split(/ and /) : null, raw: sentence }]; }
   // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
   if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
   // EDHREC cluster 172 — "Shuffle this artifact and your graveyard into their
@@ -14498,6 +14518,14 @@ export const toMutations = (ability, ctx = {}) => {
       // safe answer: guessing "true" would fire Dwynen's Elite's token with no
       // other Elf in play.
       case 'conditional':
+        // EDHREC cluster 174 — a live condition, read by the applier after the
+        // atoms before it (Jace, Wielder of Mysteries' empty library).
+        if (e.live) {
+          const thenMuts = toMutations({ effects: e.then || [] }, ctx);
+          if (thenMuts.length) out.push({ type: 'CONDITIONAL', condition: e.condition, controller,
+            sourceCardId: sourceCard?.instanceId ?? null, sourceName: sourceCard?.name ?? null, then: thenMuts });
+          break;
+        }
         if (!state) break; // condition unknowable — say nothing
         // 0.8.4 S18 — "create a token that's a copy of enchanted artifact.
         // THEN if you control eight or more artifacts with the same name as
@@ -14884,6 +14912,17 @@ export const toMutations = (ability, ctx = {}) => {
         });
         break;
       }
+      // EDHREC cluster 174 — Tezzeret's counter when the target has the types.
+      case 'counterIfTargetTypes': {
+        if (!state || !targetId) break;
+        const hit = findPermanent(state, targetId);
+        const tl = hit ? effectiveTypeLine(hit.card, computeStatics(state)).toLowerCase() : '';
+        if (hit && e.types.every(t => new RegExp(`\\b${t}\\b`).test(tl))) out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType: e.counterType, amount: e.amount });
+        break;
+      }
+      case 'uncounterableThisTurn':
+        out.push({ type: 'GRANT_UNCOUNTERABLE_THIS_TURN', controller, types: e.types, sourceName: sourceCard?.name || null });
+        break;
       // EDHREC cluster 172 — the source's own untap, named (Tergrid's Lantern).
       case 'untapNamed':
         if (sourceCard?.instanceId && namesCard(e.name, sourceCard)) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });

@@ -18,6 +18,9 @@ export const spellCantBeCountered = (state, item) => {
   const isSpell = !item.isTrigger && !item.isAbility && !card.isTrigger && !card.isAbility;
   if (!isSpell) return null;
   if (item.cantBeCountered) return { source: item.cantBeCounteredBy || null, reason: 'stamp' };
+  // EDHREC cluster 174 — the turn's shield (Domri, Veil of Summer).
+  const turnShield = (state.uncounterableThisTurn?.[item.controller] || []).find(g => uncounterableTypesMatch(g.types, card.typeLine));
+  if (turnShield) return { source: turnShield.source, reason: 'turn' };
   if (printedCantBeCountered(card)) return { source: null, reason: 'printed' };
   const seat = item.controller;
   if (!seat) return null;
