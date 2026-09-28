@@ -423,8 +423,12 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   return { state: sacrificed?orderSimultaneousTriggers(res.state,previousStack):res.state, fired: [...fired, ...(res.fired || [])], stacked: [...stacked, ...(res.stacked || [])] };
 };
 
+const EXILED_FROM_BATTLEFIELD = /^whenever a creature is exiled from the battlefield$/i;
 const observesLeavesBattlefield = (listener, listenerController, event, state) => {
   if(event.subject?.phasedOut)return false;
+  // EDHREC cluster 179 — Soulherder watches exile, not every departure.
+  if(compileAbilities(listener).some(a=>a.kind==='triggered'&&EXILED_FROM_BATTLEFIELD.test(a.trigger||'')))
+    return matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).length>0;
   if(matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(departureReturnShape))return true;
   if(compileAbilities(listener).some(a=>counterStorageShape(a)?.kind==='storeDepartedCounters'))return matchTriggeredAbilities(listener,'leavesBattlefield',{state,controller:listenerController,subjectController:event.controller,subject:event.subject,...event.payload}).some(a=>counterStorageShape(a)?.kind==='storeDepartedCounters');
   const text = withoutEmblemQuotes(listener.rulesText);
@@ -1123,6 +1127,16 @@ const ringListenerMatches = (listener, side, event, state, eventType) => {
 };
 
 export const NON_OWNER_CONTROL_SUFFIX = '_non_owner_control';
+// EDHREC cluster 179 — Dark Depths' state trigger (engine/sba.js).
+export const NO_COUNTERS_SUFFIX = '_no_counters';
+/** The counter kind a permanent's "When … has no <kind> counters on it" names, or null. */
+export const noCountersTriggerType = card => {
+  for (const line of String(card?.rulesText || '').split('\n')) {
+    const m = /^when (?:this (?:creature|permanent|artifact|land|enchantment)|.+?) has no ([\w+/-]+) counters on it,/i.exec(line.trim());
+    if (m) return m[1].toLowerCase();
+  }
+  return null;
+};
 
 export const EVENT_CATALOG = {
   // EDHREC cluster 131 — "Whenever the Ring tempts you" (Nazgûl, Ringwraiths)
@@ -1784,6 +1798,19 @@ export const EVENT_CATALOG = {
     stackName: card => `${card.name} Control Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} controls "${event.subject?.name}", which they don't own — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // EDHREC cluster 179 — Dark Depths: "When Dark Depths has no ice counters
+  // on it" (CR 603.8), raised by the state-based check while it has none and
+  // its trigger is not already on the stack — the {3} removal, a Hexmage, a
+  // Thespian's Stage copy.
+  noCounters: {
+    mode: 'observed', checkSubject: true, forceStack: true,
+    selfMatches: card => !!noCountersTriggerType(card),
+    observes: () => false,
+    idSuffix: NO_COUNTERS_SUFFIX,
+    stackName: card => `${card.name} State Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" has no ${noCountersTriggerType(event.subject) || ''} counters — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
   // …and Coveted Jewel's "Whenever one or more creatures an opponent controls
   // attack you and aren't blocked": once per defending player once blocks are

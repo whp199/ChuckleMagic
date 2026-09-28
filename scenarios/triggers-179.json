@@ -1,0 +1,99 @@
+{
+ "name": "triggers-179",
+ "note": "EDHREC cluster 179 \u2014 triggers through the real table: Contagion Engine enters and puts a -1/-1 counter on each creature AI controls.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  {
+   "id": "player",
+   "kind": "human"
+  },
+  {
+   "id": "ai",
+   "kind": "ai",
+   "personaId": "chandra"
+  },
+  {
+   "id": "ai2",
+   "kind": "ai",
+   "personaId": "jace"
+  },
+  {
+   "id": "ai3",
+   "kind": "ai",
+   "personaId": "liliana"
+  }
+ ],
+ "player": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai": {
+  "library": [
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain"
+  ]
+ },
+ "ai2": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai3": {
+  "library": [
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest"
+  ]
+ }
+}

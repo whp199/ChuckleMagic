@@ -40,7 +40,7 @@ describe('the auto-answer reads the engine’s keep-sacrifice policy', () => {
     expect(CODE).toMatch(
       // EDHREC — the pool takes the request's nontoken flag (Accursed Marauder),
       // and (cluster 155) its "greatest" restriction (Crackling Doom).
-      /const pool = sacrificePool\(s\.playerBattlefield, req\.filter \|\| 'creature', \{ nontoken: !!req\.nontoken, staticsMap:computeStatics\(s\), greatest: req\.greatest, state: s \}\);\s*handleCompleteKeepSacrifice\(keepSacrificePolicy\(pool, req\)\);/
+      /const pool = sacrificePool\(s\.playerBattlefield, req\.filter \|\| 'creature', \{ nontoken: !!req\.nontoken, exceptId: req\.exceptId \|\| null, staticsMap:computeStatics\(s\), greatest: req\.greatest, state: s \}\);\s*handleCompleteKeepSacrifice\(keepSacrificePolicy\(pool, req\)\);/
     );
   });
 

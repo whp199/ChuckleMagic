@@ -27,7 +27,9 @@ describe('Woe Strider escape costs and counters', () => {
     expect(paid[`${side}Exile`].map(c => c.instanceId)).toEqual(exileIds);
     expect(Object.values(paid[`${side}ManaPool`]).reduce((a,b) => a+b, 0)).toBe(0);
     const done = resolve(paid), source = done[`${side}Battlefield`].find(c => c.name === 'Woe Strider');
-    expect(source.counters).toEqual({ '+1/+1': 2 }); expect(source.escaped).toBeUndefined();
+    // EDHREC cluster 179 — the permanent remembers it escaped (Uro's "unless
+    // it escaped"); the stamp still goes with any zone change (below).
+    expect(source.counters).toEqual({ '+1/+1': 2 }); expect(source.escaped).toBe(true);
     expect(done[`${side}Battlefield`].find(c => c.isToken)).toMatchObject({ name: 'Goat Token', power: 0, toughness: 1 });
     const death = applyMutations(done, [{ type: 'MOVE_CARD', cardId: source.instanceId, to: 'graveyard' }], side);
     const returnee = death[`${side}Graveyard`].find(c => c.instanceId === source.instanceId);

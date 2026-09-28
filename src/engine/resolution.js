@@ -323,8 +323,18 @@ const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, pr
 // EDHREC cluster 135 — the abilities a trigger item resolves: a collapsed
 // modal mode (its `modeSlice`) is the item's own ability; any other trigger
 // is matched against its printed text again, as it always was.
-const triggerAbilitiesFor = (card, item, ctxForMatch) => card.ability?.modeSlice ? [card.ability]
-  : matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, ctxForMatch);
+const triggerAbilitiesFor = (card, item, ctxForMatch) => {
+  if (card.ability?.modeSlice) return [card.ability];
+  const matched = matchTriggeredAbilities(card.originalCard, item.triggerContext.eventType, ctxForMatch);
+  // EDHREC cluster 179 — a wrapper stamped with ONE of several abilities the
+  // event matched resolves that one: Uro's "sacrifice it unless it escaped"
+  // was resolved as its other entry trigger's draw and land.
+  if (card.ability && matched.length > 1) {
+    const own = matched.filter(a => a === card.ability || (a.raw && a.raw === card.ability.raw));
+    if (own.length) return own;
+  }
+  return matched;
+};
 
 const resolveLookPick = (state, shape, side, sourceName) => {
   const Z = { lib: zoneKey(side, 'Library'), hand: zoneKey(side, 'Hand'), field: zoneKey(side, 'Battlefield'), label: labelFor(side) };
@@ -937,7 +947,7 @@ const edictWithReturn = (muts, shape, controller, sourceCardName) => {
  */
 export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) => {
   const picked = new Set(pickedIds || []);
-  const pool = sacrificePool(state.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken, staticsMap: computeStatics(state), greatest: req.greatest, state });
+  const pool = sacrificePool(state.playerBattlefield, req.filter || 'creature', { nontoken: !!req.nontoken, exceptId: req.exceptId || null, staticsMap: computeStatics(state), greatest: req.greatest, state });
   // 0.6.7 M2 — Archfiend's picks what stays; "sacrifices a creature of their
   // choice" picks what goes, and reading one as the other sacrifices the board.
   const doomed = Number.isFinite(req.sacrifice) ? pool.filter(c => picked.has(c.instanceId)) : pool.filter(c => !picked.has(c.instanceId));
@@ -955,7 +965,7 @@ export const completeTwoSeatKeepSacrifice = (state, req, pickedIds, ctx = {}) =>
 
 /** What a seat may give up, and how many of them go. */
 const keepSacrificeFor = (state, seat, shape) => {
-  const pool = sacrificePool(state[zoneKey(seat, 'Battlefield')] || [], shape.filter, { nontoken: !!shape.nontoken, staticsMap:computeStatics(state), greatest: shape.greatest, state });
+  const pool = sacrificePool(state[zoneKey(seat, 'Battlefield')] || [], shape.filter, { nontoken: !!shape.nontoken, exceptId: shape.exceptId || null, staticsMap:computeStatics(state), greatest: shape.greatest, state });
   return { pool, going: sacrificeCountFor(shape, pool.length) };
 };
 
@@ -1026,6 +1036,7 @@ const keepSacrificeDecide = (shape, sourceCardName) => (state, seat) => {
     filter: shape.filter,
     ...(shape.nontoken ? { nontoken: true } : {}),
     ...(shape.greatest ? { greatest: shape.greatest } : {}),
+    ...(shape.exceptId ? { exceptId: shape.exceptId } : {}),
     // EDHREC cluster 136 — what runs after the sacrifice (Kefka's transform),
     // for the table's two-seat completion.
     ...(shape.after?.length || shape.returnAfter ? { payload: { ...(shape.after?.length ? { after: shape.after } : {}),
@@ -4069,7 +4080,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         : printedKs;
       // 0.6.7 M2 — the shared pool answer, and the filter is not always
       // `creature`: Earth-Cult Elemental says `permanent`.
-      const shape = { ...ks, filter: ks.filter || 'creature' };
+      const shape = { ...ks, filter: ks.filter || 'creature', ...(ks.another && card.originalCard?.instanceId ? { exceptId: card.originalCard.instanceId } : {}) };
       const sourceCardName = card.originalCard.name;
       // The PRINTED SUBJECT decides who answers — see the note above
       // `KEEP_SACRIFICE_KEY` for why it is read here and not off the atom's

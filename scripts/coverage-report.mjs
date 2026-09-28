@@ -108,7 +108,7 @@ const probeStateFor = (ability, baseState, source = null) => {
   };
   // EDHREC cluster 165 — a discard or sacrifice trigger's "that card" lies in
   // a graveyard when the trigger resolves; the probe's subject is the card.
-  if (source && (ability?.effects || []).some(e => ['exileSubjectFromGraveyard', 'putSubjectFromGraveyard'].includes(e.kind))) baseState = {
+  if (source && (ability?.effects || []).some(e => ['exileSubjectFromGraveyard', 'putSubjectFromGraveyard', 'toLibraryBottom'].includes(e.kind))) baseState = {
     ...baseState, playerGraveyard: [...baseState.playerGraveyard, source]
   };
   // EDHREC cluster 161 — The Scarab God's delayed return reads the card in

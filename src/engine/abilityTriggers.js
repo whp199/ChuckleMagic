@@ -54,6 +54,9 @@ const EVENT_PATTERNS = [
   // combat "one or more creatures an opponent controls attack you and aren't
   // blocked" (engine/combatDeclarations.js) — ahead of the attack rows.
   [/^when a player other than (?:this creature|this permanent|this artifact)['’]s owner controls it$/i, 'nonOwnerControl'],
+  // EDHREC cluster 179 — Dark Depths' state trigger: "When Dark Depths has
+  // no ice counters on it" (engine/sba.js raises it).
+  [/^[Ww]hen (?:this (?:creature|permanent|artifact|land|enchantment)|[A-Z][^,]*?) has no [\w+/-]+ counters on it$/, 'noCounters'],
   [/^whenever one or more creatures an opponent controls attack you and aren['’]?t blocked$/i, 'unblockedOnYou'],
   // EDHREC cluster 168 — "Whenever one or more [creature] cards leave your
   // graveyard" (Teval, Insidious Roots): one event per batch per graveyard.
@@ -155,6 +158,8 @@ const EVENT_PATTERNS = [
   // 0.6.6 L2 — BEFORE the dies rule, which would otherwise never see it: a
   // leave clause has no "dies" in it, but the etb rule below matches the bare
   // word "battlefield" in some wordings, so order still matters.
+  // EDHREC cluster 179 — Soulherder: a creature's departure into exile.
+  [/^whenever a creature is exiled from the battlefield$/i, 'leavesBattlefield'],
   [/\bleaves the battlefield\b/i, 'leavesBattlefield'],
   // 0.7.20 ZE — the PLURAL batch wording: "Whenever one or more other
   // creatures die" (Morbid Opportunist). This engine emits `dies` per
@@ -537,6 +542,11 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 178 — City of Traitors: a land its controller played, not itself.
   if(eventType==='landPlayed'&&/^when(?:ever)? you play another land$/i.test(ability.trigger||''))
     return subjectController===controller&&!!subject&&subject.instanceId!==card.instanceId;
+  // EDHREC cluster 179 — Soulherder: any creature, into exile.
+  if(eventType==='leavesBattlefield'&&/^whenever a creature is exiled from the battlefield$/i.test(ability.trigger||''))
+    return (ctx.departureZone??ctx.payload?.departureZone)==='exile'&&!!subject&&/\bcreature\b/i.test(subject.lastKnownTypeLine||typeOf(subject,ctx.state));
+  // EDHREC cluster 179 — Dark Depths: its own counters ran out.
+  if(eventType==='noCounters')return subject?.instanceId===card.instanceId;
   // EDHREC cluster 178 — Baral: the counter was its controller's.
   if(eventType==='spellCountered')return subjectController===controller;
   if(eventType==='countersPlaced'){

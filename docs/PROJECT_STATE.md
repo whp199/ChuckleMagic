@@ -10,6 +10,17 @@ and 1,791/1,823. The live top 3,000 reads 2,615/3,000 and 5,131/5,916.
 Publication status is in release/STATUS-0.38.0.md. Next: clusters 179–183
 → 0.39.0.
 
+**Development checkpoint after 0.38.0: cluster 179 — triggers
+(2026-09-28).** [The milestone](milestones/edhrec-triggers-179.md): Creeping
+Bloodsucker, Knuckles the Echidna, Korvold's "sacrifice another permanent",
+Contagion Engine, Murderous Rider, Uro's escape check (and the stamped
+trigger it resolved wrongly), Dark Depths' state trigger and Marit Lage,
+Twenty-Toed Toad, Soulherder.
+
+Validation: 12,820 passing tests plus one expected failure across 705 files
+(9 new). The fixed audit reads 981/1,000 and 1,791/1,823; the live top
+3,000 reads 2,617/3,000 and 5,141/5,916. Drive: scripts/drive-triggers-179.mjs.
+
 **Development checkpoint after 0.37.0: cluster 178 — combat restrictions
 and small triggers (2026-09-28).** [The milestone](milestones/edhrec-restrictions-178.md):
 conditional attack/block restrictions (Wayward Swordtooth, Topiary

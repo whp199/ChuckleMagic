@@ -166,7 +166,11 @@ describe('Collective Effort targets and ordered modes',()=>{
   expect(modalMutations(modal,[2],{state:setup(),controller:'player',sourceCard:card(name),targetId:'not_a_seat'})).toEqual([]);
  });
  it('does not claim unserved changes to the counter-player template',()=>{
-  for(const text of ['Put two +1/+1 counters on each creature target player controls.','Put a charge counter on each artifact target player controls.'])expect(parseEffectAtoms(text).some(a=>a.kind==='unparsed')).toBe(true);
+  // EDHREC cluster 179 — the template takes any count and kind of counter on
+  // each CREATURE the target player controls (Contagion Engine's -1/-1,
+  // edhrec-triggers-179); another permanent type is still refused.
+  expect(parseEffectAtoms('Put two +1/+1 counters on each creature target player controls.')).toEqual([expect.objectContaining({kind:'playerCreatureCounters',counterType:'+1/+1',amount:2})]);
+  expect(parseEffectAtoms('Put a charge counter on each artifact target player controls.').some(a=>a.kind==='unparsed')).toBe(true);
   expect(compiledSpellTargetSpec({name:'Counter template',typeLine:'Sorcery',rulesText:'Put a +1/+1 counter on each creature target player controls.'})).toMatchObject({zone:'players'});
  });
 });

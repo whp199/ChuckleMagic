@@ -207,7 +207,9 @@ const NUMBER_WORDS = {
   a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
   seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
   thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
-  eighteen: 18, nineteen: 19, twenty: 20, x: 'X'
+  eighteen: 18, nineteen: 19, twenty: 20,
+  // EDHREC cluster 179 — Knuckles the Echidna's "thirty or more artifacts".
+  thirty: 30, forty: 40, fifty: 50, x: 'X'
 };
 
 /** "three" | "3" | "X" -> 3 | 'X'. Returns null when it isn't a count. */
@@ -221,7 +223,7 @@ export const toCount = (word) => {
 
 // Longest-first: an alternation that lists `six` before `sixteen` matches the
 // prefix and leaves "teen" behind.
-const COUNT_RE = '(\\d+|a|an|one|two|three|four|five|sixteen|seventeen|eighteen|nineteen|six|seven|eight|nine|thirteen|fourteen|fifteen|ten|eleven|twelve|twenty|X)';
+const COUNT_RE = '(\\d+|a|an|one|two|three|four|five|sixteen|seventeen|eighteen|nineteen|six|seven|eight|nine|thirteen|fourteen|fifteen|ten|eleven|twelve|twenty|thirty|forty|fifty|X)';
 
 /**
  * 0.6.4 J3b — peel a trailing "…, where X is <definition>" off a target phrase.
@@ -3263,9 +3265,11 @@ const EFFECT_TEMPLATES = [
     // EDHREC cluster 146 — "on that creature": the ability's own target (Scythecat Cub's branch).
     build: m => ({kind:'doubleCounters',scope:/^each/i.test(m[1])?'ownCreatures':/^that/i.test(m[1])?'thatTarget':'self'})
   },
+  // EDHREC cluster 179 — any count and kind (Contagion Engine's "a -1/-1
+  // counter on each creature target player controls").
   {
-    re: /^put a \+1\/\+1 counter on each creature target player controls\.?$/i,
-    build: () => ({kind:'playerCreatureCounters',targetPlayer:true,counterType:'+1/+1',amount:1})
+    re: /^put (a|an|one|two|three|\d+) ([+-]\d+\/[+-]\d+|[a-z]+) counters? on each creature target player controls\.?$/i,
+    build: m => ({kind:'playerCreatureCounters',targetPlayer:true,counterType:m[2].toLowerCase(),amount:toCount(m[1])??1})
   },
   {
     re: /^put (a|an|one|two|three|four|\d+) ([\w+/-]+) counters? on each of up to (one|two|three|four|\d+) target creatures\.?$/i,
@@ -3483,6 +3487,14 @@ const EFFECT_TEMPLATES = [
   {
     re: /^sacrifice (one|two|three|\d+) (land|creature|artifact|enchantment|permanent)s?\.?$/i,
     build:m=>({kind:'keepSacrifice',sacrifice:toCount(m[1]),filter:m[2].toLowerCase(),scope:'own'})
+  },
+  // EDHREC cluster 179 — "sacrifice another permanent" (Korvold, Fae-Cursed
+  // King), "sacrifice a creature other than this creature" and the bare
+  // "sacrifice a creature": one of its controller's own, never the source
+  // when the sentence says so.
+  {
+    re: /^sacrifice (a|an|another) (land|creature|artifact|enchantment|permanent)( other than this (?:creature|permanent|artifact|enchantment))?\.?$/i,
+    build:m=>({kind:'keepSacrifice',sacrifice:1,filter:m[2].toLowerCase(),scope:'own',...(/^another$/i.test(m[1])||m[3]?{another:true}:{})})
   },
   {
     re: /^(?:that player|each opponent) chooses up to (one|two|three|\d+) creatures? they control, then sacrifices the rest\.?$/i,
@@ -6552,6 +6564,10 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'libraryEmpty') return 'your library has no cards in it';
   if (condition.kind === 'notAttackedThisTurn') return 'you did not attack this turn';
   if (condition.kind === 'kicked') return 'this spell was kicked';
+  if (condition.kind === 'notEscaped') return 'it did not escape';
+  if (condition.kind === 'anyOf') return (condition.of || []).map(c => conditionDescription(c)).join(' or ');
+  if (condition.kind === 'selfCountersTotal') return `it has ${condition.min} or more counters`;
+  if (condition.kind === 'handAtLeast') return `you have ${condition.min} or more cards in hand`;
   if (condition.kind === 'exiledCardType') return `the exiled card was a ${condition.type} card`;
   if (condition.kind === 'countAtLeast') return condition.phrase;
   if (condition.kind === 'selfTapped') return 'it is tapped';
@@ -6598,6 +6614,17 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'libraryEmpty') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).length === 0;
   // EDHREC cluster 177 — "If this spell was kicked, …" (Orim's Chant).
   if (condition.kind === 'kicked') return !!sourceCard?.isKicked;
+  // EDHREC cluster 179 — Uro's escape, the Toad's two ways to win.
+  if (condition.kind === 'notEscaped') {
+    const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
+    return !(live || sourceCard)?.escaped;
+  }
+  if (condition.kind === 'anyOf') return (condition.of || []).some(c => evaluateCondition(state, c, controller, sourceCard));
+  if (condition.kind === 'selfCountersTotal') {
+    const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
+    return Object.values(normalizeCounters(live || sourceCard || {})).reduce((n, v) => n + (Number(v) || 0), 0) >= condition.min;
+  }
+  if (condition.kind === 'handAtLeast') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Hand')] || []).length >= condition.min;
   // EDHREC cluster 177 — "unless you attacked this turn" (Chart a Course).
   if (condition.kind === 'notAttackedThisTurn') return !!state && !(Number(state.attackedWithThisTurn?.[asSeat(controller, 'ai')]) > 0);
   // EDHREC cluster 60 — the exiled card is the rung's to know (resolution.js
@@ -6789,6 +6816,26 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 177 — "Then discard a card unless you attacked this turn" (Chart a Course).
   if (/^then discard a card unless you attacked this turn\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'notAttackedThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
+  // EDHREC cluster 179 — Creeping Bloodsucker: "You gain life equal to the
+  // damage dealt this way" — the damage the sentence before it dealt.
+  if (/^you gain life equal to the damage dealt this way\.?$/i.test(sentence)) return [{ kind: 'gainLifeFromDamage', raw: sentence }];
+  // EDHREC cluster 179 — Murderous Rider: "put it on the bottom of its owner's library".
+  if (/^put (?:it|this creature|this card) on the bottom of its owner['’]s library\.?$/i.test(sentence)) return [{ kind: 'toLibraryBottom', raw: sentence }];
+  // EDHREC cluster 179 — Uro: "sacrifice it unless it escaped".
+  if (/^sacrifice (?:it|this creature) unless it escaped\.?$/i.test(sentence))
+    return [{ kind: 'conditional', condition: { kind: 'notEscaped' }, then: [{ kind: 'sacrificeSelf', raw: sentence }], raw: sentence }];
+  // EDHREC cluster 179 — Twenty-Toed Toad: "you win the game if there are
+  // twenty or more counters on it or you have twenty or more cards in hand".
+  { const toad = sentence.match(/^you win the game if there are (\w+) or more counters on it or you have (\w+) or more cards in hand\.?$/i);
+    if (toad && Number.isFinite(toCount(toad[1])) && Number.isFinite(toCount(toad[2])))
+      return [{ kind: 'conditional', condition: { kind: 'anyOf', of: [{ kind: 'selfCountersTotal', min: toCount(toad[1]) }, { kind: 'handAtLeast', min: toCount(toad[2]) }] },
+        then: [{ kind: 'winGame', raw: sentence }], raw: sentence }]; }
+  // EDHREC cluster 179 — a NAMED token: "create Marit Lage, a legendary
+  // 20/20 black Avatar creature token with flying and indestructible".
+  { const named = sentence.match(/^create ([A-Z][\w'-]+(?: [A-Z][\w'-]+)*), an? (legendary )?([^.]+ creature token[^.]*)\.?$/);
+    const spec = named && parseTokenSpec(`create a ${named[3]}`);
+    if (spec?.kind === 'token' && spec.subtype && spec.amount === 1)
+      return [{ ...spec, name: named[1], ...(named[2] ? { typeLine: `Legendary Token Creature — ${spec.subtype}` } : {}), raw: sentence }]; }
   // EDHREC cluster 177 — Orim's Chant: "Target player can't cast spells this
   // turn", and its kicker rider "creatures can't attack this turn" (any rider
   // the kicker gates that is not an "instead" is read the same way).
@@ -8456,6 +8503,11 @@ export const parseEffectAtoms = (right) => {
     folded.splice(kickIdx, 1);
     return folded;
   }
+  // EDHREC cluster 179 — Dark Depths: "sacrifice it. If you do, create Marit
+  // Lage …" — a MANDATORY self-sacrifice; its "if you do" asks nothing and
+  // follows the sacrifice when it happened.
+  const selfSac = atoms.findIndex((a, i) => a.kind === 'sacrificeSelf' && !a.optional && atoms[i + 1]?.kind === 'ifYouDo');
+  if (selfSac !== -1) return atoms.map((a, i) => i === selfSac + 1 ? { kind: 'afterSelfSacrifice', then: a.then, raw: a.raw } : a);
   return atoms;
 };
 
@@ -12249,10 +12301,11 @@ export const survivorWipeShape = (ability) => {
   return { atom: e[0], after: e.slice(1) };
 };
 
-export const sacrificePool = (cards, filter = 'creature', { nontoken = false, staticsMap = null, greatest = null, state = null } = {}) => {
+export const sacrificePool = (cards, filter = 'creature', { nontoken = false, staticsMap = null, greatest = null, state = null, exceptId = null } = {}) => {
   // EDHREC cluster 130 — "a creature token of their choice" (Sheoldred's Edict).
   const tokenOnly = / token$/.test(String(filter)), types = String(filter).replace(/ token$/, '');
-  const pool = (cards || []).filter(c => !c.phasedOut && !cantBeSacrificed(c) &&
+  // EDHREC cluster 179 — "sacrifice ANOTHER permanent" (Korvold): never the source.
+  const pool = (cards || []).filter(c => !c.phasedOut && !cantBeSacrificed(c) && (!exceptId || c.instanceId !== exceptId) &&
     // EDHREC — "a nontoken creature of their choice" (Accursed Marauder).
     !(nontoken && c.isToken) && !(tokenOnly && !c.isToken) &&
     // EDHREC cluster 123 — "a creature or planeswalker" (Vraska's Fall).
@@ -15024,6 +15077,20 @@ export const toMutations = (ability, ctx = {}) => {
         if (hit && e.types.every(t => new RegExp(`\\b${t}\\b`).test(tl))) out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: e.power, tempToughness: e.toughness, flags: [], protection: [] });
         break;
       }
+      // EDHREC cluster 179 — Creeping Bloodsucker: the life the damage before it took.
+      case 'gainLifeFromDamage': {
+        const dealt = out.filter(m => m.type === 'CHANGE_LIFE' && m.isDamage && m.amount < 0).reduce((n, m) => n - m.amount, 0);
+        if (dealt > 0) out.push({ type: 'CHANGE_LIFE', target: controller, amount: dealt });
+        break;
+      }
+      // EDHREC cluster 179 — Murderous Rider: the spell's target, else the
+      // trigger's subject (its own card, in the graveyard it died into).
+      case 'toLibraryBottom': {
+        const id = targetId || ctx.subject?.instanceId || sourceCard?.instanceId;
+        if (id && state && [...allOf(state, 'Battlefield'), ...allOf(state, 'Graveyard')].some(c => c.instanceId === id))
+          out.push({ type: 'MOVE_CARD', cardId: id, to: 'library', position: 'bottom' });
+        break;
+      }
       // EDHREC cluster 177 — Orim's Chant: the target player alone is locked.
       case 'forbidPlayerCasts': {
         const seat = state && liveSeats(state).includes(targetId) ? targetId : null;
@@ -17321,6 +17388,11 @@ export const toMutations = (ability, ctx = {}) => {
       // where the game ends, and the probe only asks whether this emits.
       case 'winGame':
         out.push({ type: 'WIN_GAME', winner: controller, sourceName: sourceCard?.name });
+        break;
+      // EDHREC cluster 179 — what follows a self-sacrifice that happened.
+      case 'afterSelfSacrifice':
+        if (sourceCard?.instanceId && out.some(m => m.type === 'MOVE_CARD' && m.sacrifice && m.cardId === sourceCard.instanceId))
+          out.push(...toMutations({ effects: e.then || [] }, ctx));
         break;
       case 'loseGame': {
         // EDHREC cluster 144 — the players the source attacked this turn,
