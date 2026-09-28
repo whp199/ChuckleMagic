@@ -13,11 +13,12 @@ import { protectionFrom, protectionBlocksSource } from './targeting';
 import { cardColors } from './colors';
 import { isClass, classLevelOf } from './classLevels';
 import { liveStationText } from './station';
-import { computeStatics } from './statics';
+import { computeStatics, hasLostAllAbilities } from './statics';
+import { triggerSuppressions } from './triggerSuppressionShape';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import {scopedTriggerDoublers,hasScopedTriggerDoubler} from './triggerDoublerShape';
 import {getStats} from '../services/rules';
-import { zoneKey, asSeat, seatsOf, findPermanent, seatOfPermanent } from './seats';
+import { zoneKey, asSeat, seatsOf, liveSeats, findPermanent, seatOfPermanent } from './seats';
 // Replacement effects (CR 614). 0.5.0 B1.
 //
 // Deferred from 0.4.0, 0.4.2 and 0.4.3, each time as "structural work that
@@ -1105,9 +1106,28 @@ const causeApplies = (doubler, event, doublerSide) => {
   return doubler.types.some(t => t === 'permanent' || line.includes(t));
 };
 
+// A grouped "one or more" trigger survives if any contributing cause remains
+// unsuppressed. Entry uses the post-entry board; death uses the caller's
+// look-back board, including a suppressor dying in the same batch.
+export const triggerIsSuppressed = (state, listener, side, event, statics = null) => {
+  if (Array.isArray(event?.causes)) return event.causes.length > 0 && event.causes.every(cause => triggerIsSuppressed(state, listener, side, cause, statics));
+  const type = event?.type === 'landfall' ? 'etb' : event?.type === 'leavesBattlefield' && event.payload?.departureZone === 'graveyard' ? 'dies' : event?.type;
+  if (!['etb', 'dies'].includes(type) || !event.subject) return false;
+  statics ||= computeStatics(state);
+  const line = event.subject.lastKnownTypeLine || effectiveTypeLine(event.subject, statics);
+  const permanent = (state[zoneKey(side, 'Battlefield')] || []).some(c => sameObject(c, listener));
+  return liveSeats(state).some(controller => (state[zoneKey(controller, 'Battlefield')] || []).some(source =>
+    !source.phasedOut && !hasLostAllAbilities(statics, source) && triggerSuppressions(source).some(rule =>
+      rule.events.includes(type) && (!rule.opponentsPermanents || controller !== side && permanent) &&
+      rule.types.some(t => t === 'permanent' || new RegExp(`\\b${t}\\b`, 'i').test(line)))));
+};
+
 export const extraTriggerTimes = (state, listener, side, event = null, statics = null) => {
   if (!listener) return 0;
   statics ||= computeStatics(state);
+  // Every consumer adds this adjustment to the original instance. -1
+  // suppresses that instance, regardless of any applicable doublers.
+  if (triggerIsSuppressed(state, listener, side, event, statics)) return -1;
   // The cause family first: it has no creature-listener requirement.
   let causeExtra = 0;
   (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).forEach(source => {
@@ -1286,6 +1306,7 @@ export const entryCounterGrantOf = (line) => {
 
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
+  if (triggerSuppressions(card).length) return true;
   // EDHREC cluster 127 — instead of the graveyard (graveyardReplacement.js).
   if (text.split('\n').some(line => graveyardReplacementLine(line.trim(), card))) return true;
   if (text.split('\n').some(line => entryCounterGrantOf(line))) return true;

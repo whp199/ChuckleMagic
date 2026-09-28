@@ -117,7 +117,7 @@ describe('the untap-all class form', () => {
     expect(spell.effects).toEqual([{ kind: 'untapAll', filter: 'nonland permanents', raw: expect.any(String) }]);
     const muts = toMutations(spell, { controller: 'player', sourceCard: reversal('player'), state: s });
     expect(muts.filter(m => m.type === 'TAP_UNTAP_CARD').map(m => m.cardId).sort()).toEqual(['player_b', 'player_rock']);
-    expect(muts.at(-1)).toEqual({ type: 'LOG_MESSAGE', message: 'PLAYER untaps "Mana Rock", "Bear b".' });
+    expect(muts.at(-1)).toEqual({ type: 'LOG_MESSAGE', message: 'PLAYER resolves an untap instruction for "Mana Rock", "Bear b".' });
     const creatures = compileAbilities(perm('player', 'x', 'Test', 'Instant', { rulesText: 'Untap all creatures you control.' })).find(a => a.kind === 'spell');
     expect(creatures.effects[0]).toMatchObject({ kind: 'untapAll', filter: 'creatures' });
     expect(toMutations(creatures, { controller: 'player', sourceCard: reversal('player'), state: s }).filter(m => m.type === 'TAP_UNTAP_CARD').map(m => m.cardId)).toEqual(['player_b']);

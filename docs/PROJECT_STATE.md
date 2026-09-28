@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.41.0: cluster 197 — trigger suppression
+(2026-09-28).** [The milestone](milestones/edhrec-suppression-197.md): Torpor
+Orb, Hushbringer, Doorkeeper Thrull and Elesh Norn share cause-based suppression
+across all seats, registry paths and trigger doublers. 13,051 passing tests
+plus one expected failure; browser and fresh four-seat Practice checks pass
+with zero stalls or validator refusals. All coverage comparisons have no
+regressions. Next: cluster 198, then 0.42.0.
+
 **Development checkpoint after 0.41.0: cluster 196 — stun-counter untaps
 (2026-09-28).** [The milestone](milestones/edhrec-stun-196.md): shared stun
 replacement for untap steps, effects, control changes and costs; actual-untap

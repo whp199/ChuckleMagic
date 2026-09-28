@@ -1,0 +1,89 @@
+{
+  "name": "suppression-197",
+  "note": "Torpor Orb suppresses the creature entry and every matching observer until it leaves.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "hand": [
+      "Elvish Visionary",
+      "Naturalize",
+      "Elvish Visionary"
+    ],
+    "mana": {
+      "G": 6
+    },
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ],
+    "battlefield": [
+      "Soul Warden"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ],
+    "battlefield": [
+      "Torpor Orb"
+    ]
+  },
+  "ai3": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}

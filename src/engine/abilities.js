@@ -37,6 +37,7 @@ import {commanderHandShape} from './commanderHandShape';
 import {departureReturnShape} from './departureReturnShape';
 import {graveyardTriggerAbility,graveyardArrivalEffect} from './graveyardTriggerShape';
 import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape';
+import {triggerSuppressionOf} from './triggerSuppressionShape';
 import {damageTokenAtom, damageTokenGrant} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
 import {entryAttachmentShape} from './entryAttachmentShape';
@@ -10396,7 +10397,7 @@ const classifyClause = (clause, card, index) => {
   }
   // 0.8.0 S7 — the untap-step statics (Mana Vault, the Monoliths, Bender's
   // Waterskin), claimed where gameEngine's untap step reads them.
-  if (staysTappedServed(clause) || untapsOnOthersServed(clause)) {
+  if (staysTappedServed(clause) || untapsOnOthersServed(clause) || triggerSuppressionOf(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // EDHREC cluster 61 — Moraug's per-attack anthem (statics.js's scan reads

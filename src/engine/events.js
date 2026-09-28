@@ -75,7 +75,7 @@ import { cardColors } from './colors';
 import { extortTriggersFor } from './extort';
 import { myriadTriggersFor } from './myriad';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
-import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
+import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler,triggerIsSuppressed } from './replacements';
 import {hasScopedTriggerDoubler} from './triggerDoublerShape';
 import {grantedAnnihilatorTriggersFor} from './annihilatorGrants';
 import {powerTriggerDoublerOf} from './powerStaticShape';
@@ -2276,8 +2276,8 @@ const emitCardEvent = (state, event, ctx = {}) => {
   const lookback = ctx.eventBattlefieldState || (['dies', 'leavesBattlefield','sacrificed'].includes(event.type) && ctx.beforeBattlefieldState
     ? ctx.beforeBattlefieldState : state);
   const silencedMap = computeStatics(lookback);
-  const silenced = (c) => {
-    if(c.phasedOut||hasLostAllAbilities(silencedMap,c))return true;
+  const silenced = (c, side = event.controller) => {
+    if(c.phasedOut||hasLostAllAbilities(silencedMap,c)||triggerIsSuppressed(lookback,c,side,event,silencedMap))return true;
     const relevant=compileAbilities(c).filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes(event.type));
     // A readable inactive mode/chapter is a definite no. Letting the broad
     // text fallback see it creates phantom triggers from unchosen modes.
@@ -2410,7 +2410,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
       });
       [...sideField, ...graveyardListeners].forEach(listener => {
         if (subject && listener.instanceId === subject.instanceId) return;
-        if (silenced(listener)) return;
+        if (silenced(listener, side)) return;
 
         // Intervention ("unless … pays"): the event's ACTOR chooses. The player
         // gets a modal via state.pendingTaxRequests; the AI pays only when its
@@ -2688,7 +2688,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
     const crossUnknown = [];
     others.forEach(other => {
       (updated[zoneKey(other, 'Battlefield')] || [])
-        .filter(c => !c.attachedToPlayer && !silenced(c) &&
+        .filter(c => !c.attachedToPlayer && !silenced(c, other) &&
           !hasRegisteredTrigger(event.type, c) &&
           eachRe.test(c.rulesText || ''))
         .forEach(c => {
