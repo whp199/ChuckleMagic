@@ -241,10 +241,11 @@ describe('138: base sets (layer 7b)', () => {
 });
 
 describe('138: the attach sentence the audit half reads', () => {
-  it('names the three partial sentences, and none of the served ones', () => {
-    for (const name of ['Colossus Hammer', 'Eldrazi Conscription', 'Dance of the Dead'])
+  // EDHREC cluster 169 — Colossus Hammer's "loses flying" is read now.
+  it('names the two partial sentences, and none of the served ones', () => {
+    for (const name of ['Eldrazi Conscription', 'Dance of the Dead'])
       expect(unclaimedStaticRestriction(card(name))).toBeTruthy();
-    for (const name of ['Bloodthirsty Blade', 'Super State', 'Wrecking Ball Arm', 'Shiny Impetus', 'Parasitic Impetus', 'Ghoulish Impetus',
+    for (const name of ['Colossus Hammer', 'Bloodthirsty Blade', 'Super State', 'Wrecking Ball Arm', 'Shiny Impetus', 'Parasitic Impetus', 'Ghoulish Impetus',
       'Sword of Feast and Famine', 'Sword of Fire and Ice', "Commander's Plate", 'Angelic Destiny', 'The Reaver Cleaver', 'Thran Power Suit',
       'Mantle of the Ancients', 'Blackblade Reforged', 'Ancestral Mask', "Conqueror's Flail", 'All That Glitters', 'Whispersilk Cloak',
       'Aqueous Form', 'Brotherhood Regalia', 'Silver Shroud Costume', 'Lightning Greaves', 'Swiftfoot Boots', 'Ethereal Armor', 'Lion Sash'])

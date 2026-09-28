@@ -174,6 +174,9 @@ export const hasKeywordWithStatics = (card, keyword, staticsMap) => {
   if (card.tempLostKeywords?.includes(kw) && !card.tempKeywordLosses?.some(g=>g.keyword===kw)) return false;
   if (staticsMap && typeof staticsMap.get === 'function') {
     const rec = staticsMap.get(card.instanceId);
+    // EDHREC cluster 169 — a keyword a static takes away (Colossus Hammer,
+    // Archetype of Imagination) beats any grant.
+    if (rec?.lostKeywords?.includes(kw)) return false;
     if (rec && (rec.grantedKeywords || []).some(k => String(k).toLowerCase() === kw)) return true;
     if (card.tempLostKeywords?.includes(kw)) return false;
     // 0.7.21 ZH — a permanent that has LOST all its abilities has no printed

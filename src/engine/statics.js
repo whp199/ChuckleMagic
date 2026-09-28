@@ -33,7 +33,7 @@ import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 // silently ignored — continuous effects can never be delegated to the
 // enactor, so a card we can't parse simply grants nothing.
 
-import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts, hasKeywordWithStatics } from '../services/rules';
+import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts, hasKeywordWithStatics, hasKeyword } from '../services/rules';
 import {counterAnthemOf,powerBlockRestrictionOf,sharedCreatureTypeAnthemOf} from './powerStaticShape';
 import {requiredFlashCost} from './castingTiming';
 import { effectiveTypeLine } from './replacements';
@@ -58,6 +58,7 @@ import {combatAssignmentShape} from './combatAssignmentShape';
 import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf} from './namedActivations';
 import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated } from './seats';
+import { PLAYER_HEXPROOF_STATIC_RE } from './playerProtection';
 import { manaRetentionOf } from './manaRetention';
 import { staticConditionOf, staticConditionHolds, selfStaticOf, splitSelfAndOthers } from './staticConditions';
 
@@ -408,6 +409,48 @@ const FOR_EACH_ANY = /\bfor each\b/i;
 const INEXPRESSIBLE_SUBJECT = new Set(['each']);
 const expressibleSubject = (words) =>
   words.every(w => !INEXPRESSIBLE_SUBJECT.has(w));
+
+// EDHREC cluster 169 — grants gated on the TARGET: "Each creature you control
+// with a +1/+1 counter on it has trample" (Duskshell Crawler, Abzan Falconer),
+// "Creatures you control with +1/+1 counters on them can't be blocked"
+// (Herald of Secret Streams), "Other creatures you control with flying have
+// indestructible" (Sephara), "Creatures you control with power or toughness 1
+// or less can't be blocked" (Tetsuko Umezawa), and every creature's: "All
+// creatures have haste" (Concordant Crossroads). One reader for the scan and
+// the served check.
+// EDHREC cluster 169 — a keyword a static takes away: "… and loses flying"
+// (Colossus Hammer), "Creatures your opponents control lose flying and can't
+// have or gain flying" (Archetype of Imagination); hasKeywordWithStatics
+// reads `lostKeywords` before any grant.
+export const lostKeywordsOf = (sentence) => KEYWORD_WORDS.filter(kw => new RegExp(`\\bloses? ${escapeRe(kw)}\\b`, 'i').test(String(sentence || '')));
+const OPPONENTS_LOSE_RE = /^creatures your opponents control lose ([a-z ]+?) and can['’]?t have or gain \1\.?$/i;
+export const opponentsLoseKeywordOf = (sentence) => {
+  const m = String(sentence || '').trim().match(OPPONENTS_LOSE_RE);
+  return m && KEYWORD_WORDS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : null;
+};
+const QUALIFIED_GRANT_RE = /^(other )?(?:each creature|creatures) you control with (a \+1\/\+1 counter on it|\+1\/\+1 counters on them|flying|power or toughness (\d+) or less) (?:(?:has|have) (.+?)|can['’]?t be blocked)\.?$/i;
+const ALL_CREATURES_GRANT_RE = /^all creatures have (.+?)\.?$/i;
+export const qualifiedGrantOf = (sentence) => {
+  const s = String(sentence || '').trim();
+  let m = s.match(QUALIFIED_GRANT_RE);
+  if (m) return { other: !!m[1], qualifier: /counter/i.test(m[2]) ? 'plusCounter' : /flying/i.test(m[2]) ? 'flying' : 'smallStat',
+    n: m[3] ? Number(m[3]) : null, tail: m[4] || null, unblockable: !m[4] };
+  if ((m = s.match(ALL_CREATURES_GRANT_RE))) return { everyone: true, tail: m[1] };
+  return null;
+};
+const qualifiedTargetOk = (q, target) => {
+  if (q.qualifier === 'plusCounter') return (normalizeCounters(target)['+1/+1'] || 0) > 0;
+  if (q.qualifier === 'flying') return hasKeyword(target, 'flying');
+  if (q.qualifier === 'smallStat') { const st = getStats(target); return st.power <= q.n || st.toughness <= q.n; }
+  return true;
+};
+/** What a qualified grant gives, or null when nothing in it is expressible. */
+const qualifiedGrantGives = (q) => {
+  if (q.unblockable) return { kws: ['unblockable'], params: {} };
+  if (conditionalTail(q.tail)) return null;
+  const kws = expressibleKeywords(q.tail, parseKeywords(q.tail)), params = keywordParamsFrom(q.tail);
+  return kws.length || Object.keys(params).length ? { kws, params } : null;
+};
 
 // EDHREC — the whole-clause keyword veto (`overclaimsKeyword`) that the LORD
 // path used is gone: both anthem paths now take the 0.7.19 split rule
@@ -1914,6 +1957,43 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           });
           return;
         }
+        // EDHREC cluster 169 — Shalai's permanents half: planeswalkers you
+        // control and other creatures you control have hexproof (the player
+        // half is engine/playerProtection.js).
+        if (/^you, planeswalkers you control, and other creatures you control have hexproof\.?$/i.test(sentence.trim())) {
+          field.forEach(target => {
+            if (target.phasedOut || target.instanceId === source.instanceId) return;
+            if (!isCreature(target) && !/\bplaneswalker\b/i.test(effectiveTypeLine(target))) return;
+            grantKeywords(ensure(target.instanceId), ['hexproof'], source);
+          });
+          return;
+        }
+        // EDHREC cluster 169 — Archetype of Imagination's keyword loss on
+        // every opponent's creature.
+        const oppLose = opponentsLoseKeywordOf(sentence);
+        if (oppLose) {
+          opponentsOf(state, side).flatMap(seat => state[zoneKey(seat, 'Battlefield')] || []).forEach(target => {
+            if (target.phasedOut || !isCreature(target)) return;
+            const rec = ensure(target.instanceId);
+            rec.lostKeywords = [...new Set([...(rec.lostKeywords || []), oppLose])];
+          });
+          return;
+        }
+        // EDHREC cluster 169 — the target-gated grants (qualifiedGrantOf).
+        const qualified = qualifiedGrantOf(sentence);
+        if (qualified) {
+          const gives = qualifiedGrantGives(qualified);
+          if (!gives) return;
+          (qualified.everyone ? allPermanents : field).forEach(target => {
+            if (target.phasedOut || !isCreature(target)) return;
+            if (qualified.other && target.instanceId === source.instanceId) return;
+            if (!qualifiedTargetOk(qualified, target)) return;
+            const rec = ensure(target.instanceId);
+            grantParams(rec, gives.params, source);
+            grantKeywords(rec, gives.kws, source);
+          });
+          return;
+        }
         const countered = sentence.match(/^(creatures?|permanents?) you control with (?:a |one or more )?counters? on (?:them|it) (?:have|has) (.+)$/i);
         if (countered) {
           if (conditionalTail(countered[2])) return;
@@ -2092,6 +2172,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         rec.powerDelta += p;
         rec.toughnessDelta += t;
         grantKeywords(rec,kws,source);
+        // EDHREC cluster 169 — "… and loses flying" (Colossus Hammer).
+        lostKeywordsOf(sentence).forEach(kw => { rec.lostKeywords = [...new Set([...(rec.lostKeywords || []), kw])]; });
       });
       // 0.6.3 — the keyword-only sibling, walked sentence by sentence so the
       // anchor can do its work. Cannot double-count with ATTACH_RE: that one
@@ -2961,7 +3043,8 @@ export const attachSentenceRest = (sentence) => {
     .replace(/\b(?:is )?an? [\w' -]+? in addition to its other types\b/gi, ' ')
     .replace(/\bcan't be blocked(?: by creatures with power \d+ or less)?/gi, ' ');
   for (const kw of KEYWORD_WORDS) s = s.replace(new RegExp(`\\b${escapeRe(kw)}\\b`, 'gi'), ' ');
-  return s.replace(/\b(?:and|has|have|gains?|is)\b|,/gi, ' ').replace(/\s+/g, ' ').trim();
+  // EDHREC cluster 169 — "loses <keyword>" is read (Colossus Hammer).
+  return s.replace(/\b(?:and|has|have|gains?|is|loses?)\b|,/gi, ' ').replace(/\s+/g, ' ').trim();
 };
 
 /** EDHREC cluster 138 — an attach sentence's base P/T: {power, toughness, count?, tail?}, or null. */
@@ -3983,6 +4066,11 @@ export const ownsStaticGrant = (card) => {
     // EDHREC cluster 123 — MIRRORS the scan's toxic-gated grant. Edit both.
     const toxicGrant = sentence.match(/^creatures you control with toxic have (.+)$/i);
     if (toxicGrant) return !conditionalTail(toxicGrant[1]) && expressibleKeywords(toxicGrant[1], parseKeywords(toxicGrant[1])).length > 0;
+    // EDHREC cluster 169 — MIRRORS the scan's target-gated grants and keyword
+    // loss; the player's hexproof is engine/playerProtection.js's.
+    if (opponentsLoseKeywordOf(sentence) || PLAYER_HEXPROOF_STATIC_RE.test(sentence.trim())) return true;
+    const qualified = qualifiedGrantOf(sentence);
+    if (qualified) return !!qualifiedGrantGives(qualified);
     const countered = sentence.match(/^(creatures?|permanents?) you control with (?:a |one or more )?counters? on (?:them|it) (?:have|has) (.+)$/i);
     if (countered) {
       if (conditionalTail(countered[2])) return false;

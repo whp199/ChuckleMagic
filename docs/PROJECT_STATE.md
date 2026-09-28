@@ -10,6 +10,18 @@ triggers). Validation: 12,728 passing tests plus one expected failure across
 release/STATUS-0.36.0.md. Next: clusters 169–173 → 0.37.0, by mechanism
 frequency in the top 3,000's dead rows.
 
+**Development checkpoint after 0.36.0: cluster 169 — target-gated grants,
+keyword loss, player hexproof (2026-09-28).** [The milestone](milestones/edhrec-grants-169.md):
+grants gated on a +1/+1 counter, on flying, on power or toughness 1 or less,
+"can't be blocked" among them, and "All creatures have haste"; "loses
+flying" and "lose … and can't have or gain …" (Colossus Hammer, the
+Archetypes); "You have hexproof" and Shalai.
+
+Validation: 12,736 passing tests plus one expected failure across 695 files
+(8 new; the partial-sentence pin updated for Colossus Hammer). The fixed
+audit reads 981/1,000 and 1,789/1,825; the live top 3,000 reads 2,586/3,000
+and 5,057/5,926. Drive: scripts/drive-grants-169.mjs.
+
 **Development checkpoint after 0.35.0: cluster 168 — graveyard-leave and
 cast triggers (2026-09-28).** [The milestone](milestones/edhrec-casts-168.md):
 a `graveyardLeft` event (the outermost mutation batch compares graveyards;

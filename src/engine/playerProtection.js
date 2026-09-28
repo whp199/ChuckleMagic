@@ -25,7 +25,7 @@
 // lands on ITS row and a read for a third seat reads ITS row, never the
 // human's. (The applier feeds this module real seat ids from step 1A on.)
 
-import { asSeat, seatsOf, labelFor, isEliminated } from './seats';
+import { asSeat, seatsOf, labelFor, isEliminated, zoneKey } from './seats';
 
 export const sideOf = (who) => asSeat(who, 'player');
 
@@ -37,7 +37,14 @@ export const isPlayerProtected = (state, side) => !!playerProtectionFor(state, s
 // can't be the target of spells or abilities their OPPONENTS control. Their
 // own may still aim at them, and nothing about damage changes. Stored on the
 // same seat row as `hexproof: true`; the end-of-turn teardown clears it.
-export const isPlayerHexproof = (state, side) => !!playerProtectionFor(state, side)?.hexproof;
+// EDHREC cluster 169 — and the static "You have hexproof." (Crystal
+// Barricade, Leyline of Sanctity) or Shalai's "You, planeswalkers you
+// control, and other creatures you control have hexproof." on a permanent
+// the player controls.
+export const PLAYER_HEXPROOF_STATIC_RE = /^(?:you have hexproof|you, planeswalkers you control, and other creatures you control have hexproof)\.?$/i;
+const staticPlayerHexproof = (state, side) => (state?.[zoneKey(sideOf(side), 'Battlefield')] || []).some(c => !c.phasedOut &&
+  String(c.rulesText || '').split('\n').some(line => PLAYER_HEXPROOF_STATIC_RE.test(line.replace(/\([^)]*\)/g, '').trim())));
+export const isPlayerHexproof = (state, side) => !!playerProtectionFor(state, side)?.hexproof || staticPlayerHexproof(state, side);
 /**
  * The seats a player-target may name. With `controller`, a hexproof seat is
  * left out for everyone but itself; without one (a caller that does not know
