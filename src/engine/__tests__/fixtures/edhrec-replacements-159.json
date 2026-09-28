@@ -1,0 +1,391 @@
+{
+  "note": "Scryfall oracle text for cluster 159: counter, token and entry-counter replacements.",
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Winding Constrictor",
+      "typeLine": "Creature — Snake",
+      "rulesText": "If one or more counters would be put on an artifact or creature you control, that many plus one of each of those kinds of counters are put on that permanent instead.\nIf you would get one or more counters, you get that many plus one of each of those kinds of counters instead.",
+      "manaCost": "{B}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B",
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Benevolent Hydra",
+      "typeLine": "Creature — Hydra",
+      "rulesText": "This creature enters with X +1/+1 counters on it.\nIf one or more +1/+1 counters would be put on another creature you control, that many plus one +1/+1 counters are put on it instead.\n{T}, Remove a +1/+1 counter from this creature: Put a +1/+1 counter on another target creature you control.",
+      "manaCost": "{X}{G}{G}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Primal Vigor",
+      "typeLine": "Enchantment",
+      "rulesText": "If one or more tokens would be created, twice that many of those tokens are created instead.\nIf one or more +1/+1 counters would be put on a creature, twice that many +1/+1 counters are put on that creature instead.",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Lae'zel, Vlaakith's Champion",
+      "typeLine": "Legendary Creature — Gith Warrior",
+      "rulesText": "If you would put one or more counters on a creature or planeswalker you control or on yourself, put that many plus one of each of those kinds of counters on that permanent or player instead.\nChoose a Background (You can have a Background as a second commander.)",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Choose a background"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Vorinclex, Monstrous Raider",
+      "typeLine": "Legendary Creature — Phyrexian Praetor",
+      "rulesText": "Trample, haste\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.",
+      "manaCost": "{4}{G}{G}",
+      "cmc": 6,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Haste",
+        "Trample"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Chatterfang, Squirrel General",
+      "typeLine": "Legendary Creature — Squirrel Warrior",
+      "rulesText": "Forestwalk (This creature can't be blocked as long as defending player controls a Forest.)\nIf one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.\n{B}, Sacrifice X Squirrels: Target creature gets +X/-X until end of turn.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Landwalk",
+        "Forestwalk"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Stridehangar Automaton",
+      "typeLine": "Artifact Creature — Construct",
+      "rulesText": "Thopters you control get +1/+1.\nIf one or more artifact tokens would be created under your control, those tokens plus an additional 1/1 colorless Thopter artifact creature token with flying are created instead.",
+      "manaCost": "{3}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Divine Visitation",
+      "typeLine": "Enchantment",
+      "rulesText": "If one or more creature tokens would be created under your control, that many 4/4 white Angel creature tokens with flying and vigilance are created instead.",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Giada, Font of Hope",
+      "typeLine": "Legendary Creature — Angel",
+      "rulesText": "Flying, vigilance\nEach other Angel you control enters with an additional +1/+1 counter on it for each Angel you already control.\n{T}: Add {W}. Spend this mana only to cast an Angel spell.",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Arwen, Weaver of Hope",
+      "typeLine": "Legendary Creature — Elf Noble",
+      "rulesText": "Each other creature you control enters with a number of additional +1/+1 counters on it equal to Arwen's toughness.",
+      "manaCost": "{1}{G}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Renata, Called to the Hunt",
+      "typeLine": "Legendary Enchantment Creature — Demigod",
+      "rulesText": "Renata's power is equal to your devotion to green. (Each {G} in the mana costs of permanents you control counts toward your devotion to green.)\nEach other creature you control enters with an additional +1/+1 counter on it.",
+      "manaCost": "{2}{G}{G}",
+      "cmc": 4,
+      "power": "*",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Dragonstorm Globe",
+      "typeLine": "Artifact",
+      "rulesText": "Each Dragon you control enters with an additional +1/+1 counter on it.\n{T}: Add one mana of any color.",
+      "manaCost": "{3}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Hardened Scales",
+      "typeLine": "Enchantment",
+      "rulesText": "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Doubling Season",
+      "typeLine": "Enchantment",
+      "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Serra Angel",
+      "typeLine": "Creature — Angel",
+      "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Shivan Dragon",
+      "typeLine": "Creature — Dragon",
+      "rulesText": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+      "manaCost": "{4}{R}{R}",
+      "cmc": 6,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Liliana of the Veil",
+      "typeLine": "Legendary Planeswalker — Liliana",
+      "rulesText": "+1: Each player discards a card.\n−2: Target player sacrifices a creature.\n−6: Separate all permanents target player controls into two piles. That player sacrifices all permanents in the pile of their choice.",
+      "manaCost": "{1}{B}{B}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": "3",
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Walking Ballista",
+      "typeLine": "Artifact Creature — Construct",
+      "rulesText": "This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+      "manaCost": "{X}{X}",
+      "cmc": 0,
+      "power": "0",
+      "toughness": "0",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Grumgully, the Generous",
+      "typeLine": "Legendary Creature — Goblin Shaman",
+      "rulesText": "Each other non-Human creature you control enters with an additional +1/+1 counter on it.",
+      "manaCost": "{1}{R}{G}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G",
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_20",
+      "owner": "player",
+      "name": "Llanowar Elves",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_21",
+      "owner": "player",
+      "name": "Raise the Alarm",
+      "typeLine": "Instant",
+      "rulesText": "Create two 1/1 white Soldier creature tokens.",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

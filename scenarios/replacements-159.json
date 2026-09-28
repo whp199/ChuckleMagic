@@ -1,0 +1,71 @@
+{
+ "name": "replacements-159",
+ "note": "EDHREC cluster 159 \u2014 counter, token and entry-counter replacements through the real table: Chatterfang's Squirrels beside Raise the Alarm's Soldiers, Renata and Winding Constrictor on an entering Bears, an opponent's Vorinclex halving the human's Liliana.",
+ "turn": 5,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "seats": [
+  {
+   "id": "player",
+   "kind": "human"
+  },
+  {
+   "id": "ai",
+   "kind": "ai",
+   "personaId": "chandra"
+  },
+  {
+   "id": "ai2",
+   "kind": "ai",
+   "personaId": "jace"
+  },
+  {
+   "id": "ai3",
+   "kind": "ai",
+   "personaId": "liliana"
+  }
+ ],
+ "player": {
+  "library": [
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains",
+   "Plains"
+  ]
+ },
+ "ai": {
+  "library": [
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain",
+   "Mountain"
+  ]
+ },
+ "ai2": {
+  "library": [
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island",
+   "Island"
+  ]
+ },
+ "ai3": {
+  "library": [
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest",
+   "Forest"
+  ]
+ }
+}

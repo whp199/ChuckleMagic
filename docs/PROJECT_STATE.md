@@ -12,6 +12,26 @@ mechanism families by frequency in the top 3,000's dead rows (the
 attacked-curse cycle, tempting offers of tokens, "choose any number" modes,
 the second-card-drawn triggers, counter replacements).
 
+**Development checkpoint after 0.34.0: cluster 159 — counter, token and
+entry-counter replacements (2026-09-28).** [The milestone](milestones/edhrec-replacements-159.md):
+- **Counters.** Winding Constrictor (every kind, and its controller as a
+  player), Benevolent Hydra ("another"), Primal Vigor (every creature),
+  Lae'zel (the putter, on their own permanents or themselves), Vorinclex's
+  halving of an opponent's counters. Entering counters are now put by the
+  entering permanent's controller (a planeswalker's starting loyalty doubles
+  or halves under Vorinclex).
+- **Tokens.** Primal Vigor (every player's), Chatterfang's "that many"
+  Squirrels, Stridehangar Automaton's Thopter beside artifact tokens, Divine
+  Visitation's Angels.
+- **Entering with additional counters** from another permanent: Renata,
+  Giada, Arwen, Dragonstorm Globe, Grumgully (`entryCounterGrantOf`).
+
+Validation: 12,632 passing tests plus one expected failure across 685 files
+(16 new). The fixed audit is unchanged at 980/1,000 and 1,787/1,825; the live
+top 3,000 reads 2,521/3,000 and 4,940/5,926 (five cards, fourteen abilities).
+Drive: scripts/drive-replacements-159.mjs. Next: cluster 160, the mill,
+draw, life and damage replacements.
+
 **Development checkpoint after 0.33.0: cluster 158 — drains and compound
 riders (2026-09-27).** [The milestone](milestones/edhrec-drains-158.md):
 - **"… and you …"** read as two sentences when no template reads it whole:

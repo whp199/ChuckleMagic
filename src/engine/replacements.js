@@ -129,9 +129,53 @@ const lineLevelOf = (text, re) => {
 };
 
 // Hardened Scales, and the shape it shares with Conclave Mentor / Kalonian Hydra's
-// cousins: "that many plus N".
+// cousins: "that many plus N". EDHREC cluster 159 — the kind is optional
+// (Winding Constrictor's "one or more counters … that many plus one of each of
+// those kinds") and "another" leaves the source itself out (Benevolent Hydra).
 const COUNTER_PLUS =
-  /if one or more ([\w+/-]+) counters would be put on an? (artifact or creature|[a-z]+) you control, that many plus (one|two|\d+)/i;
+  /if one or more (?:([\w+/-]+) )?counters would be put on (an? |another )(artifact or creature|[a-z]+) you control, that many plus (one|two|\d+)/i;
+
+// EDHREC cluster 159 — the counter and token replacements the shapes above did
+// not read, each on its whole printed sentence.
+//   Primal Vigor        every player's tokens, and +1/+1 counters on every
+//                       creature — no "you control", so no side.
+//   Winding Constrictor "If you would get one or more counters" — the
+//                       controller as a player.
+//   Lae'zel             "If you would put … on a creature or planeswalker you
+//                       control or on yourself" — the putter, on their own.
+//   Vorinclex           "If an opponent would put …" — half, rounded down.
+const TOKEN_MULTIPLY_ANY =
+  /if one or more tokens would be created, (twice|three times) that many of those tokens are created instead/i;
+const PLUS_COUNTER_MULTIPLY_ANY =
+  /if one or more \+1\/\+1 counters would be put on a creature, (twice|three times) that many \+1\/\+1 counters are put on that creature instead/i;
+const PLAYER_COUNTER_PLUS =
+  /if you would get one or more counters, you get that many plus (one|two|\d+) of each of those kinds of counters instead/i;
+const PUTTER_OWN_COUNTER_PLUS =
+  /if you would put one or more counters on a (creature or planeswalker|creature|permanent) you control or on yourself, put that many plus (one|two|\d+) of each of those kinds of counters on that permanent or player instead/i;
+const OPPONENT_PUTTER_COUNTER_HALF =
+  /if an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down/i;
+//   Chatterfang         "those tokens plus that many 1/1 green Squirrel
+//                       creature tokens" — as many again, of a named kind.
+//   Stridehangar        "if one or more artifact tokens … those tokens plus an
+//                       additional 1/1 colorless Thopter artifact creature
+//                       token with flying" — one creature token beside them.
+//   Divine Visitation   "that many 4/4 white Angel creature tokens with flying
+//                       and vigilance are created instead" — the creature
+//                       tokens become Angels.
+const TOKEN_PLUS_THAT_MANY =
+  /if one or more tokens would be created under your control, those tokens plus that many (\d+)\/(\d+) ([a-z]+) ([a-z]+) creature tokens are created instead/i;
+const TOKEN_EXTRA_CREATURE =
+  /if one or more (artifact |creature )?tokens would be created under your control, those tokens plus an additional (\d+)\/(\d+) ([a-z]+) ([a-z]+) (artifact )?creature token(?: with ([a-z, ]+?))? are created instead/i;
+const TOKEN_REPLACE_CREATURE =
+  /if one or more creature tokens would be created under your control, that many (\d+)\/(\d+) ([a-z]+) ([a-z]+) creature tokens(?: with ([a-z, ]+?))? are created instead/i;
+// The creature token a replacement names, as tokenEntry's draftToken reads a
+// recipe (keywords ride in the rules text, where hasKeyword finds them).
+const creatureTokenRecipe = (power, toughness, color, subtype, artifact, keywords) => {
+  const sub = subtype[0].toUpperCase() + subtype.slice(1).toLowerCase(), col = color.toLowerCase();
+  return { name: `${sub} Token`, typeLine: `Token ${artifact ? 'Artifact ' : ''}Creature — ${sub}`,
+    power: Number(power), toughness: Number(toughness), color: col,
+    rulesText: `${power}/${toughness} ${col} ${sub} ${artifact ? 'artifact ' : ''}creature token${keywords ? ` with ${keywords}` : ''}.`, custom: true };
+};
 
 const FACTORS = { twice: 2, 'three times': 3, double: 2, triple: 3 };
 const WORDS = { one: 1, two: 2, three: 3 };
@@ -315,15 +359,42 @@ export const collectReplacements = (state) => {
       }
       const plusM = text.match(COUNTER_PLUS);
       if (plusM) {
-        const amount = toN(plusM[3]);
+        const amount = toN(plusM[4]);
         if (Number.isFinite(amount)) {
           out.push({
             id: `${source.instanceId}:counterPlus`, source: source.name, side,
             event: 'counter', mode: 'add', amount,
-            counterType: plusM[1], filter: plusM[2].toLowerCase()
+            counterType: plusM[1] || null, filter: plusM[3].toLowerCase(),
+            ...(/another/i.test(plusM[2]) ? { notSelf: source.instanceId } : {})
           });
         }
       }
+      // EDHREC cluster 159 — see the shapes above TOKEN_MULTIPLY_ANY.
+      const anyTokenM = text.match(TOKEN_MULTIPLY_ANY);
+      if (anyTokenM) out.push({ id: `${source.instanceId}:anyToken`, source: source.name, side, anySide: true,
+        event: 'token', mode: 'multiply', factor: FACTORS[anyTokenM[1].toLowerCase()] || 2 });
+      const anyPlusM = text.match(PLUS_COUNTER_MULTIPLY_ANY);
+      if (anyPlusM) out.push({ id: `${source.instanceId}:anyPlusCounter`, source: source.name, side, anySide: true,
+        event: 'counter', mode: 'multiply', factor: FACTORS[anyPlusM[1].toLowerCase()] || 2, counterType: '+1/+1', filter: 'creature' });
+      const playerPlusM = text.match(PLAYER_COUNTER_PLUS);
+      if (playerPlusM && Number.isFinite(toN(playerPlusM[1]))) out.push({ id: `${source.instanceId}:playerCounterPlus`, source: source.name, side,
+        event: 'counter', mode: 'add', amount: toN(playerPlusM[1]), counterType: null, players: true, noPermanents: true });
+      const ownPutterM = text.match(PUTTER_OWN_COUNTER_PLUS);
+      if (ownPutterM && Number.isFinite(toN(ownPutterM[2]))) out.push({ id: `${source.instanceId}:ownPutterCounterPlus`, source: source.name, side,
+        event: 'counter', mode: 'add', amount: toN(ownPutterM[2]), counterType: null, filter: ownPutterM[1].toLowerCase(),
+        byPutter: true, ownOnly: true, players: true });
+      if (OPPONENT_PUTTER_COUNTER_HALF.test(text)) out.push({ id: `${source.instanceId}:opponentCounterHalf`, source: source.name, side,
+        event: 'counter', mode: 'half', counterType: null, filter: 'permanent', byPutter: 'opponent', players: true });
+      const thatManyM = text.match(TOKEN_PLUS_THAT_MANY);
+      if (thatManyM) out.push({ id: `${source.instanceId}:tokenThatMany`, source: source.name, side, event: 'token', mode: 'extraThatMany',
+        recipe: creatureTokenRecipe(thatManyM[1], thatManyM[2], thatManyM[3], thatManyM[4], false, '') });
+      const extraCreatureM = text.match(TOKEN_EXTRA_CREATURE);
+      if (extraCreatureM) out.push({ id: `${source.instanceId}:tokenExtraCreature`, source: source.name, side, event: 'token', mode: 'extra',
+        filter: extraCreatureM[1] ? extraCreatureM[1].trim().toLowerCase() : null, extraName: extraCreatureM[5],
+        recipe: creatureTokenRecipe(extraCreatureM[2], extraCreatureM[3], extraCreatureM[4], extraCreatureM[5], !!extraCreatureM[6], extraCreatureM[7] || '') });
+      const replaceCreatureM = text.match(TOKEN_REPLACE_CREATURE);
+      if (replaceCreatureM) out.push({ id: `${source.instanceId}:tokenReplaceCreature`, source: source.name, side, event: 'token', mode: 'replaceRecipe',
+        filter: 'creature', recipe: creatureTokenRecipe(replaceCreatureM[1], replaceCreatureM[2], replaceCreatureM[3], replaceCreatureM[4], false, replaceCreatureM[5] || '') });
 
       // Damage family (CR 614.6). Records ride the same collection so the
       // applyMutations seam — which only calls replaceMutation when this
@@ -449,23 +520,32 @@ export const replaceCounterAmount = (state, affected, targetCard, counterType, b
     if (r.event !== 'counter') return false;
     // EDHREC cluster 108 — "if YOU would put": the putter's record, whoever
     // controls the permanent; every other record is "a permanent you control".
-    if (r.byPutter ? r.side !== putter : r.side !== affected) return false;
+    // EDHREC cluster 159 — Vorinclex's "if an OPPONENT would put" (a putter
+    // other than the record's side), Lae'zel's putter on their OWN permanent or
+    // themselves, and Primal Vigor's "on a creature" of any controller.
+    if (r.byPutter === 'opponent') { if (!putter || putter === r.side) return false; }
+    else if (r.byPutter) { if (r.side !== putter || (r.ownOnly && r.side !== affected)) return false; }
+    else if (!r.anySide && r.side !== affected) return false;
     if (!sameCounterType(r.counterType, counterType)) return false;
     // A player has no type line: only a record that names players reaches one.
     if (targetCard?.isPlayerTarget) return !!r.players;
+    if (r.noPermanents) return false;
+    if (r.notSelf && targetCard?.instanceId === r.notSelf) return false;
     return matchesFilter(targetCard, r.filter,statics);
   });
   if (applicable.length === 0) return { amount: before, notes: [] };
 
   // CR 616.1 — the affected player orders these. Additive first, then
   // multiplicative, which is the order that favours them; see the header.
+  // Vorinclex's halving last, for the same reason.
   const ordered = [
     ...applicable.filter(r => r.mode === 'add'),
-    ...applicable.filter(r => r.mode === 'multiply')
+    ...applicable.filter(r => r.mode === 'multiply'),
+    ...applicable.filter(r => r.mode === 'half')
   ];
   let amount = before;
   ordered.forEach(r => {
-    amount = r.mode === 'add' ? amount + r.amount : amount * r.factor;
+    amount = r.mode === 'add' ? amount + r.amount : r.mode === 'half' ? Math.floor(amount / 2) : amount * r.factor;
   });
   if (amount === before) return { amount: before, notes: [] };
 
@@ -727,7 +807,7 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
   if (!affected) return { mutation: mut, notes: [] };
   // EDHREC — an entry may name the tokens it touches (Ojer Taq's creature
   // tokens, Xorn's Treasures); the list-changing modes are not this arm's.
-  const applicable = all.filter(r => r.side === affected && r.event === 'token' && ['add', 'multiply'].includes(r.mode) && tokenRecipeMatches(r.filter, mut));
+  const applicable = all.filter(r => (r.anySide || r.side === affected) && r.event === 'token' && ['add', 'multiply'].includes(r.mode) && tokenRecipeMatches(r.filter, mut));
   if (applicable.length === 0) return { mutation: mut, notes: [] };
 
   const ordered = [
@@ -755,6 +835,10 @@ export const tokenRecipeMatches = (filter, recipe) => {
 };
 
 const tokenCount = recipe => Math.max(0, Math.ceil(Number(recipe?.amount ?? 1) || 0));
+// What a replaced recipe keeps: the event's own facts and riders, never the
+// replaced token's characteristics (a copy's name, faces, colours, costs).
+const TOKEN_EVENT_FIELDS = ['type', 'controller', 'amount', 'esixResolved', 'tapped', 'attacking', 'defaultDefender', 'defender',
+  'mustAttackThisCombat', 'atNextEndStep', 'delayedDeparture', 'grantedKeywords', 'temporaryKeywords', 'permanentKeywords', 'auraAttachment'];
 const ARTIFACT_TOKEN = name => ({ name: `${name} Token`, typeLine: `Token Artifact — ${name}`, rulesText: undefined, power: null, toughness: null, color: null });
 
 /**
@@ -786,19 +870,43 @@ export const replaceTokenRecipes = (state, recipes, replacements = null) => {
       return ['Clue', 'Food', 'Treasure'].map(name => ({ ...recipe, ...ARTIFACT_TOKEN(name) }));
     });
   });
+  // EDHREC cluster 159 — Divine Visitation: each creature token recipe of that
+  // side becomes that many of the printed creature (its riders kept), before
+  // the amount arm, so a Doubling Season doubles the Angels.
+  all.filter(r => r.event === 'token' && r.mode === 'replaceRecipe').forEach(r => {
+    out = out.map(recipe => {
+      const n = tokenCount(recipe);
+      if (recipe.controller !== r.side || n <= 0 || recipe.notCreated || !tokenRecipeMatches(r.filter, recipe)) return recipe;
+      notes.push(`[Replacement] "${r.source}": ${n} "${recipe.name || 'Token'}" token${n === 1 ? '' : 's'} become${n === 1 ? 's' : ''} ${n} "${r.recipe.name}" instead.`);
+      const kept = Object.fromEntries(Object.entries(recipe).filter(([key]) => TOKEN_EVENT_FIELDS.includes(key)));
+      return { ...kept, ...r.recipe };
+    });
+  });
+  // Chatterfang counts the tokens each side is creating BEFORE the amount arm:
+  // its Squirrels ride the same arm, so either order CR 616.1 allows reaches
+  // the same total (n + n, doubled; or 2n, plus 2n).
+  const createdBy = new Map();
+  out.filter(recipe => tokenCount(recipe) > 0 && !recipe.notCreated && !recipe.fromReplacement)
+    .forEach(recipe => createdBy.set(recipe.controller, (createdBy.get(recipe.controller) || 0) + tokenCount(recipe)));
   out = out.map(recipe => {
     const replaced = replaceMutation(state, recipe, recipe.controller, all);
     notes.push(...replaced.notes);
     return replaced.mutation;
   });
-  const extras = all.filter(r => r.event === 'token' && r.mode === 'extra');
+  const extras = all.filter(r => r.event === 'token' && (r.mode === 'extra' || r.mode === 'extraThatMany'));
   if (extras.length) {
-    const creating = new Set(out.filter(recipe => tokenCount(recipe) > 0 && !recipe.notCreated && !recipe.fromReplacement).map(recipe => recipe.controller));
+    const creating = out.filter(recipe => tokenCount(recipe) > 0 && !recipe.notCreated && !recipe.fromReplacement);
     extras.forEach(r => {
-      if (!creating.has(r.side)) return;
-      const extra = { type: 'CREATE_TOKEN', controller: r.side, amount: 1, esixResolved: true, fromReplacement: true, ...ARTIFACT_TOKEN(r.extraName) };
+      // Stridehangar's extra answers only an event making the tokens it names.
+      if (!creating.some(recipe => recipe.controller === r.side && tokenRecipeMatches(r.filter, recipe))) return;
+      const amount = r.mode === 'extraThatMany' ? createdBy.get(r.side) || 0 : 1;
+      if (amount <= 0) return;
+      const kind = r.recipe || ARTIFACT_TOKEN(r.extraName);
+      const extra = { type: 'CREATE_TOKEN', controller: r.side, amount, esixResolved: true, fromReplacement: true, ...kind };
       const replaced = replaceMutation(state, extra, r.side, all);
-      notes.push(`[Replacement] "${r.source}": an additional ${r.extraName} token is created beside them.`, ...replaced.notes);
+      notes.push(r.mode === 'extraThatMany'
+        ? `[Replacement] "${r.source}": ${amount} ${kind.name.replace(/ Token$/, '')} token${amount === 1 ? ' is' : 's are'} created beside them.`
+        : `[Replacement] "${r.source}": an additional ${r.extraName} token is created beside them.`, ...replaced.notes);
       out.push(replaced.mutation);
     });
   }
@@ -992,17 +1100,43 @@ export const hasGameLossReplacement = card =>
 // EDHREC — Metallic Mimic's entry replacement on OTHER creatures, applied by
 // mutations.js's seedEnterCountersFromBoard as each creature enters.
 export const ENTRY_COUNTER_GRANT_RE = /^each other creature you control of the chosen type enters with an additional \+1\/\+1 counter on it\.?$/i;
+// EDHREC cluster 159 — the whole family of that line (CR 614.1c printed on
+// another permanent), one reader for every shape:
+//   Metallic Mimic     "Each other creature you control of the chosen type …"
+//   Renata             "Each other creature you control enters with an
+//                      additional +1/+1 counter on it."
+//   Dragonstorm Globe  "Each Dragon you control …" (a creature type)
+//   Grumgully          "Each other non-Human creature you control …"
+//   Giada              "… for each Angel you already control."
+//   Arwen              "… a number of additional +1/+1 counters on it equal
+//                      to Arwen's toughness." (the source's own stat)
+// A subject that is neither "creature" nor a creature type reads nothing.
+const ENTRY_COUNTER_FAMILY = /^each (other )?(non-)?([a-z]+)( creature)? you control( of the chosen type)? enters with (an additional \+1\/\+1 counter|a number of additional \+1\/\+1 counters) on it(?: for each ([a-z]+) you already control| equal to (.+?)['’]s (power|toughness))?\.?$/i;
+const CREATURE_TYPE_WORDS = new Set(creatureTypeCatalog.types.map(type => type.toLowerCase()));
+export const entryCounterGrantOf = (line) => {
+  const m = String(line || '').trim().match(ENTRY_COUNTER_FAMILY);
+  if (!m) return null;
+  const word = m[3].toLowerCase(), numbered = /^a number/i.test(m[6]);
+  if (numbered !== !!m[9]) return null;
+  if (word === 'creature' ? !!(m[2] || m[4]) : (!CREATURE_TYPE_WORDS.has(word) || (!!m[2] && !m[4]))) return null;
+  if (m[7] && !CREATURE_TYPE_WORDS.has(m[7].toLowerCase())) return null;
+  return { other: !!m[1], chosenType: !!m[5], type: word === 'creature' ? null : word, nonType: !!m[2],
+    perType: m[7] ? m[7].toLowerCase() : null, stat: m[9] ? m[9].toLowerCase() : null };
+};
 
 export const hasReplacementEffect = (card) => {
   const text = String(card?.rulesText || '');
   // EDHREC cluster 127 — instead of the graveyard (graveyardReplacement.js).
   if (text.split('\n').some(line => graveyardReplacementLine(line.trim(), card))) return true;
-  if (text.split('\n').some(line => ENTRY_COUNTER_GRANT_RE.test(line.trim()))) return true;
+  if (text.split('\n').some(line => entryCounterGrantOf(line))) return true;
   // Deck D — the draw replacements and the life-gain doublers, read by the
   // draw loop and the life writers rather than by this module's layer.
   if(hasTypeTriggerDoubler(card)||hasSpellTriggerDoubler(card))return true;
   if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;
   if (TOKEN_MULTIPLY_CREATURE.test(text) || TOKEN_ADD_NAMED.test(text) || TOKEN_EXTRA_NAMED.test(text) || TOKEN_ONE_OF_EACH.test(text)) return true;
+  // EDHREC cluster 159.
+  if ([TOKEN_MULTIPLY_ANY, PLUS_COUNTER_MULTIPLY_ANY, PLAYER_COUNTER_PLUS, PUTTER_OWN_COUNTER_PLUS, OPPONENT_PUTTER_COUNTER_HALF,
+    TOKEN_PLUS_THAT_MANY, TOKEN_EXTRA_CREATURE, TOKEN_REPLACE_CREATURE].some(re => re.test(text))) return true;
   return text.split('\n').some(line=>WARLOCK_EXILE_LINE.test(line.trim())) || hasGameLossReplacement(card) || TOKEN_MULTIPLY.test(text) || COUNTER_MULTIPLY.test(text) || TYPED_COUNTER_MULTIPLY.test(text) || PLUS_COUNTER_MULTIPLY.test(text) || PUTTER_COUNTER_MULTIPLY.test(text) ||
     COUNTER_PLUS.test(text) || TRIGGER_AGAIN.test(text) || CAUSE_TRIGGER_AGAIN.test(text) ||
     text.split('\n').some(line=>powerTriggerDoublerOf(line.trim())) || ESIX_RE.test(text) ||

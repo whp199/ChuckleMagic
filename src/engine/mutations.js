@@ -108,7 +108,7 @@ import { distinctCardTypes } from './cardTypes';
 // component's player half share ONE definition of what a pick does.
 import { poolFor, rankForAi, pickActionMutations, defaultPickLabel, CHOICE_ACTIONS } from './cardPick';
 import { withFirstLoreCounter, withNextLoreCounter, isSaga, loreOf } from './sagas';
-import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTypeLine, ENTRY_COUNTER_GRANT_RE } from './replacements';
+import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTypeLine, entryCounterGrantOf } from './replacements';
 // 0.8.4 S18 — a player's protection from everything / a locked life total,
 // and phasing's holding zones.
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
@@ -491,10 +491,21 @@ export const seedEnterCountersFromBoard = (card, state, side) => {
   const field = (state || {})[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [];
   const statics = field.length ? computeStatics(state) : null;
   const names = creatureTypeNames({...card,typeLine:enteringCreatureTypeLine(card,field,statics)}).map(t => String(t).toLowerCase());
-  const extra = field.filter(source => source.instanceId !== card.instanceId && !source.phasedOut &&
-    !hasLostAllAbilities(statics, source) &&
-    String(source.rulesText || '').split('\n').some(line => ENTRY_COUNTER_GRANT_RE.test(line.trim())) &&
-    source.chosenType && names.includes(String(source.chosenType).toLowerCase())).length;
+  // EDHREC cluster 159 — every shape entryCounterGrantOf reads: a type or
+  // "non-" type subject, "for each <type> you already control" (the permanents
+  // on the battlefield before this one), "equal to <source>'s toughness".
+  const others = field.filter(c => c.instanceId !== card.instanceId && !c.phasedOut);
+  const extra = others.reduce((sum, source) => {
+    if (hasLostAllAbilities(statics, source)) return sum;
+    return String(source.rulesText || '').split('\n').map(entryCounterGrantOf).filter(Boolean).reduce((n, grant) => {
+      if (grant.chosenType) { if (!source.chosenType || !names.includes(String(source.chosenType).toLowerCase())) return n; }
+      else if (grant.type && names.includes(grant.type) === grant.nonType) return n;
+      if (grant.perType) return n + others.filter(c => /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+        creatureTypeNames(c, statics).map(t => String(t).toLowerCase()).includes(grant.perType)).length;
+      if (grant.stat) { const v = Number(effectiveStats(state, source)?.[grant.stat]); return n + (Number.isFinite(v) ? Math.max(0, v) : 0); }
+      return n + 1;
+    }, sum);
+  }, 0);
   if (extra <= 0) return card;
   const counters = { ...normalizeCounters(card) };
   counters['+1/+1'] = (counters['+1/+1'] || 0) + extra;
@@ -956,7 +967,10 @@ export const stampEntering = (state, card, controller, {
       const grown = { ...seeded };
       const notes = [];
       Object.keys(seeded).forEach(type => {
-        const res = replaceCounterAmount(state, controller, cardToInsert, type, seeded[type], enterReplacements);
+        // EDHREC cluster 159 — the entering permanent's controller is who puts
+        // them (the Vorinclex ruling: a planeswalker's starting loyalty
+        // doubles for its controller and halves for that player's opponent).
+        const res = replaceCounterAmount(state, controller, cardToInsert, type, seeded[type], enterReplacements, controller);
         grown[type] = res.amount;
         notes.push(...res.notes);
       });
