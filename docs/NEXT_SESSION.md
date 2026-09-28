@@ -1,17 +1,14 @@
 # Next session — Commander support remains in progress
 
-**Release 0.35.0 — Replicas and Replacements (2026-09-28).** [The release
-notes](milestones/replicas-and-replacements-0350.md): clusters 159 (counter,
-token and entry-counter replacements), 160 (mill, draw, life, damage and
-proliferate replacements), 161 (token copies), 162 (clones, becoming a copy,
-and activation conditions) and 163 (spell and ability copies). Validation:
-12,678 passing tests plus one expected failure across 689 files. The fixed
-audit reads 980/1,000 and 1,787/1,825. The live top 3,000 reads 2,552/3,000
-and 4,989/5,926. Publication status is in release/STATUS-0.35.0.md. Eleven
-releases are up (0.25–0.35); the owner should run the prune script. Next:
-the next mechanism families by frequency in the top 3,000's dead rows (the
-tempting offers and the attacked-curse cycle, "choose any number" modes,
-"when you next cast" delayed copies, Rooms, the graveyard-sourced clones).
+**Release 0.36.0 — Attacks and Arrivals (2026-09-28).** [The release
+notes](milestones/attacks-and-arrivals-0360.md): clusters 164 (mana
+triggers), 165 (discard triggers), 166 (attack declarations), 167 (entering
+and dying qualifiers, energy costs) and 168 (graveyard-leave and cast
+triggers). Validation: 12,728 passing tests plus one expected failure across
+694 files. The fixed audit reads 981/1,000 and 1,789/1,825. The live top
+3,000 reads 2,583/3,000 and 5,044/5,926. Publication status is in
+release/STATUS-0.36.0.md. Next: clusters 169–173 → 0.37.0, by mechanism
+frequency in the top 3,000's dead rows.
 
 **Development checkpoint after 0.35.0: cluster 168 — graveyard-leave and
 cast triggers (2026-09-28).** [The milestone](milestones/edhrec-casts-168.md):
@@ -91,6 +88,19 @@ Validation: 12,685 passing tests plus one expected failure across 690 files
 is unchanged at 980/1,000 and 1,787/1,825; the live top 3,000 reads
 2,554/3,000 and 4,997/5,926. Drive: scripts/drive-mana-triggers-164.mjs.
 Next: cluster 165, discard triggers.
+
+**Release 0.35.0 — Replicas and Replacements (2026-09-28).** [The release
+notes](milestones/replicas-and-replacements-0350.md): clusters 159 (counter,
+token and entry-counter replacements), 160 (mill, draw, life, damage and
+proliferate replacements), 161 (token copies), 162 (clones, becoming a copy,
+and activation conditions) and 163 (spell and ability copies). Validation:
+12,678 passing tests plus one expected failure across 689 files. The fixed
+audit reads 980/1,000 and 1,787/1,825. The live top 3,000 reads 2,552/3,000
+and 4,989/5,926. Publication status is in release/STATUS-0.35.0.md. Eleven
+releases are up (0.25–0.35); the owner should run the prune script. Next:
+the next mechanism families by frequency in the top 3,000's dead rows (the
+tempting offers and the attacked-curse cycle, "choose any number" modes,
+"when you next cast" delayed copies, Rooms, the graveyard-sourced clones).
 
 **Development checkpoint after 0.34.0: cluster 163 — spell and ability
 copies (2026-09-28).** [The milestone](milestones/edhrec-spell-copies-163.md):
