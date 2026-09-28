@@ -71,6 +71,7 @@ import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
 import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds } from './abilityTriggers';
 import { CREATURE_TYPES } from './creatureTypeEffects';
+import { cardColors } from './colors';
 import { extortTriggersFor } from './extort';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
@@ -700,7 +701,7 @@ const observesCast = (listener, listenerController, event, state = null) => {
   // "their second spell each turn") is asked through it, payload and all: an
   // observer that said yes on the text alone stacked a phantom trigger for
   // the enactor on every unqualified cast (the opponent-draw lesson).
-  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.castOrdinal || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger) ||
+  if (compileAbilities(listener).some(a => a.interveningIf?.kind === 'noManaSpent' || a.interveningIf?.kind === 'manaSpentAbovePower' || a.castOrdinal || a.castNotOwned || a.opponentSecondEvent || a.keyword==='prowess' || /\bof the chosen type\b/i.test(a.trigger||'') || isMagecraftTrigger(a.trigger) ||
       // EDHREC cluster 145 — "a creature spell with power 5 or greater".
       !!castStatQualifierOf(a.trigger))) {
     return matchTriggeredAbilities(listener, 'cast', { controller: listenerController, subjectController: event.controller,
@@ -1231,6 +1232,19 @@ export const EVENT_CATALOG = {
     stackName: card => `${card.name} Attack Trigger`,
     fallbackRules: card => card.rulesText,
     stackLog: (names, event) => `[Trigger] ${labelFor(event.controller)} attacks — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
+  },
+  // EDHREC cluster 168 — one or more cards left a graveyard (applyMutations'
+  // outermost batch, or a spell cast from it): the graveyard's owner's
+  // permanents listen (Teval, Insidious Roots).
+  graveyardLeft: {
+    mode: 'observed', forceStack: true,
+    observes: (card, side, event, state) => matchTriggeredAbilities(card, 'graveyardLeft', {
+      state, controller: side, subjectController: event.controller, ...event.payload
+    }).length > 0,
+    idSuffix: '_graveyard_left_trigger',
+    stackName: card => `${card.name} Graveyard Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] cards leave ${labelFor(event.controller)}'s graveyard — ${names.map(n => `"${n}"`).join(', ')} trigger(s) go on the Stack.`
   },
   lifeLost: {
     mode: 'observed', forceStack: true,
@@ -2819,6 +2833,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   // EDHREC cluster 136 — Urabrask counts instants and sorceries (the stack
   // card is the cast face, so a split half or an Adventure counts as cast).
   const isInstantSorcery = /\b(?:instant|sorcery)\b/i.test(stackItem.card?.typeLine || '');
+  // EDHREC cluster 168 — Zenith Chronicler's "first multicolored spell each turn".
+  const isMulticolored = cardColors(stackItem.card, computeStatics(withSpell)).size > 1;
   // Seeded for every seat at the table (the four-seat series, step 1B) —
   // `{ player, ai }` in that order at two seats, as before.
   const counts = withSpell.spellsCastThisTurn
@@ -2843,7 +2859,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
         ...((fromExile || counts[side]?.fromExile) ? { fromExile: (counts[side]?.fromExile || 0) + (fromExile ? 1 : 0) } : {}),
         // EDHREC cluster 132 — Ethersworn Canonist counts the nonartifact spells.
         ...((isArtifact || counts[side]?.artifact) ? { artifact: (counts[side]?.artifact || 0) + (isArtifact ? 1 : 0) } : {}),
-        ...((isInstantSorcery || counts[side]?.instantSorcery) ? { instantSorcery: (counts[side]?.instantSorcery || 0) + (isInstantSorcery ? 1 : 0) } : {})
+        ...((isInstantSorcery || counts[side]?.instantSorcery) ? { instantSorcery: (counts[side]?.instantSorcery || 0) + (isInstantSorcery ? 1 : 0) } : {}),
+        ...((isMulticolored || counts[side]?.multicolored) ? { multicolored: (counts[side]?.multicolored || 0) + (isMulticolored ? 1 : 0) } : {})
       }
     }
   };
@@ -2852,7 +2869,7 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   // count starts over. Without the reset a counter war cannot happen — the
   // opponent had already passed once, so a single further pass would resolve
   // the spell and they would never get priority to answer the answer.
-  return emitEvent(afterStackPush(counted, duringResolution ? counted.activePlayer : stackItem.controller), {
+  const castResult = emitEvent(afterStackPush(counted, duringResolution ? counted.activePlayer : stackItem.controller), {
     type: 'cast',
     controller: stackItem.controller,
     subject: stackItem.card,
@@ -2867,9 +2884,16 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
       ...(typeof stackItem.manaSpent === 'boolean' ? { manaSpent: stackItem.manaSpent } : {}),
       castOrdinal: counted.spellsCastThisTurn[side].all,
       // EDHREC cluster 163 — Thousand-Year Storm's count, as the cast had it.
-      ...(counted.spellsCastThisTurn[side].instantSorcery ? { instantSorceryOrdinal: counted.spellsCastThisTurn[side].instantSorcery } : {})
+      ...(counted.spellsCastThisTurn[side].instantSorcery ? { instantSorceryOrdinal: counted.spellsCastThisTurn[side].instantSorcery } : {}),
+      ...(isMulticolored ? { multicoloredOrdinal: counted.spellsCastThisTurn[side].multicolored } : {})
     }
   }, ctx);
+  // EDHREC cluster 168 — a spell cast from a graveyard left it (Teval).
+  if (stackItem.castFrom !== 'graveyard') return castResult;
+  const owner = ownerOf(stackItem.card, side);
+  const left = emitEvent(castResult.state, { type: 'graveyardLeft', controller: owner,
+    payload: { count: 1, creatureCount: /\bcreature\b/i.test(stackItem.card?.typeLine || '') ? 1 : 0 } }, { ...ctx, forceStackTriggers: true });
+  return { ...castResult, state: left.state, fired: [...(castResult.fired || []), ...(left.fired || [])], stacked: [...(castResult.stacked || []), ...(left.stacked || [])] };
 };
 
 // Every actual draw, including turn-based draws, reaches the same observer bus.

@@ -1130,6 +1130,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   SCHEDULE_UPKEEP_DRAW delayed timing and trigger ownership are engine-owned
       //   SCHEDULE_UPKEEP_PAYMENT delayed timing and loss conditions are engine-owned
       //   SCHEDULE_DELAYED_DEPARTURE delayed timing and the same-object record are engine-owned
+      //   EMIT_ATOMS_LIVE    a compiled ability's own atoms, re-read after its token (EDHREC cluster 168)
       //   COUNTER_STACK_ITEM documented scripted-only
       //   BOUNCE_ALL         a board-wide bounce with no filter the validator
       //                      could bound; DESTROY_ALL's filter has no twin here

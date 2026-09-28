@@ -4251,7 +4251,8 @@ const EFFECT_TEMPLATES = [
   // EDHREC — "Untap them." (Valley Floodcaller): the permanents the pump
   // just before it addressed, read off that atom's own GRANT_TEMP at emission
   // (the untapIt precedent one line up).
-  { re: /^untap them\.?$/i, build: () => ({ kind: 'untapThem' }) },
+  // EDHREC cluster 168 — and "those creatures" (Jeskai Ascendancy).
+  { re: /^untap (?:them|those creatures)\.?$/i, build: () => ({ kind: 'untapThem' }) },
   // EDHREC — "counter that spell" (Boromir, Warden of the Tower): the spell
   // whose cast fired the trigger, by the stack id the cast event carried.
   { re: /^counter that spell\.?$/i, build: () => ({ kind: 'counterSubjectSpell' }) },
@@ -7093,6 +7094,17 @@ const parseSentence = (sentence, depth = 0) => {
   // player lose 1 life" — the event's player, at the controller's option.
   // …and the plain "that player loses 2 life" as the head of a compound
   // (Kambal, Consul of Allocation's "… and you gain 2 life").
+  // EDHREC cluster 168 — "that player creates a Treasure token" (Gonti,
+  // Night Minister): the event's player, as "that player loses" is.
+  const thatPlayerCreates = sentence.match(/^(?:that player|they) creates? (.+)$/i);
+  if (thatPlayerCreates) {
+    const inner = parseSentence(`create ${thatPlayerCreates[1]}`, depth + 1);
+    if (inner.length && inner.every(a => a.kind === 'token')) return inner.map(a => ({ ...a, who: 'subjectController', raw: sentence }));
+  }
+  // EDHREC cluster 168 — "each other player draws a card" (Zenith Chronicler):
+  // every live seat but the one the event named.
+  const othersDraw = sentence.match(/^each other player draws (a|one|two|three|\d+) cards?\.?$/i);
+  if (othersDraw) return [{ kind: 'draw', who: 'subjectOthers', amount: toCount(othersDraw[1]) ?? 1, raw: sentence }];
   const thatPlayerLoses = sentence.match(/^(?:that player|they) loses? (\d+) life\.?$/i);
   if (thatPlayerLoses) return [{ kind: 'subjectControllerLifeLoss', amount: Number(thatPlayerLoses[1]), raw: sentence }];
   const haveLose = sentence.match(/^(you may )?have that player lose (\d+) life\.?$/i);
@@ -7550,6 +7562,14 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 166 — or "attacking that player" alone (Ainok Strike Leader).
   const perOpponentAttacking=wholeText.match(/^for each opponent, (create .+? token) that(?:'s| is) tapped and attacking that player(?: or a planeswalker they control)?\.?$/i);
   if(perOpponentAttacking){const token=parseTokenSpec(perOpponentAttacking[1]);if(token)return [{...token,attacking:true,tapped:true,perOpponent:true,raw:wholeText}];}
+  // EDHREC cluster 168 — "create a 0/1 green Plant creature token, then put a
+  // +1/+1 counter on each Plant you control" (Insidious Roots): two
+  // instructions in order, the second seeing the token the first made.
+  { const createThenPut = wholeText.match(/^(create (?:a|an|one|two|three|\d+) [^,]+? tokens?), then (put (?:a|an|one|two|\d+) [+\w/-]+ counters? on each .+?)\.?$/i);
+    if (createThenPut) {
+      const first = parseEffectAtoms(createThenPut[1]), second = parseEffectAtoms(createThenPut[2]);
+      if (first.length === 1 && first[0].kind === 'token' && second.length === 1 && second[0].kind !== 'unparsed') return [{ ...first[0], raw: wholeText }, { ...second[0], raw: wholeText }];
+    } }
   const plainAttacking=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) tapped and attacking\.?$/i);
   if(plainAttacking){const token=parseTokenSpec(plainAttacking[1]);if(token)return [{...token,attacking:true,tapped:true,raw:wholeText}];}
   const attackingGrant=wholeText.match(/^(create .+? tokens?(?: with .+?)?) that(?:'s| are) (tapped and )?attacking\. Then attacking creatures gain menace until end of turn\.?$/i);
@@ -8007,7 +8027,8 @@ export const parseEffectAtoms = (right) => {
     // EDHREC cluster 117 — and after a closing quote: `It gains haste and
     // "When this token dies, draw a card." Sacrifice it …` (Jaxis) is two
     // sentences, the first ending inside its quotation.
-    .split(/(?<=\.)\s+|(?<=\.")\s+(?=[A-Z])/)
+    // EDHREC cluster 168 — "No. 3" in a name is not a sentence end (Black Waltz No. 3).
+    .split(/(?<=\.)(?<!\bNo\.)\s+|(?<=\.")\s+(?=[A-Z])/)
     .map(s => s.trim().replace(/\.$/, ''))
     .filter(Boolean);
 
@@ -9257,6 +9278,10 @@ const classifyClause = (clause, card, index) => {
     // Unstoppable Slasher's "if it had no counters on it", Wilhelt's "if it
     // didn't have decayed", Massacre Girl's "if its toughness was less than
     // 1", Chainer's "if you didn't cast it from your hand".
+    // EDHREC cluster 168 — Liberator: "if the amount of mana spent to cast
+    // that spell is greater than Liberator's power" (the cast's own record).
+    const manaAbovePower = effectText.match(/^if the amount of mana spent to cast (?:that spell|it) is greater than (.+?)['’]s power,\s*(.+)$/i);
+    const manaAbove = manaAbovePower && namesCard(manaAbovePower[1], card) ? manaAbovePower : null;
     const subjectCondition = effectText.match(/^if (it had no counters on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand),\s*(.+)$/i);
     const subjectIf = subjectCondition ? (/^it had no/i.test(subjectCondition[1]) ? { kind: 'departedNoCounters' }
       : subjectCondition[2] ? { kind: 'subjectLacksKeyword', keyword: subjectCondition[2].toLowerCase() }
@@ -9264,7 +9289,7 @@ const classifyClause = (clause, card, index) => {
           : { kind: 'subjectNotCastFromHand' }) : null;
     let triggeredEffects = parseEffectAtoms(boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
-        : subjectCondition ? subjectCondition[4] : effectText);
+        : subjectCondition ? subjectCondition[4] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
     // owner's control [with N <kind> counters on it]" on a death trigger: the
     // card that died — this one (Unstoppable Slasher) or the one an observer
@@ -9409,11 +9434,19 @@ const classifyClause = (clause, card, index) => {
       ...(attackersAtYou ? { interveningIf: { kind: 'attackersAtYou', min: toCount(attackersAtYou[1]) } } : {}),
       ...(noneAtYou ? { interveningIf: { kind: 'attackersAtYou', max: 0 } } : {}),
       ...(subjectIf ? { interveningIf: subjectIf } : {}),
+      ...(manaAbove ? { interveningIf: { kind: 'manaSpentAbovePower' } } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
       // list (not card types, so subjectTypeOf cannot see them) and Ledger
       // Shredder's ordinal.
       ...(castSubtypes ? { castSubtypes } : {}),
       ...(/^whenever a player casts their second spell each turn$/i.test(split?.trigger || '') ? { castOrdinal: 2 } : {}),
+      // EDHREC cluster 168 — "their first spell each turn" (The Lord of Pain,
+      // Mind's Dilation) and "their first multicolored spell each turn"
+      // (Zenith Chronicler, read off the cast's multicolored tally), and
+      // Gonti, Night Minister's "a spell they don't own".
+      ...(/^whenever (?:a player|an opponent) casts their first spell each turn$/i.test(split?.trigger || '') ? { castOrdinal: 1 } : {}),
+      ...(/^whenever (?:a player|an opponent) casts their first multicolored spell each turn$/i.test(split?.trigger || '') ? { castOrdinal: 1, castOrdinalKind: 'multicolored' } : {}),
+      ...(/^whenever a player casts a spell they don['’]?t own$/i.test(split?.trigger || '') ? { castNotOwned: true } : {}),
       // EDHREC cluster 141 (review) — "whenever you cast your first spell
       // during each opponent's turn" (Alela, Cunning Conqueror; Wavebreak
       // Hippocamp): the first of that turn; the turn gate reads the rest.
@@ -14514,6 +14547,9 @@ export const toMutations = (ability, ctx = {}) => {
           seats.forEach(s => out.push({ type: 'DRAW_CARDS', controller: s, amount }));
         } else if (e.who === 'subjectController') {
           const side=sideFor(e);if(side)out.push({type:'DRAW_CARDS',controller:side,amount});
+        } else if (e.who === 'subjectOthers') {
+          // EDHREC cluster 168 — every live seat but the event's player.
+          if (state && ctx.subjectController) liveSeats(state).filter(s => s !== ctx.subjectController).forEach(s => out.push({ type: 'DRAW_CARDS', controller: s, amount }));
         } else if (e.who === 'target') {
           // No targeting UI for players yet — the seat the rung chose when it
           // supplied one, else the controller, which is what a "target player
@@ -15734,6 +15770,12 @@ export const toMutations = (ability, ctx = {}) => {
           const sweepAmount = e.amount === 'X' ? (e.per ?? 1) * (e.xUnit ? 1 : resolveXAmount(e.xFrom, xctx)) : e.amount;
           if (sweep && e.amount === 'X' && !Number.isFinite(sweepAmount)) break;
           if (sweep && sweepAmount === 0) { logX0(); break; }
+          // EDHREC cluster 168 — after a token this ability makes, the sweep
+          // reads the board with the token on it (Insidious Roots).
+          if (sweep && state && idx > 0 && effects.slice(0, idx).some(a => MINT_ATOM_KINDS.includes(a.kind))) {
+            out.push({ type: 'EMIT_ATOMS_LIVE', effects: [e], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null });
+            break;
+          }
           if (sweep) {
             if (!state) break;
             const fields = sweep.own

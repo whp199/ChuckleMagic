@@ -97,7 +97,7 @@ import { canRegenerate, regenerateCard } from './regeneration';
 import { endBestow } from './bestow';
 import {deathDestination,deathExileCard} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount } from './abilities';
+import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount, toMutations } from './abilities';
 import { policySearchPicks } from './searchPolicy';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
@@ -1979,7 +1979,32 @@ const carryCasualties = (rest, records) => (!records.length ? rest : (rest || []
   return mine.length ? { ...m, priorCasualties: [...(m.priorCasualties || []), ...mine] } : m;
 }));
 
+// EDHREC cluster 168 — "Whenever one or more cards leave your graveyard"
+// (Teval, Insidious Roots). Cards leave graveyards through a dozen appliers
+// (a return, a reanimation, an exile, a shuffle, a cost), so the OUTERMOST
+// batch compares each seat's graveyard before and after and announces one
+// event per seat that lost cards; a nested batch is inside the outer one's
+// comparison and announces nothing. Watched only while a permanent listens.
+let graveyardWatch = false;
+const graveyardLeaveListened = state => allOf(state, 'Battlefield').some(c => !c.phasedOut && /\bleave your graveyard\b/i.test(c.rulesText || ''));
+export const announceGraveyardLeft = (before, after, ctx = {}) => {
+  let next = after;
+  for (const seat of seatsOf(before)) {
+    const now = new Set((after?.[zoneKey(seat, 'Graveyard')] || []).map(c => c.instanceId));
+    const gone = (before[zoneKey(seat, 'Graveyard')] || []).filter(c => !now.has(c.instanceId));
+    if (gone.length) next = emitEvent(next, { type: 'graveyardLeft', controller: seat,
+      payload: { count: gone.length, creatureCount: gone.filter(c => /\bcreature\b/i.test(c.typeLine || '')).length } }, { ...ctx, forceStackTriggers: true }).state;
+  }
+  return next;
+};
 export const applyMutations = (state, mutations, controller, ctx = {}) => {
+  if (graveyardWatch || !state || !graveyardLeaveListened(state)) return applyMutationsInner(state, mutations, controller, ctx);
+  graveyardWatch = true;
+  let out;
+  try { out = applyMutationsInner(state, mutations, controller, ctx); } finally { graveyardWatch = false; }
+  return announceGraveyardLeft(state, out, ctx);
+};
+const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
   if (isInstructionParkKey(state.pendingResolutionChoice?.resumeKey)) {
     const req = state.pendingResolutionChoice;
     return {...state, pendingResolutionChoice:{...req, payload:{...req.payload,
@@ -2968,6 +2993,19 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
         // consequence applied through this same applier. The source is
         // re-read live where it still sits, so a self-condition reads the
         // permanent, not a snapshot.
+        // EDHREC cluster 168 — an atom that reads the board AFTER a token the
+        // same ability just made ("create a 0/1 Plant token, then put a +1/+1
+        // counter on each Plant you control", Insidious Roots), emitted live.
+        case 'EMIT_ATOMS_LIVE': {
+          const who = mut.controller || controller;
+          const live = toMutations({ effects: mut.effects || [] }, { controller: who, sourceCard: mut.sourceCard || null, state: updated });
+          if (!live.length) break;
+          const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+          updated = applyMutations(withLogs, live, who, { ...ctx, resolvingCard: null });
+          logs.push(...(updated.logHistory || []));
+          updated = { ...updated, logHistory: [] };
+          break;
+        }
         case 'CONDITIONAL': {
           const who = mut.controller || controller;
           const live = allOf(updated, 'Battlefield').find(c => c.instanceId === mut.sourceCardId) ||

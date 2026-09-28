@@ -55,6 +55,9 @@ const EVENT_PATTERNS = [
   // blocked" (engine/combatDeclarations.js) — ahead of the attack rows.
   [/^when a player other than (?:this creature|this permanent|this artifact)['’]s owner controls it$/i, 'nonOwnerControl'],
   [/^whenever one or more creatures an opponent controls attack you and aren['’]?t blocked$/i, 'unblockedOnYou'],
+  // EDHREC cluster 168 — "Whenever one or more [creature] cards leave your
+  // graveyard" (Teval, Insidious Roots): one event per batch per graveyard.
+  [/^whenever one or more (?:creature )?cards leave your graveyard$/i, 'graveyardLeft'],
   // EDHREC cluster 131 — the Ring (CR 701.54).
   [/^when(?:ever)? the ring tempts you$/i,'ringTempts'],
   [/^whenever you choose a creature as your ring-bearer$/i,'ringBearerChosen'],
@@ -423,6 +426,11 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   // Slasher's "if it had no counters on it", Wilhelt's "if it didn't have
   // decayed", Massacre Girl's "if its toughness was less than 1", and
   // Chainer's "if you didn't cast it from your hand" (the entry's stamp).
+  // EDHREC cluster 168 — Liberator: the mana the cast spent, against the source's power now.
+  if(ability.interveningIf.kind==='manaSpentAbovePower'){
+    const spent=Number(ctx.subject?.castManaSpent),source=sourceForCondition(ctx);
+    return Number.isFinite(spent)&&!!source&&!!ctx.state&&spent>effectiveStats(ctx.state,source).power;
+  }
   if(ability.interveningIf.kind==='departedNoCounters')return !!(ctx.subjectLastKnown||ctx.subject)&&Object.keys(normalizeCounters(ctx.subjectLastKnown||ctx.subject)).length===0;
   if(ability.interveningIf.kind==='subjectLacksKeyword'){const s=ctx.subjectLastKnown||ctx.subject;return !!s&&!hasKeyword(s,ability.interveningIf.keyword);}
   if(ability.interveningIf.kind==='subjectToughnessBelow'){
@@ -575,9 +583,14 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // subjectTypeOf cannot see because Aura, Equipment and Vehicle are not
   // card types.
   if (ability.castOrdinal) {
-    const ordinal = ctx.castOrdinal ?? ctx.payload?.castOrdinal ?? ctx.state?.spellsCastThisTurn?.[subjectController]?.all;
+    // EDHREC cluster 168 — a kind's own tally ("their first multicolored
+    // spell each turn"), stamped only when the spell is of that kind.
+    const ordinal = ability.castOrdinalKind === 'multicolored' ? (ctx.multicoloredOrdinal ?? ctx.payload?.multicoloredOrdinal)
+      : ctx.castOrdinal ?? ctx.payload?.castOrdinal ?? ctx.state?.spellsCastThisTurn?.[subjectController]?.all;
     if (eventType !== 'cast' || ordinal !== ability.castOrdinal) return false;
   }
+  // EDHREC cluster 168 — Gonti, Night Minister: "a spell they don't own".
+  if (ability.castNotOwned && (eventType !== 'cast' || !subject || ownerOf(subject, subjectController) === subjectController)) return false;
   if (ability.castSubtypes && (eventType !== 'cast' || !subject ||
       !ability.castSubtypes.some(t => new RegExp(`\\b${t}\\b`, 'i').test(typeOf(subject,ctx.state))))) return false;
   // EDHREC cluster 128 — a colour-qualified cast: "Whenever you cast a
@@ -684,6 +697,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       return qualifyingAttacks(shape, payload, card).length >= shape.min;
     }
   }
+  // EDHREC cluster 168 — your graveyard, and "creature cards" when it says so.
+  if (eventType === 'graveyardLeft') return subjectController === controller &&
+    (!/\bcreature cards\b/i.test(ability.trigger || '') || (ctx.creatureCount ?? ctx.payload?.creatureCount ?? 0) > 0);
   // EDHREC cluster 166 — Akiri: a player attacked by one or more equipped creatures.
   if (eventType === 'playerAttack' && /^whenever you attack a player with one or more equipped creatures$/i.test(ability.trigger || ''))
     return subjectController === controller && !!(ctx.equippedAttacker ?? ctx.payload?.equippedAttacker);

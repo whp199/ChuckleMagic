@@ -13,6 +13,20 @@ the next mechanism families by frequency in the top 3,000's dead rows (the
 tempting offers and the attacked-curse cycle, "choose any number" modes,
 "when you next cast" delayed copies, Rooms, the graveyard-sourced clones).
 
+**Development checkpoint after 0.35.0: cluster 168 — graveyard-leave and
+cast triggers (2026-09-28).** [The milestone](milestones/edhrec-casts-168.md):
+a `graveyardLeft` event (the outermost mutation batch compares graveyards;
+a graveyard cast announces it) for Teval, Insidious Roots and Teval's
+Judgment; a token-then-sweep emitted live; "their first spell each turn",
+"their first multicolored spell each turn", "a spell they don't own",
+Liberator's mana-spent condition; "that player creates", "each other player
+draws", "Untap those creatures", and "No. 3" in a name.
+
+Validation: 12,728 passing tests plus one expected failure across 694 files
+(8 new). The fixed audit reads 981/1,000 and 1,789/1,825; the live top
+3,000 reads 2,583/3,000 and 5,044/5,926. Drive:
+scripts/drive-casts-168.mjs. Next: release 0.36.0.
+
 **Development checkpoint after 0.35.0: cluster 167 — entering and dying
 qualifiers (2026-09-28).** [The milestone](milestones/edhrec-arrivals-167.md):
 the death observer checks the dying creature's subtype, "without flying" and
