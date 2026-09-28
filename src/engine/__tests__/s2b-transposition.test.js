@@ -148,7 +148,9 @@ const fourSeatState = () => ({
     // EDHREC cluster 147 — a punisher walk's players.
     facingSeats: ['ai', 'ai3'],
     // EDHREC cluster 151 — the targeted opponent who splits a search.
-    chooserSeat: 'ai3'
+    chooserSeat: 'ai3',
+    // EDHREC cluster 182 — the seats stripping hexproof this turn (Arcane Lighthouse).
+    hexproofStrippedBy: ['ai2', 'player']
   }],
   pendingCardPick: {
     type: 'cardPick', zone: 'ai2Graveyard', zones: ['ai2Graveyard', 'aiGraveyard'], candidateIds: ['ai2_g1', 'ai_g1'],

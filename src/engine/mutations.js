@@ -2782,6 +2782,25 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 182 — Nezahal: "Return it to the battlefield tapped
+        // under its owner's control at the beginning of the next end step" —
+        // the delayed-departure record the end step raises (returnFromExile).
+        case 'SCHEDULE_DELAYED_RETURN': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          updated.delayedDepartures = [...(updated.delayedDepartures || []), { controller: seat, cardId: mut.cardId, owner: mut.owner || seat,
+            action: 'returnFromExile', sourceName: mut.sourceName || 'Delayed return', after: endStepKeyOf(updated, seat), ...(mut.tapped ? { tapped: true } : {}) }];
+          logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'It'} returns at the beginning of the next end step.`);
+          break;
+        }
+        // EDHREC cluster 182 — Arcane Lighthouse: until the turn changes, the
+        // controller's opponents' creatures lose hexproof and shroud
+        // (computeStatics stamps the loss; gameEngine clears the list).
+        case 'STRIP_OPPONENTS_HEXPROOF': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          updated.hexproofStrippedBy = [...new Set([...(updated.hexproofStrippedBy || []), seat])];
+          logs.push(`Until end of turn, creatures ${labelFor(seat)}'s opponents control lose hexproof and shroud${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
+        }
         // EDHREC cluster 177 — Orim's Chant kicked: no creature attacks this
         // turn (computeStatics marks every creature; the turn change clears it).
         case 'FORBID_ATTACKS_THIS_TURN':

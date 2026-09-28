@@ -665,6 +665,7 @@ export const clearCleanupEffects = (state) => {
   updatedState.flashThisTurn={};
   updatedState.castLockThisTurn=[];
   delete updatedState.noAttacksThisTurn;
+  delete updatedState.hexproofStrippedBy;
   // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
   if(state.castLocksUntil?.length)updatedState.castLocksUntil=expireCastLocks(state.castLocksUntil,state.activePlayer,turnOrdinal(state));
   updatedState.nextSpellUncounterable={};
@@ -817,6 +818,7 @@ export const progressPhase = (state) => {
     delete updatedState.combatPreventionEffects;
     updatedState.castLockThisTurn = [];
     delete updatedState.noAttacksThisTurn;
+    delete updatedState.hexproofStrippedBy;
     // EDHREC cluster 155 — Single Combat's lock ends with its caster's next turn.
     if (state.castLocksUntil?.length) updatedState.castLocksUntil = expireCastLocks(state.castLocksUntil, state.activePlayer, turnOrdinal(state));
     // EDHREC cluster 110 — "until your next turn" grants (Elspeth, Storm

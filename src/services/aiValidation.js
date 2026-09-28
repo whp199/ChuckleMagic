@@ -1156,6 +1156,11 @@ export const validateEnactorMutations = (state, mutations) => {
       //   FORBID_ATTACKS_THIS_TURN  Orim's Chant kicked: no creature attacks
       //                      this turn (EDHREC cluster 177), the compiled atom's
       //                      emission on the same terms.
+      //   STRIP_OPPONENTS_HEXPROOF  Arcane Lighthouse: the opponents'
+      //                      creatures lose hexproof and shroud for the turn
+      //                      (EDHREC cluster 182), the compiled atom's emission.
+      //   SCHEDULE_DELAYED_RETURN  Nezahal's return at the next end step
+      //                      (EDHREC cluster 182), the compiled atom's emission.
       //   ADD_END_STEP       turn structure is the engine's alone (0.7.19,
       //                      Y'shtola's named registry entry emits it); a
       //                      model minting extra steps would let one bad

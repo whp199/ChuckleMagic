@@ -1687,6 +1687,11 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 130 — Golgari Charm, Wrap in Vigor; Dawn Charm, Asceticism.
   {re:/^regenerate each creature you control\.?$/i,build:()=>({kind:'regenerateAll'})},
   {re:/^regenerate target creature\.?$/i,build:()=>({kind:'regenerateTarget',target:'creature'})},
+  // EDHREC cluster 182 — Swarmyard: "Regenerate target Insect, Rat, Spider, or Squirrel".
+  {re:/^regenerate target ([a-z]+(?:, [a-z]+)*,? or [a-z]+)\.?$/i,build:m=>{
+    const subtypes=m[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(w=>w.trim()).filter(Boolean)
+      .map(w=>CREATURE_TYPES.find(t=>t.toLowerCase()===w.toLowerCase())||null);
+    return subtypes.every(Boolean)?{kind:'regenerateTarget',target:'creature',subtypes}:{kind:'unparsed'};}},
   {re:/^exile target instant or sorcery card from your graveyard\.?$/i,
     build:()=>({kind:'graveyardSpell',action:'linkedExile',audience:'own'})},
   {re:/^exile target instant or sorcery card from an opponent'?s graveyard\. you may cast it this turn, and mana of any type can be spent to cast that spell\. if that spell would be put into a graveyard, exile it instead\.?$/i,
@@ -6820,6 +6825,29 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 177 — "Then discard a card unless you attacked this turn" (Chart a Course).
   if (/^then discard a card unless you attacked this turn\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'notAttackedThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
+  // EDHREC cluster 182 — Nezahal, Primal Tide: "Exile Nezahal. Return it to
+  // the battlefield tapped under its owner's control at the beginning of the
+  // next end step." The name must be the card's own (ownGrants checks it).
+  { const named = sentence.match(/^[Ee]xile ([A-Z][\w',-]*(?: [A-Z][\w',-]*)*)\.?$/);
+    if (named) return [{ kind: 'exileSelfPermanent', subjectName: named[1], raw: sentence }]; }
+  { const later = sentence.match(/^return it to the battlefield( tapped)? under its owner['’]s control at the beginning of the next end step\.?$/i);
+    if (later) return [{ kind: 'returnSelfNextEndStep', tapped: !!later[1], raw: sentence }]; }
+  // EDHREC cluster 182 — Tezzeret the Seeker's −5: "Artifacts you control
+  // become artifact creatures with base power and toughness 5/5 until end of turn".
+  { const animate = sentence.match(/^artifacts you control become artifact creatures with base power and toughness (\d+)\/(\d+) until end of turn\.?$/i);
+    if (animate) return [{ kind: 'animateOwnArtifacts', power: Number(animate[1]), toughness: Number(animate[2]), raw: sentence }]; }
+  // EDHREC cluster 182 — Arcane Lighthouse: "Until end of turn, creatures your
+  // opponents control lose hexproof and shroud and can't have hexproof or shroud".
+  if (/^until end of turn, creatures your opponents control lose hexproof and shroud and can['’]t have hexproof or shroud\.?$/i.test(sentence))
+    return [{ kind: 'stripOpponentsHexproof', raw: sentence }];
+  // EDHREC cluster 182 — Tyrite Sanctum: "Target legendary creature becomes a
+  // God in addition to its other types".
+  { const becomes = sentence.match(/^[Tt]arget (legendary creature|creature) becomes an? ([A-Z][a-z]+) in addition to its other types\.?$/);
+    if (becomes && CREATURE_TYPES.includes(becomes[2])) return [{ kind: 'addTypeToTarget', target: becomes[1], types: [becomes[2]], raw: sentence }]; }
+  // EDHREC cluster 182 — Blast Zone: "Destroy each nonland permanent with mana
+  // value equal to the number of charge counters on this land".
+  { const zone = sentence.match(/^destroy each nonland permanent with mana value equal to the number of ([\w+/-]+) counters on this (?:land|artifact|enchantment|permanent)\.?$/i);
+    if (zone) return [{ kind: 'destroyMvEqualsCounters', counterType: zone[1].toLowerCase(), raw: sentence }]; }
   // EDHREC cluster 181 — Earthquake / Hurricane: the spell's X to each
   // creature (with or without flying) and each player.
   { const quake = sentence.match(/^[A-Z][^.]*? deals X damage to (each creature(?: without flying| with flying)? and each player)\.?$/);
@@ -8765,7 +8793,10 @@ const COUNTER_FILTERS = {
   'activated or triggered ability': { abilityOnly: true },
   // EDHREC cluster 130 — Dawn Charm, Rebuff the Wicked.
   'spell that targets you': { any: true, targetsController: true },
-  'spell that targets a permanent you control': { any: true, targetsControllerPermanent: true }
+  'spell that targets a permanent you control': { any: true, targetsControllerPermanent: true },
+  // EDHREC cluster 182 — Siren Stormtamer, and a spell's or an ability's aim.
+  'spell or ability that targets you or a creature you control': { any: true, allowAbilities: true, targetsYouOrCreature: true },
+  'spell or ability that targets a permanent you control': { any: true, allowAbilities: true, targetsControllerPermanent: true }
 };
 
 const COUNTERABLE_TYPES = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'battle'];
@@ -10302,7 +10333,9 @@ const classifyClause = (clause, card, index) => {
     if (atom.xGate?.kind === 'costX') atom = /\{X\}/i.test(card?.manaCost || '') ? { ...atom, xGate: { kind: 'spellX' } } : { kind: 'unparsed', raw: atom.raw };
     if(readsCostX(atom))return /\{X\}/i.test(card?.manaCost||'')
       ? rebindCostX(atom,'spellX') : {kind:'unparsed',raw:atom.raw};
-    const self = atom.kind === 'unparsed' && String(atom.raw || '').match(/^exile (.+?)\.?$/i);
+    // EDHREC cluster 182 — "Exile <name>" now parses as the PERMANENT's
+    // self-exile (Nezahal); on an instant or sorcery it is the spell's own.
+    const self = (atom.kind === 'unparsed' || (atom.kind === 'exileSelfPermanent' && atom.subjectName)) && String(atom.raw || '').match(/^exile (.+?)\.?$/i);
     return /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && self &&
       (self[1].toLowerCase() === String(name(card)).toLowerCase() || /^this spell$/i.test(self[1]))
       ? {kind:'exileSelfSpell',raw:atom.raw} : atom;
@@ -10695,7 +10728,9 @@ const compilePrintedAbilities = (card) => {
       // Dagger): the Equipment names itself, for a transform only.
       const selfNamed=(phrase,kind)=>namesCard(phrase,card)||(kind==='transformSelf'&&/^this equipment$/i.test(String(phrase||'').trim())&&
         /\bequipment\b/i.test(card?.typeLine||''));
-      const invalidSelf=['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind);
+      const invalidSelf=['grantSelfActivated','transformSelf','landThresholdTokenCopy','exileReturnSelf'].includes(e.kind)&&!selfNamed(e.target||e.subjectName,e.kind) ||
+        // EDHREC cluster 182 — "Exile Nezahal": only the card's own name.
+        e.kind==='exileSelfPermanent'&&!!e.subjectName&&!namesCard(e.subjectName,card);
       const death=e.kind==='returnDepartedSelf'&&e.transformed&&/^when (.+?) dies$/i.exec(a.trigger||'');
       return invalidSelf || e.kind==='returnDepartedSelf'&&e.transformed&&(!death||!namesCard(death[1],card))?{kind:'unparsed',raw:e.raw}:e;
     });
@@ -11812,7 +11847,9 @@ const TARGETING_KINDS = {
   // EDHREC cluster 146 — the doubling aimed at the ability's target.
   doubleCounters: e => (e.target ? specFor(e) : null),
   // EDHREC cluster 130 — Dawn Charm's and Asceticism's "Regenerate target creature".
-  regenerateTarget: specFor,
+  addTypeToTarget: specFor,
+  regenerateTarget: e => e.subtypes ? { ...specFor(e), hint: e.subtypes.join(', '),
+    legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) && creatureTypeNames(card, statics).some(t => e.subtypes.includes(t)) } : specFor(e),
   equip: e => ({...specFor(e), legal: (card, statics) => !card.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(card, statics)) && (!e.legendary||/\blegendary\b/i.test(effectiveTypeLine(card,statics)))}),
   destroyOrExileType: specFor,
   destroyAndLoseStats:e=>({...specFor(e),battlefieldIdentity:true}),
@@ -13798,7 +13835,9 @@ export const triggerTargetSpec = (ability, source = null) => {
   const sacrificeDamage=sacrificeOrDamageTargetSpec(ability);if(sacrificeDamage)return sacrificeDamage;
   const player=playerMillTargetSpec(ability)||graveyardBottomTargetSpec(ability);if(player)return player;
   const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
-  const targeted = (ability?.effects || []).filter(e => TARGETING_KINDS[e.kind] && e.target);
+  // EDHREC cluster 182 — a follow-up that names the SAME object ("Put a +1/+1
+  // counter on it", Tyrite Sanctum) is no second target.
+  const targeted = (ability?.effects || []).filter(e => TARGETING_KINDS[e.kind] && e.target && !/^(?:it|that creature|that permanent)$/i.test(String(e.target).trim()));
   if (targeted.length !== 1) return null;
   // 0.6.3 H7 — a builder may DECLINE (return null) for a phrase its rung
   // cannot aim, which is how `damage` refuses "any target" and player targets.
@@ -15110,6 +15149,38 @@ export const toMutations = (ability, ctx = {}) => {
         const hit = findPermanent(state, targetId);
         const tl = hit ? effectiveTypeLine(hit.card, computeStatics(state)).toLowerCase() : '';
         if (hit && e.types.every(t => new RegExp(`\\b${t}\\b`).test(tl))) out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: e.power, tempToughness: e.toughness, flags: [], protection: [] });
+        break;
+      }
+      // EDHREC cluster 182 — Tezzeret the Seeker: every artifact its controller has.
+      case 'animateOwnArtifacts': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        const ids = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut && /\bartifact\b/i.test(effectiveTypeLine(c, statics))).map(c => c.instanceId);
+        if (ids.length) out.push({ type: 'ANIMATE_PERMANENT', cardIds: ids, power: e.power, toughness: e.toughness, cardTypes: ['Artifact'], flags: [], sourceName: sourceCard?.name || null });
+        break;
+      }
+      // EDHREC cluster 182 — Nezahal: the exiled source comes back at the next end step.
+      case 'returnSelfNextEndStep':
+        if (sourceCard?.instanceId) out.push({ type: 'SCHEDULE_DELAYED_RETURN', cardId: sourceCard.instanceId, owner: asSeat(sourceCard.owner, controller), controller, tapped: !!e.tapped, sourceName: sourceCard.name });
+        break;
+      case 'stripOpponentsHexproof':
+        out.push({ type: 'STRIP_OPPONENTS_HEXPROOF', controller, sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 182 — Tyrite Sanctum: the target's own battlefield.
+      case 'addTypeToTarget': {
+        const hit = state && targetId ? findPermanent(state, targetId) : null;
+        if (hit) out.push({ type: 'ADD_PERMANENT_TYPES', controller: hit.seat, cardIds: [targetId], types: e.types, sourceName: sourceCard?.name || null });
+        break;
+      }
+      // EDHREC cluster 182 — Blast Zone: its counters as it was sacrificed.
+      case 'destroyMvEqualsCounters': {
+        if (!state || !sourceCard) break;
+        const live = findPermanent(state, sourceCard.instanceId)?.card || sourceCard;
+        const n = Number(normalizeCounters(live)[e.counterType]) || 0;
+        const statics = computeStatics(state);
+        const ids = allOf(state, 'Battlefield').filter(c => !c.phasedOut && !/\bland\b/i.test(effectiveTypeLine(c, statics)) &&
+          spellManaValue({ ...c, xValue: 0 }) === n).map(c => c.instanceId);
+        out.push(ids.length ? { type: 'DESTROY_ALL', filter: { cardIds: ids } } : { type: 'LOG_MESSAGE', message: `"${sourceCard.name}": no nonland permanent with mana value ${n}.` });
         break;
       }
       // EDHREC cluster 181 — every live seat shuffles, then every seat draws.

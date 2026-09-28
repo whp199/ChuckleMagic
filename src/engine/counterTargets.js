@@ -1,5 +1,5 @@
 import { spellManaValue } from './delayedMana';
-import { zoneKey, seatOfPermanent } from './seats';
+import { zoneKey, seatOfPermanent, findPermanent } from './seats';
 import { cardColors } from './colors';
 
 export const withinControllerGraveyard = (state, card, controller = null) => {
@@ -25,6 +25,25 @@ export const matchesCounterFilter = (item, filter = { any:true }, state = null, 
   const card = item?.card || {};
   const ability = !!(item?.isAbility || item?.isTrigger || card.isAbility || card.isTrigger || /^(?:Activated|Triggered) Ability$/i.test(card.typeLine || ''));
   if (filter.abilityOnly) return ability;
+  // EDHREC cluster 130 — "spell that targets you" (Dawn Charm) and "spell that
+  // targets a permanent you control" (Rebuff the Wicked): unanswerable without
+  // the countering player, so no. EDHREC cluster 182 — asked of an ability
+  // too when the filter admits abilities (Siren Stormtamer).
+  if (filter.targetsController || filter.targetsControllerPermanent) {
+    if (!counterController || !state) return false;
+    const ids = aimedIdsOf(item);
+    if (filter.targetsController && !ids.includes(counterController)) return false;
+    if (filter.targetsControllerPermanent && !ids.some(id => seatOfPermanent(state, id) === counterController)) return false;
+  }
+  // EDHREC cluster 182 — Siren Stormtamer: "targets you or a creature you control".
+  if (filter.targetsYouOrCreature) {
+    if (!counterController || !state) return false;
+    const ids = aimedIdsOf(item);
+    if (!ids.includes(counterController) && !ids.some(id => {
+      const hit = findPermanent(state, id);
+      return hit && hit.seat === counterController && /\bcreature\b/i.test(String(hit.card.typeLine || ''));
+    })) return false;
+  }
   if (ability) return !!filter.allowAbilities;
   if (filter.color && !cardColors(card).has(filter.color)) return false;
   // EDHREC cluster 130 — "multicolored spell" (Null Elemental Blast),
@@ -32,15 +51,6 @@ export const matchesCounterFilter = (item, filter = { any:true }, state = null, 
   if (filter.colorCount) {
     const n = cardColors(card).size;
     if (filter.colorCount === 'multicolored' ? n < 2 : filter.colorCount === 'monocolored' ? n !== 1 : n !== 0) return false;
-  }
-  // EDHREC cluster 130 — "spell that targets you" (Dawn Charm) and "spell that
-  // targets a permanent you control" (Rebuff the Wicked): unanswerable without
-  // the countering player, so no.
-  if (filter.targetsController || filter.targetsControllerPermanent) {
-    if (!counterController || !state) return false;
-    const ids = aimedIdsOf(item);
-    if (filter.targetsController && !ids.includes(counterController)) return false;
-    if (filter.targetsControllerPermanent && !ids.some(id => seatOfPermanent(state, id) === counterController)) return false;
   }
   if (filter.controllerGraveyardCap && !withinControllerGraveyard(state, card, item.controller)) return false;
   // EDHREC — "spell with mana value N" (Mental Misstep): an exact mana value.

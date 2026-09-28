@@ -147,7 +147,10 @@ export const SIDE_VALUE_KEYS = new Set([
   // EDHREC cluster 147 — the players a punisher walk asks (engine/punisher.js).
   'facingSeats',
   // EDHREC cluster 151 — the targeted opponent who splits a search (engine/splitSearch.js).
-  'chooserSeat'
+  'chooserSeat',
+  // EDHREC cluster 182 — the seats whose opponents' creatures lose hexproof
+  // and shroud this turn (Arcane Lighthouse).
+  'hexproofStrippedBy'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

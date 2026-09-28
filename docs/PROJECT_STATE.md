@@ -10,6 +10,16 @@ and 1,791/1,823. The live top 3,000 reads 2,615/3,000 and 5,131/5,916.
 Publication status is in release/STATUS-0.38.0.md. Next: clusters 179–183
 → 0.39.0.
 
+**Development checkpoint after 0.38.0: cluster 182 — activated abilities
+(2026-09-28).** [The milestone](milestones/edhrec-activations-182.md): Spire
+of Industry, Siren Stormtamer, Swarmyard, Blast Zone, Tyrite Sanctum,
+Tezzeret the Seeker's −5, Arcane Lighthouse, Nezahal.
+
+Validation: 12,845 passing tests plus one expected failure across 708 files
+(8 new). The fixed audit reads 981/1,000 and 1,792/1,823; the live top
+3,000 reads 2,629/3,000 and 5,168/5,916. Drive:
+scripts/drive-activations-182.mjs.
+
 **Development checkpoint after 0.38.0: cluster 181 — spell sentences
 (2026-09-28).** [The milestone](milestones/edhrec-spells-181.md): Stubborn
 Denial's Ferocious, Dark Deal, Timetwister / Echo of Eons / Winds of Change,

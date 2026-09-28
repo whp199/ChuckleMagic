@@ -2755,6 +2755,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       if(shape.block)rec.cantBlock=true;
     }
   }
+  // EDHREC cluster 182 — Arcane Lighthouse: hexproof and shroud are lost,
+  // and can't be had, by the stripping seat's opponents' creatures.
+  for(const stripper of state?.hexproofStrippedBy||[])for(const side of opponentsOf(state,stripper))for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
+    const rec=ensure(c.instanceId);rec.lostKeywords=[...new Set([...(rec.lostKeywords||[]),'hexproof','shroud'])];
+  }
   // EDHREC cluster 177 — Orim's Chant kicked: "creatures can't attack this turn".
   if(state?.noAttacksThisTurn)for(const side of seatsOf(state))for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
     if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
