@@ -1,14 +1,13 @@
 # ChuckleMagic — Project State
 
-**Release 0.36.0 — Attacks and Arrivals (2026-09-28).** [The release
-notes](milestones/attacks-and-arrivals-0360.md): clusters 164 (mana
-triggers), 165 (discard triggers), 166 (attack declarations), 167 (entering
-and dying qualifiers, energy costs) and 168 (graveyard-leave and cast
-triggers). Validation: 12,728 passing tests plus one expected failure across
-694 files. The fixed audit reads 981/1,000 and 1,789/1,825. The live top
-3,000 reads 2,583/3,000 and 5,044/5,926. Publication status is in
-release/STATUS-0.36.0.md. Next: clusters 169–173 → 0.37.0, by mechanism
-frequency in the top 3,000's dead rows.
+**Release 0.37.0 — Moons and Umbras (2026-09-28).** [The release
+notes](milestones/moons-and-umbras-0370.md): clusters 169 (target-gated
+grants, keyword loss, player hexproof), 170 (land and turn-structure
+statics), 171 (keyword mechanics), 172 (activated abilities) and 173 (entry
+and step triggers). Validation: 12,767 passing tests plus one expected
+failure across 699 files. The fixed audit reads 981/1,000 and 1,791/1,823.
+The live top 3,000 reads 2,599/3,000 and 5,091/5,916. Publication status is
+in release/STATUS-0.37.0.md. Next: clusters 174–178 → 0.38.0.
 
 **Development checkpoint after 0.36.0: cluster 173 — entry and step
 triggers (2026-09-28).** [The milestone](milestones/edhrec-phases-173.md): a
@@ -67,6 +66,16 @@ Validation: 12,736 passing tests plus one expected failure across 695 files
 (8 new; the partial-sentence pin updated for Colossus Hammer). The fixed
 audit reads 981/1,000 and 1,789/1,825; the live top 3,000 reads 2,586/3,000
 and 5,057/5,926. Drive: scripts/drive-grants-169.mjs.
+
+**Release 0.36.0 — Attacks and Arrivals (2026-09-28).** [The release
+notes](milestones/attacks-and-arrivals-0360.md): clusters 164 (mana
+triggers), 165 (discard triggers), 166 (attack declarations), 167 (entering
+and dying qualifiers, energy costs) and 168 (graveyard-leave and cast
+triggers). Validation: 12,728 passing tests plus one expected failure across
+694 files. The fixed audit reads 981/1,000 and 1,789/1,825. The live top
+3,000 reads 2,583/3,000 and 5,044/5,926. Publication status is in
+release/STATUS-0.36.0.md. Next: clusters 169–173 → 0.37.0, by mechanism
+frequency in the top 3,000's dead rows.
 
 **Development checkpoint after 0.35.0: cluster 168 — graveyard-leave and
 cast triggers (2026-09-28).** [The milestone](milestones/edhrec-casts-168.md):

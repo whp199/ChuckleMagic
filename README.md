@@ -10,13 +10,18 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.36.0 — Attacks and Arrivals** adds mana triggers (Leyline of
-Abundance, Kinnan, Mana Flare), discard triggers with discards paid as costs
-(Bone Miser, Archfiend of Ifnir, Necropotence), attack triggers that count or
-qualify the attackers (The Ur-Dragon, The Earth King, Mangara), entering and
-dying triggers that read what the creature was (Luminous Broodmoth, Wilhelt,
-Amulet of Vigor, energy costs), and cards leaving a graveyard (Teval,
-Insidious Roots) ([release notes](docs/milestones/attacks-and-arrivals-0360.md)).
+Version **0.37.0 — Moons and Umbras** adds grants gated on the creature
+that receives them and keywords a static takes away (Duskshell Crawler,
+Herald of Secret Streams, Colossus Hammer), land statics (Spelunking, Blood
+Moon, Thalia, Heretic Cathar), keyword mechanics (Umbra armor, Living weapon,
+Offspring), unread activated abilities (Mutavault, Dark Depths, Elixir of
+Immortality) and entry triggers (Skysovereign, Titania)
+([release notes](docs/milestones/moons-and-umbras-0370.md)).
+
+Version 0.36.0 — Attacks and Arrivals brought mana triggers, discard
+triggers, attack triggers that count or qualify the attackers, entering and
+dying triggers that read what the creature was, and cards leaving a
+graveyard ([release notes](docs/milestones/attacks-and-arrivals-0360.md)).
 
 Version 0.35.0 — Replicas and Replacements brought the replacement effects
 on counters, tokens, mills, draws, life and damage, token copies, clones and
@@ -142,9 +147,9 @@ entered directly. See the [model matchup checkpoint](docs/milestones/per-seat-ai
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.36.0 includes Commander rules clusters 109–168, the card menu, the
+Version 0.37.0 includes Commander rules clusters 109–173, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/attacks-and-arrivals-0360.md).
+in-app updater. See the [release notes](docs/milestones/moons-and-umbras-0370.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
