@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Release 0.41.0 — Attacks and Echoes (2026-09-28).** [The release
+notes](milestones/attacks-and-echoes-0410.md): clusters 189 (equip timing),
+190 (myriad), 191 (scoped trigger doublers), 192 (annihilator grants) and
+193 (comparative combat rewards and departed-player metrics). The
+[Bane investigation](milestones/bane-defender-routing.md) adds regression
+coverage for the reported final combat; its logged exile and damage were correct.
+Validation: 12,968 passing tests plus one expected failure across 720 files.
+Browser checks and fresh four-seat Practice games pass for every cluster,
+with zero stalls or validator refusals; coverage comparisons have no regressions.
+The fixed audit reads 981/1,000 and 1,793/1,823. The top 3,000 reads
+2,647/3,000 and 5,214/5,917. The supplied corpus reads 298/310 and 545/584.
+Publication status is in release/STATUS-0.41.0.md. Continue with approximately
+five clusters per release; next batch is 194–198. Arbitrary valid Commander
+deck support remains in progress. Candidate next gaps include multiplayer
+Curse attack rewards and conditional land-entry continuations.
+
 **Release 0.40.0 — Cages and Councils (2026-09-28).** [The release
 notes](milestones/cages-and-councils-0400.md): clusters 184 (locks,
 restrictions and free casts), 185 (watchers and counters), 186 (activated
@@ -7,8 +23,7 @@ abilities), 187 (spell sentences) and 188 (graveyard and equip
 permissions). Validation: 12,885 passing tests plus one expected failure
 across 714 files. The fixed audit reads 981/1,000 and 1,792/1,823. The live
 top 3,000 reads 2,641/3,000 and 5,202/5,916. Publication status is in
-release/STATUS-0.40.0.md. Next: the owner decides (0.40.0 was the authorized
-stop).
+release/STATUS-0.40.0.md. The former stop is superseded by the continuing five-cluster release direction.
 
 **Development checkpoint after 0.39.0: cluster 188 — graveyard and equip
 permissions (2026-09-28).** [The milestone](milestones/edhrec-permissions-188.md):

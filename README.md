@@ -10,24 +10,21 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.40.0 — Cages and Councils** adds locks and free casts
-(Grafdigger's Cage, Omniscience, Glacial Chasm), watchers and counters
-(Manabarbs, Hydra's Growth, The Council of Four), activated abilities
-(Cranial Plating, Roiling Vortex, Endbringer), spell sentences (Inspired
-Tinkering, Taunt from the Rampart) and graveyard and equip permissions
-(Squee, the Immortal, Bruenor Battlehammer)
-([release notes](docs/milestones/cages-and-councils-0400.md)).
+Version **0.41.0 — Attacks and Echoes** adds instant-speed equip permissions,
+Myriad, scoped trigger doublers, Eldrazi Conscription's annihilator grant and
+Battle Angels of Tyr's combat rewards. Captures preserve the new triggers and
+choices. The reported Bane of Bala Ged combat now has a dedicated regression
+([release notes](docs/milestones/attacks-and-echoes-0410.md)).
 
-Version 0.39.0 — Depths and Deals brought state and departure triggers such
-as Dark Depths, colour, count and lord statics, wheels and mass damage,
-activated abilities and combat payoffs
-([release notes](docs/milestones/depths-and-deals-0390.md)).
+Version 0.40.0 — Cages and Councils brought locks and free casts, watchers and
+counters, activated abilities, spell sentences, and graveyard and equip permissions
+([release notes](docs/milestones/cages-and-councils-0400.md)).
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.40.0 includes Commander rules clusters 109–188, the card menu, the
+Version 0.41.0 includes Commander rules clusters 109–193, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/cages-and-councils-0400.md).
+in-app updater. See the [release notes](docs/milestones/attacks-and-echoes-0410.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
