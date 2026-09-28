@@ -12,6 +12,24 @@ mechanism families by frequency in the top 3,000's dead rows (the
 attacked-curse cycle, tempting offers of tokens, "choose any number" modes,
 the second-card-drawn triggers, counter replacements).
 
+**Development checkpoint after 0.34.0: cluster 160 — mill, draw, life,
+damage and proliferate replacements (2026-09-28).** [The milestone](milestones/edhrec-replacements-160.md):
+- **Mills.** Bruvac's "twice that many" and The Water Crystal's "plus four"
+  on an opponent's mill (`replaceMillAmount`).
+- **Draws.** Notion Thief takes an opponent's draws other than the first in
+  their draw step (`drawStealerFor` in the draw loop).
+- **Life.** "That much life plus 1" (Cleric Class, Angel of Vitality) before
+  the doublers; Sulfuric Vortex.
+- **Damage.** Dictate of the Twin Gods, Artist's Talent's level 3, Fated
+  Firepower, Uncivil Unrest, Ojer Axonil's "equal to its power".
+- **Proliferate.** Tekuthal's "proliferate twice" (2^n for n Tekuthals).
+
+Validation: 12,646 passing tests plus one expected failure across 686 files
+(12 new; the life-gain reader's pin that "plus 1" reads nothing now reads
+it). The fixed audit is unchanged at 980/1,000 and 1,787/1,825; the live top
+3,000 reads 2,528/3,000 and 4,952/5,926 (seven cards, twelve abilities).
+Drive: scripts/drive-replacements-160.mjs. Next: cluster 161, token copies.
+
 **Development checkpoint after 0.34.0: cluster 159 — counter, token and
 entry-counter replacements (2026-09-28).** [The milestone](milestones/edhrec-replacements-159.md):
 - **Counters.** Winding Constrictor (every kind, and its controller as a

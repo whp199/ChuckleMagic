@@ -21,7 +21,7 @@
 // replaced is not drawn, so nothing is decked out.
 //
 // The sentence readers are pure; `activeDrawReplacements` reads the board.
-import { zoneKey } from './seats';
+import { zoneKey, opponentsOf } from './seats';
 import { computeStatics, hasLostAllAbilities } from './statics';
 
 const lines = card => String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').map(s => s.trim().replace(/\s+/g, ' ')).filter(Boolean);
@@ -30,6 +30,10 @@ export const EMPTY_HAND_DRAW_TWO = /^if you would draw a card while you have no 
 export const EXCEPT_FIRST_DRAW_TWO = /^if you would draw a card except the first one you draw in each of your draw steps, draw two cards instead\.?$/i;
 export const EMPTY_LIBRARY_RETURN = /^if you would draw a card while your library has no cards in it, instead return a creature card from your graveyard to the battlefield\. if you can'?t, you lose the game\.?$/i;
 export const EMPTY_LIBRARY_WIN = /^if you would draw a card while your library has no cards in it, you win the game instead\.?$/i;
+// EDHREC cluster 160 — Notion Thief, read off every OTHER seat's battlefield
+// by the draw loop (`drawStealerFor`), never as a replacement of its own
+// controller's draws.
+export const OPPONENT_DRAW_STEAL = /^if an opponent would draw a card except the first one they draw in each of their draw steps, instead that player skips that draw and you draw a card\.?$/i;
 
 /** One printed line → `{ kind }` or null. */
 export const drawReplacementOf = (line) => {
@@ -38,6 +42,7 @@ export const drawReplacementOf = (line) => {
   if (EXCEPT_FIRST_DRAW_TWO.test(s)) return { kind: 'exceptFirstDrawTwo' };
   if (EMPTY_LIBRARY_RETURN.test(s)) return { kind: 'emptyLibraryReturn' };
   if (EMPTY_LIBRARY_WIN.test(s)) return { kind: 'emptyLibraryWin' };
+  if (OPPONENT_DRAW_STEAL.test(s)) return { kind: 'opponentDrawSteal' };
   return null;
 };
 export const drawReplacementsOf = (card) => lines(card).map(drawReplacementOf).filter(Boolean);
@@ -89,6 +94,24 @@ export const activeDrawReplacements = (state, seat) => {
     found.forEach(r => out.push({ ...r, source: card }));
   }
   return out;
+};
+
+/**
+ * EDHREC cluster 160 — the Notion Thief that takes `seat`'s draw, or null: the
+ * first live opponent in turn order after `seat` controlling one (the drawer
+ * would order several; one applies, and the draw it makes is not taken again).
+ */
+export const drawStealerFor = (state, seat) => {
+  let statics = null;
+  for (const other of opponentsOf(state, seat)) {
+    for (const card of state?.[zoneKey(other, 'Battlefield')] || []) {
+      if (!card || card.phasedOut || !drawReplacementsOf(card).some(r => r.kind === 'opponentDrawSteal')) continue;
+      if (statics === null) statics = computeStatics(state);
+      if (hasLostAllAbilities(statics, card)) continue;
+      return { source: card, seat: other };
+    }
+  }
+  return null;
 };
 
 /**

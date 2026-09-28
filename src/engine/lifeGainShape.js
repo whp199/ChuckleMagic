@@ -28,6 +28,10 @@ export const lifeGainDoublerOf = (sentence) => {
   const gated = s.match(/^if you would gain life while you have (\d+) or less life, you gain twice that much life instead$/i);
   if (gated) return { maxLife: Number(gated[1]) };
   if (/^if you would gain life, you gain twice that much life instead$/i.test(s)) return { maxLife: null };
+  // EDHREC cluster 160 — "that much life plus 1" (Cleric Class, Angel of
+  // Vitality): an ADDITIVE gain replacement, applied before the doublers.
+  const plus = s.match(/^if you would gain life, you gain that much life plus (\d+|one|two) instead$/i);
+  if (plus) return { maxLife: null, plus: ({ one: 1, two: 2 })[plus[1].toLowerCase()] ?? Number(plus[1]) };
   return null;
 };
 
@@ -50,6 +54,9 @@ export const lifeGainProhibitionOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
   if (/^your opponents can'?t gain life$/i.test(s)) return { audience: 'opponents' };
   if (/^(?:players|all players|each player) can'?t gain life$/i.test(s)) return { audience: 'all' };
+  // EDHREC cluster 160 — Sulfuric Vortex's replacement ("gains no life
+  // instead") has the prohibition's whole effect: no gain happens.
+  if (/^if a player would gain life, that player gains no life instead$/i.test(s)) return { audience: 'all' };
   if (/^you can'?t gain life$/i.test(s)) return { audience: 'you' };
   return null;
 };

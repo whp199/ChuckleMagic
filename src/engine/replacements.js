@@ -227,6 +227,25 @@ const DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP =
 const DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP =
   /if a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals (double|triple) that damage to that player or permanent instead/i;
 
+// EDHREC cluster 160 — the damage replacements the shapes above did not read:
+//   Dictate of the Twin Gods  every source, every permanent and player.
+//   Artist's Talent (level 3) Torbran's "plus 2" without the colour, NONCOMBAT.
+//   Fated Firepower           plus the fire counters on the enchantment.
+//   Uncivil Unrest            a creature you control with a +1/+1 counter.
+//   Ojer Axonil               a red source's noncombat damage to an opponent
+//                             below Ojer's power becomes Ojer's power.
+const DAMAGE_DOUBLE_ANY =
+  /^if a source would deal damage to a permanent or player, it deals double that damage to that permanent or player instead\.?$/i;
+const DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP =
+  /^if a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals that much damage plus (\d+) instead\.?$/i;
+const DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP =
+  /^if a source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus an amount of damage equal to the number of ([a-z]+) counters on this (?:enchantment|artifact|creature|permanent) instead\.?$/i;
+const DAMAGE_DOUBLE_FROM_OWN_COUNTERED =
+  /^if a creature you control with a \+1\/\+1 counter on it would deal damage to a permanent or player, it deals double that damage instead\.?$/i;
+const DAMAGE_RAISE_TO_POWER =
+  /^if a (white|blue|black|red|green) source you control would deal an amount of noncombat damage less than [^.]+?['’]s power to an opponent, that source deals damage equal to [^.]+?['’]s power instead\.?$/i;
+const lineOf = (text, re) => String(text || '').split('\n').map(line => line.trim()).find(line => re.test(line)) || null;
+
 // Losheel, Clockwork Scholar — combat-only, and only ATTACKING artifact
 // creatures on the controller's own side.
 const COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS =
@@ -458,6 +477,30 @@ export const collectReplacements = (state) => {
           scope: 'fromOwnSourcesToOpponents', noncombatOnly: true
         });
       }
+      // EDHREC cluster 160 — see the shapes above DAMAGE_DOUBLE_ANY.
+      if (lineOf(text, DAMAGE_DOUBLE_ANY)) out.push({ id: `${source.instanceId}:dmgDoubleAny`, source: source.name, side,
+        sourceInstanceId: source.instanceId, event: 'damage', mode: 'multiply', factor: 2, scope: 'all' });
+      const talentLine = lineOf(text, DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP);
+      if (talentLine && (!isClass(source) || classLevelOf(source) >= lineLevelOf(text, DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP)))
+        out.push({ id: `${source.instanceId}:dmgPlusNoncombatOpp`, source: source.name, side, sourceInstanceId: source.instanceId,
+          event: 'damage', mode: 'add', amount: Number(talentLine.match(DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP)[1]),
+          scope: 'fromOwnSourcesToOpponents', noncombatOnly: true });
+      const fireLine = lineOf(text, DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP);
+      if (fireLine) {
+        const kind = fireLine.match(DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP)[1].toLowerCase();
+        const n = Number(source.counters?.[kind]) || 0;
+        if (n > 0) out.push({ id: `${source.instanceId}:dmgPlusCounters`, source: source.name, side, sourceInstanceId: source.instanceId,
+          event: 'damage', mode: 'add', amount: n, scope: 'fromOwnSourcesToOpponents' });
+      }
+      if (lineOf(text, DAMAGE_DOUBLE_FROM_OWN_COUNTERED)) out.push({ id: `${source.instanceId}:dmgDoubleCountered`, source: source.name, side,
+        sourceInstanceId: source.instanceId, event: 'damage', mode: 'multiply', factor: 2, scope: 'fromOwnCreaturesWithPlusCounter' });
+      const raiseLine = lineOf(text, DAMAGE_RAISE_TO_POWER);
+      if (raiseLine) {
+        const power = Number(getStats(source, statics.get(source.instanceId))?.power);
+        if (Number.isFinite(power) && power > 0) out.push({ id: `${source.instanceId}:dmgRaiseTo`, source: source.name, side,
+          sourceInstanceId: source.instanceId, event: 'damage', mode: 'raiseTo', amount: power, scope: 'fromOwnSourcesToOpponentPlayers',
+          noncombatOnly: true, sourceColor: raiseLine.match(DAMAGE_RAISE_TO_POWER)[1].toLowerCase() });
+      }
       if (COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text)) {
         out.push({
           id: `${source.instanceId}:dmgPreventLosheel`, source: source.name, side,
@@ -614,6 +657,16 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
         return event.sourceSide === r.side;
       case 'fromOwnSourcesToOpponents':
         return event.sourceSide === r.side && !!event.targetSide && event.targetSide !== r.side;
+      // EDHREC cluster 160 — Ojer Axonil's "to an opponent" (the player only)
+      // and Uncivil Unrest's creature with a +1/+1 counter on it.
+      case 'fromOwnSourcesToOpponentPlayers':
+        return event.sourceSide === r.side && event.targetKind === 'player' && !!event.targetSide && event.targetSide !== r.side;
+      case 'fromOwnCreaturesWithPlusCounter': {
+        if (event.sourceSide !== r.side || !event.sourceCard) return false;
+        const live = state ? findPermanent(state, event.sourceCard.instanceId)?.card : null;
+        const src = live || event.sourceCard;
+        return /creature/i.test(effectiveTypeLine(src, state && computeStatics(state))) && (Number(src.counters?.['+1/+1']) || 0) > 0;
+      }
       // EDHREC cluster 118 — the prevention family's scopes.
       case 'toOwnAttackingCreatures':
         return event.targetSide === r.side && event.targetKind === 'permanent' && !!event.targetAttacking &&
@@ -657,11 +710,14 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
   // dealt to them multiplying first is the order that favours them (3 dealt
   // under Solphim and Torbran: 3×2+2 = 8, not (3+2)×2 = 10) — the mirror of
   // the counter family's additive-first, where more is what favours them.
+  // EDHREC cluster 160 — Ojer Axonil's "equal to its power" last: raising a
+  // total already raised by the others is the order that favours them.
   let ordered = [
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventAll'),
     ...applicable.filter(r => !cannotPrevent && r.mode === 'preventHalf'),
     ...applicable.filter(r => r.mode === 'multiply'),
-    ...applicable.filter(r => r.mode === 'add')
+    ...applicable.filter(r => r.mode === 'add'),
+    ...applicable.filter(r => r.mode === 'raiseTo')
   ];
   const reward=ordered.some(r=>r.rewardToken);
   // With a prevention payoff, the affected player chooses each next effect.
@@ -686,6 +742,7 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
     if (r.mode === 'preventAll') amount = 0;
     else if (r.mode === 'preventHalf') amount = Math.floor(amount / 2);
     else if (r.mode === 'add') amount = amount + (r.amount || 0);
+    else if (r.mode === 'raiseTo') amount = Math.max(amount, r.amount || 0);
     else amount = amount * (r.factor || 2);
     if (amount !== was) {
       if(r.rewardToken&&amount<was)preventionRewards.push({controller:r.side,source:r.source,token:r.rewardToken,amount:was-amount});
@@ -825,6 +882,60 @@ export const replaceMutation = (state, mut, controller, replacements = null) => 
     mutation: { ...mut, amount },
     notes: [`[Replacement] ${by}: ${before} token${before === 1 ? '' : 's'} becomes ${amount}.`]
   };
+};
+
+// EDHREC cluster 160 — the MILL replacements, read by mutations.js's MILL
+// applier once the amount is known (a mill never passes through
+// replaceMutation — its amount can come from counters read as it applies):
+//   Bruvac the Grandiloquent  "If an opponent would mill one or more cards,
+//                             they mill twice that many cards instead."
+//   The Water Crystal         "… they mill that many cards plus four instead."
+// CR 616.1 — the milling player orders them; multiplying first and adding
+// after is the smaller total, the order that favours them.
+const MILL_MULTIPLY_OPP = /^if an opponent would mill one or more cards, they mill (twice|three times) that many cards instead\.?$/i;
+const MILL_PLUS_OPP = /^if an opponent would mill one or more cards, they mill that many cards plus (one|two|three|four|five|six|\d+) instead\.?$/i;
+const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+const plainLines = text => String(text || '').split('\n').map(line => line.replace(/\s*\([^)]*\)/g, '').trim()).filter(Boolean);
+const millReplacementOf = line => {
+  const multiply = line.match(MILL_MULTIPLY_OPP);
+  if (multiply) return { mode: 'multiply', factor: FACTORS[multiply[1].toLowerCase()] || 2 };
+  const plus = line.match(MILL_PLUS_OPP);
+  if (plus) return { mode: 'add', amount: NUMBER_WORDS[plus[1].toLowerCase()] ?? Number(plus[1]) };
+  return null;
+};
+export const hasMillReplacement = card => plainLines(card?.rulesText).some(line => !!millReplacementOf(line));
+export const replaceMillAmount = (state, side, amount) => {
+  if (!(amount > 0) || !state || !side) return { amount, notes: [] };
+  let statics = null;
+  const found = [];
+  seatsOf(state).forEach(seat => {
+    if (seat === side) return;
+    (state[zoneKey(seat, 'Battlefield')] || []).forEach(source => {
+      if (!source || source.phasedOut) return;
+      const shapes = plainLines(source.rulesText).map(millReplacementOf).filter(Boolean);
+      if (!shapes.length) return;
+      statics ||= computeStatics(state);
+      if (statics.get(source.instanceId)?.losesAbilities) return;
+      shapes.forEach(shape => found.push({ ...shape, source: source.name }));
+    });
+  });
+  if (!found.length) return { amount, notes: [] };
+  const ordered = [...found.filter(r => r.mode === 'multiply'), ...found.filter(r => r.mode === 'add')];
+  const result = ordered.reduce((n, r) => r.mode === 'add' ? n + r.amount : n * r.factor, amount);
+  return { amount: result, notes: [`[Replacement] ${ordered.map(r => `"${r.source}"`).join(' then ')}: ${amount} card${amount === 1 ? '' : 's'} milled becomes ${result}.`] };
+};
+
+// EDHREC cluster 160 — Tekuthal, Inquiry Dominus: "If you would proliferate,
+// proliferate twice instead." Two of them proliferate four times (each
+// applies to the event the other made). Asked once per printed proliferate.
+const PROLIFERATE_TWICE = /^if you would proliferate, proliferate twice instead\.?$/i;
+export const hasProliferateReplacement = card => plainLines(card?.rulesText).some(line => PROLIFERATE_TWICE.test(line));
+export const proliferateTimes = (state, side) => {
+  if (!state || !side) return { times: 1, sources: [] };
+  const statics = computeStatics(state);
+  const sources = (state[zoneKey(side, 'Battlefield')] || []).filter(c => c && !c.phasedOut &&
+    !statics.get(c.instanceId)?.losesAbilities && hasProliferateReplacement(c));
+  return { times: 2 ** sources.length, sources: sources.map(c => c.name) };
 };
 
 /** EDHREC — does a token recipe match a replacement's filter word? None means every token. */
@@ -1134,6 +1245,7 @@ export const hasReplacementEffect = (card) => {
   if(hasTypeTriggerDoubler(card)||hasSpellTriggerDoubler(card))return true;
   if (hasDrawReplacement(card) || text.split('\n').some(line => !!lifeGainDoublerOf(line.trim()))) return true;
   if (TOKEN_MULTIPLY_CREATURE.test(text) || TOKEN_ADD_NAMED.test(text) || TOKEN_EXTRA_NAMED.test(text) || TOKEN_ONE_OF_EACH.test(text)) return true;
+  if (hasMillReplacement(card) || hasProliferateReplacement(card)) return true;
   // EDHREC cluster 159.
   if ([TOKEN_MULTIPLY_ANY, PLUS_COUNTER_MULTIPLY_ANY, PLAYER_COUNTER_PLUS, PUTTER_OWN_COUNTER_PLUS, OPPONENT_PUTTER_COUNTER_HALF,
     TOKEN_PLUS_THAT_MANY, TOKEN_EXTRA_CREATURE, TOKEN_REPLACE_CREATURE].some(re => re.test(text))) return true;
@@ -1144,5 +1256,7 @@ export const hasReplacementEffect = (card) => {
     DAMAGE_DOUBLE_FROM_OWN.test(text) || COMBAT_PREVENT_OWN_ATTACKING_ARTIFACTS.test(text) || staticPreventionLines(text).length > 0 ||
     DAMAGE_MULTIPLY_FROM_OWN_TO_OPP.test(text) || DAMAGE_MULTIPLY_FROM_OWN_ANY.test(text) ||
     DAMAGE_PLUS_FROM_OWN_COLOR_TO_OPP.test(text) || DAMAGE_MULTIPLY_NONCOMBAT_FROM_OWN_TO_OPP.test(text) ||
+    [DAMAGE_DOUBLE_ANY, DAMAGE_PLUS_NONCOMBAT_FROM_OWN_TO_OPP, DAMAGE_PLUS_COUNTERS_FROM_OWN_TO_OPP, DAMAGE_DOUBLE_FROM_OWN_COUNTERED, DAMAGE_RAISE_TO_POWER]
+      .some(re => !!lineOf(text, re)) ||
     text.split('\n').some(line => !!lifeLossDoublerOf(line.trim()));
 };

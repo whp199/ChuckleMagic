@@ -1,6 +1,6 @@
 import {drawLimitSources} from '../engine/drawLimits';
 import {offerFirstDraw} from '../engine/drawReveals';
-import { activeDrawReplacements, emptyLibraryDrawRequest, dredgeOptions, dredgeDrawRequest } from '../engine/drawReplacements';
+import { activeDrawReplacements, emptyLibraryDrawRequest, dredgeOptions, dredgeDrawRequest, drawStealerFor } from '../engine/drawReplacements';
 import {backgroundPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
 import { manaRetentionFor } from '../engine/manaRetention';
@@ -401,6 +401,23 @@ export const drawCards = (state, side, n = 1, options = {}) => {
         next = {...next, pendingResolutionChoice:dredgeDrawRequest({controller:seat, options:dredges, remainingDraws:count - i - 1}),
           logHistory:[...next.logHistory, `[Replacement] ${labelFor(seat)} may dredge instead of drawing (${dredges.map(d => `"${d.source.name}"`).join(', ')}).`]};
         break;
+      }
+    }
+    // EDHREC cluster 160 — Notion Thief: an opponent's draw other than the
+    // first in their own draw step is skipped and the Thief's controller
+    // draws instead (a draw event of theirs, with their own replacements).
+    // The draw it makes is not taken again, so two Thieves cannot loop.
+    if (!options.stolenDraw) {
+      const firstNow = (next.drawsThisTurn?.[seat] || 0) === 0 && next.currentPhase === 'draw' && next.activePlayer === seat;
+      const thief = !firstNow && drawStealerFor(next, seat);
+      if (thief) {
+        if (extras > 0) extras -= 1;
+        next = {...next, logHistory:[...next.logHistory,
+          `[Replacement] "${thief.source.name}": ${labelFor(seat)} skips that draw and ${labelFor(thief.seat)} draws a card instead.`]};
+        next = drawCards(next, thief.seat, 1, {stolenDraw:true});
+        next = {...next, [libKey]:[...(next[libKey] || [])], [handKey]:[...(next[handKey] || [])], logHistory:[...(next.logHistory || [])]};
+        if (next.pendingResolutionChoice && next.pendingResolutionChoice !== state.pendingResolutionChoice) break;
+        continue;
       }
     }
     if (!next[libKey].length) {

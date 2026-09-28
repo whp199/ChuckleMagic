@@ -20,7 +20,8 @@ describe('the reader', () => {
   it('reads the gated and the unconditional doubler and claims them', () => {
     expect(lifeGainDoublerOf(PHIAL_TEXT.split('\n')[1])).toEqual({ maxLife: 5 });
     expect(lifeGainDoublerOf('If you would gain life, you gain twice that much life instead.')).toEqual({ maxLife: null });
-    expect(lifeGainDoublerOf('If you would gain life, you gain that much life plus 1 instead.')).toBeNull();
+    // EDHREC cluster 160 — the additive form is read too (Cleric Class, Angel of Vitality).
+    expect(lifeGainDoublerOf('If you would gain life, you gain that much life plus 1 instead.')).toEqual({ maxLife: null, plus: 1 });
     expect(hasReplacementEffect({ rulesText: PHIAL_TEXT.split('\n')[1] })).toBe(true);
     expect(hasReplacementEffect(faithmender('ai'))).toBe(true);
   });

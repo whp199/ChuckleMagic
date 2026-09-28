@@ -86,6 +86,7 @@ export const replaceLifeGain = (state, side, amount) => {
   let result = amount;
   const lines = [];
   let statics = null;
+  const found = [];
   for (const card of state[zoneKey(side, 'Battlefield')] || []) {
     if (!card || card.phasedOut) continue;
     const doubler = staticClauses(card).map(lifeGainDoublerOf).find(Boolean);
@@ -93,9 +94,14 @@ export const replaceLifeGain = (state, side, amount) => {
     if (statics === null) statics = computeStatics(state);
     if (hasLostAllAbilities(statics, card)) continue;
     if (doubler.maxLife != null && life > doubler.maxLife) continue;
-    const before = result;
-    result *= 2;
-    lines.push(`[Replacement] "${card.name}": ${labelFor(side)} gains ${result} life instead of ${before}.`);
+    found.push({ card, doubler });
   }
+  // EDHREC cluster 160 — CR 616.1: the gaining player orders them; the
+  // additive "plus 1" before the doublers is the larger gain.
+  [...found.filter(f => f.doubler.plus), ...found.filter(f => !f.doubler.plus)].forEach(({ card, doubler }) => {
+    const before = result;
+    result = doubler.plus ? result + doubler.plus : result * 2;
+    lines.push(`[Replacement] "${card.name}": ${labelFor(side)} gains ${result} life instead of ${before}.`);
+  });
   return { amount: result, lines };
 };

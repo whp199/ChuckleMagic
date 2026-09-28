@@ -108,7 +108,7 @@ import { distinctCardTypes } from './cardTypes';
 // component's player half share ONE definition of what a pick does.
 import { poolFor, rankForAi, pickActionMutations, defaultPickLabel, CHOICE_ACTIONS } from './cardPick';
 import { withFirstLoreCounter, withNextLoreCounter, isSaga, loreOf } from './sagas';
-import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTypeLine, entryCounterGrantOf } from './replacements';
+import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTypeLine, entryCounterGrantOf, replaceMillAmount, proliferateTimes } from './replacements';
 // 0.8.4 S18 — a player's protection from everything / a locked life total,
 // and phasing's holding zones.
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
@@ -1962,6 +1962,20 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
       continuations:[...req.payload.continuations, {mutations, controller, context:{...entryContext(ctx), resolvingCard:ctx.resolvingCard || null}}]}}};
   }
   state=migrateClassLevels(state);
+  // EDHREC cluster 160 — Tekuthal, Inquiry Dominus: a printed proliferate is
+  // replaced by 2^n of them (n Tekuthals its controller controls), marked so
+  // a rest resumed after a proliferate choice is not expanded again.
+  if (Array.isArray(mutations) && mutations.some(m => m?.type === 'PROLIFERATE' && !m.proliferateReplaced)) {
+    mutations = mutations.flatMap(m => {
+      if (m?.type !== 'PROLIFERATE' || m.proliferateReplaced) return [m];
+      const who = asSeat(m.controller || controller, 'ai');
+      const { times, sources } = proliferateTimes(state, who);
+      const one = { ...m, proliferateReplaced: true };
+      if (times <= 1) return [one];
+      return [{ type: 'LOG_MESSAGE', message: `[Replacement] ${sources.map(n => `"${n}"`).join(' then ')}: ${labelFor(who)} proliferates ${times} times instead of once.` },
+        ...Array.from({ length: times }, () => one)];
+    });
+  }
   const { resolvingCard = null } = ctx;
   let updated = updateCityBlessing({ ...state },resolvingCard,controller);
   const logs = [...updated.logHistory];
@@ -4131,6 +4145,10 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
             const live = allOf(updated, 'Battlefield').find(c => c.instanceId === cardId);
             n = Math.max(0, live ? (normalizeCounters(live)[counterType] || 0) : lastKnown);
           }
+          // EDHREC cluster 160 — an opponent's Bruvac or Water Crystal.
+          const millReplaced = replaceMillAmount(updated, side, n);
+          n = millReplaced.amount;
+          logs.push(...millReplaced.notes);
           const libKey = zoneKey(side, 'Library');
           const lib = updated[libKey] || [];
           const milled = lib.slice(0, n);
