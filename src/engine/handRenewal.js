@@ -8,7 +8,7 @@ const KEY = 'handRenewal';
 const callbacks = (item, shape, ctx) => ({
   decide: (state, seat) => {
     const size = (state[zoneKey(seat, 'Hand')] || []).length;
-    const count = shape.draw === 'discarded' ? size : shape.draw;
+    const count = shape.draw === 'discarded' ? Math.max(0, size - (shape.drawMinus || 0)) : shape.draw;
     // EDHREC — Wheel of Fortune: nobody is asked; every seat discards and draws.
     if (shape.mandatory) return 0;
     if (!seatIsHuman(state, seat)) {
@@ -23,11 +23,12 @@ const callbacks = (item, shape, ctx) => ({
   },
   settle: (state, answers) => {
     const selected = answers.filter(a => a.answer === 0 && !isEliminated(state, a.seat)).map(a => ({
-      controller:a.seat, amount:shape.draw === 'discarded' ? (state[zoneKey(a.seat, 'Hand')] || []).length : shape.draw
+      // EDHREC cluster 181 — Dark Deal: "that many cards minus one".
+      controller:a.seat, amount:shape.draw === 'discarded' ? Math.max(0, (state[zoneKey(a.seat, 'Hand')] || []).length - (shape.drawMinus || 0)) : shape.draw
     }));
     const popped = { ...state, stack:(state.stack || []).filter(i => i.instanceId !== item.instanceId),
       logHistory:[...(state.logHistory || []), ...answers.map(a =>
-        `[Choice] ${labelFor(a.seat)} ${a.answer === 0 ? (shape.loot ? 'draws then discards' : shape.mandatory ? `discards their hand and draws ${shape.draw}` : 'discards and redraws') : 'keeps their hand'} for "${item.card.originalCard?.name || item.card.name}".`)] };
+        `[Choice] ${labelFor(a.seat)} ${a.answer === 0 ? (shape.loot ? 'draws then discards' : shape.mandatory ? `discards their hand and draws ${shape.draw === 'discarded' ? `that many${shape.drawMinus ? ` minus ${shape.drawMinus}` : ''}` : shape.draw}` : 'discards and redraws') : 'keeps their hand'} for "${item.card.originalCard?.name || item.card.name}".`)] };
     // EDHREC — a SPELL (Wheel of Fortune) is filed as it resolves; a trigger
     // or ability item has nothing to file, as before.
     const resolvingCard = item.card?.isTrigger || item.card?.isAbility ? null : item.card;

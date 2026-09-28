@@ -2928,7 +2928,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return { handled: true, state: applyMutations(popStack(state), ids.length ? fixedTargets.action==='counter'
       ? ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount,counterType:fixedTargets.counterType}))
       : fixedTargets.action==='grantKeywords' ? [{type:'GRANT_TEMP',cardIds:ids,flags:fixedTargets.keywords}]
-      : fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}] : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],
+      : fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}]
+      // EDHREC cluster 181 — Step Through: each to its owner's hand.
+      : fixedTargets.action==='bounce' ? ids.map(cardId=>({type:'MOVE_CARD',cardId,to:'hand'}))
+      : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],
       controller, { ...ctx, resolvingCard: card }) };
   }
 

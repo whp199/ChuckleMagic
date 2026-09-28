@@ -10,6 +10,16 @@ and 1,791/1,823. The live top 3,000 reads 2,615/3,000 and 5,131/5,916.
 Publication status is in release/STATUS-0.38.0.md. Next: clusters 179–183
 → 0.39.0.
 
+**Development checkpoint after 0.38.0: cluster 181 — spell sentences
+(2026-09-28).** [The milestone](milestones/edhrec-spells-181.md): Stubborn
+Denial's Ferocious, Dark Deal, Timetwister / Echo of Eons / Winds of Change,
+Debt to the Deathless, Earthquake and Hurricane, Step Through and subtype
+typecycling.
+
+Validation: 12,836 passing tests plus one expected failure across 707 files
+(7 new). The fixed audit reads 981/1,000 and 1,791/1,823; the live top
+3,000 reads 2,627/3,000 and 5,157/5,916. Drive: scripts/drive-spells-181.mjs.
+
 **Development checkpoint after 0.38.0: cluster 180 — statics
 (2026-09-28).** [The milestone](milestones/edhrec-statics-180.md): Allosaurus
 Shepherd, Defense Grid, Conqueror's Flail, Nighthawk Scavenger and

@@ -14,6 +14,7 @@ import { parseManaCost, solveManaPayment } from '../services/rules';
 import { payManaPool, applyManaTapPlan } from './manaPool';
 import { applyTapPlanSacrifices } from './mutations';
 import { computeStatics } from './statics';
+import { evaluateCondition, conditionDescription } from './abilities';
 
 /** The sole counter-unless-pay atom of a compiled spell, or null. */
 export const soleCounterUnlessPay = (abilities) => {
@@ -41,6 +42,9 @@ export const resolveCounterUnlessPay = ({ state, item, card, controller, ctx, po
   }
   const payer = target.controller;
   const counter = [{ type: 'COUNTER_STACK_ITEM', stackItemId: target.instanceId, sourceName: card.name }];
+  // EDHREC cluster 181 — Stubborn Denial's Ferocious: no tax is asked.
+  if (tax.insteadIf && evaluateCondition(state, tax.insteadIf, controller, card))
+    return finish({ state, card, controller, ctx, popStack, line: `"${card.name}": ${conditionDescription(tax.insteadIf)} — "${target.card?.name}" is countered outright.`, mutations: counter });
   const costLabel = `pay ${tax.manaCost}`;
   if (seatIsHuman(state, payer)) {
     // The table's pay-gate asks the human payer: pay from their own pool and

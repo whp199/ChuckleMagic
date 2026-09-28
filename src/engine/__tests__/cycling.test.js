@@ -348,10 +348,13 @@ describe('REFUSAL FENCE — a cycling cost this engine cannot charge', () => {
   });
 
   it('a typecycling variant the search vocabulary cannot express refuses', () => {
-    // "Slivercycling {2}" is a printed keyword this closed list does not cover.
-    // It must fall through to silence, not compile a tutor for a pool the
-    // search modal would show empty.
-    const fake = { ...mk('ash barrens', 'ab'), rulesText: 'Slivercycling {2}' };
+    // A typecycling word the search vocabulary cannot read as a land type or
+    // a creature subtype must fall through to silence, not compile a tutor
+    // for a pool the search modal would show empty. (EDHREC cluster 181 —
+    // "Slivercycling {2}" and "Wizardcycling {2}" read now: "a Sliver card"
+    // is a subtype search, edhrec-spells-181.)
+    const fake = { ...mk('ash barrens', 'ab'), rulesText: 'Artifactcycling {2}' };
     expect(handActivatableAbilities(fake)).toHaveLength(0);
+    expect(handActivatableAbilities({ ...mk('ash barrens', 'ab'), rulesText: 'Slivercycling {2}' })).toHaveLength(1);
   });
 });

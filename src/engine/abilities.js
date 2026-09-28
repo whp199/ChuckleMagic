@@ -1695,6 +1695,10 @@ const EFFECT_TEMPLATES = [
     build:()=>({kind:'graveyardSpell',action:'cast',audience:'opponent'})},
   {re:/^cast any number of cards exiled with this creature without paying their mana costs\.?$/i,
     build:()=>({kind:'castLinkedExile'})},
+  // EDHREC cluster 181 — "Return two target creatures to their owners'
+  // hands" (Step Through): the counted-target session, bouncing.
+  { re: /^return (two|three|four|up to two|up to three|up to four) target ([a-z/ ,]+?) to their owners['’] hands\.?$/i,
+    build: m => { const types = multiTargetTypes(m[2]); return types ? { kind: 'fixedTargets', action: 'bounce', ...multiTargetRange(m[1]), types } : { kind: 'unparsed' }; } },
   { re: /^destroy (two|three|four|five|six|\d+) target creatures\.?$/i,
     build: m => ({kind:'fixedTargets',action:'destroy',types:['creature'],min:toCount(m[1]),max:toCount(m[1])}) },
   // EDHREC cluster 128 — the Eldrazi. "Exile two target permanents." (Ulamog,
@@ -6816,6 +6820,24 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 177 — "Then discard a card unless you attacked this turn" (Chart a Course).
   if (/^then discard a card unless you attacked this turn\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'notAttackedThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
+  // EDHREC cluster 181 — Earthquake / Hurricane: the spell's X to each
+  // creature (with or without flying) and each player.
+  { const quake = sentence.match(/^[A-Z][^.]*? deals X damage to (each creature(?: without flying| with flying)? and each player)\.?$/);
+    if (quake) return [{ kind: 'damage', amount: 'X', xFrom: { kind: 'spellX' }, target: quake[1], raw: sentence }]; }
+  // EDHREC cluster 181 — Debt to the Deathless: "Each opponent loses two times X life".
+  if (/^each opponent loses two times x life\.?$/i.test(sentence)) return [{ kind: 'life', amount: 'X', multiplier: 2, sign: -1, who: 'opponent', scope: 'each', raw: sentence }];
+  // EDHREC cluster 181 — the shuffle-and-redraw wheels: "Each player shuffles
+  // their hand and graveyard into their library, then draws seven cards"
+  // (Timetwister, Echo of Eons) and "… the cards from their hand into their
+  // library, then draws that many cards" (Winds of Change).
+  { const redraw = sentence.match(/^each player shuffles (their hand and graveyard|the cards from their hand|their hand) into their library, then draws (seven|that many) cards\.?$/i);
+    if (redraw) return [{ kind: 'shuffleRedraw', zones: /graveyard/i.test(redraw[1]) ? ['Hand', 'Graveyard'] : ['Hand'], draw: /that many/i.test(redraw[2]) ? 'thatMany' : 7, raw: sentence }]; }
+  // EDHREC cluster 181 — Stubborn Denial's Ferocious rider: "If you control a
+  // creature with power 4 or greater, counter that spell instead" (folded
+  // onto the tax by compiledSpellEffects).
+  { const instead = sentence.match(/^if you control (.+?), counter that spell instead\.?$/i);
+    const condition = instead && parseControlCondition(instead[1]);
+    if (condition) return [{ kind: 'counterInsteadIf', condition, raw: sentence }]; }
   // EDHREC cluster 179 — Creeping Bloodsucker: "You gain life equal to the
   // damage dealt this way" — the damage the sentence before it dealt.
   if (/^you gain life equal to the damage dealt this way\.?$/i.test(sentence)) return [{ kind: 'gainLifeFromDamage', raw: sentence }];
@@ -8081,6 +8103,9 @@ export const parseEffectAtoms = (right) => {
       { kind: 'draw', who: 'you', variable: march[1].toLowerCase() === 'power' ? 'greatestPower' : 'greatestToughness', filter: null, raw: wholeText },
       { kind: 'putFromHand', types: ['creature'], tapped: false, count: 'any', raw: wholeText }
     ]; }
+  // EDHREC cluster 181 — Dark Deal: "then draws that many cards minus one".
+  if (/^each player discards all the cards in their hand, then draws that many cards minus one\.?$/i.test(wholeText))
+    return [{ kind: 'handRenewal', audience: 'all', draw: 'discarded', drawMinus: 1, mandatory: true, raw: wholeText }];
   { const wheel = wholeText.match(/^each player discards (?:their|his or her) hand, then draws (\w+) cards?\.?$/i);
     if (wheel && Number.isFinite(toCount(wheel[1]))) return [{kind:'handRenewal',audience:'all',draw:toCount(wheel[1]),mandatory:true,raw:wholeText}]; }
   if (/^create a token that's a copy of target creature card in your graveyard, except it's an artifact in addition to its other types\. It gains haste\. Sacrifice it at the beginning of the next end step\.?$/i.test(wholeText)) return [{ kind:'graveyardTokenCopy', audience:'own', artifact:true, haste:true, delayedAction:'sacrifice', raw:wholeText }];
@@ -8808,8 +8833,11 @@ const KEYWORD_ZONE = {
 // land": an open `(\w+)cycling` would claim wordings whose filter phrase
 // parseSearchFilter cannot express (Slivercycling, Wizardcycling) and offer a
 // tutor for a card pool the search modal would show empty.
+// EDHREC cluster 181 — and a creature subtype the tutor filter reads
+// (Wizardcycling, Slivercycling): accepted only when parseSearchSpec turns
+// "a <Subtype> card" into a subtype filter (the check below).
 const LANDCYCLING_RE =
-  /^((?:basic land|plains|island|swamp|mountain|forest)cycling)\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
+  /^((?:basic land|plains|island|swamp|mountain|forest|[a-z]+)cycling)\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 const CREW_RE = /^crew (\d+)$/i;
 // 0.7.1 Q4 — the printed keyword line only; `getKickerCost` still owns the cost.
 const KICKER_LINE_RE = /^kicker\s*(?:\{[^}]+\}\s*)+$/i;
@@ -9876,7 +9904,8 @@ const classifyClause = (clause, card, index) => {
       : `a ${typeWord} card`;
     const spec = parseSearchSpec(filterPhrase,
       `Search your library for ${filterPhrase}, reveal it, put it into your hand, then shuffle.`);
-    if (spec && lcCost.x === 0) {
+    const landType = /^(?:basic land|plains|island|swamp|mountain|forest)$/i.test(typeWord);
+    if (spec && lcCost.x === 0 && (landType || spec.filter?.subtypes?.length)) {
       return {
         ...base, kind: 'activated', keyword: 'landcycling', activationZone: 'hand',
         costs: [
@@ -11665,6 +11694,11 @@ export const compiledSpellEffects = (card) => {
   if (consultationShape(abilities)) return abilities;
   // EDHREC — the counter-unless-pay tax escapes for its own rung.
   if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'counterUnlessPay') return abilities;
+  // EDHREC cluster 181 — and its "counter that spell instead" rider, folded
+  // onto the tax (Stubborn Denial): one ability, one atom, as every tax path reads it.
+  if (abilities.length === 2 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'counterUnlessPay' &&
+      abilities[1].effects?.length === 1 && abilities[1].effects[0].kind === 'counterInsteadIf')
+    return [{ ...abilities[0], effects: [{ ...abilities[0].effects[0], insteadIf: abilities[1].effects[0].condition }] }];
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='lookChooseGraveyard')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='sacrificeRollReanimate')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='opponentSequence')return abilities;
@@ -14919,7 +14953,8 @@ export const toMutations = (ability, ctx = {}) => {
             // costs a game.
             const n = resolveXAmount({ kind: 'spellX' }, { ...xctxFor(e), subjectSide: side });
             if (n === null) return null;
-            amount = (e.sign ?? 1) * n + 0;
+            // EDHREC cluster 181 — "two times X" (Debt to the Deathless).
+            amount = (e.sign ?? 1) * n * (e.multiplier || 1) + 0;
           } else if (amount === 'thatMuch') {
             // EDHREC — the event's amount (the gain or the loss that fired
             // this trigger). The pre-scan has refused the list when there is
@@ -15075,6 +15110,22 @@ export const toMutations = (ability, ctx = {}) => {
         const hit = findPermanent(state, targetId);
         const tl = hit ? effectiveTypeLine(hit.card, computeStatics(state)).toLowerCase() : '';
         if (hit && e.types.every(t => new RegExp(`\\b${t}\\b`).test(tl))) out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: e.power, tempToughness: e.toughness, flags: [], protection: [] });
+        break;
+      }
+      // EDHREC cluster 181 — every live seat shuffles, then every seat draws.
+      case 'shuffleRedraw': {
+        if (!state) break;
+        const seats = apnapOrder(state).filter(seat => !isEliminated(state, seat));
+        const draws = [];
+        for (const seat of seats) {
+          const hand = state[zoneKey(seat, 'Hand')] || [];
+          const cards = e.zones.flatMap(z => (state[zoneKey(seat, z)] || []).filter(c => c.instanceId !== sourceCard?.instanceId));
+          cards.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library' }));
+          out.push({ type: 'SHUFFLE_LIBRARY', controller: seat });
+          const n = e.draw === 'thatMany' ? hand.length : e.draw;
+          if (n > 0) draws.push({ type: 'DRAW_CARDS', controller: seat, amount: n });
+        }
+        out.push(...draws);
         break;
       }
       // EDHREC cluster 179 — Creeping Bloodsucker: the life the damage before it took.
@@ -16017,12 +16068,17 @@ export const toMutations = (ability, ctx = {}) => {
                 sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide }));
             break;
           }
-          if (/^each creature and each player$/i.test(phrase)) {
+          // EDHREC cluster 181 — and "each creature without flying and each
+          // player" (Earthquake), "… with flying …" (Hurricane).
+          const everyCreatureAndPlayer = phrase.match(/^each creature( without flying| with flying)? and each player$/i);
+          if (everyCreatureAndPlayer) {
             if (!state) break;
             const faces = seatsFor(e, { who: 'each', scope: 'all' }, 'damage');
             if (!faces) break;
+            const flyingRule = everyCreatureAndPlayer[1] ? /without/i.test(everyCreatureAndPlayer[1]) ? false : true : null, statics = computeStatics(state);
             liveSeats(state).forEach(s => (state[zoneKey(s, 'Battlefield')] || []).forEach(c => {
               if (!/creature/i.test(String(c.typeLine || ''))) return;
+              if (flyingRule !== null && hasKeywordWithStatics(c, 'flying', statics) !== flyingRule) return;
               out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: dmgAmount, sourceName: dmgSource?.name,
                 sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide });
             }));
