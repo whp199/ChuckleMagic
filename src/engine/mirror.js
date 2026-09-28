@@ -150,7 +150,9 @@ export const SIDE_VALUE_KEYS = new Set([
   'chooserSeat',
   // EDHREC cluster 182 — the seats whose opponents' creatures lose hexproof
   // and shroud this turn (Arcane Lighthouse).
-  'hexproofStrippedBy'
+  'hexproofStrippedBy',
+  // EDHREC cluster 185 — the controller of the land a Manabarbs trigger saw tapped.
+  'tappedSubjectController'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

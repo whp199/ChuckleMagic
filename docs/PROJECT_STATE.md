@@ -9,6 +9,15 @@ failure across 709 files. The fixed audit reads 981/1,000 and 1,792/1,823.
 The live top 3,000 reads 2,630/3,000 and 5,173/5,916. Publication status is
 in release/STATUS-0.39.0.md. Next: clusters 184–188 → 0.40.0.
 
+**Development checkpoint after 0.39.0: cluster 185 — watchers and counters
+(2026-09-28).** [The milestone](milestones/edhrec-watchers-185.md): Hydra's
+Growth, Aerith Gainsborough, The Council of Four (its cast trigger fired on
+every spell), Manabarbs.
+
+Validation: 12,865 passing tests plus one expected failure across 711 files
+(5 new). The fixed audit reads 981/1,000 and 1,792/1,823; the live top
+3,000 reads 2,636/3,000 and 5,185/5,916. Drive: scripts/drive-watchers-185.mjs.
+
 **Development checkpoint after 0.39.0: cluster 184 — locks, restrictions
 and free casts (2026-09-28).** [The milestone](milestones/edhrec-locks-184.md):
 Glacial Chasm, Grafdigger's Cage (entry and cast locks), Archangel of

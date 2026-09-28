@@ -3299,9 +3299,10 @@ const EFFECT_TEMPLATES = [
     build: m => ({kind:'adapt',amount:Number(m[1])})
   },
   {
-    re: /^double the number of \+1\/\+1 counters on (this creature|each creature you control|that creature)\.?$/i,
+    re: /^double the number of \+1\/\+1 counters on (this creature|each creature you control|that creature|enchanted creature)\.?$/i,
     // EDHREC cluster 146 — "on that creature": the ability's own target (Scythecat Cub's branch).
-    build: m => ({kind:'doubleCounters',scope:/^each/i.test(m[1])?'ownCreatures':/^that/i.test(m[1])?'thatTarget':'self'})
+    // EDHREC cluster 185 — "on enchanted creature": the Aura's host (Hydra's Growth).
+    build: m => ({kind:'doubleCounters',scope:/^each/i.test(m[1])?'ownCreatures':/^that/i.test(m[1])?'thatTarget':/^enchanted/i.test(m[1])?'host':'self'})
   },
   // EDHREC cluster 179 — any count and kind (Contagion Engine's "a -1/-1
   // counter on each creature target player controls").
@@ -9766,6 +9767,10 @@ const classifyClause = (clause, card, index) => {
       ...(/^whenever one or more artifact creatures you control enter$/i.test(split?.trigger || '') ? { artifactCreatureEntry: true } : {}),
       // EDHREC — the opponent-draw qualifiers (see abilityTriggers.js).
       ...(/\b(?:draws their|draw your) second card each turn$/i.test(split?.trigger || '') ? { drawOrdinal: 2 } : {}),
+      // EDHREC cluster 185 — The Council of Four: "… their second card
+      // during their turn" and "… their second spell during their turn".
+      ...(/^whenever a player draws their second card during their turn$/i.test(split?.trigger || '') ? { drawOrdinal: 2, duringOwnTurn: true } : {}),
+      ...(/^whenever a player casts their second spell during their turn$/i.test(split?.trigger || '') ? { castOrdinal: 2, duringOwnTurn: true } : {}),
       ...(/^when this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps$/i.test(split?.trigger || '')
         ? { entersOrOpponentDraw: { exceptFirstOfDrawStep: true } } : {}),
       ...(/^whenever you attack a player$/i.test(split?.trigger || '') ? { playerAttack: 'own' } : {}),
@@ -12245,7 +12250,9 @@ const COLOUR_WORDS = new Set(['white', 'blue', 'black', 'red', 'green', 'colorle
 const counterSweepOf = target => {
   const m=String(target||'').trim().replace(/\.$/,'').replace(/[‘’]/g,"'").match(/^each (other )?(.+?)( that entered this turn)?( you control| you don't control| your opponents control)?$/i);
   if(!m)return null;
-  const cardTypes=['permanent','artifact','creature','enchantment','planeswalker','land','battle'];
+  // EDHREC cluster 185 — and "legendary" (Aerith Gainsborough's "each
+  // legendary creature you control"), a type-line word the emitter matches.
+  const cardTypes=['permanent','artifact','creature','enchantment','planeswalker','land','battle','legendary'];
   // EDHREC cluster 175 — "each attacking creature you control" (Drana).
   const attackingQ=/^attacking /i.test(m[2]);
   const bare=attackingQ?m[2].replace(/^attacking /i,''):m[2];
@@ -16280,6 +16287,8 @@ export const toMutations = (ability, ctx = {}) => {
         const recipients = e.scope === 'ownCreatures'
           ? (state[zoneKey(controller,'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c,computeStatics(state))))
           : e.scope === 'thatTarget' ? allOf(state,'Battlefield').filter(c => !c.phasedOut && !!targetId && c.instanceId === targetId)
+          : e.scope === 'host' ? (() => { const aura = findPermanent(state, sourceCard?.instanceId)?.card;
+            return aura?.attachedTo ? allOf(state,'Battlefield').filter(c => !c.phasedOut && c.instanceId === aura.attachedTo) : []; })()
           : allOf(state,'Battlefield').filter(c => !c.phasedOut && c.instanceId === sourceCard?.instanceId &&
             (c.enteredAt ?? null) === (sourceCard?.enteredAt ?? null));
         let placed = false;

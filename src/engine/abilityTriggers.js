@@ -124,7 +124,7 @@ const EVENT_PATTERNS = [
   // same event with an ordinal the matcher reads off the payload.
   // EDHREC cluster 161 — and "whenever you draw your second card each turn"
   // (Homunculus Horde, Alandra, Jolrael).
-  [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) (?:a card|their second card each turn|your second card each turn)/i, 'draw'],
+  [/whenever (?:you|an opponent|each opponent|a player|another player) (?:draws?|drew) (?:a card|their second card each turn|their second card during their turn|your second card each turn)/i, 'draw'],
   [/\bwhen(?:ever)? (?:you|an opponent|each opponent|a player|another player) loses? life\b/i, 'lifeLost'],
   // EDHREC — the gain's mirror (Sanguine Bond, Vito, Enduring Tenacity,
   // Ajani's Pridemate). Beside lifeLost for the same reason: the sentence
@@ -602,6 +602,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   const drawIndex = ctx.drawIndex ?? ctx.payload?.drawIndex;
   const firstOfDrawStep = ctx.firstOfDrawStep ?? ctx.payload?.firstOfDrawStep;
   if (ability.drawOrdinal && (eventType !== 'draw' || drawIndex !== ability.drawOrdinal)) return false;
+  // EDHREC cluster 185 — "during their turn": the drawer or caster is the active player.
+  if (ability.duringOwnTurn && (!ctx.state || subjectController !== ctx.state.activePlayer)) return false;
   // EDHREC — the cast qualifiers: Ledger Shredder's ordinal (the tally the
   // cast event stamps, which already counts the spell being cast; the live
   // tally when a bare event carried none) and Sram's subtype list, which

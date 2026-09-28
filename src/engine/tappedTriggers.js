@@ -1,5 +1,5 @@
 import {compileAbilities} from './abilities';
-import {selfTapDamage,selfManaTapToken,observedTapType} from './tappedTriggerShape';
+import {selfTapDamage,selfManaTapToken,observedTapType,manaTapWatcher} from './tappedTriggerShape';
 import {allOf,findPermanent,isEliminated,seatsOf,zoneKey} from './seats';
 import {computeStatics,hasLostAllAbilities} from './statics';
 import {effectiveTypeLine,extraTriggerTimes} from './replacements';
@@ -19,7 +19,8 @@ export const tappedTriggerRecords = (state,ids,{forMana=false}={}) => {
   if(!wanted.has(subject.instanceId)||subject.phasedOut||isEliminated(state,controller))return [];
   const copies=1+extraTriggerTimes(state,subject,controller,{type:'tapped',controller,subject});
   const printed=[...(hasLostAllAbilities(statics,subject)?[]:compileAbilities(subject).filter(ability=>selfTapDamage(ability)||forMana&&selfManaTapToken(ability)).flatMap(ability=>
-    Array.from({length:copies},()=>({controller,subject:{...subject},ability})))),...observedTapRecords(state,statics,controller,subject)];
+    Array.from({length:copies},()=>({controller,subject:{...subject},ability})))),...observedTapRecords(state,statics,controller,subject),
+    ...(forMana?manaTapWatcherRecords(state,statics,controller,subject):[])];
   if(!subject.isCommander||!/\bcreature\b/i.test(effectiveTypeLine(subject,statics)))return printed;
   const loss=statics.get(subject.instanceId),owner=subject.owner||controller;
   const lossAt=Math.max(loss?.abilityLossAt??-1,...(subject.controlEffects||[])
@@ -44,6 +45,16 @@ const observedTapRecords = (state,statics,controller,subject) => {
    const copies=1+extraTriggerTimes(state,source,controller,{type:'tapped',controller,subject});
    return Array.from({length:copies},()=>({controller,subject:{...subject},source:{...source},ability}));
   }));
+};
+
+// EDHREC cluster 185 — Manabarbs on any seat, for a land tapped for mana.
+const manaTapWatcherRecords = (state,statics,subjectSeat,subject) => {
+ if(!/\bland\b/i.test(effectiveTypeLine(subject,statics)))return [];
+ return seatsOf(state).filter(seat=>!isEliminated(state,seat)).flatMap(seat=>(state[zoneKey(seat,'Battlefield')]||[])
+  .filter(source=>!source.phasedOut&&!hasLostAllAbilities(statics,source)).flatMap(source=>compileAbilities(source).filter(manaTapWatcher).flatMap(ability=>{
+   const copies=1+extraTriggerTimes(state,source,seat,{type:'tapped',controller:subjectSeat,subject});
+   return Array.from({length:copies},()=>({controller:seat,subject:{...subject},source:{...source},ability,subjectController:subjectSeat}));
+  })));
 };
 
 export const collectTappedTriggers = (before,after,options={}) => {

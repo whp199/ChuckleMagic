@@ -3,7 +3,7 @@ import {departureReturnShape,HOST_DEPARTURE_RETURN,observesDeathReturn} from './
 import {splitSecondSpell} from './splitSecond';
 import {restoreModalZoneFaces} from './modalFaces';
 import {entryAttachmentShape} from './entryAttachmentShape';
-import {selfTapDamage,selfManaTapToken,observedTapType} from './tappedTriggerShape';
+import {selfTapDamage,selfManaTapToken,observedTapType,manaTapWatcher} from './tappedTriggerShape';
 import {chapterReached} from './sagaShape';
 import {stackGraveyardPile} from './graveyardPile';
 import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from './grantedTriggers';
@@ -668,7 +668,7 @@ const observesDraw = (listener, listenerController, event, state) => {
   // draws invisible to the bus. The card observes the event when ANY of its
   // clauses admits the drawer; the matcher then picks the clause that fires.
   const drawerIsListener = event.controller === listenerController;
-  for (const m of text.matchAll(/\bwhenever\s+(you|an opponent|each opponent|a player|another player)\s+draws?\s+(?:a\s+card|their second card each turn|your second card each turn)/gi)) {
+  for (const m of text.matchAll(/\bwhenever\s+(you|an opponent|each opponent|a player|another player)\s+draws?\s+(?:a\s+card|their second card each turn|their second card during their turn|your second card each turn)/gi)) {
     const who = m[1].toLowerCase();
     if (who === 'you' && !drawerIsListener) continue;
     if ((who === 'an opponent' || who === 'each opponent' || who === 'another player') && drawerIsListener) continue;
@@ -1425,7 +1425,7 @@ export const EVENT_CATALOG = {
   },
   draw: {
     mode: 'observed',
-    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? (?:a card|their second card each turn|your second card each turn)/i],
+    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? (?:a card|their second card each turn|their second card during their turn|your second card each turn)/i],
     observes: observesDraw,
     idSuffix: '_draw',
     stackName: (card) => `${card.name} Draw Trigger`,
@@ -1878,7 +1878,7 @@ export const triggerReachable = (card, ability) => {
   // instruction is never asked. Unreachable until something reads it.
   if (/\.\s*when you do$/i.test(String(ability?.trigger || '').trim())) return false;
   // Tap records capture this compiled ability through every payment and tap path.
-  if(selfTapDamage(ability)||selfManaTapToken(ability)||observedTapType(ability))return true;
+  if(selfTapDamage(ability)||selfManaTapToken(ability)||observedTapType(ability)||manaTapWatcher(ability))return true;
   if(ability.sacrificeReturn)return true;
   if(ability.graveyardPile)return true;
   if(ability.firstDrawReveal)return true;
@@ -2026,7 +2026,7 @@ export const stackPendingUntapTriggers = state => {
 export const stackPendingTappedTriggers = (state,ctx={},previousStack=state.stack) => {
   if(!state.pendingTappedTriggers?.length||ctx.deferTappedTriggers)return state;
   const items=state.pendingTappedTriggers.filter(r=>!isEliminated(state,r.controller)).map(r=>({
-    instanceId:generateInstanceId('trigger'),controller:r.controller,isTrigger:true,...(r.source?{tappedName:r.subject.name}:{}),
+    instanceId:generateInstanceId('trigger'),controller:r.controller,isTrigger:true,...(r.source?{tappedName:r.subject.name}:{}),...(r.subjectController?{tappedSubjectController:r.subjectController}:{}),
     card:r.ability?{instanceId:generateInstanceId('trigger_card'),name:`${(r.source||r.subject).name} — tapped`,
       typeLine:'Triggered Ability',isTrigger:true,originalCard:r.source||r.subject,ability:r.ability,rulesText:r.ability.effectText}:
     {instanceId:generateInstanceId('trigger_card'),name:`${r.subject.name} — ${r.grantedTap.sourceName}`,
