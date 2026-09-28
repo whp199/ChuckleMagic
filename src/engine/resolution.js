@@ -30,7 +30,7 @@ import {powerTriggerShape} from './powerTriggerShape';
 import {resolvePowerTrigger} from './powerTriggerResolution';
 import {counterChoiceShape} from './counterChoiceShape';
 import {resolveCounterChoice} from './counterChoiceResolution';
-import {selfTapDamage} from './tappedTriggerShape';
+import {selfTapDamage,observedTapType} from './tappedTriggerShape';
 import {drawAfterShape} from './drawAfterShape';
 import {resolveDrawAfter} from './drawAfterResolution';
 import {counterGrowthAbility} from './counterGrowthShape';
@@ -2148,6 +2148,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return {handled:true,state:applyMutations(popStack(state),muts.length?muts:[{type:'LOG_MESSAGE',message:`[Trigger] "${card.originalCard?.name}": no other attacking creature to pump.`}],controller,{...ctx,resolvingCard:null})};
   }
   if(card.isTrigger&&selfTapDamage(card.ability))return {handled:true,state:applyMutations(popStack(state),
+    toMutations(card.ability,{state,controller,sourceCard:card.originalCard}),controller,{...ctx,resolvingCard:null})};
+  // EDHREC cluster 178 — Magda's watcher: the ability on the watching source.
+  if(card.isTrigger&&item.tappedName&&observedTapType(card.ability))return {handled:true,state:applyMutations(popStack(state),
     toMutations(card.ability,{state,controller,sourceCard:card.originalCard}),controller,{...ctx,resolvingCard:null})};
   if((card.isAbility||card.isTrigger)&&drawAfterShape(card.ability))return resolveDrawAfter(state,item,ctx);
   if(card.isTrigger&&powerTriggerShape(card.ability))return resolvePowerTrigger(state,item,ctx);

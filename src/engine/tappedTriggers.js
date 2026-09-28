@@ -1,5 +1,5 @@
 import {compileAbilities} from './abilities';
-import {selfTapDamage,selfManaTapToken} from './tappedTriggerShape';
+import {selfTapDamage,selfManaTapToken,observedTapType} from './tappedTriggerShape';
 import {allOf,findPermanent,isEliminated,seatsOf,zoneKey} from './seats';
 import {computeStatics,hasLostAllAbilities} from './statics';
 import {effectiveTypeLine,extraTriggerTimes} from './replacements';
@@ -18,8 +18,8 @@ export const tappedTriggerRecords = (state,ids,{forMana=false}={}) => {
  return seatsOf(state).flatMap(controller => (state[zoneKey(controller,'Battlefield')]||[]).flatMap(subject => {
   if(!wanted.has(subject.instanceId)||subject.phasedOut||isEliminated(state,controller))return [];
   const copies=1+extraTriggerTimes(state,subject,controller,{type:'tapped',controller,subject});
-  const printed=hasLostAllAbilities(statics,subject)?[]:compileAbilities(subject).filter(ability=>selfTapDamage(ability)||forMana&&selfManaTapToken(ability)).flatMap(ability=>
-    Array.from({length:copies},()=>({controller,subject:{...subject},ability})));
+  const printed=[...(hasLostAllAbilities(statics,subject)?[]:compileAbilities(subject).filter(ability=>selfTapDamage(ability)||forMana&&selfManaTapToken(ability)).flatMap(ability=>
+    Array.from({length:copies},()=>({controller,subject:{...subject},ability})))),...observedTapRecords(state,statics,controller,subject)];
   if(!subject.isCommander||!/\bcreature\b/i.test(effectiveTypeLine(subject,statics)))return printed;
   const loss=statics.get(subject.instanceId),owner=subject.owner||controller;
   const lossAt=Math.max(loss?.abilityLossAt??-1,...(subject.controlEffects||[])
@@ -31,6 +31,19 @@ export const tappedTriggerRecords = (state,ids,{forMana=false}={}) => {
    grantedTap:{kind:'hauntedOne',sourceId:subject.instanceId,sourceEnteredAt:subject.enteredAt??null,
     sourceName:background.name,creatureTypes:creatureTypeNames(subject,statics)}})))];
  }));
+};
+
+// EDHREC cluster 178 — the watchers on the tapped permanent's side (Magda):
+// the subject must be a creature of the named type as it is now.
+const observedTapRecords = (state,statics,controller,subject) => {
+ if(!/\bcreature\b/i.test(effectiveTypeLine(subject,statics)))return [];
+ return (state[zoneKey(controller,'Battlefield')]||[]).filter(source=>!source.phasedOut&&!hasLostAllAbilities(statics,source)).flatMap(source=>
+  compileAbilities(source).flatMap(ability=>{
+   const type=observedTapType(ability);
+   if(!type||(type!=='creature'&&!creatureTypeNames(subject,statics).includes(type)))return [];
+   const copies=1+extraTriggerTimes(state,source,controller,{type:'tapped',controller,subject});
+   return Array.from({length:copies},()=>({controller,subject:{...subject},source:{...source},ability}));
+  }));
 };
 
 export const collectTappedTriggers = (before,after,options={}) => {

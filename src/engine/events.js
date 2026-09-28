@@ -3,7 +3,7 @@ import {departureReturnShape,HOST_DEPARTURE_RETURN,observesDeathReturn} from './
 import {splitSecondSpell} from './splitSecond';
 import {restoreModalZoneFaces} from './modalFaces';
 import {entryAttachmentShape} from './entryAttachmentShape';
-import {selfTapDamage,selfManaTapToken} from './tappedTriggerShape';
+import {selfTapDamage,selfManaTapToken,observedTapType} from './tappedTriggerShape';
 import {chapterReached} from './sagaShape';
 import {stackGraveyardPile} from './graveyardPile';
 import {activeAttackGrants, attackGrantAbility, activeDeathReturnGrants, deathReturnGrantAbility} from './grantedTriggers';
@@ -1343,10 +1343,21 @@ export const EVENT_CATALOG = {
     fallbackRules: (card) => card.rulesText || `Chapter ability of ${card.name}.`,
     stackLog: (names) => `[Saga] ${names.map(n => `"${n}"`).join(', ')} chapter ability goes on the Stack.`
   },
+  // EDHREC cluster 178 — a spell countered (Baral): the COUNTER's controller
+  // is the event's; the countered spell is its subject.
+  spellCountered: {
+    mode:'observed',forceStack:true,checkSubject:false,
+    observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'spellCountered',{controller,subjectController:event.controller,subject:event.subject,state}).length>0,
+    patterns:[/whenever a spell or ability you control counters a spell/i],
+    idSuffix:'_countered_trigger',
+    stackName:card=>`${card.name} Counter Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Trigger] ${names.map(n=>`"${n}"`).join(', ')} trigger(s) after a spell is countered.`
+  },
   landPlayed: {
     mode:'observed',forceStack:true,checkSubject:false,
     observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'landPlayed',{controller,subjectController:event.controller,subject:event.subject,state}).length>0,
-    patterns:[/whenever (?:an opponent|a player|you) plays? a land/i],
+    patterns:[/whenever (?:an opponent|a player|you) plays? a land/i,/when(?:ever)? you play another land/i],
     idSuffix:'_land_played_trigger',
     stackName:card=>`${card.name} Land Played Trigger`,
     fallbackRules:card=>card.rulesText,
@@ -1464,7 +1475,7 @@ export const EVENT_CATALOG = {
   // total after placement and the seat whose batch placed them.
   countersPlaced: {
     mode:'observed',forceStack:true,checkSubject:true,
-    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/whenever one or more \+1\/\+1 counters are put on a creature you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i],
+    patterns:[/whenever one or more \+1\/\+1 counters are put on this creature/i,/whenever you put one or more \+1\/\+1 counters on this creature/i,/whenever you put one or more \+1\/\+1 counters on a creature you control/i,/whenever one or more \+1\/\+1 counters are put on a creature you control/i,/when the \w+ [\w+/-]+ counter is put on this \w+/i],
     selfMatches:(card,event,state)=>!event ? /counters? (?:are|is) put on this/i.test(card.rulesText||'')
       : matchTriggeredAbilities(card,'countersPlaced',{controller:event.controller,subjectController:event.controller,subject:card,state,...(event.payload||{})}).length>0,
     observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'countersPlaced',{controller,subjectController:event?.controller,subject:event?.subject,state,...(event?.payload||{})}).length>0,
@@ -1840,7 +1851,7 @@ export const triggerReachable = (card, ability) => {
   // instruction is never asked. Unreachable until something reads it.
   if (/\.\s*when you do$/i.test(String(ability?.trigger || '').trim())) return false;
   // Tap records capture this compiled ability through every payment and tap path.
-  if(selfTapDamage(ability)||selfManaTapToken(ability))return true;
+  if(selfTapDamage(ability)||selfManaTapToken(ability)||observedTapType(ability))return true;
   if(ability.sacrificeReturn)return true;
   if(ability.graveyardPile)return true;
   if(ability.firstDrawReveal)return true;
@@ -1988,15 +1999,15 @@ export const stackPendingUntapTriggers = state => {
 export const stackPendingTappedTriggers = (state,ctx={},previousStack=state.stack) => {
   if(!state.pendingTappedTriggers?.length||ctx.deferTappedTriggers)return state;
   const items=state.pendingTappedTriggers.filter(r=>!isEliminated(state,r.controller)).map(r=>({
-    instanceId:generateInstanceId('trigger'),controller:r.controller,isTrigger:true,
-    card:r.ability?{instanceId:generateInstanceId('trigger_card'),name:`${r.subject.name} — tapped`,
-      typeLine:'Triggered Ability',isTrigger:true,originalCard:r.subject,ability:r.ability,rulesText:r.ability.effectText}:
+    instanceId:generateInstanceId('trigger'),controller:r.controller,isTrigger:true,...(r.source?{tappedName:r.subject.name}:{}),
+    card:r.ability?{instanceId:generateInstanceId('trigger_card'),name:`${(r.source||r.subject).name} — tapped`,
+      typeLine:'Triggered Ability',isTrigger:true,originalCard:r.source||r.subject,ability:r.ability,rulesText:r.ability.effectText}:
     {instanceId:generateInstanceId('trigger_card'),name:`${r.subject.name} — ${r.grantedTap.sourceName}`,
       typeLine:'Triggered Ability',isTrigger:true,originalCard:r.subject,grantedTap:r.grantedTap,
       rulesText:'This creature and other creatures you control that share a creature type with it each get +2/+0 and gain undying until end of turn.'}
   }));
   const next={...state,stack:[...(state.stack||[]),...items],logHistory:[...(state.logHistory||[]),
-    ...items.map(i=>`[Trigger] "${i.card.originalCard.name}" became tapped — ${i.card.ability?'its ability goes on the stack':`"${i.card.grantedTap.sourceName}" grants its ability`}.`)]};
+    ...items.map(i=>`[Trigger] "${i.tappedName||i.card.originalCard.name}" became tapped — ${i.card.ability?(i.tappedName?`"${i.card.originalCard.name}" ability goes on the stack`:'its ability goes on the stack'):`"${i.card.grantedTap.sourceName}" grants its ability`}.`)]};
   delete next.pendingTappedTriggers;
   if(!items.length)return next;
   const ordered=orderSimultaneousTriggers(afterStackPush(next,state.priorityPlayer),previousStack);

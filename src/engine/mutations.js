@@ -5229,6 +5229,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`"${card?.name}" is countered and leaves the stack${isCard ?
             ((target.exileOnResolve || mut.exileInstead === true) ? ' for exile' : ' for its owner’s graveyard') : ''}.`);
           applyLifeRider();
+          // EDHREC cluster 178 — "Whenever a spell or ability you control
+          // counters a spell" (Baral): a spell, not an ability, was countered.
+          if (!target.isAbility && !target.isTrigger && !card?.isAbility && !card?.isTrigger) {
+            const eventCtx = { ...ctx, forceStackTriggers: true, deferTriggerAnnouncement: true };
+            updated = emitEvent({ ...updated, logHistory: logs.splice(0) }, { type: 'spellCountered', controller, subject: card }, eventCtx).state;
+            logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          }
           break;
         }
 

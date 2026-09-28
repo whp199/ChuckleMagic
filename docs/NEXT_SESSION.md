@@ -9,6 +9,19 @@ failure across 699 files. The fixed audit reads 981/1,000 and 1,791/1,823.
 The live top 3,000 reads 2,599/3,000 and 5,091/5,916. Publication status is
 in release/STATUS-0.37.0.md. Next: clusters 174–178 → 0.38.0.
 
+**Development checkpoint after 0.37.0: cluster 178 — combat restrictions
+and small triggers (2026-09-28).** [The milestone](milestones/edhrec-restrictions-178.md):
+conditional attack/block restrictions (Wayward Swordtooth, Topiary
+Stomper), Skrelv's named restriction, City of Traitors, Exemplar of Light,
+Magda's tapped-Dwarf watcher and mixed search, Baral's countered-spell
+event, Mikaeus's non-Human lord with undying, Ghostly Pilferer, Witch's
+Clinic.
+
+Validation: 12,809 passing tests plus one expected failure across 704 files
+(11 new). The fixed audit reads 981/1,000 and 1,791/1,823; the live top
+3,000 reads 2,615/3,000 and 5,131/5,916. Drive:
+scripts/drive-restrictions-178.mjs.
+
 **Development checkpoint after 0.37.0: cluster 177 — spell sentences
 (2026-09-28).** [The milestone](milestones/edhrec-spells-177.md): Price of
 Progress, Disdainful Stroke's mana-value bound, Loran's Escape, Blacksmith's

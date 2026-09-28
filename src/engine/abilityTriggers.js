@@ -63,6 +63,12 @@ const EVENT_PATTERNS = [
   [/^whenever you choose a creature as your ring-bearer$/i,'ringBearerChosen'],
   [/^whenever (?:an opponent|a player|you) searches? (?:their|your) library$/i,'librarySearched'],
   [/^whenever (?:an opponent|a player|you) plays? a land$/i,'landPlayed'],
+  // EDHREC cluster 178 — City of Traitors: "When you play another land".
+  [/^when(?:ever)? you play another land$/i,'landPlayed'],
+  // EDHREC cluster 178 — Baral: "Whenever a spell or ability you control counters a spell".
+  [/^whenever a spell or ability you control counters a spell$/i,'spellCountered'],
+  // EDHREC cluster 178 — Exemplar of Light: the counters its controller put on it.
+  [/^whenever you put one or more \+1\/\+1 counters on this creature$/i,'countersPlaced'],
   [/\bexploits a creature\b/i,'exploited'],
   [/\bbecomes level \d+\b/i,'classLevel'],
   [/\bbecomes untapped\b/i, 'untapped'],
@@ -528,8 +534,17 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   if(isMagecraftTrigger(ability.trigger))return controller===subjectController&&!!subject&&/\b(?:instant|sorcery)\b/i.test(subject.typeLine||'');
   if(subject?.isToken&&/\bnontoken\b/i.test(ability.trigger||''))return false;
+  // EDHREC cluster 178 — City of Traitors: a land its controller played, not itself.
+  if(eventType==='landPlayed'&&/^when(?:ever)? you play another land$/i.test(ability.trigger||''))
+    return subjectController===controller&&!!subject&&subject.instanceId!==card.instanceId;
+  // EDHREC cluster 178 — Baral: the counter was its controller's.
+  if(eventType==='spellCountered')return subjectController===controller;
   if(eventType==='countersPlaced'){
     const counterType=ctx.counterType ?? ctx.payload?.counterType, amount=ctx.amount ?? ctx.payload?.amount;
+    if(/^whenever you put one or more \+1\/\+1 counters on this creature$/i.test(ability.trigger||'')){
+      const by=ctx.by ?? ctx.payload?.by;
+      return subject?.instanceId===card.instanceId && counterType==='+1/+1' && amount>0 && (!by || by===controller);
+    }
     // EDHREC cluster 108 — "whenever you put one or more +1/+1 counters on a
     // creature you control": the counters were put by the listener's
     // controller (the batch that placed them) on a creature that controller

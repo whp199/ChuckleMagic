@@ -4871,6 +4871,9 @@ const EFFECT_TEMPLATES = [
     re: /^it can'?t be blocked this turn\.?$/i,
     build: () => ({ kind: 'grantUnblockable' })
   },
+  // EDHREC cluster 178 — Ghostly Pilferer: "This creature can't be blocked
+  // this turn" — always the source.
+  { re: /^this creature can'?t be blocked this turn\.?$/i, build: () => ({ kind: 'grantUnblockableSelf' }) },
   // 0.7.12 Z8 — the sentence that always rides beside it. ANIMATE_PERMANENT
   // ADDS Creature to the type line without removing Land, so "It's still a
   // land." is honoured structurally and there is genuinely nothing to do — the
@@ -5432,6 +5435,10 @@ export const parseSearchFilter = (phrase) => {
   if (tutorSubtypes.length === parts.length) {
     return { subtypes: tutorSubtypes, basicOnly };
   }
+  // EDHREC cluster 178 — card types and subtypes in one list ("an artifact
+  // or Dragon card", Magda, Brazen Outlaw): a card matching either qualifies.
+  if (types.length && tutorSubtypes.length && types.length + tutorSubtypes.length === parts.length && !basicOnly)
+    return { anyOf: [{ types }, { subtypes: tutorSubtypes }] };
 
   // 0.6.2 G2 — a legend NAME in the list ("an Elf, Warrior, or Tyvar card").
   // Kaldheim prints these, and Harald leads the house Elves deck, so refusing
@@ -6800,7 +6807,8 @@ const parseSentence = (sentence, depth = 0) => {
     if (parsed && condition) return [{ kind: 'conditional', condition, then: [{ kind: 'targetGrant', target: 'creature', keywords: parsed.keywords, protection: parsed.protection }], raw: sentence }]; }
   // EDHREC cluster 177 — "Target artifact or creature gains hexproof and
   // indestructible until end of turn" (Loran's Escape).
-  { const either = sentence.match(/^target (artifact or creature|creature or artifact) gains (.+?) until end of turn\.?$/i);
+  // EDHREC cluster 178 — and "Target commander gains lifelink …" (Witch's Clinic).
+  { const either = sentence.match(/^target (artifact or creature|creature or artifact|commander) gains (.+?) until end of turn\.?$/i);
     const parsed = either && parseKeywordList(either[2]);
     if (parsed) return [{ kind: 'targetGrant', target: either[1].toLowerCase(), keywords: parsed.keywords, protection: parsed.protection, raw: sentence }]; }
   // EDHREC cluster 147 — the punishers (engine/punisherParse.js): "… loses N
@@ -11919,6 +11927,8 @@ const legalForFilter = (filter) => {
     if (nontoken && (c?.isToken || /^token\b/.test(tl))) return false;
     if (tokenOnly && !(c?.isToken || /^token\b/.test(tl))) return false;
     if (/\blegendary\b/.test(want) && !/\blegendary\b/.test(tl)) return false;
+    // EDHREC cluster 178 — "target commander" (Witch's Clinic): the stamp, not a type.
+    if (/\bcommander\b/.test(want) && !c?.isCommander) return false;
     if (powerCap && !eitherCap) {
       const withMap = !!staticsMap && typeof staticsMap.get === 'function';
       const power = getStats(c, withMap ? staticsFor(staticsMap, c) : undefined).power;
@@ -15683,6 +15693,9 @@ export const toMutations = (ability, ctx = {}) => {
         if (id) out.push({ type: 'GRANT_TEMP', cardIds: [id], flags: ['unblockable'] });
         break;
       }
+      case 'grantUnblockableSelf':
+        if (ctx.sourceCard?.instanceId) out.push({ type: 'GRANT_TEMP', cardIds: [ctx.sourceCard.instanceId], flags: ['unblockable'] });
+        break;
 
       // 0.7.12 Z8 — a manland animating ITSELF. Same self-anchored shape as
       // grantKeywordsSelf above, and the same silence without a source: an

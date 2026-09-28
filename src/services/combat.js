@@ -6,7 +6,7 @@ import { getStats, toNumber } from './rules';
 import { hasKeywordWithStatics, staticsFor } from '../engine/statics';
 import { protectionFrom, protectionBlocksSource, cardColors } from '../engine/targeting';
 import { replaceDamageAmount, effectiveTypeLine } from '../engine/replacements';
-import { LANDWALK_KEYWORDS, selfBlockingRestriction, hasSelfBlockingRestriction } from '../engine/evasion';
+import { LANDWALK_KEYWORDS, selfBlockingRestriction, hasSelfBlockingRestriction, conditionalCombatRestriction } from '../engine/evasion';
 import {validDamageAssignments,lethalAssignment} from '../engine/combatDistribution';
 import { minBlockersOf, blocksOnlyFlyingOf } from '../engine/combatLimitShape';
 import { protectiveDivision } from '../engine/banding';
@@ -108,7 +108,7 @@ const colorsOf = cardColors;
 
 const colorBlockLine = /(?:^|\n)this creature can't be blocked by (white|blue|black|red|green) creatures\.?(?:\n|$)/i;
 export const combatRestrictionClauseServed = card =>
-  !!selfBlockingRestriction(card?.rulesText) || /^this creature can't be blocked by (?:white|blue|black|red|green) creatures\.?$/i.test((card?.rulesText || '').trim());
+  !!selfBlockingRestriction(card?.rulesText, card?.name) || !!conditionalCombatRestriction(card?.rulesText, card?.name) || /^this creature can't be blocked by (?:white|blue|black|red|green) creatures\.?$/i.test((card?.rulesText || '').trim());
 
 const isArtifactCreature = (c) => /\bartifact\b/i.test(String(c?.typeLine || ''));
 

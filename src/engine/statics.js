@@ -19,7 +19,7 @@ import {instantLoyaltyClause} from './loyaltyTiming';
 import {hasToxic} from './toxic';
 import {playerCountersOf} from './playerCounters';
 import {attachedDamageAbilities} from './attachedDamageAbility';
-import {LANDWALK_KEYWORDS} from './evasion';
+import {LANDWALK_KEYWORDS,conditionalCombatRestriction} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
 import {damageTokenGrant} from './damageTokenShape';
 import {attachedActivatedGrantsOf,classActivatedGrantOf,classGrantReaches} from './grantedActivations';
@@ -102,7 +102,9 @@ export const grantsArtifactTypeWithCounters = card => String(card?.rulesText || 
 // Banner, Caged Sun, Heraldic Banner): read against the choice the source
 // made as it entered, the Herald's Horn rule — no choice stamped, nothing
 // granted. The P/T and tail groups moved to 5, 6 and 7.
-const LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you control(?:\s+of the chosen (type|color))? get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
+// EDHREC cluster 178 — group 2 admits a hyphenated "non-Human" (Mikaeus,
+// the Unhallowed); subjectWordMatches reads the negation.
+const LORD_RE = /^(other\s+)?((?:non-[A-Za-z]+|[\w']+)(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you control(?:\s+of the chosen (type|color))? get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
 // EDHREC — the OPPONENTS' anthem (Elesh Norn, Grand Cenobite: "Creatures your
 // opponents control get -2/-2"): the same groups, applied to every other live
 // seat's creatures instead of the source's own field.
@@ -201,7 +203,10 @@ const GRANT_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|artifacts?|e
 const KEYWORD_WORDS = [
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
   'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
-  'reach', 'shroud', 'ward', 'infect', 'wither', ...LANDWALK_KEYWORDS
+  'reach', 'shroud', 'ward', 'infect', 'wither', ...LANDWALK_KEYWORDS,
+  // EDHREC cluster 178 — Mikaeus, the Unhallowed's lord grant; undying.js
+  // reads a static grant of it off the map.
+  'undying'
 ];
 
 // Combat reads these grants against the actual defending battlefield, including
@@ -2696,6 +2701,17 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if(shape.kind==='without'&&!has){const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||source.name;}
         if(shape.kind==='with'&&has&&other!==side){const rec=ensure(c.instanceId);rec.cantAttackSeats=[...new Set([...(rec.cantAttackSeats||[]),side])];}
       }
+    }
+  }
+  // EDHREC cluster 178 — "This creature can't attack or block unless …"
+  // (Wayward Swordtooth, Topiary Stomper): marked while the condition fails.
+  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+    for(const shape of printedLines(source).map(line=>conditionalCombatRestriction(line,source.name)).filter(Boolean)){
+      if(staticConditionHolds(shape.condition,state,side,source))continue;
+      const rec=ensure(source.instanceId);
+      if(shape.attack){rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||source.name;}
+      if(shape.block)rec.cantBlock=true;
     }
   }
   // EDHREC cluster 177 — Orim's Chant kicked: "creatures can't attack this turn".
