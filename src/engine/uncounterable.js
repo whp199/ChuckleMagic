@@ -11,6 +11,7 @@
 import { zoneKey, seatsOf } from './seats';
 import { computeStatics, staticClauses, hasLostAllAbilities } from './statics';
 import { uncounterableSpellsOf, printedCantBeCountered, uncounterableTypesMatch } from './uncounterableShape';
+import { cardColors } from './colors';
 
 export const spellCantBeCountered = (state, item) => {
   if (!item || !state) return null;
@@ -19,7 +20,7 @@ export const spellCantBeCountered = (state, item) => {
   if (!isSpell) return null;
   if (item.cantBeCountered) return { source: item.cantBeCounteredBy || null, reason: 'stamp' };
   // EDHREC cluster 174 — the turn's shield (Domri, Veil of Summer).
-  const turnShield = (state.uncounterableThisTurn?.[item.controller] || []).find(g => uncounterableTypesMatch(g.types, card.typeLine));
+  const turnShield = (state.uncounterableThisTurn?.[item.controller] || []).find(g => uncounterableTypesMatch(g.types, card.typeLine, cardColors(card)));
   if (turnShield) return { source: turnShield.source, reason: 'turn' };
   if (printedCantBeCountered(card)) return { source: null, reason: 'printed' };
   const seat = item.controller;
@@ -30,7 +31,7 @@ export const spellCantBeCountered = (state, item) => {
   for (const side of seatsOf(state)) for (const source of state[zoneKey(side, 'Battlefield')] || []) {
     if (!source || source.phasedOut) continue;
     const grant = staticClauses(source).map(uncounterableSpellsOf).find(Boolean);
-    if (!grant || (side !== seat && !grant.everyone) || !uncounterableTypesMatch(grant.types, card.typeLine)) continue;
+    if (!grant || (side !== seat && !grant.everyone) || !uncounterableTypesMatch(grant.types, card.typeLine, cardColors(card))) continue;
     if (statics === null) statics = computeStatics(state);
     if (hasLostAllAbilities(statics, source)) continue;
     return { source: source.name, reason: 'static' };

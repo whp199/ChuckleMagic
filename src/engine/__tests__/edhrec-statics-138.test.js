@@ -41,13 +41,15 @@ const abilityOf = (c, test) => compileAbilities(c).find(test);
 const run = (s, source, ability, side = 'player', extra = {}) =>
   applyMutations(s, toMutations(ability, { controller: side, sourceCard: source, state: s, ...extra }), side, ctx);
 
+// (EDHREC cluster 180 reads Tarmogoyf's real count, edhrec-statics-180; the
+// unreadable example is a count still outside the vocabulary.)
 describe('138: the vocabulary', () => {
   it('reads the four new count shapes, and still refuses the rest', () => {
     expect(parseCountPhrase('instant and sorcery cards in your graveyard')).toMatchObject({ zone: 'graveyard', filter: ['instant', 'sorcery'] });
     expect(parseCountPhrase('land you control and each land card in your graveyard')).toMatchObject({ metric: 'sum' });
     expect(parseCountPhrase("Aura you control that's attached to a creature")).toMatchObject({ metric: 'attachedToCreature', filter: 'aura' });
     expect(parseCountPhrase('the greatest mana value among artifacts you control')).toMatchObject({ metric: 'greatestMv', filter: 'artifacts' });
-    for (const refused of ['card types among cards in all graveyards', 'artifact and enchantment you control', "instant and sorcery spells you've cast"])
+    for (const refused of ['different mana values among cards in all graveyards', 'artifact and enchantment you control', "instant and sorcery spells you've cast"])
       expect(parseCountPhrase(refused)).toBeNull();
   });
   it('reads the counts only a subject gives meaning to, and never shares them', () => {
@@ -79,7 +81,9 @@ describe('138: the vocabulary', () => {
     expect(parseCdaStats(card('Daxos, Blessed by the Sun'))).toMatchObject({ readable: true, toughnessOnly: true });
     expect(parseCdaStats(card('Renata, Called to the Hunt'))).toMatchObject({ readable: true, powerOnly: true });
     expect(parseCdaStats(card('Karn, Legacy Reforged'))).toMatchObject({ readable: true, count: { metric: 'greatestMv' } });
-    expect(parseCdaStats(card('Nighthawk Scavenger'))).toMatchObject({ readable: false });
+    // EDHREC cluster 180 — Nighthawk Scavenger's "1 plus the number of card
+    // types among cards in your opponents' graveyards" reads now.
+    expect(parseCdaStats(card('Nighthawk Scavenger'))).toMatchObject({ readable: true, powerOnly: true, count: { metric: 'plus' } });
   });
 });
 

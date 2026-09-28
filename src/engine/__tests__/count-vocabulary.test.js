@@ -65,6 +65,8 @@ const guardian = (over = {}) =>
 // The parser
 // ---------------------------------------------------------------------------
 
+// (EDHREC cluster 180 reads Tarmogoyf's real count, edhrec-statics-180; the
+// unreadable example is a count still outside the vocabulary.)
 describe('parseCountPhrase — one closed list', () => {
   it('reads the battlefield scopes, with and without the "the number of" head', () => {
     expect(parseCountPhrase('the number of Elves you control'))
@@ -105,7 +107,7 @@ describe('parseCountPhrase — one closed list', () => {
   // confident zero out of words nobody read.
   it('refuses everything outside the list', () => {
     // Tarmogoyf — four-word noun, the compound where the lies live.
-    expect(parseCountPhrase('the number of card types among cards in all graveyards')).toBeNull();
+    expect(parseCountPhrase('the number of different mana values among cards in all graveyards')).toBeNull();
     // A subject this vocabulary has no zone for.
     expect(parseCountPhrase('creatures your opponents control with flying')).toBeNull();
     expect(parseCountPhrase("cards in the chosen player's hand")).toBeNull();
@@ -311,12 +313,12 @@ describe('the count-sized self boost', () => {
 
   it('refuses a self boost whose count is outside the vocabulary', () => {
     expect(selfCountBoostServed(
-      'This creature gets +X/+X, where X is the number of card types among cards in all graveyards.')).toBe(false);
+      'This creature gets +X/+X, where X is the number of different mana values among cards in all graveyards.')).toBe(false);
     expect(selfCountBoostServed(
       'This creature gets +X/+X, where X is the number of creatures your opponents control with flying.')).toBe(false);
     const refused = nighthowler({
       instanceId: 'cv_refused',
-      rulesText: 'This creature gets +X/+X, where X is the number of card types among cards in all graveyards.'
+      rulesText: 'This creature gets +X/+X, where X is the number of different mana values among cards in all graveyards.'
     });
     const st = baseState({
       playerBattlefield: [refused],
@@ -378,7 +380,7 @@ describe('a count-sized P/T and the state-based actions', () => {
     // the list must never turn an unreadable star into a confident 0/0.
     const goyf = card('Tarmogoyf', 'Creature — Lhurgoyf', {
       power: '*', toughness: '1+*',
-      rulesText: "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1."
+      rulesText: "Tarmogoyf's power is equal to the number of different mana values among cards in all graveyards and its toughness is equal to that number plus 1."
     });
     const st = baseState({ playerBattlefield: [goyf] });
     expect(parseCdaStats(goyf)).toMatchObject({ readable: false });

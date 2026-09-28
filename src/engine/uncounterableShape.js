@@ -4,7 +4,10 @@
 //   "Creature spells you control can't be countered."              (Rhythm of the Wild, Prowling Serpopard)
 //   "Creature and enchantment spells you control can't be countered." (Destiny Spinner)
 // and the printed PROPERTY on a spell, "This spell can't be countered."
-const SPELL_TYPES = ['creature', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land', 'noncreature'];
+const SPELL_TYPES = ['creature', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land', 'noncreature',
+  // EDHREC cluster 180 — "Green spells you control can't be countered" (Allosaurus Shepherd).
+  'white', 'blue', 'black', 'red', 'green'];
+const COLOR_WORDS = ['white', 'blue', 'black', 'red', 'green'];
 
 /** `{ types }` — null types is every spell; a list is any-of — or null when the sentence is something else. */
 export const uncounterableSpellsOf = (sentence) => {
@@ -29,8 +32,8 @@ export const printedCantBeCountered = (card) => {
 };
 
 /** Does a `types` list admit this type line? A null list admits everything. */
-export const uncounterableTypesMatch = (types, typeLine) => {
+export const uncounterableTypesMatch = (types, typeLine, colors = null) => {
   if (!types) return true;
   const tl = String(typeLine || '').toLowerCase();
-  return types.some(t => t === 'noncreature' ? !/\bcreature\b/.test(tl) : new RegExp(`\\b${t}\\b`).test(tl));
+  return types.some(t => COLOR_WORDS.includes(t) ? !!colors?.has(t) : t === 'noncreature' ? !/\bcreature\b/.test(tl) : new RegExp(`\\b${t}\\b`).test(tl));
 };

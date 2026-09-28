@@ -44,6 +44,8 @@ const kinds = a => (a?.effects || []).map(e => e.kind);
 const run = (s, source, ability, side = 'player', extra = {}) =>
   applyMutations(s, toMutations(ability, { controller: side, sourceCard: source, state: s, ...extra }), side, { tokensData: [] });
 
+// (EDHREC cluster 180 reads Tarmogoyf's real count, edhrec-statics-180; the
+// unreadable example is a count still outside the vocabulary.)
 describe('137: the count vocabulary', () => {
   it('reads the adjectives a count puts before its noun', () => {
     expect(parseCountPhrase('colorless creature you control').qualifiers).toEqual([{ word: 'colorless' }]);
@@ -53,7 +55,7 @@ describe('137: the count vocabulary', () => {
     expect(parseCountPhrase('nontoken creatures you control').qualifiers).toEqual([{ word: 'token', neg: true }]);
     expect(parseCountPhrase('legendary creatures you control').qualifiers).toEqual([{ word: 'legendary' }]);
     expect(parseCountPhrase('non-Human creatures you control').qualifiers).toEqual([{ word: 'human', neg: true }]);
-    for (const refused of ['nonbasic lands that player controls', 'card types among cards in all graveyards'])
+    for (const refused of ['nonbasic lands that player controls', 'different mana values among cards in all graveyards'])
       expect(parseCountPhrase(refused)).toBeNull();
     // Cluster 138 reads the graveyard union (Haughty Djinn).
     expect(parseCountPhrase('instant and sorcery cards in your graveyard')).toMatchObject({ zone: 'graveyard', filter: ['instant', 'sorcery'] });

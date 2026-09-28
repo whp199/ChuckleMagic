@@ -75,10 +75,12 @@ const colossus = (over = {}) => card('Cultivator Colossus', {
 });
 const tarmogoyf = (over = {}) => card('Tarmogoyf', {
   instanceId: 'goyf1', typeLine: 'Creature — Lhurgoyf', power: '*', toughness: '1+*',
-  rulesText: "Tarmogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1.",
+  rulesText: "Tarmogoyf's power is equal to the number of different mana values among cards in all graveyards and its toughness is equal to that number plus 1.",
   ...over
 });
 
+// (EDHREC cluster 180 reads Tarmogoyf's real count, edhrec-statics-180; the
+// unreadable example is a count still outside the vocabulary.)
 describe('parseCdaStats — the readable shapes', () => {
   it('reads "each equal to the number of lands you control" (Cultivator Colossus)', () => {
     const cda = parseCdaStats(colossus());

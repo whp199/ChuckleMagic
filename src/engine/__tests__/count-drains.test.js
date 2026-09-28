@@ -81,6 +81,8 @@ const lifeMut = (muts) => muts.find(m => m.type === 'CHANGE_LIFE');
 
 // ---------------------------------------------------------------------------
 
+// (EDHREC cluster 180 reads Tarmogoyf's real count, edhrec-statics-180; the
+// unreadable example is a count still outside the vocabulary.)
 describe('Shaman of the Pack — an ETB drain sized by a tribe', () => {
   it('drains one life per Elf, counting itself', () => {
     const shaman = SHAMAN();
@@ -280,7 +282,7 @@ describe('refusal fences', () => {
 
   it('refuses a count outside the vocabulary in every new template', () => {
     expect(compiledEffectKinds(
-      'When this creature enters, target opponent loses life equal to the number of card types among cards in all graveyards.'))
+      'When this creature enters, target opponent loses life equal to the number of different mana values among cards in all graveyards.'))
       .toEqual(['unparsed']);
     expect(compiledEffectKinds(
       '{T}: You gain 1 life for each creature your opponents control with flying.'))

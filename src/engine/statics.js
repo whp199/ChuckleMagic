@@ -206,7 +206,9 @@ const KEYWORD_WORDS = [
   'reach', 'shroud', 'ward', 'infect', 'wither', ...LANDWALK_KEYWORDS,
   // EDHREC cluster 178 — Mikaeus, the Unhallowed's lord grant; undying.js
   // reads a static grant of it off the map.
-  'undying'
+  'undying',
+  // EDHREC cluster 180 — Cover of Darkness; combat.js enforces fear.
+  'fear'
 ];
 
 // Combat reads these grants against the actual defending battlefield, including
@@ -433,6 +435,11 @@ export const opponentsLoseKeywordOf = (sentence) => {
   const m = String(sentence || '').trim().match(OPPONENTS_LOSE_RE);
   return m && KEYWORD_WORDS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : null;
 };
+// EDHREC cluster 180 — Death Baron: "Skeletons you control and other Zombies
+// you control get +1/+1 and have deathtouch" — one effect over the UNION (a
+// Skeleton Zombie gets it once; the source only as a Skeleton).
+const TWO_SUBJECT_LORD_RE = /^([A-Z][a-z]+) you control and other ([A-Z][a-z]+) you control get ([+-]\d+)\/([+-]\d+)(?: and have ([^.]+))?\.?$/;
+const ALL_COLORS_STATIC_RE = /^each nonland permanent you control is all colou?rs\.?$/i;
 const QUALIFIED_GRANT_RE = /^(other )?(?:each creature|creatures) you control with (a \+1\/\+1 counter on it|\+1\/\+1 counters on them|flying|power or toughness (\d+) or less) (?:(?:has|have) (.+?)|can['’]?t be blocked)\.?$/i;
 const ALL_CREATURES_GRANT_RE = /^all creatures have (.+?)\.?$/i;
 export const qualifiedGrantOf = (sentence) => {
@@ -446,6 +453,9 @@ export const qualifiedGrantOf = (sentence) => {
   // equipped have double strike" (Halvar).
   if ((m = s.match(/^[Oo]ther ([A-Z][a-z]+) creatures have (.+?)\.?$/))) return { everyone: true, other: true, subtype: m[1].toLowerCase(), tail: m[2] };
   if ((m = s.match(/^creatures you control that are enchanted or equipped have (.+?)\.?$/i))) return { qualifier: 'attached', tail: m[1] };
+  // EDHREC cluster 180 — "Creatures of the chosen type have fear" (Cover of
+  // Darkness): every player's, read against the type the source chose.
+  if ((m = s.match(/^creatures of the chosen type have (.+?)\.?$/i))) return { everyone: true, chosenType: true, tail: m[1] };
   return null;
 };
 const qualifiedTargetOk = (q, target, permanents = []) => {
@@ -793,6 +803,8 @@ export const cantCastDuringMyTurnOf = (sentence) => {
   const s = String(sentence || '').trim().replace(/\.$/, '');
   if (/^your opponents can'?t cast spells during your turn$/i.test(s)) return 'spells';
   if (/^during your turn, your opponents can'?t cast spells or activate abilities of artifacts, creatures, or enchantments$/i.test(s)) return 'spellsAndAbilities';
+  // EDHREC cluster 180 — Conqueror's Flail: only while it is attached.
+  if (/^as long as this equipment is attached to a creature, your opponents can'?t cast spells during your turn$/i.test(s)) return 'spellsWhileAttached';
   return null;
 };
 
@@ -851,7 +863,8 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
   const active = state.activePlayer;
   if (active && active !== seat) {
     for (const source of state[zoneKey(active, 'Battlefield')] || []) {
-      if (!printedLines(source).some(s => !!cantCastDuringMyTurnOf(s)) || !live(source)) continue;
+      const locks = printedLines(source).map(cantCastDuringMyTurnOf).filter(Boolean);
+      if (!locks.length || !live(source) || locks.every(k => k === 'spellsWhileAttached') && !source.attachedTo) continue;
       return { name: source.name, controller: active, why: 'turn' };
     }
   }
@@ -1909,6 +1922,21 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         }
         // EDHREC cluster 138 — "Each legendary creature you control gets
         // +1/+1" (Mirror Box) is the lord's sentence said per creature.
+        const twoLord = sentence.match(TWO_SUBJECT_LORD_RE);
+        if (twoLord && !conditionalTail(twoLord[5])) {
+          const kws = expressibleKeywords(twoLord[5], parseKeywords(twoLord[5])), params = keywordParamsFrom(twoLord[5]);
+          const first = subtypeWords(twoLord[1]), second = subtypeWords(twoLord[2]);
+          field.forEach(target => {
+            if (target.phasedOut || !isCreature(target)) return;
+            if (!matchesSubtype(target, first, out) && !(target.instanceId !== source.instanceId && matchesSubtype(target, second, out))) return;
+            const rec = ensure(target.instanceId);
+            rec.powerDelta += toNumber(twoLord[3]);
+            rec.toughnessDelta += toNumber(twoLord[4]);
+            grantParams(rec, params, source);
+            grantKeywords(rec, kws, source);
+          });
+          return;
+        }
         const lordText = FOR_EACH_ANY.test(sentence) ? sentence : sentence.replace(/^each (other )?(.+?) you control gets /i, '$1$2 you control get ');
         const own = lordText.match(LORD_RE);
         const everyone = !own && lordText.match(ALL_CHOSEN_LORD_RE);
@@ -2044,8 +2072,11 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if (qualified) {
           const gives = qualifiedGrantGives(qualified);
           if (!gives) return;
+          const chosenPred = qualified.chosenType ? chosenSubjectOf('type', source) : null;
+          if (chosenPred === false) return;
           (qualified.everyone ? allPermanents : field).forEach(target => {
             if (target.phasedOut || !isCreature(target)) return;
+            if (chosenPred && !chosenPred(target)) return;
             if (qualified.other && target.instanceId === source.instanceId) return;
             if (!qualifiedTargetOk(qualified, target, allPermanents)) return;
             const rec = ensure(target.instanceId);
@@ -2703,6 +2734,16 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       }
     }
   }
+  // EDHREC cluster 180 — Leyline of the Guildpact: "Each nonland permanent
+  // you control is all colors" (layer 5, after any colour an attached
+  // transform set).
+  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities||!printedLines(source).some(l=>ALL_COLORS_STATIC_RE.test(l.trim())))continue;
+    for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
+      if(c.phasedOut||/\bland\b/i.test(effectiveTypeLine(c,out)))continue;
+      ensure(c.instanceId).colorOverride=['white','blue','black','red','green'];
+    }
+  }
   // EDHREC cluster 178 — "This creature can't attack or block unless …"
   // (Wayward Swordtooth, Topiary Stomper): marked while the condition fails.
   for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
@@ -2956,7 +2997,14 @@ export const parseCountPhrase = (phrase) => {
   // whole like tribalMax, carrying the one type noun it counts over.
   const sameName = p.match(/^([\w']+) you control with the same name as one another$/i);
   if (sameName) return { kind: 'count', metric: 'sameNameMax', filter: sameName[1].toLowerCase() };
+  // EDHREC cluster 180 — "1 plus the number of …" (Nighthawk Scavenger).
+  const plus = p.match(/^(\d+) plus (the number of .+)$/i);
+  if (plus) { const part = parseCountPhrase(plus[2]); return part ? { kind: 'count', metric: 'plus', n: Number(plus[1]), part } : null; }
   p = p.replace(/^the number of\s+/i, '');
+  // EDHREC cluster 180 — "card types among cards in all graveyards"
+  // (Tarmogoyf), "… in your opponents' graveyards" (Nighthawk Scavenger).
+  const typesAmong = p.match(/^card types among cards (in all graveyards|in your graveyard|in your opponents' graveyards)$/i);
+  if (typesAmong) return { kind: 'count', metric: 'cardTypesAmong', of: COUNT_ZONES[typesAmong[1].toLowerCase()].of };
   // EDHREC cluster 138 — a SUM of two counts ("land you control and each
   // land card in your graveyard", Multani); both halves must read.
   const sum = p.match(/^(.+?) and each (.+)$/i);
@@ -3371,6 +3419,16 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
   if (count.metric === 'sameNameMax') return sameNameMaxFor(state, own, count.filter);
   if (count.metric === 'devotion') return devotionOf(state[zoneKey(own, 'Battlefield')], count.color);
   if (count.metric === 'colorsAmong') return colorsAmong(state[zoneKey(own, 'Battlefield')],statics);
+  // EDHREC cluster 180 — a printed number plus a count; the card types among
+  // the cards in a set of graveyards (a split card counts both halves).
+  if (count.metric === 'plus') {
+    const v = evaluateCount(count.part, state, side, { subjectSide, selfId, statics });
+    return v === null ? null : count.n + v;
+  }
+  if (count.metric === 'cardTypesAmong') {
+    const seats = count.of === 'you' ? [own] : count.of === 'opponent' ? opponentsOf(state, own) : seatsOf(state);
+    return distinctCardTypes(seats.flatMap(seat => state[zoneKey(seat, 'Graveyard')] || []).flatMap(cardTypeLinesOf)).length;
+  }
   // EDHREC cluster 138 — the sum of two counts, the Auras attached to a
   // creature, the greatest mana value among a kind of permanent.
   if (count.metric === 'sum') {
@@ -3569,6 +3627,9 @@ export const spellCostClauseOf = (line) => {
     return { types, who: /^you$/i.test(m[2]) ? 'you' : 'opponents', zones, ...(m[4] ? { mv: { n: Number(m[5]), dir: m[6].toLowerCase() } } : {}),
       amount: Number(m[7]), sign: /^less$/i.test(m[8]) ? -1 : 1 };
   }
+  // EDHREC cluster 180 — Defense Grid: every player's spells, off their own turn.
+  const grid = t.match(/^each spell costs \{(\d+)\} more to cast except during its controller['’]s turn$/i);
+  if (grid) return { types: [], who: 'all', offTurn: true, zones: null, amount: Number(grid[1]), sign: 1 };
   const tribal = t.match(/^[Ee]ach spell you cast that's an? ([A-Z][\w'-]*(?:, [A-Z][\w'-]*)*,? or [A-Z][\w'-]*|[A-Z][\w'-]*) costs \{(\d+)\} less to cast$/);
   if (tribal) {
     const subtypes = tribal[1].split(/,\s*(?:or\s+)?|\s+or\s+/).map(w => w.trim()).filter(Boolean);
@@ -3768,7 +3829,7 @@ export const costAdjustmentFor = (spell, state, side) => {
       for (const line of levelGatedLines(source)) {
         const clause = spellCostClauseOf(line);
         if (!clause) continue;
-        if (clause.who === 'you' ? owner !== side : owner === side) continue;
+        if (clause.who === 'all' ? (clause.offTurn && state?.activePlayer === side) : clause.who === 'you' ? owner !== side : owner === side) continue;
         if (!spellCostClauseMatches(clause, spell, state, side, map)) continue;
         delta += clause.sign * clause.amount;
       }
@@ -4032,6 +4093,7 @@ export const ownsStaticGrant = (card) => {
   if(String(card.rulesText||'').split('\n').some(lifeWardGrantOf))return true;
   if(String(card.rulesText||'').split('\n').some(line=>devotionTypeOf(card,line)||ownTurnKeywordsOf(card,line)))return true;
   if(String(card.rulesText||'').split('\n').some(winLossRestrictionOf))return true;
+  if(printedLines(card).some(line=>ALL_COLORS_STATIC_RE.test(line.trim())))return true;
   if(printedLines(card).some(line=>powerBlockRestrictionOf(line)||sharedCreatureTypeAnthemOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;
@@ -4125,6 +4187,8 @@ export const ownsStaticGrant = (card) => {
     if (legendRuleExemptionOf(sentence)) return true;
     if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !PER_ATTACK_ANTHEM_RE.test(sentence)) return false;
     if (lordXOf(sentence)) return true;
+    // EDHREC cluster 180 — MIRRORS the scan's two-subject lord (Death Baron).
+    { const two = sentence.match(TWO_SUBJECT_LORD_RE); if (two && !conditionalTail(two[5])) return true; }
     const lordText = sentence.replace(/^each (other )?(.+?) you control gets /i, '$1$2 you control get ');
     const m = lordText.match(LORD_RE) || lordText.match(ALL_CHOSEN_LORD_RE) || lordText.match(OPP_LORD_RE);
     if (m) {

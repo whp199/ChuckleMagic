@@ -10,6 +10,16 @@ and 1,791/1,823. The live top 3,000 reads 2,615/3,000 and 5,131/5,916.
 Publication status is in release/STATUS-0.38.0.md. Next: clusters 179–183
 → 0.39.0.
 
+**Development checkpoint after 0.38.0: cluster 180 — statics
+(2026-09-28).** [The milestone](milestones/edhrec-statics-180.md): Allosaurus
+Shepherd, Defense Grid, Conqueror's Flail, Nighthawk Scavenger and
+Tarmogoyf's card-type count, Cover of Darkness, Leyline of the Guildpact,
+Death Baron.
+
+Validation: 12,828 passing tests plus one expected failure across 706 files
+(8 new). The fixed audit reads 981/1,000 and 1,791/1,823; the live top
+3,000 reads 2,620/3,000 and 5,148/5,916. Drive: scripts/drive-statics-180.mjs.
+
 **Development checkpoint after 0.38.0: cluster 179 — triggers
 (2026-09-28).** [The milestone](milestones/edhrec-triggers-179.md): Creeping
 Bloodsucker, Knuckles the Echidna, Korvold's "sacrifice another permanent",

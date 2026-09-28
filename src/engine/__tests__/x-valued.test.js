@@ -127,6 +127,8 @@ const COMMUNE = () => card('Commune with Lava', 'Instant',
 // tribe whose plural is irregular. The nouns are matched now with
 // `singularCandidates` at evaluation time, against the DERIVED type line.
 // Re-pinned below with the tribes that were wrong, and the refusals kept.
+// (EDHREC cluster 180 reads Tarmogoyf's real count, edhrec-statics-180; the
+// unreadable example is a count still outside the vocabulary.)
 describe('parseXDescriptor — the closed vocabulary', () => {
   it('reads exactly the shapes it can serve and refuses everything else', () => {
     expect(parseXDescriptor('the number of creatures on the battlefield'))
@@ -141,7 +143,7 @@ describe('parseXDescriptor — the closed vocabulary', () => {
     expect(parseXDescriptor('its power')).toEqual({ kind: 'selfPower' });
     expect(parseXDescriptor("that artifact's mana value")).toEqual({ kind: 'targetMv' });
     // Tarmogoyf's definition stays out until a card needs it.
-    expect(parseXDescriptor('the number of card types among cards in all graveyards')).toBeNull();
+    expect(parseXDescriptor('the number of different mana values among cards in all graveyards')).toBeNull();
     expect(parseXDescriptor("that creature's toughness")).toBeNull();
     // Still refused: a subject this engine cannot resolve, and a qualifier
     // outside the closed list.
