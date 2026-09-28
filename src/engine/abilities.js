@@ -4665,7 +4665,8 @@ const EFFECT_TEMPLATES = [
   // read (combat.js isUnblockableAttacker); GRANT_TEMP's cleanup wears it
   // off with every other until-end-of-turn grant.
   {
-    re: /^target creature( with power \d+ or less)? can't be blocked this turn\.?$/i,
+    // EDHREC cluster 172 — and "you control" (Thassa, God of the Sea).
+    re: /^target creature( with power \d+ or less| you control)? can't be blocked this turn\.?$/i,
     build: m => ({ kind: 'targetGrant', target: 'creature'+(m[1]||''), keywords: ['unblockable'], protection: [] })
   },
   {
@@ -4778,7 +4779,9 @@ const EFFECT_TEMPLATES = [
       // either way the sentence has not been understood.
       if (rest.some(w => !/^[A-Z][A-Za-z'-]*$/.test(w))) return { kind: 'unparsed' };
       let keywords = [];
-      if (m[4]) {
+      // EDHREC cluster 172 — "with all creature types" (Mutavault) is changeling's meaning.
+      if (m[4] && /^all creature types$/i.test(m[4].trim())) keywords = ['changeling'];
+      else if (m[4]) {
         const parsed = parseKeywordList(m[4]);
         // Protection has no home on the animation verb's boolean flags (0.6.3
         // H4), so a protection rider refuses rather than being dropped.
@@ -4796,6 +4799,34 @@ const EFFECT_TEMPLATES = [
       };
     }
   },
+  // EDHREC cluster 172 — a self pump with a grant, the duration leading or
+  // trailing: "Until end of turn, this creature gets +2/+2 and gains
+  // lifelink" (Resplendent Angel).
+  {
+    re: /^(?:until end of turn, (?:this creature|~) gets ([+-]\d+)\/([+-]\d+) and gains (.+?)|(?:this creature|~) gets ([+-]\d+)\/([+-]\d+) and gains (.+?) until end of turn)\.?$/i,
+    build: (m) => {
+      const parsed = parseKeywordList(m[3] || m[6]);
+      return parsed ? { kind: 'selfPumpGrant', power: Number(m[1] || m[4]), toughness: Number(m[2] || m[5]), keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 172 — a subtype's grant: "All Zombies gain menace until end
+  // of turn" (Lord of the Accursed, every player's) or "Zombies you control
+  // gain …" (the controller's).
+  {
+    re: /^(?:[Aa]ll ([A-Z][a-z]+s)|([A-Z][a-z]+s) you control) gain (.+?) until end of turn\.?$/,
+    build: (m) => {
+      const parsed = parseKeywordList(m[3]);
+      return parsed ? { kind: 'massGrant', subtypes: [(m[1] || m[2]).toLowerCase()], keywords: parsed.keywords, protection: parsed.protection, ...(m[1] ? { audience: 'all' } : {}) } : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 172 — a mandatory self counter removal: "Remove an ice
+  // counter from Dark Depths"; "Tap enchanted creature" (Freed from the Real);
+  // "Exile each opponent's graveyard" (Soul-Guide Lantern).
+  { re: /^[Rr]emove (?:a|an|one) ([\w+/-]+) counter from (this (?:creature|artifact|land|enchantment|permanent)|[A-Z][^.]*?)\.?$/, build: (m) => ({ kind: 'removeOwnCounter', counterType: m[1].toLowerCase(), on: m[2] }) },
+  { re: /^tap enchanted creature\.?$/i, build: () => ({ kind: 'tapHost' }) },
+  // EDHREC cluster 172 — "Untap Tergrid's Lantern." (a self untap by name).
+  { re: /^[Uu]ntap ([A-Z][^.]*?)\.?$/, build: (m) => ({ kind: 'untapNamed', name: m[1].trim() }) },
+  { re: /^exile each opponent'?s graveyard\.?$/i, build: () => ({ kind: 'exileZone', zone: 'graveyard', side: 'opponent', scope: 'each' }) },
   // 0.7.12 Z8 — "It can't be blocked this turn."
   //
   // Creeping Tar Pit's third sentence, and the reason the ONE manland in the
@@ -7101,6 +7132,16 @@ const parseSentence = (sentence, depth = 0) => {
     const inner = parseSentence(`create ${thatPlayerCreates[1]}`, depth + 1);
     if (inner.length && inner.every(a => a.kind === 'token')) return inner.map(a => ({ ...a, who: 'subjectController', raw: sentence }));
   }
+  // EDHREC cluster 172 — "Proliferate twice." (Contagion Engine).
+  if (/^proliferate twice\.?$/i.test(sentence)) return [{ kind: 'proliferate', raw: sentence }, { kind: 'proliferate', raw: sentence }];
+  // EDHREC cluster 172 — "Shuffle this artifact and your graveyard into their
+  // owner's library" (Elixir of Immortality) and "Shuffle your graveyard into
+  // your library".
+  if (/^shuffle (?:this (?:artifact|creature|enchantment|permanent) and )?your graveyard into (?:their owner'?s|your) library\.?$/i.test(sentence))
+    return [{ kind: 'shuffleGraveyardIn', withSelf: /^shuffle this/i.test(sentence), raw: sentence }];
+  // EDHREC cluster 172 — Mishra's Bauble: "Draw a card at the beginning of
+  // the next turn's upkeep", and its look at the top card (information only).
+  if (/^draw a card at the beginning of the next turn'?s upkeep\.?$/i.test(sentence)) return [{ kind: 'delayedUpkeepDraw', amount: 1, nextTurn: true, raw: sentence }];
   // EDHREC cluster 171 — "Each player loses 1 life and draws a card" (Rankle):
   // both halves addressed to every player.
   const eachLoseDraw = sentence.match(/^each player loses (\d+) life and draws (a|one|two|three|\d+) cards?\.?$/i);
@@ -14801,10 +14842,34 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       // Sting: the permanent this Equipment (or Aura) is attached to.
+      case 'tapHost':
       case 'untapHost': {
         const home = sourceCard?.originalCard || sourceCard;
         const live = state && home?.instanceId ? findPermanent(state, home.instanceId) : null;
-        if (live?.card.attachedTo && findPermanent(state, live.card.attachedTo)) out.push({ type: 'TAP_UNTAP_CARD', cardId: live.card.attachedTo, tapped: false });
+        if (live?.card.attachedTo && findPermanent(state, live.card.attachedTo)) out.push({ type: 'TAP_UNTAP_CARD', cardId: live.card.attachedTo, tapped: e.kind === 'tapHost' });
+        break;
+      }
+      // EDHREC cluster 172 — the source's own untap, named (Tergrid's Lantern).
+      case 'untapNamed':
+        if (sourceCard?.instanceId && namesCard(e.name, sourceCard)) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });
+        break;
+      // EDHREC cluster 172 — Resplendent Angel's pump and grant on itself.
+      case 'selfPumpGrant':
+        if (sourceCard?.instanceId) out.push({ type: 'GRANT_TEMP', cardIds: [sourceCard.instanceId], tempPower: e.power, tempToughness: e.toughness, flags: e.keywords, protection: e.protection });
+        break;
+      // EDHREC cluster 172 — Dark Depths' ice counter, off the source.
+      case 'removeOwnCounter':
+        if (sourceCard?.instanceId && (/^this /i.test(e.on) || namesCard(e.on, sourceCard)))
+          out.push({ type: 'REMOVE_COUNTER', cardId: sourceCard.instanceId, counterType: e.counterType, amount: 1 });
+        break;
+      // EDHREC cluster 172 — Elixir of Immortality: the graveyard (and this
+      // card) into the library, then a shuffle.
+      case 'shuffleGraveyardIn': {
+        if (!state) break;
+        const seat = asSeat(controller, 'ai');
+        (state[zoneKey(seat, 'Graveyard')] || []).forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library' }));
+        if (e.withSelf && sourceCard?.instanceId) out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'library' });
+        out.push({ type: 'SHUFFLE_LIBRARY', controller: seat });
         break;
       }
       // Alexios and Coveted Jewel: the event's player takes this permanent
@@ -15109,7 +15174,8 @@ export const toMutations = (ability, ctx = {}) => {
           if (e.minPower != null && effectiveStats(state,c).power < e.minPower) return false;
           // EDHREC — a subtype list (Valley Floodcaller): any one of them,
           // each plural read as its singular type word.
-          if (e.subtypes) return e.subtypes.some(t => new RegExp(`\\b${singularTypeWord(t)}\\b`, 'i').test(tl));
+          // EDHREC cluster 172 — "Zombies" is Zombie, not "Zomby": both singulars are tried.
+          if (e.subtypes) return e.subtypes.some(t => [singularTypeWord(t), String(t).replace(/s$/, '')].some(w => new RegExp(`\\b${w}\\b`, 'i').test(tl)));
           if (!e.filter) return true;
           if (e.filter === 'attacking') return !!c.attacking;
           // "Non-Human creatures you control" and friends. EDHREC cluster 137 —

@@ -127,9 +127,16 @@ describe('Z8 — applied, it is a creature that can attack, and it wears off', (
   });
 });
 
+// EDHREC cluster 172 — Mutavault's "all creature types" is served now (the
+// animation grants changeling, which creatureTypeNames reads as every type).
+it('Mutavault animates with all creature types', () => {
+  const card = land('Mutavault', MUTAVAULT);
+  expect(animationOf(card).confidence).toBe('parsed');
+  expect(mutationsOf(card)).not.toEqual([]);
+});
+
 describe('Z8 — what it must REFUSE, so the enactor still gets its turn', () => {
   const refuses = [
-    ['Mutavault — "all creature types" is changeling, which reaches nobody here', MUTAVAULT],
     ['Lair of the Hydra — X/X has no number to set', HYDRA],
     ['Den of the Bugbear — a QUOTED granted ability', BUGBEAR],
     ['Hall of Storm Giants — ward {3} has no room for its cost (0.6.3 H4)', GIANTS]

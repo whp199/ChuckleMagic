@@ -10,6 +10,18 @@ triggers). Validation: 12,728 passing tests plus one expected failure across
 release/STATUS-0.36.0.md. Next: clusters 169–173 → 0.37.0, by mechanism
 frequency in the top 3,000's dead rows.
 
+**Development checkpoint after 0.36.0: cluster 172 — activated abilities
+(2026-09-28).** [The milestone](milestones/edhrec-activations-172.md):
+Thassa's unblockable, Resplendent Angel's pump and lifelink, Lord of the
+Accursed (the mass grant's "Zombies" no longer reads "Zomby"), Contagion
+Engine, Dark Depths, Mutavault's all creature types, Elixir of Immortality,
+Soul-Guide Lantern, Freed from the Real, Tergrid's Lantern.
+
+Validation: 12,762 passing tests plus one expected failure across 698 files
+(9 new; the Mutavault refusal pin now asserts it is served). The fixed audit
+reads 981/1,000 and 1,791/1,823; the live top 3,000 reads 2,594/3,000 and
+5,083/5,916. Drive: scripts/drive-activations-172.mjs.
+
 **Development checkpoint after 0.36.0: cluster 171 — keyword mechanics
 (2026-09-28).** [The milestone](milestones/edhrec-keywords-171.md): Outlast,
 Afflict (the becomes-blocked payload carries the defender), Living weapon and

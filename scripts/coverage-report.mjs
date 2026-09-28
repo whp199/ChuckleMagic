@@ -96,6 +96,11 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (source && (ability?.effects || []).some(e => e.kind === 'untapHost')) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, tapped: true } : c), { ...source, attachedTo: 'probe_c1' }]
   };
+  // EDHREC cluster 172 — and "Tap enchanted creature" (Freed from the Real),
+  // on the creature the Aura is on.
+  if (source && (ability?.effects || []).some(e => e.kind === 'tapHost')) baseState = {
+    ...baseState, playerBattlefield: [...baseState.playerBattlefield, { ...source, attachedTo: 'probe_c1' }]
+  };
   // EDHREC cluster 165 — a discard or sacrifice trigger's "that card" lies in
   // a graveyard when the trigger resolves; the probe's subject is the card.
   if (source && (ability?.effects || []).some(e => ['exileSubjectFromGraveyard', 'putSubjectFromGraveyard'].includes(e.kind))) baseState = {
@@ -131,7 +136,8 @@ const probeStateFor = (ability, baseState, source = null) => {
       // Rats you control", Valley Floodcaller) emits nothing on a board with
       // none of them, exactly as an each-sweep does; one permanent of the
       // first listed type is synthesized for the same reason.
-      : (e.kind === 'massPump' && Array.isArray(e.subtypes) && e.subtypes.length)
+      // EDHREC cluster 172 — and a subtype's mass grant (Lord of the Accursed).
+      : ((e.kind === 'massPump' || e.kind === 'massGrant') && Array.isArray(e.subtypes) && e.subtypes.length)
         ? `Creature — ${e.subtypes[0].replace(/s$/, '')}`
         : null)
     .filter(Boolean);
