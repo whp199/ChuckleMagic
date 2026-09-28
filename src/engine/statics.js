@@ -206,7 +206,7 @@ const KEYWORD_WORDS = [
   'reach', 'shroud', 'ward', 'infect', 'wither', ...LANDWALK_KEYWORDS,
   // EDHREC cluster 178 — Mikaeus, the Unhallowed's lord grant; undying.js
   // reads a static grant of it off the map.
-  'undying',
+  'undying', 'myriad',
   // EDHREC cluster 180 — Cover of Darkness; combat.js enforces fear.
   'fear'
 ];
@@ -2871,6 +2871,11 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         if(mv%2===0)ensure(c.instanceId).evenBlockLockBy=source.name;
       }
     }
+  }
+  // Myriad is not redundant: each surviving grant adds its own trigger.
+  for (const rec of out.values()) if (rec.grantedKeywords.includes('myriad')) {
+    rec.myriadInstances = keywordGrants.filter(g => g.rec === rec && g.keywords.includes('myriad') &&
+      (rec.abilityLossAt == null || g.timestamp > rec.abilityLossAt || g.fromAbilityLoss && g.timestamp === rec.abilityLossAt)).length;
   }
   return out;
 };

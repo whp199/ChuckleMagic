@@ -107,6 +107,7 @@ import { resolveSplitSearch } from './splitSearch';
 import { soleOpponentReanimate } from './opponentReanimationShape';
 import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
+import { resolveMyriad } from './myriad';
 import {graveyardTokenCopyShape} from './graveyardTokenCopy';
 import { resolveHandRenewal } from './handRenewal';
 import { resolveDefenderExile } from './defenderExile';
@@ -2138,6 +2139,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isTrigger&&card.ability?.selfGraveyardArrival)return resolveSelfArrival(state,item,ctx);
   if(card.isAbility&&soleVoidPlay(card.ability))return resolveVoidPlay(state,item,soleVoidPlay(card.ability));
   if(card.isTrigger&&entryAttachmentShape(card.ability))return resolveEntryAttachment(state,item,ctx);
+  if(card.isTrigger&&card.ability?.keyword==='myriad')return resolveMyriad(state,item,ctx);
   if(card.isTrigger&&triggeredLibraryOrder(card.ability))return resolveLibraryOrder(state,item,ctx);
   if(card.isTrigger&&card.ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(card.ability.effects[0].kind)){
     const melee=card.ability.effects[0].kind==='meleePump',amount=melee?Number(item.triggerContext?.payload?.opponentsAttacked)||0:1;
@@ -2626,12 +2628,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   if (card.isTrigger && card.delayedDeparture) {
     const record = card.delayedDeparture;
-    if(record.action==='sacrifice'&&Array.isArray(record.objects)){
+    if(['sacrifice','exile'].includes(record.action)&&Array.isArray(record.objects)){
       const ids=new Map(record.objects.map(o=>[o.cardId,o.enteredAt]));
-      const targets=(state[zoneKey(controller,'Battlefield')]||[]).filter(c=>!c.phasedOut&&ids.has(c.instanceId)&&ids.get(c.instanceId)===(c.enteredAt??null));
+      const targets=(record.action==='exile'?allOf(state,'Battlefield'):state[zoneKey(controller,'Battlefield')]||[])
+        .filter(c=>!c.phasedOut&&ids.has(c.instanceId)&&ids.get(c.instanceId)===(c.enteredAt??null));
       return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
-        `[Delayed] ${labelFor(controller)} sacrifices ${targets.length} token(s) created by "${record.sourceName}".`]},
-        targets.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:'graveyard',sacrifice:true})),controller,ctx)};
+        `[Delayed] ${labelFor(controller)} ${record.action==='exile'?'exiles':'sacrifices'} ${targets.length} token(s) created by "${record.sourceName}".`]},
+        targets.map(c=>({type:'MOVE_CARD',cardId:c.instanceId,to:record.action==='exile'?'exile':'graveyard',...(record.action==='sacrifice'?{sacrifice:true}:{})})),controller,ctx)};
     }
     if(record.action==='return'){
       const target=(state[zoneKey(controller,'Graveyard')]||[]).find(c=>c.instanceId===record.cardId&&c.graveyardObjectId===record.graveyardObjectId);

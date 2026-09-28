@@ -73,6 +73,7 @@ import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeO
 import { CREATURE_TYPES } from './creatureTypeEffects';
 import { cardColors } from './colors';
 import { extortTriggersFor } from './extort';
+import { myriadTriggersFor } from './myriad';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
 import {powerTriggerDoublerOf} from './powerStaticShape';
@@ -1865,6 +1866,7 @@ const entryQualifierReadable = text => {
   return /^(power|toughness|mana value)\s+(\d+)\s+or\s+(greater|less)$/i.test(q) || /^[a-z]+$/i.test(q);
 };
 export const triggerReachable = (card, ability) => {
+  if (ability?.keyword === 'myriad') return true;
   if (/\benters?\b/i.test(ability?.trigger || '') && !entryQualifierReadable(ability.trigger)) return false;
   // EDHREC cluster 141 (review) — "whenever one or more … enter" is one
   // trigger per batch. The bus delivers an entry per permanent, which "This
@@ -2235,7 +2237,9 @@ const emitEventCore = (state, event, ctx = {}) => {
       Array.from({length:1+extraTriggerTimes(powerState,event.subject,event.controller,event)},()=>
         buildStackItem({...EVENT_CATALOG.dies,stackName:c=>`${c.name} — ${grant.sourceName}`},event.subject,event.controller,event,deathReturnGrantAbility(grant,index)))):[];
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
-  const extra = [...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const myriad = myriadTriggersFor(observerState, event, (card, side, ev, ability) =>
+    buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Myriad` }, card, side, ev, ability));
+  const extra = [...myriad,...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

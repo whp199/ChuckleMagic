@@ -60,7 +60,7 @@ export const endCombatDepartureTriggersFor = (state, event, makeId) => {
   return {
     state: { ...state, delayedDepartures: state.delayedDepartures.filter(r => r.at !== 'endCombat') },
     items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
-      card: { instanceId: makeId('trigger'), name: `${r.sourceName} End of Combat Sacrifice`, typeLine: 'Triggered Ability', isTrigger: true,
-        delayedDeparture: r, rulesText: "That creature's controller sacrifices it." } }))
+      card: { instanceId: makeId('trigger'), name: `${r.sourceName} End of Combat ${r.action === 'exile' ? 'Exile' : 'Sacrifice'}`, typeLine: 'Triggered Ability', isTrigger: true,
+        delayedDeparture: r, rulesText: r.action === 'exile' ? 'Exile those tokens.' : "That creature's controller sacrifices it." } }))
   };
 };

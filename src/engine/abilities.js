@@ -533,7 +533,7 @@ export const cloneShapeOf = (card) => {
       // vocabulary or the whole sentence refuses (protection is a colour
       // choice this copy cannot carry).
       const has = r.match(/^it has (.+)$/i);
-      const kws = has ? parseKeywordList(has[1]) : null;
+      const kws = has ? (/^myriad$/i.test(has[1]) ? { keywords: ['myriad'] } : parseKeywordList(has[1])) : null;
       if (kws && kws.keywords.length > 0 && !(kws.protection && kws.protection.length)) { shape.keywords.push(...kws.keywords); continue; }
       return null;
     }
@@ -9210,6 +9210,8 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 171 — Afflict N: "Whenever this creature becomes blocked,
   // defending player loses N life."
   const afflict=/^afflict (\d+)\.?$/i.exec(clause);
+  if(/^myriad\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'myriad',trigger:'Whenever this creature attacks',
+    costs:[],effects:[{kind:'myriad'}],confidence:'exact'};
   if(afflict)return {...base,kind:'triggered',keyword:'afflict',trigger:'Whenever this creature becomes blocked',costs:[],
     effectText:`defending player loses ${afflict[1]} life`,effects:[{kind:'life',amount:-Number(afflict[1]),who:'opponent',scope:'defending',raw:`defending player loses ${afflict[1]} life`}],confidence:'exact'};
   // EDHREC cluster 171 — Living weapon ("create a 0/0 black Phyrexian Germ
@@ -10787,8 +10789,8 @@ const compilePrintedAbilities = (card) => {
   const clauses = groupModalClauses(splitClauses(text(card)).flatMap(clause=>{
     // Printed keyword lists can contain a numeric attack keyword. Do not
     // extract it from an ability that grants it to another permanent.
-    if(/(?:^|,\s*)annihilator \d+(?:,|\.?$)/i.test(clause)&&
-      clause.split(/,\s*/).every(part=>/^(?:annihilator \d+|flying|trample|haste|vigilance|reach|menace|deathtouch|lifelink|first strike|double strike|indestructible|protection from [\w ]+)\.?$/i.test(part)))
+    if(/(?:^|,\s*)(?:annihilator \d+|myriad)(?:,|\.?$)/i.test(clause)&&
+      clause.split(/,\s*/).every(part=>/^(?:annihilator \d+|myriad|flying|trample|haste|vigilance|reach|menace|deathtouch|lifelink|first strike|double strike|indestructible|protection from [\w ]+)\.?$/i.test(part)))
       return clause.split(/,\s*/);
     // EDHREC — a reanimation Aura's paragraph carries TWO triggers (Animate
     // Dead, Necromancy): the entry that returns the card, then "When this
@@ -13704,6 +13706,7 @@ export const soleDamagedPlayerImpulse = (ability) => {
 };
 
 export const decisionServedTrigger = (ability) => {
+  if (ability?.keyword === 'myriad') return true;
   // EDHREC cluster 141 — "that much" of an event that carries no number
   // (Ingenious Artillerist) is served by no rung, whatever its shape.
   if (eventSizedWithoutEvent(ability)) return false;

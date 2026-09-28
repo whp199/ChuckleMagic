@@ -5,14 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
-**Development checkpoint after 0.40.0: cluster 189 — instant-speed equip
-(2026-09-28).** [The milestone](milestones/edhrec-equip-timing-189.md): Forge
-Anew and Leonin Shikari now permit equip at instant timing through the human
-and AI paths, the menu and response detection. Validation: 12,896 passing
-tests plus one expected failure across 715 files; lint, build, browser drive,
-four-seat Practice pod and coverage regression gates pass. The fixed audit remains 981/1,000 and
-1,792/1,823; the top 3,000 reads 2,641/3,000 and 5,203/5,916. Next: cluster
-190, myriad and its grants; aim for clusters 189–193 in 0.41.0.
+**Development checkpoint after 0.40.0: cluster 190 — myriad
+(2026-09-28).** [The milestone](milestones/edhrec-myriad-190.md): printed and
+granted myriad now create optional copies attacking the other opponents or
+their planeswalkers, with one end-of-combat exile per instance. Capture/resume
+covers the opponent and token-defender choices. Validation: 12,920 passing
+tests plus one expected failure across 717 files; lint, build, browser drives,
+four-seat Practice pod and coverage regression gates pass. The fixed audit
+reads 981/1,000 and 1,793/1,823; the top 3,000 reads 2,645/3,000 and
+5,208/5,917. The supplied corpus gains Cybermen Squadron (298/310, 545/584).
+The [Bane defender investigation](milestones/bane-defender-routing.md) found
+correct exile and damage in the reported final combat and adds regression
+coverage. Cluster 189's instant-speed equip is also complete. Next: cluster
+191, remaining trigger doublers; aim for clusters 189–193 in 0.41.0.
 
 **Release 0.40.0 — Cages and Councils (2026-09-28).** [The release
 notes](milestones/cages-and-councils-0400.md): clusters 184 (locks,

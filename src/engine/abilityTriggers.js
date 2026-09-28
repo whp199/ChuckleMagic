@@ -997,8 +997,8 @@ export const stampOncePerTurn = (state, listener, side, abilities) => {
 
 export const matchTriggeredAbilities = (card, eventType, ctx = {}) =>
   compileAbilities(card)
-    // Extort instances (printed and granted) are emitted together by extort.js.
-    .filter(a => a.keyword !== 'extort')
+    // Printed and granted instances are emitted together by their keyword modules.
+    .filter(a => !['extort', 'myriad'].includes(a.keyword))
     // 0.7.20 ZE — already fired this turn: not this event's.
     .filter(a => !oncePerTurnSpent(card, a, ctx.state))
     // 0.6.5 K1 — a permanent does not have an ability it has not reached yet.

@@ -1,0 +1,151 @@
+{
+  "name": "bane-defender-routing",
+  "note": "Bane attacks the last opponent after two seats have been eliminated.",
+  "turn": 9,
+  "phase": "declareAttackers",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra",
+      "eliminated": {
+        "reason": "life",
+        "turn": 8
+      }
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana",
+      "eliminated": {
+        "reason": "life",
+        "turn": 8
+      }
+    }
+  ],
+  "player": {
+    "library": [
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island"
+    ],
+    "battlefield": [
+      "Bane of Bala Ged",
+      {
+        "name": "The Beamtown Bullies",
+        "isCommander": true
+      }
+    ],
+    "life": 31
+  },
+  "ai": {
+    "library": [
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain"
+    ],
+    "life": 0
+  },
+  "ai2": {
+    "library": [
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island"
+    ],
+    "life": 37,
+    "battlefield": [
+      {
+        "name": "Bojuka Bog",
+        "tapped": true
+      },
+      "Skullclamp",
+      {
+        "name": "Plains",
+        "tapped": true
+      },
+      {
+        "name": "Sol Ring",
+        "tapped": true
+      },
+      {
+        "name": "Teysa Karlov",
+        "tapped": true
+      },
+      {
+        "name": "Plains",
+        "tapped": true
+      },
+      {
+        "name": "Swamp",
+        "tapped": true
+      },
+      {
+        "name": "Everflowing Chalice",
+        "counters": {
+          "charge": 3
+        }
+      }
+    ]
+  },
+  "ai3": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ],
+    "life": 0
+  }
+}

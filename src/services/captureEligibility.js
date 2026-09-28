@@ -69,6 +69,7 @@ import {revealedHandShape} from '../engine/revealedHandShape';
 import {searchThenLifeShape} from '../engine/searchThenLife';
 import {revealedHandCandidates} from '../engine/revealedHand';
 import {millDamageChoiceShape} from '../engine/punisherShape';
+import {expectedMyriadRequest} from '../engine/myriad';
 import {discardDrawShape} from '../engine/discardDraw';
 import {hasOpposingEntryCopy,triggerStage} from '../engine/stackCopies';
 // EDHREC cluster 132 — a name choice may allow lands (Pithing Needle, Sorcerous
@@ -438,6 +439,11 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingResolutionChoice') {
+    if (request.resumeKey === 'myriad') {
+      const item = stackItem(request.payload?.itemId), expected = expectedMyriadRequest(state, item);
+      return human(request.controller) && !!expected && Object.keys(request).length === Object.keys(expected).length &&
+        Object.keys(expected).every(key => JSON.stringify(request[key]) === JSON.stringify(expected[key]));
+    }
     if(['changeTarget','counterMovement','counterStorage'].includes(request.resumeKey)){
       const item=stackItem(request.payload?.itemId),expected=({counterStorage:expectedCounterStorageRequest,counterMovement:expectedCounterMovementRequest,changeTarget:expectedChangeTargetRequest}[request.resumeKey])(state,item);
       return human(request.controller)&&item?.controller===request.controller&&!!expected&&

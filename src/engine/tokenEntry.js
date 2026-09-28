@@ -17,7 +17,7 @@ import {attackingDefenders,attackingAnswer,validAttackingDefender,defaultAttacki
 
 const countOf=recipe=>Math.max(0,Math.ceil(Number(recipe.amount??1)||0));
 const battlefieldKeys=state=>seatsOf(state).map(side=>zoneKey(side,'Battlefield'));
-const riders=['tapped','attacking','atNextEndStep','delayedDeparture','grantedKeywords','temporaryKeywords','permanentKeywords'];
+const riders=['tapped','attacking','defender','chooseDefender','defaultDefender','atNextEndStep','delayedDeparture','grantedKeywords','temporaryKeywords','permanentKeywords'];
 const contextOf=ctx=>({...entryTransactionContext(ctx),castEntry:false});
 const transaction=(payload,controller,answerKey,ctx)=>({resumeKey:'tokenEntry',payload,controller,answerKey,
  context:contextOf(ctx),eligibleHosts:payload.eligibleHosts});
@@ -93,7 +93,7 @@ const replaceDefinitions=(data,chosen)=>data.recipes.map((recipe,index)=>!data.r
 
 export const beginTokenCreation=(state,recipes,controller,ctx={})=>{
  const normalized=recipes.map(recipe=>({...recipe,controller:asSeat(recipe.controller||controller,'ai'),
-  ...(recipe.delayedDeparture?.group?{delayedDeparture:{...recipe.delayedDeparture,groupId:generateInstanceId('departure')}}:{})}));
+  ...(recipe.delayedDeparture?.group?{delayedDeparture:{...recipe.delayedDeparture,groupId:recipe.delayedDeparture.groupId||generateInstanceId('departure')}}:{})}));
  const departed=normalized.filter(recipe=>isEliminated(state,recipe.controller));
  const before={...state,logHistory:[...state.logHistory,...departed.map(recipe=>
   `${labelFor(recipe.controller)} has left the game — no "${recipe.name||'Token'}" token is created.`)]};
@@ -124,18 +124,19 @@ export const completeTokenCreation=(state,data,ctx={})=>{
    return (plan.choice?parkEntryTransaction:parkEntryCloneTransaction)(state,choice,transaction(data,controller,key,ctx));
   }
   for(const entry of plan.entries){
-   const defenders=recipe.attacking&&/\bcreature\b/i.test(entry.card.typeLine||'')?attackingDefenders(board,controller):[];
+   const defenders=recipe.attacking&&/\bcreature\b/i.test(entry.card.typeLine||'')?attackingDefenders(board,controller)
+    .filter(d=>!recipe.chooseDefender||d.controller===recipe.defender):[];
    let defender=attackingAnswer(data.attackingAnswers,entry.sourceId);
    // EDHREC cluster 63 — a recipe that names the defender outright (Adeline's
    // "attacking that player") skips the question; one that only carries the
    // trigger's own defender (Hero of Bladehold's Soldiers) leaves a human
    // controller the choice and hands a practice seat that defender.
    const seatOpen=seat=>!!seat&&defenders.some(d=>!d.cardId&&d.controller===seat);
-   if(defenders.length&&seatOpen(recipe.defender))defender={controller:recipe.defender,cardId:null};
-   if(defenders.length&&!validAttackingDefender(state,controller,defender)){
+   if(defenders.length&&seatOpen(recipe.defender)&&!recipe.chooseDefender)defender={controller:recipe.defender,cardId:null};
+   if(defenders.length&&(!validAttackingDefender(state,controller,defender)||recipe.chooseDefender&&defender.controller!==recipe.defender)){
     if(seatIsHuman(state,controller))return parkEntryTransaction(state,{cardId:generateInstanceId('attacking_entry'),
      cardName:entry.card.name,controller,kind:'attackingDefender',defenderOptions:defenders},transaction(data,controller,entry.sourceId,ctx));
-    defender=seatOpen(recipe.defaultDefender)?{controller:recipe.defaultDefender,cardId:null}:defaultAttackingDefender(state,controller);
+    defender=recipe.chooseDefender?defenders.find(d=>!d.cardId):seatOpen(recipe.defaultDefender)?{controller:recipe.defaultDefender,cardId:null}:defaultAttackingDefender(state,controller);
    }
    entries.push({...entry,recipe,controller,defender});
   }
@@ -168,7 +169,7 @@ export const completeTokenCreation=(state,data,ctx={})=>{
   if(recipe.delayedDeparture?.group){
    const rider=recipe.delayedDeparture,key=rider.groupId+':'+arrival.controller;
    const group=departureGroups.get(key)||{controller:arrival.controller,action:rider.action,sourceName:rider.sourceName,
-    after:endStepKeyOf(next,arrival.controller),objects:[]};
+    after:endStepKeyOf(next,arrival.controller),...(rider.at?{at:rider.at,turn:rider.turn}:{}),objects:[]};
    group.objects.push({cardId:card.instanceId,enteredAt:card.enteredAt??null});departureGroups.set(key,group);
   }else if(recipe.delayedDeparture)next={...next,delayedDepartures:[...(next.delayedDepartures||[]),{
    controller:arrival.controller,cardId:card.instanceId,...recipe.delayedDeparture,after:endStepKeyOf(next,arrival.controller)}]};
