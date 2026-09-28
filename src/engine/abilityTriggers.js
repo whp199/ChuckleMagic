@@ -229,6 +229,8 @@ export const triggerEventsOf = (condition) => {
   if(HOST_DEPARTURE_RETURN.test(text))return ['leavesBattlefield'];
   if(isMagecraftTrigger(text))return ['cast','spellCopied'];
   if(/^whenever you create or sacrifice a token$/i.test(text))return ['tokenCreated','sacrificed'];
+  // EDHREC cluster 165 — Tergrid: an opponent's sacrifice or discard.
+  if (/^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i.test(text)) return ['sacrificed', 'discard'];
   if (/^when (?:this creature|.+?) enters(?: the battlefield)? and at the beginning of your upkeep$/i.test(text)) return ['etb', 'upkeep'];
   if (/^whenever this creature attacks or becomes the target of a spell an opponent controls$/i.test(text)) return ['attack', 'becameTarget'];
   // EDHREC — Goldspan Dragon: "Whenever this creature attacks or becomes the
@@ -354,6 +356,21 @@ const SUBJECT_TYPES = ['creature', 'artifact', 'enchantment', 'land', 'planeswal
 export const attackingSubtypeOf = (condition) => {
   const m = String(condition || '').match(/^whenever (?:a|an|another) ([\w'-]+) you control attacks$/i);
   return m && !SUBJECT_TYPES.includes(m[1].toLowerCase()) ? m[1] : null;
+};
+
+// EDHREC cluster 165 — a discard clause's qualifier ("a creature card", "a
+// noncreature, nonland card", "a permanent card"): every negation refuses,
+// the positive words take any ("or") or all of them. Shared with the discard
+// observer in events.js.
+export const discardQualifierOk = (qualifier, subject) => {
+  const q = String(qualifier || '').trim().toLowerCase();
+  if (!q || q === 'card') return true;
+  const tl = String(subject?.typeLine || '').toLowerCase();
+  const negated = [...q.matchAll(/\bnon-?(creature|land|artifact|enchantment|instant|sorcery|planeswalker|legendary)\b/g)].map(m => m[1]);
+  if (negated.some(t => new RegExp(`\\b${t}\\b`).test(tl))) return false;
+  const positive = q.replace(/\bnon-?\w+\b/g, ' ').split(/[\s,]+/).filter(w => ['creature', 'land', 'artifact', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'permanent', 'legendary'].includes(w));
+  if (positive.includes('permanent')) return /\b(artifact|creature|enchantment|land|planeswalker|battle)\b/.test(tl);
+  return !positive.length || (/\bor\b/.test(q) ? positive.some(t => new RegExp(`\\b${t}\\b`).test(tl)) : positive.every(t => new RegExp(`\\b${t}\\b`).test(tl)));
 };
 
 const CAST_TYPE = '(?:artifact|creature|enchantment|instant|sorcery|planeswalker|battle|land)';
@@ -492,12 +509,15 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   if(['sacrificed','tokenCreated'].includes(eventType)){
     const compound=/^whenever you create or sacrifice a token$/i.test(ability.trigger);
+    // EDHREC cluster 165 — Tergrid's sacrifice half ("an opponent sacrifices
+    // a nontoken permanent or discards …").
+    const tergrid=eventType==='sacrificed'&&/^whenever an opponent sacrifices a nontoken permanent or discards a permanent card$/i.test(ability.trigger||'');
     const match=String(ability.trigger||'').match(/^whenever (you|a player|an opponent) (?:creates?|sacrifices?) (?:a|an) (permanent|token|Clue)$/i);
-    if(!compound&&!match)return false;
-    const who=compound?'you':match[1].toLowerCase(),type=compound?'token':match[2].toLowerCase();
+    if(!compound&&!match&&!tergrid)return false;
+    const who=compound?'you':tergrid?'an opponent':match[1].toLowerCase(),type=compound?'token':tergrid?'nontoken permanent':match[2].toLowerCase();
     if(!subject||!subjectController)return false;
     if(who==='you'&&controller!==subjectController||who==='an opponent'&&controller===subjectController)return false;
-    return type==='permanent'||type==='token'&&!!subject.isToken||type==='clue'&&/\bclue\b/i.test(subject.lastKnownTypeLine||subject.typeLine||'');
+    return type==='permanent'||type==='nontoken permanent'&&!subject.isToken||type==='token'&&!!subject.isToken||type==='clue'&&/\bclue\b/i.test(subject.lastKnownTypeLine||subject.typeLine||'');
   }
   // EDHREC — the two draw qualifiers, read off the event's payload (spread
   // into ctx at emission and carried on the stacked trigger's context):
@@ -803,8 +823,18 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // for every spell and the token template's arrival would have turned a
   // harmlessly-unread trigger into a deterministic over-mint. Narrowing only:
   // a subject OF the negated type is refused, everything else is unchanged.
-  const neg = String(ability.trigger || '').match(/\bnon-?(creature|artifact|enchantment|land|planeswalker)\b/i);
-  if (neg && subject && typeOf(subject,ctx.state).includes(neg[1].toLowerCase())) return false;
+  // EDHREC cluster 165 — a discard trigger's qualifier as the discard
+  // observer reads it ("a permanent card", Tergrid); and a "nontoken
+  // permanent" sacrifice.
+  if (eventType === 'discard' && subject) {
+    const clause = String(ability.trigger || '').match(/\bdiscards?\s+(?:one or more\s+)?(?:a|an|another)?\s*([^.\n]{0,40}?)\s*cards?\b/i);
+    if (clause && !discardQualifierOk(clause[1], subject)) return false;
+  }
+  if (eventType === 'sacrificed' && subject && /\bsacrifices? a nontoken\b/i.test(ability.trigger || '') && subject.isToken) return false;
+  // EDHREC cluster 165 — every negated type ("a noncreature, nonland card",
+  // Bone Miser, Waste Not), not only the first.
+  const negs = [...String(ability.trigger || '').matchAll(/\bnon-?(creature|artifact|enchantment|land|planeswalker)\b/gi)];
+  if (subject && negs.some(neg => typeOf(subject,ctx.state).includes(neg[1].toLowerCase()))) return false;
 
   return true;
 };

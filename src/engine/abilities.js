@@ -3756,6 +3756,12 @@ const EFFECT_TEMPLATES = [
   // The `except` tail is served here and NOT on 0.7.0 P6's Aura path, and the
   // difference is real: a minted token's type line is written once at creation
   // and read by everyone as printed, so there is no layer to thread.
+  // EDHREC cluster 165 — "exile that card from your graveyard" (Necropotence,
+  // Currency Converter): the card a discard trigger names, where it lies; and
+  // Tergrid's "put that card from a graveyard onto the battlefield under your
+  // control" (the sacrificed or discarded card).
+  { re: /^exile (?:that card|it) from (?:your|their|its owner's) graveyard\.?$/i, build: () => ({ kind: 'exileSubjectFromGraveyard' }) },
+  { re: /^put that card from a graveyard onto the battlefield under your control\.?$/i, build: () => ({ kind: 'putSubjectFromGraveyard' }) },
   // EDHREC cluster 161 — The Scarab God's "When The Scarab God dies, return it
   // to its owner's hand at the beginning of the next end step": a delayed
   // trigger on the card in its graveyard (the same object only).
@@ -7491,6 +7497,10 @@ export const parseEffectAtoms = (right) => {
   }
   const damageGrant=wholeText.match(/^until end of turn, permanents your opponents control gain ["“]When this permanent deals damage to the player who cast ([^"”]+?), sacrifice this permanent\. You lose (\d+) life\.["”]\.?$/i);
   if(damageGrant)return [{kind:'grantDamageSacrifice',lifeLoss:Number(damageGrant[2]),raw:wholeText}];
+  // EDHREC cluster 165 — Containment Construct: the discarded card exiled
+  // from its owner's graveyard, then playable this turn.
+  if (/^you may exile that card from your graveyard\. if you do, you may play that card this turn\.?$/i.test(wholeText))
+    return [{ kind: 'exileSubjectFromGraveyard', optional: true, playThisTurn: true, raw: wholeText }];
   if(/^exile up to one target creature card from an opponent's graveyard\. If you do, create a token that's a copy of this creature\.?$/i.test(wholeText))
     return [{kind:'exileGraveyardCopySelf',raw:wholeText}];
   if(/^destroy up to one other target creature with the same name as this creature\.?$/i.test(wholeText))
@@ -8650,6 +8660,9 @@ const splitTriggerClause = (clause, card) => {
   // draw a card." The list's commas are not the clause boundary. Masked with
   // a same-length placeholder so the slice below still reads the original.
   masked = masked.replace(/\b(?:an?) (?:[A-Z][\w-]+, )+(?:or|and) [A-Z][\w-]+ spell\b/g, (m) => m.replace(/,/g, '\u0001'));
+  // EDHREC cluster 165 — and a list of negated types ("a noncreature,
+  // nonland card", Bone Miser, Waste Not).
+  masked = masked.replace(/\ban? (?:non-?[a-z]+, )+non-?[a-z]+ card\b/gi, (m) => m.replace(/,/g, '\u0001'));
   // EDHREC cluster 163 — and a list of card TYPES ("an artifact, instant, or
   // sorcery spell", Jin-Gitaxias).
   masked = masked.replace(/\b(?:an?) (?:(?:artifact|creature|enchantment|instant|sorcery|planeswalker|battle|land), )+(?:or|and) (?:artifact|creature|enchantment|instant|sorcery|planeswalker|battle|land) spell\b/gi, (m) => m.replace(/,/g, '\u0001'));
@@ -16144,6 +16157,18 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
 
+      // EDHREC cluster 165 — the trigger's card, in whichever graveyard holds
+      // it now; one that already left is a new object nothing touches.
+      case 'exileSubjectFromGraveyard':
+      case 'putSubjectFromGraveyard': {
+        const id = ctx.subject?.instanceId;
+        const inYard = id && state ? allOf(state, 'Graveyard').find(c => c.instanceId === id) : null;
+        if (!inYard) break;
+        if (e.kind === 'putSubjectFromGraveyard') { out.push({ type: 'MOVE_CARD', cardId: id, to: 'battlefield', controller }); break; }
+        out.push({ type: 'MOVE_CARD', cardId: id, to: 'exile' });
+        if (e.playThisTurn) out.push({ type: 'GRANT_EXILED_CAST', cardId: id, controller, duration: 'endOfTurn', includeLands: true, sourceName: sourceCard?.name || null });
+        break;
+      }
       // EDHREC cluster 161 — the card as it lies in a graveyard now; one that
       // already left is a new object nothing returns.
       case 'delayedReturnSelfToHand': {

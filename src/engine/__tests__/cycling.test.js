@@ -117,8 +117,9 @@ describe('the discard-SELF cost atom', () => {
     const other = mk('sol ring', 'sr');
     const s = state({ playerHand: [other, cave] });
     const paid = payNonManaCosts(s, cycleAbility(cave), cave, 'player', {});
+    // EDHREC cluster 165 — marked a discard, so the discard triggers see it.
     expect(paid.mutations).toEqual([
-      { type: 'MOVE_CARD', cardId: 'fc', to: 'graveyard', controller: 'player' }
+      { type: 'MOVE_CARD', cardId: 'fc', to: 'graveyard', controller: 'player', discarded: true }
     ]);
   });
 

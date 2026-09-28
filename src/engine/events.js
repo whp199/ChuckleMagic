@@ -69,7 +69,7 @@ import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf } from './abilityTriggers';
+import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk } from './abilityTriggers';
 import { extortTriggersFor } from './extort';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
@@ -591,21 +591,23 @@ const observesDies = (listener, listenerController, event, state) => {
  * shape ("you" vs "an opponent", plus a type qualifier on the card), and
  * writing a second, differently-shaped answer is how the two would drift.
  */
+// EDHREC cluster 165 — EVERY discard clause on the card, as observesDraw
+// reads every draw clause: Bone Miser prints "a creature card", "a land card"
+// and "a noncreature, nonland card", and reading only the first made its
+// land discards invisible. "Whenever you cycle or discard another card"
+// (Archfiend of Ifnir) is a discard too — cycling's cost discards the card.
+const DISCARD_CLAUSE_RE = /\bwhenever\s+(you|an opponent|each opponent|a player|any player)\s+(?:cycles?\s+or\s+)?discards?\s+(?:one or more\s+)?(?:a|an|another)?\s*([^.\n]{0,40}?)\s*cards?\b/gi;
 const observesDiscard = (listener, listenerController, event) => {
   const text = withoutEmblemQuotes(listener.rulesText);
-  const m = text.match(/\bwhenever\s+(you|an opponent|each opponent|a player|any player)\s+discards?\s+(?:a|an)?\s*([^.,\n]{0,30}?)\s*card/i);
-  if (!m) return false;
-  const who = m[1].toLowerCase();
   const discarderIsListener = event.controller === listenerController;
-  if (who === 'you' && !discarderIsListener) return false;
-  if ((who === 'an opponent' || who === 'each opponent') && discarderIsListener) return false;
-  // "a CREATURE card" is a real restriction; the discarded card is the subject.
-  const qual = (m[2] || '').trim().toLowerCase();
-  if (qual && qual !== 'card') {
-    const tl = (event.subject?.typeLine || '').toLowerCase();
-    if (!tl.includes(qual)) return false;
+  for (const m of text.matchAll(DISCARD_CLAUSE_RE)) {
+    const who = m[1].toLowerCase();
+    if (who === 'you' && !discarderIsListener) continue;
+    if ((who === 'an opponent' || who === 'each opponent') && discarderIsListener) continue;
+    // "a CREATURE card" is a real restriction; the discarded card is the subject.
+    if (discardQualifierOk(m[2], event.subject)) return true;
   }
-  return true;
+  return false;
 };
 
 /**
@@ -1369,7 +1371,7 @@ export const EVENT_CATALOG = {
   // "a creature card" a real restriction rather than a decoration.
   discard: {
     mode: 'observed',
-    patterns: [/whenever (?:you|an opponent|each opponent) discards?/i],
+    patterns: [/whenever (?:you|an opponent|each opponent) (?:cycles? or )?discards?/i],
     observes: observesDiscard,
     idSuffix: '_discard',
     stackName: (card) => `${card.name} Discard Trigger`,
@@ -1427,7 +1429,7 @@ export const EVENT_CATALOG = {
   },
   sacrificed: {
     mode:'observed',forceStack:true,checkSubject:true,
-    patterns:[/whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)/i,/whenever you create or sacrifice a token/i],
+    patterns:[/whenever (?:you|a player|an opponent) sacrifices? (?:a|an) (?:permanent|token|Clue)/i,/whenever you create or sacrifice a token/i,/whenever an opponent sacrifices a nontoken permanent or discards a permanent card/i],
     selfMatches:(card,event)=>!event ? /whenever (?:you|a player|an opponent) sacrifices?|whenever you create or sacrifice/i.test(card.rulesText||'')
       : matchTriggeredAbilities(card,'sacrificed',{controller:event.controller,subjectController:event.controller,subject:card}).length>0,
     observes:(card,controller,event)=>matchTriggeredAbilities(card,'sacrificed',{controller,subjectController:event?.controller,subject:event?.subject}).length>0,
@@ -1788,10 +1790,6 @@ export const triggerReachable = (card, ability) => {
   // Tocasia's Welcome, Elvish Warmaster); without the rider it is unread.
   // (A token batch has its own event, tokenEnters — Kambal, Profiteering Mayor.)
   if (/\bone or more\b[^,]*\benter\b/i.test(ability?.trigger || '') && triggerEventsOf(ability.trigger).includes('etb') && !ability.oncePerTurn) return false;
-  // EDHREC cluster 138 — "Whenever you cycle or discard another card"
-  // (Archfiend of Ifnir): a discard paid as a cost (cycling's) emits no
-  // discard event yet, so the header is unread rather than half served.
-  if (/\bcycle or discard\b/i.test(String(ability?.trigger || ''))) return false;
   // EDHREC cluster 137 — a header that folds in an optional instruction and a
   // reflexive trigger ("Whenever you attack, you may sacrifice another
   // creature. When you do", Caesar) fires the payoff on the event alone: the

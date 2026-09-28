@@ -862,8 +862,10 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
             ? new Set((next[hKey] || []).map(c => c.instanceId))
             : takeChoice(atom).picked;
         const going = (next[hKey] || []).filter(c => ids.has(c.instanceId));
+        // EDHREC cluster 165 — a discard paid as a cost is a discard (cycling,
+        // "Discard a card: …"): the applier announces it to the discard triggers.
         going.forEach(c => mutations.push({
-          type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side
+          type: 'MOVE_CARD', cardId: c.instanceId, to: 'graveyard', controller: side, discarded: true
         }));
         if (going.length > 0) logs.push(`[Cost] ${who} discards ${going.length} card(s).`);
         break;

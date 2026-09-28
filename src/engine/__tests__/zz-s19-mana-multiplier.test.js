@@ -30,7 +30,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { getManaProduction, solveManaPayment, parseManaCost, MANA_COLORS } from '../../services/rules';
-import { computeStatics, ownsStaticGrant, staticClauseServed, manaMultiplierOf, manaEchoServed } from '../statics';
+import { computeStatics, ownsStaticGrant, staticClauseServed, manaMultiplierOf } from '../statics';
 import { compileAbilities } from '../abilities';
 import { applyTapPlanSacrifices } from '../mutations';
 import { applyAiAction } from '../aiExecutor';

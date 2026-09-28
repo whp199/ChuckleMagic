@@ -13,6 +13,21 @@ the next mechanism families by frequency in the top 3,000's dead rows (the
 tempting offers and the attacked-curse cycle, "choose any number" modes,
 "when you next cast" delayed copies, Rooms, the graveyard-sourced clones).
 
+**Development checkpoint after 0.35.0: cluster 165 — discard triggers
+(2026-09-28).** [The milestone](milestones/edhrec-discards-165.md): the
+discard observer reads every clause (Bone Miser's and Waste Not's land
+clauses fired never), "a noncreature, nonland card" is one qualifier, a
+discard paid as a cost announces the discard (cycling, Wild Mongrel; Archfiend
+of Ifnir's "cycle or discard"), "exile that card from your graveyard"
+(Necropotence, Currency Converter, Containment Construct's play permission),
+Tergrid's sacrifice-or-discard.
+
+Validation: 12,693 passing tests plus one expected failure across 691 files
+(6 new; the cycling cost and Archfiend "unread" pins updated). The fixed
+audit reads 981/1,000 and 1,788/1,825 (Necropotence); the live top 3,000
+reads 2,558/3,000 and 5,004/5,926. Drive: scripts/drive-discards-165.mjs.
+Next: cluster 166, attack-declaration triggers.
+
 **Development checkpoint after 0.35.0: cluster 164 — mana triggers
 (2026-09-28).** [The milestone](milestones/edhrec-mana-triggers-164.md):
 Leyline of Abundance and Badgermole Cub (a creature tapped for mana), Kinnan

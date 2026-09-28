@@ -296,12 +296,12 @@ describe("138: Toxrill's sweep and the legend rule", () => {
     expect(byId(far.instanceId).counters.slime).toBe(1);
     expect(byId(mine.instanceId).counters.slime || 0).toBe(0);
   });
-  it("Archfiend of Ifnir's effect reads, but its cycle-or-discard header stays unread: a paid discard emits no event yet", () => {
+  it("Archfiend of Ifnir's effect reads, and since cluster 165 its cycle-or-discard header does too: a paid discard emits the discard event", () => {
     const fiend = card('Archfiend of Ifnir'), theirs = card('Grizzly Bears', 'ai2'), mine = card('Llanowar Elves');
     const trigger = abilityOf(fiend, a => a.kind === 'triggered');
     const done = run(board({ playerBattlefield: [fiend, mine], ai2Battlefield: [theirs] }), fiend, trigger);
     expect(done.ai2Battlefield.find(c => c.instanceId === theirs.instanceId).counters['-1/-1']).toBe(1);
-    expect(triggerReachable(fiend, trigger)).toBe(false);
+    expect(triggerReachable(fiend, trigger)).toBe(true);
   });
   it('Mirror Box and Sakashima exempt their side from the legend rule, and only theirs', () => {
     for (const exempt of ['Mirror Box', 'Sakashima of a Thousand Faces']) {

@@ -2524,6 +2524,14 @@ export const applyMutations = (state, mutations, controller, ctx = {}) => {
               logs.push(...updated.logHistory);
               updated = { ...updated, logHistory: [] };
             }
+            // EDHREC cluster 165 — a discard paid as a COST (cycling, "Discard
+            // a card: …") is a discard: announced as every other discard is.
+            if (mut.discarded && fromZone?.zone === 'Hand' && to === 'graveyard') {
+              const currentLogs = logs.splice(0, logs.length);
+              updated = emitEvent({ ...updated, logHistory: currentLogs }, { type: 'discard', controller: fromZone.seat, subject: foundCard }, ctx).state;
+              logs.push(...updated.logHistory);
+              updated = { ...updated, logHistory: [] };
+            }
           }
           break;
         }
