@@ -7771,12 +7771,19 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  const putLife = wholeText.match(/^(.+)\. If you put an? ([A-Z][a-z-]+) onto the battlefield this way, you gain (\d+) life\.?$/);
+  if (putLife) {
+    const effects = parseEffectAtoms(putLife[1]);
+    if (effects.length === 2 && effects[0].kind === 'draw' && ['putFromHand', 'putLandFromHand'].includes(effects[1].kind))
+      return [...effects, { kind: 'putSubtypeLife', subtype: putLife[2], amount: Number(putLife[3]) }];
+  }
   // One reward for the controller, then the same reward for opponents who
   // are still attacking the enchanted player when the ability resolves.
   const sharedAttack = wholeText.match(/^(.+)\.\s+Each opponent attacking that player does the same\.?$/i);
   if (sharedAttack) {
     const effects = parseEffectAtoms(sharedAttack[1]);
-    if (effects.length === 1 && ['draw', 'life', 'token'].includes(effects[0].kind) &&
+    if (effects.length === 1 && ['draw', 'life', 'token'].includes(effects[0].kind) && Number.isSafeInteger(effects[0].amount) &&
+        !effects[0].variable && !effects[0].xFrom && !effects[0].optional && effects[0].power !== 'X' && effects[0].toughness !== 'X' &&
         (!effects[0].who || effects[0].who === 'you') && !effects[0].target)
       return [{ kind: 'enchantedAttackReward', effects, raw: wholeText }];
   }
@@ -11540,6 +11547,7 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  */
 const RUNG_ONLY_EFFECT_KINDS = [
   'enchantedAttackReward',
+  'putSubtypeLife',
   // EDHREC cluster 153 — the defending player's exile choice (Bane of Bala
   // Ged) and Hellcarver Demon's free casts: answered by their rungs.
   'defenderExiles', 'castExiledThisWayFree',
@@ -14259,12 +14267,14 @@ export const drawThenPutShape = (ability) => {
  */
 export const drawThenPutOneShape = (ability) => {
   const effects = ability?.effects || [];
-  if (!['triggered', 'activated', 'spell'].includes(ability?.kind) || effects.length !== 2) return null;
-  const [draw, put] = effects;
+  if (!['triggered', 'activated', 'spell'].includes(ability?.kind) || ![2, 3].includes(effects.length)) return null;
+  const [draw, rawPut, bonus] = effects;
+  if (bonus && (bonus.kind !== 'putSubtypeLife' || !Number.isSafeInteger(bonus.amount))) return null;
+  const put = bonus && rawPut.kind === 'putLandFromHand' ? { ...rawPut, kind: 'putFromHand', types: ['land'] } : rawPut;
   // EDHREC cluster 166 — or "that many" (The Ur-Dragon), the trigger's event count.
   if (draw.kind !== 'draw' || !(Number.isInteger(draw.amount) && draw.amount >= 1 || draw.amount === 'thatMany' && ability.kind === 'triggered') || draw.variable || (draw.who && draw.who !== 'you')) return null;
   if (put.kind !== 'putFromHand' || put.count !== undefined || !put.optional) return null;
-  return { draw, put };
+  return { draw, put, ...(bonus ? { bonus } : {}) };
 };
 
 /**

@@ -10,6 +10,7 @@ import {transformPermanent,transformFace} from './transform';
 import {clearMovedDepartureLinks} from './departureReturnShape';
 import {restoreModalZoneFaces} from './modalFaces';
 import {finishDrawAfter} from './drawAfterResolution';
+import {beginDrawPutChoice, finishDrawPut} from './drawThenPut';
 import {beginStepPriority} from './priority';
 import {graftCount} from './counterGrowthShape';
 import {sagaTurn,finalChapter} from './sagaShape';
@@ -3391,6 +3392,14 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const item=updated.stack?.find(i=>i.instanceId===mut.stackItemId);
           updated=finishDrawAfter({...updated,logHistory:logs.splice(0)},item,ctx);
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
+        case 'DRAW_THEN_PUT_CHOICE':
+        case 'FINISH_DRAW_PUT': {
+          const run = mut.type === 'DRAW_THEN_PUT_CHOICE' ? beginDrawPutChoice : finishDrawPut;
+          const data = { item: mut.item, put: mut.put, bonus: mut.bonus, ...(mut.cardId ? { cardId: mut.cardId } : {}) };
+          updated = run({ ...updated, logHistory: logs.splice(0) }, data, ctx);
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
           break;
         }
         case 'DRAW_FOR_OPPONENTS_WHO_DREW': {

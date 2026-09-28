@@ -39,6 +39,7 @@ import {activeDrawReplacements} from '../engine/drawReplacements';
 import {counterChoiceShape} from '../engine/counterChoiceShape';
 import {cycleCounterShape} from '../engine/cycleCounterShape';
 import {drawAfterShape} from '../engine/drawAfterShape';
+import {validDrawPutData, validDrawPutRequest} from '../engine/drawThenPut';
 import {counterGrowthAbility} from '../engine/counterGrowthShape';
 import {sameDrawnCard, MIRACLE_LINE, hasFirstDrawReveal, miracleCost} from '../engine/drawReveals';
 import {blockCostForPlan} from '../engine/blockCosts';
@@ -185,6 +186,34 @@ const knownRequest = (state, key, request) => {
       (origin.graveyardObjectId===undefined||origin.graveyardObjectId===source.graveyardObjectId)&&
       (origin.graveyardArrivalId===undefined||origin.graveyardArrivalId===source.graveyardArrivalId);
   };
+  const drawPutEntry = (mutation, controller, continuations) => {
+    const finish = continuations?.flatMap(step => step.mutations || []).find(m => m.type === 'FINISH_DRAW_PUT');
+    const source = (state[zoneKey(controller, 'Hand')] || []).find(c => c.instanceId === mutation?.cardId);
+    return human(controller) && mutation?.type === 'PUT_FROM_HAND' && mutation.controller === controller && !!source &&
+      validDrawPutData(state, finish) && finish.item.controller === controller && finish.cardId === mutation.cardId &&
+      JSON.stringify(mutation.types) === JSON.stringify(finish.put.types) && mutation.tapped === !!finish.put.tapped &&
+      Array.isArray(continuations) && continuations.every(mutationStep);
+  };
+  if (key === 'pendingCardPick' && request.rider?.batchReturn?.type === 'PUT_FROM_HAND') {
+    const rider = request.rider, shape = cloneShapeOf(rider.card);
+    const expected = shape && cloneCandidates(state, rider.card, rider.controller, shape, {}).map(c => c.instanceId);
+    return drawPutEntry(rider.batchReturn, rider.controller, rider.entryContinuations) && request.action === 'enterAsCopy' &&
+      rider.entryDeferred === true && rider.card.instanceId === rider.batchReturn.cardId &&
+      JSON.stringify(rider.shape) === JSON.stringify(shape) && JSON.stringify(request.candidateIds) === JSON.stringify(expected) &&
+      request.count === 1 && request.min === 0 && !request.then && !request.rest && !request.resumeKey;
+  }
+  if (key === 'pendingAsEntersChoice' && request.deferredMutation?.mutation?.type === 'PUT_FROM_HAND') {
+    const deferred = request.deferredMutation, mutation = deferred.mutation;
+    const source = (state[zoneKey(request.controller, 'Hand')] || []).find(c => c.instanceId === mutation.cardId);
+    const choice = source && asEntersChoice(source);
+    return drawPutEntry(mutation, request.controller, request.continuations) && deferred.controller === request.controller &&
+      deferred.answerKey === mutation.cardId && text(request.cardId) && request.cardName === source.name &&
+      deferred.origin?.cardId === mutation.cardId && deferred.origin.zoneKey === zoneKey(request.controller, 'Hand') &&
+      (deferred.origin.enteredAt === undefined || deferred.origin.enteredAt === source.enteredAt) &&
+      choice?.kind === request.kind && ['cardName', 'player'].includes(request.kind) && request.chosen === null &&
+      (request.kind === 'player' ? distinct(request.playerOptions) && request.playerOptions.every(atTable) :
+        request.nonland === choice.nonland && distinct(request.options) && request.options.length > 0);
+  }
   // A plain resolving clone or land play owns its entering card while the
   // battlefield choice is open. Complex entry transactions use their own gates.
   if(key==='pendingCardPick'&&request.action==='enterAsCopy'&&request.rider&&
@@ -439,6 +468,7 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingResolutionChoice') {
+    if (request.resumeKey === 'drawThenPut') return validDrawPutRequest(state, request);
     if (request.resumeKey === 'myriad') {
       const item = stackItem(request.payload?.itemId), expected = expectedMyriadRequest(state, item);
       return human(request.controller) && !!expected && Object.keys(request).length === Object.keys(expected).length &&

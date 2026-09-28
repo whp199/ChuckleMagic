@@ -330,9 +330,9 @@ describe('Warp', () => {
     const left = applyMutations(s, [{ type: 'MOVE_CARD', cardId: vestige.instanceId, to: 'exile' }], 'player', ctx);
     expect(left.stack).toHaveLength(1);
     const r = resolveScriptedItem(left, left.stack.at(-1), ctx);
-    expect(r.requests).toEqual([expect.objectContaining({ type: 'cardPick', action: 'putToBattlefield', tapped: true, min: 0, count: 1,
-      preMutations: [expect.objectContaining({ type: 'DRAW_CARDS' })] })]);
-    const legal = r.requests[0].candidateIds.map(id => [...s.playerHand, ...s.playerLibrary].find(c => c.instanceId === id).name).sort();
+    expect(r.state.pendingResolutionChoice).toMatchObject({ resumeKey: 'drawThenPut', min: 0, max: 1, payload: { put: { tapped: true } } });
+    expect(r.state.playerHand).toHaveLength(3);
+    const legal = r.state.pendingResolutionChoice.cards.map(c => c.name).sort();
     expect(legal).toEqual(['Grizzly Bears', 'Sol Ring']);
   });
   it.each(SEATS)('%s: the warp record and stamp survive a capture, and a warped spell keeps its warp on the stack', async side => {

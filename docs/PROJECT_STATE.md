@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.41.0: cluster 195 — draw, put, then
+reward (2026-09-28).** [The milestone](milestones/edhrec-draw-put-195.md):
+Spelunking and a durable one-card draw-put continuation shared with Anticausal
+Vestige and The Ur-Dragon. Draw replacements and entry choices finish in
+order and survive capture. 13,013 passing tests plus one expected failure;
+browser and four-seat Practice checks pass, with zero stalls or validator
+refusals. All four coverage comparisons have no regressions. Next:
+clusters 196–198, then 0.42.0.
+
 **Release 0.41.0 — Attacks and Echoes (2026-09-28).** [The release
 notes](milestones/attacks-and-echoes-0410.md): clusters 189 (equip timing),
 190 (myriad), 191 (scoped trigger doublers), 192 (annihilator grants) and

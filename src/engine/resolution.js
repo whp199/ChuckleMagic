@@ -33,6 +33,7 @@ import {resolveCounterChoice} from './counterChoiceResolution';
 import {selfTapDamage,observedTapType,manaTapWatcher} from './tappedTriggerShape';
 import {drawAfterShape} from './drawAfterShape';
 import {resolveDrawAfter} from './drawAfterResolution';
+import {resolveDrawThenPut} from './drawThenPut';
 import {counterGrowthAbility} from './counterGrowthShape';
 import {resolveCounterGrowth} from './counterGrowthResolution';
 import {resolveGraveyardPile} from './graveyardPileResolution';
@@ -2574,32 +2575,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // the battlefield tapped. A human picks among exactly the legal cards
   // (`candidateIds`, read off the drawn hand), or declines.
   const drawPut = drawThenPutOneShape(zoneAbility);
-  if (drawPut && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) {
-    const original = card.originalCard || card;
-    const handKey = zoneKey(controller, 'Hand');
-    // EDHREC cluster 166 — a "that many" draw reads the trigger's event (The Ur-Dragon).
-    const drawMutations = toMutations({ effects: [drawPut.draw] }, { controller, sourceCard: card, targetId: null, state,
-      ...(card.isTrigger ? eventFactsOf(item.triggerContext, zoneAbility) : {}) });
-    const drawn = drawMutations.length ? applyMutations(state, drawMutations, controller, { ...ctx, resolvingCard: null }) : state;
-    const legal = putCandidates(drawn, controller, drawPut.put);
-    const typeWords = (drawPut.put.types || []).join(' or ');
-    const tappedWord = drawPut.put.tapped ? ' tapped' : '';
-    if (seatIsHuman(state, controller) && legal.length > 0) {
-      return { handled: true, requests: [{
-        type: 'cardPick', zone: handKey, candidateIds: legal.map(c => c.instanceId), count: 1, min: 0,
-        action: 'putToBattlefield', tapped: !!drawPut.put.tapped, preMutations: drawMutations,
-        label: `put a ${typeWords} card${drawPut.put.mvMax === 'landsYouControl' ? ' with mana value up to your land count' : ''} from your hand onto the battlefield${tappedWord}`,
-        sourceCardName: original.name
-      }] };
-    }
-    const popped = popStack(drawn);
-    const drawnCount = drawMutations.reduce((n, m) => n + (m.type === 'DRAW_CARDS' ? Number(m.amount) || 0 : 0), 0);
-    const pick = seatIsHuman(state, controller) ? null : aiPutPick(legal);
-    return { handled: true, state: applyMutations(
-      { ...popped, logHistory: [...popped.logHistory, `[Resolve] "${original.name}": ${labelFor(controller)} draws ${drawnCount === 1 ? 'a card' : `${drawnCount} cards`}${pick ? ` and puts "${pick.name}" from hand onto the battlefield${tappedWord}` : ` — no ${typeWords} card in hand it may put onto the battlefield`}.`] },
-      pick ? [{ type: 'PUT_FROM_HAND', controller, cardId: pick.instanceId, types: drawPut.put.types, ...(drawPut.put.tapped ? { tapped: true } : {}) }] : [],
-      controller, { ...ctx, resolvingCard: isRealCard ? card : null }) };
-  }
+  if (drawPut && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1)))
+    return resolveDrawThenPut(state, item, drawPut, ctx);
   // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
   const splitSearch = soleSplitSearch(zoneAbility);
   if (splitSearch && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) return resolveSplitSearch(state, item, splitSearch, ctx);
