@@ -15,6 +15,8 @@ export const DEFAULT_MAX_HAND_SIZE = 7;
 // game (Praetor's Counsel) is NOT covered — its controller would still be
 // forced to discard. A duration effect needs a state flag, not this scan.
 const NO_MAXIMUM = /\byou have no maximum hand size\b/i;
+// EDHREC cluster 176 — "Players have no maximum hand size." (Folio of Fancies), any battlefield.
+const PLAYERS_NO_MAXIMUM = /\bplayers have no maximum hand size\b/i;
 
 // "Your maximum hand size is N" — Null Profusion, Venser's Journal's opposite
 // number. Written out as words because oracle text does.
@@ -55,6 +57,7 @@ export const maxHandSizeFor = (state, side) => {
   if (state?.noMaximumHandSize?.[asSeat(side, 'ai')]) return Infinity;
   const field = fieldFor(state, side);
   if (field.some(c => NO_MAXIMUM.test(c?.rulesText || ''))) return Infinity;
+  if ([...field, ...otherFields(state, side)].some(c => PLAYERS_NO_MAXIMUM.test(c?.rulesText || ''))) return Infinity;
 
   // If several set an explicit maximum, the LAST one to apply wins under CR
   // 613; with no timestamps here, the smallest is the safe read — it can only

@@ -9,6 +9,17 @@ failure across 699 files. The fixed audit reads 981/1,000 and 1,791/1,823.
 The live top 3,000 reads 2,599/3,000 and 5,091/5,916. Publication status is
 in release/STATUS-0.37.0.md. Next: clusters 174–178 → 0.38.0.
 
+**Development checkpoint after 0.37.0: cluster 176 — casting permissions
+and board statics (2026-09-28).** [The milestone](milestones/edhrec-permissions-176.md):
+top-of-library casting (One with the Multiverse, Traveling Chocobo), flash
+for colorless/artifact and legendary/artifact spells (Liberator, Gandalf the
+White), Folio of Fancies, Meekstone, Zombie Master, Halvar.
+
+Validation: 12,786 passing tests plus one expected failure across 702 files
+(5 new). The fixed audit reads 981/1,000 and 1,791/1,823; the live top
+3,000 reads 2,606/3,000 and 5,110/5,916. Drive:
+scripts/drive-permissions-176.mjs.
+
 **Development checkpoint after 0.37.0: cluster 175 — attack and
 combat-damage payoffs (2026-09-28).** [The milestone](milestones/edhrec-combat-175.md):
 Drana's counter on each attacker, Nature's Will, Generous Plunderer's

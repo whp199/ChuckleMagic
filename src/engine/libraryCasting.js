@@ -12,6 +12,9 @@ export const canCastFromTop = (state, card, controller) => {
   String(source.rulesText||'').split('\n').some(line=>{
    const shape=libraryCastingOf(line);if(!shape)return false;
    if(shape.artifactOrColorless)return /\bartifact\b/i.test(card.typeLine||'')||cardColors(card).size===0;
+   // EDHREC cluster 176 — any spell, or one of a subtype.
+   if(shape.any)return true;
+   if(shape.subtype)return creatureTypeNames(card,statics).some(t=>t.toLowerCase()===shape.subtype)||new RegExp(`\\b${shape.subtype}\\b`,'i').test(card.typeLine||'');
    return /\bcreature\b/i.test(card.typeLine||'')&&(!shape.chosenType||!!source.chosenType&&creatureTypeNames(card,statics).some(t=>t.toLowerCase()===String(source.chosenType).toLowerCase()));
   }));
 };

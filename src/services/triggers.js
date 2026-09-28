@@ -353,7 +353,8 @@ export const canPlayLandsFromGraveyard = (battlefield) =>
  * library's top card being SHOWN (the ghost hand lists it, the prompt names
  * it) and claimed as statics on that basis.
  */
-const LANDS_FROM_TOP_RE = /\byou may play lands(?: and cast spells)? from the top of your library\b/i;
+// EDHREC cluster 176 — and "… and cast Bird spells …" (Traveling Chocobo).
+const LANDS_FROM_TOP_RE = /\byou may play lands(?: and cast (?:[A-Z][a-z]+ )?spells)? from the top of your library\b/i;
 const TOP_REVEALED_RE = /\b(?:play with the top card of your library revealed|you may look at the top card of your library any time)\b/i;
 export const topLandPlayServed = (sentence) => LANDS_FROM_TOP_RE.test(String(sentence || ''));
 export const topRevealedServed = (sentence) => TOP_REVEALED_RE.test(String(sentence || ''));
@@ -390,13 +391,15 @@ export const untapsAllDuringOthersUntap = (card) => {
 export const staysTappedServed = (sentence) => STAYS_TAPPED_RE.test(String(sentence || ''));
 // EDHREC cluster 167 — Intruder Alarm's "Creatures don't untap during their
 // controllers' untap steps": every seat's permanents of the class stay tapped.
-const UNTAP_LOCK_RE = /^(creatures|artifacts|lands|permanents) don['’]?t untap during their controllers['’]? untap steps\.?$/i;
+// EDHREC cluster 176 — and "Creatures with power 3 or greater …" (Meekstone):
+// the class word carries the power floor as "creatures>=3".
+const UNTAP_LOCK_RE = /^(creatures|artifacts|lands|permanents)(?: with power (\d+) or greater)? don['’]?t untap during their controllers['’]? untap steps\.?$/i;
 export const untapLockServed = (sentence) => UNTAP_LOCK_RE.test(String(sentence || '').trim());
 /** The class word a card locks at every untap step, or null. */
 export const untapLockClassOf = (card) => {
   for (const line of String(card?.rulesText || '').split('\n')) {
     const m = line.trim().match(UNTAP_LOCK_RE);
-    if (m) return m[1].toLowerCase();
+    if (m) return m[2] ? `${m[1].toLowerCase()}>=${m[2]}` : m[1].toLowerCase();
   }
   return null;
 };

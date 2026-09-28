@@ -7,6 +7,7 @@ import {FRENZY_TIMING,COMBAT_CAST_TIMING} from './frenzyShape';
 import {normalizeStep,isCombatStep} from './phases';
 import {printedFlashCost} from './flashCost';
 import {resolutionCastAllowed} from './resolutionCastPermission';
+import { cardColors } from './colors';
 
 // EDHREC — the three refusals castForbiddenBySource can name, as the rules
 // line every cast site logs.
@@ -55,16 +56,20 @@ export const printedCastTimingProblem=(card,state,side=null,castFrom=null)=>{
 // equipment').
 export const flashPermissionClause = card => {
   const text = String(card?.rulesText || '').trim();
-  const match = /^You may cast (spells|(?:[\w-]+(?:,? (?:and|or) )?)+ spells) (?:as though they had flash|any time you could cast an instant)\.$/i.exec(text);
+  // EDHREC cluster 176 — and "colorless spells and artifact spells"
+  // (Liberator), "legendary spells and artifact spells" (Gandalf the White).
+  const match = /^You may cast (spells|(?:[\w-]+(?: spells)?(?:,? (?:and|or) )?)+ spells) (?:as though they had flash|any time you could cast an instant)\.$/i.exec(text);
   if (!match) return null;
-  const words = match[1].toLowerCase().replace(/ spells$/, '').split(/,? (?:and|or) |, /).filter(w => w && w !== 'spells');
+  const words = match[1].toLowerCase().replace(/ spells/g, '').split(/,? (?:and|or) |, /).filter(w => w && w !== 'spells');
   return words.length ? words.join(' and ') : 'spells';
 };
 
 // Does a permission scope admit a spell of this type line? A `non<word>`
 // scope excludes that word; a list admits any of its words.
-const scopeAdmits = (scope, type) => scope === 'spells' || scope.split(' and ').some(word =>
-  /^non/.test(word) ? !new RegExp(`\\b${word.slice(3)}\\b`, 'i').test(type) : new RegExp(`\\b${word}\\b`, 'i').test(type));
+// EDHREC cluster 176 — "colorless" is read off the card's colours, not its type line.
+const scopeAdmits = (scope, type, card = null) => scope === 'spells' || scope.split(' and ').some(word =>
+  word === 'colorless' ? !!card && cardColors(card).size === 0
+    : /^non/.test(word) ? !new RegExp(`\\b${word.slice(3)}\\b`, 'i').test(type) : new RegExp(`\\b${word}\\b`, 'i').test(type));
 
 // EDHREC — Necromancy's "You may cast this spell as though it had flash."
 // The second sentence, when printed, is the cleanup-step sacrifice a cast at
@@ -87,7 +92,7 @@ export const hasInstantTimingPermission = (card, state, side) => {
   const sources = (state?.[zoneKey(side, 'Battlefield')] || []).filter(source =>
     !source.phasedOut && String(source.rulesText || '').split('\n').some(line => {
       const scope = flashPermissionClause({ rulesText: line });
-      return !!scope && scopeAdmits(scope, type);
+      return !!scope && scopeAdmits(scope, type, card);
     }));
   if (!sources.length) return false;
   const statics = computeStatics(state);

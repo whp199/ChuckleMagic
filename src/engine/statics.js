@@ -436,9 +436,16 @@ export const qualifiedGrantOf = (sentence) => {
   if (m) return { other: !!m[1], qualifier: /counter/i.test(m[2]) ? 'plusCounter' : /flying/i.test(m[2]) ? 'flying' : 'smallStat',
     n: m[3] ? Number(m[3]) : null, tail: m[4] || null, unblockable: !m[4] };
   if ((m = s.match(ALL_CREATURES_GRANT_RE))) return { everyone: true, tail: m[1] };
+  // EDHREC cluster 176 — "Other Zombie creatures have swampwalk" (Zombie
+  // Master, every player's) and "Creatures you control that are enchanted or
+  // equipped have double strike" (Halvar).
+  if ((m = s.match(/^[Oo]ther ([A-Z][a-z]+) creatures have (.+?)\.?$/))) return { everyone: true, other: true, subtype: m[1].toLowerCase(), tail: m[2] };
+  if ((m = s.match(/^creatures you control that are enchanted or equipped have (.+?)\.?$/i))) return { qualifier: 'attached', tail: m[1] };
   return null;
 };
-const qualifiedTargetOk = (q, target) => {
+const qualifiedTargetOk = (q, target, permanents = []) => {
+  if (q.subtype && !creatureTypeNames(target).some(t => String(t).toLowerCase() === q.subtype)) return false;
+  if (q.qualifier === 'attached') return permanents.some(a => a.attachedTo === target.instanceId && !a.phasedOut);
   if (q.qualifier === 'plusCounter') return (normalizeCounters(target)['+1/+1'] || 0) > 0;
   if (q.qualifier === 'flying') return hasKeyword(target, 'flying');
   if (q.qualifier === 'smallStat') { const st = getStats(target); return st.power <= q.n || st.toughness <= q.n; }
@@ -2035,7 +2042,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           (qualified.everyone ? allPermanents : field).forEach(target => {
             if (target.phasedOut || !isCreature(target)) return;
             if (qualified.other && target.instanceId === source.instanceId) return;
-            if (!qualifiedTargetOk(qualified, target)) return;
+            if (!qualifiedTargetOk(qualified, target, allPermanents)) return;
             const rec = ensure(target.instanceId);
             grantParams(rec, gives.params, source);
             grantKeywords(rec, gives.kws, source);

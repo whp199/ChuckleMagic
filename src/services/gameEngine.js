@@ -25,7 +25,7 @@ import {expireAttackRequirementsAtTurn} from '../engine/attackRequirements';
 import { stripUntilEndOfTurn } from '../engine/temporary';
 import { clearPlayerProtection, clearPlayerHexproof } from '../engine/playerProtection';
 import { phaseInFor } from '../engine/phasing';
-import { computeStatics, hasLostAllAbilities, expireCastLocks } from '../engine/statics';
+import { computeStatics, hasLostAllAbilities, expireCastLocks, effectiveStats } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
 import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapLockClassOf } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
@@ -1028,7 +1028,12 @@ export const progressPhase = (state) => {
     // EDHREC cluster 167 — Intruder Alarm: a class no seat's untap step untaps.
     const untapLocks = seats.flatMap(seat => isEliminated(updatedState, seat) ? [] : updatedState[zoneKey(seat, 'Battlefield')] || [])
       .filter(c => !c.phasedOut && untapLockClassOf(c) && !hasLostAllAbilities(untapStatics, c)).map(untapLockClassOf);
-    const untapLocked = card => untapLocks.some(cls => cls === 'permanents' || new RegExp(`\\b${cls.slice(0, -1)}\\b`, 'i').test(effectiveTypeLine(card, untapStatics)));
+    const untapLocked = card => untapLocks.some(lock => {
+      // EDHREC cluster 176 — Meekstone's power floor ("creatures>=3").
+      const [cls, floor] = lock.split('>=');
+      if (floor && !(effectiveStats(updatedState, card).power >= Number(floor))) return false;
+      return cls === 'permanents' || new RegExp(`\\b${cls.slice(0, -1)}\\b`, 'i').test(effectiveTypeLine(card, untapStatics));
+    });
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => {
       const common = {
         summoningSickness: false, // Remove sickness on untap
