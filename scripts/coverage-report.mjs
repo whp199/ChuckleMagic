@@ -165,8 +165,18 @@ const manaProbeSource = card => {
     ...(/exiled card'?s colou?rs/i.test(text)?{imprintedColors:card.imprintedColors||['G']}:{}),
     ...(counter?{counters:{...(typeof card.counters==='object'?card.counters:{}),[counter[1]]:2}}:{})};
 };
-const manaProbeCtx = (_text,source) => ({battlefield:[
+// EDHREC cluster 162 — a mana ability with a board restriction ("Activate
+// only if you control three or more artifacts", "… a Dragon") is asked on a
+// board that meets it, as every other probe hands an effect its board.
+const RESTRICTION_BOARD = [
+  {instanceId:'probe_mana_relic_1',name:'Probe Relic',typeLine:'Artifact',rulesText:''},
+  {instanceId:'probe_mana_relic_2',name:'Probe Relic',typeLine:'Artifact',rulesText:''},
+  {instanceId:'probe_mana_relic_3',name:'Probe Relic',typeLine:'Artifact',rulesText:''},
+  {instanceId:'probe_mana_dragon',name:'Probe Dragon',typeLine:'Legendary Creature — Dragon',rulesText:'',power:'5',toughness:'5',colors:['R']}
+];
+const manaProbeCtx = (text,source) => ({battlefield:[
   ...(source?[source]:[]),
+  ...(/\bactivate only if you control\b/i.test(`${source?.rulesText||''}\n${text||''}`)?RESTRICTION_BOARD:[]),
   {instanceId:'probe_mana_forest',name:'Forest',typeLine:'Basic Land — Forest',rulesText:'({T}: Add {G}.)'},
   {instanceId:'probe_mana_swamp',name:'Swamp',typeLine:'Basic Land — Swamp',rulesText:'({T}: Add {B}.)'},
   {instanceId:'probe_mana_elf',name:'Elvish Mystic',typeLine:'Creature — Elf Druid',rulesText:'{T}: Add {G}.',manaCost:'{G}',colors:['G']}
@@ -1154,7 +1164,10 @@ const classifyFaceAbilities = (card, engine) => {
     // Eldraine) produces nothing until the colour is chosen as the permanent
     // enters, so the probe wears one — the probeHost rule manaScaleServed
     // already follows — and the row is judged on whether the TEXT can be read.
-    if (a.kind === 'mana' ||
+    // EDHREC cluster 162 — a mana ability with an activation restriction is
+    // the text reader's to serve (rules.js reads the restrictions it knows
+    // and refuses the rest); the compiled kind alone would over-claim it.
+    if ((a.kind === 'mana' && !a.activationCondition) ||
         engine.rules.getManaProduction({ ...manaProbeSource(clauseCard(a)), typeLine:'Artifact' },manaProbeCtx(text,card))) {
       return { text, served: true, by: 'mana' };
     }

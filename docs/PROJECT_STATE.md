@@ -12,6 +12,25 @@ mechanism families by frequency in the top 3,000's dead rows (the
 attacked-curse cycle, tempting offers of tokens, "choose any number" modes,
 the second-card-drawn triggers, counter replacements).
 
+**Development checkpoint after 0.34.0: cluster 162 — clones, becoming a
+copy, and activation conditions (2026-09-28).** [The milestone](milestones/edhrec-clones-162.md):
+- **Clones.** Mirrormade, Masterwork of Ingenuity, Chameleon (its own
+  name), Sakashima of a Thousand Faces (its other abilities), Imposter Mech
+  (a crew 3 Vehicle copy of an opponent's creature).
+- **Becoming a copy.** Mirage Mirror's typed list.
+- **Activation conditions.** Rivendell, Weathered Wayfarer, Barad-dûr (and
+  Amass Orcs X), Glint-Horn Buccaneer, Kitsa, Mirrex, Endless Atlas,
+  Sceptre of Eternal Glory, Mox Jasper, Leechridden Swamp, Resonating Lute.
+- **Restricted mana.** Mox Opal and Mox Jasper now tap; three rows the mana
+  reader never tapped (Spire of Industry's life line, Urza's Workshop,
+  Glistening Sphere) stop being credited.
+
+Validation: 12,670 passing tests plus one expected failure across 688 files
+(11 new). The fixed audit reads 980/1,000 and 1,787/1,825 (Spire of
+Industry's over-claim withdrawn); the live top 3,000 reads 2,549/3,000 and
+4,983/5,926 (eight cards). Drive: scripts/drive-clones-162.mjs. Next:
+cluster 163, spell and ability copies, then release 0.35.0.
+
 **Development checkpoint after 0.34.0: cluster 161 — token copies
 (2026-09-28).** [The milestone](milestones/edhrec-token-copies-161.md):
 - **Of the source itself.** Giant Adephage, Homunculus Horde, Bloodforged

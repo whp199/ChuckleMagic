@@ -137,7 +137,8 @@ import { attachmentHost } from './attachmentMemory';
 import { spellManaValue } from './delayedMana';
 // EDHREC cluster 113 — the aftermath half of a split card (Dusk // Dawn).
 import { aftermathFaceIndex, splitFacesOf } from './splitFaces';
-import { candidatesFor as costCandidatesFor } from './abilityCosts';
+import { candidatesFor as costCandidatesFor, activationConditionHolds } from './abilityCosts';
+import { setManaRestrictionReaders } from './manaRestrictionReaders';
 import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
 import { GIFT_RE, resolveGiftGates } from './gift';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
@@ -448,14 +449,21 @@ const targetPumpGrantX = (targetPhrase, keywordText, powerText, toughnessText, w
 export const cloneShapeOf = (card) => {
   const text = String(card?.rulesText || '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
   const short = String(card?.name || '').split(',')[0].trim();
-  const subject = `(?:this creature|this artifact|this enchantment|this permanent|this land${short ? `|${short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}` : ''})`;
+  // EDHREC cluster 162 — and "this Equipment" / "this Vehicle" (Masterwork of
+  // Ingenuity, Imposter Mech).
+  // EDHREC cluster 162 — every name the card calls itself (selfNamesOf:
+  // "Sakashima" for Sakashima of a Thousand Faces), longest first.
+  const selfNames = [...new Set([...selfNamesOf(card), short].filter(Boolean))].sort((a, b) => b.length - a.length);
+  const subject = `(?:this creature|this artifact|this enchantment|this permanent|this land|this equipment|this vehicle${selfNames.map(n => `|${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).join('')})`;
   // EDHREC cluster 117 — "any nonland permanent" (Clever Impersonator).
-  const FILTER = '((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact|creature|enchantment|land|nonland permanent)';
+  // EDHREC cluster 162 — "artifact or enchantment" (Mirrormade), "Equipment"
+  // (Masterwork of Ingenuity), and "a creature an opponent controls" (Imposter Mech).
+  const FILTER = '((?:artifact or |nontoken |non-?legendary )?creature(?: or planeswalker)?|artifact or creature|artifact or enchantment|artifact|creature|enchantment|equipment|land|nonland permanent)';
   const copyTrigger = text.match(new RegExp(`\\byou may have ${subject} enter(?: the battlefield)? tapped as a copy of any creature on the battlefield, except it has "(When this creature enters(?: the battlefield)?, destroy up to one other target creature with the same name as this creature\\.)"\\.?$`, 'i'));
   if(copyTrigger)return {tapped:true,another:false,filter:'creature',scope:'any',flyingOnly:false,
     addTypes:[],nonLegendary:false,extraCounter:null,untilEndOfTurn:false,keywords:[],addedAbilities:[copyTrigger[1]]};
   const enter = text.match(new RegExp(
-    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield)?( with flying)?( with mana value less than or equal to the amount of mana spent to cast this creature)?(?:, except ((?:[^".]|"[^"]*")+?))?(?:\\.|$)`, 'i'));
+    `\\byou may have ${subject} enter(?: the battlefield)?( tapped)? as a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield| an opponent controls)?( with flying)?( with mana value less than or equal to the amount of mana spent to cast this creature)?(?:, except ((?:[^".]|"[^"]*")+?))?(?:\\.|$)`, 'i'));
   const temp = enter ? null : text.match(new RegExp(
     `\\bas ${subject} enters(?: the battlefield)?, you may have it become a copy of (any|a|an|another) ${FILTER}( you control| on the battlefield)?( with flying)? until end of turn(?:, except (.+?))?(?:\\.|$)`, 'i'));
   const m = enter || temp;
@@ -467,7 +475,7 @@ export const cloneShapeOf = (card) => {
     tapped: !!tapped,
     another: /^another$/i.test(article),
     filter: filter.toLowerCase(),
-    scope: /you control/i.test(scope || '') ? 'own' : 'any',
+    scope: /you control/i.test(scope || '') ? 'own' : /an opponent controls/i.test(scope || '') ? 'opponent' : 'any',
     flyingOnly: !!flying,
     ...(maxManaSpent ? {maxManaSpent:true} : {}),
     addTypes: [], nonLegendary: false, extraCounter: null,
@@ -479,9 +487,28 @@ export const cloneShapeOf = (card) => {
     // spell or ability, sacrifice it."`): quotes are set aside while the
     // rider list is split.
     const quotes = [];
-    const masked = riderText.replace(/"[^"]*"/g, q => `⟦${quotes.push(q) - 1}⟧`);
-    const riders = masked.split(/,\s*(?:and\s+)?|\s+and\s+/).map(r => r.trim().replace(/⟦(\d+)⟧/g, (_, i) => quotes[Number(i)])).filter(Boolean);
+    // A name's own comma ("his name is Chameleon, Master of Disguise") is set
+    // aside with the quotes.
+    const masked = selfNames.filter(n => n.includes(',')).reduce((t, n) => t.split(n).join(`⟦${quotes.push(n) - 1}⟧`),
+      riderText.replace(/"[^"]*"/g, q => `⟦${quotes.push(q) - 1}⟧`));
+    // EDHREC cluster 162 — a rider list that shares its subject ("it isn't
+    // legendary, is an artifact …, and has myriad", Auton Soldier) is read
+    // with "it" restored to each item.
+    const riders = masked.split(/,\s*(?:and\s+)?|\s+and\s+/).map(r => r.trim().replace(/⟦(\d+)⟧/g, (_, i) => quotes[Number(i)])).filter(Boolean)
+      .map(r => r.replace(/^is\b/i, 'it is').replace(/^has\b/i, 'it has').replace(/^it is an? /i, m => m.replace(/^it is/i, "it's")));
+    // Imposter Mech's "it's a Vehicle artifact with crew 3 and it loses all
+    // other card types" is one rider its own "and" would split.
+    const mech = riderText.match(/^it'?s a Vehicle artifact with crew (\d+) and it loses all other card types$/i);
+    if (mech) { shape.vehicleCrew = Number(mech[1]); return shape; }
     for (const r of riders) {
+      // EDHREC cluster 162 — the copy keeps the clone's own name (Chameleon,
+      // Master of Disguise; Sakashima the Impostor), is legendary too, or keeps
+      // the clone's other abilities (Sakashima of a Thousand Faces).
+      const named = r.match(/^(?:its|his|her|their) name is (.+)$/i);
+      if (named && selfNames.some(n => n.toLowerCase() === named[1].trim().toLowerCase())) { shape.keepName = true; continue; }
+      if (/^it'?s legendary in addition to its other types$/i.test(r)) { shape.legendary = true; continue; }
+      const others = r.match(/^it has (.+?)['’]s other abilities$/i);
+      if (others && selfNames.some(n => n.toLowerCase() === others[1].trim().toLowerCase())) { shape.keepOtherAbilities = true; continue; }
       // "it's a Shapeshifter Rogue in addition to its other types" (Glasspool
       // Mimic): each capitalised word is a type the copy adds.
       const added = r.match(/^it'?s an? ([A-Z][\w-]*(?: [A-Z][\w-]*)*) in addition to its other types$/i);
@@ -1531,7 +1558,10 @@ export const swallowedClause = (text) => SWALLOWED_RE.test(String(text || ''));
  * decided HERE so the emitter, the target spec and the graveyard pick cannot
  * read the sentence three ways.
  */
-const BECOME_COPY_BATTLEFIELD_RE = /^(nontoken )?(land|artifact|creature|enchantment|permanent|planeswalker)( you control)?$/i;
+// EDHREC cluster 162 — "another" and a typed list ("artifact, creature,
+// enchantment, or land", Mirage Mirror).
+const COPY_TYPE_WORD = '(?:land|artifact|creature|enchantment|permanent|planeswalker)';
+const BECOME_COPY_BATTLEFIELD_RE = new RegExp(`^(another )?(nontoken )?(${COPY_TYPE_WORD}|(?:${COPY_TYPE_WORD}, )+(?:or )?${COPY_TYPE_WORD}|${COPY_TYPE_WORD} or ${COPY_TYPE_WORD})( you control)?$`, 'i');
 const buildBecomeCopy = (phrase, untilEndOfTurn, keepOwnAbility) => {
   const inGraveyard = phrase.match(/^(.+?) cards? in your graveyard$/i);
   if (inGraveyard) {
@@ -3549,8 +3579,8 @@ const EFFECT_TEMPLATES = [
     // is rung-only, so a copy leaking past the sole-shape rung refuses whole.
     // The target vocabulary is closed — a rider outside it ("except it's a
     // creature", "with mana value 3 or less") refuses the whole sentence.
-    re: /^this (?:land|permanent|artifact|creature|enchantment) becomes a copy of target (.+?)( until end of turn)?(, except it has this ability)?$/i,
-    build: (m) => buildBecomeCopy(m[1].trim(), !!m[2], !!m[3])
+    re: /^this (?:land|permanent|artifact|creature|enchantment) becomes a copy of (another )?target (.+?)( until end of turn)?(, except it has this ability)?$/i,
+    build: (m) => (m[1] && /in your graveyard/i.test(m[2]) ? { kind: 'unparsed' } : buildBecomeCopy(`${m[1] || ''}${m[2].trim()}`, !!m[3], !!m[4]))
   },
   {
     // 0.8.4 S16 — an activation RESTRICTION, not an effect: "Activate only if
@@ -4783,8 +4813,9 @@ const EFFECT_TEMPLATES = [
   // first if you control none; the Army becomes the amassed type too. One
   // applier (AMASS) decides on the live board which of the two it is.
   {
-    re: /^(?:then )?amass ([A-Z][a-z]+) (\d+)\.?$/i,
-    build: (m) => ({ kind: 'amass', subtype: m[1], amount: Number(m[2]) })
+    // EDHREC cluster 162 — and "Amass Orcs X", the activation's X (Barad-dûr).
+    re: /^(?:then )?amass ([A-Z][a-z]+) (\d+|X)\.?$/i,
+    build: (m) => (/^x$/i.test(m[2]) ? { kind: 'amass', subtype: m[1], amount: 'X', xFrom: { kind: 'costX' } } : { kind: 'amass', subtype: m[1], amount: Number(m[2]) })
   },
 
   // Pump
@@ -8564,8 +8595,24 @@ const activationConditionBody = (text) => {
     const n = toCount(m[1]), singular = singularTypeWord(m[2]);
     return Number.isFinite(n) && CREATURE_TYPES.includes(singular) ? { kind: 'controlsCount', subtype: singular, min: n } : null;
   }
+  // EDHREC cluster 162 — the board, hand, turn and source facts (Rivendell,
+  // Weathered Wayfarer, Barad-dûr, Glint-Horn Buccaneer, Kitsa, Endless Atlas,
+  // Mox Jasper, Leechridden Swamp, Mirrex, Resonating Lute).
+  if (/^you control a legendary creature$/i.test(t)) return { kind: 'controlsLegendaryCreature' };
+  if (/^an opponent controls more lands than you$/i.test(t)) return { kind: 'opponentMoreLands' };
+  if (/^a creature died this turn$/i.test(t)) return { kind: 'creatureDiedThisTurn' };
+  if (/^(?:this creature|it) is attacking$/i.test(t)) return { kind: 'sourceAttacking' };
+  if (/^this (?:land|creature|artifact|permanent) entered this turn$/i.test(t)) return { kind: 'sourceEnteredThisTurn' };
+  m = t.match(/^[^,']+['’]s power is (\S+) or greater$/i);
+  if (m && Number.isFinite(toCount(m[1]))) return { kind: 'sourcePowerAtLeast', min: toCount(m[1]) };
+  m = t.match(/^you control an? ([A-Z][a-z-]+)$/);
+  if (m && CREATURE_TYPES.includes(m[1])) return { kind: 'controlsCount', subtype: m[1], min: 1 };
+  m = t.match(/^you control (\S+) or more (white|blue|black|red|green) permanents$/i);
+  if (m && Number.isFinite(toCount(m[1]))) return { kind: 'controlsColorCount', color: m[2].toLowerCase(), min: toCount(m[1]) };
   const count = (re, build) => { const hit = t.match(new RegExp(re, 'i')); const n = hit && toCount(hit[1]); return Number.isFinite(n) ? build(n) : undefined; };
-  return count(`^you control ${COUNT_RE} or more permanents$`, n => ({ kind: 'controlsCount', type: 'permanent', min: n }))
+  return count(`^you control ${COUNT_RE} or more lands with the same name$`, n => ({ kind: 'landsSameNameAtLeast', min: n }))
+    ?? count(`^you have ${COUNT_RE} or more cards in your hand$`, n => ({ kind: 'handAtLeast', min: n }))
+    ?? count(`^you control ${COUNT_RE} or more permanents$`, n => ({ kind: 'controlsCount', type: 'permanent', min: n }))
     ?? count(`^there are ${COUNT_RE} or more permanent types among cards in your graveyard$`, n => ({ kind: 'graveyardCardTypes', min: n, permanentTypes: true }))
     ?? count(`^a player has ${COUNT_RE} or fewer cards in (?:their )?hand$`, n => ({ kind: 'anyPlayerHandAtMost', max: n }))
     ?? count(`^an opponent has ${COUNT_RE} or more cards in their graveyard$`, n => ({ kind: 'opponentGraveyardAtLeast', min: n }))
@@ -9041,7 +9088,7 @@ const classifyClause = (clause, card, index) => {
     return { ...base, kind: 'triggered', costs: [], timing: 'triggered', trigger: 'Whenever this creature attacks', effectText: exert[1], effects,
       exertGate: true, targetSpec: null, confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'unparsed' };
   }
-  if (cloneShapeOf({ rulesText: clause, name: name(card) })) {
+  if (cloneShapeOf({ rulesText: clause, name: name(card), typeLine: card?.typeLine })) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // 0.8.2 S13 — the Wild Growth sentence reads like a trigger and is served
@@ -15141,10 +15188,12 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'SHUFFLE_LIBRARY', controller: ownerSide });
         break;
       }
-      case 'amass':
-        if (!(Number(e.amount) > 0)) break;
-        out.push({ type: 'AMASS', controller, subtype: e.subtype, amount: Number(e.amount), sourceName: sourceCard?.name });
+      case 'amass': {
+        const amount = e.amount === 'X' ? resolveXAmount(e.xFrom, xctx) : Number(e.amount);
+        if (!(amount > 0)) break;
+        out.push({ type: 'AMASS', controller, subtype: e.subtype, amount, sourceName: sourceCard?.name });
         break;
+      }
       // EDHREC — Sensei's Divining Top: the draw first, then the source to the
       // TOP of its owner's library (MOVE_CARD's library default is the top;
       // the owner is read by the applier, CR 400.3).
@@ -16900,3 +16949,10 @@ export const toMutations = (ability, ctx = {}) => {
   if (rummageMark) for (let i = rummageMark.from; i < out.length; i++) out[i] = { ...out[i], afterDiscardOf: rummageMark.side };
   return out;
 };
+
+// EDHREC cluster 162 — the mana reader (services/rules.js) asks a mana
+// ability's board restriction with this compiler and the activation gate.
+// Closures, so each binding is read when asked, whichever module of the import
+// cycle finished evaluating first.
+setManaRestrictionReaders({ parseEffectAtoms: (...args) => parseEffectAtoms(...args),
+  activationConditionHolds: (...args) => activationConditionHolds(...args) });

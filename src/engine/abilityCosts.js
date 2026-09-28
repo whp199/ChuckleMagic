@@ -22,7 +22,7 @@ import { cantBeSacrificed } from './selfRestrictions';
 import { effectiveTypeLine } from './replacements';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { isLifeLocked } from './playerProtection';
-import { zoneKey, asSeat, labelFor, opponentsOf, isSeatId, seatOfPermanent, defaultDefender, nextSeatAfter, liveSeats } from './seats';
+import { zoneKey, asSeat, labelFor, opponentsOf, isSeatId, seatOfPermanent, defaultDefender, nextSeatAfter, liveSeats, findPermanent } from './seats';
 import { creatureTypeNames } from './creatureTypeEffects';
 
 const PERMANENT_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
@@ -373,8 +373,48 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
  * A condition kind nobody here can evaluate refuses, never passes: an
  * unenforced restriction that reads as satisfied is the over-claim direction.
  */
-export const activationConditionHolds = (condition, state, side) => {
+export const activationConditionHolds = (condition, state, side, source = null) => {
   if (!condition) return { ok: true, reason: null };
+  // EDHREC cluster 162 — the board, hand, turn and source facts.
+  const ok = { ok: true, reason: null }, no = reason => ({ ok: false, reason });
+  if (condition.kind === 'controlsLegendaryCreature') {
+    const statics = computeStatics(state);
+    return (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).some(c => !c.phasedOut && /\blegendary\b/i.test(effectiveTypeLine(c, statics)) && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
+      ? ok : no('Activate only if you control a legendary creature.');
+  }
+  if (condition.kind === 'opponentMoreLands') {
+    const statics = computeStatics(state);
+    const lands = seat => (state?.[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bland\b/i.test(effectiveTypeLine(c, statics))).length;
+    const mine = lands(asSeat(side, 'ai'));
+    return opponentsOf(state, side).some(seat => lands(seat) > mine) ? ok : no('Activate only if an opponent controls more lands than you.');
+  }
+  if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0
+    ? ok : no('Activate only if a creature died this turn.');
+  if (condition.kind === 'sourceAttacking') return findPermanent(state, source?.instanceId)?.card?.attacking ? ok : no('Activate only while it is attacking.');
+  if (condition.kind === 'sourceEnteredThisTurn') {
+    const live = findPermanent(state, source?.instanceId)?.card;
+    return live && live.enteredTurn === turnOrdinal(state) ? ok : no('Activate only if it entered this turn.');
+  }
+  if (condition.kind === 'sourcePowerAtLeast') {
+    const live = findPermanent(state, source?.instanceId)?.card;
+    return live && effectiveStats(state, live).power >= condition.min ? ok : no(`Activate only if its power is ${condition.min} or greater.`);
+  }
+  if (condition.kind === 'controlsColorCount') {
+    const statics = computeStatics(state);
+    const n = (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut && cardColors(c, statics).has(condition.color)).length;
+    return n >= condition.min ? ok : no(`Activate only if you control ${condition.min} or more ${condition.color} permanents (you control ${n}).`);
+  }
+  if (condition.kind === 'landsSameNameAtLeast') {
+    const statics = computeStatics(state), names = new Map();
+    (state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || []).filter(c => !c.phasedOut && /\bland\b/i.test(effectiveTypeLine(c, statics)))
+      .forEach(c => names.set(c.name, (names.get(c.name) || 0) + 1));
+    const most = Math.max(0, ...names.values());
+    return most >= condition.min ? ok : no(`Activate only if you control ${condition.min} or more lands with the same name (the most is ${most}).`);
+  }
+  if (condition.kind === 'handAtLeast') {
+    const n = (state?.[zoneKey(asSeat(side, 'ai'), 'Hand')] || []).length;
+    return n >= condition.min ? ok : no(`Activate only if you have ${condition.min} or more cards in your hand (you have ${n}).`);
+  }
   // EDHREC cluster 124 — ninjutsu: once blockers are declared, through the
   // end of combat (the unblocked attacker the cost returns is its own check).
   if (condition.kind === 'ninjutsuWindow') {
@@ -508,7 +548,7 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
   // 0.8.4 S16 — the activation restriction, before any cost is weighed:
   // Shifting Woodland's delirium gates the whole activation, on both sides.
   if (ability.activationCondition) {
-    const held = activationConditionHolds(ability.activationCondition, state, side);
+    const held = activationConditionHolds(ability.activationCondition, state, side, source);
     if (!held.ok) return held;
   }
 

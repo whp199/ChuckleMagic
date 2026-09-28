@@ -5,6 +5,7 @@ import {creatureSpellTypeLine} from '../engine/continuousTypes';
 import {spendPermittedManaCost} from '../engine/manaSpendingPermission';
 import {hasDelve,solveDelvePayment} from '../engine/delve';
 import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
+import {manaRestrictionReaders} from '../engine/manaRestrictionReaders';
 import {hasConvoke,solveConvokePayment} from '../engine/convoke';
 import {hasImprovise,solveImprovisePayment} from '../engine/improvise';
 import {activeBorrowedAbilities} from '../engine/borrowedAbilities';
@@ -481,6 +482,27 @@ const REFLECTS_LANDS = /^add one mana of any type that a land you control could 
 // The same sentence anywhere in a card's printed text (a "{T}: Add …" line), for the exclusion.
 const REFLECTS_LANDS_ANYWHERE = /add one mana of any type that a land you control could produce/i;
 
+// The board-only activation restrictions a mana ability may carry, read with
+// the compiler's own vocabulary and checked by the activation gate's own
+// predicate over a table built from the battlefields the caller passed.
+const BOARD_RESTRICTIONS = ['controlsType', 'controlsAnyType', 'controlsCount', 'creaturePowerAtLeast', 'controlsLegendaryCreature',
+  'controlsColorCount', 'landsSameNameAtLeast', 'opponentMoreLands'];
+// The compiler and the activation gate are handed in by abilities.js through
+// a leaf registry (engine/manaRestrictionReaders.js).
+const manaRestrictionHolds = (tail, card, ctx) => {
+  const readers = manaRestrictionReaders();
+  if (!readers) return false;
+  const { parseEffectAtoms, activationConditionHolds } = readers;
+  const atoms = parseEffectAtoms(`Activate only${tail}`);
+  const condition = atoms.length === 1 && atoms[0].kind === 'activationCondition' && !atoms[0].sorcery ? atoms[0].condition : null;
+  if (!condition || !BOARD_RESTRICTIONS.includes(condition.kind)) return false;
+  const others = (ctx.opponentBattlefields || []).slice(0, 3);
+  const seats = ['player', 'ai', 'ai2', 'ai3'].slice(0, Math.max(2, 1 + others.length));
+  const table = { turnOrder: seats, playerBattlefield: ctx.battlefield || [card],
+    ...Object.fromEntries(seats.slice(1).map((seat, i) => [`${seat}Battlefield`, others[i] || []])) };
+  return activationConditionHolds(condition, table, 'player', card).ok;
+};
+
 export const getManaProduction = (card, ctx = {}) => {
   if (!card||card.phasedOut) return null;
   if (card.tempActivatedAbilities?.length || card.permanentActivatedAbilities?.length) {
@@ -635,7 +657,16 @@ export const getManaProduction = (card, ctx = {}) => {
         getStats(c,ctx.staticsMap?.get(c.instanceId)).power>=Number(power[1]));
       const hasType=landTypes && (ctx.battlefield||[]).some(c=>!c.phasedOut && landTypes.slice(1).filter(Boolean)
         .some(type=>new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(c,ctx.staticsMap))));
-      if(!hasPower&&!hasType)continue;
+      // EDHREC cluster 162 — "if you control a Dragon" (Mox Jasper): a
+      // creature of that type, a changeling included.
+      const creatureType=!landTypes&&only[1].match(/^ if you control an? ([A-Z][a-z-]+)\.?$/);
+      const hasCreatureType=creatureType && (ctx.battlefield||[]).some(c=>!c.phasedOut &&
+        /\bcreature\b/i.test(effectiveTypeLine(c,ctx.staticsMap)) && creatureTypeNames(c,ctx.staticsMap).includes(creatureType[1]));
+      // EDHREC cluster 162 — every other restriction the compiler reads, asked
+      // of the board this reader was handed (Mox Opal's metalcraft, Spire of
+      // Industry's artifact, Mox Jasper's Dragon): a restriction that needs more
+      // than the board refuses, as before.
+      if(!hasPower&&!hasType&&!hasCreatureType&&(power||landTypes||creatureType||!manaRestrictionHolds(only[1],card,ctx)))continue;
     }
 
     // Must be a {T}-activated ability whose effect BEGINS with "Add ..." —

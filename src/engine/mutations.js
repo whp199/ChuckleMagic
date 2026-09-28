@@ -677,10 +677,14 @@ const freshOnEntry = (card) => {
 export const cloneCandidates = (state, card, controller, shape, ctx={}) => {
   const statics=computeStatics(state);
   const own = state?.[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
-  const pool = shape.scope === 'own' ? own : allOf(state, 'Battlefield');
+  // EDHREC cluster 162 — "a creature an opponent controls" (Imposter Mech).
+  const pool = shape.scope === 'own' ? own : shape.scope === 'opponent'
+    ? opponentsOf(state, asSeat(controller, 'ai')).flatMap(seat => state?.[zoneKey(seat, 'Battlefield')] || []) : allOf(state, 'Battlefield');
   const typeOk = (c) => {
     const tl = effectiveTypeLine(c,statics).toLowerCase();
     if (shape.filter.includes('artifact or creature')) return /\bartifact\b|\bcreature\b/.test(tl);
+    if (shape.filter === 'artifact or enchantment') return /\bartifact\b|\benchantment\b/.test(tl);
+    if (shape.filter === 'equipment') return /\bequipment\b/.test(tl);
     if (shape.filter.includes('creature or planeswalker')) return /\bcreature\b/.test(tl);
     if (/^artifact$/.test(shape.filter)) return /\bartifact\b/.test(tl);
     if (shape.filter==='land') return /\bland\b/.test(tl);
@@ -725,6 +729,14 @@ export const applyCloneOnto = (card, source, shape) => {
       typeLine = dash === -1 ? `${typeLine} — ${t}` : `${typeLine} ${t}`;
     }
   });
+  // EDHREC cluster 162 — "it's legendary in addition to its other types"
+  // (Sakashima the Impostor), and Imposter Mech's "it's a Vehicle artifact
+  // with crew 3 and it loses all other card types" (its supertypes stay).
+  if (shape?.legendary && !/\blegendary\b/i.test(typeLine)) typeLine = `Legendary ${typeLine}`;
+  if (shape?.vehicleCrew) {
+    const supertypes = (typeLine.split('—')[0].match(/\b(Legendary|Snow|World|Basic)\b/gi) || []);
+    typeLine = [...supertypes, 'Artifact'].join(' ') + ' — Vehicle';
+  }
   const printedPower = source.temporaryCopy || source.originalPower === undefined ? source.power : source.originalPower;
   const printedToughness = source.temporaryCopy || source.originalToughness === undefined ? source.toughness : source.originalToughness;
   const copied = {
@@ -749,6 +761,17 @@ export const applyCloneOnto = (card, source, shape) => {
     printedName: card.printedName || card.name
   };
   if(shape?.addedAbilities?.length)copied.rulesText=[copied.rulesText,...shape.addedAbilities].filter(Boolean).join('\n');
+  // EDHREC cluster 162 — the clone's own name (Chameleon; Sakashima the
+  // Impostor), its own other abilities (Sakashima of a Thousand Faces: every
+  // printed line but the copy line), and Imposter Mech's crew.
+  if (shape?.keepName) copied.name = printedCard.printedName || printedCard.name;
+  if (shape?.keepOtherAbilities) {
+    const own = String(printedCard.rulesText || '').split('\n').map(line => line.trim())
+      .filter(line => line && !/\benter(?: the battlefield)?(?: tapped)? as a copy of\b/i.test(line));
+    copied.rulesText = [String(copied.rulesText || '').trim(), ...own].filter(Boolean).join('\n');
+    copied.copyAddedAbilities = [...copied.copyAddedAbilities, ...own];
+  }
+  if (shape?.vehicleCrew) copied.rulesText = [String(copied.rulesText || '').trim(), `Crew ${shape.vehicleCrew}`].filter(Boolean).join('\n');
   // 0.8.4 S16 — "except it has haste": written into the copy's text, and into
   // its keyword array when the source carries one (hasKeyword reads the array
   // FIRST and an array's presence ends the search — a fixture source with no
