@@ -122,6 +122,10 @@ const LORD_X_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+y
 // "Creatures you don't control get -1/-1 for each slime counter on them"
 // (Toxrill), Mirror Box's same-name count.
 const PER_SUBJECT_RE = /^(?:each )?(other )?([\w' -]+?) (you control|you don['’]t control|your opponents control) gets? ([+-]\d+)\/([+-]\d+) for each (.+)$/i;
+// EDHREC cluster 164 — the EVERY-player anthem keyed on the source's choice:
+// "Creatures of the chosen color get +1/+1" (Gauntlet of Power). The same
+// groups as LORD_RE; applied to every live seat's creatures.
+const ALL_CHOSEN_LORD_RE = /^()()(creatures)\s+of the chosen (type|color) get\s+([+-]\d+)\s*\/\s*([+-]\d+)()\.?$/i;
 const OPP_LORD_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+your opponents control(?:\s+of the chosen (type|color))? get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
 
 // "Equipped creature gets +X/+Y" / "Enchanted creature gets +X/+Y"
@@ -1804,7 +1808,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // +1/+1" (Mirror Box) is the lord's sentence said per creature.
         const lordText = FOR_EACH_ANY.test(sentence) ? sentence : sentence.replace(/^each (other )?(.+?) you control gets /i, '$1$2 you control get ');
         const own = lordText.match(LORD_RE);
-        const m = own || lordText.match(OPP_LORD_RE);
+        const everyone = !own && lordText.match(ALL_CHOSEN_LORD_RE);
+        const m = own || everyone || lordText.match(OPP_LORD_RE);
         const lordX = !m && zone === 'Battlefield' ? lordXOf(sentence) : null;
         if (lordX) {
           const n = evaluateCount(lordX.count, state, side, { statics: out, selfId: source.instanceId });
@@ -1843,6 +1848,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
           const t = toNumber(m[6]) * scale;
           // EDHREC — the opponents' anthem reaches every OTHER seat's field.
           const targets = own ? field
+            : everyone ? seatsOf(state).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || [])
             : seatsOf(state).filter(s => s !== side).flatMap(s => state?.[zoneKey(s, 'Battlefield')] || []);
           targets.forEach(target => {
             if (!isCreature(target)) return;
@@ -2385,6 +2391,51 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         rec.manaEchoColors = { ...(rec.manaEchoColors || {}), [letter]: ((rec.manaEchoColors || {})[letter] || 0) + 1 };
       });
     });
+  }
+  // ---- EDHREC cluster 164 — the mana triggers (see MANA_BONUS_ANY_ATTACHED_RE) ----
+  // Each stamps the tapped permanent's own record, which getManaProduction
+  // reads where every option is minted: an any-colour bonus, an echo of the
+  // produced type (the controller's own permanents, or every player's lands),
+  // a chosen-colour echo on every basic land, a basic-land multiplier.
+  {
+    const seats = state && typeof state === 'object' ? seatsOf(state) : [];
+    const fieldOf = side => (state[zoneKey(side, 'Battlefield')] || []).filter(c => c && !c.phasedOut);
+    const typeOf = c => effectiveTypeLine(c, out).toLowerCase();
+    for (const side of seats) {
+      for (const source of fieldOf(side)) {
+        if (out.get(source.instanceId)?.losesAbilities) continue;
+        for (const line of printedLines(source)) {
+          if (MANA_BONUS_ANY_ATTACHED_RE.test(line) && source.attachedTo) {
+            const host = seats.flatMap(fieldOf).find(c => c.instanceId === source.attachedTo);
+            if (host && /\bland\b/.test(typeOf(host))) { const rec = ensure(host.instanceId); rec.manaBonusAny = (rec.manaBonusAny || 0) + 1; }
+          }
+          if (MANA_BONUS_ANY_MONARCH_RE.test(line) && state.monarch === side)
+            fieldOf(side).filter(c => /\bland\b/.test(typeOf(c))).forEach(c => { const rec = ensure(c.instanceId); rec.manaBonusAny = (rec.manaBonusAny || 0) + 1; });
+          const echo = line.match(MANA_ECHO_SUBJECT_RE);
+          if (echo) {
+            const subject = echo[1].toLowerCase();
+            fieldOf(side).filter(c => subject === 'permanent' || (subject === 'nonland permanent' ? !/\bland\b/.test(typeOf(c)) : new RegExp(`\\b${subject}\\b`).test(typeOf(c))))
+              .forEach(c => { const rec = ensure(c.instanceId); rec.manaEcho = (rec.manaEcho || 0) + 1; });
+          }
+          if (MANA_ECHO_EVERY_PLAYER_RE.test(line))
+            seats.flatMap(fieldOf).filter(c => /\bland\b/.test(typeOf(c))).forEach(c => { const rec = ensure(c.instanceId); rec.manaEcho = (rec.manaEcho || 0) + 1; });
+          if (MANA_ECHO_BASIC_CHOSEN_RE.test(line)) {
+            const letter = COLOR_WORD_TO_LETTER[String(source.chosenColor || '').toLowerCase()];
+            if (letter) seats.flatMap(fieldOf).filter(c => /\bbasic\b/.test(typeOf(c)) && /\bland\b/.test(typeOf(c))).forEach(c => {
+              const rec = ensure(c.instanceId);
+              rec.manaEchoColors = { ...(rec.manaEchoColors || {}), [letter]: ((rec.manaEchoColors || {})[letter] || 0) + 1 };
+            });
+          }
+          const basicMult = line.match(MANA_MULTIPLIER_BASIC_RE);
+          if (basicMult) {
+            const factor = MANA_MULTIPLIER_WORDS[basicMult[1].toLowerCase()] || 1;
+            fieldOf(side).filter(c => /\bbasic\b/.test(typeOf(c)) && /\bland\b/.test(typeOf(c))).forEach(c => {
+              const rec = ensure(c.instanceId); rec.manaMultiplier = (rec.manaMultiplier || 1) * factor;
+            });
+          }
+        }
+      }
+    }
   }
   // A granted equip ability is additional to the Equipment's printed equip
   // abilities. Recompute the grant from live control, types and metalcraft.
@@ -3911,7 +3962,7 @@ export const ownsStaticGrant = (card) => {
     if (FOR_EACH_ANY.test(sentence) && !FOR_EACH_OWN_COUNTER.test(sentence) && !PER_ATTACK_ANTHEM_RE.test(sentence)) return false;
     if (lordXOf(sentence)) return true;
     const lordText = sentence.replace(/^each (other )?(.+?) you control gets /i, '$1$2 you control get ');
-    const m = lordText.match(LORD_RE) || lordText.match(OPP_LORD_RE);
+    const m = lordText.match(LORD_RE) || lordText.match(ALL_CHOSEN_LORD_RE) || lordText.match(OPP_LORD_RE);
     if (m) {
       const headNoun = m[3] || '';
       const sub = ((m[2] || '') + (/^creatures?$/i.test(headNoun) ? '' : ` ${headNoun}`)).trim();
@@ -4052,7 +4103,32 @@ const COLOR_WORD_TO_LETTER = { white: 'W', blue: 'U', black: 'B', red: 'R', gree
 // controls, by effective type) and Forsaken Monument's "Whenever you tap a
 // permanent for {C}, add an additional {C}" (a typed echo on every permanent
 // the seat controls — added only when the tap produced that type).
-const MANA_BONUS_BOARD_RE = /^whenever you tap an? (swamp|island|forest|mountain|plains|land|permanent) for mana, add an additional ((?:\{[WUBRGC]\})+)\.?$/i;
+// EDHREC cluster 164 — and "a creature" (Leyline of Abundance, Badgermole Cub).
+const MANA_BONUS_BOARD_RE = /^whenever you tap an? (swamp|island|forest|mountain|plains|land|permanent|creature|artifact) for mana, add an additional ((?:\{[WUBRGC]\})+)\.?$/i;
+// EDHREC cluster 164 — the other mana triggers, each a bonus or an echo on the
+// tapped permanent's own options (a mana trigger resolves at once, CR 605.1b):
+//   Fertile Ground     "Whenever enchanted land is tapped for mana, its
+//                      controller adds an additional one mana of any color."
+//   Regal Behemoth     "Whenever you tap a land for mana while you're the
+//                      monarch, add an additional one mana of any color."
+//   Kinnan             "Whenever you tap a nonland permanent for mana, add one
+//                      mana of any type that permanent produced." (an echo)
+//   Mana Flare, Heartbeat of Spring, Dictate of Karametra — every player's
+//                      lands echo ("that player adds one mana of any type
+//                      that land produced").
+//   Gauntlet of Power  every basic land tapped for the chosen colour adds one
+//                      more of it, whoever controls it.
+//   Virtue of Strength a multiplier on basic lands only.
+const MANA_BONUS_ANY_ATTACHED_RE = /^whenever enchanted land is tapped for mana, its controller adds an additional one mana of any colou?r\.?$/i;
+const MANA_BONUS_ANY_MONARCH_RE = /^whenever you tap a land for mana while you['’]re the monarch, add an additional one mana of any colou?r\.?$/i;
+const MANA_ECHO_SUBJECT_RE = /^whenever you tap a (nonland permanent|creature|permanent) for mana, add one (?:additional )?mana of any type that (?:permanent|creature) produced\.?$/i;
+const MANA_ECHO_EVERY_PLAYER_RE = /^whenever a player taps a land for mana, that player adds (?:an additional )?one (?:additional )?mana of any type that land produced\.?$/i;
+const MANA_ECHO_BASIC_CHOSEN_RE = /^whenever a basic land is tapped for mana of the chosen colou?r, its controller adds an additional one mana of that colou?r\.?$/i;
+const MANA_MULTIPLIER_BASIC_RE = /^if you tap a basic land for mana, it produces (twice|two times|three times|thrice) as much of that mana instead\.?$/i;
+export const manaTriggerServed = (sentence) => {
+  const s = String(sentence || '').trim();
+  return [MANA_BONUS_ANY_ATTACHED_RE, MANA_BONUS_ANY_MONARCH_RE, MANA_ECHO_SUBJECT_RE, MANA_ECHO_EVERY_PLAYER_RE, MANA_ECHO_BASIC_CHOSEN_RE, MANA_MULTIPLIER_BASIC_RE].some(re => re.test(s));
+};
 const MANA_ECHO_TYPED_RE = /^whenever you tap a permanent for \{([WUBRGC])\}, add an additional \{([WUBRGC])\}\.?$/i;
 /** `{ subject, bonus }` for the board bonus sentence, or null. */
 export const manaBoardBonusOf = (sentence) => {
@@ -4068,7 +4144,7 @@ export const manaTypedEchoOf = (sentence) => {
   return m && m[1].toUpperCase() === m[2].toUpperCase() ? { letter: m[1].toUpperCase() } : null;
 };
 export const manaBonusServed = (sentence) => MANA_BONUS_RE.test(String(sentence || '')) ||
-  !!manaBoardBonusOf(sentence) || !!manaTypedEchoOf(sentence);
+  !!manaBoardBonusOf(sentence) || !!manaTypedEchoOf(sentence) || manaTriggerServed(sentence);
 export const manaBonusOf = (source) => {
   const m = String(source?.rulesText || '').match(MANA_BONUS_RE);
   if (!m) return null;

@@ -23,7 +23,8 @@
 //   - the land echo (Mirari's Wake: one more of a type the land produced;
 //     Caged Sun: one more of the chosen colour, none while unchosen) rides
 //     the land's option, lands only, added after the multiplier;
-//   - the every-player forms (Zhur-Taa Ancient) stay refused, whole.
+//   - the every-player forms (Zhur-Taa Ancient) echo every seat's lands
+//     (EDHREC cluster 164; refused whole before it).
 //
 // Every oracle string below is real Scryfall text.
 
@@ -125,14 +126,13 @@ describe('S19 — the sentence is a static the report can ask about', () => {
     expect(staticClauseServed(sun, "Whenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color.")).toBe(true);
     const resurgent = card('player_zr', 'Zendikar Resurgent', 'Enchantment', RESURGENT, { manaCost: '{5}{G}{G}' });
     expect(compileAbilities(resurgent).find(a => /tap a land for mana/.test(a.raw))).toMatchObject({ kind: 'static', confidence: 'exact' });
-    // "Whenever a player taps a land" is every seat's lands — a scope this
-    // vocabulary does not have, so nothing is claimed and nothing is stamped.
+    // "Whenever a player taps a land" is every seat's lands — refused whole
+    // until EDHREC cluster 164 gave the vocabulary that scope (Mana Flare,
+    // Heartbeat of Spring, Dictate of Karametra): now every land echoes.
     const zhur = card('player_zt', 'Zhur-Taa Ancient', 'Creature — Beast', ZHUR_TAA, { power: '7', toughness: '5' });
-    expect(manaEchoServed(ZHUR_TAA)).toBe(false);
-    expect(compileAbilities(zhur).find(a => /taps a land/.test(a.raw)).kind).not.toBe('static');
-    expect(ownsStaticGrant(zhur)).toBe(false);
-    const s = twoSeat({ playerBattlefield: [zhur, forest('player_f1')] });
-    expect(bundlesOf(getManaProduction(s.playerBattlefield[1], { battlefield: s.playerBattlefield, staticsMap: computeStatics(s) }))).toEqual([only({ G: 1 })]);
+    const s = twoSeat({ playerBattlefield: [zhur, forest('player_f1')], aiBattlefield: [forest('ai_f1')] });
+    expect(bundlesOf(getManaProduction(s.playerBattlefield[1], { battlefield: s.playerBattlefield, staticsMap: computeStatics(s) }))).toEqual([only({ G: 2 })]);
+    expect(bundlesOf(getManaProduction(s.aiBattlefield[0], { battlefield: s.aiBattlefield, staticsMap: computeStatics(s) }))).toEqual([only({ G: 2 })]);
   });
 });
 

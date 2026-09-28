@@ -549,6 +549,7 @@ export const getManaProduction = (card, ctx = {}) => {
   // {G}" is a bonus stamped on the host by the statics scan and added to
   // every option this permanent produces.
   const bonus = transformed?.manaBonus || null;
+  const bonusAny = Math.max(0, Number(transformed?.manaBonusAny) || 0);
   /** The bundle(s) one tap for `bundle` really yields: scaled, then the triggered additions. */
   const yieldsOf = (bundle) => {
     const scaled = factor > 1
@@ -561,9 +562,12 @@ export const getManaProduction = (card, ctx = {}) => {
       }), { ...scaled })
       : scaled;
     const produced = MANA_COLORS.filter(c => (bundle[c] || 0) > 0);
-    return echoAny > 0 && produced.length > 0
+    const echoed = echoAny > 0 && produced.length > 0
       ? produced.map(c => ({ ...withBonus, [c]: (withBonus[c] || 0) + echoAny }))
       : [withBonus];
+    // EDHREC cluster 164 — "an additional one mana of any color" (Fertile
+    // Ground, Regal Behemoth): one variant per colour, the bonus taken in it.
+    return bonusAny > 0 ? echoed.flatMap(b => ['W', 'U', 'B', 'R', 'G'].map(c => ({ ...b, [c]: (b[c] || 0) + bonusAny }))) : echoed;
   };
   if (transformed?.losesAbilities) {
     // EDHREC cluster 143 — a quoted mana grant newer than the loss survives

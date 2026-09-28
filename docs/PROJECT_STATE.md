@@ -13,6 +13,21 @@ the next mechanism families by frequency in the top 3,000's dead rows (the
 tempting offers and the attacked-curse cycle, "choose any number" modes,
 "when you next cast" delayed copies, Rooms, the graveyard-sourced clones).
 
+**Development checkpoint after 0.35.0: cluster 164 — mana triggers
+(2026-09-28).** [The milestone](milestones/edhrec-mana-triggers-164.md):
+Leyline of Abundance and Badgermole Cub (a creature tapped for mana), Kinnan
+(nonland permanents echo), Mana Flare, Heartbeat of Spring, Dictate of
+Karametra and Zhur-Taa Ancient (every player's lands echo), Gauntlet of Power
+(every basic land of the chosen colour, and its every-player anthem), Fertile
+Ground and Regal Behemoth (a mana of any colour), Virtue of Strength (basic
+lands triple).
+
+Validation: 12,685 passing tests plus one expected failure across 690 files
+(7 new; the Zhur-Taa "refused whole" pin now reads the echo). The fixed audit
+is unchanged at 980/1,000 and 1,787/1,825; the live top 3,000 reads
+2,554/3,000 and 4,997/5,926. Drive: scripts/drive-mana-triggers-164.mjs.
+Next: cluster 165, discard triggers.
+
 **Development checkpoint after 0.34.0: cluster 163 — spell and ability
 copies (2026-09-28).** [The milestone](milestones/edhrec-spell-copies-163.md):
 - **"Copy it"** on a cast trigger (Echoes of Eternity).
