@@ -89,8 +89,9 @@ describe('mass grants', () => {
   it('REFUSES a keyword nothing implements', () => {
     // Granting something the engine cannot honour would look like it worked.
     // (The fixture used to be "protection from red", which 0.3.4 V5 taught it
-    // — so it stopped being an example of an unimplemented keyword.)
-    expect(parseEffectAtoms('Creatures you control gain shadow until end of turn.')
+    // — so it stopped being an example of an unimplemented keyword; then
+    // "shadow", granted since EDHREC cluster 187 because combat.js reads it.)
+    expect(parseEffectAtoms('Creatures you control gain horsemanship until end of turn.')
       .map(a => a.kind)).toEqual(['unparsed']);
   });
 

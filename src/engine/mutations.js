@@ -5735,6 +5735,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'GRANT_TEMP': {
           // Until-end-of-turn buffs/flags for a set of battlefield cards
           const { cardIds, tempPower = 0, tempToughness = 0, flags = [], protection = [] } = mut;
+          // EDHREC cluster 187 — Crimson Wisps: "becomes red" until end of turn (temporary.js clears it).
           const idSet = new Set(cardIds || []);
           const grantStatics=mut.triggeredAbilities?.length||mut.activatedAbilities?.length?computeStatics(updated):null;
           const timestamp=flags.length||protection.length||mut.triggeredAbilities?.length||mut.activatedAbilities?.length?nextEffectTimestamp(updated):null;
@@ -5757,6 +5758,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               if(flags.length||protection.length)next.tempKeywordGrants=[...(c.tempKeywordGrants||[]),
                 ...[...flags,...protection.map(color=>'protection:'+String(color).toLowerCase())].map(keyword=>({keyword,timestamp}))];
               flags.forEach(flag => { next[flag] = true; });
+              if (Array.isArray(mut.colors) && mut.colors.length) next.tempColors = mut.colors.filter(c => ['W','U','B','R','G'].includes(c));
               if (next.tempLostKeywords) next.tempLostKeywords = next.tempLostKeywords.filter(k => !flags.includes(k));
               // 0.3.4 V5: protection is a LIST of colours, not a boolean —
               // targeting.js reads the colours, so a flag would grant nothing.

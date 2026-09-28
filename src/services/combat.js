@@ -152,7 +152,10 @@ export const blockPairError = (attacker, blocker, staticsMap = null, { defending
   // isUnblockableAttacker — reminder text or a restriction printed ABOUT
   // another card must never mark this one. 'token' covers Cybernetica
   // Datasmith's Robots.
-  if (blocker.cantBlock || staticsMap?.get(blocker.instanceId)?.cantBlock || (!staticsFor(staticsMap,blocker).losesAbilities && hasSelfBlockingRestriction(blocker,'cantBlock'))) {
+  // EDHREC cluster 187 — and a "can't block" held until its controller's next
+  // turn (Taunt from the Rampart's nextTurnGrants, read by hasKeyword).
+  if (blocker.cantBlock || staticsMap?.get(blocker.instanceId)?.cantBlock || blocker.nextTurnGrants?.some(g => String(g.keyword).toLowerCase() === 'cantblock') ||
+      (!staticsFor(staticsMap,blocker).losesAbilities && hasSelfBlockingRestriction(blocker,'cantBlock'))) {
     return `"${blocker.name}" can't block.`;
   }
   // EDHREC cluster 132 — Void Winnower: "Your opponents can't block with

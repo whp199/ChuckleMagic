@@ -2682,6 +2682,10 @@ const EFFECT_TEMPLATES = [
       free: false
     })
   },
+  // EDHREC cluster 187 — "You may play cards exiled this way until the end of
+  // your next turn" (Escape to the Wilds).
+  { re: /^(?:you may )?(play|cast) (?:cards|the cards|spells) exiled this way until (?:the )?end of (your next )?turn\.?$/i,
+    build: m => ({ kind: 'playExiledWindow', duration: m[2] ? 'endOfNextTurn' : 'endOfTurn', verb: m[1].toLowerCase() === 'play' ? 'play' : 'cast', free: false }) },
   {
     // 0.7.3 S4 — the same window in its other printed templating: "You may
     // play it this turn." (Chaos Channeler's dice rows, Laelia-era wording).
@@ -6861,6 +6865,16 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 177 — "Then discard a card unless you attacked this turn" (Chart a Course).
   if (/^then discard a card unless you attacked this turn\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'notAttackedThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
+  // EDHREC cluster 187 — Crimson Wisps: "Target creature becomes red and
+  // gains haste until end of turn".
+  { const becomes = sentence.match(/^[Tt]arget creature becomes (white|blue|black|red|green) and gains (.+?) until end of turn\.?$/);
+    const parsed = becomes && parseKeywordList(becomes[2]);
+    if (parsed) return [{ kind: 'targetGrant', target: 'creature', keywords: parsed.keywords, protection: parsed.protection,
+      colors: [{ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[becomes[1]]], raw: sentence }]; }
+  // EDHREC cluster 187 — Taunt from the Rampart: "Goad all creatures your
+  // opponents control. Until your next turn, those creatures can't block."
+  if (/^[Gg]oad all creatures your opponents control\.?$/.test(sentence)) return [{ kind: 'goad', allOpponents: true, raw: sentence }];
+  if (/^until your next turn, those creatures can['’]t block\.?$/i.test(sentence)) return [{ kind: 'opponentsCantBlockUntilNextTurn', raw: sentence }];
   // EDHREC cluster 186 — Cranial Plating / Bloodthirsty Blade: "Attach this
   // Equipment to target creature you control / an opponent controls" — the
   // equip effect, at the ability's own timing.
@@ -8665,6 +8679,8 @@ export const GRANTABLE_KEYWORDS = new Set([
   'flying', 'first strike', 'double strike', 'deathtouch', 'lifelink',
   'trample', 'haste', 'hexproof', 'indestructible', 'vigilance', 'menace',
   'reach', 'shroud', 'defender', 'undying', 'fear',
+  // EDHREC cluster 187 — shadow, read both ways by services/combat.js (Shadow Rift).
+  'shadow',
   // EDHREC cluster 123 — infect and wither, enforced on every damage path
   // since clusters 47–48 (combat.js, the DAMAGE_CREATURE applier): granted
   // until end of turn by Tainted Strike, Triumph of the Hordes, Inkmoth
@@ -11804,6 +11820,12 @@ export const compiledSpellEffects = (card) => {
   if (consultationShape(abilities)) return abilities;
   // EDHREC — the counter-unless-pay tax escapes for its own rung.
   if (abilities.length === 1 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'counterUnlessPay') return abilities;
+  // EDHREC cluster 187 — an impulse spell whose rider is its own paragraph
+  // ("You may play an additional land this turn", Escape to the Wilds; a
+  // Treasure, Inspired Tinkering): one ability, as soleSelfImpulse reads it.
+  if (abilities.length === 2 && abilities[0].effects?.length === 2 && abilities[0].effects[0].kind === 'exileTopSelf' && abilities[0].effects[1].kind === 'playExiledWindow' &&
+      abilities[1].effects?.length === 1 && ['extraLandDrop', 'token'].includes(abilities[1].effects[0].kind))
+    return [{ ...abilities[0], effects: [...abilities[0].effects, abilities[1].effects[0]] }];
   // EDHREC cluster 181 — and its "counter that spell instead" rider, folded
   // onto the tax (Stubborn Denial): one ability, one atom, as every tax path reads it.
   if (abilities.length === 2 && abilities[0].effects?.length === 1 && abilities[0].effects[0].kind === 'counterUnlessPay' &&
@@ -12829,8 +12851,11 @@ export const soleSelfImpulse = (ability) => {
   // clause nobody serves and refuses the whole shape, as before.
   // EDHREC cluster 183 — or Sword of Forge and Frontier's "You may play an
   // additional land this turn", carried as `extraLand` and emitted after.
+  // EDHREC cluster 187 — or a Treasure (Inspired Tinkering), as `tail`.
+  const TAIL_KINDS = ['extraLandDrop', 'token'];
   if (effects.length === 3) {
-    if (!['windowFreeIfGraveyard', 'extraLandDrop'].includes(effects[2].kind)) return null;
+    if (!['windowFreeIfGraveyard', ...TAIL_KINDS].includes(effects[2].kind)) return null;
+    if (effects[2].kind === 'token' && !Number.isFinite(effects[2].amount)) return null;
   } else if (effects.length !== 2) return null;
   if (effects[0].kind !== 'exileTopSelf') return null;
   if (effects[1].kind !== 'playExiledWindow') return null;
@@ -12860,7 +12885,8 @@ export const soleSelfImpulse = (ability) => {
     ...(fromDamage ? { fromDamage: true } : {}),
     ...(shuffleFirst ? { shuffleFirst: true } : {}),
     ...(effects.length === 3 && effects[2].kind === 'windowFreeIfGraveyard' ? { freeIfGraveyard: true } : {}),
-    ...(effects.length === 3 && effects[2].kind === 'extraLandDrop' ? { extraLand: effects[2].amount || 1 } : {})
+    ...(effects.length === 3 && effects[2].kind === 'extraLandDrop' ? { extraLand: effects[2].amount || 1 } : {}),
+    ...(effects.length === 3 && effects[2].kind === 'token' ? { tail: [effects[2]] } : {})
   };
 };
 
@@ -15239,6 +15265,16 @@ export const toMutations = (ability, ctx = {}) => {
         if (ids.length) out.push({ type: 'ANIMATE_PERMANENT', cardIds: ids, power: e.power, toughness: e.toughness, cardTypes: ['Artifact'], flags: [], sourceName: sourceCard?.name || null });
         break;
       }
+      // EDHREC cluster 187 — Taunt from the Rampart: every opponent's creature,
+      // until its controller's next turn.
+      case 'opponentsCantBlockUntilNextTurn': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        const ids = opponentsOf(state, asSeat(controller, 'ai')).flatMap(seat => state[zoneKey(seat, 'Battlefield')] || [])
+          .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics))).map(c => c.instanceId);
+        if (ids.length) out.push({ type: 'GRANT_UNTIL_NEXT_TURN', cardIds: ids, flags: ['cantBlock'], controller, sourceName: sourceCard?.name || null });
+        break;
+      }
       // EDHREC cluster 186 — Roiling Vortex's lock, and Ainok Strike Leader's token grant.
       case 'lockOpponentsLifeGain':
         out.push({ type: 'LOCK_OPPONENTS_LIFE_GAIN', controller, sourceName: sourceCard?.name || null });
@@ -15822,7 +15858,7 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'targetGrant':
         if (targetId) {
-          out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection });
+          out.push({ type: 'GRANT_TEMP', cardIds: [targetId], flags: e.keywords, protection: e.protection, ...(e.colors ? { colors: e.colors } : {}) });
         }
         break;
 

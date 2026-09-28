@@ -6468,7 +6468,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         { ...popped, logHistory: [...popped.logHistory, `[Trigger] "${original.name}": ${selfImpulseLog(shape, shape.amount)}`] },
         [selfImpulseMutation(shape, state, controller, original.name, shape.amount),
           // EDHREC cluster 183 — Sword of Forge and Frontier's extra land.
-          ...(shape.extraLand ? [{ type: 'EXTRA_LAND_DROP', controller, amount: shape.extraLand }] : [])],
+          ...(shape.extraLand ? [{ type: 'EXTRA_LAND_DROP', controller, amount: shape.extraLand }] : []),
+          ...(shape.tail ? toMutations({ effects: shape.tail }, { state, controller, sourceCard: original }) : [])],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
@@ -6500,7 +6501,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
               ? [`[Flashback] "${card.name}" was cast from a graveyard — those cards may be played without paying their mana costs.`]
               : [])]
         },
-        [selfImpulseMutation(live, state, controller, card.name, amount)],
+        [selfImpulseMutation(live, state, controller, card.name, amount),
+          // EDHREC cluster 187 — the spell's own riders (Escape to the Wilds, Inspired Tinkering).
+          ...(shape.extraLand ? [{ type: 'EXTRA_LAND_DROP', controller, amount: shape.extraLand }] : []),
+          ...(shape.tail ? toMutations({ effects: shape.tail }, { state, controller, sourceCard: card }) : [])],
         controller, { ...ctx, resolvingCard: card });
       return { handled: true, state: next };
     }
