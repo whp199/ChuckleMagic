@@ -62,7 +62,7 @@ export const equipActivationError = (state, source, controller, targetId, {ignor
   if (restriction) return restriction;
   if (!ignoreTiming) {
     if ('priorityPlayer' in state && state.priorityPlayer !== controller) return 'You need priority to activate Equip.';
-    const timing = canActivateSorcerySpeed(state, controller);
+    const timing = statics.get(found.card.instanceId)?.equipInstantSpeed ? { ok: true } : canActivateSorcerySpeed(state, controller);
     if (!timing.ok) return timing.reason;
   }
   const target = findPermanent(state, targetId);

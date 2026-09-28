@@ -834,6 +834,13 @@ export const graveyardLibraryEntryLock = (state) => {
 // Forge Anew: "… during each of your turns". { ownTurnOnly } or null.
 const FREE_FIRST_EQUIP_RE = /^you may pay \{0\} rather than pay the equip cost of the first equip ability you activate (each turn|during each of your turns)\.?$/i;
 export const freeFirstEquipOf = (line) => { const m = String(line || '').trim().match(FREE_FIRST_EQUIP_RE); return m ? { ownTurnOnly: /your turns/i.test(m[1]) } : null; };
+// Equip timing is a permission for the controller, not an ability granted
+// to Equipment. It survives the Equipment losing abilities if a later
+// effect gives it equip, but ends when the permission's source leaves.
+export const instantEquipOf = (line) => {
+  const m = String(line || '').trim().match(/^(?:(during your turn|as long as it's your turn), )?you may activate equip abilities any time you could cast an instant\.?$/i);
+  return m ? { ownTurnOnly: !!m[1] } : null;
+};
 export const firstEquipIsFree = (state, side) => {
   if (!state || !side || state.equipsActivatedTurn?.[side] === turnOrdinal(state)) return false;
   let statics = null;
@@ -2690,6 +2697,10 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     for(const source of field){
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
       for(const [index,line] of printedLines(source).entries()){
+        const timing = instantEquipOf(line);
+        if (timing && (!timing.ownTurnOnly || state.activePlayer === side)) {
+          for (const target of field) if (!target.phasedOut) ensure(target.instanceId).equipInstantSpeed = true;
+        }
         const grant=equipGrantOf(line);if(!grant||artifacts<grant.artifacts)continue;
         for(const target of field){
           if(target.phasedOut||!/\bequipment\b/i.test(effectiveTypeLine(target,out)))continue;
@@ -4619,7 +4630,7 @@ const wholeKeywordTail = tail => {
 export const staticClauseServed = (card, sentence) => {
   const s = String(sentence || '').trim();
   if (!s || !card) return false;
-  if(equipGrantOf(s)||riotGrantOf(s)||everyCreatureTypeGrantOf(s)||creatureLandGrantOf(s))return true;
+  if(equipGrantOf(s)||instantEquipOf(s)||riotGrantOf(s)||everyCreatureTypeGrantOf(s)||creatureLandGrantOf(s))return true;
   if(extraVillainousChoice(s))return true;
   if(grantsImprovise(s))return true;
   // EDHREC cluster 122 — Trouble in Pairs' skip, read where a turn begins.

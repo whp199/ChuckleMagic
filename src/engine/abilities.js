@@ -10906,7 +10906,7 @@ export const compileAbilities = (card, statics) => [
     compilePrintedAbilities({...card,rulesText:grant.text,keywords:[]}).filter(a=>a.kind==='activated'&&
       (a.effects||[]).length>0&&a.effects.every(e=>e.kind!=='unparsed')&&(a.costs||[]).every(c=>c.kind!=='unparsed'))
       .map(a=>({...a,id:`${card.instanceId}#granted.${grant.sourceId.replace(/^(?:player|ai\d*)_/, '')}.${grant.sourceEnteredAt}.${grant.index}`,activationGrant:grant})))
-];
+].map(a => a.keyword === 'equip' && statics?.get(card?.instanceId)?.equipInstantSpeed ? { ...a, timing: 'instant' } : a);
 
 /**
  * 0.8.2 S13 — the channel for a GRANTED QUOTED TRIGGER. "Enchanted creature

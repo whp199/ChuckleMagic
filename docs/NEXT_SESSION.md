@@ -1,5 +1,19 @@
 # Next session — Commander support remains in progress
 
+**Standing direction (2026-09-28).** Continue in batches of about five
+clusters per release until arbitrary valid Commander decklists are supported.
+The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
+below, and distinguish classifier coverage from verified printed behavior.
+
+**Development checkpoint after 0.40.0: cluster 189 — instant-speed equip
+(2026-09-28).** [The milestone](milestones/edhrec-equip-timing-189.md): Forge
+Anew and Leonin Shikari now permit equip at instant timing through the human
+and AI paths, the menu and response detection. Validation: 12,896 passing
+tests plus one expected failure across 715 files; lint, build, browser drive,
+four-seat Practice pod and coverage regression gates pass. The fixed audit remains 981/1,000 and
+1,792/1,823; the top 3,000 reads 2,641/3,000 and 5,203/5,916. Next: cluster
+190, myriad and its grants; aim for clusters 189–193 in 0.41.0.
+
 **Release 0.40.0 — Cages and Councils (2026-09-28).** [The release
 notes](milestones/cages-and-councils-0400.md): clusters 184 (locks,
 restrictions and free casts), 185 (watchers and counters), 186 (activated
@@ -7,8 +21,7 @@ abilities), 187 (spell sentences) and 188 (graveyard and equip
 permissions). Validation: 12,885 passing tests plus one expected failure
 across 714 files. The fixed audit reads 981/1,000 and 1,792/1,823. The live
 top 3,000 reads 2,641/3,000 and 5,202/5,916. Publication status is in
-release/STATUS-0.40.0.md. Next: the owner decides (0.40.0 was the authorized
-stop).
+release/STATUS-0.40.0.md. Continue under the standing direction above.
 
 **Development checkpoint after 0.39.0: cluster 188 — graveyard and equip
 permissions (2026-09-28).** [The milestone](milestones/edhrec-permissions-188.md):
