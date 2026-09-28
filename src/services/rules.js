@@ -1464,10 +1464,15 @@ export const getMultikickerCost = (card) => {
  * compiler strips, so there is no clause to compile — only the keyword and its
  * cost. Six cards in the shipped Forces of the Imperium deck carry it.
  */
+// EDHREC cluster 171 — Offspring {N}: the same optional additional cost paid
+// at most once (squadMaxOf), and each copy a 1/1 (mutations.js).
 export const getSquadCost = (card) => {
-  const match = (card?.rulesText || '').match(/\bSquad ((?:\{[^}]+\})+)/i);
+  const match = (card?.rulesText || '').match(/\b(?:Squad|Offspring) ((?:\{[^}]+\})+)/i);
   return match ? parseManaCost(match[1]) : null;
 };
+export const isOffspring = (card) => /(?:^|\n)Offspring (?:\{[^}]+\})+/i.test(card?.rulesText || '');
+/** How many times the squad-shaped cost may be paid: once for Offspring. */
+export const squadMaxOf = (card) => (isOffspring(card) ? 1 : 12);
 
 /**
  * A parsed cost paid `times` times. Squad is the only repeated cost in the

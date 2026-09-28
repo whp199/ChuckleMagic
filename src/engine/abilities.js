@@ -7101,6 +7101,11 @@ const parseSentence = (sentence, depth = 0) => {
     const inner = parseSentence(`create ${thatPlayerCreates[1]}`, depth + 1);
     if (inner.length && inner.every(a => a.kind === 'token')) return inner.map(a => ({ ...a, who: 'subjectController', raw: sentence }));
   }
+  // EDHREC cluster 171 — "Each player loses 1 life and draws a card" (Rankle):
+  // both halves addressed to every player.
+  const eachLoseDraw = sentence.match(/^each player loses (\d+) life and draws (a|one|two|three|\d+) cards?\.?$/i);
+  if (eachLoseDraw) return [...parseSentence(`Each player loses ${eachLoseDraw[1]} life`, depth + 1), ...parseSentence(`Each player draws ${eachLoseDraw[2]} card${/^(a|one)$/i.test(eachLoseDraw[2]) ? '' : 's'}`, depth + 1)]
+    .map(a => ({ ...a, raw: sentence }));
   // EDHREC cluster 168 — "each other player draws a card" (Zenith Chronicler):
   // every live seat but the one the event named.
   const othersDraw = sentence.match(/^each other player draws (a|one|two|three|\d+) cards?\.?$/i);
@@ -8840,6 +8845,31 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 63 — battle cry (Hero of Bladehold): each OTHER attacking
   // creature gets +1/+0; mentor (Legion Warboss): a counter on target
   // attacking creature with lesser power, the target the trigger's own.
+  // EDHREC cluster 171 — Outlast {cost}: "{cost}, {T}: Put a +1/+1 counter on
+  // this creature. Outlast only as a sorcery." Compiled as the activated
+  // ability it abbreviates.
+  const outlast=/^outlast ((?:\{[^}]+\})+)\.?$/i.exec(clause);
+  if(outlast){const a=classifyClause(`${outlast[1]}, {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery.`,card,index);
+    if(a?.kind==='activated')return {...a,id:base.id,raw:clause,keyword:'outlast'};}
+  // EDHREC cluster 171 — Afflict N: "Whenever this creature becomes blocked,
+  // defending player loses N life."
+  const afflict=/^afflict (\d+)\.?$/i.exec(clause);
+  if(afflict)return {...base,kind:'triggered',keyword:'afflict',trigger:'Whenever this creature becomes blocked',costs:[],
+    effectText:`defending player loses ${afflict[1]} life`,effects:[{kind:'life',amount:-Number(afflict[1]),who:'opponent',scope:'defending',raw:`defending player loses ${afflict[1]} life`}],confidence:'exact'};
+  // EDHREC cluster 171 — Living weapon ("create a 0/0 black Phyrexian Germ
+  // creature token, then attach this Equipment to it") and For Mirrodin! (a
+  // 2/2 red Rebel): the entry trigger, the token, then the attachment.
+  const livingWeapon=/^living weapon\.?$/i.test(clause)?{power:0,toughness:0,color:'black',colors:['B'],subtype:'Phyrexian Germ'}
+    :/^for mirrodin!?\.?$/i.test(clause)?{power:2,toughness:2,color:'red',colors:['R'],subtype:'Rebel'}:null;
+  if(livingWeapon&&/\bequipment\b/i.test(card?.typeLine||''))return {...base,kind:'triggered',keyword:/^living/i.test(clause)?'living weapon':'for mirrodin',
+    trigger:'When this Equipment enters',costs:[],effectText:`create a ${livingWeapon.power}/${livingWeapon.toughness} ${livingWeapon.color} ${livingWeapon.subtype} creature token, then attach this Equipment to it`,
+    effects:[{kind:'token',amount:1,...livingWeapon,keywords:'',attachSourceEquipment:true}],confidence:'exact'};
+  // EDHREC cluster 171 — Offspring {cost}: an optional additional cost paid
+  // once, the squad machinery with a cap of one (rules.js getSquadCost), and
+  // a 1/1 token copy on entry; Umbra armor: the destruction replacement
+  // mutations.js and sba.js read (umbraArmor.js).
+  if(/^offspring (?:\{[^}]+\})+\.?$/i.test(clause))return {...base,kind:'property',property:'offspring',costs:[],effects:[],confidence:'exact'};
+  if(/^(?:umbra|totem) armor\.?$/i.test(clause))return {...base,kind:'property',property:'umbraArmor',costs:[],effects:[],confidence:'exact'};
   if(/^battle cry\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'battle cry',trigger:'Whenever this creature attacks',
     effectText:'Each other attacking creature gets +1/+0 until end of turn.',costs:[],effects:[{kind:'battleCryPump'}],confidence:'exact'};
   const mobilize=/^mobilize (\d+)\.?$/i.exec(clause);
@@ -10081,7 +10111,8 @@ export const registerAbilities = (cardName, abilities) => {
 // almost none of the MODES compiled, so a picker would have unlocked nothing.
 // The mass grant / mass pump / exile-all templates came first for that reason,
 // and this is what completes the arc.
-const MODAL_HEAD_RE = /^choose (one|two|three|one or more|up to one|up to two)\s*[—-]?\s*\.?$/i;
+// EDHREC cluster 171 — and "choose any number" (Rankle, Master of Pranks).
+const MODAL_HEAD_RE = /^choose (one|two|three|one or more|any number|up to one|up to two)\s*[—-]?\s*\.?$/i;
 // 0.6.2 G4 — the same header with a TRIGGER or COST in front of it: "When this
 // creature enters, choose one —". A modal SPELL prints the header on its own
 // line, which is why only the bare form existed; a modal ABILITY prints its
@@ -10090,12 +10121,12 @@ const MODAL_HEAD_RE = /^choose (one|two|three|one or more|up to one|up to two)\s
 // 0.8.1 — and the ACTIVATED form, "Sacrifice another Serpent: Choose one —"
 // (Koma, Cosmos Serpent): the separator is a colon, and the colon travels
 // on the condition so classifyModal reads a cost rather than a trigger.
-const MODAL_ABILITY_HEAD_RE = /^(.*\S)\s*([,:])\s*choose (one|two|three|one or more|up to one|up to two)( that hasn't been chosen this turn)?\s*[—–-]?\s*\.?$/i;
+const MODAL_ABILITY_HEAD_RE = /^(.*\S)\s*([,:])\s*choose (one|two|three|one or more|any number|up to one|up to two)( that hasn't been chosen this turn)?\s*[—–-]?\s*\.?$/i;
 // Akroma's Will and Jeska's Will: "Choose one. If you control a commander as
 // you cast this spell, you may choose both instead."
 const MODAL_HEAD_COMMANDER_RE = /^choose (one|two)\.\s*if you control (?:a|your) commander[^.]*\.?$/i;
 
-const CHOOSE_COUNTS = { one: 1, two: 2, three: 3, four: 4, five: 5, 'one or more': 'any', 'up to one': 1, 'up to two': 2 };
+const CHOOSE_COUNTS = { one: 1, two: 2, three: 3, four: 4, five: 5, 'one or more': 'any', 'any number': 'any', 'up to one': 1, 'up to two': 2 };
 // EDHREC cluster 130 — the Confluences: "Choose three. You may choose the same
 // mode more than once." A mode chosen twice is treated as if it appeared twice
 // (CR 700.2d), so the modes are expanded when the card is compiled.
@@ -15926,6 +15957,10 @@ export const toMutations = (ability, ctx = {}) => {
           const minted = out.pop();
           if (state) liveSeats(state).forEach(seat => out.push({ ...minted, controller: seat }));
         }
+        // EDHREC cluster 171 — living weapon / For Mirrodin!: this Equipment
+        // attaches to the token just made (the applier finds the newest one).
+        if (e.attachSourceEquipment && sourceCard?.instanceId)
+          out.push({ type: 'ATTACH_TO_NEWEST_TOKEN', equipmentId: sourceCard.instanceId, controller: tokenSide, tokenName: e.name || `${e.subtype} Token` });
         break;
       }
       case 'tokenCopyOfExiledCost': {

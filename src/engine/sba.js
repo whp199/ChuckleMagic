@@ -31,6 +31,7 @@ import {settleLinkedControl} from './linkedControl';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import {deathDestination,deathExileCard} from './deathDestination';
 import { canRegenerate, regenerateCard } from './regeneration';
+import { umbraArmorFor, umbraSaved } from './umbraArmor';
 import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
@@ -413,6 +414,7 @@ const sbaPass = (state,ctx={}) => {
   const statics = computeStatics(state);
   const statsOf = (card) => getStats(card, staticsFor(statics, card));
   const deaths = [];
+  const umbraUnattach = [];
 
   seatsOf(state).forEach(side => {
     const fieldKey = zoneKey(side, 'Battlefield');
@@ -427,6 +429,13 @@ const sbaPass = (state,ctx={}) => {
         if (toughness > 0 && lethalDamage && canRegenerate(card)) {
           staying.push(regenerateCard(card));changed=true;
           updated={...updated,logHistory:[...updated.logHistory,`[SBA] "${card.name}" regenerates instead of dying from lethal damage.`]};
+        } else if (toughness > 0 && lethalDamage && umbraArmorFor(updated, card)) {
+          // EDHREC cluster 171 — umbra armor: the damage is removed and the
+          // Aura, unattached here, goes to the graveyard on the next pass.
+          const umbra = umbraArmorFor(updated, card);
+          staying.push(umbraSaved(card)); changed = true;
+          umbraUnattach.push(umbra.instanceId);
+          updated={...updated,logHistory:[...updated.logHistory,`[Umbra armor] "${umbra.name}" is destroyed instead of "${card.name}".`]};
         } else dying.push(card);
       } else {
         staying.push(card);
@@ -467,6 +476,12 @@ const sbaPass = (state,ctx={}) => {
     });
   });
 
+  // EDHREC cluster 171 — the umbra Auras that took a lethal-damage death.
+  if (umbraUnattach.length) seatsOf(updated).forEach(seat => {
+    const k = zoneKey(seat, 'Battlefield');
+    if ((updated[k] || []).some(a => umbraUnattach.includes(a.instanceId)))
+      updated = { ...updated, [k]: updated[k].map(a => umbraUnattach.includes(a.instanceId) ? { ...a, attachedTo: null } : a) };
+  });
   updated=observeGraveyardArrivals(state,updated,ctx);
   for (const { card, side, destination } of deaths) {
     updated = emitPermanentLeft(updated, card, side, { ...ctx,beforeBattlefieldState: state },{toGraveyard:destination==='Graveyard'}).state;

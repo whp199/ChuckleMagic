@@ -10,6 +10,18 @@ triggers). Validation: 12,728 passing tests plus one expected failure across
 release/STATUS-0.36.0.md. Next: clusters 169–173 → 0.37.0, by mechanism
 frequency in the top 3,000's dead rows.
 
+**Development checkpoint after 0.36.0: cluster 171 — keyword mechanics
+(2026-09-28).** [The milestone](milestones/edhrec-keywords-171.md): Outlast,
+Afflict (the becomes-blocked payload carries the defender), Living weapon and
+For Mirrodin!, Umbra armor (destroy, wipe, lethal damage), Offspring (squad
+capped at one, a 1/1 copy), and "choose any number" modal heads.
+
+Validation: 12,751 passing tests plus one expected failure across 697 files
+(7 new). The fixed audit reads 981/1,000 and 1,791/1,823; the live top
+3,000 reads 2,590/3,000 and 5,072/5,916 (Offspring and Umbra armor lines are
+properties now, out of the ability count). Drive:
+scripts/drive-keywords-171.mjs.
+
 **Development checkpoint after 0.36.0: cluster 170 — land and
 turn-structure statics (2026-09-28).** [The milestone](milestones/edhrec-lands-170.md):
 "Lands you control enter untapped" (Spelunking, Horizon Explorer), Thalia,

@@ -54,7 +54,7 @@ import { resolutionCastAllowed } from './resolutionCastPermission';
 import { createEmptyManaPool, generateInstanceId, moveCardBetweenZones } from '../services/gameEngine';
 import {
   parseManaCost, formatManaCost, solveManaPayment,
-  getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, getMultikickerCost, repeatCost, addCosts,
+  getCommanderCost, MANA_COLORS, normalizeCounters, getSquadCost, squadMaxOf, getMultikickerCost, repeatCost, addCosts,
   getManaProduction, canPlayLandNow, canActivateSorcerySpeed
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
@@ -521,7 +521,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // free-cast branch above — an obvious upside is taken, not asked.
           const squad = getSquadCost(card);
           if (squad && cost.x === 0) {
-            while (squadCount < 12) {
+            while (squadCount < squadMaxOf(card)) {
               const probe = solveManaPayment(castCostUnderPermission(card, updated, 'ai', addCosts(cost, repeatCost(squad, squadCount + 1))),
                 updated.aiManaPool, updated.aiBattlefield, 0, solveCtx);
               if (!probe.ok) break;

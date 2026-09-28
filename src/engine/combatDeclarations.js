@@ -19,7 +19,9 @@ export const finishBlockDeclarations = (state, ctx = {}) => {
     .map(card => ({ card, side, defender: defenderOf(state, card, side) })));
   for (const { card, side, defender } of attackers) {
     if (!defender) continue;
-    next = emitEvent(next, { type: card.blockedBy?.length ? 'becomesBlocked' : 'attackUnblocked', controller: side, subject: card, defender }, ctx).state;
+    // EDHREC cluster 171 — the defender rides the payload too, so a stacked
+    // trigger still knows "defending player" (Afflict).
+    next = emitEvent(next, { type: card.blockedBy?.length ? 'becomesBlocked' : 'attackUnblocked', controller: side, subject: card, defender, payload: { defender } }, ctx).state;
   }
   // EDHREC cluster 152 — "one or more creatures an opponent controls attack
   // you and aren't blocked" (Coveted Jewel): once per attacking player and

@@ -40,7 +40,7 @@ import { initializeGame, initializeGameFromSeats, progressPhase, moveCardBetween
 import {
   hasKeywordWithStatics, canDeclareAttacker,
   parseManaCost, formatManaCost, formatBundle, solveManaPayment, getManaProduction,
-  getCommanderCost, getKickerCost, getMultikickerCost, getSquadCost, repeatCost, addCosts, canCastNow, canPlayLandNow, canActivateSorcerySpeed,
+  getCommanderCost, getKickerCost, getMultikickerCost, getSquadCost, squadMaxOf, repeatCost, addCosts, canCastNow, canPlayLandNow, canActivateSorcerySpeed,
   checkGameEnd, MANA_COLORS, normalizeCounters
 } from '../services/rules';
 import ManaPaymentModal from './ManaPaymentModal';
@@ -6243,7 +6243,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // the payment step will ask, so the prompt cannot offer a count that
         // then fails to pay.
         let max = 0;
-        while (max < 12) {
+        // EDHREC cluster 171 — Offspring is paid at most once.
+        while (max < squadMaxOf(card)) {
           const probe = solveManaPayment(addCosts(base, repeatCost(squad, max + 1)),
             live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
           if (!probe.ok) break;

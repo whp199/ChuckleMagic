@@ -22,7 +22,7 @@ import './libraryDigResolution';
 import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digRequest,validDigSpec} from './libraryDig';
 import {consumeDrawEvents} from './events';
 import {updateCommander, commanderEntry} from './commandZone';
-import {resolveEquipAttachment} from './equipment';
+import {resolveEquipAttachment, attachEquipment} from './equipment';
 import {beginTokenCreation} from './tokenEntry';
 import {resumeEntryTransaction} from './entryTransactions';
 import { updateCityBlessing } from './ascend';
@@ -53,7 +53,7 @@ import {hasSuspend,suspendTrigger} from './suspend';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import {setGraveyardReplacementApplier} from './graveyardReplacement';
 import { escapeCostOf, impendingOf } from './abilities';
-import { hasKeywordWithStatics, normalizeCounters } from '../services/rules';
+import { hasKeywordWithStatics, normalizeCounters, isOffspring } from '../services/rules';
 import { computeStatics, effectiveStats, hasLostAllAbilities, opponentEntersTappedSource, opponentLandEntersTappedSource, landsEnterUntappedSource } from './statics';
 import {enteringCreatureTypeLine} from './continuousTypes';
 import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
@@ -94,6 +94,7 @@ import { isAura, canEnchant } from './auras';
 import {auraEntryPlan,auraEntryHostRefs,auraAttachmentFromFields,sameAuraAttachment,defaultAuraAttachment} from './auraEntry';
 import { canTarget } from './targeting';
 import { canRegenerate, regenerateCard } from './regeneration';
+import { umbraArmorFor, umbraSaved } from './umbraArmor';
 import { endBestow } from './bestow';
 import {deathDestination,deathExileCard} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
@@ -1722,8 +1723,10 @@ export const finishEntryEvents = (state, cardToInsert, controller, entryRolled, 
     const copyBase = { ...cardToInsert };
     delete copyBase.squadCount;
     // 0.7.1 Q1 — through the shared minter.
+    // EDHREC cluster 171 — Offspring's copy is a 1/1.
+    const spec = tokenCopySpec(copyBase, { controller, amount: squadCount });
     updated = applyMutations(updated,
-      [tokenCopySpec(copyBase, { controller, amount: squadCount })], controller, ctx);
+      [isOffspring(cardToInsert) ? { ...spec, power: '1', toughness: '1', offspringCopy: true } : spec], controller, ctx);
     updated.logHistory = [...updated.logHistory,
       `[Squad] "${copyBase.name}" enters with ${squadCount} squad payment(s) — ${squadCount} token copy(ies) created.`];
   }
@@ -2382,6 +2385,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               updated[foundZone]=updated[foundZone].map(c=>c.instanceId===foundCard.instanceId?regenerateCard(c):c);
               logs.push(`"${foundCard.name}" regenerates instead of being destroyed.`); break;
             }
+            // EDHREC cluster 171 — umbra armor: the Aura is destroyed instead.
+            const umbra = umbraArmorFor(updated, foundCard);
+            if (umbra) {
+              updated[foundZone] = updated[foundZone].map(c => c.instanceId === foundCard.instanceId ? umbraSaved(c) : c);
+              logs.push(`[Umbra armor] "${umbra.name}" is destroyed instead of "${foundCard.name}".`);
+              updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
+                [{ type: 'MOVE_CARD', cardId: umbra.instanceId, to: 'graveyard', destroy: true }], controller, { ...ctx, resolvingCard: null });
+              logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+              break;
+            }
           }
 
           if(foundZone?.endsWith('Battlefield')&&foundCard.unearthed?.id&&to!=='exile'&&to!=='battlefield'){
@@ -2997,6 +3010,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // consequence applied through this same applier. The source is
         // re-read live where it still sits, so a self-condition reads the
         // permanent, not a snapshot.
+        // EDHREC cluster 171 — living weapon: the Equipment onto the newest
+        // token of that name its controller controls (the one just made).
+        case 'ATTACH_TO_NEWEST_TOKEN': {
+          const who = asSeat(mut.controller || controller, 'ai'), fieldKey = zoneKey(who, 'Battlefield');
+          const token = (updated[fieldKey] || []).filter(c => c.isToken && c.name === mut.tokenName && !c.phasedOut)
+            .reduce((best, c) => (!best || (c.enteredAt ?? 0) > (best.enteredAt ?? 0) ? c : best), null);
+          const found = findPermanent(updated, mut.equipmentId);
+          if (!token || !found || found.card.phasedOut) break;
+          updated = { ...updated, [zoneKey(found.seat, 'Battlefield')]: updated[zoneKey(found.seat, 'Battlefield')].map(c =>
+            c.instanceId === found.card.instanceId ? attachEquipment(c, token, updated) : c) };
+          logs.push(`"${found.card.name}" attaches to "${token.name}".`);
+          break;
+        }
         // EDHREC cluster 168 — an atom that reads the board AFTER a token the
         // same ability just made ("create a 0/1 Plant token, then put a +1/+1
         // counter on each Plant you control", Insidious Roots), emitted live.
@@ -5914,6 +5940,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const survivors = (c) => wipeSurvivor(c, mut, wipeStatics);
 
           const casualties = [];
+          const umbraAuras = [];
           sides.forEach(side => {
             const fKey = zoneKey(side, 'Battlefield');
             const keep = [];
@@ -5922,6 +5949,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               if (!sacrificing && !mut.exile && canRegenerate(c,mut.noRegeneration)) {
                 keep.push(regenerateCard(c));logs.push(`"${c.name}" regenerates instead of being destroyed.`);return;
               }
+              // EDHREC cluster 171 — umbra armor: the creature stays, its Aura goes.
+              const umbra = !sacrificing && !mut.exile ? umbraArmorFor(beforeWipe, c) : null;
+              if (umbra) { keep.push(umbraSaved(c)); umbraAuras.push(umbra.instanceId); logs.push(`[Umbra armor] "${umbra.name}" is destroyed instead of "${c.name}".`); return; }
               const exiling=mut.exile===true||deathDestination(beforeWipe,c,side)==='Exile';
               if (c.isToken) {
                 logs.push(`Token "${c.name}" is ${sacrificing?'sacrificed':'destroyed'} and ceases to exist.`);
@@ -5941,6 +5971,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               casualties.push({ card: c, side, exiling });
             });
             updated[fKey] = keep;
+          });
+          // EDHREC cluster 171 — an umbra Aura the wipe left standing is unattached; the
+          // state-based actions put it into its owner's graveyard.
+          if (umbraAuras.length) seatsOf(updated).forEach(seat => {
+            const k = zoneKey(seat, 'Battlefield');
+            if ((updated[k] || []).some(a => umbraAuras.includes(a.instanceId)))
+              updated[k] = updated[k].map(a => umbraAuras.includes(a.instanceId) ? { ...a, attachedTo: null } : a);
           });
           if (mut.casualtyKey) batchCasualties.push(...casualties.map(({ card: c, side, exiling }) => casualtyRecord(beforeWipe, c, side,
             { key: mut.casualtyKey, verb: sacrificing ? 'sacrifice' : mut.exile === true ? 'exile' : 'destroy', to: exiling ? 'exile' : 'graveyard' }, wipeStatics)));
