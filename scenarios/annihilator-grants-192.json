@@ -1,0 +1,119 @@
+{
+  "name": "annihilator-grants-192",
+  "note": "A granted annihilator instance belongs to its host and asks its defending player to sacrifice.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "battlefield": [
+      "Grizzly Bears"
+    ],
+    "hand": [
+      "Eldrazi Conscription"
+    ],
+    "mana": {
+      "C": 8
+    },
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai": {
+    "library": [
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain",
+      "Mountain"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island",
+      "Island"
+    ]
+  },
+  "ai3": {
+    "battlefield": [
+      "Forest",
+      "Sol Ring",
+      "Grizzly Bears"
+    ],
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}

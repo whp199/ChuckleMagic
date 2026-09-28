@@ -77,6 +77,7 @@ import { myriadTriggersFor } from './myriad';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
 import {hasScopedTriggerDoubler} from './triggerDoublerShape';
+import {grantedAnnihilatorTriggersFor} from './annihilatorGrants';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
 import { normalizeCounters, getStats, hasKeyword, hasKeywordWithStatics, solveManaPayment, parseManaCost } from '../services/rules';
@@ -2240,7 +2241,9 @@ const emitEventCore = (state, event, ctx = {}) => {
   const entryCopies=opposingEntryCopyTriggers(state,result.state,event,copyListeners,observerState);
   const myriad = myriadTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Myriad` }, card, side, ev, ability));
-  const extra = [...myriad,...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const annihilator = grantedAnnihilatorTriggersFor(observerState, event, (card, side, ev, ability) =>
+    buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
+  const extra = [...annihilator,...myriad,...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

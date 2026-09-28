@@ -590,6 +590,8 @@ const keywordParamsFrom = (tail) => {
   const readable = beforeQuote(tail);
   const w = readable.match(/\bward\s*\{(\d+)\}/i);
   if (w) out.ward = parseInt(w[1], 10);
+  const annihilator = [...readable.matchAll(/\bannihilator (\d+)\b/gi)].map(m => Number(m[1]));
+  if (annihilator.length && annihilator.every(Number.isSafeInteger)) out.annihilator = annihilator;
   // 0.8.2 S13 — "protection from black and from green" (the Swords): the
   // colours are carried as a parameter; targeting.js's `protectionFrom`
   // reads them off the statics map beside the printed keyword.
@@ -631,6 +633,7 @@ const attachParams = (tail, state, side) => {
  */
 const mergeKeywordParams = (rec, params) => {
   Object.entries(params).forEach(([kw, n]) => {
+    if (kw === 'annihilator') rec.annihilatorValues = [...(rec.annihilatorValues || []), ...n];
     if(kw==='lifeWard'){rec.lifeWardCosts=[...(rec.lifeWardCosts||[]),n];return;}
     if (kw === 'ward' && Number.isFinite(n)) rec.wardCosts = [...(rec.wardCosts || []), n];
     // 0.8.2 S13 — a colour LIST (protection) unions; a number (ward) maxes.
@@ -2530,6 +2533,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     const supplied=new Set(grants.flatMap(g=>g.keywords));
     rec.grantedKeywords=rec.grantedKeywords.filter(kw=>!supplied.has(kw)||surviving.some(g=>g.keywords.includes(kw)));
     rec.keywordParams={};rec.wardCosts=[];rec.lifeWardCosts=[];
+    if (rec.annihilatorValues) rec.annihilatorValues = [];
     for(const g of surviving)if(g.params)mergeKeywordParams(rec,g.params);
   }
   for(const card of allPermanents){
@@ -3243,8 +3247,7 @@ const RELATIVE_METRICS = new Set(['attachedToSubject', 'subjectCounters', 'sourc
  * head (a P/T change or a base set), a readable "for each", the keywords,
  * parameters, quotes, goad, type additions and blocking restrictions are
  * consumed, and the rest is returned ('' when nothing is left). The audit
- * refuses a sentence with a rest (Colossus Hammer's "loses flying", Eldrazi
- * Conscription's annihilator). Conditional and "except" forms keep their own
+ * refuses a sentence with an unread remainder. Conditional and "except" forms keep their own
  * arms' answers.
  */
 export const attachSentenceRest = (sentence) => {
@@ -3265,6 +3268,7 @@ export const attachSentenceRest = (sentence) => {
     .replace(/"[^"]*"/g, ' ').replace(/"[^"]*$/, ' ')
     .replace(/\b(?:protection|hexproof) from [^,]+?(?=,|$|\s+and\s+(?!from\b))/gi, ' ')
     .replace(/\bward (?:\{[^}]*\}|[—-][^,]+)/gi, ' ')
+    .replace(/\bannihilator \d+\b/gi, ' ')
     .replace(/\b(?:is )?goaded\b/gi, ' ')
     .replace(/\b(?:is )?an? [\w' -]+? in addition to its other types\b/gi, ' ')
     .replace(/\bcan't be blocked(?: by creatures with power \d+ or less)?/gi, ' ');

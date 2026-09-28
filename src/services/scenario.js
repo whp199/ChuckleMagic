@@ -1,7 +1,7 @@
 import {playerCountersOf} from '../engine/playerCounters';
 import {landFaceForPlay, modalFaceCard} from '../engine/modalFaces';
 import {sharedExileKey} from '../engine/sharedExileShape';
-import {annihilatorCount,annihilatorDefender} from '../engine/annihilator';
+import {annihilatorCount,annihilatorDefender,grantedAnnihilatorAbility} from '../engine/annihilator';
 // Scenarios (0.4.2 Y2a) — author a board state instead of playing to it.
 //
 // A named scenario is a small JSON document describing a game state by CARD NAME.
@@ -692,7 +692,8 @@ export const loadScenario = async (spec) => {
       const onField = (state[zoneKey(controller, 'Battlefield')] || []).find(c => c.name === item.card);
       const original = onField || { ...data, instanceId: generateInstanceId(controller), owner: controller };
       const abilities = compileAbilities(original).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(eventType));
-      const ability = abilities[item.triggerIndex || 0];
+      const ability = eventType === 'attack' && Number.isSafeInteger(item.grantedAnnihilator) && item.grantedAnnihilator >= 0
+        ? grantedAnnihilatorAbility(original, item.grantedAnnihilator) : abilities[item.triggerIndex || 0];
       return {
         instanceId: generateInstanceId('stack'),
         card: {
@@ -1046,6 +1047,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...Object.fromEntries(seatIds.map(id => [id, side(id)])),
     stack: (state.stack || []).map(i => annihilatorCount(i.card?.ability)!==null?{
       card:i.card.originalCard.name,controller:i.controller,triggerEvent:'attack',defender:annihilatorDefender(i),
+      ...(i.card.ability.grantedAnnihilator ? { grantedAnnihilator: annihilatorCount(i.card.ability) } : {}),
       triggerIndex:Math.max(0,compileAbilities(i.card.originalCard).filter(a=>a.kind==='triggered'&&triggerEventsOf(a.trigger).includes('attack'))
         .findIndex(a=>a.id===i.card.ability.id)),...(i.countered?{countered:true}:{})
     }:({

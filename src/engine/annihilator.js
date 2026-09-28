@@ -16,3 +16,11 @@ export const annihilatorCount=(ability,state=null,item=null)=>{
  return Number.isSafeInteger(amount)&&amount>=0?amount:null;
 };
 export const annihilatorDefender=item=>item?.triggerContext?.payload?.defender??item?.triggerContext?.subject?.attackingPlayer??null;
+
+// A granted instance belongs to its host, with its printed number locked in
+// when the attack triggers. The Aura leaving does not remove this stack item.
+export const grantedAnnihilatorAbility = (source, amount, index = 0) => ({
+ id: `${source.instanceId}#annihilatorGrant.${index}`, kind: 'triggered', timing: 'triggered',
+ keyword: 'annihilator', grantedAnnihilator: true, trigger: 'Whenever this creature attacks',
+ raw: `Annihilator ${amount}`, costs: [], effects: [{ kind: 'defenderSacrifice', amount }], confidence: 'exact'
+});

@@ -195,8 +195,11 @@ export const hasKeywordWithStatics = (card, keyword, staticsMap) => {
  */
 export const grantedKeywordsNow = (card, staticsMap) => {
   const rec = staticsMap?.get?.(card?.instanceId);
-  return [...new Set((rec?.grantedKeywords || []).map(k => String(k).toLowerCase()))]
+  const keywords = [...new Set((rec?.grantedKeywords || []).map(k => String(k).toLowerCase()))]
     .filter(kw => !hasKeyword(card, kw) && hasKeywordWithStatics(card, kw, staticsMap));
+  // Numeric annihilator grants are independent abilities, even when their
+  // amounts match a printed instance or another grant.
+  return [...keywords, ...(rec?.annihilatorValues || []).map(n => `annihilator ${n}`)];
 };
 
 export const activationSummoningSick = (card, staticsMap) => !!card?.summoningSickness &&
