@@ -15,7 +15,8 @@ import { hasCityBlessing } from './ascend';
 // it with the same plumbing casting uses.
 
 import { normalizeCounters, activationSummoningSick } from '../services/rules';
-import { computeStatics, effectiveStats } from './statics';
+import { computeStatics, effectiveStats, hasLostAllAbilities } from './statics';
+import { attemptUntap, collectUntapTriggers } from './untap';
 import { lastKnownRecord } from './lastKnown';
 import { sacrificePreference } from './sacrificePreference';
 import { cantBeSacrificed } from './selfRestrictions';
@@ -776,11 +777,15 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         logs.push(`[Cost] ${who} taps "${source.name}".`);
         break;
 
-      case 'untap':
+      case 'untap': {
+        const before = { ...next };
         next[fKey] = (next[fKey] || []).map(c =>
-          c.instanceId === source.instanceId ? { ...c, tapped: false } : c);
-        logs.push(`[Cost] ${who} untaps "${source.name}".`);
+          c.instanceId === source.instanceId ? attemptUntap(c, logs) : c);
+        logs.push(`[Cost] ${who} pays the untap cost of "${source.name}".`);
+        const triggers = collectUntapTriggers(before, next, c => !hasLostAllAbilities(computeStatics(next), c));
+        if (triggers.length) mutations.push({ type: 'ANNOUNCE_UNTAP_COST', triggers });
         break;
+      }
 
       case 'life': {
         const amount=activationLifeCost(atom,state,side);

@@ -1,5 +1,19 @@
 import {seatsOf,zoneKey,findPermanent,isEliminated} from './seats';
 
+// Stun is a rules replacement, independent of the permanent's abilities.
+// Only an actual attempted untap of a tapped, present permanent consumes one.
+export const attemptUntap = (card, logs = []) => {
+  if (!card.tapped || card.phasedOut) return card;
+  const stun = Number(card.counters?.stun) || 0;
+  if (stun > 0) {
+    const counters = { ...card.counters, stun: Math.max(0, stun - 1) };
+    if (!counters.stun) delete counters.stun;
+    logs.push(`[Stun] "${card.name}" removes one stun counter instead of untapping.`);
+    return { ...card, counters };
+  }
+  return { ...card, tapped: false };
+};
+
 // Capture at the event, before a later ability loss or departure can erase
 // it. The untap step parks these snapshots until upkeep (CR 502.4).
 // Keep this module a leaf: gameEngine is also imported by the event bus and

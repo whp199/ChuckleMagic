@@ -1,0 +1,103 @@
+{
+  "name": "stun-196",
+  "note": "Successive untaps remove one stun counter; Mesmeric Orb observes only an actual untap.",
+  "turn": 6,
+  "phase": "main1",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "hand": [
+      "Dramatic Reversal",
+      "Dramatic Reversal",
+      "Dramatic Reversal"
+    ],
+    "mana": {
+      "U": 6
+    },
+    "battlefield": [
+      {
+        "name": "Sol Ring",
+        "tapped": true,
+        "counters": {
+          "stun": 2
+        }
+      },
+      {
+        "name": "Grizzly Bears",
+        "tapped": true,
+        "counters": {
+          "stun": 1
+        }
+      }
+    ],
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ],
+    "battlefield": [
+      "Mesmeric Orb",
+      "Grizzly Bears"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai3": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}

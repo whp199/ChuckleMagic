@@ -446,7 +446,7 @@ describe('2A — the untap step, the sweeps and the identity guards', () => {
     expect(next.ai2Battlefield[0].tapped).toBe(false); // the active seat's own untap
     expect(next.ai3Battlefield[0].tapped).toBe(true);  // not a player any more
     expect(next.ai2ManaPool).toEqual(createEmptyManaPool());
-    expect(next.logHistory).toContain('System: Untapped all permanents for AI2 and cleared mana pool.');
+    expect(next.logHistory).toContain('System: Completed the untap step for AI2 and cleared mana pool.');
   });
 
   it('two seats: the Waterskin on the other side untaps, exactly as before', () => {

@@ -4,7 +4,7 @@ import { activeDrawReplacements, emptyLibraryDrawRequest, dredgeOptions, dredgeD
 import {backgroundPair} from '../engine/commanderPermission';
 import { emptyManaAtBoundary } from '../engine/manaPool';
 import { manaRetentionFor } from '../engine/manaRetention';
-import {collectUntapTriggers} from '../engine/untap';
+import {attemptUntap,collectUntapTriggers} from '../engine/untap';
 // Core MTG Commander Game State Engine
 
 // engine/ownership imports only the seats leaf, so this cannot cycle back
@@ -956,6 +956,7 @@ export const progressPhase = (state) => {
     if (updatedState.blockLimits?.length) updatedState.blockLimits = [];
     const pendingUntap = updatedState.pendingCombatUntap;
     if (pendingUntap) {
+      const beforeUntap = { ...updatedState };
       const seat = pendingUntap.controller;
       const key = zoneKey(seat, 'Battlefield');
       const attackedRefs = updatedState.attackedCreatureRefsThisTurn || [];
@@ -963,11 +964,14 @@ export const progressPhase = (state) => {
       updatedState[key] = mapKeepingIdentity(updatedState[key] || [], c => {
         if (!c.tapped || c.phasedOut || !/\bcreature\b/i.test(c.typeLine || '')) return c;
         if (pendingUntap.filter === 'attacked' && !attackedRefs.some(r => r.cardId === c.instanceId && r.enteredAt === (c.enteredAt ?? null))) return c;
-        untapped.push(c.name);
-        return { ...c, tapped: false };
+        const next = attemptUntap(c, newLogs);
+        if (!next.tapped) untapped.push(c.name);
+        return next;
       });
       if (untapped.length) newLogs.push(`[Combat] ${labelFor(seat)} untaps ${untapped.map(n => `"${n}"`).join(', ')} at the beginning of the additional combat${pendingUntap.source ? ` ("${pendingUntap.source}")` : ''}.`);
       updatedState.pendingCombatUntap = null;
+      const triggers = collectUntapTriggers(beforeUntap, updatedState, c => !hasLostAllAbilities(computeStatics(updatedState), c));
+      if (triggers.length) updatedState.pendingUntapTriggers = [...(updatedState.pendingUntapTriggers || []), ...triggers];
     }
     updatedState.combatDamageComplete = false;
     updatedState.blockTriggersFired = false;
@@ -1052,6 +1056,7 @@ export const progressPhase = (state) => {
       // cleared in the same pass, which is what makes it "next" rather than
       // "every": a permanent that skipped this untap step is an ordinary
       // permanent at the following one.
+      if (card.phasedOut) return { ...card, ...common };
       if (card.skipNextUntap) {
         return { ...card, ...common, skipNextUntap: false };
       }
@@ -1062,7 +1067,7 @@ export const progressPhase = (state) => {
         return { ...card, ...common };
       }
       if (card.tapped && untapLocked(card)) return { ...card, ...common };
-      return { ...card, ...common, tapped: false };
+      return { ...attemptUntap(card, newLogs), ...common };
     });
     // 0.8.0 S7 — "Untap this artifact during each other player's untap step"
     // (Bender's Waterskin): every OTHER live seat's field, at this seat's
@@ -1080,7 +1085,7 @@ export const progressPhase = (state) => {
         new RegExp(`\\b${cls.slice(0, -1)}\\b`, 'i').test(effectiveTypeLine(card, untapStatics)));
       updatedState[otherKey] = mapKeepingIdentity(updatedState[otherKey], card =>
         card.tapped && ((classes.length > 0 && admits(card)) || (untapsDuringOthersUntap(card) && !hasLostAllAbilities(untapStatics, card)))
-          ? { ...card, tapped: false } : card);
+          ? attemptUntap(card, newLogs) : card);
       untapAllSources.forEach(source => newLogs.push(`[Untap] ${labelFor(seat)}'s ${untapsAllDuringOthersUntap(source)} untap during ${labelFor(nextActivePlayer)}'s untap step (${source.name}).`));
     });
 
@@ -1101,7 +1106,7 @@ export const progressPhase = (state) => {
     const retention = manaRetentionFor(updatedState, nextActivePlayer);
     updatedState[manaKey] = retention ? emptyManaAtBoundary(updatedState[manaKey],
       turnOrdinal({ ...updatedState, turnNumber: nextTurnNumber, activePlayer: nextActivePlayer }), retention) : createEmptyManaPool();
-    newLogs.push(`System: Untapped all permanents for ${labelFor(nextActivePlayer)} and cleared mana pool.`);
+    newLogs.push(`System: Completed the untap step for ${labelFor(nextActivePlayer)} and cleared mana pool.`);
   }
 
   // 0.4.0 W2: the active player receives priority at the start of each step

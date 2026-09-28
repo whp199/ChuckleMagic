@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.41.0: cluster 196 — stun-counter untaps
+(2026-09-28).** [The milestone](milestones/edhrec-stun-196.md): shared stun
+replacement for untap steps, effects, control changes and costs; actual-untap
+trigger handling for costs and additional combats; Impede Momentum's combined
+instruction. 13,028 passing tests plus one expected failure. Browser and
+four-seat Practice checks pass, with zero stalls or validator refusals.
+All coverage comparisons have no regressions. Next: clusters 197–198,
+then 0.42.0.
+
 **Development checkpoint after 0.41.0: cluster 195 — draw, put, then
 reward (2026-09-28).** [The milestone](milestones/edhrec-draw-put-195.md):
 Spelunking and a durable one-card draw-put continuation shared with Anticausal

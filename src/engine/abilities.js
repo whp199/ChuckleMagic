@@ -6879,6 +6879,10 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 177 — "Then discard a card unless you attacked this turn" (Chart a Course).
   if (/^then discard a card unless you attacked this turn\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'notAttackedThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
+  // EDHREC cluster 196 — a tap and stun instruction shares its one target.
+  { const stun = sentence.match(/^tap target (creature|permanent) and put (a|an|one|two|three|four|five|\d+) stun counters? on it\.?$/i);
+    if (stun) return [{ kind: 'tapTarget', target: stun[1].toLowerCase(), untap: false, raw: sentence },
+      { kind: 'counter', amount: toCount(stun[2]), counterType: 'stun', target: 'it', raw: sentence }]; }
   // EDHREC cluster 187 — Crimson Wisps: "Target creature becomes red and
   // gains haste until end of turn".
   { const becomes = sentence.match(/^[Tt]arget creature becomes (white|blue|black|red|green) and gains (.+?) until end of turn\.?$/);
@@ -17359,7 +17363,7 @@ export const toMutations = (ability, ctx = {}) => {
         const chosen = field.filter(c => c.tapped && !c.phasedOut && admits(c));
         chosen.forEach(c => out.push({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false }));
         if (chosen.length > 0) {
-          out.push({ type: 'LOG_MESSAGE', message: `${labelFor(controller)} untaps ${chosen.map(c => `"${c.name}"`).join(', ')}.` });
+          out.push({ type: 'LOG_MESSAGE', message: `${labelFor(controller)} resolves an untap instruction for ${chosen.map(c => `"${c.name}"`).join(', ')}.` });
         }
         break;
       }
@@ -17378,7 +17382,7 @@ export const toMutations = (ability, ctx = {}) => {
         const chosen = [...distinct, ...duplicates].slice(0, e.amount === 'all' ? tappedLands.length : (e.amount || 0));
         chosen.forEach(c => out.push({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: false }));
         if (chosen.length > 0) {
-          out.push({ type: 'LOG_MESSAGE', message: `${labelFor(controller)} untaps ${chosen.map(c => `"${c.name}"`).join(', ')}.` });
+          out.push({ type: 'LOG_MESSAGE', message: `${labelFor(controller)} resolves an untap instruction for ${chosen.map(c => `"${c.name}"`).join(', ')}.` });
         }
         break;
       }

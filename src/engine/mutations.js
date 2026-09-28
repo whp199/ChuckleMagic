@@ -28,7 +28,7 @@ import {beginTokenCreation} from './tokenEntry';
 import {resumeEntryTransaction} from './entryTransactions';
 import { updateCityBlessing } from './ascend';
 import {validAttackingDefender} from './attackingTokens';
-import {collectUntapTriggers} from './untap';
+import {attemptUntap,collectUntapTriggers} from './untap';
 import {addControlEffect,withPostControlGrants} from './linkedControl';
 import {stackPendingUntapTriggers,stackPendingTappedTriggers} from './events';
 import {collectTappedTriggers,tappedTriggerRecords,queueTappedTriggers,rememberTappedSource} from './tappedTriggers';
@@ -277,7 +277,7 @@ export const beginPhaseTriggers = (state, ctx = {}) => {
   const key = phaseTriggerKey(state);
   if (state.phaseTriggersFiredFor === key) return state;
   const latched = { ...state, phaseTriggersFiredFor: key };
-  const withUntaps=event==='upkeep'?stackPendingUntapTriggers(latched):latched;
+  const withUntaps=['upkeep','beginCombat'].includes(event)?stackPendingUntapTriggers(latched):latched;
   const base = event === 'firstMain' ? advanceSagas(withUntaps, state.activePlayer, ctx) : withUntaps;
   return orderSimultaneousTriggers(emitEvent(base, { type: event, controller: state.activePlayer }, ctx).state,state.stack);
 };
@@ -5145,19 +5145,27 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(`[Transform] "${found.card.name}" transforms into "${changed.name}".`);
           break;
         }
+        case 'ANNOUNCE_UNTAP_COST': {
+          updated = stackPendingUntapTriggers({ ...updated, logHistory: logs.splice(0),
+            pendingUntapTriggers: [...(updated.pendingUntapTriggers || []), ...mut.triggers] });
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
         case 'TAP_UNTAP_CARD': {
           const { cardId, tapped } = mut;
           if (!cardId) break;
-          let hitName = '';
+          let hitName = '', nowTapped = false, replaced = false;
           for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
               // EDHREC cluster 136 — with `enteredAt`, only that object
               // (Westvale's untap never reaches a blinked Abbey's new object).
-              if (c.instanceId === cardId && (!Object.hasOwn(mut, 'enteredAt') || (c.enteredAt ?? null) === mut.enteredAt)) {
+              if (!c.phasedOut && c.instanceId === cardId && (!Object.hasOwn(mut, 'enteredAt') || (c.enteredAt ?? null) === mut.enteredAt)) {
                 hitName = c.name;
+                const shouldTap = tapped !== undefined ? tapped : !c.tapped;
+                const next = shouldTap ? { ...c, tapped: true } : attemptUntap(c, logs);
+                nowTapped = next.tapped; replaced = !shouldTap && nowTapped;
                 return {
-                  ...c,
-                  tapped: tapped !== undefined ? tapped : !c.tapped,
+                  ...next,
                   // 0.6.7 M4 — "they don't untap during their controller's NEXT
                   // untap step". The flag rides the tap that caused it, so the
                   // two halves of the sentence cannot be applied separately.
@@ -5167,7 +5175,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               return c;
             });
           }
-          if (hitName) logs.push(`"${hitName}" is ${tapped ? 'tapped' : 'untapped'}.`);
+          if (hitName && !replaced) logs.push(`"${hitName}" is ${nowTapped ? 'tapped' : 'untapped'}.`);
           break;
         }
 
@@ -5876,7 +5884,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // controller's upkeep untaps.
             if (untap || haste) {
               const key = zoneKey(found.seat, 'Battlefield');
-              updated[key] = updated[key].map(c => c.instanceId !== cardId ? c : { ...c, ...(untap ? { tapped: false } : {}), ...(haste ? { haste: true } : {}) });
+              updated[key] = updated[key].map(c => c.instanceId !== cardId ? c : { ...(untap ? attemptUntap(c, logs) : c), ...(haste ? { haste: true } : {}) });
             }
             break;
           }
@@ -5896,7 +5904,6 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             delete taken.controlUntilEndOfTurn;
             delete taken.controlSourceId;
           }
-          if (untap) taken.tapped = false;
           // hasKeyword reads `card[kw] === true` before falling back to oracle
           // text, so this genuinely grants haste for the attack check.
           if (haste) taken.haste = true;
@@ -5913,10 +5920,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               ...(duration==='endOfTurn'?{endOfTurn:true}:{}),
               ...(sourceId?{sourceId,sourceEnteredAt:mut.sourceEnteredAt??source?.enteredAt,requiresSourceControl:!mut.whileSourcePresent}:{}),
               ...(mut.lockAbilitiesAndCombat?{lockAbilitiesAndCombat:true,id:generateInstanceId('control'),timestamp}:{})});
-            if(untap)taken.tapped=false;if(haste)taken.haste=true;
+            if(haste)taken.haste=true;
             if(haste)taken=withPostControlGrants(taken,['haste']);
             taken.summoningSickness=found.seat!==taker?(haste?false:true):card.summoningSickness;
           }
+          if (untap) taken = attemptUntap(taken, logs);
           // Combat flags do not survive a change of controller.
           if(found.seat!==taker)delete taken.suspendHaste;
           // EDHREC cluster 131 — another player gaining control of a Ring-bearer ends it.
