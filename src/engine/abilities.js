@@ -17,7 +17,7 @@ import {parseConsultation,consultationShape} from './consultationShape';
 export {consultationShape} from './consultationShape';
 import {targetedCopyShape,targetedCopySpec} from './targetedCopyShape';
 export {targetedCopyShape,targetedCopySpec} from './targetedCopyShape';
-import {combatPoisonShape} from './playerCounters';
+import {combatPoisonShape, playerCountersOf} from './playerCounters';
 import {withTransformCopyExceptions} from './transform';
 import {parseLibrarySelection,librarySelectionShape} from './librarySelectionShape';
 export {librarySelectionShape} from './librarySelectionShape';
@@ -548,6 +548,9 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return Number.isFinite(eventAmount) && eventAmount >= 0 ? eventAmount : null;
     case 'opponents':
       return state ? opponentsOf(state, controller).length : null;
+    // EDHREC cluster 175 — a player counter the controller has (Otharri's experience).
+    case 'playerCounter':
+      return state ? (playerCountersOf(state, asSeat(controller, 'ai'))[xFrom.counterType] || 0) : null;
     case 'creaturesWithPower': {
       if (!state) return null;
       const statics = computeStatics(state);
@@ -1750,13 +1753,15 @@ const EFFECT_TEMPLATES = [
     // The rolled result is consumed by the one-die rung (Ancient Copper
     // Dragon); the chosen/other result belongs to the two-die rung. Bucknard's
     // whole roll-and-pass shape is parsed before these sentence templates.
-    re: /^(?:then )?(?:you )?create a number of (.+?) tokens? equal to (that result|the other result|the result)\.?$/i,
+    // EDHREC cluster 175 — and a keyword rider before "equal to" (Ancient Gold
+    // Dragon: "… creature tokens with flying equal to the result").
+    re: /^(?:then )?(?:you )?create a number of (.+?) tokens?( with [^.]+?)? equal to (that result|the other result|the result)\.?$/i,
     build: (m) => {
-      const spec = parseTokenSpec(`create a ${m[1].trim()} token`);
+      const spec = parseTokenSpec(`create a ${m[1].trim()} token${m[2] || ''}`);
       if (!spec) return { kind: 'unparsed' };
       return {
         kind: 'resultTokens', spec,
-        fromResult: /other/i.test(m[2]) ? 'other' : /^the result$/i.test(m[2]) ? 'rolled' : 'chosen'
+        fromResult: /other/i.test(m[3]) ? 'other' : /^the result$/i.test(m[3]) ? 'rolled' : 'chosen'
       };
     }
   },
@@ -7164,6 +7169,19 @@ const parseSentence = (sentence, depth = 0) => {
     const inner = parseSentence(`create ${thatPlayerCreates[1]}`, depth + 1);
     if (inner.length && inner.every(a => a.kind === 'token')) return inner.map(a => ({ ...a, who: 'subjectController', raw: sentence }));
   }
+  // EDHREC cluster 175 — Nature's Will: "tap all lands that player controls and
+  // untap all lands you control".
+  if (/^tap all lands that player controls and untap all lands you control\.?$/i.test(sentence))
+    return [{ kind: 'tapDamagedPlayerLands', raw: sentence }, { kind: 'untapAll', filter: 'lands', raw: sentence }];
+  // EDHREC cluster 175 — Generous Plunderer: "it deals damage to defending
+  // player equal to the number of artifacts they control".
+  if (/^(?:it|this creature) deals damage to defending player equal to the number of artifacts they control\.?$/i.test(sentence))
+    return [{ kind: 'damageDefenderByArtifacts', raw: sentence }];
+  // EDHREC cluster 175 — Otharri: "Then create a 2/2 red Rebel creature token
+  // that's tapped and attacking for each experience counter you have".
+  { const perExperience = sentence.match(/^(?:then )?create (?:a|an) (.+?) token that'?s tapped and attacking for each (experience|energy) counter you have\.?$/i);
+    if (perExperience) { const token = parseTokenSpec(`create a ${perExperience[1]} token`);
+      if (token) return [{ ...token, attacking: true, tapped: true, amount: 'X', xFrom: { kind: 'playerCounter', counterType: perExperience[2].toLowerCase() }, raw: sentence }]; } }
   // EDHREC cluster 174 — "Then if your library has no cards in it, you win the
   // game." (Jace, Wielder of Mysteries' −8): checked AFTER the draw before it,
   // by the applier (a live CONDITIONAL).
@@ -7577,12 +7595,16 @@ export const parseEffectAtoms = (right) => {
   // (If you do,) <effect>", where "that creature's power" is the sacrificed
   // creature's, read off the gate's record. A "may" pairs with "If you do";
   // an effect that does not read whole refuses the sentence.
-  const sacrificeGate = wholeText.match(/^(you may )?sacrifice another creature(?: you control)?\. (if you do, )?(.+?)\.?$/i);
-  if (sacrificeGate && !!sacrificeGate[1] === !!sacrificeGate[2]) {
+  // EDHREC cluster 175 — and "a Food" / "an artifact" (The Goose Mother): the
+  // gate's filter is the named type, no longer only another creature.
+  const sacrificeGate = wholeText.match(/^(you may )?sacrifice (another creature|an? (?:Food|Treasure|Clue|artifact|creature|enchantment))(?: you control)?\. (if you do, )?(.+?)\.?$/i);
+  if (sacrificeGate && !!sacrificeGate[1] === !!sacrificeGate[3]) {
+    const gateFilter = /^another creature$/i.test(sacrificeGate[2]) ? { filter: 'creature', another: true } : { filter: sacrificeGate[2].replace(/^an? /i, '').toLowerCase(), another: false };
+    sacrificeGate.splice(2, 1);
     const then = parseEffectAtoms(sacrificeGate[3].replace(/\bthat creature['’]s (power|toughness|mana value)\b/gi, "the sacrificed creature's $1"));
     // The gate asks no target: a payoff that names one is refused whole.
     if (then.length && !/\btarget\b/i.test(sacrificeGate[3]) && !then.some(a => a.kind === 'unparsed' || RUNG_ONLY_EFFECT_KINDS.includes(a.kind)))
-      return [{ kind: 'sacrificeGate', optional: !!sacrificeGate[1], filter: 'creature', another: true, then, raw: wholeText }];
+      return [{ kind: 'sacrificeGate', optional: !!sacrificeGate[1], ...gateFilter, then, raw: wholeText }];
     return [{ kind: 'unparsed', raw: wholeText }];
   }
   // EDHREC cluster 140 — Momentous Fall: "You draw cards equal to the
@@ -11989,11 +12011,14 @@ const counterSweepOf = target => {
   const m=String(target||'').trim().replace(/\.$/,'').replace(/[‘’]/g,"'").match(/^each (other )?(.+?)( that entered this turn)?( you control| you don't control| your opponents control)?$/i);
   if(!m)return null;
   const cardTypes=['permanent','artifact','creature','enchantment','planeswalker','land','battle'];
-  const color=m[2].match(/^(white|blue|black|red|green) (.+)$/i),phrase=color?color[2]:m[2];
+  // EDHREC cluster 175 — "each attacking creature you control" (Drana).
+  const attackingQ=/^attacking /i.test(m[2]);
+  const bare=attackingQ?m[2].replace(/^attacking /i,''):m[2];
+  const color=bare.match(/^(white|blue|black|red|green) (.+)$/i),phrase=color?color[2]:bare;
   const words=phrase.toLowerCase().split(/\s+/).map(w=>cardTypes.includes(w.replace(/s$/,''))?w.replace(/s$/,''):w);
   if(!words.length||words.some(w=>!cardTypes.includes(w)&&!CREATURE_TYPES.some(t=>t.toLowerCase()===w)))return null;
   const others=/don't|opponents/i.test(m[4]||'');
-  return {words,own:!!m[4]&&!others,...(others?{others:true}:{}),excludeSelf:!!m[1],enteredThisTurn:!!m[3],color:color?.[1].toLowerCase()};
+  return {words,own:!!m[4]&&!others,...(others?{others:true}:{}),excludeSelf:!!m[1],enteredThisTurn:!!m[3],color:color?.[1].toLowerCase(),...(attackingQ?{attacking:true}:{})};
 };
 export const massDamageFilterOf = (phrase) => {
   const m = String(phrase || '').trim().match(/^each\s+(other\s+)?((?:non-?[a-z]+\s+)*)creatures?(\s+you control|\s+you don'?t control|\s+your opponents control)?$/i);
@@ -14912,6 +14937,25 @@ export const toMutations = (ability, ctx = {}) => {
         });
         break;
       }
+      // EDHREC cluster 175 — Nature's Will: the damaged player's lands tap.
+      case 'tapDamagedPlayerLands': {
+        const seat = ctx.damaged ?? ctx.defender ?? ctx.subjectController;
+        if (!state || !seat || seat === controller || !liveSeats(state).includes(seat)) break;
+        const statics = computeStatics(state);
+        (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && !c.tapped && /\bland\b/i.test(effectiveTypeLine(c, statics)))
+          .forEach(c => out.push({ type: 'TAP_UNTAP_CARD', cardId: c.instanceId, tapped: true }));
+        break;
+      }
+      // EDHREC cluster 175 — Generous Plunderer: damage to the defending
+      // player sized by the artifacts they control.
+      case 'damageDefenderByArtifacts': {
+        const seat = ctx.defender;
+        if (!state || !seat || !liveSeats(state).includes(seat)) break;
+        const statics = computeStatics(state);
+        const n = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bartifact\b/i.test(effectiveTypeLine(c, statics))).length;
+        if (n > 0) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -n, isDamage: true, ...(sourceCard ? { sourceCard } : {}) });
+        break;
+      }
       // EDHREC cluster 174 — Tezzeret's counter when the target has the types.
       case 'counterIfTargetTypes': {
         if (!state || !targetId) break;
@@ -15961,6 +16005,7 @@ export const toMutations = (ability, ctx = {}) => {
             fields.flat().forEach(c => {
               if (c.phasedOut || sweep.excludeSelf && c.instanceId === ctx.sourceCard?.instanceId) return;
               if(sweep.enteredThisTurn && c.enteredTurn!==turnOrdinal(state))return;
+              if(sweep.attacking && !c.attacking)return;
               if(sweep.color && !cardColors(c,statics).has(sweep.color))return;
               const tl = effectiveTypeLine(c,statics).toLowerCase().split(/[\s—–]+/),subtypes=creatureTypeNames(c,statics).map(t=>t.toLowerCase());
               if (sweep.words.every(w => w==='permanent' || tl.includes(w) || subtypes.includes(w))) {
@@ -16049,7 +16094,11 @@ export const toMutations = (ability, ctx = {}) => {
         let power = e.power;
         let toughness = e.toughness;
         if (amount === 'X' || power === 'X' || toughness === 'X') {
-          const x = e.xUnit ? 1 : resolveXAmount(e.xFrom, e.countSeat ? xctxFor(e) : xctx);
+          let x = e.xUnit ? 1 : resolveXAmount(e.xFrom, e.countSeat ? xctxFor(e) : xctx);
+          // EDHREC cluster 175 — Otharri: the experience counter this same
+          // ability just gave counts too.
+          if (e.xFrom?.kind === 'playerCounter' && Number.isFinite(x))
+            x += out.filter(m => m.type === 'ADD_PLAYER_COUNTER' && m.counterType === e.xFrom.counterType && m.target === controller).reduce((n, m) => n + (m.amount || 0), 0);
           if (x === null) break;
           if (x === 0) { logX0(); break; }
           // EDHREC cluster 137 — N per unit of a "for each" count.

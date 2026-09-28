@@ -19,11 +19,15 @@ import { sacrificePreference, drawsPastLibrary, sizedStat, sacrificedSize, WORTH
 
 export const sacrificeGateOf = ability => ability?.effects?.length === 1 && ability.effects[0].kind === 'sacrificeGate' ? ability.effects[0] : null;
 
-const candidatesFor = (state, seat, sourceId) => {
+// EDHREC cluster 175 — the gate names its type ("a Food", The Goose Mother);
+// "another creature" keeps its source out, any other filter may name it.
+const candidatesFor = (state, seat, sourceId, gate = null) => {
   const statics = computeStatics(state);
-  return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && c.instanceId !== sourceId &&
-    /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
+  const word = String(gate?.filter || 'creature').toLowerCase(), another = gate ? gate.another !== false : true;
+  return (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && (!another || c.instanceId !== sourceId) &&
+    new RegExp(`\\b${word}\\b`, 'i').test(effectiveTypeLine(c, statics)));
 };
+const gateNoun = gate => (gate?.another === false ? `a ${gate.filter === 'food' ? 'Food' : gate.filter}` : 'another creature');
 
 const powerOf = (state, c) => Math.max(0, Number(effectiveStats(state, c).power) || 0);
 
@@ -36,7 +40,7 @@ const powerOf = (state, c) => Math.max(0, Number(effectiveStats(state, c).power)
  * that weighs 1 or less (a 1/1, a 2/2 token).
  */
 export const sacrificeGatePick = (state, seat, gate, sourceId) => {
-  const cands = candidatesFor(state, seat, sourceId);
+  const cands = candidatesFor(state, seat, sourceId, gate);
   const prefer = sacrificePreference(gate.then, state, seat);
   if (prefer) {
     const best = [...cands].sort(prefer)[0];
@@ -60,7 +64,7 @@ const finish = (state, item, gate, pickId, ctx) => {
   const seat = item.controller;
   const source = item.card.originalCard || item.card;
   const popped = { ...state, stack: (state.stack || []).filter(i => i.instanceId !== item.instanceId) };
-  const pick = pickId ? candidatesFor(state, seat, source.instanceId).find(c => c.instanceId === pickId) : null;
+  const pick = pickId ? candidatesFor(state, seat, source.instanceId, gate).find(c => c.instanceId === pickId) : null;
   if (!pick) {
     return applyMutations({ ...popped, logHistory: [...popped.logHistory,
       `[Trigger] "${source.name}": ${labelFor(seat)} ${gate.optional ? 'sacrifices nothing' : 'has no other creature to sacrifice'}.`] },
@@ -82,7 +86,7 @@ registerResumer('sacrificeGate', (request, ctx) => ({ decide: () => null,
     if (!declined && (!Array.isArray(ids) || ids.length !== 1 || !(data.candidateIds || []).includes(ids[0]))) return { ...state, pendingResolutionChoice: request };
     // A pick that has left meanwhile is asked again from what remains.
     const source = data.item?.card?.originalCard || data.item?.card;
-    const remaining = candidatesFor(state, data.item.controller, source?.instanceId);
+    const remaining = candidatesFor(state, data.item.controller, source?.instanceId, data.gate);
     if (!declined && !remaining.some(c => c.instanceId === ids[0]) && remaining.length)
       return { ...state, pendingResolutionChoice: { ...request, cards: remaining, answers: [], payload: { ...data, candidateIds: remaining.map(c => c.instanceId) } } };
     return finish(state, data.item, data.gate, declined ? null : ids[0], ctx);
@@ -91,7 +95,7 @@ registerResumer('sacrificeGate', (request, ctx) => ({ decide: () => null,
 export const resolveSacrificeGate = (state, item, gate, ctx = {}) => {
   const seat = item.controller;
   const source = item.card.originalCard || item.card;
-  const cands = candidatesFor(state, seat, source.instanceId);
+  const cands = candidatesFor(state, seat, source.instanceId, gate);
   if (!cands.length || !seatIsHuman(state, seat)) {
     const pick = cands.length ? sacrificeGatePick(state, seat, gate, source.instanceId) : null;
     return { handled: true, state: finish(state, item, gate, pick?.instanceId || null, ctx) };
@@ -99,8 +103,8 @@ export const resolveSacrificeGate = (state, item, gate, ctx = {}) => {
   return { handled: true, state: { ...state, pendingResolutionChoice: {
     type: 'resolutionChoice', kind: 'cards', cards: cands, min: gate.optional ? 0 : 1, max: 1,
     controller: seat, who: seat, audience: seat, sourceCardName: source.name,
-    choiceLabel: gate.optional ? 'you may sacrifice another creature' : 'sacrifice another creature',
-    prompt: `"${source.name}": ${gate.optional ? 'you may sacrifice' : 'sacrifice'} another creature.${sizedStat(gate.then) ? ` X is its ${sizedStat(gate.then)}.` : ''}`,
+    choiceLabel: gate.optional ? `you may sacrifice ${gateNoun(gate)}` : `sacrifice ${gateNoun(gate)}`,
+    prompt: `"${source.name}": ${gate.optional ? 'you may sacrifice' : 'sacrifice'} ${gateNoun(gate)}.${sizedStat(gate.then) ? ` X is its ${sizedStat(gate.then)}.` : ''}`,
     resumeKey: 'sacrificeGate', remainingSeats: [], answers: [],
     payload: { item, gate, candidateIds: cands.map(c => c.instanceId) } } } };
 };
