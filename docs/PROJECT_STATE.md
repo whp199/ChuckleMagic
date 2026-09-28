@@ -8332,3 +8332,11 @@ console buffer is also retained per tab across navigations, so stale errors
 from a previous edit will still be sitting there.
 
 ---
+# Development checkpoint — cluster 194
+
+The [enchanted-player attack rewards milestone](milestones/edhrec-curses-194.md)
+adds the five Curses, grouped attack causes and Gold payments. 12,997 tests
+pass plus one expected failure, with browser, fresh four-seat Practice and
+coverage regression gates passing. This is the first cluster toward 0.42.0;
+continue clusters 195–198 under the standing five-cluster release direction.
+Arbitrary valid Commander support remains incomplete.

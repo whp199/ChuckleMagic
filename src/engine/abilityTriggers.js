@@ -203,6 +203,7 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 166 — Akiri's "a player with one or more equipped
   // creatures", on the per-player event.
   [/^whenever you attack a player with one or more equipped creatures$/i, 'playerAttack'],
+  [/^whenever enchanted player is attacked$/i, 'playerAttack'],
   [/^whenever you attack a player$|^whenever an opponent attacks another one of your opponents$/i, 'playerAttack'],
   [/\battacks\b/i, 'attack'],
   [/\benters?\b/i, 'etb']
@@ -730,6 +731,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 166 — Akiri: a player attacked by one or more equipped creatures.
   if (eventType === 'playerAttack' && /^whenever you attack a player with one or more equipped creatures$/i.test(ability.trigger || ''))
     return subjectController === controller && !!(ctx.equippedAttacker ?? ctx.payload?.equippedAttacker);
+  if (ability.playerAttack === 'enchanted') return eventType === 'playerAttack' && !!ctx.defender && card.attachedToPlayer === ctx.defender;
   if (ability.playerAttack) return eventType === 'playerAttack' && !!ctx.defender &&
     (ability.playerAttack === 'own' ? subjectController === controller :
       subjectController !== controller && ctx.defender !== controller);

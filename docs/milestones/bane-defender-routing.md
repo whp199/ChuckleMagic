@@ -18,3 +18,8 @@ from every seat position, plus split attacks. The anonymous
 `bane-defender-routing` scenario and browser drive reproduce the final combat
 through the table: the exile precedes blockers, the second Plains remains,
 and the combat damage is eleven. Five tests and the browser drive pass.
+
+A subsequent visual replay also shows the opponent's exile pile at two and
+the named departures in the visible game log. The lands sit low in the
+opponent's lane and the other Plains remains, so the change can be subtle.
+This reproduction does not establish what was visible in the original game.

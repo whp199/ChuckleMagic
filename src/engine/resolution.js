@@ -67,6 +67,7 @@ import {apnapSort} from './seats';
 import {resolveUndying} from './undying';
 import {graveyardVariableCandidates} from './graveyardVariable';
 import {effectiveTypeLine} from './replacements';
+import {defenderOf} from './attackers';
 import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveSacrificeRoll} from './sacrificeRoll';
@@ -172,7 +173,7 @@ import { validateAiAction } from '../services/aiValidation';
 import { viewFor, fromView } from './mirror';
 import { matchEffect, getEffectTargetSpec, targetedReanimateSpell, reanimateCandidates } from './effects';
 import {
-  toMutations, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
+  toMutations, enchantedAttackReward, compiledSpellEffects, spellHasNoResolutionEffects, soleSearchSpec, matchesSearchFilter, modeSearchSpec, distributeCountersShape, graveyardVariableSpec,
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
@@ -2184,6 +2185,16 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isAbility&&graveyardTokenCopyShape(card.ability)){
     const copy=graveyardTokenCopySpec(card.originalCard,controller,graveyardTokenCopyShape(card.ability));
     return {handled:true,state:applyMutations(popStack(state),copy?[copy]:[],controller,{...ctx,resolvingCard:null})};
+  }
+  if (card.isTrigger && enchantedAttackReward(card.ability)) {
+    const defender = item.triggerContext?.payload?.defender;
+    const statics = computeStatics(state);
+    const recipients = [controller, ...opponentsOf(state, controller).filter(side =>
+      (state[zoneKey(side, 'Battlefield')] || []).some(c => !c.phasedOut && c.attacking &&
+        defenderOf(state, c, side) === defender && !c.attackingWalkerId && /\bcreature\b/i.test(effectiveTypeLine(c, statics))))];
+    const mutations = recipients.flatMap(side => toMutations({ effects: enchantedAttackReward(card.ability) },
+      { state, controller: side, sourceCard: card.originalCard }));
+    return { handled: true, state: applyMutations(popStack(state), mutations, controller, { ...ctx, resolvingCard: null }) };
   }
   if(card.isTrigger&&annihilatorCount(card.ability)!==null)return resolveAnnihilator(state,item,ctx);
   if(card.isTrigger&&card.sacrificedReturn)return resolveSacrificeReturn(state,item,ctx);

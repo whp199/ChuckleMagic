@@ -6298,7 +6298,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
  * call this unconditionally after its tap-marking.
  */
 export const applyTapPlanSacrifices = (state, tapPlan, side, ctx = {}) => {
-  state=queueTappedTriggers(state,tappedTriggerRecords(state,(tapPlan||[]).filter(t=>!t.preFloated).map(t=>t.instanceId),{forMana:true}));
+  state=queueTappedTriggers(state,tappedTriggerRecords(state,(tapPlan||[]).filter(t=>!t.preFloated&&!t.noTap).map(t=>t.instanceId),{forMana:true}));
   const sacs = (tapPlan || []).filter(t => t.sacrifice);
   // 0.8.1 — and the PAIN riders (Talismans, pain lands): one damage per
   // tapped source whose chosen option carries it, through CHANGE_LIFE so the

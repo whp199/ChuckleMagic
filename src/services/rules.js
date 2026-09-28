@@ -557,7 +557,8 @@ export const getManaProduction = (card, ctx = {}) => {
   const bonus = transformed?.manaBonus || null;
   const bonusAny = Math.max(0, Number(transformed?.manaBonusAny) || 0);
   /** The bundle(s) one tap for `bundle` really yields: scaled, then the triggered additions. */
-  const yieldsOf = (bundle) => {
+  const yieldsOf = (bundle, tapping = true) => {
+    if (!tapping) return [bundle];
     const scaled = factor > 1
       ? MANA_COLORS.reduce((b, c) => ({ ...b, [c]: (bundle[c] || 0) * factor }), { ...bundle })
       : bundle;
@@ -602,6 +603,7 @@ export const getManaProduction = (card, ctx = {}) => {
   const options = [];
 
   let lineIsSelfSac = false;   // set per oracle line, read by pushOption
+  let lineUsesTap = true;
   // 0.8.1 — "{T}: Add {G} or {U}. This artifact deals 1 damage to you."
   // (the Talismans, the pain lands): the damage is a rider on THAT line's
   // options, stamped here so the tap plan can carry it and the appliers
@@ -611,9 +613,10 @@ export const getManaProduction = (card, ctx = {}) => {
   // damage printed in the mana ability itself is paid with its production.
   const pushOption = (bundle, cost = 0, restriction = null) => {
     const pain = linePain;
-    yieldsOf(bundle).forEach(yielded => {
+    yieldsOf(bundle, lineUsesTap).forEach(yielded => {
       if (bundleTotal(yielded) <= 0 && !ctx.includeZeroMana) return;
-      options.push({ bundle: yielded, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}), ...(pain > 0 ? { pain } : {}) });
+      options.push({ bundle: yielded, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}),
+        ...(!lineUsesTap ? { noTap: true } : {}), ...(pain > 0 ? { pain } : {}) });
     });
   };
 
@@ -631,6 +634,7 @@ export const getManaProduction = (card, ctx = {}) => {
   // EDHREC cluster 119 — a Station permanent taps only for the bands it has reached.
   const lines = [...liveStationText(card).split('\n'), ...(transformed?.manaGrants || [])];
   for (const rawLine of lines) {
+    lineIsSelfSac = false; lineUsesTap = true; linePain = 0;
     const line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
     const parts = line.split(':');
     if (parts.length < 2) continue;
@@ -682,7 +686,10 @@ export const getManaProduction = (card, ctx = {}) => {
     // Must be a {T}-activated ability whose effect BEGINS with "Add ..." —
     // anything else (triggered producers, effect-before-add like Deathrite)
     // is not an auto-tappable source.
-    if (!/\{T\}/i.test(activation)) continue;
+    lineUsesTap = /\{T\}/i.test(activation);
+    // Gold sacrifices itself without tapping. Only this supported token
+    // cost may enter the automatic solver without a tap symbol.
+    if (!lineUsesTap && !(ctx.allowTokenSelfSac && card.isToken && /^sacrifice this (?:token|artifact)$/i.test(activation.trim()))) continue;
     // 0.8.2 S13 — three effects that do not BEGIN with "Add", each a real
     // mana ability whose amount is read off the board:
     //   "Choose a color. Add an amount of mana of that color equal to your
@@ -895,7 +902,7 @@ export const getManaProduction = (card, ctx = {}) => {
     // EDHREC — a self-sacrifice option is not the same option as a plain tap
     // for the same mana: a Treasure under Jaheira taps for {G} AND may still be
     // sacrificed for {G}, and the key without the flag kept only the first.
-    const key = `${formatBundle(option.bundle)}|${option.cost}|${option.restriction ? option.restriction.raw : ''}|${option.sacrifice ? 'sac' : ''}`;
+    const key = `${formatBundle(option.bundle)}|${option.cost}|${option.restriction ? option.restriction.raw : ''}|${option.sacrifice ? 'sac' : ''}|${option.noTap ? 'noTap' : ''}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -923,10 +930,10 @@ export const isUsableManaSource = (card, ctx = {}) => {
   if (card.tapped) {
     const preFloated = ctx.allowTapped &&
       Object.values(card.floatingFrom || {}).some(v => v > 0);
-    if (!preFloated) return false;
+    if (!preFloated && !production.options.some(o => o.noTap)) return false;
   }
   if (!production.usableWhileSick && card.summoningSickness &&
-      !hasKeywordWithStatics(card, 'haste', ctx.staticsMap)) {
+      !hasKeywordWithStatics(card, 'haste', ctx.staticsMap) && !production.options.some(o => o.noTap)) {
     return false;
   }
   return true;
@@ -1028,7 +1035,8 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       // floated this bundle. Spending old mana neither produces a new amount
       // nor pays another activation cost. Keep the existing equal-size color
       // conversion UI, but never resize mana already in the pool.
-      options: production.options.map(option=>preFloat?{...option,cost:0,
+      options: production.options.filter(option => preFloat || option.noTap || !card.tapped &&
+        (production.usableWhileSick || !card.summoningSickness || hasKeywordWithStatics(card, 'haste', ctx.staticsMap))).map(option=>preFloat?{...option,cost:0,
         bundle:MANA_COLORS.reduce((n,color)=>n+(option.bundle[color]||0),0)===floatedAmount?option.bundle:preFloat}:option)
     }];
   }).map(src => ({...src,options:src.options.filter(o => manaRestrictionAllows(o.restriction,ctx.spell,src.card,ctx))}))
@@ -1358,6 +1366,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
           // Bookkeeping only: consumers clear floatingFrom on these already
           // tapped cards; this entry never announces another mana ability.
           ...(source.preFloatedOnly ? {preFloated:true} : {}),
+          ...(option.noTap ? {noTap:true} : {}),
           // 0.8.1 — the pain rider, unless this mana was already floated (the
           // float paid the damage when the source was tapped).
           ...(option.pain && !preFloat ? { pain: option.pain } : {}),

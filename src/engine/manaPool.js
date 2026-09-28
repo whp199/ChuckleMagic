@@ -10,7 +10,7 @@ export const applyManaTapPlan = (cards,tapPlan) => {
     if(!entry)return card;
     // Mana already paid for remains in the pool even if an effect untapped
     // its source afterward. Spending it does not activate or tap that source.
-    return {...card,...(entry.preFloated?{}:{tapped:true}),floatingFrom:undefined};
+    return {...card,...(entry.preFloated||entry.noTap?{}:{tapped:true}),floatingFrom:undefined};
   });
 };
 

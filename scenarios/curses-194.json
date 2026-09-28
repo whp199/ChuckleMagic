@@ -1,0 +1,102 @@
+{
+  "name": "curses-194",
+  "note": "An opponent controls the Curse; the attacking player and Curse controller receive its reward.",
+  "turn": 6,
+  "phase": "declareAttackers",
+  "activePlayer": "player",
+  "priority": "player",
+  "seats": [
+    {
+      "id": "player",
+      "kind": "human"
+    },
+    {
+      "id": "ai",
+      "kind": "ai",
+      "personaId": "chandra"
+    },
+    {
+      "id": "ai2",
+      "kind": "ai",
+      "personaId": "jace"
+    },
+    {
+      "id": "ai3",
+      "kind": "ai",
+      "personaId": "liliana"
+    }
+  ],
+  "player": {
+    "battlefield": [
+      "Grizzly Bears",
+      {
+        "name": "Sol Ring",
+        "tapped": true
+      },
+      {
+        "name": "Forest",
+        "tapped": true
+      }
+    ],
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai": {
+    "battlefield": [
+      {
+        "name": "Curse of Opulence",
+        "attachedToPlayer": "ai2"
+      },
+      {
+        "name": "Sol Ring",
+        "tapped": true
+      },
+      {
+        "name": "Forest",
+        "tapped": true
+      }
+    ],
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai2": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  },
+  "ai3": {
+    "library": [
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest",
+      "Forest"
+    ]
+  }
+}

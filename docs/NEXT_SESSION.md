@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.41.0: cluster 194 — enchanted-player
+attack rewards (2026-09-28).** [The milestone](milestones/edhrec-curses-194.md):
+all five Commander 2017 Curses, grouped attack causes for trigger doublers,
+and Gold's sacrifice-without-tapping payment. 12,997 passing tests plus one
+expected failure; browser and four-seat Practice checks pass with zero stalls
+or validator refusals. All four coverage comparisons have no regressions.
+Next: clusters 195–198, then 0.42.0. Prioritize conditional land-entry
+continuations, stun-counter untap replacement, entry-trigger suppression and
+multi-spell exile.
+
 **Release 0.41.0 — Attacks and Echoes (2026-09-28).** [The release
 notes](milestones/attacks-and-echoes-0410.md): clusters 189 (equip timing),
 190 (myriad), 191 (scoped trigger doublers), 192 (annihilator grants) and

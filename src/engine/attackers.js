@@ -47,6 +47,7 @@ import {
 } from '../services/rules';
 import { applyTapPlanSacrifices } from './mutations';
 import { ownerOf } from './ownership';
+import { effectiveTypeLine } from './replacements';
 import { cantAttackItsOwner } from './selfRestrictions';
 import { emitEvent,stackPendingTappedTriggers } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
@@ -574,7 +575,7 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       const nextPool = payManaPool(pool, payment);
       pool = nextPool;
       logs.push((payment.tapPlan || []).length > 0
-        ? `[Attack tax] ${label} taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to attack with "${card.name}".`
+        ? `[Attack tax] ${label} ${payment.tapPlan.some(t => t.noTap) ? 'uses' : 'taps'} ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to attack with "${card.name}".`
         : `[Attack tax] ${label} pays {${tax}} to attack with "${card.name}".`);
       // A stamped Treasure in the plan is consumed here, the 0.7.3-review
       // applier discipline: a solve that may sacrifice must be followed by the
@@ -713,8 +714,13 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
       subtypes: creatureTypeNames(live, declaredStatics).map(t => String(t).toLowerCase()),
       power: effectiveStats(next, live).power, equipped: equippedIds.has(d.card.instanceId), isCommander: !!live.isCommander };
   });
+  // Grouped attack triggers still have creatures attacking as their cause.
+  // Isshin/Wulfgar add one instance per trigger, not one per attacker.
+  const attackCauses = declared.map(d => ({ type: 'attack', controller: side,
+    subject: { ...d.card, typeLine: effectiveTypeLine(d.card, declaredStatics) },
+    payload: { defender: d.defender, walker: !!d.walker } }));
   if (declared.length > 0) {
-    const res = emitEvent(next, { type: 'attackDeclared', controller: side,
+    const res = emitEvent(next, { type: 'attackDeclared', controller: side, causes: attackCauses,
       payload: { attackers: declared.map(d => d.card.instanceId), defenders: [...new Set(declared.map(d => d.defender))], attacks: attackFacts } }, triggerCtx);
     next = res.state; fired.push(...res.fired);
   }
@@ -723,7 +729,9 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     const attackerCount = declared.filter(d => !d.walker && d.defender === defender).length;
     // EDHREC cluster 166 — whether one of them is equipped (Akiri).
     const equippedAttacker = attackFacts.some(a => !a.walker && a.defender === defender && a.equipped);
-    const res = emitEvent(next, { type: 'playerAttack', controller: side, payload: { defender, attackerCount, equippedAttacker } }, triggerCtx);
+    const res = emitEvent(next, { type: 'playerAttack', controller: side,
+      causes: attackCauses.filter(c => !c.payload.walker && c.payload.defender === defender),
+      payload: { defender, attackerCount, equippedAttacker } }, triggerCtx);
     next = res.state; fired.push(...res.fired);
   }
   return { state: stackPendingTappedTriggers(next,{},state.stack), declared: declared.map(d => d.card), refused, fired };

@@ -602,7 +602,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const newPool = payManaPool(updated.aiManaPool, payment);
           updated.aiManaPool = newPool;
           if (payment.tapPlan.length > 0) {
-            logs.push(`[Mana] AI taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cost)}.`);
+            logs.push(`[Mana] AI ${payment.tapPlan.some(t => t.noTap) ? 'uses' : 'taps'} ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cost)}.`);
           }
           // 0.8.2 S14 — life paid for Phyrexian mana, applied with the taps.
           if (payment.lifePaid > 0) {
@@ -1021,7 +1021,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const newPool = payManaPool(updated.aiManaPool, abilityPayment);
         updated.aiManaPool = newPool;
         if (abilityPayment.tapPlan.length > 0) {
-          logs.push(`[Mana] AI taps ${abilityPayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(abilityCost)}${abilityCost.x ? ` (X=${abilityX})` : ''}.`);
+          logs.push(`[Mana] AI ${abilityPayment.tapPlan.some(t => t.noTap) ? 'uses' : 'taps'} ${abilityPayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(abilityCost)}${abilityCost.x ? ` (X=${abilityX})` : ''}.`);
         }
         updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, abilityPayment.tapPlan, 'ai', { tokensData, lifePaid: abilityPayment.lifePaid, deferTappedTriggers:true });
         logs.push(...updated.logHistory);
@@ -1157,7 +1157,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         const newPool = payManaPool(updated.aiManaPool, cyclePayment);
         updated.aiManaPool = newPool;
         if (cyclePayment.tapPlan.length > 0) {
-          logs.push(`[Mana] AI taps ${cyclePayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cycleCost)}.`);
+          logs.push(`[Mana] AI ${cyclePayment.tapPlan.some(t => t.noTap) ? 'uses' : 'taps'} ${cyclePayment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${formatManaCost(cycleCost)}.`);
         }
         updated = applyTapPlanSacrifices({ ...updated, logHistory: [] }, cyclePayment.tapPlan, 'ai', { tokensData, lifePaid: cyclePayment.lifePaid, deferTappedTriggers:true });
         logs.push(...updated.logHistory);

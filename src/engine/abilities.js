@@ -7771,6 +7771,17 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  // One reward for the controller, then the same reward for opponents who
+  // are still attacking the enchanted player when the ability resolves.
+  const sharedAttack = wholeText.match(/^(.+)\.\s+Each opponent attacking that player does the same\.?$/i);
+  if (sharedAttack) {
+    const effects = parseEffectAtoms(sharedAttack[1]);
+    if (effects.length === 1 && ['draw', 'life', 'token'].includes(effects[0].kind) &&
+        (!effects[0].who || effects[0].who === 'you') && !effects[0].target)
+      return [{ kind: 'enchantedAttackReward', effects, raw: wholeText }];
+  }
+  if (/^untap all nonland permanents you control\. Each opponent attacking that player untaps all nonland permanents they control\.?$/i.test(wholeText))
+    return [{ kind: 'enchantedAttackReward', effects: [{ kind: 'untapAll', filter: 'nonland permanents' }], raw: wholeText }];
   // EDHREC cluster 147 — "Repeat the following process X times. Each
   // opponent loses 3 life unless …" (Torment of Hailfire): one punisher, X rounds.
   const repeatedPunisher = repeatedPunisherOf(wholeText);
@@ -9824,6 +9835,7 @@ const classifyClause = (clause, card, index) => {
       ...(/^when this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps$/i.test(split?.trigger || '')
         ? { entersOrOpponentDraw: { exceptFirstOfDrawStep: true } } : {}),
       ...(/^whenever you attack a player$/i.test(split?.trigger || '') ? { playerAttack: 'own' } : {}),
+      ...(/^whenever enchanted player is attacked$/i.test(split?.trigger || '') ? { playerAttack: 'enchanted' } : {}),
       ...(/^whenever an opponent attacks another one of your opponents$/i.test(split?.trigger || '') ? { playerAttack: 'opponent' } : {}),
       ...(/^whenever a goaded creature attacks$/i.test(split?.trigger || '') ? { goadedAttack: true } : {}),
       // EDHREC cluster 125 — Giggling Skitterspike's three-event compound.
@@ -11527,6 +11539,7 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  * because this used to live inline in compiledSpellEffects alone.
  */
 const RUNG_ONLY_EFFECT_KINDS = [
+  'enchantedAttackReward',
   // EDHREC cluster 153 — the defending player's exile choice (Bane of Bala
   // Ged) and Hellcarver Demon's free casts: answered by their rungs.
   'defenderExiles', 'castExiledThisWayFree',
@@ -13723,7 +13736,11 @@ export const soleDamagedPlayerImpulse = (ability) => {
   return { tokens, amount: effects[at].amount || 1, verb: window.verb || 'cast', duration: window.duration || 'endOfTurn', free: !!window.free };
 };
 
+export const enchantedAttackReward = ability => ability?.kind === 'triggered' && ability.playerAttack === 'enchanted' &&
+  ability.effects?.length === 1 && ability.effects[0].kind === 'enchantedAttackReward' ? ability.effects[0].effects : null;
+
 export const decisionServedTrigger = (ability) => {
+  if (enchantedAttackReward(ability)) return true;
   if (ability?.keyword === 'myriad') return true;
   // EDHREC cluster 141 — "that much" of an event that carries no number
   // (Ingenious Artillerist) is served by no rung, whatever its shape.

@@ -5873,8 +5873,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         updated=queueTappedTriggers(updated,collectTappedTriggers(prev,updated,{forMana:true}));
         const newPool = payManaPool(prev.playerManaPool, payment);
         updated.playerManaPool = newPool;
-        if (payment.tapPlan.length > 0) {
-          logs.push(`[Mana] PLAYER taps ${payment.tapPlan.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}${cost?.x ? ` (X=${xValue})` : ''}.`);
+        const newTaps = payment.tapPlan.filter(t => !t.preFloated && !t.noTap);
+        if (newTaps.length > 0) {
+          logs.push(`[Mana] PLAYER taps ${newTaps.map(t => `"${t.name}"`).join(', ')} to pay ${cost ? formatManaCost(cost) : ''}${cost?.x ? ` (X=${xValue})` : ''}.`);
         }
         // 0.7.3 S5 — solver-consumed sources (a Treasure's self-sacrifice)
         // join the additional-cost sacrifices below: through the one applier,

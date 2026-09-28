@@ -220,6 +220,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (Array.isArray(mods.imprintedColors)) card.imprintedColors = [...mods.imprintedColors];
   if (mods.imprintedName) card.imprintedName = mods.imprintedName;
   if (mods.chosenPlayer) card.chosenPlayer = mods.chosenPlayer;
+  if (isSeatId(mods.attachedToPlayer)) card.attachedToPlayer = mods.attachedToPlayer;
   if (mods.unearthed?.id) card.unearthed={...mods.unearthed};
   if (mods.putHaste) card.putHaste=true;
   if (typeof mods.putId==='string') card.putId=mods.putId;
@@ -824,6 +825,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.isToken) { mods.isToken = true; mods.tokenCopy = copyCharacteristics(card); }
     if(card.copyOriginal&&!card.temporaryCopy)mods.permanentCopy={...copyCharacteristics(card),
       copyOriginal:card.copyOriginal,cloneOf:card.cloneOf,printedName:card.printedName};
+    if (isSeatId(card.attachedToPlayer)) mods.attachedToPlayer = card.attachedToPlayer;
     if (card.permanentKeywords?.length) mods.permanentKeywords = [...card.permanentKeywords];
     if (card.permanentAddedTypes?.length) mods.permanentAddedTypes = [...card.permanentAddedTypes];
     if (card.bestowed) mods.bestowed = true;
