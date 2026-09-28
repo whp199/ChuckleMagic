@@ -45,6 +45,9 @@ export const matchesCounterFilter = (item, filter = { any:true }, state = null, 
   if (filter.controllerGraveyardCap && !withinControllerGraveyard(state, card, item.controller)) return false;
   // EDHREC — "spell with mana value N" (Mental Misstep): an exact mana value.
   if (filter.mvExact !== undefined && spellManaValue(card) !== filter.mvExact) return false;
+  // EDHREC cluster 177 — "with mana value 4 or greater" (Disdainful Stroke).
+  if (filter.mvMin !== undefined && spellManaValue(card) < filter.mvMin) return false;
+  if (filter.mvMax !== undefined && spellManaValue(card) > filter.mvMax) return false;
   if (filter.any) return true;
   const typeLine = String(card.typeLine || '').toLowerCase();
   if (filter.include) return filter.include.some(t => typeLine.includes(t));

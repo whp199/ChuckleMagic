@@ -1153,6 +1153,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //   ADD_CAST_LOCK      Single Combat's lock on every player until the end
       //                      of its caster's next turn (EDHREC cluster 155), the
       //                      compiled atom's emission on the same terms.
+      //   FORBID_ATTACKS_THIS_TURN  Orim's Chant kicked: no creature attacks
+      //                      this turn (EDHREC cluster 177), the compiled atom's
+      //                      emission on the same terms.
       //   ADD_END_STEP       turn structure is the engine's alone (0.7.19,
       //                      Y'shtola's named registry entry emits it); a
       //                      model minting extra steps would let one bad

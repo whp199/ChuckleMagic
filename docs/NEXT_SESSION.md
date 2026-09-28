@@ -9,6 +9,17 @@ failure across 699 files. The fixed audit reads 981/1,000 and 1,791/1,823.
 The live top 3,000 reads 2,599/3,000 and 5,091/5,916. Publication status is
 in release/STATUS-0.37.0.md. Next: clusters 174–178 → 0.38.0.
 
+**Development checkpoint after 0.37.0: cluster 177 — spell sentences
+(2026-09-28).** [The milestone](milestones/edhrec-spells-177.md): Price of
+Progress, Disdainful Stroke's mana-value bound, Loran's Escape, Blacksmith's
+Skill, Chart a Course, Beacon of Immortality, Gift of the Viper, Orim's
+Chant (one player's cast lock, the kicked attack ban) and Temur Battle
+Rage's Ferocious rider.
+
+Validation: 12,796 passing tests plus one expected failure across 703 files
+(10 new). The fixed audit reads 981/1,000 and 1,791/1,823; the live top
+3,000 reads 2,615/3,000 and 5,119/5,916. Drive: scripts/drive-spells-177.mjs.
+
 **Development checkpoint after 0.37.0: cluster 176 — casting permissions
 and board statics (2026-09-28).** [The milestone](milestones/edhrec-permissions-176.md):
 top-of-library casting (One with the Multiverse, Traveling Chocobo), flash

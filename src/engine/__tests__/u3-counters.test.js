@@ -97,9 +97,9 @@ describe('what it refuses', () => {
   });
 
   it('refuses a restriction it does not know', () => {
-    refuses('Weird', 'Counter target spell with mana value 3 or less.');
     // ("Counter target multicolored spell." is read since EDHREC cluster 130 —
-    // Null Elemental Blast, edhrec-modal-130.)
+    // Null Elemental Blast, edhrec-modal-130; "… with mana value 3 or less"
+    // since cluster 177 — Disdainful Stroke's bound, edhrec-spells-177.)
     refuses('Weirder', 'Counter target spell with a single target.');
   });
 

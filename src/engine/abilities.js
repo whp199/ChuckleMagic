@@ -4839,6 +4839,12 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 174 — "Untap up to one target creature" (Tyvar, Jubilant
   // Brawler): the untap, none a legal choice.
   { re: /^(tap|untap) up to one target (.+?)\.?$/i, build: (m) => ({ kind: 'tapTarget', untap: /untap/i.test(m[1]), target: m[2].trim(), targetMin: 0 }) },
+  // EDHREC cluster 177 — "If it's an artifact creature, it gets +2/+2 until
+  // end of turn" (Blacksmith's Skill): the same target, with every type.
+  { re: /^if it'?s an? (artifact creature|artifact|creature), it gets ([+-]\d+)\/([+-]\d+) until end of turn\.?$/i,
+    build: (m) => ({ kind: 'pumpIfTargetTypes', types: m[1].toLowerCase().split(/\s+/), power: Number(m[2]), toughness: Number(m[3]) }) },
+  // EDHREC cluster 177 — "Double target player's life total" (Beacon of Immortality).
+  { re: /^double target player'?s life total\.?$/i, build: () => ({ kind: 'doubleLife', target: 'player' }) },
   // EDHREC cluster 174 — "If it's an artifact creature, put a +1/+1 counter on
   // it" (Tezzeret, Cruel Captain's 0): the same target, when it has every type.
   { re: /^if it'?s an? (artifact creature|artifact|creature|land creature|enchantment creature), put (a|an|one|two) ([\w+/-]+) counters? on it\.?$/i,
@@ -6537,6 +6543,8 @@ export const conditionDescription = (condition) => {
   }
   if (condition.kind === 'castSelf') return 'it was not cast';
   if (condition.kind === 'libraryEmpty') return 'your library has no cards in it';
+  if (condition.kind === 'notAttackedThisTurn') return 'you did not attack this turn';
+  if (condition.kind === 'kicked') return 'this spell was kicked';
   if (condition.kind === 'exiledCardType') return `the exiled card was a ${condition.type} card`;
   if (condition.kind === 'countAtLeast') return condition.phrase;
   if (condition.kind === 'selfTapped') return 'it is tapped';
@@ -6581,6 +6589,10 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (!condition) return false;
   // EDHREC cluster 174 — "if your library has no cards in it".
   if (condition.kind === 'libraryEmpty') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).length === 0;
+  // EDHREC cluster 177 — "If this spell was kicked, …" (Orim's Chant).
+  if (condition.kind === 'kicked') return !!sourceCard?.isKicked;
+  // EDHREC cluster 177 — "unless you attacked this turn" (Chart a Course).
+  if (condition.kind === 'notAttackedThisTurn') return !!state && !(Number(state.attackedWithThisTurn?.[asSeat(controller, 'ai')]) > 0);
   // EDHREC cluster 60 — the exiled card is the rung's to know (resolution.js
   // resolveGraveyardExile); read anywhere else, the condition does not hold.
   if (condition.kind === 'exiledCardType') return false;
@@ -6767,6 +6779,30 @@ const parseSentence = (sentence, depth = 0) => {
   if (jewel && Number.isSafeInteger(toCount(jewel[1])) && toCount(jewel[1]) > 0)
     return [{ kind: 'draw', amount: toCount(jewel[1]), who: 'subjectController', raw: sentence }, { kind: 'passSelf', raw: sentence }];
   if(/^put your commander into your hand from the command zone\.?$/i.test(sentence))return [{kind:'commanderToHand',raw:sentence}];
+  // EDHREC cluster 177 — "Then discard a card unless you attacked this turn" (Chart a Course).
+  if (/^then discard a card unless you attacked this turn\.?$/i.test(sentence))
+    return [{ kind: 'conditional', condition: { kind: 'notAttackedThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
+  // EDHREC cluster 177 — Orim's Chant: "Target player can't cast spells this
+  // turn", and its kicker rider "creatures can't attack this turn" (any rider
+  // the kicker gates that is not an "instead" is read the same way).
+  if (/^target player can['’]t cast spells this turn\.?$/i.test(sentence)) return [{ kind: 'forbidPlayerCasts', target: 'player', raw: sentence }];
+  if (/^creatures can['’]t attack this turn\.?$/i.test(sentence)) return [{ kind: 'forbidAttacksThisTurn', raw: sentence }];
+  { const kicked = sentence.match(/^if this spell was kicked, (.+)$/i);
+    if (kicked && !/\binstead\b/i.test(kicked[1])) {
+      const rider = parseSentence(kicked[1].charAt(0).toUpperCase() + kicked[1].slice(1), depth + 1);
+      if (rider.length && !rider.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind: 'kicked' }, then: rider, raw: sentence }];
+    } }
+  // EDHREC cluster 177 — Temur Battle Rage's Ferocious rider: "That creature
+  // also gains trample until end of turn if you control a creature with power
+  // 4 or greater" — the same target, while the condition holds.
+  { const also = sentence.match(/^that creature also gains (.+?) until end of turn if you control (.+?)\.?$/i);
+    const parsed = also && parseKeywordList(also[1]), condition = also && parseControlCondition(also[2]);
+    if (parsed && condition) return [{ kind: 'conditional', condition, then: [{ kind: 'targetGrant', target: 'creature', keywords: parsed.keywords, protection: parsed.protection }], raw: sentence }]; }
+  // EDHREC cluster 177 — "Target artifact or creature gains hexproof and
+  // indestructible until end of turn" (Loran's Escape).
+  { const either = sentence.match(/^target (artifact or creature|creature or artifact) gains (.+?) until end of turn\.?$/i);
+    const parsed = either && parseKeywordList(either[2]);
+    if (parsed) return [{ kind: 'targetGrant', target: either[1].toLowerCase(), keywords: parsed.keywords, protection: parsed.protection, raw: sentence }]; }
   // EDHREC cluster 147 — the punishers (engine/punisherParse.js): "… loses N
   // life unless they discard a card", and one per counter (Rottenmouth Viper).
   const punisher = punisherAtomOf(sentence) || perCounterPunisherOf(sentence);
@@ -7156,8 +7192,9 @@ const parseSentence = (sentence, depth = 0) => {
     } }
   // EDHREC cluster 173 — Sunspine Lynx: "it deals damage to each player equal
   // to the number of nonbasic lands that player controls".
-  if (/^(?:it|this creature) deals damage to each player equal to the number of nonbasic lands that player controls\.?$/i.test(sentence))
-    return [{ kind: 'damageEachPlayerNonbasics', raw: sentence }];
+  // EDHREC cluster 177 — and "twice the number" under any subject (Price of Progress).
+  { const nonbasics = sentence.match(/^(?:it|this creature|[A-Z][^.]*?) deals damage to each player equal to (twice )?the number of nonbasic lands that player controls\.?$/);
+    if (nonbasics) return [{ kind: 'damageEachPlayerNonbasics', ...(nonbasics[1] ? { multiplier: 2 } : {}), raw: sentence }]; }
   // EDHREC cluster 158 — Suture Priest and Blood Seeker: "you may have that
   // player lose 1 life" — the event's player, at the controller's option.
   // …and the plain "that player loses 2 life" as the head of a compound
@@ -7169,6 +7206,12 @@ const parseSentence = (sentence, depth = 0) => {
     const inner = parseSentence(`create ${thatPlayerCreates[1]}`, depth + 1);
     if (inner.length && inner.every(a => a.kind === 'token')) return inner.map(a => ({ ...a, who: 'subjectController', raw: sentence }));
   }
+  // EDHREC cluster 177 — "Put a +1/+1 counter, a reach counter, and a
+  // deathtouch counter on target creature" (Gift of the Viper): one target,
+  // several kinds.
+  { const multi = sentence.match(/^put (a [\w+/-]+ counter(?:, a [\w+/-]+ counter)*,? and a [\w+/-]+ counter) on target creature\.?$/i);
+    if (multi) { const kinds = [...multi[1].matchAll(/a ([\w+/-]+) counter/gi)].map(k => k[1].toLowerCase());
+      return kinds.map(k => ({ kind: 'counter', amount: 1, counterType: k, target: 'target creature', raw: sentence })); } }
   // EDHREC cluster 175 — Nature's Will: "tap all lands that player controls and
   // untap all lands you control".
   if (/^tap all lands that player controls and untap all lands you control\.?$/i.test(sentence))
@@ -8664,6 +8707,10 @@ const parseCounterFilter = (what) => {
   // EDHREC — "spell with mana value N" (Mental Misstep): an exact mana value.
   const mv = t.match(/^spell with mana value (\d+)$/);
   if (mv) return { any: true, mvExact: Number(mv[1]) };
+  // EDHREC cluster 177 — "spell with mana value 4 or greater" (Disdainful
+  // Stroke) and "… 2 or less" (Spell Snare's kin).
+  const mvBound = t.match(/^spell with mana value (\d+) or (greater|less)$/);
+  if (mvBound) return { any: true, ...(mvBound[2] === 'greater' ? { mvMin: Number(mvBound[1]) } : { mvMax: Number(mvBound[1]) }) };
   const m = t.match(/^(.+?)\s+spell$/);
   if (!m) return null;
   const parts = m[1].split(/,|\bor\b/).map(s => s.trim()).filter(Boolean);
@@ -11706,6 +11753,9 @@ const TARGETING_KINDS = {
   // EDHREC cluster 123 — Vraska's −9 aims at a player (an opponent, by any
   // sensible policy; the rules allow any player).
   poisonToNine: () => ({ zone: 'players', hint: 'player', legal: () => false, poisonToNine: true }),
+  // EDHREC cluster 177 — Beacon of Immortality's and Orim's Chant's player.
+  doubleLife: () => ({ zone: 'players', hint: 'player', legal: () => false, beneficialTarget: true }),
+  forbidPlayerCasts: () => ({ zone: 'players', hint: 'opponent', legal: () => false }),
   // EDHREC cluster 122 — "Target player takes an extra turn after this one"
   // aims at a PLAYER, any player (the caster is the usual choice).
   extraTurn: e => e.who === 'target' ? { zone: 'players', hint: 'player to take the extra turn', legal: () => false, extraTurn: true } : null,
@@ -14933,7 +14983,7 @@ export const toMutations = (ability, ctx = {}) => {
         const statics = computeStatics(state);
         liveSeats(state).forEach(seat => {
           const n = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bland\b/i.test(effectiveTypeLine(c, statics)) && !/\bbasic\b/i.test(effectiveTypeLine(c, statics))).length;
-          if (n > 0) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -n, isDamage: true, ...(sourceCard ? { sourceCard } : {}) });
+          if (n > 0) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -n * (e.multiplier || 1), isDamage: true, ...(sourceCard ? { sourceCard } : {}) });
         });
         break;
       }
@@ -14954,6 +15004,30 @@ export const toMutations = (ability, ctx = {}) => {
         const statics = computeStatics(state);
         const n = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bartifact\b/i.test(effectiveTypeLine(c, statics))).length;
         if (n > 0) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -n, isDamage: true, ...(sourceCard ? { sourceCard } : {}) });
+        break;
+      }
+      // EDHREC cluster 177 — Blacksmith's Skill's pump when the target has the types.
+      case 'pumpIfTargetTypes': {
+        if (!state || !targetId) break;
+        const hit = findPermanent(state, targetId);
+        const tl = hit ? effectiveTypeLine(hit.card, computeStatics(state)).toLowerCase() : '';
+        if (hit && e.types.every(t => new RegExp(`\\b${t}\\b`).test(tl))) out.push({ type: 'GRANT_TEMP', cardIds: [targetId], tempPower: e.power, tempToughness: e.toughness, flags: [], protection: [] });
+        break;
+      }
+      // EDHREC cluster 177 — Orim's Chant: the target player alone is locked.
+      case 'forbidPlayerCasts': {
+        const seat = state && liveSeats(state).includes(targetId) ? targetId : null;
+        if (seat) out.push({ type: 'FORBID_OPPONENT_CASTS_THIS_TURN', controller, lockedSeat: seat, scope: 'spells', sourceName: sourceCard?.name || null });
+        break;
+      }
+      case 'forbidAttacksThisTurn':
+        out.push({ type: 'FORBID_ATTACKS_THIS_TURN', sourceName: sourceCard?.name || null });
+        break;
+      // EDHREC cluster 177 — Beacon of Immortality: the player gains their life total.
+      case 'doubleLife': {
+        const seat = state && liveSeats(state).includes(targetId) ? targetId : controller;
+        const life = state?.[zoneKey(asSeat(seat, 'ai'), 'Life')];
+        if (Number.isFinite(life) && life > 0) out.push({ type: 'CHANGE_LIFE', target: seat, amount: life });
         break;
       }
       // EDHREC cluster 174 — Tezzeret's counter when the target has the types.
@@ -16690,6 +16764,9 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.kind === 'untapIt' && ctx.subject?.instanceId && !targetId && state &&
             allOf(state, 'Battlefield').some(c => c.instanceId === ctx.subject.instanceId && !c.phasedOut && c.tapped))
           out.push({ type: 'TAP_UNTAP_CARD', cardId: ctx.subject.instanceId, tapped: false });
+        // EDHREC cluster 177 — Gift of the Viper: "Untap it" — the spell's own target.
+        if (e.kind === 'untapIt' && targetId && state && findPermanent(state, targetId)?.card?.tapped)
+          out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: false });
         break;
       }
       // EDHREC cluster 167 — "it gets +2/+0 and gains haste until end of turn"

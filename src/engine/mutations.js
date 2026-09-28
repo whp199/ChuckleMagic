@@ -2770,10 +2770,23 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'FORBID_OPPONENT_CASTS_THIS_TURN': {
           const seat = asSeat(mut.controller || controller, 'player');
           const scope = ['noncreature', 'creature'].includes(mut.scope) ? mut.scope : 'spells';
+          // EDHREC cluster 177 — Orim's Chant locks ONE player: a self lock on that seat.
+          if (mut.lockedSeat) {
+            updated.castLockThisTurn = [...(updated.castLockThisTurn || []), { seat: mut.lockedSeat, self: true, scope, source: mut.sourceName || null }];
+            logs.push(`${labelFor(mut.lockedSeat)} can't cast spells this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+            break;
+          }
           updated.castLockThisTurn = [...(updated.castLockThisTurn || []), { seat, scope, source: mut.sourceName || null }];
           logs.push(`${labelFor(seat)}'s opponents can't cast ${scope === 'spells' ? '' : `${scope} `}spells this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
           break;
         }
+
+        // EDHREC cluster 177 — Orim's Chant kicked: no creature attacks this
+        // turn (computeStatics marks every creature; the turn change clears it).
+        case 'FORBID_ATTACKS_THIS_TURN':
+          updated.noAttacksThisTurn = { source: mut.sourceName || null };
+          logs.push(`Creatures can't attack this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+          break;
 
         case 'ADD_COMBAT_PHASE': {
           // EDHREC cluster 61 — "after this phase / this main phase / the

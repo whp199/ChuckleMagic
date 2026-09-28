@@ -2698,6 +2698,11 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       }
     }
   }
+  // EDHREC cluster 177 — Orim's Chant kicked: "creatures can't attack this turn".
+  if(state?.noAttacksThisTurn)for(const side of seatsOf(state))for(const c of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
+    const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||state.noAttacksThisTurn.source||'this turn';
+  }
   // EDHREC cluster 132 — Void Winnower: "Your opponents can't block with
   // creatures with even mana values." A face-down creature or a token that
   // copies nothing has mana value 0, which is even.
