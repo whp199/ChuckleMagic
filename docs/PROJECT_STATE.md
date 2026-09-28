@@ -1,13 +1,14 @@
 # ChuckleMagic — Project State
 
-**Release 0.39.0 — Depths and Deals (2026-09-28).** [The release
-notes](milestones/depths-and-deals-0390.md): clusters 179 (state, departure
-and self-sacrifice triggers), 180 (colour, count, tax and lord statics), 181
-(wheels, taxes and mass damage), 182 (activated abilities) and 183 (combat
-and step payoffs). Validation: 12,851 passing tests plus one expected
-failure across 709 files. The fixed audit reads 981/1,000 and 1,792/1,823.
-The live top 3,000 reads 2,630/3,000 and 5,173/5,916. Publication status is
-in release/STATUS-0.39.0.md. Next: clusters 184–188 → 0.40.0.
+**Release 0.40.0 — Cages and Councils (2026-09-28).** [The release
+notes](milestones/cages-and-councils-0400.md): clusters 184 (locks,
+restrictions and free casts), 185 (watchers and counters), 186 (activated
+abilities), 187 (spell sentences) and 188 (graveyard and equip
+permissions). Validation: 12,885 passing tests plus one expected failure
+across 714 files. The fixed audit reads 981/1,000 and 1,792/1,823. The live
+top 3,000 reads 2,641/3,000 and 5,202/5,916. Publication status is in
+release/STATUS-0.40.0.md. Next: the owner decides (0.40.0 was the authorized
+stop).
 
 **Development checkpoint after 0.39.0: cluster 188 — graveyard and equip
 permissions (2026-09-28).** [The milestone](milestones/edhrec-permissions-188.md):
@@ -56,6 +57,15 @@ Dracogenesis, Rooftop Storm.
 Validation: 12,859 passing tests plus one expected failure across 710 files
 (7 new). The fixed audit reads 981/1,000 and 1,792/1,823; the live top
 3,000 reads 2,635/3,000 and 5,181/5,916. Drive: scripts/drive-locks-184.mjs.
+
+**Release 0.39.0 — Depths and Deals (2026-09-28).** [The release
+notes](milestones/depths-and-deals-0390.md): clusters 179 (state, departure
+and self-sacrifice triggers), 180 (colour, count, tax and lord statics), 181
+(wheels, taxes and mass damage), 182 (activated abilities) and 183 (combat
+and step payoffs). Validation: 12,851 passing tests plus one expected
+failure across 709 files. The fixed audit reads 981/1,000 and 1,792/1,823.
+The live top 3,000 reads 2,630/3,000 and 5,173/5,916. Publication status is
+in release/STATUS-0.39.0.md. Next: clusters 184–188 → 0.40.0.
 
 **Development checkpoint after 0.38.0: cluster 183 — combat and step
 payoffs (2026-09-28).** [The milestone](milestones/edhrec-payoffs-183.md):
