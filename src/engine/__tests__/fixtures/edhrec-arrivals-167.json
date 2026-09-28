@@ -1,0 +1,510 @@
+{
+  "note": "EDHREC cluster 167 — entering and dying qualifiers: real Scryfall oracle text via scripts/lib/deck-source.mjs.",
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Enduring Courage",
+      "typeLine": "Enchantment Creature — Dog Glimmer",
+      "rulesText": "Whenever another creature you control enters, it gets +2/+0 and gains haste until end of turn.\nWhen Enduring Courage dies, if it was a creature, return it to the battlefield under its owner's control. It's an enchantment. (It's not a creature.)",
+      "manaCost": "{2}{R}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Guide of Souls",
+      "typeLine": "Creature — Human Cleric",
+      "rulesText": "Whenever another creature you control enters, you gain 1 life and get {E} (an energy counter).\nWhenever you attack, you may pay {E}{E}{E}. When you do, put two +1/+1 counters and a flying counter on target attacking creature. It becomes an Angel in addition to its other types.",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Aethersquall Ancient",
+      "typeLine": "Creature — Leviathan",
+      "rulesText": "Flying\nAt the beginning of your upkeep, you get {E}{E}{E} (three energy counters).\nPay eight {E}: Return all other creatures to their owners' hands. Activate only as a sorcery.",
+      "manaCost": "{5}{U}{U}",
+      "cmc": 7,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Amulet of Vigor",
+      "typeLine": "Artifact",
+      "rulesText": "Whenever a permanent you control enters tapped, untap it.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Intruder Alarm",
+      "typeLine": "Enchantment",
+      "rulesText": "Creatures don't untap during their controllers' untap steps.\nWhenever a creature enters, untap all creatures.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Junk Winder",
+      "typeLine": "Creature — Serpent",
+      "rulesText": "Affinity for tokens (This spell costs {1} less to cast for each token you control.)\nWhenever a token you control enters, tap target nonland permanent an opponent controls. It doesn't untap during its controller's next untap step.",
+      "manaCost": "{5}{U}{U}",
+      "cmc": 7,
+      "power": "5",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Affinity"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Hero's Blade",
+      "typeLine": "Artifact — Equipment",
+      "rulesText": "Equipped creature gets +3/+2.\nWhenever a legendary creature you control enters, you may attach this Equipment to it.\nEquip {4} ({4}: Attach to target creature you control. Equip only as a sorcery.)",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Equip"
+      ],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Thornbite Staff",
+      "typeLine": "Kindred Artifact — Shaman Equipment",
+      "rulesText": "Equipped creature has \"{2}, {T}: This creature deals 1 damage to any target\" and \"Whenever a creature dies, untap this creature.\"\nWhenever a Shaman creature enters, you may attach this Equipment to it.\nEquip {4}",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Equip"
+      ],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Lord Skitter, Sewer King",
+      "typeLine": "Legendary Creature — Rat Noble",
+      "rulesText": "Whenever another Rat you control enters, exile up to one target card from an opponent's graveyard.\nAt the beginning of combat on your turn, create a 1/1 black Rat creature token with \"This token can't block.\"",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Luminous Broodmoth",
+      "typeLine": "Creature — Insect",
+      "rulesText": "Flying\nWhenever a creature you control without flying dies, return it to the battlefield under its owner's control with a flying counter on it.",
+      "manaCost": "{2}{W}{W}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Necroskitter",
+      "typeLine": "Creature — Elemental",
+      "rulesText": "Wither (This deals damage to creatures in the form of -1/-1 counters.)\nWhenever a creature an opponent controls with a -1/-1 counter on it dies, you may return that card to the battlefield under your control.",
+      "manaCost": "{1}{B}{B}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Wither"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Chainer, Nightmare Adept",
+      "typeLine": "Legendary Creature — Human Minion",
+      "rulesText": "Discard a card: You may cast a creature spell from your graveyard this turn. Activate only once each turn.\nWhenever a nontoken creature you control enters, if you didn't cast it from your hand, it gains haste until your next turn.",
+      "manaCost": "{2}{B}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B",
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Wilhelt, the Rotcleaver",
+      "typeLine": "Legendary Creature — Zombie Warrior",
+      "rulesText": "Whenever another Zombie you control dies, if it didn't have decayed, create a 2/2 black Zombie creature token with decayed. (It can't block. When it attacks, sacrifice it at end of combat.)\nAt the beginning of your end step, you may sacrifice a Zombie. If you do, draw a card.",
+      "manaCost": "{2}{U}{B}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B",
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Massacre Girl, Known Killer",
+      "typeLine": "Legendary Creature — Human Assassin",
+      "rulesText": "Menace\nCreatures you control have wither. (They deal damage to creatures in the form of -1/-1 counters.)\nWhenever a creature an opponent controls dies, if its toughness was less than 1, draw a card.",
+      "manaCost": "{2}{B}{B}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Menace"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Meren of Clan Nel Toth",
+      "typeLine": "Legendary Creature — Human Shaman",
+      "rulesText": "Whenever another creature you control dies, you get an experience counter.\nAt the beginning of your end step, choose target creature card in your graveyard. If that card's mana value is less than or equal to the number of experience counters you have, return it to the battlefield. Otherwise, put it into your hand.",
+      "manaCost": "{2}{B}{G}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B",
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Liesa, Forgotten Archangel",
+      "typeLine": "Legendary Creature — Angel",
+      "rulesText": "Flying, lifelink\nWhenever another nontoken creature you control dies, return that card to its owner's hand at the beginning of the next end step.\nIf a creature an opponent controls would die, exile it instead.",
+      "manaCost": "{2}{W}{W}{B}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Lifelink"
+      ],
+      "colors": [
+        "B",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Unstoppable Slasher",
+      "typeLine": "Creature — Zombie Assassin",
+      "rulesText": "Deathtouch\nWhenever this creature deals combat damage to a player, they lose half their life, rounded up.\nWhen this creature dies, if it had no counters on it, return it to the battlefield tapped under its owner's control with two stun counters on it.",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Deathtouch"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Serra Angel",
+      "typeLine": "Creature — Angel",
+      "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Isamaru, Hound of Konda",
+      "typeLine": "Legendary Creature — Dog",
+      "rulesText": "",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_20",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_21",
+      "owner": "player",
+      "name": "Diregraf Ghoul",
+      "typeLine": "Creature — Zombie",
+      "rulesText": "This creature enters tapped.",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_22",
+      "owner": "player",
+      "name": "Pack Rat",
+      "typeLine": "Creature — Rat",
+      "rulesText": "Pack Rat's power and toughness are each equal to the number of Rats you control.\n{2}{B}, Discard a card: Create a token that's a copy of this creature.",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": "*",
+      "toughness": "*",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_23",
+      "owner": "player",
+      "name": "Fauna Shaman",
+      "typeLine": "Creature — Elf Shaman",
+      "rulesText": "{G}, {T}, Discard a creature card: Search your library for a creature card, reveal it, put it into your hand, then shuffle.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_24",
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_25",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_26",
+      "owner": "player",
+      "name": "Llanowar Elves",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_27",
+      "owner": "player",
+      "name": "Dismal Backwater",
+      "typeLine": "Land",
+      "rulesText": "This land enters tapped.\nWhen this land enters, you gain 1 life.\n{T}: Add {U} or {B}.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_28",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    }
+  ]
+}

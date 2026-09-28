@@ -103,8 +103,20 @@ const probeStateFor = (ability, baseState, source = null) => {
   };
   // EDHREC cluster 161 — The Scarab God's delayed return reads the card in
   // its graveyard, where the game has it when the dies trigger resolves.
-  if (source && (ability?.effects || []).some(e => e.kind === 'delayedReturnSelfToHand')) baseState = {
+  // EDHREC cluster 167 — and Liesa's "that card", the probe's subject.
+  if (source && (ability?.effects || []).some(e => ['delayedReturnSelfToHand', 'delayedReturnSubjectToHand'].includes(e.kind))) baseState = {
     ...baseState, playerGraveyard: [...baseState.playerGraveyard, source]
+  };
+  // EDHREC cluster 167 — Amulet of Vigor's subject entered tapped, and sits
+  // on the battlefield tapped when the trigger resolves.
+  if (source && /\benters tapped\b/i.test(ability?.trigger || '') && (ability?.effects || []).some(e => e.kind === 'untapIt')) baseState = {
+    ...baseState, playerBattlefield: [...baseState.playerBattlefield, { ...source, tapped: true }]
+  };
+  // EDHREC cluster 167 — Intruder Alarm untaps every player's creatures: a
+  // board that has a tapped one (the lands and the rock above are tapped
+  // for the same reason).
+  if ((ability?.effects || []).some(e => e.kind === 'untapAll' && e.everyone)) baseState = {
+    ...baseState, aiBattlefield: baseState.aiBattlefield.map(c => c.instanceId === 'probe_ac1' ? { ...c, tapped: true } : c)
   };
   // EDHREC cluster 152 — Homeward Path returns creatures to their OWNERS:
   // the board it is used on holds one another player took.

@@ -1,5 +1,5 @@
 import {counterStorageShape} from './counterStorageShape';
-import {departureReturnShape,HOST_DEPARTURE_RETURN} from './departureReturnShape';
+import {departureReturnShape,HOST_DEPARTURE_RETURN,observesDeathReturn} from './departureReturnShape';
 import {splitSecondSpell} from './splitSecond';
 import {restoreModalZoneFaces} from './modalFaces';
 import {entryAttachmentShape} from './entryAttachmentShape';
@@ -69,7 +69,8 @@ import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk } from './abilityTriggers';
+import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds } from './abilityTriggers';
+import { CREATURE_TYPES } from './creatureTypeEffects';
 import { extortTriggersFor } from './extort';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler } from './replacements';
@@ -191,6 +192,8 @@ const observesEtb = (listener, listenerController, event, state) => {
     // the moment one does, a Mirrorworks copy re-triggers Mirrorworks and
     // mints another, synchronously, forever. This word is the whole guard.
     if (/\bnontoken\b/.test(c) && event.subject?.isToken) return false;
+    // EDHREC cluster 167 — "enters tapped" (Amulet of Vigor) is a fact of the entry.
+    if (/\benters tapped\b/.test(c) && !event.subject?.tapped) return false;
     const sameSide = event.controller === listenerController;
     if ((c.includes('you control') || c.includes('under your control')) && !sameSide) return false;
     if (c.includes('an opponent controls') && sameSide) return false;
@@ -381,7 +384,9 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
   // never a later visit by the same physical card (CR 400.7d).
   let departurePayload={departureZone:leftGame?null:destination};
   const returnListener=activeDeathReturnGrants(card,computeStatics(previous||state)).length>0||compileAbilities(card).some(departureReturnShape)||
-    allOf(previous||state,'Battlefield').some(listener=>listener.attachedTo===card.instanceId&&compileAbilities(listener).some(departureReturnShape));
+    allOf(previous||state,'Battlefield').some(listener=>listener.attachedTo===card.instanceId&&compileAbilities(listener).some(departureReturnShape))||
+    // EDHREC cluster 167 — an observer that returns the card (Luminous Broodmoth, Necroskitter).
+    (toGraveyard&&allOf(previous||state,'Battlefield').some(listener=>!listener.phasedOut&&compileAbilities(listener).some(observesDeathReturn)));
   if(returnListener&&!leftGame&&['graveyard','exile'].includes(destination)){
     const owner=ownerOf(card,controller),key=zoneKey(owner,destination==='graveyard'?'Graveyard':'Exile');
     const target=!card.isToken&&(updated[key]||[]).find(c=>c.instanceId===card.instanceId);
@@ -581,6 +586,30 @@ const observesDies = (listener, listenerController, event, state) => {
   const wantType = subjectTypeOf(condition);
   const subjectType = (event.subject?.typeLine || '').toLowerCase();
   if (wantType && !subjectType.includes(wantType)) return false;
+  if (!deathQualifiersHold(condition, event.subject)) return false;
+  // EDHREC cluster 167 — an intervening "if" on the death (Wilhelt's "if it
+  // didn't have decayed", Massacre Girl's toughness) is checked as it
+  // triggers, not only when it resolves.
+  const gated = compileAbilities(listener).filter(a => a.kind === 'triggered' && a.interveningIf && triggerEventsOf(a.trigger).includes('dies'));
+  if (gated.length && gated.every(a => !interveningConditionHolds(a, { state, controller: listenerController, subject: event.subject, subjectLastKnown: event.subject }))) return false;
+  return true;
+};
+
+// EDHREC cluster 167 — the dying creature's qualifiers: a creature subtype
+// ("another Zombie you control", Wilhelt), "without flying" (Luminous
+// Broodmoth), "with a -1/-1 counter on it" (Necroskitter). The subtype is
+// checked only when the noun IS a creature type, so "an enchanted creature"
+// or "a legendary creature" is left to the gates above.
+let creatureTypeWords = null;
+const deathQualifiersHold = (condition, subject) => {
+  if (!subject) return true;
+  const counters = normalizeCounters(subject);
+  if (/\bwithout flying\b/.test(condition) && (hasKeyword(subject, 'flying') || counters.flying > 0)) return false;
+  if (/\bwith an? -1\/-1 counter on it\b/.test(condition) && !(counters['-1/-1'] > 0)) return false;
+  const noun = condition.match(/^when(?:ever)?\s+(?:another|a|an)\s+(?:nontoken\s+)?([a-z]+?)(?:e?s)?\s+(?:creature\s+)?(?:you control|an opponent controls|you own|dies)\b/);
+  creatureTypeWords ||= new Set(CREATURE_TYPES.map(t => String(t).toLowerCase()));
+  if (noun && creatureTypeWords.has(noun[1]) && !subject.lastKnownChangeling && !hasKeyword(subject, 'changeling') &&
+      !new RegExp(`\\b${noun[1]}s?\\b`, 'i').test(subject.lastKnownTypeLine || subject.typeLine || '')) return false;
   return true;
 };
 

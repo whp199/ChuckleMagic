@@ -711,8 +711,17 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         break;
       }
 
+      // EDHREC cluster 167 — energy is a player counter the controller must
+      // have: every {E} of the cost together (one atom per symbol).
+      case 'energy': {
+        const need = (ability.costs || []).filter(a => a.kind === 'energy').reduce((n, a) => n + (a.amount || 1), 0);
+        const have = playerCountersOf(state, side).energy || 0;
+        if (have < need) return { ok: false, reason: `That costs ${need} energy; you have ${have}.` };
+        break;
+      }
+
       default:
-        break; // energy/unknown atoms don't block activation in R2
+        break; // unknown atoms don't block activation in R2
     }
   }
 
@@ -922,8 +931,16 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         break;
       }
 
+      // EDHREC cluster 167 — energy paid off the controller's counters.
+      case 'energy': {
+        const counters = playerCountersOf(next, side), left = Math.max(0, (counters.energy || 0) - (atom.amount || 1));
+        next = { ...next, playerCounters: { ...(next.playerCounters || {}), [side]: { ...counters, energy: left } } };
+        logs.push(`[Cost] ${who} pays {E} (${left} energy left).`);
+        break;
+      }
+
       default:
-        break; // mana is spent by the caller; crew/energy are R3+
+        break; // mana is spent by the caller; crew is R3+
     }
     if(beforeTap)next=queueTappedTriggers(next,collectTappedTriggers(beforeTap,next,{forMana:ability.kind==='mana'&&atom.kind==='tap'}));
   });

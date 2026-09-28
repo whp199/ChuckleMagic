@@ -49,7 +49,7 @@ import { spellManaValue } from './delayedMana';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause } from './castLimitShape';
 import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShape';
-import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, mustAttackServed } from '../services/triggers';
+import { extraLandsPerTurnOf, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
 import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature} from './station';
@@ -3922,7 +3922,7 @@ export const ownsStaticGrant = (card) => {
   // sentence is not claimed here: its cast half is another arm's question.
   if (staticClauses(card).some(s => libraryCastingOf(s) || (topLandPlayServed(s) && !/cast spells/i.test(s)) || topRevealedServed(s))) return true;
   // 0.8.0 S7 — the untap-step statics, read by gameEngine's untap step.
-  if (staticClauses(card).some(s => staysTappedServed(s) || untapsOnOthersServed(s) || untapsAllOnOthersServed(s))) return true;
+  if (staticClauses(card).some(s => staysTappedServed(s) || untapsOnOthersServed(s) || untapsAllOnOthersServed(s) || untapLockServed(s))) return true;
   // 0.8.0 S11 — "attacks each combat if able", read by the attack declaration.
   if (staticClauses(card).some(mustAttackServed)) return true;
   // EDHREC clusters 149/153 — "can only attack alone" (engine/attackers.js)

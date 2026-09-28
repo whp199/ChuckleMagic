@@ -27,7 +27,7 @@ import { clearPlayerProtection, clearPlayerHexproof } from '../engine/playerProt
 import { phaseInFor } from '../engine/phasing';
 import { computeStatics, hasLostAllAbilities, expireCastLocks } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
-import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap } from './triggers';
+import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapLockClassOf } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
 // seat vocabulary (engine/seats.js, a leaf), the turn wraps to the next LIVE
 // seat, and priority opens for `activeForPriority` (engine/priorityCore.js).
@@ -1023,6 +1023,10 @@ export const progressPhase = (state) => {
     const fieldKey = zoneKey(nextActivePlayer, 'Battlefield');
     const beforeUntap={...updatedState};
     const untapStatics = computeStatics(updatedState);
+    // EDHREC cluster 167 — Intruder Alarm: a class no seat's untap step untaps.
+    const untapLocks = seats.flatMap(seat => isEliminated(updatedState, seat) ? [] : updatedState[zoneKey(seat, 'Battlefield')] || [])
+      .filter(c => !c.phasedOut && untapLockClassOf(c) && !hasLostAllAbilities(untapStatics, c)).map(untapLockClassOf);
+    const untapLocked = card => untapLocks.some(cls => cls === 'permanents' || new RegExp(`\\b${cls.slice(0, -1)}\\b`, 'i').test(effectiveTypeLine(card, untapStatics)));
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => {
       const common = {
         summoningSickness: false, // Remove sickness on untap
@@ -1044,6 +1048,7 @@ export const progressPhase = (state) => {
       if (staysTappedInUntap(card) && !hasLostAllAbilities(untapStatics, card)) {
         return { ...card, ...common };
       }
+      if (card.tapped && untapLocked(card)) return { ...card, ...common };
       return { ...card, ...common, tapped: false };
     });
     // 0.8.0 S7 — "Untap this artifact during each other player's untap step"

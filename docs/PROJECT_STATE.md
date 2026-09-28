@@ -13,6 +13,23 @@ the next mechanism families by frequency in the top 3,000's dead rows (the
 tempting offers and the attacked-curse cycle, "choose any number" modes,
 "when you next cast" delayed copies, Rooms, the graveyard-sourced clones).
 
+**Development checkpoint after 0.35.0: cluster 167 — entering and dying
+qualifiers (2026-09-28).** [The milestone](milestones/edhrec-arrivals-167.md):
+the death observer checks the dying creature's subtype, "without flying" and
+"-1/-1 counter" qualifiers (Wilhelt fired on every death before); "enters
+tapped"; subject conditions (no counters, no decayed, toughness below 1, not
+cast from hand); death returns for the card itself or one an observer watched
+(Unstoppable Slasher, Luminous Broodmoth, Necroskitter); Liesa's end-step
+return; energy and experience counters, with energy costs now checked and
+paid; Intruder Alarm, Junk Winder, Hero's Blade, Thornbite Staff, Lord
+Skitter, Enduring Courage, Chainer, Amulet of Vigor.
+
+Validation: 12,718 passing tests plus one expected failure across 693 files
+(14 new). The fixed audit reads 981/1,000 and 1,789/1,825; the live top
+3,000 reads 2,576/3,000 and 5,034/5,926. Drive:
+scripts/drive-arrivals-167.mjs. Next: cluster 168, graveyard-leave and
+first-spell triggers, then release 0.36.0.
+
 **Development checkpoint after 0.35.0: cluster 166 — attack-declaration
 triggers (2026-09-28).** [The milestone](milestones/edhrec-attacks-166.md):
 the qualified declarations ("two or more creatures", "one or more Dragons you

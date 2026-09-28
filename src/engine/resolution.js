@@ -7240,7 +7240,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // Deck D — impending rides the item the same way, for the same reason.
       ...(item.impended ? { impended: true } : {}) };
     // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
-    const entered = applyMutations(enterBattlefield(popped, toEnter, controller, { ...ctx, castEntry: true }), [], controller, ctx);
+    const entered = applyMutations(enterBattlefield(popped, toEnter, controller, { ...ctx, castEntry: true, entryCastFrom: item.castFrom ?? null }), [], controller, ctx);
     return {
       handled: true,
       state: {
@@ -7314,7 +7314,7 @@ export const resolveWithFallback = (rawState, item, ctx = {}) => {
   if (isPermanentCard(card)) {
     const toEnter = attachAuraOnResolve(card, item, popped);
     // 0.8.4 S18 — a permanent spell resolving IS a cast permanent entering.
-    const entered = applyMutations(enterBattlefield(popped, toEnter, controller, { ...ctx, castEntry: true }), [], controller, ctx);
+    const entered = applyMutations(enterBattlefield(popped, toEnter, controller, { ...ctx, castEntry: true, entryCastFrom: item.castFrom ?? null }), [], controller, ctx);
     return {
       ...entered,
       logHistory: [...entered.logHistory, `[Stack Resolve] "${card.name}" resolves and enters the Battlefield.`]

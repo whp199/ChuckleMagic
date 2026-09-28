@@ -833,6 +833,13 @@ const parseCostSegment = (segment, card) => {
   if (!seg) return null;
   const lower = seg.toLowerCase();
 
+  // EDHREC cluster 167 — "Pay eight {E}" (Aethersquall Ancient): energy by count.
+  const payEnergy = seg.match(/^pay (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) \{E\}$/i);
+  if (payEnergy) {
+    const n = toCount(payEnergy[1]) ?? ({ four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 })[payEnergy[1].toLowerCase()];
+    if (Number.isInteger(n) && n > 0) return Array.from({ length: n }, () => ({ kind: 'energy', amount: 1 }));
+  }
+
   // A run of mana symbols, possibly including {T}/{Q} without a comma.
   if (/^(\{[^}]+\}\s*)+$/.test(seg)) {
     const symbols = seg.match(/\{[^}]+\}/g) || [];
@@ -3533,6 +3540,13 @@ const EFFECT_TEMPLATES = [
     build: m => ({ kind: 'combatShield', sourceScope: 'fromCreaturesNotOfSubtype', nonSubtype: m[1] }) },
   { re: /^prevent all damage that would be dealt to you this turn\.?$/i,
     build: () => ({ kind: 'combatShield', audience: 'you', allDamage: true }) },
+  // EDHREC cluster 167 — Chainer: "it gains haste until your next turn"
+  // (cluster 110's grant that outlives the turn), on the trigger's subject.
+  {
+    re: /^(?:it|that creature) gains (.+?) until your next turn\.?$/i,
+    build: (m) => { const parsed = parseKeywordList(m[1]); return parsed && parsed.keywords.length && !parsed.protection.length
+      ? { kind: 'grantItUntilNextTurn', keywords: parsed.keywords } : { kind: 'unparsed' }; }
+  },
   {
     // EDHREC cluster 117 — the rider with a bare pronoun: "It gains haste."
     // (Orthion), "They gain haste." (Orthion's five), "It gains haste and
@@ -3769,6 +3783,14 @@ const EFFECT_TEMPLATES = [
     re: /^return (?:it|this card) to its owner'?s hand at the beginning of the next end step\.?$/i,
     build: () => ({ kind: 'delayedReturnSelfToHand' })
   },
+  // EDHREC cluster 167 — Liesa, Forgotten Archangel: "return that card to its
+  // owner's hand at the beginning of the next end step" — the creature whose
+  // death fired it, as it lies in the graveyard.
+  {
+    re: /^return that card to its owner'?s hand at the beginning of the next end step\.?$/i,
+    build: () => ({ kind: 'delayedReturnSubjectToHand' })
+  },
+
   // EDHREC cluster 161 — a copy of the SOURCE itself, named as "this
   // creature" / "this Equipment" (Giant Adephage, Homunculus Horde,
   // Bloodforged Battle-Axe): the live source, or as it last existed.
@@ -3915,12 +3937,13 @@ const EFFECT_TEMPLATES = [
   // YOUR graveyard" is the linked-exile template's (Izzet Chemister), which
   // sits above this one.
   {
-    re: /^exile target (?:((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) )?card from (a|your|an opponent'?s) graveyard\.?$/i,
+    // EDHREC cluster 167 — "up to one" (Lord Skitter): none is a legal choice.
+    re: /^exile (up to one )?target (?:((?:[\w-]+,?\s+)*?(?:or\s+)?[\w-]+) )?card from (a|your|an opponent'?s) graveyard\.?$/i,
     build: (m) => {
-      const cardTypes = m[1] ? m[1].split(/[,\s]+/).map(w => w.toLowerCase()).filter(w => w && w !== 'or') : [];
-      const audience = /^your$/i.test(m[2]) ? 'own' : /^an opponent/i.test(m[2]) ? 'opponent' : 'any';
+      const cardTypes = m[2] ? m[2].split(/[,\s]+/).map(w => w.toLowerCase()).filter(w => w && w !== 'or') : [];
+      const audience = /^your$/i.test(m[3]) ? 'own' : /^an opponent/i.test(m[3]) ? 'opponent' : 'any';
       return { kind: 'exileTarget', target: 'card', zone: 'graveyard',
-        ...(cardTypes.length ? { cardTypes } : {}), ...(audience !== 'any' ? { audience } : {}) };
+        ...(cardTypes.length ? { cardTypes } : {}), ...(audience !== 'any' ? { audience } : {}), ...(m[1] ? { targetMin: 0 } : {}) };
     }
   },
   // EDHREC cluster 120 — Endurance's entry: the target player's graveyard to
@@ -4016,6 +4039,13 @@ const EFFECT_TEMPLATES = [
     // one-shot from Shipbreaker Kraken's ongoing "during their controllers'
     // untap steps for as long as you control this creature".
     re: /^they don'?[\u2019]?t untap during their controllers?['\u2019]?s? next untap step\.?$/i,
+    build: () => ({ kind: 'skipNextUntap' })
+  },
+  {
+    // EDHREC cluster 167 — the singular (Junk Winder: "tap target nonland
+    // permanent an opponent controls. It doesn't untap during its
+    // controller's next untap step"), folded onto the tap the same way.
+    re: /^it doesn'?[\u2019]?t untap during its controller['\u2019]?s next untap step\.?$/i,
     build: () => ({ kind: 'skipNextUntap' })
   },
   // 0.8.0 S11 — "Untap another target permanent" (Kiora's Follower): "another"
@@ -4254,6 +4284,8 @@ const EFFECT_TEMPLATES = [
     build: (m) => ({ kind: 'attackingCountPump', power: Number(m[1]), toughness: Number(m[2]), ...(/shares a creature type/i.test(m[3]) ? { shared: true } : { subtype: m[3] }) }) },
   { re: /^remove target attacking creature you control from combat and untap it\.?$/i, build: () => ({ kind: 'removeFromCombat', target: 'attacking creature you control', untap: true }) },
   { re: /^(?:you )?untap all attacking creatures\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacking' }) },
+  // EDHREC cluster 167 — every player's (Intruder Alarm: "untap all creatures").
+  { re: /^untap all (creatures|permanents|artifacts|lands)\.?$/i, build: (m) => ({ kind: 'untapAll', filter: m[1].toLowerCase(), everyone: true }) },
   { re: /^(?:you )?untap all creatures that attacked this turn\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacked' }) },
   { re: /^(?:you )?untap all other creatures you control\.?$/i, build: () => ({ kind: 'untapAll', filter: 'creatures', excludeSelf: true }) },
   { re: /^(?:you )?untap it and all ([A-Z][\w-]*) you control\.?$/i, build: (m) => ({ kind: 'untapAll', filter: 'subtype', subtype: m[1], includeSelf: true }) },
@@ -4671,6 +4703,28 @@ const EFFECT_TEMPLATES = [
         ? { kind: 'grantKeywordsIt', keywords: parsed.keywords, protection: parsed.protection }
         : { kind: 'unparsed' };
     }
+  },
+  // EDHREC cluster 167 — the pump on the same "it" (Enduring Courage: "it gets
+  // +2/+0 and gains haste until end of turn" — the creature that entered),
+  // Chainer's "it gains haste until your next turn" sits above the
+  // pronoun grant that would claim it.
+  {
+    re: /^(?:it|that creature) gets ([+-]\d+)\/([+-]\d+)(?: and gains (.+?))? until end of turn\.?$/i,
+    build: (m) => {
+      const parsed = m[3] ? parseKeywordList(m[3]) : { keywords: [], protection: [] };
+      return parsed ? { kind: 'pumpIt', power: Number(m[1]), toughness: Number(m[2]), keywords: parsed.keywords, protection: parsed.protection } : { kind: 'unparsed' };
+    }
+  },
+  // EDHREC cluster 167 — player counters: "you get {E}{E}{E}" (energy; the
+  // costs that spend it are checked and paid, abilityCosts.js) and Meren's
+  // "you get an experience counter".
+  {
+    re: /^(?:you )?get ((?:\{E\})+)(?:\s*\([^)]*\))?\s*\.?\s*$/i,
+    build: (m) => ({ kind: 'playerCounter', counterType: 'energy', amount: (m[1].match(/\{E\}/gi) || []).length })
+  },
+  {
+    re: /^(?:you )?get (an?|one|two|three|\d+) (experience|energy) counters?\.?$/i,
+    build: (m) => ({ kind: 'playerCounter', counterType: m[2].toLowerCase(), amount: toCount(m[1]) ?? 1 })
   },
   // 0.7.4 T7 — the SELF form: "This creature gains indestructible until end
   // of turn" (Arco-Flagellant's Endurant). Same closed keyword set; the
@@ -9199,8 +9253,30 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 166 — Mangara: "if two or more of those creatures are
     // attacking you and/or planeswalkers you control", read off the declaration.
     const attackersAtYou = effectText.match(/^if (two|three|\d+) or more of those creatures are attacking you and\/or planeswalkers you control,\s*(.+)$/i);
+    // EDHREC cluster 167 — conditions on the creature the event named:
+    // Unstoppable Slasher's "if it had no counters on it", Wilhelt's "if it
+    // didn't have decayed", Massacre Girl's "if its toughness was less than
+    // 1", Chainer's "if you didn't cast it from your hand".
+    const subjectCondition = effectText.match(/^if (it had no counters on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand),\s*(.+)$/i);
+    const subjectIf = subjectCondition ? (/^it had no/i.test(subjectCondition[1]) ? { kind: 'departedNoCounters' }
+      : subjectCondition[2] ? { kind: 'subjectLacksKeyword', keyword: subjectCondition[2].toLowerCase() }
+        : subjectCondition[3] ? { kind: 'subjectToughnessBelow', below: Number(subjectCondition[3]) }
+          : { kind: 'subjectNotCastFromHand' }) : null;
     let triggeredEffects = parseEffectAtoms(boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
-      : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2] : effectText);
+      : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
+        : subjectCondition ? subjectCondition[4] : effectText);
+    // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
+    // owner's control [with N <kind> counters on it]" on a death trigger: the
+    // card that died — this one (Unstoppable Slasher) or the one an observer
+    // watched (Luminous Broodmoth) — through the departure link
+    // (departureReturnShape.js).
+    {
+      const returnIt = /^return it to the battlefield( tapped)? under its owner['’]?s control(?: with (a|an|one|two|three|\d+) ([\w+/-]+) counters? on it)?\.?$/i
+        .exec(subjectCondition ? subjectCondition[4] : effectText);
+      if (returnIt && /\bdies$/i.test(split?.trigger || ''))
+        triggeredEffects = [{ kind: 'returnDepartedSelf', ...(returnIt[1] ? { tapped: true } : {}),
+          ...(returnIt[3] ? { entryCounters: { [returnIt[3].toLowerCase()]: toCount(returnIt[2]) ?? 1 } } : {}), raw: effectText }];
+    }
     const namedPump=/^(.+?) gets \+(\d+)\/\+(\d+) until end of turn\.?$/i.exec(effectText);
     if(namedPump&&namesCard(namedPump[1],card))triggeredEffects=[{kind:'selfPump',power:Number(namedPump[2]),toughness:Number(namedPump[3]),raw:effectText}];
     const castSubtypes = castSubtypesOf(split?.trigger);
@@ -9208,6 +9284,14 @@ const classifyClause = (clause, card, index) => {
     const equipmentEntry=/^whenever an Equipment (?:you control enters|enters(?: the battlefield)? under your control)$/i.test(split?.trigger||'');
     const selfOrEquipment=/^whenever (.+?) or another Equipment (?:you control enters|enters(?: the battlefield)? under your control)$/i.exec(split?.trigger||'');
     const attachment=/^(you may )?attach (?:it|that Equipment) to target (legendary )?creature you control\.?$/i.exec(effectText);
+    // EDHREC cluster 167 — "Whenever a legendary creature you control enters,
+    // you may attach this Equipment to it" (Hero's Blade); "Whenever a Shaman
+    // creature enters, …" (Thornbite Staff): the entering creature is the host.
+    const attachToIt=/^(you may )?attach this Equipment to it\.?$/i.exec(effectText);
+    const hostEntry=/^[Ww]henever an? (legendary creature you control|([A-Z][a-z]+) creature) enters$/.exec(split?.trigger||'');
+    if(attachToIt&&hostEntry&&/\bequipment\b/i.test(card?.typeLine||''))
+      triggeredEffects=[{kind:'attachEntryEquipment',scope:'subjectHost',optional:!!attachToIt[1],
+        hostFilter:hostEntry[2]?{subtype:hostEntry[2]}:{legendary:true,own:true},raw:effectText}];
     if(attachment&&(selfEntry&&namesCard(selfEntry[1],card)||equipmentEntry||selfOrEquipment&&namesCard(selfOrEquipment[1],card)))
       triggeredEffects=[{kind:'attachEntryEquipment',scope:selfEntry?'self':selfOrEquipment?'selfOrEquipment':'equipment',
         optional:!!attachment[1],legendary:!!attachment[2],target:`${attachment[2]||''}creature you control`,raw:effectText}];
@@ -9324,6 +9408,7 @@ const classifyClause = (clause, card, index) => {
       ...(mostLifeCondition ? { interveningIf: { kind: 'attackingMostLife' } } : {}),
       ...(attackersAtYou ? { interveningIf: { kind: 'attackersAtYou', min: toCount(attackersAtYou[1]) } } : {}),
       ...(noneAtYou ? { interveningIf: { kind: 'attackersAtYou', max: 0 } } : {}),
+      ...(subjectIf ? { interveningIf: subjectIf } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
       // list (not card types, so subjectTypeOf cannot see them) and Ledger
       // Shredder's ordinal.
@@ -11407,7 +11492,8 @@ const targetedSpecFor = (e) =>
   /\btarget\b/i.test(String(e.target || '')) ? specFor(e) : null;
 
 const TARGETING_KINDS = {
-  attachEntryEquipment:specFor,
+  // EDHREC cluster 167 — the host the event named is no target (Hero's Blade).
+  attachEntryEquipment:e=>e.scope==='subjectHost'?null:specFor(e),
   // EDHREC cluster 152 — Humble Defector's target opponent; Gilded Drake's
   // "up to one target creature an opponent controls".
   donateSelf: () => ({ zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false }),
@@ -16208,12 +16294,15 @@ export const toMutations = (ability, ctx = {}) => {
       }
       // EDHREC cluster 161 — the card as it lies in a graveyard now; one that
       // already left is a new object nothing returns.
+      case 'delayedReturnSubjectToHand':
       case 'delayedReturnSelfToHand': {
-        const inYard = sourceCard?.instanceId && state ? allOf(state, 'Graveyard').find(c => c.instanceId === sourceCard.instanceId) : null;
+        // EDHREC cluster 167 — Liesa: the card whose death fired it.
+        const whose = e.kind === 'delayedReturnSubjectToHand' ? ctx.subject : sourceCard;
+        const inYard = whose?.instanceId && state ? allOf(state, 'Graveyard').find(c => c.instanceId === whose.instanceId) : null;
         if (!inYard) break;
         out.push({ type: 'SCHEDULE_DELAYED_DEPARTURE', record: { controller, cardId: inYard.instanceId,
           ...(inYard.graveyardObjectId != null ? { graveyardObjectId: inYard.graveyardObjectId } : {}),
-          action: 'handFromGraveyard', sourceName: sourceCard.name } });
+          action: 'handFromGraveyard', sourceName: sourceCard?.name || inYard.name } });
         break;
       }
       // 0.7.1 Q3 — a copy of the permanent this trigger belongs to.
@@ -16329,8 +16418,30 @@ export const toMutations = (ability, ctx = {}) => {
           const id = targetId || ctx.subject?.instanceId;
           if (id) out.push({ type: 'GRANT_TEMP', cardIds: [id], flags: ['haste'], protection: [] });
         }
+        // EDHREC cluster 167 — Amulet of Vigor: "Whenever a permanent you
+        // control enters tapped, untap it" — the trigger's subject.
+        if (e.kind === 'untapIt' && ctx.subject?.instanceId && !targetId && state &&
+            allOf(state, 'Battlefield').some(c => c.instanceId === ctx.subject.instanceId && !c.phasedOut && c.tapped))
+          out.push({ type: 'TAP_UNTAP_CARD', cardId: ctx.subject.instanceId, tapped: false });
         break;
       }
+      // EDHREC cluster 167 — "it gets +2/+0 and gains haste until end of turn"
+      // (Enduring Courage): the spell's target, else the trigger's subject.
+      case 'pumpIt': {
+        const id = targetId || ctx.subject?.instanceId;
+        if (id) out.push({ type: 'GRANT_TEMP', cardIds: [id], tempPower: e.power, tempToughness: e.toughness, flags: e.keywords, protection: e.protection });
+        break;
+      }
+      // EDHREC cluster 167 — Chainer: "it gains haste until your next turn".
+      case 'grantItUntilNextTurn': {
+        const id = targetId || ctx.subject?.instanceId;
+        if (id) out.push({ type: 'GRANT_UNTIL_NEXT_TURN', cardIds: [id], flags: e.keywords, controller, sourceName: sourceCard?.name || null });
+        break;
+      }
+      // EDHREC cluster 167 — energy and experience counters on the controller.
+      case 'playerCounter':
+        if (e.amount > 0) out.push({ type: 'ADD_PLAYER_COUNTER', target: controller, counterType: e.counterType, amount: e.amount });
+        break;
       case 'combatShield':
         if(e.target&&!targetId)break;
         if(e.untap)out.push({type:'TAP_UNTAP_CARD',cardId:targetId,tapped:false});
@@ -16339,7 +16450,10 @@ export const toMutations = (ability, ctx = {}) => {
           ...(e.allDamage?{allDamage:true}:{}),...(e.sourceScope?{sourceScope:e.sourceScope}:{}),...(e.nonSubtype?{nonSubtype:e.nonSubtype}:{})});
         break;
       case 'tapTarget':
-        if (targetId) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: !e.untap });
+        // EDHREC cluster 167 — "It doesn't untap during its controller's next
+        // untap step" rides the tap (Junk Winder), as Kiora's plural does.
+        if (targetId) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: !e.untap,
+          ...(!e.untap && effects[idx + 1]?.kind === 'skipNextUntap' ? { skipNextUntap: true } : {}) });
         if (targetId && e.goad) out.push({ type: 'GOAD', cardIds: [targetId], controller });
         break;
       case 'attackerAndYouDrawLose': {
@@ -16489,7 +16603,8 @@ export const toMutations = (ability, ctx = {}) => {
       case 'untapAll': {
         if (!state) break;
         const staticsMap = computeStatics(state);
-        const field = state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
+        // EDHREC cluster 167 — "untap all creatures" (Intruder Alarm): every player's.
+        const field = e.everyone ? allOf(state, 'Battlefield') : state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
         // EDHREC cluster 61 — the attacking set, the turn's attackers (the
         // declaration's refs, this object's entry), a subtype with the
         // source itself, and "other" without it.

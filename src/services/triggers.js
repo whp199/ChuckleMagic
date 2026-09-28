@@ -381,6 +381,18 @@ export const untapsAllDuringOthersUntap = (card) => {
   return null;
 };
 export const staysTappedServed = (sentence) => STAYS_TAPPED_RE.test(String(sentence || ''));
+// EDHREC cluster 167 — Intruder Alarm's "Creatures don't untap during their
+// controllers' untap steps": every seat's permanents of the class stay tapped.
+const UNTAP_LOCK_RE = /^(creatures|artifacts|lands|permanents) don['’]?t untap during their controllers['’]? untap steps\.?$/i;
+export const untapLockServed = (sentence) => UNTAP_LOCK_RE.test(String(sentence || '').trim());
+/** The class word a card locks at every untap step, or null. */
+export const untapLockClassOf = (card) => {
+  for (const line of String(card?.rulesText || '').split('\n')) {
+    const m = line.trim().match(UNTAP_LOCK_RE);
+    if (m) return m[1].toLowerCase();
+  }
+  return null;
+};
 export const untapsOnOthersServed = (sentence) => UNTAPS_ON_OTHERS_RE.test(String(sentence || ''));
 export const staysTappedInUntap = (card) => STAYS_TAPPED_RE.test(String(card?.rulesText || ''));
 export const untapsDuringOthersUntap = (card) => UNTAPS_ON_OTHERS_RE.test(String(card?.rulesText || ''));

@@ -26,7 +26,9 @@ export const openTable = async ({ scenario, fixtures }) => {
   const raw = () => cdp.evaluate('return window.__chuckle.state;');
   const act = js => cdp.evaluate(`return window.__chuckle.do.${js};`);
   const load = (player, extra = {}) => cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({ ...base, ...extra, player: { ...base.player, ...player } })});`);
-  const progress = (condition, label, timeout = 30000) => cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.priorityPlayer==='player'&&!p&&!s.pendingZoneTarget&&s.stack.length)window.__chuckle.do.pass();return false;`, timeout, label);
+  // A trigger-order question (two of the human's triggers at once) is answered
+  // in printed order through the panel, as a player clicks it.
+  const progress = (condition, label, timeout = 30000) => cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.pendingResolutionChoice?.resumeKey==='triggerOrder'){const req=s.pendingResolutionChoice,confirm=document.getElementById('btn-cost-confirm');if(confirm&&!confirm.disabled)confirm.click();else document.getElementById('cost-pick-'+req.cards[0].instanceId)?.click();return false;}if(s.priorityPlayer==='player'&&!p&&!s.pendingZoneTarget&&s.stack.length)window.__chuckle.do.pass();return false;`, timeout, label);
   const prompt = () => cdp.evaluate('return window.__chuckle.do.prompt();');
   // A player target is a cast modal (one option per seat in turn order, AI
   // the second); an any-target spell is a zone target or a board click.

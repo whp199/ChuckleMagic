@@ -659,7 +659,7 @@ const freshOnEntry = (card) => {
     // 0.8.4 S18 — "if you cast it" (The One Ring) is a fact about ONE
     // entry, re-stamped by enterBattlefield from the entry's own context; a
     // reanimated Ring was not cast (CR 400.7).
-    'wasCast', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn','ringBearer',
+    'wasCast', 'castFromZone', 'riotHaste', 'goads', 'permanentKeywords', 'permanentAddedTypes', 'sacrificeArchive', 'sharedExilePlayedTurn', 'graveyardObjectId','graveyardArrivalId','graveyardFromBattlefieldTurn','livingDeathExile', 'zoneChoiceMade', 'classLevel', 'attachedAt', 'chosenCardName','suspendId','suspendHaste','sagaEnteredTurn','unearthed','sacrificeReturn','departureReturn','ringBearer',
     // EDHREC cluster 149 — facts about ONE visit: the life Soulgorger Orgg's
     // entry took, and a combat this creature assigns no damage in.
     'entryLifeLost', 'noCombatDamage',
@@ -1121,7 +1121,7 @@ export const selfEntersTapped = (card) => {
     .test(String(card?.rulesText || ''));
 };
 
-const entryContext = ctx => Object.fromEntries(['castEntry','auraSpellEntry','entryCastCard','autoClone','exileOnResolve','rebound','deferStateBasedActions','forceStackTriggers','deferTriggerAnnouncement','tokenEtbDepth','enteredFrom'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
+const entryContext = ctx => Object.fromEntries(['castEntry','entryCastFrom','auraSpellEntry','entryCastCard','autoClone','exileOnResolve','rebound','deferStateBasedActions','forceStackTriggers','deferTriggerAnnouncement','tokenEtbDepth','enteredFrom'].filter(key=>ctx[key]!==undefined).map(key=>[key,ctx[key]]));
 const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||req?.deferredMutation||req?.deferredTransaction);
 const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName||answer?.value;};
 const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>a.cardId!==key),
@@ -1530,7 +1530,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // decides the arriving permanent's tapped state (CR 614.1c). Lands keep
   // their own entry path and are not read here.
   const tappedBy = opponentEntersTappedSource(ctx.entryReplacementState || state, seat, scrubbed);
-  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(tappedBy ? { tapped: true } : {}),
+  // EDHREC cluster 167 — and from which zone (Chainer's "if you didn't cast it from your hand").
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry&&card.suspendHaste?.controller===seat?{suspendHaste:card.suspendHaste}:{}),

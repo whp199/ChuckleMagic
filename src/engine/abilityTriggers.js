@@ -419,6 +419,18 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   }
   if(ability.interveningIf.kind==='echo')return (ctx.sourceCard?.controlledSinceUpkeep??0)>=(ctx.state?.upkeepsBegun?.[ctx.controller]||1)-1;
   if(ability.interveningIf.kind==='departedCounters')return Object.keys(normalizeCounters(ctx.subjectLastKnown||ctx.subject)).length>0;
+  // EDHREC cluster 167 — the creature the event named, as it was: Unstoppable
+  // Slasher's "if it had no counters on it", Wilhelt's "if it didn't have
+  // decayed", Massacre Girl's "if its toughness was less than 1", and
+  // Chainer's "if you didn't cast it from your hand" (the entry's stamp).
+  if(ability.interveningIf.kind==='departedNoCounters')return !!(ctx.subjectLastKnown||ctx.subject)&&Object.keys(normalizeCounters(ctx.subjectLastKnown||ctx.subject)).length===0;
+  if(ability.interveningIf.kind==='subjectLacksKeyword'){const s=ctx.subjectLastKnown||ctx.subject;return !!s&&!hasKeyword(s,ability.interveningIf.keyword);}
+  if(ability.interveningIf.kind==='subjectToughnessBelow'){
+    const s=ctx.subjectLastKnown||ctx.subject;if(!s)return false;
+    const counters=normalizeCounters(s),t=Number.isFinite(s.lastKnownToughness)?s.lastKnownToughness:(Number(s.toughness)||0)+(counters['+1/+1']||0)-(counters['-1/-1']||0);
+    return t<ability.interveningIf.below;
+  }
+  if(ability.interveningIf.kind==='subjectNotCastFromHand'){const s=ctx.subject;return !!s&&!(s.wasCast&&(s.castFromZone??'hand')==='hand');}
   if(ability.interveningIf.kind==='sourceHasCounters')return Object.keys(normalizeCounters(sourceForCondition(ctx))).length>0;
   if(ability.interveningIf.kind==='sourceCounters')return (normalizeCounters(sourceForCondition(ctx))[ability.interveningIf.counterType]||0)>=ability.interveningIf.min;
   if(ability.interveningIf.kind==='boardTrigger')return boardTriggerConditionHolds(ability.interveningIf.condition,ctx,ability.interveningIf.params);
@@ -489,6 +501,18 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   const { controller, subjectController, subject } = ctx;
   const attachment=entryAttachmentShape(ability);
   if(attachment){
+    // EDHREC cluster 167 — the entering creature is the host (Hero's Blade's
+    // legendary creature you control, Thornbite Staff's Shaman on any side).
+    if(attachment.scope==='subjectHost'){
+      if(eventType!=='etb'||!subject||subject.instanceId===card.instanceId)return false;
+      const statics=ctx.state&&computeStatics(ctx.state),tl=effectiveTypeLine(subject,statics);
+      if(!/\bcreature\b/i.test(tl))return false;
+      const f=attachment.hostFilter||{};
+      if(f.own&&controller!==subjectController)return false;
+      if(f.legendary&&!/\blegendary\b/i.test(tl))return false;
+      if(f.subtype&&!creatureTypeNames(subject,statics).some(t=>String(t).toLowerCase()===f.subtype.toLowerCase()))return false;
+      return true;
+    }
     if(eventType!=='etb'||!subject||controller!==subjectController)return false;
     const self=subject.instanceId===card.instanceId;
     if(attachment.scope==='self')return self;

@@ -151,6 +151,8 @@ export const graveyardTargetSpec = (ability,triggerContext=null) => {
     const {cardTypes=[],audience}=exileShape.exile;
     const typeWords=cardTypes.length?cardTypes.join(' or ')+' card':'card';
     return {zone:'graveyard',ownSideOnly:audience==='own',opponentOnly:audience==='opponent',
+      // EDHREC cluster 167 — "up to one" (Lord Skitter).
+      ...(exileShape.exile.targetMin===0?{min:0,max:1}:{}),
       hint:`${typeWords} in ${audience==='own'?'your':audience==='opponent'?"an opponent's":'a'} graveyard`,
       legal:card=>!cardTypes.length||cardTypes.some(type=>new RegExp(`\\b${type}\\b`,'i').test(card?.typeLine||''))};
   }

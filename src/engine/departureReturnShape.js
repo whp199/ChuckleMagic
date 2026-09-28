@@ -1,4 +1,8 @@
 export const HOST_DEPARTURE_RETURN=/^when enchanted permanent dies or is put into exile$/i;
+// EDHREC cluster 167 — a death some other permanent watches.
+export const OBSERVED_DEATH=/^whenever (?:a|an|another) .+ dies$/i;
+/** Does a permanent watch other deaths to return the card (the link must be stamped for it)? */
+export const observesDeathReturn=ability=>{const shape=departureReturnShape(ability);return !!shape&&OBSERVED_DEATH.test(ability.trigger||'');};
 
 export const departureReturnShape=ability=>{
  if(ability?.kind!=='triggered'||ability.effects?.length!==1)return null;
@@ -7,6 +11,14 @@ export const departureReturnShape=ability=>{
   return {destination:'hand',control:'owner'};
  if(effect.kind==='returnDepartedBattlefield'&&HOST_DEPARTURE_RETURN.test(trigger))
   return {destination:'battlefield',control:'controller'};
+ // EDHREC cluster 167 — an observer's return of the card whose death it
+ // watched: Necroskitter's "return that card to the battlefield under your
+ // control", Luminous Broodmoth's "return it … under its owner's control
+ // with a flying counter on it".
+ if(effect.kind==='returnDepartedBattlefield'&&OBSERVED_DEATH.test(trigger))
+  return {destination:'battlefield',control:'controller'};
+ if(effect.kind==='returnDepartedSelf'&&!effect.transformed&&OBSERVED_DEATH.test(trigger))
+  return {destination:'battlefield',control:'owner',tapped:effect.tapped===true,...(effect.entryCounters?{entryCounters:effect.entryCounters}:{})};
  if(effect.kind==='returnDepartedSelf'&&/^when .+? dies$/i.test(trigger))
   return {destination:'battlefield',control:'owner',tapped:effect.tapped===true,...(effect.transformed?{transformed:true}:{}),
    // EDHREC cluster 142 — a granted return's counter and Treasure.

@@ -8,6 +8,14 @@ import {registerResumer} from './resumers';
 
 const attachmentFor=(state,item)=>{
  const shape=entryAttachmentShape(item?.card?.ability);if(!shape)return null;
+ // EDHREC cluster 167 — this Equipment onto the creature that entered (no target).
+ if(shape.scope==='subjectHost'){
+  const source=item.card.originalCard,subject=item.triggerContext?.subject;
+  const equipment=findPermanent(state,source?.instanceId),host=findPermanent(state,subject?.instanceId);
+  if(!equipment||!host||(equipment.card.enteredAt??null)!==(source?.enteredAt??null)||(host.card.enteredAt??null)!==(subject?.enteredAt??null)||
+    !canAttachEquipment(equipment.card,host.card,computeStatics(state)))return null;
+  return {equipment,host};
+ }
  const original=shape.scope==='self'?item.card.originalCard:item.triggerContext?.subject;
  const equipment=findPermanent(state,original?.instanceId),host=findPermanent(state,item.targetCardId);
  if(!equipment||!host||(equipment.card.enteredAt??null)!==(original?.enteredAt??null)||
