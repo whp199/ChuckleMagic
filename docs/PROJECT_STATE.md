@@ -10,6 +10,17 @@ triggers). Validation: 12,728 passing tests plus one expected failure across
 release/STATUS-0.36.0.md. Next: clusters 169–173 → 0.37.0, by mechanism
 frequency in the top 3,000's dead rows.
 
+**Development checkpoint after 0.36.0: cluster 173 — entry and step
+triggers (2026-09-28).** [The milestone](milestones/edhrec-phases-173.md): a
+damage target narrowed by its controller (Annie Joins Up, Skysovereign),
+noncreature graveyard returns (Titania, Forge Anew, Starfield of Nyx),
+Brokers Ascendancy's two sweeps, Font of Mythos, Sunspine Lynx.
+
+Validation: 12,767 passing tests plus one expected failure across 699 files
+(5 new). The fixed audit reads 981/1,000 and 1,791/1,823; the live top
+3,000 reads 2,599/3,000 and 5,091/5,916. Drive:
+scripts/drive-phases-173.mjs. Next: release 0.37.0.
+
 **Development checkpoint after 0.36.0: cluster 172 — activated abilities
 (2026-09-28).** [The milestone](milestones/edhrec-activations-172.md):
 Thassa's unblockable, Resplendent Angel's pump and lifelink, Lord of the

@@ -2726,6 +2726,13 @@ const EFFECT_TEMPLATES = [
       : { kind: 'graveyardReturn', filter: m[1].toLowerCase(),
         maxManaValue: m[2].toUpperCase() === 'X' ? 'lifeGainedThisTurn' : Number(m[2]) }
   },
+  // EDHREC cluster 173 — a noncreature card back from the graveyard: "return
+  // target land card …" (Titania), "… Equipment card …" (Forge Anew), "you may
+  // return target enchantment card …" (Starfield of Nyx).
+  {
+    re: /^(you may )?return target (land|equipment|enchantment|artifact|aura) card from your graveyard to the battlefield\.?$/i,
+    build: (m) => ({ kind: 'graveyardReturn', filter: m[2].toLowerCase(), ...(m[1] ? { optional: true } : {}) })
+  },
   {
     re: /^put target card from a graveyard on top of its owner's library\.?$/i,
     build: () => ({kind:'graveyardReturn',filter:'card',anyGraveyard:true,destination:'library'})
@@ -7121,6 +7128,21 @@ const parseSentence = (sentence, depth = 0) => {
   const subjectMill=sentence.match(new RegExp(`^that (?:permanent|creature|artifact|land)['’]s controller mills ${COUNT_RE} cards?\\.?$`,'i'));
   if(subjectMill) return [{kind:'mill',who:'subjectController',amount:toCount(subjectMill[1])}];
   if(/^that player draws an additional card\.?$/i.test(sentence))return [{kind:'draw',who:'subjectController',amount:1}];
+  // EDHREC cluster 173 — "that player draws two additional cards" (Font of Mythos).
+  { const extraDraws = sentence.match(/^that player draws (two|three|\d+) additional cards\.?$/i);
+    if (extraDraws) return [{ kind: 'draw', who: 'subjectController', amount: toCount(extraDraws[1]) }]; }
+  // EDHREC cluster 173 — two counter sweeps in one sentence (Brokers
+  // Ascendancy: "put a +1/+1 counter on each creature you control and a
+  // loyalty counter on each planeswalker you control").
+  { const twoSweeps = sentence.match(/^put (a|an|one|two) ([\w+/-]+) counters? on (each [^.]+?) and (a|an|one|two) ([\w+/-]+) counters? on (each [^.]+?)\.?$/i);
+    if (twoSweeps) {
+      const first = parseSentence(`Put ${twoSweeps[1]} ${twoSweeps[2]} counter on ${twoSweeps[3]}`, depth + 1), second = parseSentence(`Put ${twoSweeps[4]} ${twoSweeps[5]} counter on ${twoSweeps[6]}`, depth + 1);
+      if (![...first, ...second].some(a => a.kind === 'unparsed')) return [...first, ...second].map(a => ({ ...a, raw: sentence }));
+    } }
+  // EDHREC cluster 173 — Sunspine Lynx: "it deals damage to each player equal
+  // to the number of nonbasic lands that player controls".
+  if (/^(?:it|this creature) deals damage to each player equal to the number of nonbasic lands that player controls\.?$/i.test(sentence))
+    return [{ kind: 'damageEachPlayerNonbasics', raw: sentence }];
   // EDHREC cluster 158 — Suture Priest and Blood Seeker: "you may have that
   // player lose 1 life" — the event's player, at the controller's option.
   // …and the plain "that player loses 2 life" as the head of a compound
@@ -11727,7 +11749,9 @@ const TARGETING_KINDS = {
   // EDHREC cluster 137 — and an amount sized by X (Kabira Takedown,
   // Consuming Corruption), which the emitter reads as it resolves.
   damage: e => (Number.isFinite(e.amount) || (e.amount === 'X' && !!e.xFrom) || e.amount === 'thatMuch') &&
-    /^target (?:attacking creature|blocking creature|attacking or blocking creature|creature|planeswalker|creature or planeswalker)$/i.test(e.target || '')
+    // EDHREC cluster 173 — and whose ("… an opponent controls": Annie Joins Up,
+    // Skysovereign); specFor narrows the side.
+    /^target (?:attacking creature|blocking creature|attacking or blocking creature|creature|planeswalker|creature or planeswalker)(?: you control| an opponent controls| you don'?t control)?$/i.test(e.target || '')
     ? specFor(e) : null,
 };
 
@@ -14847,6 +14871,17 @@ export const toMutations = (ability, ctx = {}) => {
         const home = sourceCard?.originalCard || sourceCard;
         const live = state && home?.instanceId ? findPermanent(state, home.instanceId) : null;
         if (live?.card.attachedTo && findPermanent(state, live.card.attachedTo)) out.push({ type: 'TAP_UNTAP_CARD', cardId: live.card.attachedTo, tapped: e.kind === 'tapHost' });
+        break;
+      }
+      // EDHREC cluster 173 — Sunspine Lynx: each player takes one damage per
+      // nonbasic land they control, from this creature.
+      case 'damageEachPlayerNonbasics': {
+        if (!state) break;
+        const statics = computeStatics(state);
+        liveSeats(state).forEach(seat => {
+          const n = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bland\b/i.test(effectiveTypeLine(c, statics)) && !/\bbasic\b/i.test(effectiveTypeLine(c, statics))).length;
+          if (n > 0) out.push({ type: 'CHANGE_LIFE', target: seat, amount: -n, isDamage: true, ...(sourceCard ? { sourceCard } : {}) });
+        });
         break;
       }
       // EDHREC cluster 172 — the source's own untap, named (Tergrid's Lantern).

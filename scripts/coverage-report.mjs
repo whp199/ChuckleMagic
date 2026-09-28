@@ -96,6 +96,11 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (source && (ability?.effects || []).some(e => e.kind === 'untapHost')) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, tapped: true } : c), { ...source, attachedTo: 'probe_c1' }]
   };
+  // EDHREC cluster 173 — Sunspine Lynx's damage counts nonbasic lands: a
+  // board with one.
+  if ((ability?.effects || []).some(e => e.kind === 'damageEachPlayerNonbasics')) baseState = {
+    ...baseState, aiBattlefield: [...baseState.aiBattlefield, { instanceId: 'probe_nonbasic', name: 'Probe Tower', typeLine: 'Land', tapped: false }]
+  };
   // EDHREC cluster 172 — and "Tap enchanted creature" (Freed from the Real),
   // on the creature the Aura is on.
   if (source && (ability?.effects || []).some(e => e.kind === 'tapHost')) baseState = {
