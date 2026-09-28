@@ -1289,6 +1289,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //   FINISH_LAND_PLAY notifies land-play observers after actual entry;
       //                      only the legal land-play action can issue this event.
       //   DRAW_FOR_OPPONENTS_WHO_DREW finishes a compiled draw sequence.
+      //   EXILE_STACK_SPELLS removes the explicitly selected spell objects;
+      //     only a compiled stack-exile instruction can propose this list.
       //   ANNOUNCE_UNTAP_COST announces actual untaps observed during payment
       //     after the activated ability is on the stack; its snapshots are internal.
       //   DRAW_THEN_PUT_CHOICE offers the hand after a compiled ability's draw;

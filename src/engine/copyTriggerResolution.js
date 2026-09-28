@@ -64,7 +64,7 @@ const chooseTargets=(state,data,ctx)=>{
  if(data.index>=slots.length)return putCopy(state,data,ctx);
  const slot=slots[data.index],taken=slot.distinct?data.targetCardIds:
   slot.distinctMode!==undefined?data.targetCardIds.filter((_,i)=>slots[i].mode===slot.distinctMode):[];
- const candidates=copyTargetCandidates(state,data.original,data.controller,slot).filter(c=>!taken.includes(c.instanceId));
+ const candidates=copyTargetCandidates(state,data.original,data.controller,slot,{forCopy:true}).filter(c=>!taken.includes(c.instanceId));
  const keepAllowed=!!slot.id&&!taken.includes(slot.id),allOriginalAllowed=slots.every(slot=>!!slot.id);
  if(!keepAllowed&&!candidates.length)return finish(state,data,ctx);
  if(seatIsHuman(state,data.controller)){
@@ -144,7 +144,7 @@ export const validTargetedCopyRequest = (state,request) => {
    !zoneTargetLegal(state,targetedCopySpec(item.card.ability,item.instanceId),item.controller,original.instanceId))return false;
  const slots=copyTargetSlots(original);
  if(!Number.isInteger(data.index)||data.index<0||data.index>=slots.length||!Array.isArray(data.targetCardIds)||data.targetCardIds.length!==data.index||
-   !data.targetCardIds.every((id,index)=>id===slots[index].id||copyTargetCandidates(state,original,item.controller,slots[index]).some(c=>c.instanceId===id))||
+   !data.targetCardIds.every((id,index)=>id===slots[index].id||copyTargetCandidates(state,original,item.controller,slots[index],{forCopy:true}).some(c=>c.instanceId===id))||
    JSON.stringify(data.previousStackIds)!==JSON.stringify(state.stack.map(i=>i.instanceId)))return false;
  const expected=chooseTargets(state,data,{}).pendingResolutionChoice;
  return !!expected&&JSON.stringify(request)===JSON.stringify(expected);

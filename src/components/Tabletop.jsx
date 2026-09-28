@@ -3068,16 +3068,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // does NOT stop the Greaves moving: equip targets the creature it is
     // moving TO, and that creature has no shroud yet.
     const targetStatics = computeStatics(gameStateRef.current || gameState);
-    if (hasShroud(targetCard, targetStatics)) {
+    if (targeting.zone !== 'stack' && hasShroud(targetCard, targetStatics)) {
       notifyRule(`"${targetCard.name}" has shroud and can't be targeted — not even by you.`);
       return;
     }
-    if (hasProtectionFromSource(targetCard, srcCard, targetStatics, { onStack: !srcCard?.wasCast })) {
+    if (targeting.zone !== 'stack' && hasProtectionFromSource(targetCard, srcCard, targetStatics, { onStack: !srcCard?.wasCast })) {
       notifyRule(`"${targetCard.name}" has protection from "${srcCard?.name || 'this source'}" and can't be targeted by it.`);
       return;
     }
 
-    if (targetSide !== 'player' && hasHexproof(targetCard, targetStatics)) {
+    if (targeting.zone !== 'stack' && targetSide !== 'player' && hasHexproof(targetCard, targetStatics)) {
       notifyRule(`"${targetCard.name}" has hexproof and can't be targeted by your spells.`);
       return;
     }
@@ -6321,10 +6321,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (fixedTargets && !Array.isArray(card.multiTargets)) {
       const available = fixedTargetCandidates(castState,card,'player');
       if (available.length < fixedTargets.min) { notifyRule(`${card.name} needs ${fixedTargets.min} distinct legal targets.`); return; }
+      if (!available.length && fixedTargets.min === 0) { executeCastSpell({...card,multiTargets:[]},isKicked,null,addlChoice,{isOverloaded,skipOverload}); return; }
       const spec = {hint:fixedTargets.types.join(' or '),legal:c=>fixedTargetLegal(gameStateRef.current,card,'player',c.instanceId)};
-      setTargeting({card,isKicked,multi:{count:Math.min(fixedTargets.max,available.length),min:fixedTargets.min,collected:[],spec,
+      const count = Math.min(fixedTargets.max,available.length);
+      setTargeting({card,isKicked,...(fixedTargets.zone ? {zone:fixedTargets.zone} : {}),multi:{count,min:fixedTargets.min,collected:[],spec,
         pendingExecute:{isKicked,addlChoice}}});
-      toast(`${card.name}: choose ${fixedTargets.min === fixedTargets.max ? fixedTargets.min : `${fixedTargets.min}–${fixedTargets.max}`} targets.`, 'info');
+      toast(`${card.name}: choose ${fixedTargets.min === count ? fixedTargets.min : `${fixedTargets.min}–${count}`} targets.`, 'info');
       return;
     }
 
@@ -10960,8 +10962,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         // 0.6.2 G4 — targeting a SPELL. Only live while the
                         // ask-flow is pointed at the stack, so an ordinary
                         // click on the stack still does nothing.
-                        if (targeting?.zone !== 'stack' || !targeting.resolveItem) return;
-                        handleTargetSelected(card, isPlayer ? 'player' : 'ai');
+                        if (targeting?.zone !== 'stack' || !(targeting.resolveItem || targeting.multi)) return;
+                        handleTargetSelected({...card,instanceId:item.instanceId}, item.controller);
                       }}
                       style={{
                         width: '90px',
@@ -13252,7 +13254,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           boxShadow: '0 8px 30px rgba(0,0,0,0.6), 0 0 25px rgba(251, 191, 36, 0.15)'
         }}>
           <Swords size={15} />
-          Targeting with {targeting.card?.name || targeting.resolveItem?.card?.name || 'ability'} — click a permanent
+          Targeting with {targeting.card?.name || targeting.resolveItem?.card?.name || 'ability'} — click {targeting.zone === 'stack' ? 'a spell on the stack' : 'a permanent'}
           {targeting.multi && <span>{targeting.multi.collected.length}/{targeting.multi.count} chosen</span>}
           {targeting.multi?.pendingExecute && targeting.multi.collected.length >= targeting.multi.min &&
             <button className="btn-primary" onClick={finishOptionalTargets}>Finish Targets</button>}

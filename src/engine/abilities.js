@@ -7776,6 +7776,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  if (/^exile any number of target spells\.?$/i.test(wholeText))
+    return [{ kind: 'fixedTargets', action: 'exileStack', zone: 'stack', types: ['spell'], min: 0, max: Number.MAX_SAFE_INTEGER, raw: wholeText }];
   const putLife = wholeText.match(/^(.+)\. If you put an? ([A-Z][a-z-]+) onto the battlefield this way, you gain (\d+) life\.?$/);
   if (putLife) {
     const effects = parseEffectAtoms(putLife[1]);

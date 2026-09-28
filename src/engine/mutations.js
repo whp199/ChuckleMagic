@@ -5202,6 +5202,22 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           updated = scheduleUpkeepDraw(updated, { controller: mut.controller || controller,
             who: mut.who || controller, amount: mut.amount, sourceName: mut.sourceName, optional: !!mut.optional });
           break;
+        case 'EXILE_STACK_SPELLS': {
+          const ids = new Set(mut.stackItemIds || []);
+          const targets = (updated.stack || []).filter(item => ids.has(item.instanceId) && matchesCounterFilter(item, { any: true }));
+          for (const target of targets) {
+            updated = rememberCopiedStackItem(updated, target);
+            updated.stack = updated.stack.filter(i => i.instanceId !== target.instanceId);
+            const card = target.card, owner = ownerOf(card, target.controller);
+            if (!target.isCopy && !card.isCopy && !card.isToken && !isEliminated(updated, owner)) {
+              const key = zoneKey(owner, 'Exile');
+              updated[key] = [...(updated[key] || []), restoreCastFace(endBestow(card))];
+            }
+            logs.push(`[Exile] "${card.name}" is exiled from the stack${target.isCopy || card.isCopy ? '; its copy ceases to exist' : ''}.`);
+          }
+          if (!targets.length) logs.push('[Exile] No spells are exiled from the stack.');
+          break;
+        }
         case 'COUNTER_STACK_ITEM': {
           const { stackItemId, filter, filterText } = mut;
           const stack = updated.stack || [];

@@ -5,6 +5,26 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.42.0 — Curses and Silence (2026-09-28).** [The release
+notes](milestones/curses-and-silence-0420.md): clusters 194 (Curse rewards),
+195 (draw-put continuations), 196 (stun counters), 197 (trigger suppression)
+and 198 (stack exile). Explicitly stacked scenario triggers now execute their
+deferred effects. Validation: 13,075 passing tests plus one expected failure
+across 725 files. Browser and fresh four-seat Practice checks pass, with no
+stalls or validator refusals; all coverage comparisons have no regressions.
+The fixed audit reads 984/1,000 and 1,796/1,823. The top 3,000 reads
+2,650/3,000 and 5,218/5,917; the supplied corpus remains 298/310 and 545/584.
+Publication status is in release/STATUS-0.42.0.md. Continue in batches of
+approximately five clusters; next batch is 199–203. Candidate remaining
+mechanisms include opening-hand land choices, discard-to-enter replacements,
+draw-step replacement/selection, manifest and exerted-mana permissions.
+Arbitrary valid Commander deck support remains in progress.
+
+**Verification resources.** Tests default to four workers with bounded heaps.
+Run resource-intensive gates one at a time, confirm process exit before
+starting a replacement, and clean up the browser/server processes owned by
+the check. These are workload controls, not a diagnosis of a host failure.
+
 **Development checkpoint after 0.41.0: cluster 197 — trigger suppression
 (2026-09-28).** [The milestone](milestones/edhrec-suppression-197.md): Torpor
 Orb, Hushbringer, Doorkeeper Thrull and Elesh Norn share cause-based suppression

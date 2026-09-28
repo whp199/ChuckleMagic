@@ -703,6 +703,9 @@ export const loadScenario = async (spec) => {
           rulesText: ability?.raw || ability?.effectText || `Triggered ability of ${data.name}: ${data.rulesText || ''}`,
           instanceId: `${original.instanceId}_${eventType}_trigger`,
           isTrigger: true,
+          // An explicitly stacked scenario trigger has not executed inline.
+          // Resolve its compiled effect when this stack item is reached.
+          deferredByResolution: true,
           originalCard: original,
           ...(ability ? { ability } : {})
         },

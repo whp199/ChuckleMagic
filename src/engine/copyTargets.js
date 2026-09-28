@@ -6,6 +6,7 @@ import {findPermanent,liveSeats,zoneKey} from './seats';
 import {canEnchant,enchantScope,isAura} from './auras';
 import {getEffectTargetSpec} from './effects';
 import {dividedDamageShape} from './damageDivision';
+import {matchesCounterFilter} from './counterTargets';
 
 // Specs contain predicates, so only the original object and chosen IDs are
 // persisted. Rebuild the specs whenever a serializable choice resumes.
@@ -32,17 +33,22 @@ export const copyTargetSlots = original => {
  const seq=ability&&sequencedTargetSpecs(ability);
  if(seq)return ids.map((id,index)=>({spec:seq[index],id,distinct:['playerSequence','moveCounter'].includes(ability.effects[0].kind)}));
  const fixed = !ability && fixedSpellTargetSpec(card);
- if (fixed) return ids.map(id => ({id,distinct:true,spec:{zone:'battlefield',types:fixed.types}}));
+ if (fixed) return ids.map(id => ({id,distinct:true,spec:fixed.zone === 'stack'
+   ? {zone:'stack',excludeStackId:original.instanceId,legal:item=>matchesCounterFilter(item,{any:true})}
+   : {zone:'battlefield',types:fixed.types}}));
  let spec=ability?specFor(ability):compiledSpellEffects(card).map(specFor).find(Boolean)||compiledSpellTargetSpec(card);
  if(!spec&&isAura(card))spec=enchantScope(card)==='player'?{zone:'players'}:enchantScope(card)==='graveyard'?graveyardAuraTargetSpec(card):{zone:'battlefield',enchantAura:card,legal:c=>canEnchant(card,c)};
  if(!spec){const registry=getEffectTargetSpec(card);if(registry)spec={...registry,zone:'battlefield',ownSideOnly:registry.side==='own'};}
  return ids.map(id=>({spec,id,distinct:ids.length>1}));
 };
-export const copyTargetCandidates = (state,original,controller,slot) => {
+export const copyTargetCandidates = (state,original,controller,slot,{forCopy=false}={}) => {
  if(!slot?.spec)return [];
  const snapshot=original.card.originalCard||original.card,live=findPermanent(state,snapshot.instanceId)?.card;
  const source=live&&(live.enteredAt??null)===(snapshot.enteredAt??null)?live:snapshot;
  const spec={zone:'battlefield',...slot.spec,sourceCard:source};
+ // A retargeted original cannot target itself. Its new copy can target the
+ // original; the copy has not been put onto the stack while choosing targets.
+ if(forCopy&&spec.zone==='stack'&&spec.excludeStackId===original.instanceId)delete spec.excludeStackId;
  if(spec.enchantAura)spec.legal=(card,statics)=>canEnchant(spec.enchantAura,card,statics,
   {state,auraController:controller,hostController:findPermanent(state,card.instanceId)?.seat});
  return zoneTargetCandidates(state,spec,controller).filter(c=>(!spec.ownSideOnly||

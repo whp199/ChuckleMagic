@@ -123,6 +123,10 @@ export default defineConfig({
     __APP_HOMEPAGE__: JSON.stringify(pkg.homepage),
   },
   test: {
+    // Keep verification usable alongside a desktop session. The default pool
+    // scales with every available CPU, multiplying the engine's memory use.
+    maxWorkers: 4,
+    execArgv: ['--max-old-space-size=1024'],
     // `.claude/worktrees/*` are scratch checkouts of this same repo. Vitest was
     // collecting their test files and reporting them as ours — the 0.3.1
     // snapshot's "572 passed / 35 files" was really 484 / 30 plus 88 stale

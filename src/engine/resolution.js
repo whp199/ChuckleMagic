@@ -2874,6 +2874,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const ids = chosenIds.filter(id => fixedTargetLegal(state, card.originalCard || card, controller, id, fixedTargets) &&
       (!item.fixedTargetRefs || item.fixedTargetRefs.some(ref => ref.cardId === id && (findPermanent(state,id)?.card.enteredAt ?? null) === ref.enteredAt)));
     if (!ids.length && (chosenIds.length || fixedTargets.min > 0)) return declineWith(`[Fizzle] "${card.name}" has no legal targets.`);
+    if (fixedTargets.action === 'exileStack') return { handled: true, state: applyMutations(popStack(state),
+      [{ type: 'EXILE_STACK_SPELLS', stackItemIds: ids }], controller, { ...ctx, resolvingCard: card }) };
     // EDHREC cluster 62 — the multi-target blink: every target leaves, then
     // every one returns (under the caster for Ghostly Flicker, its owner for
     // Displace and Brago), each a new object whose entry triggers fire; the

@@ -36,6 +36,7 @@ export const targetIdsOf = (item) => {
 export const targetVerbOf = (item, target) => {
   if (target?.kind !== 'stack') return 'Targets';
   const text = item?.card?.originalCard?.rulesText || item?.card?.rulesText || '';
+  if (/\bexile any number of target spells\b/i.test(text)) return 'Exiles';
   return /\bcopy target\b/i.test(text) ? 'Copies' : 'Counters';
 };
 

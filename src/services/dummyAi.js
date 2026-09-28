@@ -407,7 +407,7 @@ const heldForResponse = (card) => {
   const typeLine = (card?.typeLine || '').toLowerCase();
   if (!typeLine.includes('instant')) return false;
   if (soleModalClause(card)?.modes.some(opponentImpulseChoice)) return false;
-  return RESPONSE_SPENDABLE.test((card?.rulesText || '').toLowerCase());
+  return fixedSpellTargetSpec(card)?.zone === 'stack' || RESPONSE_SPENDABLE.test((card?.rulesText || '').toLowerCase());
 };
 
 // Effects the practice opponent understands well enough to want. Equip is
@@ -1206,15 +1206,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         if (fixedTargets) {
           const ownIds = new Set(virtualBattlefield.map(c=>c.instanceId));
           const friendly = ['grantAttackToken','counter'].includes(fixedTargets.action)||(fixedTargets.action==='grantKeywords'&&!fixedTargets.keywords.includes('cantBlock'));
-          const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
+          const ids = fixedTargetCandidates(gameState,card,'ai').filter(c=>fixedTargets.zone==='stack' ? c.owner!=='ai' : friendly ? ownIds.has(c.instanceId) && !c.tapped && !c.summoningSickness : !ownIds.has(c.instanceId))
             .sort((a,b)=>(b.cmc||0)-(a.cmc||0)).slice(0,fixedTargets.max).map(c=>c.instanceId);
           if (friendly) {
             while (ids.length && !planPayment({},ids).payment?.ok) ids.pop();
             if (!ids.length) continue;
           }
-          if (ids.length < fixedTargets.min) continue;
+          if (ids.length < fixedTargets.min || fixedTargets.zone==='stack'&&!ids.length) continue;
           actions.push({type:'CAST_SPELL',cardId:card.instanceId,targetCardIds:ids,...castChoices});
-          thoughts.push(`Casting ${card.name} at ${ids.length} ${friendly ? 'friendly' : 'opposing'} permanents.`);
+          thoughts.push(`Casting ${card.name} at ${ids.length} ${friendly ? 'friendly' : 'opposing'} ${fixedTargets.zone==='stack'?'spells':'permanents'}.`);
           break;
         }
         // EDHREC — a fight spell (Bridgeworks Battle, Prey Upon): both targets by
@@ -1793,6 +1793,15 @@ export const generateDummyResponse = (gameState) => {
 
   const stack = gameState.stack || [];
   const top = stack[stack.length - 1];
+  if (top && top.controller !== 'ai') {
+    for (const option of options.spells) {
+      if (fixedSpellTargetSpec(option.card,gameState,'ai')?.zone !== 'stack') continue;
+      const choices = option.pitched ? {pitched:true} : responseCastChoices(gameState,option.card);
+      const ids = fixedTargetCandidates(gameState,option.card,'ai').filter(c=>c.owner!=='ai').map(c=>c.instanceId);
+      if (choices !== null && ids.length) return {thoughtProcess:`Exiling ${ids.length} opposing spell(s) with ${option.card.name}.`,dialogue:'',
+        actions:[{type:'CAST_SPELL',cardId:option.card.instanceId,...faceOf(option.card),targetCardIds:ids,...choices}]};
+    }
+  }
   const text = (c) => (c?.rulesText || '').toLowerCase();
 
   for(const {card,ability} of options.abilities){

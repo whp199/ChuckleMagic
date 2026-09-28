@@ -10,11 +10,11 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.41.0 — Attacks and Echoes** adds instant-speed equip permissions,
-Myriad, scoped trigger doublers, Eldrazi Conscription's annihilator grant and
-Battle Angels of Tyr's combat rewards. Captures preserve the new triggers and
-choices. The reported Bane of Bala Ged combat now has a dedicated regression
-([release notes](docs/milestones/attacks-and-echoes-0410.md)).
+Version **0.42.0 — Curses and Silence** adds multiplayer Curse rewards,
+draw-and-put continuations, stun-counter untap replacement, entry and death
+trigger suppression, and Mindbreak Trap's multiple spell targets. Captures
+preserve the new decisions and announced targets
+([release notes](docs/milestones/curses-and-silence-0420.md)).
 
 Version 0.40.0 — Cages and Councils brought locks and free casts, watchers and
 counters, activated abilities, spell sentences, and graveyard and equip permissions
@@ -22,9 +22,9 @@ counters, activated abilities, spell sentences, and graveyard and equip permissi
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.41.0 includes Commander rules clusters 109–193, the card menu, the
+Version 0.42.0 includes Commander rules clusters 109–198, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/attacks-and-echoes-0410.md).
+in-app updater. See the [release notes](docs/milestones/curses-and-silence-0420.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
@@ -239,6 +239,10 @@ npm run verify-oracle                  # local card text vs live Scryfall (CI ru
 npm run dist:linux # build AppImage + deb into release/
 npm run dist:win   # build Windows NSIS installer (run on Windows / CI)
 ```
+
+The unit suite defaults to four workers with a 1 GiB heap limit per worker;
+`npm test` also limits the coordinator heap to 2 GiB. Run verification jobs
+one at a time and wait for each process to exit before starting its replacement.
 
 ### Releasing
 
