@@ -56,7 +56,7 @@ const isToken = (c) => !!c?.isToken || /^token\b/i.test(String(c?.typeLine || ''
  */
 export const sequencedTargetLegal = (state, spec, id, source, controller, staticsMap = null) => {
   if (!spec || !id) return false;
-  if(spec.zone==='players')return zoneTargetCandidates(state,spec,controller).some(c=>c.instanceId===id);
+  if(spec.zone==='players')return zoneTargetCandidates(state,{...spec,sourceCard:source},controller).some(c=>c.instanceId===id);
   const found = findPermanent(state, id);
   if (!found || found.card.phasedOut) return false;
   const statics = staticsMap || computeStatics(state);
@@ -73,7 +73,7 @@ export const sequencedTargetLegal = (state, spec, id, source, controller, static
  */
 export const legalSequencedTargets = (state, spec, source, controller, staticsMap = null) => {
   if (!spec) return [];
-  if(spec.zone==='players')return zoneTargetCandidates(state,spec,controller).map(card=>({card,seat:card.instanceId}));
+  if(spec.zone==='players')return zoneTargetCandidates(state,{...spec,sourceCard:source},controller).map(card=>({card,seat:card.instanceId}));
   const statics = staticsMap || computeStatics(state);
   const out = [];
   const walk = spec.ownSideOnly ? [controller]
@@ -329,7 +329,8 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
  */
 export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = null) => {
   if(ability.keyword==='equip' && source?.attachedTo)return null;
-  const zoneSpec=triggerTargetSpec(ability);
+  const baseSpec=triggerTargetSpec(ability);
+  const zoneSpec=baseSpec?{...baseSpec,sourceCard:source}:null;
   // EDHREC cluster 108 — several targets of one spec on its own side (The
   // Earth Crystal's distribution): the seat's most valuable creature takes
   // every counter — a list of one, which the printed range allows.

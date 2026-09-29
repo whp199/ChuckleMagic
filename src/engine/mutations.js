@@ -608,7 +608,7 @@ const freshOnEntry = (card) => {
     // 0.7.20 ZE — "triggers only once each turn" is a fact about THIS object;
     // a blinked Morbid Opportunist is a new one and may trigger again.
     'oncePerTurnFired',
-    'activationLimits',
+    'activationLimits', 'boastUses', 'faceDown', 'exileReturnId',
     // EDHREC cluster 133 — the stack's exile mark (a spell that became a permanent).
     'castExile',
     // EDHREC — a hand imprint's stamps (Chrome Mox's colours) belong to the object
@@ -2399,7 +2399,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (imprintHandKey(c) !== departingImprint) return c;
             const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; return stripped;
           });
-          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
+          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.faceDown;delete foundCard.exileReturnId;delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
           if (foundZone?.endsWith('Graveyard')) foundCard=leaveGraveyard(foundCard);
           // EDHREC cluster 133 — read the stack card's exile mark before the filing strips it.
           const stackCastExile = (foundZone === 'stack' || foundZone === 'resolving') && !foundCard.isCopy ? foundCard.castExile : undefined;
@@ -2572,6 +2572,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
                 updated[destKey] = [...(updated[destKey] || []), placedCard];
                 logs.push(mut.unrevealed&&fromZone?.zone==='Library'&&to==='hand'
                   ?`${labelFor(destController)} puts a searched card into their hand.`
+                  :mut.unrevealed&&fromZone?.zone==='Exile'&&to==='hand'
+                    ?`${labelFor(destController)} puts a face-down exiled card into their hand.`
                   :`"${foundCard.name}" moves to ${labelFor(destController)}'s ${to}.`);
               }
             }
@@ -3236,7 +3238,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // ("You and permanents you control gain hexproof", Dawn's Truce).
         case 'GRANT_PLAYER_HEXPROOF': {
           const side = asSeat(mut.side || controller, 'player');
-          updated = stampPlayerProtection(updated, side, { hexproof: true, source: mut.sourceName || null });
+          updated = stampPlayerProtection(updated, side, { hexproof: !mut.colors?.length, hexproofColors: mut.colors || [], source: mut.sourceName || null });
           logs.push(protectionLogLine(side, playerProtectionFor(updated, side)));
           break;
         }
@@ -4429,7 +4431,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             logs.push(`${labelFor(from)} exiles nothing${lib.length === 0 ? ' — the library is empty' : ''}.`);
             break;
           }
-          const taken = lib.slice(0, n).map(c => (mut.faceDown ? { ...c, faceDown: true } : c));
+          const taken = lib.slice(0, n).map(c => ({ ...c, ...(mut.faceDown ? { faceDown: true } : {}), ...(mut.returnAtOwnEnd ? { exileReturnId: generateInstanceId('exile_return') } : {}) }));
+          if (mut.returnAtOwnEnd) updated.delayedDepartures = [...(updated.delayedDepartures || []), ...taken.map(c => ({
+            action: 'handFromExile', ownEnd: true, controller: from, cardId: c.instanceId, exileReturnId: c.exileReturnId,
+            sourceName: mut.sourceName || 'Delayed return', after: endStepKeyOf(updated, from)
+          }))];
           updated[libKey] = lib.slice(taken.length);
           const permission = mut.castPermission
             ? { ...mut.castPermission, maxMv: mut.castPermission.maxMv ?? null }
@@ -5564,6 +5570,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
                 next.typeLine = `${head.trim()} — ${[...new Set([...tail.trim().split(/\s+/).filter(Boolean),...subtypes])].join(' ')}`;
               }
               if (Array.isArray(mut.colors)) next.tempColors = mut.colors.filter(c=>['W','U','B','R','G'].includes(c));
+              if (mut.hexproofColors?.length) next.tempHexproofColors = [...(c.tempHexproofColors || []), ...mut.hexproofColors.map(color => ({ color, timestamp }))];
               if (flags.length > 0) {
                 // Same record-what-was-granted contract as GRANT_TEMP below
                 // (0.3.4 V4), so the cleanup removes exactly what was given.
@@ -5824,7 +5831,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // EDHREC cluster 187 — Crimson Wisps: "becomes red" until end of turn (temporary.js clears it).
           const idSet = new Set(cardIds || []);
           const grantStatics=mut.triggeredAbilities?.length||mut.activatedAbilities?.length?computeStatics(updated):null;
-          const timestamp=flags.length||protection.length||mut.triggeredAbilities?.length||mut.activatedAbilities?.length?nextEffectTimestamp(updated):null;
+          const timestamp=flags.length||protection.length||mut.hexproofColors?.length||mut.triggeredAbilities?.length||mut.activatedAbilities?.length?nextEffectTimestamp(updated):null;
           if(timestamp!==null)updated.entryOrdinal=timestamp;
           for (const zone of battlefieldKeys(updated)) {
             updated[zone] = (updated[zone] || []).map(c => {
@@ -5838,6 +5845,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               // can remove exactly that. It used to delete a hardcoded list
               // (hexproof, indestructible, haste…), so a granted `flying` or
               // `double strike` would have stuck to the creature permanently.
+              if (mut.hexproofColors?.length) next.tempHexproofColors = [...(c.tempHexproofColors || []), ...mut.hexproofColors.map(color => ({ color, timestamp }))];
               if (flags.length > 0) {
                 next.tempGrants = [...new Set([...(c.tempGrants || []), ...flags])];
               }
@@ -5856,7 +5864,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               if(mut.triggeredAbilities?.length)next.tempTriggeredAbilities=[...(c.tempTriggeredAbilities||[]),
                 ...mut.triggeredAbilities.map(grant=>({...grant,timestamp,afterAbilityLossIds:grantStatics.get(c.instanceId)?.abilityLossSources||[]}))];
               if(mut.triggeredAbilities?.some(grant=>grant.kind==='attackToken')) logs.push(`"${c.name}" gains an ability until end of turn: whenever it attacks, create a tapped and attacking 1/1 white Soldier creature token.`);
-              return withPostControlGrants(next,[...flags,...protection.map(color=>'protection:'+String(color).toLowerCase())]);
+              return withPostControlGrants(next,[...flags,...(mut.hexproofColors||[]).map(color=>'hexproof:'+color),...protection.map(color=>'protection:'+String(color).toLowerCase())]);
             });
           }
           break;

@@ -25,7 +25,7 @@ import {expireAttackRequirementsAtTurn} from '../engine/attackRequirements';
 import { stripUntilEndOfTurn } from '../engine/temporary';
 import { clearPlayerProtection, clearPlayerHexproof } from '../engine/playerProtection';
 import { phaseInFor } from '../engine/phasing';
-import { computeStatics, hasLostAllAbilities, expireCastLocks, effectiveStats } from '../engine/statics';
+import { computeStatics, hasLostAllAbilities, skipsDrawStep, expireCastLocks, effectiveStats } from '../engine/statics';
 import { effectiveTypeLine } from '../engine/replacements';
 import { staysTappedInUntap, untapsDuringOthersUntap, untapsAllDuringOthersUntap, untapLockClassOf } from './triggers';
 // The four-seat series, step 2A: every seat's zones are reached through the
@@ -896,6 +896,10 @@ export const progressPhase = (state) => {
       : `--- Turn ${nextTurnNumber}: ${labelFor(nextActivePlayer)}'s Turn ---`);
   }
 
+  if (phaseOrder[nextIndex] === 'draw' && skipsDrawStep(updatedState, nextActivePlayer)) {
+    nextIndex = phaseOrder.indexOf('main1');
+    newLogs.push(`${labelFor(nextActivePlayer)} skips their draw step.`);
+  }
   const nextPhaseName = phaseOrder[nextIndex];
   newLogs.push(`${labelFor(nextActivePlayer)} entering ${nextPhaseName.toUpperCase()} Phase.`);
 

@@ -119,6 +119,7 @@ export const applyVanillaCreature = (card, { color, subtype, power, toughness })
   const stolenWithHaste = next.haste === true && !!(next.controlUntilEndOfTurn || next.controlSourceId);
   GRANTABLE_KEYWORDS.forEach(kw => { if (next[kw] === true) delete next[kw]; });
   delete next.tempProtection;
+  delete next.tempHexproofColors;
   delete next.tempGrants;
   delete next.tempTriggeredAbilities;
   delete next.tempActivatedAbilities;

@@ -6,7 +6,7 @@ import {updateCommander} from './commandZone';
 // resolving spell's sacrifices, milling, or return/entry choices (CR 903.9a).
 export const commanderReturnChoices=state=>!state||state.mulliganPhase||hasOpenRequest(state)?[]:
  liveSeats(state).flatMap(controller=>['Graveyard','Exile'].flatMap(zone=>
-  (state[zoneKey(controller,zone)]||[]).filter(c=>c.isCommander&&!c.zoneChoiceMade)
+  (state[zoneKey(controller,zone)]||[]).filter(c=>c.isCommander&&!c.faceDown&&!c.zoneChoiceMade)
    .map(card=>({controller,card,fromZone:zone.toLowerCase()}))));
 
 // This dialog has no unpaid costs or closure to serialize. The zone sweep

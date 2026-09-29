@@ -1,3 +1,4 @@
+import { colorHexproofBlocks } from './colorHexproof';
 // Targeting rules (0.2.2 Q4). Pure predicates for who can be targeted by
 // whom, plus ward/protection/shroud enforcement. The UI consumes these for
 // legal-target highlighting and for blocking illegal clicks; the resolution
@@ -166,7 +167,10 @@ export const canTarget = (source, sourceController, target, targetController, st
   if (hasShroud(target, staticsMap)) return false;
   // EDHREC cluster 126 — Nowhere to Run: "Creatures your opponents control can
   // be the targets of spells and abilities as though they didn't have hexproof."
-  if (!sameSide && hasHexproof(target, staticsMap) &&
+  const rec = staticsMap?.get?.(target.instanceId);
+  const colored = (rec?.lostKeywords?.includes('hexproof') ? [] : target.tempHexproofColors || []).filter(g => (!rec?.losesAbilities || g.timestamp > rec.abilityLossAt || rec.controlLock && grantedAfterControlLock(target,'hexproof:'+g.color)) &&
+    !(target.tempKeywordLosses || []).some(loss => loss.keyword === 'hexproof' && loss.timestamp >= g.timestamp)).map(g => g.color);
+  if (!sameSide && (hasHexproof(target, staticsMap) || colorHexproofBlocks(colored, source, staticsMap)) &&
       !(staticsMap && typeof staticsMap.get === 'function' && staticsMap.get(target.instanceId)?.hexproofIgnored)) return false;
   if (hasProtectionFromSource(target, source, staticsMap, { onStack: !source?.wasCast })) return false;
   return true;

@@ -44,9 +44,9 @@ export const opponentReanimateTargetSpec = (ability) => {
 };
 
 /** The opponent whose turn it is, when `controller` may target them; otherwise null. */
-export const activeOpponentTargetOf = (state, controller) => {
+export const activeOpponentTargetOf = (state, controller, source = null) => {
   const seat = state?.activePlayer;
   if (!seat || isEliminated(state, seat)) return null;
   if (!opponentsOf(state, controller).includes(seat)) return null;
-  return legalPlayerTargets(state, controller).includes(seat) ? seat : null;
+  return legalPlayerTargets(state, controller, source).includes(seat) ? seat : null;
 };

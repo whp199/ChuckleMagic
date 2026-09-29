@@ -50,7 +50,7 @@ export const UNTIL_EOT_FLAGS = [
   'mustBlockThisTurn',
   'tempActivatedAbilities', 'tempTriggeredAbilities', 'damageGrantedAbilities', 'tempKeywordGrants',
   'postControlLockGrants',
-  'tempColors', 'tempCharacteristics',
+  'tempColors', 'tempCharacteristics', 'tempHexproofColors',
   'tempPower', 'tempToughness', 'tempLostKeywords', 'tempKeywordLosses', 'regenerationShields', 'regeneratedThisTurn', 'tempProtection', 'haste',
   'hasHeroicStatus', 'hasTrampleStatus', 'hexproof', 'indestructible',
   // 0.8.1 — "its activated abilities can't be activated this turn".

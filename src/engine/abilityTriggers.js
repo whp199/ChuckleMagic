@@ -120,6 +120,7 @@ const EVENT_PATTERNS = [
   // corpus wordings: neither contains "discard" or "draws a card", so the
   // discard/draw rules below cannot claim this ahead of it either way.
   [/when(?:ever)? you cycle this card/i, 'cycle'],
+  [/whenever you activate a boast ability/i, 'boasted'],
   // EDHREC — "draws their second card each turn" (Faerie Mastermind) is the
   // same event with an ordinal the matcher reads off the payload.
   // EDHREC cluster 161 — and "whenever you draw your second card each turn"

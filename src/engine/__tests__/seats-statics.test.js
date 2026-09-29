@@ -261,7 +261,7 @@ describe("1B — events.js reads the event controller's own seat", () => {
     // instants and sorceries (Urabrask); the key appears once counted.
     expect(after.spellsCastThisTurn).toEqual({
       player: { all: 0, noncreature: 0 }, ai: { all: 0, noncreature: 0 },
-      ai2: { all: 0, noncreature: 0 }, ai3: { all: 1, noncreature: 1, instantSorcery: 1 }
+      ai2: { all: 0, noncreature: 0 }, ai3: { all: 1, noncreature: 1, instantSorcery: 1, colors: ['blue'] }
     });
   });
 
@@ -269,7 +269,7 @@ describe("1B — events.js reads the event controller's own seat", () => {
     const spell = { instanceId: 'stack_1', controller: 'ai', card: spellCard('a_wf', 'Windfall', WINDFALL) };
     const s = twoSeatState({ activePlayer: 'ai', priorityPlayer: 'ai' });
     const after = pushSpellToStack(s, spell).state;
-    expect(after.spellsCastThisTurn).toEqual({ player: { all: 0, noncreature: 0 }, ai: { all: 1, noncreature: 1, instantSorcery: 1 } });
+    expect(after.spellsCastThisTurn).toEqual({ player: { all: 0, noncreature: 0 }, ai: { all: 1, noncreature: 1, instantSorcery: 1, colors: ['blue'] } });
     expect(Object.keys(after.spellsCastThisTurn)).toEqual(['player', 'ai']);
   });
 });

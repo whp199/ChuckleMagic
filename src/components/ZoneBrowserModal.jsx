@@ -1,3 +1,4 @@
+import { publicExileCard } from '../engine/concealedCard';
 import CardWidget from './CardWidget';
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { X, Hand, ArrowDownToLine, Sparkles } from 'lucide-react';
@@ -118,7 +119,7 @@ export default function ZoneBrowserModal({
           </div>
         ) : (
           cards.map((card) => {
-            const castable = !pickMode && !!castMode?.canCast?.(card);
+            const castable = !card.faceDown && !pickMode && !!castMode?.canCast?.(card);
             return (
             <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '150px' }}>
               <div
@@ -135,7 +136,7 @@ export default function ZoneBrowserModal({
                 onMouseLeave={pickMode ? (e) => { e.currentTarget.style.transform = 'none'; } : undefined}
               >
                 <CardWidget
-                  card={card}
+                  card={publicExileCard(card)}
                   onHover={onHover}
                   canInteract={false}
                   showActionsMenu={false}

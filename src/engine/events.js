@@ -1067,7 +1067,7 @@ const removeVanishCounters = (state, controller) => {
 // that phantom asked the enactor to serve it a second time. "The end step"
 // with no "next" stays: Ball Lightning's "At the beginning of the end step,
 // sacrifice ~" is a printed trigger.
-const END_STEP_RE = /at the beginning of (?!the next\b)(your|each|the|enchanted player's)[^.]*?end step/i;
+const END_STEP_RE = /at the beginning of (?!(?:the|your) next\b)(your|each|the|enchanted player's)[^.]*?end step/i;
 
 /**
  * 0.7.7 I2 — the end-step scan, with reminder text held at arm's length.
@@ -1475,6 +1475,12 @@ export const EVENT_CATALOG = {
   // graveyard — so a battlefield scan would find nothing and an 'observed' row
   // would walk two battlefields to reach a card on neither. The subject path
   // works off the event's card rather than a field, exactly as `dies` does.
+  boasted: {
+    mode: 'observed', forceStack: true, patterns: [/whenever you activate a boast ability/i],
+    observes: (card, side, event) => side === event.controller && /whenever you activate a boast ability/i.test(card.rulesText || ''),
+    idSuffix: '_boast_trigger', stackName: card => `${card.name} Boast Trigger`,
+    fallbackRules: card => card.rulesText, stackLog: names => `[Boast] ${names.join(', ')} trigger(s) pushed onto the Stack.`
+  },
   cycle: {
     mode: 'subject',
     patterns: [/when(?:ever)? you cycle this card/i],
@@ -2765,6 +2771,7 @@ const emitCardEvent = (state, event, ctx = {}) => {
  */
 export const emitActivatedAbility = (state,stackItem) => {
   if(!stackItem||stackItem.card?.ability?.kind==='mana')return state;
+  if (stackItem.card?.ability?.keyword === 'boast') state = emitEvent(state, { type: 'boasted', controller: stackItem.controller, subject: stackItem.card.originalCard }, { forceStackTriggers: true, deferTriggerAnnouncement: true }).state;
   const statics=computeStatics(state),sourceId=stackItem.card.originalCard?.instanceId;
   const source=allOf(state,'Battlefield').find(c=>c.instanceId===sourceId&&!c.phasedOut);
   if(!source||!/\bcreature\b/i.test(effectiveTypeLine(source,statics)))return state;
@@ -2881,7 +2888,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   // card is the cast face, so a split half or an Adventure counts as cast).
   const isInstantSorcery = /\b(?:instant|sorcery)\b/i.test(stackItem.card?.typeLine || '');
   // EDHREC cluster 168 — Zenith Chronicler's "first multicolored spell each turn".
-  const isMulticolored = cardColors(stackItem.card, computeStatics(withSpell)).size > 1;
+  const castColors = [...cardColors(stackItem.card, computeStatics(withSpell))];
+  const isMulticolored = castColors.length > 1;
   // Seeded for every seat at the table (the four-seat series, step 1B) —
   // `{ player, ai }` in that order at two seats, as before.
   const counts = withSpell.spellsCastThisTurn
@@ -2901,6 +2909,7 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     spellsCastThisTurn: {
       ...counts,
       [side]: {
+        ...(castColors.length || counts[side]?.colors?.length ? { colors: [...new Set([...(counts[side]?.colors || []), ...castColors])] } : {}),
         all: (counts[side]?.all || 0) + 1,
         noncreature: (counts[side]?.noncreature || 0) + (isCreature ? 0 : 1),
         ...((fromExile || counts[side]?.fromExile) ? { fromExile: (counts[side]?.fromExile || 0) + (fromExile ? 1 : 0) } : {}),

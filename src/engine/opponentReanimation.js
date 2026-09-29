@@ -26,7 +26,7 @@ export const resolveOpponentReanimate = (state, item, shape, ctx = {}) => {
 
   const target = (state[zoneKey(controller, 'Graveyard')] || []).find(c => c.instanceId === item.targetCardId &&
     !!item.targetGraveyardObjectId && c.graveyardObjectId === item.targetGraveyardObjectId && opponentReanimateLegal(shape, c));
-  const recipient = activeOpponentTargetOf(state, controller);
+  const recipient = activeOpponentTargetOf(state, controller, item.card);
   if (!target) return decline(`[Fizzle] "${sourceName}" no longer has its targeted creature card in ${labelFor(controller)}'s graveyard.`);
   if (!recipient) return decline(`[Fizzle] "${sourceName}": the opponent whose turn it is can no longer be targeted — "${target.name}" stays in the graveyard.`);
 

@@ -1,3 +1,4 @@
+import { colorHexproofBlocks } from './colorHexproof';
 // 0.8.4 S18 — a PLAYER's protection from everything, and a life total that
 // can't change (The One Ring, Teferi's Protection).
 //
@@ -26,6 +27,7 @@
 // human's. (The applier feeds this module real seat ids from step 1A on.)
 
 import { asSeat, seatsOf, labelFor, isEliminated, zoneKey } from './seats';
+import { computeStatics } from './statics';
 
 export const sideOf = (who) => asSeat(who, 'player');
 
@@ -44,15 +46,15 @@ export const isPlayerProtected = (state, side) => !!playerProtectionFor(state, s
 export const PLAYER_HEXPROOF_STATIC_RE = /^(?:you have hexproof|you, planeswalkers you control, and other creatures you control have hexproof)\.?$/i;
 const staticPlayerHexproof = (state, side) => (state?.[zoneKey(sideOf(side), 'Battlefield')] || []).some(c => !c.phasedOut &&
   String(c.rulesText || '').split('\n').some(line => PLAYER_HEXPROOF_STATIC_RE.test(line.replace(/\([^)]*\)/g, '').trim())));
-export const isPlayerHexproof = (state, side) => !!playerProtectionFor(state, side)?.hexproof || staticPlayerHexproof(state, side);
+export const isPlayerHexproof = (state, side, source = null) => !!playerProtectionFor(state, side)?.hexproof || staticPlayerHexproof(state, side) || !!playerProtectionFor(state, side)?.hexproofColors?.length && colorHexproofBlocks(playerProtectionFor(state, side).hexproofColors, source, computeStatics(state));
 /**
  * The seats a player-target may name. With `controller`, a hexproof seat is
  * left out for everyone but itself; without one (a caller that does not know
  * who is asking) hexproof does not narrow the list — protection from
  * everything always does.
  */
-export const legalPlayerTargets = (state, controller = null) => seatsOf(state).filter(side => !isEliminated(state, side) && !isPlayerProtected(state, side) &&
-  !(controller && controller !== sideOf(side) && sideOf(controller) !== sideOf(side) && isPlayerHexproof(state, side)));
+export const legalPlayerTargets = (state, controller = null, source = null) => seatsOf(state).filter(side => !isEliminated(state, side) && !isPlayerProtected(state, side) &&
+  !(controller && controller !== sideOf(side) && sideOf(controller) !== sideOf(side) && isPlayerHexproof(state, side, source)));
 
 export const isLifeLocked = (state, side) => !!playerProtectionFor(state, side)?.lifeLocked;
 
@@ -61,7 +63,7 @@ export const isLifeLocked = (state, side) => !!playerProtectionFor(state, side)?
  * Protection grants both at once, The One Ring only the first, and a second
  * grant in the same window widens rather than replaces.
  */
-export const stampPlayerProtection = (state, side, { everything = false, lifeLock = false, hexproof = false, until = null, source = null } = {}) => {
+export const stampPlayerProtection = (state, side, { everything = false, lifeLock = false, hexproof = false, hexproofColors = [], until = null, source = null } = {}) => {
   const key = sideOf(side);
   const prev = playerProtectionFor(state, key) || {};
   // EDHREC cluster 65 — a life lock for the TURN (Flare of Fortitude) lapses
@@ -75,6 +77,7 @@ export const stampPlayerProtection = (state, side, { everything = false, lifeLoc
         everything: !!prev.everything || everything,
         lifeLocked: !!prev.lifeLocked || lifeLock,
         ...(prev.hexproof || hexproof ? { hexproof: true } : {}),
+        ...(prev.hexproofColors?.length || hexproofColors.length ? { hexproofColors: [...new Set([...(prev.hexproofColors || []), ...hexproofColors])] } : {}),
         source: source || prev.source || null,
         // `until` is the next-turn halves' clock; hexproof alone has no
         // next-turn half to wait for and lapses at the cleanup step.
@@ -87,12 +90,12 @@ export const stampPlayerProtection = (state, side, { everything = false, lifeLoc
 /** The end-of-turn teardown: every seat's hexproof lapses, and a row whose whole clock was the turn (Flare of Fortitude's life lock) goes with it; a next-turn row keeps its other halves. */
 export const clearPlayerHexproof = (state) => {
   const rows = state?.playerProtection;
-  if (!rows || !Object.values(rows).some(row => row?.hexproof || row?.until === 'endOfTurn')) return state;
+  if (!rows || !Object.values(rows).some(row => row?.hexproof || row?.hexproofColors?.length || row?.until === 'endOfTurn')) return state;
   const next = {};
   for (const [key, row] of Object.entries(rows)) {
     if (row?.until === 'endOfTurn') continue;
-    if (!row?.hexproof) { next[key] = row; continue; }
-    if (row.everything || row.lifeLocked) { const rest = { ...row }; delete rest.hexproof; next[key] = rest; }
+    if (!row?.hexproof && !row?.hexproofColors?.length) { next[key] = row; continue; }
+    if (row.everything || row.lifeLocked) { const rest = { ...row }; delete rest.hexproof; delete rest.hexproofColors; next[key] = rest; }
   }
   return { ...state, playerProtection: next };
 };
@@ -109,6 +112,7 @@ export const clearPlayerProtection = (state, side) => {
 export const protectionLogLine = (side, grant) => {
   const who = labelFor(sideOf(side));
   const parts = [];
+  if (grant.hexproofColors?.length) parts.push(`hexproof from ${grant.hexproofColors.join(' and ')}`);
   if (grant.lifeLocked) parts.push("life total can't change");
   if (grant.everything) parts.push('protection from everything');
   if (grant.hexproof && !grant.everything && !grant.lifeLocked) return `[Protection] ${who} has hexproof until end of turn${grant.source ? ` (${grant.source})` : ''}.`;

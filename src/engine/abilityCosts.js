@@ -15,7 +15,7 @@ import { hasCityBlessing } from './ascend';
 // it with the same plumbing casting uses.
 
 import { normalizeCounters, activationSummoningSick } from '../services/rules';
-import { computeStatics, effectiveStats, hasLostAllAbilities } from './statics';
+import { computeStatics, effectiveStats, hasLostAllAbilities, boastLimitFor } from './statics';
 import { attemptUntap, collectUntapTriggers } from './untap';
 import { lastKnownRecord } from './lastKnown';
 import { sacrificePreference } from './sacrificePreference';
@@ -429,7 +429,7 @@ export const activationConditionHolds = (condition, state, side, source = null) 
   // The Beamtown Bullies — "target opponent whose turn it is": the ability has
   // a legal player target only during a live opponent's turn, and only while
   // that opponent may be targeted (CR 601.2c via 602.2b).
-  if (condition.kind === 'activeOpponentTarget') return activeOpponentTargetOf(state, side) ? { ok: true, reason: null }
+  if (condition.kind === 'activeOpponentTarget') return activeOpponentTargetOf(state, side, source) ? { ok: true, reason: null }
     : { ok: false, reason: "Its target is the opponent whose turn it is — activate it during an opponent's turn." };
   if (condition.kind === 'cityBlessing') return hasCityBlessing(state,side) ? {ok:true,reason:null}
     : {ok:false,reason:"Activate only if you have the city's blessing."};
@@ -528,6 +528,11 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
   if (restriction) return {ok:false,reason:restriction};
   if (ability.activationTurn==='own' && state.activePlayer!==side)
     return {ok:false,reason:'Activate only during your turn.'};
+  if (ability.keyword === 'boast') {
+    if (!(source.attacksThisTurn > 0)) return { ok: false, reason: 'This creature must have attacked this turn to boast.' };
+    const used = source.boastUses?.[ability.id.split('#').at(-1)];
+    if (used?.turn === turnOrdinal(state) && used.count >= boastLimitFor(state, side)) return { ok: false, reason: 'This boast ability has reached its limit for this turn.' };
+  }
   if(ability.activationLimit && source?.activationLimits?.[ability.id.split('#').at(-1)]===turnOrdinal(state))
     return {ok:false,reason:`"${source.name}": activate this ability only once each turn.`};
   if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};
@@ -957,6 +962,11 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
     if(beforeTap)next=queueTappedTriggers(next,collectTappedTriggers(beforeTap,next,{forMana:ability.kind==='mana'&&atom.kind==='tap'}));
   });
 
+  if (ability.keyword === 'boast') next[fKey] = (next[fKey] || []).map(c => {
+    if (c.instanceId !== source.instanceId) return c;
+    const key = ability.id.split('#').at(-1), old = c.boastUses?.[key], turn = turnOrdinal(state);
+    return { ...c, boastUses: { ...c.boastUses, [key]: { turn, count: (old?.turn === turn ? old.count : 0) + 1 } } };
+  });
   if(ability.activationLimit)next[fKey]=(next[fKey]||[]).map(c=>c.instanceId===source.instanceId?{
     ...c,activationLimits:{...c.activationLimits,[ability.id.split('#').at(-1)]:turnOrdinal(state)}
   }:c);

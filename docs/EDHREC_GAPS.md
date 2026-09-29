@@ -1,10 +1,11 @@
 # EDHREC gap audit
 
-The latest [0.43.0 audit](milestones/opening-moves-0430.md) covers clusters
-199–203: Caverns, Mox Diamond, Sylvan Library, exerted mana, and chosen-color
-activation payment. The fixed top 1,000 now has 1,801/1,823 served rows and
-985/1,000 executable buckets. The historical inventory below is the cluster
-148 checkpoint; use a fresh coverage report to select the next batch.
+The latest [0.44.0 audit](milestones/terms-and-timing-0440.md) covers clusters
+204–208: Braids, boast, target-dependent life costs, Necropotence, and Veil
+of Summer. The fixed top 1,000 now has 1,807/1,823 served rows and 987/1,000
+executable buckets. Thirteen cards still have unserved rows. The historical
+inventory below is the cluster 148 checkpoint; use a fresh coverage report to
+select the next batch, 209–213.
 
 ## Historical inventory after cluster 148
 

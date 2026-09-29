@@ -134,6 +134,8 @@ import { counterTargetSpec } from './counterTargets';
 import { restoreCastFace, isAdventureSpell } from './castFaces';
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
 import { resolveDrawReturn } from './sylvanLibrary';
+import { resolveSharedSacrifice } from './sharedSacrifice';
+import { sharedSacrificeShape } from './sharedSacrificeShape';
 import {commanderHandShape} from './commanderHandShape';
 import {resolveCommanderToHand} from './commanderHandResolution';
 import {resolveDepartureReturn} from './departureReturnResolution';
@@ -232,7 +234,7 @@ import { canTarget, wardCost } from './targeting';
 // 0.8.5 S19 — the sequenced (two-spec) target session's one legality question
 // and the AI's policy for it.
 import { sequencedTargetLegal, aiSequencedTargets } from './sequencedTargets';
-import { isPlayerProtected, legalPlayerTargets } from './playerProtection';
+import { legalPlayerTargets } from './playerProtection';
 // 0.3.2 T2 / CR 400.3. A cast spell's controller IS its owner today — you
 // cannot yet cast another player's card — but routing through ownerOf keeps
 // this correct when 0.4.0 adds cast-from-exile and cast-from-opponent's-deck.
@@ -1631,12 +1633,12 @@ const allTargetsInvalid = (state, item) => {
       (s.instanceId === id || s.card?.instanceId === id));
   return ids.every(id => {
     if (onStack(id)) return false; // counterspell targets live on the stack
-    if (compiledSpellTargetSpec(item.card)?.zone === 'players') return !legalPlayerTargets(state, item.controller).includes(id);
+    if (compiledSpellTargetSpec(item.card)?.zone === 'players') return !legalPlayerTargets(state, item.controller, item.card).includes(id);
     // EDHREC cluster 120 — a trigger or ability aimed at a PLAYER (Endurance's
     // "up to one target player") names a seat, never a permanent: legal while
     // that seat may still be targeted.
     if (isSeatId(id) && (item.card?.isTrigger || item.card?.isAbility) &&
-        (item.card.ability ? triggerTargetSpec(item.card.ability) : null)?.zone === 'players') return !legalPlayerTargets(state, item.controller).includes(id);
+        (item.card.ability ? triggerTargetSpec(item.card.ability) : null)?.zone === 'players') return !legalPlayerTargets(state, item.controller, item.card).includes(id);
     // Wave-1 1E — on ANY seat's battlefield, with the seat that holds it.
     const found = findPermanent(state, id);
     if (!found) return true;
@@ -1764,7 +1766,7 @@ const anyTargetDamageOptions = (state, { source, controller, amount, targetingSo
   // and the AI's policy alike. Each option is tagged with what it is so
   // `aiAnyTargetPick` can prefer the face, then a permanent, and only then
   // the AI's own face — never "itself" merely because it came first.
-  const faceOk = (side) => !isPlayerProtected(state, side);
+  const faceOk = (side) => legalPlayerTargets(state, controller, targetingSource).includes(side);
   const sideOf = (c) => seatOfPermanent(state, c.instanceId);
   // The two-seat menu listed the AI's board before the player's, and the
   // option labels are pinned in that order — so the `player` seat's board is
@@ -2170,6 +2172,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 185 — and Manabarbs: "that player" is the land's controller.
   if(card.isTrigger&&item.tappedName&&(observedTapType(card.ability)||manaTapWatcher(card.ability)))return {handled:true,state:applyMutations(popStack(state),
     toMutations(card.ability,{state,controller,sourceCard:card.originalCard,...(item.tappedSubjectController?{subjectController:item.tappedSubjectController}:{})}),controller,{...ctx,resolvingCard:null})};
+  if (card.isTrigger && sharedSacrificeShape(card.ability)) return resolveSharedSacrifice(state, item, ctx);
   if (card.isTrigger && sylvanLibraryShape(card.ability)) return resolveDrawReturn(state, item, ctx);
   if((card.isAbility||card.isTrigger)&&drawAfterShape(card.ability))return resolveDrawAfter(state,item,ctx);
   if(card.isTrigger&&powerTriggerShape(card.ability))return resolvePowerTrigger(state,item,ctx);
@@ -2644,6 +2647,11 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // EDHREC cluster 62 — Eerie Interlude's return: the card still in exile
     // (any seat's pile; a card that left exile in between is a new object
     // the record no longer names) comes back under its owner's control.
+    if (record.action === 'handFromExile') {
+      const target = allOf(state, 'Exile').find(c => c.instanceId === record.cardId && c.exileReturnId === record.exileReturnId);
+      if (!target) return declineWith(`"${card.name}" cannot find the same card in exile.`);
+      return { handled: true, state: applyMutations(popStack(state), [{ type: 'MOVE_CARD', cardId: target.instanceId, to: 'hand', unrevealed: true }], controller, ctx) };
+    }
     if(record.action==='returnFromExile'){
       const seat=seatsOf(state).find(s=>(state[zoneKey(s,'Exile')]||[]).some(c=>c.instanceId===record.cardId));
       const target=seat?(state[zoneKey(seat,'Exile')]||[]).find(c=>c.instanceId===record.cardId):null;
@@ -2817,7 +2825,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isAbility && card.ability?.effects?.length===1 && card.ability.effects[0].kind==='playerSequence'){
     const steps=card.ability.effects[0].steps,ids=item.targetCardIds;
     if(!Array.isArray(ids) || ids.length!==steps.length || new Set(ids).size!==ids.length)return declineWith(`[Fizzle] "${card.name}" has invalid player targets.`);
-    const legal=legalPlayerTargets(state,item.controller),mutations=steps.flatMap((step,i)=>legal.includes(ids[i])
+    const legal=legalPlayerTargets(state,item.controller,item.card),mutations=steps.flatMap((step,i)=>legal.includes(ids[i])
       ? toMutations({effects:[step]},{state,controller:ids[i],sourceCard:card.originalCard}) : []);
     if(!ids.some(id=>legal.includes(id)))return declineWith(`[Fizzle] "${card.name}" has no legal player targets.`);
     return {handled:true,state:applyMutations(popStack(state),mutations,controller,{...ctx,resolvingCard:card})};
@@ -3141,7 +3149,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   const pileSpell=soleRevealPiles(compiledSpellEffects(card));
   if (pileSpell) return resolveRevealPiles(state,item,pileSpell.amount,ctx);
   if (soleSacrificeGain(compiledSpellEffects(card))) {
-    if (!legalPlayerTargets(state, item.controller).includes(item.targetCardId)) return { handled: false };
+    if (!legalPlayerTargets(state, item.controller, item.card).includes(item.targetCardId)) return { handled: false };
     return { handled: true, state: resolveSacrificeGain(state, item, ctx) };
   }
   if (soleOpponentNonlandCast(compiledSpellEffects(card))) {
@@ -3404,7 +3412,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // player"): a seat that may still be targeted, or — up to one — none.
       if (spec.zone === 'players') {
         if (!targetId) return declineWith(`[Trigger] "${original.name}": no player chosen — it does nothing.`);
-        if (!legalPlayerTargets(state, controller).includes(targetId) || (spec.opponentOnly && targetId === controller) || (spec.ownSideOnly && targetId !== controller))
+        if (!legalPlayerTargets(state, controller, card).includes(targetId) || (spec.opponentOnly && targetId === controller) || (spec.ownSideOnly && targetId !== controller))
           return declineWith(`[Fizzle] "${original.name}": its chosen target is no longer legal.`);
       } else if (targetId) {
         const everywhere = allOf(state, 'Battlefield');
@@ -3565,7 +3573,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       ];
       // EDHREC cluster 149 — a player the human TARGETED when casting (the
       // cast-time player choice) is the target: asked once, not again here.
-      const castTarget = item.targetCardId && legalPlayerTargets(state, controller).includes(item.targetCardId) ? item.targetCardId : null;
+      const castTarget = item.targetCardId && legalPlayerTargets(state, controller, card).includes(item.targetCardId) ? item.targetCardId : null;
       if (seatIsHuman(state, controller) && !castTarget) {
         // 3E — "target player" is ONE chooser and ONE answer: every live
         // seat, the controller first (Sign in Blood may target yourself).
@@ -3586,7 +3594,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // Round-3 game (2026-09-18) — the seat the caster NAMED (a model seat
       // aims Sign in Blood at a rival), when it is a legal player target now;
       // the practice policy's own answer — itself — otherwise.
-      const named = item.targetCardId && legalPlayerTargets(state, controller).includes(item.targetCardId) ? item.targetCardId : controller;
+      const named = item.targetCardId && legalPlayerTargets(state, controller, card).includes(item.targetCardId) ? item.targetCardId : controller;
       const popped = popStack(state);
       const next = applyMutations(
         { ...popped, logHistory: [...popped.logHistory, named === controller
@@ -3607,7 +3615,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     // spell does nothing (CR 608.2b).
     const lookHand = spells.length ? lookHandSpellShape(spells) : null;
     if (lookHand) {
-      const named = item.targetCardId && legalPlayerTargets(state, controller).includes(item.targetCardId) ? item.targetCardId : null;
+      const named = item.targetCardId && legalPlayerTargets(state, controller, card).includes(item.targetCardId) ? item.targetCardId : null;
       const peek = named ? { seat: named } : chosenSeatFor(state, item, controller, {
         purpose: 'handPeek', among: opponentsOf(state, controller), sourceCardName: card.name,
         prompt: `"${card.name}" — choose a player whose hand to look at`
@@ -4388,7 +4396,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       // seat, the controller first (the seat order the two-seat menu had for
       // the human; the AI arm reads only "itself, else another").
       const pod = inPod(state, controller);
-      const legal = [controller, ...opponentsOf(state, controller)].filter(side => !isPlayerProtected(state, side));
+      const legal = [controller, ...opponentsOf(state, controller)].filter(side => legalPlayerTargets(state, controller, original).includes(side));
       if (legal.length === 0) {
         const popped = popStack(state);
         const next = applyMutations(

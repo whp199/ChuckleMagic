@@ -6,16 +6,16 @@ import { endStepKeyOf, turnOrdinal } from './phases';
 export const departureTriggersFor = (state, event, makeId) => {
   if (event.type !== 'endStep' || !state.delayedDepartures?.length) return { state, items: [] };
   const live = state.delayedDepartures.filter(r => seatsOf(state).includes(r.controller) && !isEliminated(state, r.controller));
-  const due = live.filter(r => r.at !== 'cleanup' && r.at !== 'upkeep' && r.at !== 'endCombat' && (!r.after || r.after !== endStepKeyOf(state, r.controller)));
+  const due = live.filter(r => r.at !== 'cleanup' && r.at !== 'upkeep' && r.at !== 'endCombat' && (!r.ownEnd || r.controller === event.controller) && (!r.after || r.after !== endStepKeyOf(state, r.controller)));
   if (!due.length && live.length === state.delayedDepartures.length) return { state, items: [] };
   return {
     state: { ...state, delayedDepartures: live.filter(r => !due.includes(r)) },
     items: due.map(r => ({ instanceId: makeId('stack'), controller: r.controller, isTrigger: true,
-      card: { instanceId: makeId('trigger'), name: `${r.sourceName} ${r.warpId ? 'Warp Exile' : `Delayed ${r.action === 'return' || r.action === 'returnFromExile'?'Return':r.action === 'hand' || r.action === 'handFromGraveyard' ? 'Return to Hand':r.action === 'exile' ? 'Exile' : 'Sacrifice'}`}`,
+      card: { instanceId: makeId('trigger'), name: `${r.sourceName} ${r.warpId ? 'Warp Exile' : `Delayed ${r.action === 'return' || r.action === 'returnFromExile'?'Return':r.action === 'hand' || r.action === 'handFromGraveyard' || r.action === 'handFromExile' ? 'Return to Hand':r.action === 'exile' ? 'Exile' : 'Sacrifice'}`}`,
         typeLine: 'Triggered Ability', isTrigger: true, delayedDeparture: r,
         // EDHREC cluster 58 — dash: "it's returned from the battlefield to its owner's hand at the beginning of the next end step."
         // EDHREC cluster 62 — Eerie Interlude: "Return those cards to the battlefield under their owner's control at the beginning of the next end step."
-        rulesText: r.action==='return'?'Return that card to the battlefield.':r.action==='returnFromExile'?"Return that card to the battlefield under its owner's control.":r.action==='hand'||r.action==='handFromGraveyard'?"Return it to its owner's hand.":r.warpId?'Exile it. Its owner may cast it from exile on a later turn.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId||r.putId?'that permanent':'the token'}.` } }))
+        rulesText: r.action==='return'?'Return that card to the battlefield.':r.action==='returnFromExile'?"Return that card to the battlefield under its owner's control.":r.action==='hand'||r.action==='handFromGraveyard'||r.action==='handFromExile'?"Return it to its owner's hand.":r.warpId?'Exile it. Its owner may cast it from exile on a later turn.':`${r.action === 'exile' ? 'Exile' : 'Sacrifice'} ${r.unearthId||r.putId?'that permanent':'the token'}.` } }))
   };
 };
 

@@ -1,3 +1,6 @@
+import { skipDrawStepClause } from './necropotenceShape';
+import { targetLifeClause } from './targetLifeShape';
+import { boastTwiceClause, boastDiscountClause } from './boastShape';
 import { ringLevel, isRingBearer } from './theRing';
 import {counterKeywordsOf} from './counterKeywords';
 import creatureTypeCatalog from './creatureTypes.json';
@@ -3771,6 +3774,7 @@ const ACTIVATION_DISCOUNT_RE = /^activated abilities of (creatures|artifacts|lan
 const EQUIP_DISCOUNT_RE = /^equip abilities you activate cost \{(\d+)\} less to activate\.?$/i;
 export const activationDiscountClauseOf = (line) => {
   const t = String(line || '').trim();
+  if (boastDiscountClause(t)) return { boast: true, amount: 1, floorOne: false };
   const m = t.match(ACTIVATION_DISCOUNT_RE);
   if (m) return { of: m[1].toLowerCase().replace(/s$/, ''), amount: Number(m[2]), floorOne: /less than one mana/i.test(t) };
   const e = t.match(EQUIP_DISCOUNT_RE);
@@ -3786,9 +3790,9 @@ export const activationDiscountFor = (state, side, ability, source) => {
     for (const line of levelGatedLines(perm)) {
       const clause = activationDiscountClauseOf(line);
       if (!clause) continue;
-      if (clause.equip ? !(ability?.keyword === 'equip' || (ability?.effects || []).some(e => e.kind === 'equip'))
+      if (clause.boast ? ability?.keyword !== 'boast' : clause.equip ? !(ability?.keyword === 'equip' || (ability?.effects || []).some(e => e.kind === 'equip'))
         : !new RegExp(`\\b${clause.of}\\b`).test(effectiveTypeLine(source, map).toLowerCase())) continue;
-      amount += clause.amount;
+      amount += clause.amount * (clause.boast ? (state[zoneKey(side, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c,map)) && creatureTypeNames(c,map).includes('Dragon')).length : 1);
       floorOne = floorOne || clause.floorOne;
     }
   }
@@ -4639,6 +4643,8 @@ const wholeKeywordTail = tail => {
 export const staticClauseServed = (card, sentence) => {
   const s = String(sentence || '').trim();
   if (!s || !card) return false;
+  if (targetLifeClause(card, s) !== null || skipDrawStepClause(s)) return true;
+  if(boastTwiceClause(s)||boastDiscountClause(s))return true;
   if(equipGrantOf(s)||instantEquipOf(s)||riotGrantOf(s)||everyCreatureTypeGrantOf(s)||creatureLandGrantOf(s))return true;
   if(extraVillainousChoice(s))return true;
   if(grantsImprovise(s))return true;
@@ -4654,4 +4660,25 @@ export const staticClauseServed = (card, sentence) => {
   // (engine/attackers.js) and the Lure requirement (engine/blockRequirements.js).
   if(ATTACK_ALONE_CLAUSE.test(s)||LURE_STATIC_CLAUSE.test(s))return true;
   return ownsStaticGrant({ ...card, rulesText: s });
+};
+
+export const boastLimitFor = (state, side) => state.activePlayer === side && (state[zoneKey(side, 'Battlefield')] || []).some(c => !c.phasedOut && !hasLostAllAbilities(computeStatics(state), c) && String(c.rulesText || '').split('\n').some(boastTwiceClause)) ? 2 : 1;
+
+export const targetLifeCostFor = (card, state, side, selection = {}) => {
+  if (!state || !side || card?.isOverloaded || selection.isOverloaded || card?.isAbility || card?.isTrigger) return 0;
+  // Only instant/sorcery and Aura spells target in the supported casting paths.
+  // A creature spell's entry-target hint is not a target of that spell.
+  if (card?.typeLine && !/\b(?:instant|sorcery|aura)\b/i.test(card.typeLine)) return 0;
+  const list = value => Array.isArray(value) ? value : [];
+  const ids = new Set([selection.targetCardId, ...list(selection.targetCardIds), ...list(selection.multiTargets || card?.multiTargets),
+    ...list(selection.modeTargets || card?.modeTargets).map(t => t?.targetId), ...list(selection.targetGroups || card?.targetGroups).map(t => t?.targetId)].filter(Boolean));
+  if (!ids.size) return 0;
+  const map = computeStatics(state);
+  return opponentsOf(state, side).reduce((total, who) => total + (state[zoneKey(who, 'Battlefield')] || []).reduce((n, c) =>
+    n + (ids.has(c.instanceId) && !c.phasedOut && !hasLostAllAbilities(map,c) ? String(c.rulesText || '').split('\n').reduce((sum,line) => sum + (targetLifeClause(c,line) || 0), 0) : 0), 0), 0);
+};
+
+export const skipsDrawStep = (state, side) => {
+  const map = computeStatics(state);
+  return (state[zoneKey(side, 'Battlefield')] || []).some(c => !c.phasedOut && !hasLostAllAbilities(map, c) && String(c.rulesText || '').split('\n').some(skipDrawStepClause));
 };

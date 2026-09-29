@@ -1,3 +1,4 @@
+import { publicExileCard } from '../engine/concealedCard';
 import { RING_ABILITY_TEXT } from '../engine/theRing';
 import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
 import {playerCountersOf} from '../engine/playerCounters';
@@ -140,6 +141,7 @@ const otherFaceNote = (c) => {
   if (!other) return '';
   return `\n   Other face${c.transformFaceIndex === 1 ? ' (it is TRANSFORMED; this is the front)' : ' (transforms into)'}: "${other.name}" — ${other.typeLine}: ${String(other.rulesText || '').replace(/\n/g, ' ')}`;
 };
+const publicExileName=c=>c.faceDown?'Face-down card':c.name+archiveNote(c);
 const archiveNote=c=>c.castPermission?.adventure?` (on an adventure: castable only as "${c.cardFaces?.[0]?.name||c.name}", no castFace)`:c.sacrificeArchive?` (Exiled with: ${c.sacrificeArchive.sourceName}; link ${c.sacrificeArchive.key})`:c.castPermission?.sharedSource?` (Shared exile: ${c.castPermission.sourceName}; link ${c.castPermission.sharedSource})`:'';
 
 /** The first pass over the actor prompt: nothing summarised. */
@@ -478,6 +480,7 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
   const formatZone = (cards, hideOracle = false, asSeat = null) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
+      if (c.faceDown) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       const landFaces=modalLandFaces(c);
       if(landFaces.length&&!c.modalFront)desc+=` | Land face choices: ${landFaces.map(f=>`${f.index}: ${f.name} (${f.rulesText})`).join('; ')}. Use PLAY_LAND with faceIndex and this card id when permitted to play a land from this zone.`;
@@ -550,6 +553,7 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       const c = item.card;
       // Only the LAST item is the top: every line used to say "(Top of Stack)".
       const where = index === stackList.length - 1 ? 'Top of Stack' : index === 0 ? 'Bottom of Stack' : 'below the top';
+      if (c.faceDown) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `[Position ${index + 1} (${where})] [ID: ${item.instanceId}] "${c.name}" (Controlled by: ${item.controller.toUpperCase()}) - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       if (item.targetCardIds && item.targetCardIds.length > 1) {
         desc += ` | Targets: ${item.targetCardIds.map(stackTargetLabel).join(', ')}`;
@@ -820,8 +824,8 @@ Your Graveyard (AI): ${graveList(aiGraveyard)}
 ${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Graveyard: ${graveList(zoneOf(s, 'Graveyard'))}`).join('\n')}
 
 -- EXILE ZONE --
-Your Exile: ${aiExile.map(c => c.name+archiveNote(c)).join(', ') || 'Empty'}
-${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Exile: ${zoneOf(s, 'Exile').map(c => c.name+archiveNote(c)).join(', ') || 'Empty'}`).join('\n')}
+Your Exile: ${aiExile.map(c => publicExileName(c)).join(', ') || 'Empty'}
+${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Exile: ${zoneOf(s, 'Exile').map(c => publicExileName(c)).join(', ') || 'Empty'}`).join('\n')}
 
 -- RECENT MOVES LOG --
 ${logHistory.slice(-5).join('\n') || 'No actions recorded yet.'}
@@ -1692,6 +1696,7 @@ export const compileJudgePrompt = (gameState, recentLogs, playerQuestion) => {
   const formatZone = (cards) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
+      if (c.faceDown) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `"${c.name}" (ID: ${c.instanceId}) | Type: ${promptTypeLine(c,boardStatics)}`;
       if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
@@ -1856,6 +1861,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
   const formatZoneShort = (cards) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
+      if (c.faceDown) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
@@ -1890,7 +1896,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
     for (const zone of allZones) {
       const match = zone.cards.find(c => c.instanceId === targetCardId || c.stackItemId === targetCardId);
       if (match) {
-        foundCard = match;
+        foundCard = publicExileCard(match);
         foundZoneName = zone.name;
         foundController = match.stackController || zone.controller;
         break;
@@ -1997,7 +2003,7 @@ ${shown.map(s => `-- ${labelFor(s)} HAND --\n${formatZoneShort(zone(s, 'Hand'))}
 ${shown.map(s => `${seatLabel(s)} Graveyard: ${zone(s, 'Graveyard').map(c => `[ID: ${c.instanceId}] "${c.name}"`).join(', ') || 'Empty'}`).join('\n')}
 
 -- EXILE ZONE --
-${shown.map(s => `${seatLabel(s)} Exile: ${zone(s, 'Exile').map(c => `[ID: ${c.instanceId}] "${c.name}"${archiveNote(c)}`).join(', ') || 'Empty'}`).join('\n')}
+${shown.map(s => `${seatLabel(s)} Exile: ${zone(s, 'Exile').map(c => `[ID: ${c.instanceId}] "${publicExileName(c)}"`).join(', ') || 'Empty'}`).join('\n')}
 
 -- RECENT MOVES LOG --
 ${logHistory.slice(-5).join('\n') || 'None'}

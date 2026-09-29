@@ -21,7 +21,7 @@ registerResumer('revealedHandDiscard',(request,ctx)=>({decide:()=>null,settle:(s
  finish(state,request.payload.itemId,answers.at(-1)?.answer?.[0],ctx)}));
 
 export const resolveRevealedHand=(state,item,ctx={})=>{
- if(item.targetCardId===item.controller||!legalPlayerTargets(state,item.controller).includes(item.targetCardId))
+ if(item.targetCardId===item.controller||!legalPlayerTargets(state,item.controller,item.card).includes(item.targetCardId))
   return {handled:true,state:applyMutations({...state,stack:state.stack.filter(i=>i!==item),logHistory:[...state.logHistory,
    `[Fizzle] "${item.card.originalCard?.name||item.card.name}" has no legal opponent target.`]},[],item.controller,{...ctx,resolvingCard:item.card,fizzled:true})};
  const hand=state[zoneKey(item.targetCardId,'Hand')]||[],cards=revealedHandCandidates(state,item);

@@ -154,7 +154,7 @@ export const resolveSplitSearch = (state, item, atom, ctx = {}) => {
   if (atom.chooser === 'targetOpponent') {
     chooserSeat = item.targetCardId;
     if (!chooserSeat || isEliminated(state, chooserSeat) || !opponentsOf(state, seat).includes(chooserSeat) ||
-        !legalPlayerTargets(state, seat).includes(chooserSeat)) {
+        !legalPlayerTargets(state, seat, source).includes(chooserSeat)) {
       return { handled: true, state: finish({ ...state, logHistory: [...state.logHistory,
         `[Fizzle] "${source.name}": its target opponent can no longer be targeted — nothing is searched.`] }, item, { ...ctx, fizzled: true }) };
     }

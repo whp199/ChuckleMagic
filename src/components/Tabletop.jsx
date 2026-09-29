@@ -4926,7 +4926,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!pending) return;
     if (pending.targetSeats) {
       const side = pending.targetSeats[selectedIndices?.[0]];
-      if (!legalPlayerTargets(gameStateRef.current).includes(side)) return;
+      if (!legalPlayerTargets(gameStateRef.current, 'player', pending.card).includes(side)) return;
       setCastModalChoice(null);
       executeCastSpell(pending.card, pending.isKicked, side, pending.addlChoice);
       return;
@@ -5850,7 +5850,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       stackItem.card={...stackItem.card};delete stackItem.card.convokedBy;
       if(payment?.convoke?.length)stackItem.card={...stackItem.card,convokedBy:payment.convoke};
       const additionalPayment = validateAdditionalCastPayment(card, prev, 'player',
-        { ...addlChoice, chosenModes, targetCardId: stackItem.targetCardId }, { payment, checkTarget: true });
+        { ...addlChoice, chosenModes, targetCardId: stackItem.targetCardId, targetCardIds: stackItem.targetCardIds }, { payment, checkTarget: true });
       if (!additionalPayment.ok) return { ...prev, logHistory: [...prev.logHistory,
         `[Rules] ${card.name}: ${additionalPayment.reason}`] };
       // EDHREC cluster 132 — with the chosen X (Void Winnower's even mana value).
@@ -6431,7 +6431,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           description:'Choose any number of untapped Horrors you control. Each one pays for a copy of this spell. You may choose new targets for each copy. Horrors that entered this turn can pay this cost. Choose none to cast without replicating.'}});
       return;
     }
-    const addlCosts = additionalCastCosts(card, castState, 'player', addlChoice?.additionalCostChoices, { ...addlChoice, chosenModes: card.chosenModes });
+    if (explicitTargetId) addlChoice = { ...addlChoice, targetCardId: explicitTargetId };
+    const addlCosts = additionalCastCosts(card, castState, 'player', addlChoice?.additionalCostChoices, { ...addlChoice, chosenModes: card.chosenModes, targetCardId: explicitTargetId });
     if (addlCosts.length > 0) {
       const live = gameStateRef.current || gameState;
       const tap = castTapSelection(card, live, 'player', addlChoice?.tapIds ?? null,
@@ -6517,7 +6518,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
 
-      const checked = validateAdditionalCastPayment(card, live, 'player', { ...addlChoice, chosenModes: card.chosenModes });
+      const checked = validateAdditionalCastPayment(card, live, 'player', { ...addlChoice, chosenModes: card.chosenModes, targetCardId: explicitTargetId });
       if (!checked.ok) { notifyRule(`${card.name}: ${checked.reason}`); return; }
     }
 
@@ -6648,7 +6649,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     graveyard:state?.playerGraveyard||[],reservedExileIds:spell?castExileSelection(spell,state,'player',additionalChoice?.exileIds,additionalChoice?.additionalCostChoices).ids:[],
     opponentBattlefield: state?.aiBattlefield || [],
     // Automatic payments avoid lethal life payments; an explicit choice may pay the last life.
-    life: state?.playerLife - (spell ? additionalCastCosts(spell, state, 'player', additionalChoice?.additionalCostChoices, { chosenModes: spell.chosenModes })
+    life: state?.playerLife - (spell ? additionalCastCosts(spell, state, 'player', additionalChoice?.additionalCostChoices, { ...additionalChoice, chosenModes: spell.chosenModes })
       .filter(atom => atom.kind === 'life').reduce((sum, atom) => sum + (Number.isFinite(atom.amount) ? atom.amount : Number(additionalChoice?.xLife) || 0), 0) : 0),
     ...(ability ? activationLifePaymentContext(state,'player',ability) : {}),
     reservedSacrificeIds: additionalChoice?.sacrificeIds || [],

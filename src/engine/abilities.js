@@ -1,3 +1,5 @@
+import { necropotenceExileClause } from './necropotenceShape';
+import { sharedSacrificeText, sharedSacrificeShape } from './sharedSacrificeShape';
 import { sylvanLibraryText, sylvanLibraryShape } from './sylvanLibraryShape';
 import { eventSized, eventSizedWithoutEvent } from './eventAmount';
 import {parseCounterStorage,counterStorageShape} from './counterStorageShape';
@@ -133,7 +135,7 @@ import {STATION_BAND_RE,hasStationBands,chargeCountersOf,stationBandOf} from './
 import { parseManaCost, formatManaCost, addCosts, getManaProduction, parseManaRestriction, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
-  parseCountPhrase, evaluateCount, countMatching, computeStatics, selfCostClauseServed, activationDiscountFor
+  parseCountPhrase, evaluateCount, countMatching, computeStatics, selfCostClauseServed, activationDiscountFor, targetLifeCostFor
 } from './statics';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { attachmentHost } from './attachmentMemory';
@@ -6278,6 +6280,7 @@ export const overloadEffects = (card) => {
  * zone check cannot be forgotten at one of them.
  */
 export const castableFromExile = (card, state, controller) => {
+  if (card?.faceDown) return false;
   if(card?.castPermission?.sharedSource)return sharedExilePlayable(card,state,controller);
   if (!card || card.castPermission?.by !== controller) return false;
   if (card.castPermission.resolutionOnly && !resolutionCastAllowed(state, card, controller)) return false;
@@ -6861,6 +6864,8 @@ const parseVillainousOption = (text) => {
  * other vocabulary in this file, and grows by measurement.
  */
 const parseSentence = (sentence, depth = 0) => {
+  if (/^draw a card if an opponent has cast a blue or black spell this turn\.?$/i.test(sentence)) return [{ kind: 'drawIfOpponentColors', colors: ['blue','black'] }];
+  if (/^you and permanents you control gain hexproof from blue and from black until end of turn\.?$/i.test(sentence)) return [{ kind: 'colorHexproof', colors: ['blue','black'] }];
   // EDHREC cluster 193 — Battle Angels of Tyr's independent rewards. These
   // are resolution-time conditions, not intervening-if trigger conditions.
   const most = sentence.match(/^(?:then )?((?:you )?(?:draw (?:a|one|two|three|\d+) cards?|create (?:a|one|two|three|\d+) Treasure tokens?|gain \d+ life)) if that player (has more cards in hand|controls more lands|has more life) than each other player\.?$/i);
@@ -7760,6 +7765,10 @@ const splitSearchAtomOf = (text) => {
 export const soleSplitSearch = (ability) => (ability?.effects?.length === 1 && ability.effects[0].kind === 'splitSearch' ? ability.effects[0] : null);
 
 export const parseEffectAtoms = (right) => {
+  if (/^untap this creature\. put a \+1\/\+1 counter on it\.?$/i.test(String(right).trim()))
+    return [{ kind: 'untapSelf' }, { kind: 'counter', amount: 1, counterType: '+1/+1', target: 'this creature' }];
+  if (necropotenceExileClause(right)) return [{ kind: 'necropotenceExile' }];
+  if (sharedSacrificeText(right)) return [{ kind: 'sharedSacrifice' }];
   if (sylvanLibraryText(right)) return [{ kind: 'drawAndReturn', draw: 2, choose: 2, life: 4 }];
   // A tutor can put its destination in the next sentence. Keep the search
   // and that destination together; disposal remains a separate effect.
@@ -10262,6 +10271,7 @@ const classifyClause = (clause, card, index) => {
     let left = clause.slice(0, colon);
     // EDHREC — the ability word that names the hand activation (Channel).
     const channelWord = /^Channel\s+—\s+/i.test(left.trim());
+    const boast = /^Boast\s+[—–]\s+/i.test(left.trim());
     let costs = parseCostAtoms(left, card);
     if (!costs) {
       const stripped = left.replace(/^(?:•\s*)?[A-Z][\w'’-]*(?: [A-Za-z'’-]+)*\s+—\s+/, '');
@@ -10317,6 +10327,7 @@ const classifyClause = (clause, card, index) => {
         kind: mana ? 'mana' : 'activated',
         ...(effects.some(e=>e.counterPayment)?{counterSourceName:name(card)}:{}),
         ...(activationLimit?{activationLimit:activationLimit.limit}:{}),
+        ...(boast ? { keyword: 'boast' } : {}),
         costs,
         effects,
         ...(isGraveyardReturnAbility({ effects }) ? { activationZone: 'graveyard' } : {}),
@@ -11332,8 +11343,9 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   // the card adds of its own.
   const pitched = card?.pitched ? pitchOf(card)?.costs || [] : [];
   const evokePitched = card?.evoked ? evokePitchOf(card) || [] : [];
+  const targetLife = targetLifeCostFor(card, state, controller, selection);
   let choiceIndex = 0;
-  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
+  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
     if (atom.kind !== 'choice') return [atom];
     const selected = choices?.[choiceIndex++];
     return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];
@@ -13699,7 +13711,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -13803,7 +13815,7 @@ export const decisionServedTrigger = (ability) => {
   // graveyard exile resolve at the same rungs as the activated ones.
   if (ability?.kind === 'triggered' && (solePutFromHandShape(ability) || handPutWalkShape(ability) || graveyardExileRiderShape(ability))) return true;
   // EDHREC cluster 119 — the draw-then-put (Anticausal Vestige's leave trigger).
-  if (ability?.kind === 'triggered' && (drawThenPutOneShape(ability) || sylvanLibraryShape(ability))) return true;
+  if (ability?.kind === 'triggered' && (drawThenPutOneShape(ability) || sylvanLibraryShape(ability) || sharedSacrificeShape(ability))) return true;
   if(ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(ability.effects[0].kind))return true;
   if(selfTapDamage(ability)||selfManaTapToken(ability))return true;
   if(ability?.sacrificeReturn)return true;
@@ -14056,7 +14068,7 @@ export const sequencedTargetSpecs = (ability) => {
 export const soleGraveyardReturnSpell = abilities => abilities?.length===1 && abilities[0].kind==='spell' &&
   graveyardTargetSpec(abilities[0])?.graveyardReturn ? abilities[0] : null;
 
-export const compiledSpellTargetSpec = (card) => {
+const spellTargetSpecOf = (card) => {
   for (const ability of compiledSpellEffects(card)) {
     if(ability.effects?.[0]?.kind==='counterUnlessPay'){
       const counter=counterTargetSpec(ability);if(counter)return counter;
@@ -14103,6 +14115,11 @@ export const compiledSpellTargetSpec = (card) => {
     }
   }
   return null;
+};
+
+export const compiledSpellTargetSpec = card => {
+  const spec = spellTargetSpecOf(card);
+  return spec?.zone === 'players' ? { ...spec, sourceCard: card } : spec;
 };
 
 /** A single mandatory battlefield target on an alternative-cost spell. */
@@ -14668,7 +14685,7 @@ export const toMutations = (ability, ctx = {}) => {
       const label = String(res.reason || '').replace(/^a\s+/, '').replace(/\s+must be chosen$/, '') || 'player';
       // A targeted choice never offers a protected seat (CR 702.16h).
       const targeted = spec.scope === 'target' || spec.who === 'target';
-      const among = (targeted && state) ? res.among.filter(s => !isPlayerProtected(state, s)) : res.among;
+      const among = (targeted && state) ? res.among.filter(s => legalPlayerTargets(state, controller, sourceCard).includes(s)) : res.among;
       if (among.length === 0) return refuse(`no ${label} can be targeted`);
       const pick = among.length === 1 ? among : null;
       if (pick) return spec.scope === 'selfAndTarget' ? [controller, ...pick] : pick;
@@ -14874,10 +14891,10 @@ export const toMutations = (ability, ctx = {}) => {
     // opponent; a choice still to be made is checked as it is made (the
     // CHOOSE_PLAYER's `among` never offers a protected seat).
     const aimed = ctx.chosenSeat ? [ctx.chosenSeat] : othersOf();
-    if (aimed.length !== 1 || !isPlayerProtected(state, aimed[0])) return false;
+    if (aimed.length !== 1 || isEliminated(state, aimed[0]) || legalPlayerTargets(state, controller, sourceCard).includes(aimed[0])) return false;
     out.push({
       type: 'LOG_MESSAGE',
-      message: `${sourceCard?.name || 'This ability'}: ${labelFor(aimed[0])} has protection from everything and can't be targeted — no effect.`
+      message: `${sourceCard?.name || 'This ability'}: ${labelFor(aimed[0])} ${isPlayerProtected(state, aimed[0]) ? 'has protection from everything' : 'has hexproof against this source'} and can't be targeted — no effect.`
     });
     return true;
   };
@@ -14967,6 +14984,17 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({ type: 'SET_NO_MAX_HAND_SIZE', controller });
         break;
       }
+      case 'drawIfOpponentColors':
+        out.push(opponentsOf(state, controller).some(side => (state.spellsCastThisTurn?.[side]?.colors || []).some(c => e.colors.includes(c)))
+          ? { type: 'DRAW_CARDS', controller, amount: 1 } : { type: 'LOG_MESSAGE', message: 'No opponent has cast a blue or black spell this turn — no card is drawn.' });
+        break;
+      case 'colorHexproof':
+        out.push({ type: 'GRANT_PLAYER_HEXPROOF', side: controller, colors: e.colors, sourceName: sourceCard?.name });
+        out.push({ type: 'GRANT_TEMP', cardIds: (state[zoneKey(controller, 'Battlefield')] || []).filter(c => !c.phasedOut).map(c => c.instanceId), hexproofColors: e.colors });
+        break;
+      case 'necropotenceExile':
+        out.push({ type: 'EXILE_TOP', from: controller, amount: 1, faceDown: true, returnAtOwnEnd: true, sourceName: sourceCard?.name || 'Necropotence' });
+        break;
       case 'draw': {
         if(e.optional&&Number.isFinite(e.amount)&&!canChooseDraw(state,controller,e.amount))break;
         // EDHREC cluster 140 — Nasty End: "If the sacrificed creature was
@@ -15482,7 +15510,7 @@ export const toMutations = (ability, ctx = {}) => {
       case 'donateSelf': {
         const self = sourceCard?.originalCard?.instanceId || sourceCard?.instanceId;
         if (!state || !self || !targetId || !opponentsOf(state, controller).includes(targetId) ||
-            !legalPlayerTargets(state, controller).includes(targetId)) break;
+            !legalPlayerTargets(state, controller, sourceCard).includes(targetId)) break;
         out.push({ type: 'GAIN_CONTROL', cardId: self, controller: targetId });
         break;
       }
@@ -17595,7 +17623,7 @@ export const toMutations = (ability, ctx = {}) => {
         }
         break;
       case 'millPlayer': {
-        if (!legalPlayerTargets(state, controller).includes(targetId)) break;
+        if (!legalPlayerTargets(state, controller, sourceCard).includes(targetId)) break;
         // EDHREC cluster 149 — "target opponent mills …" (Overture).
         if (e.target === 'opponent' && !opponentsOf(state, controller).includes(targetId)) break;
         // EDHREC — Altar of Dementia's sacrificed-power mill; cluster 149 —
@@ -17610,7 +17638,7 @@ export const toMutations = (ability, ctx = {}) => {
       // EDHREC cluster 120 — Endurance: the announced player's graveyard, all
       // of it, onto the bottom of their library in a random order.
       case 'graveyardToBottom': {
-        if (!targetId || !legalPlayerTargets(state, controller).includes(targetId)) break;
+        if (!targetId || !legalPlayerTargets(state, controller, sourceCard).includes(targetId)) break;
         out.push({ type: 'GRAVEYARD_TO_LIBRARY_BOTTOM', controller: targetId, sourceName: sourceCard?.name || null });
         break;
       }
@@ -17622,7 +17650,7 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       case 'exileTopHalfTarget': {
-        if (!targetId || !legalPlayerTargets(state, controller).includes(targetId) || !opponentsOf(state, controller).includes(targetId)) break;
+        if (!targetId || !legalPlayerTargets(state, controller, sourceCard).includes(targetId) || !opponentsOf(state, controller).includes(targetId)) break;
         const size = (state?.[zoneKey(targetId, 'Library')] || []).length;
         // Half of an empty library is nothing, and EXILE_TOP says so.
         const amount = e.round === 'up' ? Math.ceil(size / 2) : Math.floor(size / 2);
@@ -17630,7 +17658,7 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       case 'gainControlAllOfPlayer': {
-        if (!targetId || !legalPlayerTargets(state, controller).includes(targetId) || !state) break;
+        if (!targetId || !legalPlayerTargets(state, controller, sourceCard).includes(targetId) || !state) break;
         const statics = computeStatics(state);
         (state[zoneKey(targetId, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
           .forEach(c => out.push({ type: 'GAIN_CONTROL', cardId: c.instanceId, controller }));

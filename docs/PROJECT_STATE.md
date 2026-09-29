@@ -1,5 +1,27 @@
 # ChuckleMagic — Project State
 
+**Release 0.44.0 — Terms and Timing (2026-09-29).** [The release
+notes](milestones/terms-and-timing-0440.md): clusters 204 (Braids shared-type
+sacrifices), 205 (boast and Birgi), 206 (target-dependent life costs),
+207 (Necropotence), and 208 (Veil of Summer). Saved choices and grants survive
+seat transposition; face-down exile is concealed in the table and AI prompts.
+Validation: 13,181 passing tests plus one expected failure across 735 files.
+All five browser flows pass. A fresh four-seat Practice game finishes in
+100 seconds with zero stalls or validator refusals; the table-talk audit passes.
+Lint has no errors and two existing hook warnings; build and included-precon
+checks pass. All four coverage comparisons have no card or ability regressions.
+The fixed top 1,000 has 987/1,000 executable buckets and 1,807/1,823 served rows;
+the top 3,000 has 2,653/3,000 and 5,229/5,917. The supplied corpus has 298/310 and
+546/584. Publication status is in release/STATUS-0.44.0.md.
+
+Continue with five clusters per release; the next batch is 209–213. The fixed
+top-1,000 unserved inventory now contains 13 cards, including Reality Shift,
+Opposition Agent, Saw in Half, Tibalt's Trickery, Archdruid's Charm, Windbrisk
+Heights, Springheart Nantuko, Beseech the Mirror, Sword of Hearth and Home,
+Buster Sword, Nature's Rhythm, The Soul Stone, and Hydroelectric Specimen.
+Re-audit current dead rows before selecting shared mechanisms. Classifier
+coverage is not proof of arbitrary legal Commander deck support.
+
 **Release 0.43.0 — Opening Moves (2026-09-29).** [The release
 notes](milestones/opening-moves-0430.md): clusters 199 (Gemstone Caverns),
 200 (Mox Diamond), 201 (Sylvan Library), 202 (exerted mana and haste), and

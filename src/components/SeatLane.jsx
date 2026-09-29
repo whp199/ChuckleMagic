@@ -1,3 +1,4 @@
+import { publicExileCard } from '../engine/concealedCard';
 import CommandZoneView from './CommandZoneView';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, RefreshCw, Shuffle, Pin } from 'lucide-react';
@@ -85,6 +86,7 @@ import { labelFor } from '../engine/seats';
 // layouts pass it (a rail's thumbnail row, a lane's piles), so the two-seat
 // column layout's DOM keeps the attribute-less <img> it always had.
 function ZonePreview({ card, filter, lazy = false }) {
+  card = publicExileCard(card);
   if (card?.imageUrl) {
     return (
       <img

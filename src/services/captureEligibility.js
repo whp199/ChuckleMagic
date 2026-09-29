@@ -1,3 +1,4 @@
+import { validSharedSacrificeRequest } from '../engine/sharedSacrifice';
 import { hasDiscardEntry, discardEntryCards } from '../engine/discardEntry';
 import { validDrawReturnRequest } from '../engine/sylvanLibrary';
 import {expectedCounterStorageRequest} from '../engine/counterStorageResolution';
@@ -487,6 +488,7 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingResolutionChoice') {
+    if (request.resumeKey === 'sharedSacrifice') return validSharedSacrificeRequest(state, request);
     if (request.resumeKey === 'drawAndReturn') return validDrawReturnRequest(state, request);
     if (request.resumeKey === 'drawThenPut') return validDrawPutRequest(state, request);
     if (request.resumeKey === 'myriad') {
