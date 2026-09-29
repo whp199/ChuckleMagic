@@ -1,3 +1,4 @@
+import { sylvanLibraryText, sylvanLibraryShape } from './sylvanLibraryShape';
 import { eventSized, eventSizedWithoutEvent } from './eventAmount';
 import {parseCounterStorage,counterStorageShape} from './counterStorageShape';
 export {counterStorageShape} from './counterStorageShape';
@@ -952,6 +953,7 @@ const parseCostSegment = (segment, card) => {
   // card from your hand" (Simian and Elvish Spirit Guide) is a self-exile
   // paid from the hand — the applier finds the card there. Either decides
   // the ability's zone (activationZone 'hand') in the activated builder.
+  if (/^exert (?:this (?:land|creature|permanent)|~)$/i.test(seg)) return [{ kind: 'exert' }];
   if (/^discard this card$/i.test(seg)) return [{ kind: 'discard', self: true, amount: 1 }];
   if (/^exile this card from your hand$/i.test(seg)) return [{ kind: 'exileSelf', zone: 'hand' }];
 
@@ -4392,6 +4394,7 @@ const EFFECT_TEMPLATES = [
   { re: new RegExp(`^(?:you )?take ${COUNT_RE} extra turns? after this one\\.?$`, 'i'), build: (m) => toCount(m[1]) ? ({ kind: 'extraTurn', who: 'you', count: toCount(m[1]) }) : ({ kind: 'unparsed' }) },
   { re: new RegExp(`^target player takes ${COUNT_RE} extra turns? after this one\\.?$`, 'i'), build: (m) => toCount(m[1]) ? ({ kind: 'extraTurn', who: 'target', target: 'player', count: toCount(m[1]) }) : ({ kind: 'unparsed' }) },
   { re: /^at the beginning of that turn(?:'s|’s) end step, you lose the game\.?$/i, build: () => ({ kind: 'extraTurnLossRider' }) },
+  { re: /^spend only mana of the chosen colou?r to activate this ability\.?$/i, build: () => ({ kind: 'activationManaColor', color: 'chosen' }) },
   { re: /^skip the untap step of that turn\.?$/i, build: () => ({ kind: 'extraTurnSkipUntapRider' }) },
   // "At the beginning of that combat, untap all creatures you control /
   // that attacked this turn" (Moraug, World at War) rides the grant.
@@ -7757,6 +7760,7 @@ const splitSearchAtomOf = (text) => {
 export const soleSplitSearch = (ability) => (ability?.effects?.length === 1 && ability.effects[0].kind === 'splitSearch' ? ability.effects[0] : null);
 
 export const parseEffectAtoms = (right) => {
+  if (sylvanLibraryText(right)) return [{ kind: 'drawAndReturn', draw: 2, choose: 2, life: 4 }];
   // A tutor can put its destination in the next sentence. Keep the search
   // and that destination together; disposal remains a separate effect.
   right = String(right || '').replace(/(search (?:your|their) library for [^.]+)\.\s+(put that card [^.]+)/i, '$1, $2');
@@ -7765,6 +7769,11 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 132 — Mirri, Weatherlight Duelist's attack trigger.
   const blockCap=blockLimitThisCombatOf(right);
   if(blockCap)return [{kind:'blockLimit',max:blockCap.max}];
+  const hasteMana = String(right || '').match(/^(.+?\.) If that mana is spent on a creature spell, it gains haste until end of turn\.?$/i);
+  if (hasteMana) {
+    const effects = parseEffectAtoms(hasteMana[1]);
+    if (effects.length === 1 && effects[0].kind === 'mana') return [{ ...effects[0], spellHaste: true }];
+  }
   const restrictedMana = String(right || '').match(/^(.+?\.)\s+(Spend this mana only[^.]+\.?)$/i);
   if (restrictedMana) {
     const production = parseEffectAtoms(restrictedMana[1]);
@@ -10289,6 +10298,8 @@ const classifyClause = (clause, card, index) => {
       if (conditionAtom) effects = effects.filter(e => e.kind !== 'activationCondition');
       // EDHREC — Channel's cost rider is a fact about the COST (hoisted, dropped
       // from the list); the tokens' haste sentence folds onto the token atom.
+      const manaColorAtom = effects.find(e => e.kind === 'activationManaColor');
+      if (manaColorAtom) effects = effects.filter(e => e.kind !== 'activationManaColor');
       const reductionAtom = effects.find(e => e.kind === 'activationReduction');
       if (reductionAtom) effects = effects.filter(e => e.kind !== 'activationReduction');
       effects = foldTokenHaste(effects);
@@ -10313,6 +10324,7 @@ const classifyClause = (clause, card, index) => {
         // a self-move out of the hand (Talon Gates) makes a HAND ability; the
         // Channel word rides as the keyword the hand button names.
         ...(handActivationShape(costs, effects) ? { activationZone: 'hand', ...(channelWord ? { keyword: 'channel' } : {}) } : {}),
+        ...(manaColorAtom ? { activationManaColor: manaColorAtom.color } : {}),
         ...(reductionAtom ? { activationReduction: { amount: reductionAtom.amount, per: reductionAtom.per } } : {}),
         // The clause right of the colon — what the ability actually does,
         // without repeating the cost. Logs and the enactor read this.
@@ -13687,7 +13699,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -13791,7 +13803,7 @@ export const decisionServedTrigger = (ability) => {
   // graveyard exile resolve at the same rungs as the activated ones.
   if (ability?.kind === 'triggered' && (solePutFromHandShape(ability) || handPutWalkShape(ability) || graveyardExileRiderShape(ability))) return true;
   // EDHREC cluster 119 — the draw-then-put (Anticausal Vestige's leave trigger).
-  if (ability?.kind === 'triggered' && drawThenPutOneShape(ability)) return true;
+  if (ability?.kind === 'triggered' && (drawThenPutOneShape(ability) || sylvanLibraryShape(ability))) return true;
   if(ability?.effects?.length===1&&['attackAlonePump','meleePump'].includes(ability.effects[0].kind))return true;
   if(selfTapDamage(ability)||selfManaTapToken(ability))return true;
   if(ability?.sacrificeReturn)return true;
@@ -14473,6 +14485,7 @@ export const manaCostOf = (ability, state = null, side = null) => {
       if (off > 0) cost = { ...cost, generic: cost.generic - off };
     }
   }
+  if (ability.activationManaColor === 'chosen') return { ...cost, spendOnlyColor: ({ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' })[String(source?.chosenColor || '').toLowerCase()] || 'none' };
   return cost;
 };
 
@@ -14493,6 +14506,7 @@ export const describeCost = (ability) =>
       case 'returnToHand': return `Return ${c.filter} to hand`;
       case 'exile': return `Exile ${c.filter} from your graveyard`;
       case 'exileSelf': return 'Exile this';
+      case 'exert': return 'Exert this';
       case 'loyalty': return c.amount >= 0 ? `+${c.amount}` : String(c.amount);
       case 'crew': return `Crew ${c.power}`;
       case 'energy': return '{E}';

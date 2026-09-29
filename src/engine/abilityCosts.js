@@ -571,6 +571,9 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         }
         break;
 
+      case 'exert':
+        if (!(state[fieldKey(side)] || []).some(c => c.instanceId === source.instanceId && !c.phasedOut)) return { ok: false, reason: 'The permanent cannot be exerted.' };
+        break;
       case 'mana':
         if (!manaSolvable) return { ok: false, reason: manaReason || 'Not enough mana.' };
         break;
@@ -777,6 +780,10 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         logs.push(`[Cost] ${who} taps "${source.name}".`);
         break;
 
+      case 'exert':
+        next[fKey] = (next[fKey] || []).map(c => c.instanceId === source.instanceId ? { ...c, skipNextUntap: true, exertedThisTurn: true } : c);
+        logs.push(`[Cost] ${who} exerts "${source.name}".`);
+        break;
       case 'untap': {
         const before = { ...next };
         next[fKey] = (next[fKey] || []).map(c =>

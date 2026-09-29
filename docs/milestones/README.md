@@ -8,6 +8,7 @@ nothing was rewritten in the move.
 
 | version | record |
 |---|---|
+| 0.43.0 | [0.43.0 — Opening Moves: clusters 199–203](opening-moves-0430.md) |
 | 0.14.0 | [0.14.0 — "The Top Thousand": thirteen EDHREC passes through shared mechanisms](the-top-thousand-0140.md) |
 | 0.13.0 | [0.13.0 — "Out of the Tombs": deck D and the first EDHREC gaps through shared mechanisms](out-of-the-tombs-0130.md) |
 | 0.12.0 | [0.12.0 — Commander Choices and Convoke](commander-choices-convoke-0120.md) |

@@ -1,4 +1,12 @@
-# EDHREC gaps after cluster 148
+# EDHREC gap audit
+
+The latest [0.43.0 audit](milestones/opening-moves-0430.md) covers clusters
+199–203: Caverns, Mox Diamond, Sylvan Library, exerted mana, and chosen-color
+activation payment. The fixed top 1,000 now has 1,801/1,823 served rows and
+985/1,000 executable buckets. The historical inventory below is the cluster
+148 checkpoint; use a fresh coverage report to select the next batch.
+
+## Historical inventory after cluster 148
 
 The fixed top-1,000 audit has 34 cards with an unserved ability or face-access
 row. A served row is a classifier result, not proof that every interaction works.

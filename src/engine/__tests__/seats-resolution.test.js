@@ -548,7 +548,7 @@ describe('1E — two-seat regression: the pay-gate and the may-gate for `ai` dee
       handled: true,
       state: twoSeatState({
         aiGraveyard: [hand[2], hand[1], td],
-        aiHand: [hand[0], lib[0], lib[1], lib[2]],
+        aiHand: [hand[0], ...lib.map(c => ({ ...c, drawnAtTurn: 3 }))],
         aiLibrary: [], aiLife: 42, stack: [], drawsThisTurn:{ai:3}, lifeGainedThisTurn: { ai: 2 },
         logHistory: [
           '[Pay-gate] "Thrilling Discovery": AI pays (discard 2 card(s)).',
@@ -573,7 +573,7 @@ describe('1E — two-seat regression: the pay-gate and the may-gate for `ai` dee
     expect(res).toEqual({
       handled: true,
       state: twoSeatState({
-        aiBattlefield: [aesi, forest], aiHand: [lib[0]], aiLibrary: [lib[1]], stack: [], drawsThisTurn:{ai:1},
+        aiBattlefield: [aesi, forest], aiHand: [{ ...lib[0], drawnAtTurn: 3 }], aiLibrary: [lib[1]], stack: [], drawsThisTurn:{ai:1},
         logHistory: [
           '[May] "Aesi, Tyrant of Gyre Strait": AI takes it — you may draw a card.',
           'AI draws a card.',

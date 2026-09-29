@@ -78,3 +78,6 @@ export const emptyManaAtBoundary = (pool,nextTurn,retention=null) => {
   }
   return next;
 };
+
+// A rider follows the specific mana spent, even if its source has left.
+export const spentHasteMana = (payment, spell) => /\bcreature\b/i.test(spell?.typeLine || '') && payment?.spellHastePaid === true;

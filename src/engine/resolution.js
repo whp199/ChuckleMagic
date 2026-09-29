@@ -1,3 +1,4 @@
+import { sylvanLibraryShape } from './sylvanLibraryShape';
 import { eventFactsOf, eventAmountOf, readsEventAmount } from './eventAmount';
 import {counterStorageShape} from './counterStorageShape';
 import {resolveCounterStorage} from './counterStorageResolution';
@@ -132,6 +133,7 @@ import { counterTargetSpec } from './counterTargets';
 
 import { restoreCastFace, isAdventureSpell } from './castFaces';
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
+import { resolveDrawReturn } from './sylvanLibrary';
 import {commanderHandShape} from './commanderHandShape';
 import {resolveCommanderToHand} from './commanderHandResolution';
 import {resolveDepartureReturn} from './departureReturnResolution';
@@ -2168,6 +2170,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // EDHREC cluster 185 — and Manabarbs: "that player" is the land's controller.
   if(card.isTrigger&&item.tappedName&&(observedTapType(card.ability)||manaTapWatcher(card.ability)))return {handled:true,state:applyMutations(popStack(state),
     toMutations(card.ability,{state,controller,sourceCard:card.originalCard,...(item.tappedSubjectController?{subjectController:item.tappedSubjectController}:{})}),controller,{...ctx,resolvingCard:null})};
+  if (card.isTrigger && sylvanLibraryShape(card.ability)) return resolveDrawReturn(state, item, ctx);
   if((card.isAbility||card.isTrigger)&&drawAfterShape(card.ability))return resolveDrawAfter(state,item,ctx);
   if(card.isTrigger&&powerTriggerShape(card.ability))return resolvePowerTrigger(state,item,ctx);
   if(card.isTrigger&&counterChoiceShape(card.ability))return resolveCounterChoice(state,item,ctx);

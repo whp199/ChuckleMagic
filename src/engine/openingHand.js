@@ -1,23 +1,42 @@
-import { liveSeats, zoneKey, seatIsHuman, labelFor } from './seats';
+import { liveSeats, seatsOf, zoneKey, seatIsHuman, labelFor } from './seats';
 import { applyMutations } from './mutations';
 
 // CR 103.6: after all mulligans, each seat finishes its actions in starting
-// player order. This recognizes the unconditional Leyline sentence only.
-export const openingHandClauseServed = card => {
+// player order. Caverns' exile happens after it is placed, before the next action.
+export const openingHandShape = card => {
   const name = String(card?.name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`^If (?:this card|${name || '(?!)'}) is in your opening hand, you may begin the game with it on the battlefield\\.$`, 'i')
-    .test(String(card?.rulesText || '').trim());
+  const self = `(?:this card|${name || '(?!)'})`;
+  const line = String(card?.rulesText || '').trim();
+  if (new RegExp(`^If ${self} is in your opening hand, you may begin the game with (?:it|${self}) on the battlefield\\.$`, 'i').test(line)) return { kind: 'begin' };
+  if (new RegExp(`^If ${self} is in your opening hand and you(?:'re| are) not (?:the starting player|playing first), you may begin the game with (?:it|${self}) on the battlefield with a luck counter on it\\. If you do, exile a card from your hand\\.$`, 'i').test(line)) return { kind: 'luck' };
+  return null;
 };
-const eligible = card => String(card?.rulesText || '').split('\n')
-  .some(rulesText => openingHandClauseServed({ ...card, rulesText }));
+export const openingHandClauseServed = card => !!openingHandShape(card);
+const shapeOf = card => String(card?.rulesText || '').split('\n')
+  .map(rulesText => openingHandShape({ ...card, rulesText })).find(Boolean);
+const eligible = (card, state, who) => {
+  const shape = shapeOf(card);
+  return !!shape && (shape.kind !== 'luck' || who !== seatsOf(state)[0]);
+};
+export const openingHandExile = state => state?.openingHandActions?.[0]?.exileFor || null;
 export const openingHandCards = state => {
   const request = state?.openingHandActions?.[0];
-  return request ? (state[zoneKey(request.who, 'Hand')] || []).filter(c => request.cardIds.includes(c.instanceId)) : [];
+  return request ? (state[zoneKey(request.who, 'Hand')] || []).filter(c => request.exileFor ||
+    request.cardIds.includes(c.instanceId) && eligible(c, state, request.who)) : [];
 };
 const put = (state, card, who) => {
+  const luck = shapeOf(card)?.kind === 'luck';
   const next = applyMutations(state, [{ type: 'MOVE_CARD', cardId: card.instanceId,
-    to: 'battlefield', controller: who, summoningSickness: false }]);
-  return { ...next, logHistory: [...(next.logHistory || []), `${labelFor(who)} begins the game with ${card.name} on the battlefield.`] };
+    to: 'battlefield', controller: who, summoningSickness: false, ...(luck ? { entryCounters: { luck: 1 } } : {}) }], who,
+    { deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+  return { ...next, openingHandActions: [{ ...next.openingHandActions[0], ...(luck ? { exileFor: card.name } : {}) }, ...next.openingHandActions.slice(1)],
+    logHistory: [...(next.logHistory || []), `${labelFor(who)} begins the game with ${card.name} on the battlefield.`] };
+};
+const exile = (state, card, who) => {
+  const next = applyMutations(state, [{ type: 'MOVE_CARD', cardId: card.instanceId, to: 'exile', controller: who }], who,
+    { deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true });
+  const request = { ...next.openingHandActions[0] }; delete request.exileFor;
+  return { ...next, openingHandActions: [request, ...next.openingHandActions.slice(1)] };
 };
 export const advanceOpeningHandActions = state => {
   if (state?.mulliganPhase !== 'opening') return state;
@@ -27,7 +46,15 @@ export const advanceOpeningHandActions = state => {
     const cards = openingHandCards(next);
     if (cards.length && liveSeats(next).includes(request.who)) {
       if (seatIsHuman(next, request.who)) return next;
-      for (const card of cards) next = put(next, card, request.who);
+      // Re-read after each action: an exiled opening card is no longer eligible.
+      next = request.exileFor ? exile(next, cards.at(-1), request.who) : put(next, cards[0], request.who);
+      continue;
+    }
+    if (request.exileFor) {
+      // Do as much as possible when Caverns was the only card in hand.
+      const cleared = { ...request }; delete cleared.exileFor;
+      next = { ...next, openingHandActions: [cleared, ...next.openingHandActions.slice(1)] };
+      continue;
     }
     next = { ...next, openingHandActions: next.openingHandActions.slice(1) };
   }
@@ -38,15 +65,15 @@ export const beginOpeningHandActions = state => {
   if (!state?.mulliganPhase || state.mulliganPhase === 'opening' ||
       !liveSeats(state).every(who => state[zoneKey(who, 'MulliganState')] === 'kept')) return state;
   const openingHandActions = liveSeats(state).map(who => ({ who,
-    cardIds: (state[zoneKey(who, 'Hand')] || []).filter(eligible).map(c => c.instanceId) }));
+    cardIds: (state[zoneKey(who, 'Hand')] || []).filter(c => eligible(c, state, who)).map(c => c.instanceId) }));
   return advanceOpeningHandActions({ ...state, mulliganPhase: 'opening', openingHandActions,
     logHistory: [...(state.logHistory || []), 'Mulligan phase complete.'] });
 };
 export const chooseOpeningHandAction = (state, cardId = null) => {
   if (state?.mulliganPhase !== 'opening' || !state.openingHandActions?.length) return state;
   const request = state.openingHandActions[0];
-  if (cardId == null) return advanceOpeningHandActions({ ...state, openingHandActions: state.openingHandActions.slice(1) });
+  if (cardId == null) return request.exileFor ? state : advanceOpeningHandActions({ ...state, openingHandActions: state.openingHandActions.slice(1) });
   const card = openingHandCards(state).find(c => c.instanceId === cardId);
   if (!card) return state;
-  return advanceOpeningHandActions(put(state, card, request.who));
+  return advanceOpeningHandActions(request.exileFor ? exile(state, card, request.who) : put(state, card, request.who));
 };

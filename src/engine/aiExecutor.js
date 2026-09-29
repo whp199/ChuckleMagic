@@ -1,3 +1,4 @@
+import { turnOrdinal } from './phases';
 import {canCastFromTop} from './libraryCasting';
 import {delvePaymentMutations} from './delve';
 import {hasLandFace,landFaceForPlay} from './modalFaces';
@@ -10,7 +11,7 @@ import {suspendFromHand} from './suspendAction';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
-import { payManaPool, applyManaTapPlan, manaSpentFor } from './manaPool';
+import { payManaPool, applyManaTapPlan, manaSpentFor, spentHasteMana } from './manaPool';
 import { rememberAbilityGraveyardTarget, zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
 import { sacrificePreference } from './sacrificePreference';
 import {sequencedTargetSpecs} from './abilities';
@@ -598,6 +599,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if(payment.convoke?.length)card={...card,convokedBy:payment.convoke};
           manaSpent = manaSpentFor(payment, castsFree);
           card.castManaSpent=payment.manaSpentAmount||0;
+          delete card.castManaHasteTurn; delete card.drawnAtTurn;
+          if (spentHasteMana(payment, card)) card.castManaHasteTurn = turnOrdinal(updated);
           updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,payment.tapPlan);
           const newPool = payManaPool(updated.aiManaPool, payment);
           updated.aiManaPool = newPool;
@@ -1091,7 +1094,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // permanent onto the battlefield a SECOND time. 0.4.2 Y1b fixed the
         // mana-ability sibling and left this one.
         updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
-          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana, ...(producedRestriction?{restriction:producedRestriction}:{}) },
+          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana, ...(ability.effects?.some(e => e.spellHaste) ? { spellHaste: true } : {}), ...(producedRestriction?{restriction:producedRestriction}:{}) },
             ...manaAbilityRiderMutations(ability,source,'ai',updated)] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana, deferTappedTriggers:!producedMana,
             deferTriggerAnnouncement:!producedMana||!!updated.pendingTappedTriggers?.length });
         logs.push(...updated.logHistory);

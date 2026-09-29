@@ -450,7 +450,7 @@ export const drawCards = (state, side, n = 1, options = {}) => {
           : `[Replacement] "${doubler.source.name}": ${labelFor(seat)} draws two cards instead of one.`]};
       }
     }
-    const card = next[libKey][0], drawIndex = (next.drawsThisTurn?.[seat] || 0) + 1;
+    const card = state.mulliganPhase ? next[libKey][0] : { ...next[libKey][0], drawnAtTurn: turnOrdinal(next) }, drawIndex = (next.drawsThisTurn?.[seat] || 0) + 1;
     // EDHREC — Orcish Bowmasters' exception ("except the first one they draw
     // in each of their draw steps") reads this off the event: the turn's
     // first draw, in the drawer's own draw step.

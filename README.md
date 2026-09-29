@@ -10,11 +10,11 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.42.0 — Curses and Silence** adds multiplayer Curse rewards,
-draw-and-put continuations, stun-counter untap replacement, entry and death
-trigger suppression, and Mindbreak Trap's multiple spell targets. Captures
-preserve the new decisions and announced targets
-([release notes](docs/milestones/curses-and-silence-0420.md)).
+Version **0.43.0 — Opening Moves** adds Gemstone Caverns' opening action,
+Mox Diamond's entry replacement, Sylvan Library's draw-and-return choices,
+Arena of Glory's exerted mana and haste, and Throne of Eldraine's chosen-color
+activation payment. Captures preserve the new choices and mana provenance
+([release notes](docs/milestones/opening-moves-0430.md)).
 
 Version 0.40.0 — Cages and Councils brought locks and free casts, watchers and
 counters, activated abilities, spell sentences, and graveyard and equip permissions
@@ -22,9 +22,9 @@ counters, activated abilities, spell sentences, and graveyard and equip permissi
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.42.0 includes Commander rules clusters 109–198, the card menu, the
+Version 0.43.0 includes Commander rules clusters 109–203, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/curses-and-silence-0420.md).
+in-app updater. See the [release notes](docs/milestones/opening-moves-0430.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

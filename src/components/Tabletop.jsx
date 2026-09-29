@@ -16,12 +16,12 @@ import {commanderIdentity,commanderEntries,commanderEntry,commandersInZone,updat
 import ResolutionChoiceModal from './ResolutionChoiceModal';
 import { answerResolutionChoice } from '../engine/resolutionChoices';
 import {defaultDamageAssignments} from '../engine/combatDistribution';
-import { beginOpeningHandActions, advanceOpeningHandActions, chooseOpeningHandAction, openingHandCards } from '../engine/openingHand';
+import { beginOpeningHandActions, advanceOpeningHandActions, chooseOpeningHandAction, openingHandCards, openingHandExile } from '../engine/openingHand';
 import { modalSelectionLegal, stampModalTargets } from '../engine/modalTargets';
 import ManaAllocationModal from './ManaAllocationModal';
 import { allocateMana, automaticManaAllocation, requestCounterMana, requestAllocatedMana } from '../engine/manaAllocation';
 import {counterManaShape} from '../engine/counterMana';
-import { payManaPool, applyManaTapPlan, manaSpentFor } from '../engine/manaPool';
+import { payManaPool, applyManaTapPlan, manaSpentFor, spentHasteMana } from '../engine/manaPool';
 import { rememberAbilityGraveyardTarget, graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
 import DamageDivisionModal from './DamageDivisionModal';
 import {defaultDamageDivision} from '../engine/damageDivision';
@@ -113,7 +113,7 @@ import { canTarget, hasProtectionFromSource, hasShroud, hasHexproof } from '../e
 import { observeTargetEvents } from '../engine/targetEvents';
 import { ownerOf } from '../engine/ownership';
 import { applyAiAction } from '../engine/aiExecutor';
-import { STEPS, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, phaseTriggerKey as stepTriggerKey, canDeclareAttackersIn, declarationPending, extraTurnTag } from '../engine/phases';
+import { STEPS, turnOrdinal, normalizeStep, isCombatStep, isAutoAdvanceStep, firstStepOfGroup, labelOf, phaseTriggerEventFor, phaseTriggerKey as stepTriggerKey, canDeclareAttackersIn, declarationPending, extraTurnTag } from '../engine/phases';
 import { seatIsAi, seatIsHuman, seatPersonaId, seatOf, seatsOf, liveSeats, isEliminated, opponentsOf, nextSeatAfter, humanSeat, labelFor, asSeat, zoneKey, allOf, findPermanent, findPermanentNamed } from '../engine/seats';
 // 0.8.5 S19 — the legend rule's keep is a parked request with a continuation;
 // it is answered through the one resume channel and the engine bins the rest.
@@ -5737,6 +5737,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // stale truthy `chosenModes` would make a recast (Eternal Witness,
     // Regrowth) skip the mode prompt and auto-aim at the old, dead targets.
     const castCard = { ...card, castManaSpent:payment?.manaSpentAmount||0 };
+    delete castCard.castManaHasteTurn; delete castCard.drawnAtTurn;
+    if (!freeCast && spentHasteMana(payment, card)) castCard.castManaHasteTurn = turnOrdinal(gameStateRef.current);
     delete castCard.chosenModes;
     delete castCard.modeTargets;
     delete castCard.multiTargets;
@@ -7192,7 +7194,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // exactly as it did in Y1b.
       const result = applyMutations(
         updated,
-        [...paid.mutations, ...(!allocation?[{ type: 'ADD_MANA', controller: 'player', mana, ...(restriction?{restriction}:{}) }]:[]),
+        [...paid.mutations, ...(!allocation?[{ type: 'ADD_MANA', controller: 'player', mana, ...(ability.effects?.some(e => e.spellHaste) ? { spellHaste: true } : {}), ...(restriction?{restriction}:{}) }]:[]),
           ...manaAbilityRiderMutations(ability,card,'player',updated)],
         'player',
         { tokensData }
@@ -12548,9 +12550,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       {gameState?.mulliganPhase === 'opening' && openingHandCards(gameState).length > 0 && (
         <ModalChoiceModal
-          key={openingHandCards(gameState).map(c => c.instanceId).join('|')}
-          isOpen sourceCardName="Before the first turn" choiceLabel="action"
-          modes={[...openingHandCards(gameState).map(c => `Begin with ${c.name} on the battlefield`), 'Keep the remaining cards in hand']}
+          key={`${openingHandExile(gameState) || 'begin'}:${openingHandCards(gameState).map(c => c.instanceId).join('|')}`}
+          isOpen sourceCardName={openingHandExile(gameState) || 'Before the first turn'} choiceLabel="action"
+          modes={openingHandExile(gameState) ? openingHandCards(gameState).map(c => `Exile ${c.name} from your hand`) :
+            [...openingHandCards(gameState).map(c => `Begin with ${c.name} on the battlefield`), 'Keep the remaining cards in hand']}
           min={1} max={1}
           onComplete={({ selectedIndices }) => setGameState(prev =>
             chooseOpeningHandAction(prev, openingHandCards(prev)[selectedIndices[0]]?.instanceId ?? null))}
@@ -12581,14 +12584,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           isOpen
           sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
             ({ creatureType: 'choose a creature type', cardType: 'choose a card type',
-              riot:'choose riot counters or haste', chapter: 'choose a starting chapter', player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
+              discardEntry:'discard a land or decline entry', riot:'choose riot counters or haste', chapter: 'choose a starting chapter', player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
             /* Only when there IS a remainder — one choice reads exactly as it
                always has. */
             (gameState.pendingAsEntersChoice.rest || []).length > 0
               ? ` (${(gameState.pendingAsEntersChoice.rest || []).length} more to choose)` : ''}`}
-          modes={gameState.pendingAsEntersChoice.kind==='chapter'?gameState.pendingAsEntersChoice.options.map(n=>chapterLabel(gameState.pendingAsEntersChoice.choiceCard,n)):
+          modes={gameState.pendingAsEntersChoice.optionLabels || (gameState.pendingAsEntersChoice.kind==='chapter'?gameState.pendingAsEntersChoice.options.map(n=>chapterLabel(gameState.pendingAsEntersChoice.choiceCard,n)):
             gameState.pendingAsEntersChoice.kind==='attackingDefender'?gameState.pendingAsEntersChoice.defenderOptions.map(d=>d.cardId?`${d.name} (${seatShortIn(gameState,d.controller)})`:seatShortIn(gameState,d.controller)):
-            gameState.pendingAsEntersChoice.kind==='player'?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options}
+            gameState.pendingAsEntersChoice.kind==='player'?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options)}
           searchable={gameState.pendingAsEntersChoice.kind === 'creatureType'}
           choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : 'option'}
           min={1}

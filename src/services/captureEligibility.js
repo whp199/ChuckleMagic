@@ -1,3 +1,5 @@
+import { hasDiscardEntry, discardEntryCards } from '../engine/discardEntry';
+import { validDrawReturnRequest } from '../engine/sylvanLibrary';
 import {expectedCounterStorageRequest} from '../engine/counterStorageResolution';
 import {expectedCounterMovementRequest} from '../engine/counterMovement';
 import {expectedChangeTargetRequest} from '../engine/changeTarget';
@@ -202,7 +204,7 @@ const knownRequest = (state, key, request) => {
       JSON.stringify(rider.shape) === JSON.stringify(shape) && JSON.stringify(request.candidateIds) === JSON.stringify(expected) &&
       request.count === 1 && request.min === 0 && !request.then && !request.rest && !request.resumeKey;
   }
-  if (key === 'pendingAsEntersChoice' && request.deferredMutation?.mutation?.type === 'PUT_FROM_HAND') {
+  if (key === 'pendingAsEntersChoice' && request.kind !== 'discardEntry' && request.deferredMutation?.mutation?.type === 'PUT_FROM_HAND') {
     const deferred = request.deferredMutation, mutation = deferred.mutation;
     const source = (state[zoneKey(request.controller, 'Hand')] || []).find(c => c.instanceId === mutation.cardId);
     const choice = source && asEntersChoice(source);
@@ -272,6 +274,23 @@ const knownRequest = (state, key, request) => {
       (request.rider.entryContinuations===undefined||Array.isArray(request.rider.entryContinuations)&&request.rider.entryContinuations.every(mutationStep));
   }
   if (key === 'pendingAsEntersChoice') {
+    if (request.kind === 'discardEntry') {
+      const entry = request.deferredEntry, mutation = request.deferredMutation, batch = request.deferredBatch, transaction = request.deferredTransaction;
+      if (!human(request.controller) || !card(request.choiceCard) || !hasDiscardEntry(request.choiceCard) ||
+          [entry, mutation, batch, transaction].filter(Boolean).length !== 1 || request.rest?.length ||
+          !distinct(request.options) || request.options.at(-1) !== 'decline' ||
+          !Array.isArray(request.optionLabels) || request.optionLabels.length !== request.options.length ||
+          request.continuations !== undefined && (!Array.isArray(request.continuations) || !request.continuations.every(mutationStep))) return false;
+      const lands = discardEntryCards(state, request.choiceCard, request.controller).map(c => c.instanceId);
+      if (!request.options.slice(0, -1).every(id => lands.includes(id))) return false;
+      if (entry) return card(entry.card) && entry.controller === request.controller && hasDiscardEntry(request.choiceCard) && record(entry.overrides);
+      if (mutation) return record(mutation.mutation) && atTable(mutation.controller) && text(mutation.answerKey) &&
+        ['MOVE_CARD', 'PUT_FROM_HAND', 'FINISH_LIBRARY_DIG', 'RETURN_ALL_FROM_GRAVEYARD', 'RETURN_ALL_GRAVEYARDS'].includes(mutation.mutation.type);
+      if (batch) return batch.controller === request.controller && Array.isArray(batch.cards) && batch.cards.every(card) && record(batch.overrides);
+      if (transaction?.resumeKey === 'tokenEntry') return plannedToken(transaction) && transaction.controller === request.controller;
+      if (transaction?.resumeKey === 'libraryEntry') return validLibrarySelectionEntry(state, transaction) && transaction.controller === request.controller;
+      return false;
+    }
     if(request.deferredTransaction?.resumeKey==='libraryEntry'&&request.kind==='creatureType'&&!chosenTypeEntryCounterOf(request.choiceCard)){
       const transaction=request.deferredTransaction;
       return human(request.controller)&&request.controller===transaction.controller&&validLibrarySelectionEntry(state,transaction)&&
@@ -468,6 +487,7 @@ const knownRequest = (state, key, request) => {
   }
 
   if (key === 'pendingResolutionChoice') {
+    if (request.resumeKey === 'drawAndReturn') return validDrawReturnRequest(state, request);
     if (request.resumeKey === 'drawThenPut') return validDrawPutRequest(state, request);
     if (request.resumeKey === 'myriad') {
       const item = stackItem(request.payload?.itemId), expected = expectedMyriadRequest(state, item);

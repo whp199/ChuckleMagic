@@ -1,5 +1,24 @@
 # ChuckleMagic — Project State
 
+**Release 0.43.0 — Opening Moves (2026-09-29).** [The release
+notes](milestones/opening-moves-0430.md): clusters 199 (Gemstone Caverns),
+200 (Mox Diamond), 201 (Sylvan Library), 202 (exerted mana and haste), and
+203 (chosen-color activation payment). Human decisions and mana provenance
+survive capture; behavior checks cover all four seats. Validation: 13,135
+passing tests plus one expected failure across 730 files. All five browser
+scenarios pass; a fresh four-seat Practice game completes in 72 seconds with
+zero stalls or validator refusals. Lint has no errors and two existing hook
+warnings; build and included-precon checks pass. All four coverage comparisons
+have no regressions. The fixed audit reads 985/1,000 and 1,801/1,823; the top
+3,000 reads 2,651/3,000 and 5,223/5,917. The supplied corpus remains 298/310 and
+545/584. Publication status is in release/STATUS-0.43.0.md.
+
+Continue with five clusters per release; the next batch is 204–208. Remaining
+mechanisms include manifest/face-down cards, Braids' sequential sacrifice
+choices, hideaway casting, life-based targeting costs, and delayed discard
+exile. Re-audit the current dead rows before choosing the next five mechanisms.
+Arbitrary legal Commander deck support remains in progress.
+
 **Release 0.42.0 — Curses and Silence (2026-09-28).** [The release
 notes](milestones/curses-and-silence-0420.md): clusters 194 (Curse rewards),
 195 (draw-put continuations), 196 (stun counters), 197 (trigger suppression)

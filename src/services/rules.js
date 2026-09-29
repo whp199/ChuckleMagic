@@ -701,7 +701,7 @@ export const getManaProduction = (card, ctx = {}) => {
     {
       const activationRest = activation.replace(/\{T\}/gi, '');
       const genericCost = (activationRest.match(/\{(\d+)\}/g) || []).reduce((n, sym) => n + parseInt(sym.slice(1, -1), 10), 0);
-      const wordedCost = /sacrifice|pay|discard|exile|remove|\btap\b|\breturn\b|\bunattach\b|\{[WUBRGCXYZQ]\}/i.test(activationRest);
+      const wordedCost = /sacrifice|pay|discard|exile|exert|remove|\btap\b|\breturn\b|\bunattach\b|\{[WUBRGCXYZQ]\}/i.test(activationRest);
       const field = (ctx.battlefield || []).filter(c=>!c.phasedOut);
       if (!wordedCost && /^choose a colou?r\. add an amount of mana of that colou?r equal to your devotion to that colou?r/i.test(effect)) {
         ALL_FIVE.forEach(color => {
@@ -760,7 +760,7 @@ export const getManaProduction = (card, ctx = {}) => {
       /sacrifice this (?:token|artifact)/i.test(activationWithoutTap) &&
       !/pay|discard|exile|remove|\btap\b|\breturn\b|\bunattach\b|\{[XYZQ]\}/i.test(activationWithoutTap) &&
       !/sacrifice (?!this (?:token|artifact))/i.test(activationWithoutTap);
-    if (/sacrifice|pay|discard|exile|remove|\btap\b|\breturn\b|\bunattach\b|\{[XYZQ]\}/i.test(activationWithoutTap) && !selfSacToken) continue;
+    if (/sacrifice|pay|discard|exile|exert|remove|\btap\b|\breturn\b|\bunattach\b|\{[XYZQ]\}/i.test(activationWithoutTap) && !selfSacToken) continue;
     lineIsSelfSac = selfSacToken;
     if (/\{[WUBRGC]\}/i.test(activationWithoutTap)) continue;
     let cost = 0;
@@ -775,6 +775,15 @@ export const getManaProduction = (card, ctx = {}) => {
     // type"), not on the Add clause, so it is read from `effect` and stamped
     // on every option this line produces.
     const restriction = parseManaRestriction(effect);
+
+    // Gemstone Caverns replaces its colorless production only while this
+    // object has a luck counter. A normal land play or blink starts without it.
+    const luck = /if (.+?) has a luck counter on it, instead add one mana of any colou?r\./i.exec(effect);
+    if (luck && [String(card.name || '').toLowerCase(), 'this land'].includes(luck[1].toLowerCase()) &&
+        (normalizeCounters(card).luck || 0) > 0) {
+      ALL_FIVE.forEach(color => pushOption({ ...emptyBundle(), [color]: 1 }, cost, restriction));
+      continue;
+    }
 
     // EDHREC — "Add one mana of the chosen color" (Heraldic Banner), "Add
     // four mana of the chosen color" (Throne of Eldraine): the colour chosen
@@ -1050,7 +1059,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     // the final spell is ineligible. The sequence simulation checks both uses.
     if(!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source,ctx)&&!lot.restriction?.dragonSpellsOrAbilities&&!lot.restriction?.creatureSpellsOrAbilities)continue;
     for(const color of MANA_COLORS)for(let i=0;i<(lot.mana[color]||0);i++) poolSources.push({
-      kind:'pool',color,lotId:lot.id,options:[{bundle:{...emptyBundle(),[color]:1},cost:0,restriction:lot.restriction}]
+      kind:'pool',color,lotId:lot.id,options:[{bundle:{...emptyBundle(),[color]:1},cost:0,restriction:lot.restriction,spellHaste:lot.spellHaste}]
     });
   }
   MANA_COLORS.forEach(color => {
@@ -1156,6 +1165,15 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       demandPips[color] -= bluePips[color] || 0;
       demandPips.U += bluePips[color] || 0;
     }
+    // Spending restrictions name actual mana colors, independently of the
+    // generic printed activation cost and its reductions. Other colors may
+    // still fund a Signet activation that produces the required color.
+    if (cost.spendOnlyColor) {
+      const color = cost.spendOnlyColor;
+      if (!MANA_COLORS.includes(color) || Object.entries(demandPips).some(([c, n]) => c !== color && n > 0))
+        return fail('Spend only mana of the chosen color to activate this ability.');
+      demandPips[color] += genericDemand; genericDemand = 0;
+    }
     if (lifeToPay > 0 && ctx.life !== undefined && ctx.life !== null &&
         (!Number.isFinite(ctx.life) || ctx.life < lifeToPay)) {
       return fail(`You do not have ${lifeToPay} life available for Phyrexian mana.`);
@@ -1187,8 +1205,9 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     // sorts with them), then costed ascending; a generic activation cost
     // burns the colors with the most surplus over remaining pip need, which
     // is optimal; the final pool must cover every colored pip.
-    let unusedLots = {}, simulatedLeftover = null;
+    let unusedLots = {}, simulatedLeftover = null, spellHastePaid = false;
     const sequenceable = () => {
+      spellHastePaid = false;
       const picked = [];
       sources.forEach((s, i) => { if (chosen[i] !== null) picked.push({...s.options[chosen[i]],lotId:s.lotId,abilitySource:s.card}); });
       const ordered = [...picked].sort((a, b) => a.cost - b.cost);
@@ -1201,6 +1220,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
           if(!manaRestrictionAllows(lot.restriction,activationSource?null:ctx.spell,null,activationSource?{...ctx,abilitySource:activationSource}:ctx))continue;
           const n=Math.min(left,lot.mana[color]||0);lot.mana[color]=(lot.mana[color]||0)-n;left-=n;
           if(lot.restriction)locked[color]-=n;
+          if (n > 0 && !activationSource && lot.spellHaste) spellHastePaid = true;
         }
       };
       const permittedActivationMana=(color,source)=>Object.values(tracked).reduce((n,lot)=>n+
@@ -1228,7 +1248,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
           sim[color] += option.bundle[color] || 0;
           simTotal += option.bundle[color] || 0;
           if(option.restriction)locked[color]+=option.bundle[color]||0;
-          if(option.lotId){tracked[option.lotId]||={restriction:option.restriction,mana:{}};tracked[option.lotId].mana[color]=(tracked[option.lotId].mana[color]||0)+(option.bundle[color]||0);}
+          if(option.lotId){tracked[option.lotId]||={restriction:option.restriction,spellHaste:option.spellHaste,mana:{}};tracked[option.lotId].mana[color]=(tracked[option.lotId].mana[color]||0)+(option.bundle[color]||0);}
         });
       }
       if(!MANA_COLORS.every(color => finalAvailable(color) >= pipNeed[color]))return false;
@@ -1388,6 +1408,7 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       }
     }
     return { ok: true, reason: null, tapPlan, poolSpend, leftover, lifePaid: lifeToPay,
+      ...(spellHastePaid ? { spellHastePaid: true } : {}),
       manaSpentAmount: genericDemand + MANA_COLORS.reduce((n,color)=>n+demandPips[color],0), ...(Object.keys(lotSpend).length?{lotSpend}:{}) };
   };
 

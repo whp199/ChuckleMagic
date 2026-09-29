@@ -43,6 +43,7 @@ import { putTypeMatches } from './handPuts';
 // used to be React closures: { tokensData, resolvingCard }.
 
 import { drawCards, shuffle, generateInstanceId } from '../services/gameEngine';
+import { finishDrawReturn } from './sylvanLibrary';
 import { matchesCounterFilter } from './counterTargets';
 import { cardColors, COLOR_LETTERS } from './colors';
 import { spellManaValue } from './delayedMana';
@@ -121,6 +122,8 @@ import { restoreCastFace, isAdventureSpell, adventureExileCard, withinManaValueC
 import { temptRing, RING_ABILITY_TEXT } from './theRing';
 import { ringBearerCandidates } from './ringPolicy';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, cardNameOptions, queueAsEntersChoices, nextAsEntersChoice, COLORS, CARD_TYPES } from './asEnters';
+import { hasDiscardEntry, discardEntryCards, discardEntryAnswer, discardEntryRequest } from './discardEntry';
+export { discardEntryShape } from './discardEntry';
 import { cardNameChoicesForCard, normalizeCardName } from './cardNames';
 import { goadStamp } from './goad';
 import {nextEffectTimestamp} from './effectTimestamps';
@@ -626,7 +629,7 @@ const freshOnEntry = (card) => {
     // came back with three MORE charge counters, having been cast once. "For
     // each time it was kicked" is a fact about a CAST, and a permanent that
     // re-enters was not cast at all.
-    'timesKicked', 'castManaSpent',
+    'timesKicked', 'castManaSpent', 'castManaHasteTurn', 'drawnAtTurn',
     // EDHREC cluster 150 — a put's `putBy` belongs to the visit it stamped.
     'putBy',
     // EDHREC cluster 58 — `dashed` is consumed by the entry it rides in on;
@@ -1128,7 +1131,7 @@ const entryContext = ctx => Object.fromEntries(['castEntry','entryCastFrom','aur
 const deferredEntryChoice = req => !!(req?.deferredEntry||req?.deferredBatch||req?.deferredMutation||req?.deferredTransaction);
 const entryAnswer = (answers,key) => {const answer=answers?.find(a=>a.cardId===key);return answer?.chosenPlayer||answer?.chosenCardName||answer?.value;};
 const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>a.cardId!==key),
-  {...(answers||[]).find(a=>a.cardId===key),cardId:key,[kind==='riot'?'chosenRiot':kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
+  {...(answers||[]).find(a=>a.cardId===key),cardId:key,[kind==='discardEntry'?'chosenDiscard':kind==='riot'?'chosenRiot':kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
 const riotAnswerFor=(answers,key)=>answers?.find(a=>a.cardId===key)?.chosenRiot;
 const riotRequest=(state,card,controller,payload,choiceCard=card)=>{
  const count=entryRiotCount(state,choiceCard,controller);
@@ -1215,6 +1218,17 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
     }
     const card=entry.preparedCard||(own.copyUntilEndOfTurn?
       applyCloneOnto(freshOnEntry(arriving),own.copyUntilEndOfTurn.source,own.copyUntilEndOfTurn.shape):freshOnEntry(arriving));
+    if (hasDiscardEntry(card)) {
+      const reserved = ready.map(e => e.overrides?.discardEntryAnswer).filter(Boolean);
+      const lands = discardEntryCards(state, card, side, reserved);
+      const answer = discardEntryAnswer(preparedMutation.asEntersAnswers, key);
+      if (answer === undefined && lands.length && seatIsHuman(state, side)) return {
+        state: queueAsEntersChoices(state, [discardEntryRequest(state, entry.card, side, {
+          deferredMutation: { mutation: preparedMutation, controller: effectController, context: entryContext(ctx), answerKey: key, origin }
+        }, card, reserved)]), pending: true, ready, blocked
+      };
+      own = { ...own, discardEntryAnswer: answer ?? lands[0]?.instanceId ?? 'decline' };
+    }
     if(mustChooseBeforeEntry(card)&&seatIsHuman(state,side)&&!entryAnswer(preparedMutation.asEntersAnswers,key)){
       return {state:queueAsEntersChoices(state,[deferredEntryRequest(state,entry.card,side,{
         deferredMutation:{mutation:preparedMutation,controller:effectController,context:entryContext(ctx),answerKey:key,origin}
@@ -1365,11 +1379,11 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
   let next={...state,pendingAsEntersChoice:nextAsEntersChoice(req),logHistory:[...state.logHistory,
     defender?`[Combat] "${req.cardName}" will enter attacking ${defender.cardId?`"${defender.name}"`:labelFor(defender.controller)}.`:
       req.kind==='auraAttachment'?`[Aura] "${req.cardName}": ${originMissing?'the original card is no longer in its source zone':answer?'attachment chosen':'no legal attachment remains'}.`:
-        `[As enters] "${req.cardName}": ${req.kind==='player'?labelFor(answer):answer}.`]};
+        `[As enters] "${req.cardName}": ${req.kind==='player'?labelFor(answer):req.kind==='discardEntry'?req.optionLabels[req.options.indexOf(answer)]:answer}.`]};
   if(req.deferredEntry){
     const {card,controller,context,overrides}=req.deferredEntry;
     next=enterBattlefield(next,card,controller,{...ctx,...context},{...overrides,
-      ...(req.kind==='auraAttachment'?{auraAttachment:answer}:req.kind==='riot'?{riotAnswer:answer}:{asEntersAnswer:answer})});
+      ...(req.kind==='discardEntry'?{discardEntryAnswer:answer}:req.kind==='auraAttachment'?{auraAttachment:answer}:req.kind==='riot'?{riotAnswer:answer}:{asEntersAnswer:answer})});
   }else if(req.deferredBatch){
     const {cards,controller,context,overrides,answerKey}=req.deferredBatch;
     next=enterBattlefieldBatch(next,cards,controller,{...ctx,...context},{...overrides,
@@ -1461,6 +1475,23 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const prepared=overrides.copyUntilEndOfTurn
     ?applyCloneOnto(freshOnEntry(card),overrides.copyUntilEndOfTurn.source,overrides.copyUntilEndOfTurn.shape)
     :freshOnEntry(card);
+  if (hasDiscardEntry(prepared) && !overrides.discardEntryPaid) {
+    const lands = discardEntryCards(state, prepared, seat);
+    let answer = overrides.discardEntryAnswer;
+    if (answer === undefined && lands.length && seatIsHuman(state, seat)) return queueAsEntersChoices(state, [
+      discardEntryRequest(state, card, seat, { deferredEntry: { card, controller, context: entryContext(ctx), overrides } }, prepared)
+    ]);
+    answer ??= lands[0]?.instanceId ?? 'decline';
+    const land = lands.find(c => c.instanceId === answer);
+    const deferred = { ...ctx, resolvingCard: null, deferStateBasedActions: true, deferTriggerAnnouncement: true, forceStackTriggers: true };
+    if (!land) {
+      const refused = applyMutations(state, [{ type: 'MOVE_CARD', cardId: card.instanceId, to: 'graveyard' }], seat,
+        { ...deferred, resolvingCard: card });
+      return { ...refused, logHistory: [...(refused.logHistory || []), `"${prepared.name}" never enters: no land was discarded.`] };
+    }
+    const paid = applyMutations(state, [{ type: 'MOVE_CARD', cardId: land.instanceId, to: 'graveyard', discarded: true }], seat, deferred);
+    return enterBattlefield(paid, card, controller, ctx, { ...overrides, copyResolved: true, discardEntryPaid: true });
+  }
   let auraPlan=null;
   // Cast Auras already passed their spell's targeting/fizzle path. Every
   // effect entry makes a fresh attachment choice, independent of old stamps.
@@ -1538,6 +1569,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
+    ...(ctx.castEntry && !card.isCopy && card.castManaHasteTurn === turnOrdinal(state) ? { haste: true } : {}),
     ...(ctx.castEntry&&card.suspendHaste?.controller===seat?{suspendHaste:card.suspendHaste}:{}),
     ...('exileCostLink' in scrubbed ? {exileCostLink:ctx.castEntry ? scrubbed.exileCostLink : null} : {}),
     ...(/\{X\}/i.test(scrubbed.manaCost||'') ? {entryX:ctx.castEntry ? Math.max(0,Number(card.xValue)||0) : 0} : {}),
@@ -1812,6 +1844,15 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
     const prepared=own.copyUntilEndOfTurn
       ?applyCloneOnto(freshOnEntry(card),own.copyUntilEndOfTurn.source,own.copyUntilEndOfTurn.shape):freshOnEntry(card);
     const deferredBatch={cards,controller,context:entryContext(ctx),overrides:savedOverrides,answerKey:original.instanceId};
+    if (hasDiscardEntry(prepared)) {
+      const reserved = entries.map(e => e.overrides?.discardEntryAnswer).filter(Boolean);
+      const lands = discardEntryCards(state, card, controller, reserved);
+      const answer = discardEntryAnswer(overrides.asEntersAnswers, original.instanceId);
+      if (answer === undefined && lands.length && seatIsHuman(state, controller)) return {
+        entries, blockedIds, choice: discardEntryRequest(state, original, controller, { deferredBatch }, prepared, reserved)
+      };
+      own = { ...own, discardEntryAnswer: answer ?? lands[0]?.instanceId ?? 'decline' };
+    }
     if((mustChooseBeforeEntry(prepared)||overrides.allAsEntersChoices&&asEntersChoice(prepared))&&seatIsHuman(state,controller)&&!own.asEntersAnswer)return {
       entries,blockedIds,choice:deferredEntryRequest(state,original,controller,{deferredBatch},prepared)
     };
@@ -2346,7 +2387,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               updated={...paid,logHistory:[]};logs.push(...paid.logHistory);
             }
           }
-          if (foundZone?.endsWith('Hand')) {foundCard={...foundCard};delete foundCard.drawObjectId;delete foundCard.drawRevealIds;}
+          if (foundZone?.endsWith('Hand')) {foundCard={...foundCard};delete foundCard.drawObjectId;delete foundCard.drawRevealIds;delete foundCard.drawnAtTurn;}
           if (foundZone?.endsWith('Library') && to === 'graveyard') foundCard={...foundCard,milledTurn:turnOrdinal(updated)};
           else if (foundZone?.endsWith('Graveyard') && to !== 'graveyard' && foundCard.milledTurn != null) {
             foundCard={...foundCard};delete foundCard.milledTurn;
@@ -2462,7 +2503,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             logs.push(...updated.logHistory);
             updated.logHistory = [];
             logs.push(deferredEntryChoice(updated.pendingAsEntersChoice)?`"${foundCard.name}" awaits its entry choice.`:
-              `"${foundCard.name}" enters the Battlefield under ${labelFor(destController)}'s control.`);
+              (updated[zoneKey(destController, 'Battlefield')] || []).some(c => c.instanceId === foundCard.instanceId) ? `"${foundCard.name}" enters the Battlefield under ${labelFor(destController)}'s control.` : `"${foundCard.name}" does not enter the battlefield.`);
           } else if (foundCard.isCopy) {
             // 0.8.4 S16 — a COPY of a spell leaving the stack ceases to exist
             // (CR 707.10a): it is not a card and reaches no hand, library,
@@ -2473,6 +2514,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             logs.push(`Token "${foundCard.name}" leaves the battlefield/stack and dissolves.`);
           } else {
             let destKey = '';
+            if (to === 'hand') { foundCard = { ...foundCard }; delete foundCard.drawnAtTurn; }
             if (to === 'hand') destKey = zoneKey(destController, 'Hand');
             else if (to === 'graveyard') destKey = zoneKey(destController, 'Graveyard');
             else if (to === 'exile') {
@@ -3388,6 +3430,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
         }
+        case 'FINISH_DRAW_RETURN': {
+          updated = finishDrawReturn({ ...updated, logHistory: logs.splice(0) }, { itemId: mut.itemId, controller: mut.controller }, ctx);
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
         case 'FINISH_DRAW_AFTER': {
           const item=updated.stack?.find(i=>i.instanceId===mut.stackItemId);
           updated=finishDrawAfter({...updated,logHistory:logs.splice(0)},item,ctx);
@@ -3483,7 +3530,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const shedPermission = toExilePile ? (mut.castPermission || null) : null;
           const shedVerb = toExilePile ? 'exiles' : 'discards';
           const placeShed = (c, owner) => {
-            c={...c}; delete c.drawObjectId; delete c.drawRevealIds;
+            c={...c}; delete c.drawObjectId; delete c.drawRevealIds; delete c.drawnAtTurn;
             if (!toExilePile) {
               const gKey = zoneKey(owner, 'Graveyard');
               updated[gKey] = [...(updated[gKey] || []), c];
@@ -4861,8 +4908,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             added.push(`${n}×{${color}}`);
           });
           if (added.length === 0) break;
-          if(mut.restriction || mut.retainThroughTurn!==undefined) pool.lots=[...(pool.lots||[]),{
-            id:generateInstanceId('mana'),mana:{...mana},
+          if(mut.restriction || mut.spellHaste || mut.retainThroughTurn!==undefined) pool.lots=[...(pool.lots||[]),{
+            id:generateInstanceId('mana'),mana:{...mana}, ...(mut.spellHaste ? { spellHaste: true } : {}),
             ...(mut.restriction?{restriction:mut.restriction}:{}),
             ...(mut.retainThroughTurn!==undefined?{retainThroughTurn:mut.retainThroughTurn}:{})
           }];
@@ -6252,7 +6299,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       logs.push(...updated.logHistory);
       updated = { ...updated, logHistory: [] };
       logs.push(deferredEntryChoice(updated.pendingAsEntersChoice)?`"${resolvingCard.name}" awaits its entry choice.`:
-        `"${resolvingCard.name}" resolves and enters the Battlefield.`);
+        (updated[zoneKey(caster, 'Battlefield')] || []).some(c => c.instanceId === resolvingCard.instanceId) ? `"${resolvingCard.name}" resolves and enters the Battlefield.` : `"${resolvingCard.name}" finishes resolving without entering the battlefield.`);
     } else if (isAdventureSpell(resolvingCard) && !ctx.fizzled) {
       // EDHREC cluster 129 — CR 715.4: an Adventure that resolves is exiled
       // instead of going to a graveyard, and its controller may cast the
