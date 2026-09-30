@@ -25,6 +25,7 @@ import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
 import { faceDownCastOf, faceDownObject, faceUpOptions } from '../engine/faceDown';
 import { turnFaceUpError } from '../engine/faceDownAction';
+import { foretellActionError } from '../engine/foretell';
 import { compiledSpellTargetSpec, dashCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf } from '../engine/abilities';
 import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
@@ -862,6 +863,13 @@ export const validateAiAction = (state, action) => {
       const card=(state.aiHand||[]).find(c=>c.instanceId===action.cardId);
       const reason=suspendActionError(state,card,'ai');
       return reason?{ok:false,action,reason:`SUSPEND_CARD: ${reason}`}:{ok:true,action:{type:'SUSPEND_CARD',cardId:card.instanceId}};
+    }
+    // EDHREC cluster 212 — foretell a card from the AI's hand (its turn only);
+    // mana is enforced by the applier, as for SUSPEND_CARD.
+    case 'FORETELL_CARD': {
+      const card=(state.aiHand||[]).find(c=>c.instanceId===action.cardId);
+      const reason=foretellActionError(state,card,'ai');
+      return reason?{ok:false,action,reason:`FORETELL_CARD: ${reason}`}:{ok:true,action:{type:'FORETELL_CARD',cardId:card.instanceId}};
     }
     // EDHREC cluster 209 — turn a face-down permanent the AI controls face
     // up; `kind` names the way when it has two (a manifested morph creature).

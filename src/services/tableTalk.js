@@ -482,7 +482,7 @@ export const talkLevelFrom = (stored, legacyEnabled = null) => {
 /** The level one click on the header button moves to. */
 export const nextTalkLevel = (level) => TALK_LEVELS[(TALK_LEVELS.indexOf(talkLevelFrom(level)) + 1) % TALK_LEVELS.length];
 
-const NOTEWORTHY_ACTIONS = new Set(['CAST_SPELL', 'ACTIVATE_ABILITY', 'DECLARE_ATTACK', 'CYCLE_CARD', 'SUSPEND_CARD', 'TURN_FACE_UP']);
+const NOTEWORTHY_ACTIONS = new Set(['CAST_SPELL', 'ACTIVATE_ABILITY', 'DECLARE_ATTACK', 'CYCLE_CARD', 'SUSPEND_CARD', 'TURN_FACE_UP', 'FORETELL_CARD']);
 
 /**
  * Did this decision DO something worth a remark? A land drop, a mana tap and a

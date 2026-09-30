@@ -31,6 +31,7 @@ import {observeGraveyardArrivals} from '../engine/graveyardArrivals';
 import {suspendFromHand,suspendActionError,suspendPayment,suspendPaymentContext} from '../engine/suspendAction';
 import {faceDownCastOf,faceDownObject,faceUpOptions,FACE_DOWN_CAST_COST} from '../engine/faceDown';
 import {turnFaceUp,turnFaceUpError,payableFaceUpOptions,turnFaceUpPayment} from '../engine/faceDownAction';
+import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COST} from '../engine/foretell';
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import CardWidget from './CardWidget';
@@ -5784,6 +5785,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // card from carrying a free-cast stamp into the graveyard, where the
     // review drove an unlimited re-cast loop off exactly that.
     delete castCard.castPermission; delete castCard.zoneChoiceMade;
+    // EDHREC cluster 212 — a foretold card is cast face up (a face-down SPELL keeps its front hidden).
+    if (!castCard.faceDownFront) delete castCard.faceDown;
+    // EDHREC cluster 212 — "if this spell was cast from exile / was foretold",
+    // read off the spell at resolution; restoreCastFace strips both.
+    delete castCard.castFromExile; delete castCard.foretold;
+    if (seatsOf(gameStateRef.current).some(s => (gameStateRef.current[zoneKey(s, 'Exile')] || []).some(c => c.instanceId === card.instanceId))) castCard.castFromExile = true;
+    if (card.castPermission?.foretell) castCard.foretold = true;
     // EDHREC cluster 129 — the face question's answer rode the card in; the
     // spell on the stack is the face itself.
     delete castCard.chosenHalf;
@@ -6611,6 +6619,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         : card.pitched ? (pitchOf(card)?.mana || parseManaCost(''))
         : card.impended ? (impendingOf(card)?.cost || parseManaCost(card.manaCost))
         : graveOption ? graveOption.cost
+          // EDHREC cluster 212 — a foretold card cast from exile pays its foretell cost.
+          : card.castPermission?.foretell ? parseManaCost(card.castPermission.foretell)
           : parseManaCost(card.manaCost);
     if (graveOption) {
       toast(`${card.name} is cast from your graveyard using ${graveOption.keyword}.`, 'info');
@@ -6754,6 +6764,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setManaPayment(null);
     if(manaPayment.suspend){handlePlayerSuspend(card,paymentSolution);return;}
     if(manaPayment.faceUp){handlePlayerTurnFaceUp(card,paymentSolution,manaPayment.faceUp);return;}
+    if(manaPayment.foretell){handlePlayerForetell(card,paymentSolution);return;}
     // The modal serves both casting and ability activation (0.3.0 R2); an
     // `ability` on the request means the mana is paying an activation cost.
     if (ability) {
@@ -6923,6 +6934,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setGameState(prev=>{
       const result=suspendFromHand(prev,card.instanceId,'player',{payment,tokensData});
       return result.ok?result.state:{...prev,logHistory:[...prev.logHistory,`[Rules] ${result.reason}`]};
+    });
+  };
+  // EDHREC cluster 212 — foretell: the suspend shape (a special action paid
+  // from the pool and lands; the manual payment modal resumes here).
+  const handlePlayerForetell = (card, manualPayment = null) => {
+    const live = gameStateRef.current || gameState;
+    const reason = foretellActionError(live, card, 'player');
+    if (reason) { notifyRule(reason); return; }
+    const payment = manualPayment || foretellPayment(live, card, 'player');
+    if (!payment?.ok) { setManaPayment({ card, cost: parseManaCost(FORETELL_ACTION_COST), foretell: true, reasonHint: payment?.reason }); return; }
+    recordHistory();
+    setGameState(prev => {
+      const result = foretellFromHand(prev, card.instanceId, 'player', { payment, tokensData });
+      return result.ok ? result.state : { ...prev, logHistory: [...prev.logHistory, `[Rules] ${result.reason}`] };
     });
   };
   const handlePlayerCycle = (card, pick = null) => {
@@ -10293,6 +10318,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // EDHREC cluster 209 — cast face down by the card's real name; turn face
       // up by its real name (the face-down object's front) or its id.
       castFaceDown: (name) => handlePlayerCastFaceDown(find(name,'playerHand')),
+      // EDHREC cluster 212 — foretell by name, through the Foretell item's handler.
+      foretell: (name) => handlePlayerForetell(find(name,'playerHand')),
       turnFaceUp: (name, kind = null) => {
         const field = gameStateRef.current?.playerBattlefield || [];
         const hit = field.find(c => c.instanceId === name || c.faceDownFront?.name?.toLowerCase() === String(name).toLowerCase());
@@ -11876,6 +11903,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           // no button — the zone check that costs nothing.
                           onCycle={ghostZone ? undefined : handlePlayerCycle}
                           onSuspend={ghostZone ? undefined : handlePlayerSuspend}
+                          onForetell={ghostZone ? undefined : handlePlayerForetell}
                           zone="hand"
                           seat="player"
                           menuContext={laneHandlers.menuContext}
@@ -13027,11 +13055,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {manaPayment && (
         <ManaPaymentModal
           card={manaPayment.card}
-          actionLabel={manaPayment.suspend?'Suspend':manaPayment.faceUp?'Turn face up':manaPayment.ability ? 'Activate' : 'Cast'}
+          actionLabel={manaPayment.suspend?'Suspend':manaPayment.foretell?'Foretell':manaPayment.faceUp?'Turn face up':manaPayment.ability ? 'Activate' : 'Cast'}
           baseCost={manaPayment.cost}
           pool={playerManaPool}
           sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}
-          solveCtx={manaPayment.suspend||manaPayment.faceUp?suspendPaymentContext(gameState,'player'):playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
+          solveCtx={manaPayment.suspend||manaPayment.faceUp||manaPayment.foretell?suspendPaymentContext(gameState,'player'):playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
           reasonHint={manaPayment.reasonHint}
           onConfirm={handleManaPaymentConfirm}
           onCancel={() => setManaPayment(null)}

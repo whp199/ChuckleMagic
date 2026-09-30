@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.44.0: cluster 212 — foretell
+(2026-09-30).** [The milestone](milestones/edhrec-foretell-212.md): foretell
+is a special action on every seat ({2}, face down in exile, hidden from other
+seats) and the foretold card is cast on a later turn for its foretell cost;
+"if this spell was foretold / cast from exile" riders are read. Top 3,000:
+2,657/3,000 and 5,232/5,912. 13,241 passing tests plus one expected failure
+across 739 files; the browser drive and a four-seat Practice game (78 seconds)
+pass with zero stalls or validator refusals. Next: cluster 213 — plot.
+
 **Development checkpoint after 0.44.0: cluster 211 — madness
 (2026-09-30).** [The milestone](milestones/edhrec-madness-211.md): a
 discarded madness card goes to exile through every discard path and its

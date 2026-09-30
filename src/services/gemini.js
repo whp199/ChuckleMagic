@@ -75,6 +75,7 @@ import { eventAmountNote } from '../engine/eventAmount';
 import { seatOfPermanent } from '../engine/seats';
 import { faceDownCastOf, faceUpOptions } from '../engine/faceDown';
 import { madnessCostOf } from '../engine/madness';
+import { foretellActionError, foretellCostOf } from '../engine/foretell';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
@@ -497,6 +498,8 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
   const formatZone = (cards, hideOracle = false, asSeat = null) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
+      // EDHREC cluster 212 — the AI's own foretold card: only it knows what it is.
+      if (c.faceDown && c.castPermission?.foretell && c.castPermission.by === 'ai') return `[ID: ${c.instanceId}] FORETOLD "${c.name}" (face down; only you know it) - ${c.typeLine} | Rules: ${String(c.rulesText || '').replace(/\s*\([^)]*\)/g, '').replace(/\n/g, ' ')} | ${castableFromExile(c, gameState, 'ai') ? `Cast it now with CAST_SPELL (this ID) for its foretell cost ${c.castPermission.foretell}, with normal timing.` : `Castable from your next turn on for ${c.castPermission.foretell}.`}`;
       if (c.faceDown && !c.faceDownFront) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       const landFaces=modalLandFaces(c);
@@ -762,6 +765,10 @@ ${(() => {
   const spec=suspendCost(card);return `[ID: ${card.instanceId}] "${card.name}": ${spec.manaCost}, ${spec.count} time counters.`;
  });
  return rows.length?'\n-- CARDS YOU CAN SUSPEND --\n'+rows.join('\n')+'\nUse SUSPEND_CARD with cardId. Pay the suspend cost and exile it with time counters immediately. This is a special action, not a spell or activated ability. Upkeep removes counters through triggers; removing the last counter triggers an optional free cast. Do not choose spell targets or pay its spell costs until that cast.':'';
+})()}${(() => {
+ // EDHREC cluster 212 — foretell: a special action during your own turn.
+ const rows=(aiHand||[]).filter(card=>!foretellActionError(gameState,card,'ai')).map(card=>`[ID: ${card.instanceId}] "${card.name}": foretell cost ${foretellCostOf(card)} (mana cost ${card.manaCost||'none'}).`);
+ return rows.length?'\n-- CARDS YOU CAN FORETELL --\n'+rows.join('\n')+'\nUse FORETELL_CARD with cardId to pay {2} and exile it face down now (a special action during your turn; opponents do not learn what it is). From your next turn on you may cast it from exile for its foretell cost with CAST_SPELL and the same ID.':'';
 })()}${(() => {
   // EDHREC cluster 114 — a split card in hand is cast as ONE half, for that
   // half's cost and with that half's targets; the model names it.
@@ -1517,7 +1524,9 @@ export const KNOWN_ACTION_TYPES = new Set([
   // and its validator case, which is exactly what the note above is about.
   'CHANGE_LIFE', 'ADD_COUNTER', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD', 'MOVE_ZONE', 'PASS_PHASE',
   // EDHREC cluster 209 — the face-up special action (engine/faceDownAction.js).
-  'TURN_FACE_UP'
+  'TURN_FACE_UP',
+  // EDHREC cluster 212 — foretell (engine/foretell.js).
+  'FORETELL_CARD'
 ]);
 
 /**

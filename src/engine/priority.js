@@ -4,6 +4,7 @@ import {commanderIdentity,commandersInZone} from './commandZone';
 import {suspendActionError,suspendPayment} from './suspendAction';
 import {isFaceDownObject} from './faceDown';
 import {turnFaceUpError,payableFaceUpOptions} from './faceDownAction';
+import {foretellActionError,foretellPayment} from './foretell';
 // Priority — who may act, and what happens when nobody wants to.
 //
 // 0.4.0 W2. Until now `rules.js` said it outright: "We don't model full
@@ -24,7 +25,7 @@ import { canCastAtInstantSpeed, printedCastTimingProblem } from './castingTiming
 import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './priorityCore';
 import { runStateBasedActions } from './sba';
 import { parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
-import { activatableAbilities, graveyardActivatableAbilities, handActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec, pitchOf, pitchAvailable } from './abilities';
+import { activatableAbilities, graveyardActivatableAbilities, handActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec, pitchOf, pitchAvailable, castableFromExile } from './abilities';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics } from './statics';
 import { getEffectTargetSpec } from './effects';
@@ -344,6 +345,13 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
       if(firstOnly)return found;
     }
   }
+  // EDHREC cluster 212 — foretelling a card from the hand, during its turn.
+  for(const card of state[z.hand]||[]){
+    if(!foretellActionError(state,card,side)&&foretellPayment(state,card,side)?.ok){
+      (found.specialActions||=[]).push({type:'FORETELL_CARD',card});
+      if(firstOnly)return found;
+    }
+  }
   // EDHREC cluster 209 — turning a face-down permanent face up, any time its
   // controller has priority and can pay.
   for(const card of battlefield){
@@ -359,9 +367,11 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   const castableFacesOf = (card, zone) => { const faces = castableFaces(card, zone); return faces.length ? faces.map(i => faceForCast(card, i)) : [card]; };
   // A top-of-library permission is re-read per face: "creature spells" does
   // not reach an instant Adventure or a noncreature back face.
-  const castFaces = castable.flatMap(card => card === top
+  const castFaces = [...castable.flatMap(card => card === top
     ? castableFacesOf(card, 'library').filter(face => canCastFromTop(state, face, side))
-    : castableFacesOf(card, 'hand'));
+    : castableFacesOf(card, 'hand')),
+    // EDHREC cluster 212 — a foretold card its owner may cast now (Saw It Coming).
+    ...seatsOf(state).flatMap(seat => state[zoneKey(seat, 'Exile')] || []).filter(c => c.castPermission?.foretell && castableFromExile(c, state, side))];
   for (const card of castFaces) {
     if (!anySpeed && !canCastAtInstantSpeed(card, state, side)) continue;
     if (anySpeed && /\bland\b/i.test(String(card?.typeLine || ''))) continue;   // played, not cast
@@ -374,7 +384,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
       if (firstOnly) return found;
       continue;
     }
-    if (canPay(state, side, effectiveCost(card, parseManaCost(card.manaCost), state, side), untapped, card)) {
+    if (canPay(state, side, effectiveCost(card, parseManaCost(card.castPermission?.foretell || card.manaCost), state, side), untapped, card)) {
       found.spells.push({ card, free: false });
       if (firstOnly) return found;
       continue;

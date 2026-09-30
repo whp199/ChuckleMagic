@@ -192,9 +192,10 @@ export const restoreCastFace = card => {
   const restored = restoreModalFront(restoreSplitFace(card));
   const out = restored === card ? withoutChoice(card) : restored;
   // EDHREC cluster 133 — the stack-only exile mark never leaves the stack.
-  if (out?.castExile === undefined) return out;
+  // EDHREC cluster 212 — nor the cast's origin stamps.
+  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined) return out;
   const clean = { ...out };
-  delete clean.castExile;
+  delete clean.castExile; delete clean.castFromExile; delete clean.foretold;
   return clean;
 };
 

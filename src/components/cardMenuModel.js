@@ -36,6 +36,7 @@ import { suspendCost } from '../engine/suspend';
 import { suspendActionError } from '../engine/suspendAction';
 import { faceDownCastOf, faceDownObject, faceUpOptions, FACE_DOWN_CAST_COST } from '../engine/faceDown';
 import { turnFaceUpError } from '../engine/faceDownAction';
+import { foretellCostOf, foretellActionError, FORETELL_ACTION_COST } from '../engine/foretell';
 import { modalLandFaces } from '../engine/modalFaces';
 import { castFaceOf, faceForCast, faceChoicesOf, castZoneWord } from '../engine/castFaces';
 import { canCastFromTop } from '../engine/libraryCasting';
@@ -244,6 +245,15 @@ const handSections = (state, card, ctx) => {
           reason: sandbox ? null : abilityProblem(state, card, ability, seat, statics)
         });
       });
+      // EDHREC cluster 212 — foretell: pay {2} and exile it face down, during your turn.
+      const foretell = foretellCostOf(card);
+      if (foretell) {
+        abilities.push({
+          key: 'foretell', domId: `btn-foretell-${id}`, icon: 'faceDown', label: 'Foretell',
+          detail: `${FORETELL_ACTION_COST} now — cast it on a later turn for ${foretell}`, title: `Foretell — ${FORETELL_ACTION_COST}; later ${foretell}`,
+          action: { type: 'foretell' }, reason: sandbox ? null : foretellActionError(state, card, seat)
+        });
+      }
       const suspend = suspendCost(card);
       if (suspend) {
         abilities.push({

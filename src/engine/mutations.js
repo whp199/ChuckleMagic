@@ -672,6 +672,8 @@ const freshOnEntry = (card) => {
     // EDHREC cluster 149 — facts about ONE visit: the life Soulgorger Orgg's
     // entry took, and a combat this creature assigns no damage in.
     'entryLifeLost', 'noCombatDamage',
+    // EDHREC cluster 212 — a cast's origin stamps (foretell).
+    'castFromExile', 'foretold',
     // EDHREC cluster 150 — which source's put brought THIS visit (Kodama).
     'putBy'
   ].forEach(f => { if (f !== 'faceDown' || !clean.faceDownFront) delete clean[f]; });

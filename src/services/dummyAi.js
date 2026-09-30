@@ -45,6 +45,7 @@ import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { castableFromExile, castCostUnderPermission, dashCostOf, warpCostOf, pitchOf, pitchAvailable } from '../engine/abilities';
 import { faceDownCastOf, faceDownObject, isFaceDownObject, FACE_DOWN_CAST_COST } from '../engine/faceDown';
 import { turnFaceUpError, payableFaceUpOptions } from '../engine/faceDownAction';
+import { foretellActionError, foretellPayment } from '../engine/foretell';
 import { chargeCountersOf, stationThresholds } from '../engine/station';
 import { spellManaValue } from '../engine/delayedMana';
 import { liveAttackLimits, attackLimitError } from '../engine/combatLimits';
@@ -1052,7 +1053,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       .filter(c => resolutionCardId || !held(c))
       // EDHREC cluster 211 — a resolution window's alternative cost (madness) prices the candidate.
       .forEach(c => candidates.push({ card: c, cost: castCostUnderPermission(c, gameState, 'ai',
-        effectiveCost(c, parseManaCost(resolutionCastCost(gameState, c, 'ai') ?? (c.castPermission.free ? '' : c.manaCost)), gameState, 'ai')) }));
+        effectiveCost(c, parseManaCost(resolutionCastCost(gameState, c, 'ai') ?? (c.castPermission.free ? '' : c.castPermission.foretell || c.manaCost)), gameState, 'ai')) }));
     if (resolutionCardId && gameState.pendingResolutionCast?.sourceZone==='Graveyard')
       resolutionCastCandidates(gameState).forEach(card=>candidates.push({card,cost:effectiveCost(card,parseManaCost(''),gameState,'ai')}));
     // EDHREC cluster 129 — a modal double-faced commander (or an adventurer)
@@ -1547,6 +1548,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // seat has nothing to cast and can pay.
       const down=(gameState.aiBattlefield||[]).find(c=>isFaceDownObject(c)&&!turnFaceUpError(gameState,c,'ai')&&payableFaceUpOptions(gameState,c,'ai').length);
       if(down)return {thoughtProcess:`Turning ${down.faceDownFront.name} face up.`,dialogue:'',actions:[...actions,{type:'TURN_FACE_UP',cardId:down.instanceId}]};
+      // EDHREC cluster 212 — with nothing to cast, foretell a card for a later turn.
+      const told=aiHand.find(c=>!foretellActionError(gameState,c,'ai')&&foretellPayment(gameState,c,'ai')?.ok);
+      if(told)return {thoughtProcess:`Foretelling ${told.name}.`,dialogue:'',actions:[...actions,{type:'FORETELL_CARD',cardId:told.instanceId}]};
     }
     // 3. Use an activated ability (0.3.0 R3). Only when nothing was cast —
     // both pause the queue on the stack, so one per decision cycle.
@@ -1799,8 +1803,10 @@ export const generateDummyResponse = (gameState) => {
     actions: [{ type: 'CYCLE_CARD', cardId: ninja.card.instanceId, ...faceOf(ninja.card), abilityId: ninja.ability.id, returnCardId: ninja.returned.instanceId }] };
 
   const options = respondableOptions(gameState, 'ai');
-  if(options.specialActions?.length){
-    const option=options.specialActions[0];
+  // EDHREC cluster 212 — foretelling is a main-phase plan (below), not a response.
+  const responseActions=(options.specialActions||[]).filter(o=>o.type!=='FORETELL_CARD');
+  if(responseActions.length){
+    const option=responseActions[0];
     return {thoughtProcess:option.type==='TURN_FACE_UP'?`Turning ${option.card.faceDownFront?.name||'a face-down creature'} face up.`:`Suspending ${option.card.name}.`,dialogue:'',
       actions:[option.type==='TURN_FACE_UP'?{type:option.type,cardId:option.card.instanceId}:{type:option.type,cardId: option.card.instanceId, ...faceOf(option.card)}]};
   }

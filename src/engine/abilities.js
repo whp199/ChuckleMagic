@@ -81,6 +81,7 @@ import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './r
 import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
 import {faceDownKeywordLine} from './faceDown';
 import {madnessLine} from './madness';
+import {foretellLine} from './foretell';
 import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
@@ -6294,7 +6295,8 @@ export const overloadEffects = (card) => {
  * zone check cannot be forgotten at one of them.
  */
 export const castableFromExile = (card, state, controller) => {
-  if (card?.faceDown) return false;
+  // EDHREC cluster 212 — a foretold card is face down, and its owner may cast it.
+  if (card?.faceDown && !card.castPermission?.foretell) return false;
   if(card?.castPermission?.sharedSource)return sharedExilePlayable(card,state,controller);
   if (!card || card.castPermission?.by !== controller) return false;
   if (card.castPermission.resolutionOnly && !resolutionCastAllowed(state, card, controller)) return false;
@@ -6633,6 +6635,8 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'libraryEmpty') return 'your library has no cards in it';
   if (condition.kind === 'notAttackedThisTurn') return 'you did not attack this turn';
   if (condition.kind === 'kicked') return 'this spell was kicked';
+  if (condition.kind === 'castFromExile') return 'this spell was cast from exile';
+  if (condition.kind === 'foretold') return 'this spell was foretold';
   if (condition.kind === 'notEscaped') return 'it did not escape';
   if (condition.kind === 'anyOf') return (condition.of || []).map(c => conditionDescription(c)).join(' or ');
   if (condition.kind === 'selfCountersTotal') return `it has ${condition.min} or more counters`;
@@ -6687,6 +6691,9 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'libraryEmpty') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Library')] || []).length === 0;
   // EDHREC cluster 177 — "If this spell was kicked, …" (Orim's Chant).
   if (condition.kind === 'kicked') return !!sourceCard?.isKicked;
+  // EDHREC cluster 212 — "If this spell was cast from exile / was foretold".
+  if (condition.kind === 'castFromExile') return !!sourceCard?.castFromExile;
+  if (condition.kind === 'foretold') return !!sourceCard?.foretold;
   // EDHREC cluster 179 — Uro's escape, the Toad's two ways to win.
   if (condition.kind === 'notEscaped') {
     const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
@@ -7015,10 +7022,12 @@ const parseSentence = (sentence, depth = 0) => {
   // the kicker gates that is not an "instead" is read the same way).
   if (/^target player can['’]t cast spells this turn\.?$/i.test(sentence)) return [{ kind: 'forbidPlayerCasts', target: 'player', raw: sentence }];
   if (/^creatures can['’]t attack this turn\.?$/i.test(sentence)) return [{ kind: 'forbidAttacksThisTurn', raw: sentence }];
-  { const kicked = sentence.match(/^if this spell was kicked, (.+)$/i);
-    if (kicked && !/\binstead\b/i.test(kicked[1])) {
-      const rider = parseSentence(kicked[1].charAt(0).toUpperCase() + kicked[1].slice(1), depth + 1);
-      if (rider.length && !rider.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind: 'kicked' }, then: rider, raw: sentence }];
+  { const kicked = sentence.match(/^if this spell was (kicked|cast from exile|foretold), (.+)$/i);
+    if (kicked && !/\binstead\b/i.test(kicked[2])) {
+      const rider = parseSentence(kicked[2].charAt(0).toUpperCase() + kicked[2].slice(1), depth + 1);
+      // EDHREC cluster 212 — and the foretell riders (Poison the Cup's scry 2).
+      const kind = /^kicked$/i.test(kicked[1]) ? 'kicked' : /^foretold$/i.test(kicked[1]) ? 'foretold' : 'castFromExile';
+      if (rider.length && !rider.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind }, then: rider, raw: sentence }];
     } }
   // EDHREC cluster 177 — Temur Battle Rage's Ferocious rider: "That creature
   // also gains trample until end of turn if you control a creature with power
@@ -7808,6 +7817,18 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  // EDHREC cluster 212 — "<effect>. If this spell was cast from exile (was
+  // foretold), <effect> instead." (Delayed Blast Fireball): the rider in
+  // place of the effect when the cast came that way, else the effect.
+  { const instead = wholeText.match(/^(.+?\.)\s+If this spell was (cast from exile|foretold), (.+?) instead\.?$/i);
+    if (instead) {
+      const base = parseEffectAtoms(instead[1]);
+      const lead = instead[1].match(/^([A-Z][^.]*?) deals \d+ damage/)?.[1];
+      const riderText = lead ? instead[3].replace(/^it deals/i, `${lead} deals`) : instead[3];
+      const rider = parseEffectAtoms(riderText.charAt(0).toUpperCase() + riderText.slice(1));
+      if (base.length && rider.length && ![...base, ...rider].some(a => a.kind === 'unparsed'))
+        return [{ kind: 'conditional', condition: { kind: /^foretold$/i.test(instead[2]) ? 'foretold' : 'castFromExile' }, then: rider, otherwise: base, raw: wholeText }];
+    } }
   if (/^exile any number of target spells\.?$/i.test(wholeText))
     return [{ kind: 'fixedTargets', action: 'exileStack', zone: 'stack', types: ['spell'], min: 0, max: Number.MAX_SAFE_INTEGER, raw: wholeText }];
   const putLife = wholeText.match(/^(.+)\. If you put an? ([A-Z][a-z-]+) onto the battlefield this way, you gain (\d+) life\.?$/);
@@ -9516,6 +9537,9 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 211 — "Madness {1}{R}": the discard replacement and its
   // cast trigger (engine/madness.js), not an ability the card has in hand.
   if(madnessLine(clause))return {...base,kind:'property',keyword:'madness',effects:[],confidence:'exact'};
+  // EDHREC cluster 212 — "Foretell {1}{U}": the special action from the hand
+  // and the later cast from exile (engine/foretell.js).
+  if(foretellLine(clause))return {...base,kind:'property',keyword:'foretell',effects:[],confidence:'exact'};
   const graveyardArrival=graveyardTriggerAbility(clause,card);
   if(graveyardArrival)return {...base,...graveyardArrival};
   // EDHREC cluster 127 — "When Kozilek is put into a graveyard from anywhere,

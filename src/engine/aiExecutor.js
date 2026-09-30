@@ -10,6 +10,7 @@ import {replicateTapCost} from './replicate';
 import {suspendFromHand} from './suspendAction';
 import {faceDownCastOf,faceDownObject,FACE_DOWN_CAST_COST} from './faceDown';
 import {turnFaceUp} from './faceDownAction';
+import {foretellFromHand} from './foretell';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
@@ -254,6 +255,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const result=suspendFromHand({...updated,logHistory:[]},action.cardId,'ai',{tokensData});
       if(result.ok){updated=result.state;logs.push(...updated.logHistory);}
       else logs.push(`[Validator] Blocked AI suspend: ${result.reason}`);
+      break;
+    }
+    // EDHREC cluster 212 — foretell (engine/foretell.js).
+    case 'FORETELL_CARD': {
+      const result=foretellFromHand({...updated,logHistory:[]},action.cardId,'ai',{tokensData});
+      if(result.ok){updated=result.state;logs.push(...updated.logHistory);}
+      else logs.push(`[Validator] Blocked AI foretell: ${result.reason}`);
       break;
     }
     // EDHREC cluster 209 — the face-up special action (engine/faceDownAction.js).
@@ -509,7 +517,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const withAddlMana = base => { const extra = additionalCastManaCost(card, updated, 'ai', action.additionalCostChoices, action); return extra ? addCosts(base, extra) : base; };
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.warped ? warpCostOf(card) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.warped ? warpCostOf(card) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (card.castPermission?.foretell ? parseManaCost(card.castPermission.foretell) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,
@@ -721,6 +729,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
         delete castCard.exileCostLink;
         if(exileCostLink)castCard.exileCostLink=exileCostLink;
         delete castCard.castPermission; delete castCard.zoneChoiceMade;
+    // EDHREC cluster 212 — a foretold card is cast face up (a face-down SPELL keeps its front hidden).
+    if (!castCard.faceDownFront) delete castCard.faceDown;
+    // EDHREC cluster 212 — "if this spell was cast from exile / was foretold".
+    delete castCard.castFromExile; delete castCard.foretold;
+    if (parseZoneKey(fromZone)?.zone === 'Exile') castCard.castFromExile = true;
+    if (card.castPermission?.foretell) castCard.foretold = true;
         delete castCard.linkedExile;
         if (graveOption?.keyword === 'escape') castCard.escaped = true;
         else delete castCard.escaped;

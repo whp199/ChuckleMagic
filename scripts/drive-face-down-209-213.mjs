@@ -2,13 +2,13 @@
 // menu's Cast face down and Turn face up, the face-down badge each seat may
 // see, an AI seat's face-down cast and special action, manifest for another
 // seat, the human's manifest dread choice, madness through a real discard,
-// and capture across all of them.
+// foretell from the menu and a foretold cast, and capture across all of them.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster209';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'face-down-209-213', fixtures: ['edhrec-facedown-209', 'edhrec-manifest-210', 'edhrec-madness-211'] });
+const t = await openTable({ scenario: 'face-down-209-213', fixtures: ['edhrec-facedown-209', 'edhrec-manifest-210', 'edhrec-madness-211', 'edhrec-foretell-212'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const text = () => t.cdp.evaluate('return document.body.innerText;');
@@ -110,4 +110,29 @@ try {
   assert.equal(s.ai2Battlefield.find(c => c.name === 'Craterhoof Behemoth').damageMarked, 3);
   assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 2, 'Looting and madness each paid {R}');
   console.log('PASS 211: a discarded Fiery Temper is exiled by madness; the restored cast window casts it for {R} at an opponent\'s creature.');
+
+  // 212 — Foretell Doomskar from the card menu: {2}, face down in exile and
+  // hidden from the log; not castable this turn. A later turn's foretold
+  // Doomskar is cast from the ghost hand for {1}{W}{W}.
+  await t.load({ hand: ['Doomskar'], battlefield: ['Plains', 'Plains', 'Plains'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await clickHand('Doomskar'); await press('btn-foretell-');
+  await t.progress(`s.playerExile.length===1&&!s.playerHand.length`, 'foretold');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerExile[0].faceDown, true);
+  assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 2, 'foretell paid {2}');
+  assert.ok(!s.logHistory.join('\n').includes('Doomskar'), 'the log never names the foretold card');
+  await restore('foretold');
+  s = await t.raw();
+  assert.ok(!(await t.cdp.evaluate(`return !!document.querySelector('.hand-fan-card')&&document.querySelector('.hand-fan-card').textContent.includes('Doomskar');`)), 'not castable this turn');
+  await t.load({ battlefield: ['Plains', 'Plains', 'Plains', 'Grizzly Bears'],
+    exile: [{ name: 'Doomskar', faceDown: true, castPermission: { by: 'player', free: false, foretell: '{1}{W}{W}', notBeforeTurn: 0, sourceName: 'Foretell' } }],
+    library: Array(8).fill('Plains') }, { phase: 'main1', ai2: { battlefield: ['Craterhoof Behemoth'], library: Array(6).fill('Island') } });
+  await t.cdp.until(`return [...document.querySelectorAll('.hand-fan-card')].some(e=>e.textContent.includes('Doomskar'));`, 5000, 'the foretold card in the ghost hand');
+  await shot('212-foretold-ghost');
+  await t.act("cast('Doomskar')");
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Doomskar')`, 'Doomskar resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai2Battlefield.length, 0, 'the wipe destroyed the opponent\'s creature');
+  assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 3, 'paid the foretell cost {1}{W}{W}');
+  console.log('PASS 212: the menu foretells Doomskar for {2}, face down and unnamed; a later turn casts it from the ghost hand for {1}{W}{W}.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

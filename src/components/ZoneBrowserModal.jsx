@@ -119,7 +119,8 @@ export default function ZoneBrowserModal({
           </div>
         ) : (
           cards.map((card) => {
-            const castable = !card.faceDown && !pickMode && !!castMode?.canCast?.(card);
+            // EDHREC cluster 212 — the human's own foretold card is castable once its turn comes.
+            const castable = (!card.faceDown || !!card.castPermission?.foretell) && !pickMode && !!castMode?.canCast?.(card);
             return (
             <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '150px' }}>
               <div
@@ -136,7 +137,7 @@ export default function ZoneBrowserModal({
                 onMouseLeave={pickMode ? (e) => { e.currentTarget.style.transform = 'none'; } : undefined}
               >
                 <CardWidget
-                  card={publicExileCard(card)}
+                  card={publicExileCard(card, 'player')}
                   onHover={onHover}
                   canInteract={false}
                   showActionsMenu={false}
