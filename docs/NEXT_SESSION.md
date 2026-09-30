@@ -5,6 +5,16 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.48.0: cluster 230 — Role tokens
+(2026-09-30).** [The milestone](milestones/edhrec-roles-230.md): the seven
+Role tokens are game-defined Aura tokens created attached to their target,
+to "it", or to each creature of a "for each"; a player keeps only their
+newest Role on a permanent; Wicked Role's graveyard trigger and Young Hero
+Role's attack counter work, and a Role needing a second target stays unread.
+13,453 passing tests plus one expected failure across 757 files; the browser
+drive and a four-seat Practice game (109 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 231.
+
 **Development checkpoint after 0.48.0: cluster 229 — X loyalty abilities
 (2026-09-30).** [The milestone](milestones/edhrec-loyaltyx-229.md): a
 planeswalker's "−X:" ability is a loyalty ability whose X the activator names,

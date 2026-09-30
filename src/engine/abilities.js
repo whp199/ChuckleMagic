@@ -45,6 +45,7 @@ import {graveyardTriggerAbility,graveyardArrivalEffect} from './graveyardTrigger
 import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape';
 import { dieExileScopeOf, applyDieExile } from './dieExile';
 import { bindLoyaltyX } from './loyaltyX';
+import { ROLE_TOKENS, roleTokenAtom } from './roleShape';
 import {triggerSuppressionOf} from './triggerSuppressionShape';
 import {damageTokenAtom, damageTokenGrant} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
@@ -1095,7 +1096,9 @@ export const PREDEFINED_TOKENS = {
     subtype: 'Lander', typeLine: 'Token Artifact — Lander', color: null,
     power: null, toughness: null,
     rulesText: '{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.'
-  }
+  },
+  // EDHREC cluster 230 — the seven Role tokens (engine/roleShape.js).
+  ...ROLE_TOKENS
 };
 
 /**
@@ -6953,6 +6956,8 @@ const parseVillainousOption = (text) => {
  * other vocabulary in this file, and grows by measurement.
  */
 const parseSentence = (sentence, depth = 0) => {
+  // EDHREC cluster 230 — "Create a Monster Role token attached to …" (engine/roleShape.js).
+  { const role = roleTokenAtom(sentence); if (role) return [role]; }
   if (/^draw a card if an opponent has cast a blue or black spell this turn\.?$/i.test(sentence)) return [{ kind: 'drawIfOpponentColors', colors: ['blue','black'] }];
   if (/^you and permanents you control gain hexproof from blue and from black until end of turn\.?$/i.test(sentence)) return [{ kind: 'colorHexproof', colors: ['blue','black'] }];
   // EDHREC cluster 193 — Battle Angels of Tyr's independent rewards. These
@@ -11167,7 +11172,7 @@ const compilePrintedAbilities = (card) => {
     });
     return {...a,...(effects?{effects}:{}),...(a.modes?{modes:a.modes.map(ownGrants)}:{})};
   };
-  return withQuotedGrants(linkExilePermission(foldSpellRiders(abilities.map(ownGrants).map(a => bindItsStat(a, card)), card)), card);
+  return withQuotedGrants(linkExilePermission(foldSpellRiders(refuseSecondRoleTargets(abilities.map(ownGrants).map(a => bindItsStat(a, card))), card)), card);
 };
 
 // EDHREC cluster 65 — a rider printed as its own clause of an instant or
@@ -11261,6 +11266,26 @@ export const compileAbilities = (card, statics) => [
  * report skips them, and the static row that carries the quote is the one
  * that scores.
  */
+// EDHREC cluster 230 — a Role aimed at "target …" beside another sentence
+// that targets (Shatter the Oath's destroy, Eriette's Whisper's opponent, Cut
+// In's damage in its own paragraph) needs two targets; the spell is aimed at
+// one, and the Role must not borrow it. That Role sentence stays unread (the
+// enactor's) rather than landing on the wrong object.
+const aimedCount = effects => (effects || []).filter(x => /\btarget\b/i.test(x.raw || '')).length;
+const refuseRoleList = (effects, siblings = 0) => {
+  const list = (effects || []).map(x => Array.isArray(x.then) ? { ...x, then: refuseRoleList(x.then) } : x);
+  if (!list.some(x => x.kind === 'roleToken' && x.target) || aimedCount(list) + siblings < 2) return list;
+  return list.map(x => (x.kind === 'roleToken' && x.target ? { kind: 'unparsed', raw: x.raw } : x));
+};
+const refuseSecondRoleTargets = (abilities) => {
+  const spellAimed = abilities.filter(a => a.kind === 'spell').reduce((n, a) => n + aimedCount(a.effects), 0);
+  return abilities.map(a => {
+    if (!JSON.stringify(a.effects || []).includes('"roleToken"')) return a;
+    const effects = refuseRoleList(a.effects, a.kind === 'spell' ? spellAimed - aimedCount(a.effects) : 0);
+    return effects.some(x => x.kind === 'unparsed') ? { ...a, effects, confidence: 'unparsed' } : { ...a, effects };
+  });
+};
+
 const withQuotedGrants = (abilities, card) => {
   const out = [...abilities];
   abilities.forEach((a, i) => {
@@ -11282,12 +11307,16 @@ const withQuotedGrants = (abilities, card) => {
       const quote = m[1].trim().replace(/\.$/, '');
       const split = splitTriggerClause(quote, card);
       if (!split) continue;
-      const effects = parseEffectAtoms(split.effect);
+      // EDHREC cluster 230 — Young Hero Role's "if its toughness is 3 or
+      // less, …": the host's toughness, checked on trigger and resolution.
+      const toughIf = split.effect.match(/^if its toughness is (\d+) or less,\s*(.+)$/i);
+      const effects = parseEffectAtoms(toughIf ? toughIf[2] : split.effect);
       out.push({
         id: `${card?.instanceId || name(card)}#${i}q${out.length}`,
         source: card?.instanceId ?? null,
         raw: quote, kind: 'triggered', costs: [], timing: 'triggered',
         trigger: split.trigger, effectText: split.effect, effects, targetSpec: null,
+        ...(toughIf ? { interveningIf: { kind: 'subjectToughnessAtMost', max: Number(toughIf[1]) } } : {}),
         scope: 'host', derived: true,
         confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'unparsed'
       });
@@ -12315,6 +12344,9 @@ const TARGETING_KINDS = {
   modularMove: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 225 — backup's counters and grants, the same way.
   backup: e => ({ ...specFor(e), prefersOwn: true }),
+  // EDHREC cluster 230 — a Role's host; an engine seat keeps the buffs for
+  // its own creatures ("it" and "that creature" name no new target).
+  roleToken: e => (e.target ? { ...specFor(e), ...(e.role !== 'cursed' ? { prefersOwn: true } : {}) } : null),
   // EDHREC cluster 130 — Dawn Charm's and Asceticism's "Regenerate target creature".
   addTypeToTarget: specFor,
   regenerateTarget: e => e.subtypes ? { ...specFor(e), hint: e.subtypes.join(', '),
@@ -16972,6 +17004,28 @@ export const toMutations = (ability, ctx = {}) => {
       case 'investigateDamage': {
         const amount = Number(ctx.damage);
         if (amount > 0) out.push({type:'CREATE_TOKEN', controller, amount, ...PREDEFINED_TOKENS.clue});
+        break;
+      }
+      // EDHREC cluster 230 — a Role token enters attached to its host: the
+      // target, or for "it" the object the ability names (its target, else
+      // the event's subject — an entering creature), or each creature of a
+      // "for each" (engine/roleShape.js). No host is no Role.
+      case 'roleToken': {
+        const recipe = PREDEFINED_TOKENS[`${e.role} role`];
+        if (!recipe) break;
+        const make = host => out.push({ type: 'CREATE_TOKEN', controller, amount: 1, custom: true, ...recipe, attachedTo: host });
+        if (e.each) {
+          if (!state) break;
+          const statics = computeStatics(state);
+          const sides = e.each.side === 'opponents' ? opponentsOf(state, controller) : [controller];
+          sides.forEach(side => (state[zoneKey(side, 'Battlefield')] || []).forEach(c => {
+            const line = effectiveTypeLine(c, statics);
+            if (!c.phasedOut && /\bcreature\b/i.test(line) && (!e.each.subtype || new RegExp(`\\b${e.each.subtype}\\b`).test(line))) make(c.instanceId);
+          }));
+          break;
+        }
+        const host = e.target ? targetId : (targetId || ctx.subject?.instanceId || sourceCard?.instanceId);
+        if (host) make(host);
         break;
       }
       case 'token': {

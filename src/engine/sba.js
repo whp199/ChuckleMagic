@@ -42,6 +42,7 @@ import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
 import { sweepSoulbondPairs } from './soulbond';
+import { sweepRedundantRoles } from './roles';
 import { sweepDeadPlaneswalkers } from './planeswalkers';
 import { sweepFinishedSagas } from './sagas';
 import { ownerOf, revertControlWhere } from './ownership';
@@ -591,6 +592,9 @@ export const runStateBasedActions = (state,ctx={}) => {
     // waiting is how a Saga's last chapter silently does nothing.
     const sagas = sweepFinishedSagas(updated,ctx);
     updated = sagas.state;
+    // EDHREC cluster 230 — CR 704.5y: a player's older Roles on a permanent go.
+    const roles = sweepRedundantRoles(updated,ctx);
+    updated = roles.state;
     const aurasSwept = sweepOrphanedAuras(updated,ctx);
     const equipSwept = sweepOrphanedEquipment(aurasSwept);
     // EDHREC cluster 223 — a soulbond pair that no longer holds is unpaired.
@@ -606,8 +610,8 @@ export const runStateBasedActions = (state,ctx={}) => {
     updated = departed.state;
     // A reverted permanent can orphan an aura in the same way a death can, so
     // it has to keep the fixed point running.
-    if(pass.changed||walkers.changed||legends.changed||sagas.changed||attachmentsChanged||control.changed||departed.changed)ctx.onStateBasedAction?.();
-    if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed &&
+    if(pass.changed||walkers.changed||legends.changed||sagas.changed||roles.changed||attachmentsChanged||control.changed||departed.changed)ctx.onStateBasedAction?.();
+    if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed && !roles.changed &&
         !attachmentsChanged && !control.changed && !departed.changed) break;
   }
   return raiseStateTriggers(observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack)),ctx);
