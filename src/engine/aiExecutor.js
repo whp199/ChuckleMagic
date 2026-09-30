@@ -101,7 +101,7 @@ import { canActivateLoyalty, markLoyaltyActivated } from './planeswalkers';
 import { declareAttackers } from './attackers';
 import { isLifeLocked } from './playerProtection';
 import { giftOf, giftRecipients } from './gift';
-import { dashCostOf, warpCostOf, pitchOf, pitchConditionHolds, evokeCostOf } from './abilities';
+import { dashCostOf, blitzCostOf, warpCostOf, pitchOf, pitchConditionHolds, evokeCostOf } from './abilities';
 import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeats, allOf, findPermanent, labelFor } from './seats';
 import { chooseOpponent } from './threat';
 import { isAura, enchantScope, canEnchant } from './auras';
@@ -328,7 +328,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // with another alternative cost (engine/faceDown.js).
         if (action.faceDown) {
           const printed = faceDownCastOf(card);
-          if (!printed || fromZone !== 'aiHand' || action.dashed || action.warped || action.evoked || action.pitched || action.bestow || action.impended) {
+          if (!printed || fromZone !== 'aiHand' || action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.bestow || action.impended) {
             logs.push(`[Validator] Blocked "${card.name}": it can be cast face down only from your hand, for {3}.`); break;
           }
           card = { ...faceDownObject(card, printed.keyword), castFaceDown: true };
@@ -343,7 +343,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           }
         }
         if(fromZone==='aiGraveyard'&&graveyardCastOption(card,updated,'ai')?.alternative&&
-          (action.dashed||action.warped||action.pitched||action.bestow||action.evoked||action.isOverloaded||action.impended)){
+          (action.dashed||action.blitzed||action.warped||action.pitched||action.bestow||action.evoked||action.isOverloaded||action.impended)){
           logs.push(`[Validator] Blocked "${card.name}": alternative casting costs cannot be combined.`);break;
         }
 
@@ -364,23 +364,28 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if (!dashCostOf(card) || (fromZone !== 'aiHand' && card.castPermission?.free)) { logs.push(`[Validator] Blocked "${card.name}": it has no dash cost to pay.`); break; }
           card = { ...card, dashed: true };
         }
+        // EDHREC cluster 218 — blitz: dash's shape, never with dash.
+        if (action.blitzed) {
+          if (!blitzCostOf(card) || action.dashed || (fromZone !== 'aiHand' && card.castPermission?.free)) { logs.push(`[Validator] Blocked "${card.name}": it has no blitz cost to pay.`); break; }
+          card = { ...card, blitzed: true };
+        }
         // EDHREC cluster 120 — a pitch cost (Force of Will) while its condition
         // holds, or an evoke (Solitude's is paid by pitching a card); one
         // alternative cost per cast.
         if (action.pitched) {
           const pitch = pitchOf(card);
-          if (!pitch || action.dashed || action.warped || action.evoked || !pitchConditionHolds(updated, pitch.condition, 'ai', card)) {
+          if (!pitch || action.dashed || action.blitzed || action.warped || action.evoked || !pitchConditionHolds(updated, pitch.condition, 'ai', card)) {
             logs.push(`[Validator] Blocked "${card.name}": ${pitch ? 'its alternative cost is not available now' : 'it has no alternative cost to pay'}.`); break;
           }
           card = { ...card, pitched: true };
         }
         if (action.evoked) {
-          if (!evokeCostOf(card) || fromZone !== 'aiHand' || action.dashed || action.warped) { logs.push(`[Validator] Blocked "${card.name}": it can be evoked only from your hand.`); break; }
+          if (!evokeCostOf(card) || fromZone !== 'aiHand' || action.dashed || action.blitzed || action.warped) { logs.push(`[Validator] Blocked "${card.name}": it can be evoked only from your hand.`); break; }
           card = { ...card, evoked: true };
         }
         // EDHREC cluster 119 — warp: from the HAND only, never with dash.
         if (action.warped) {
-          if (!warpCostOf(card) || fromZone !== 'aiHand' || action.dashed) { logs.push(`[Validator] Blocked "${card.name}": it can be cast for its warp cost only from your hand.`); break; }
+          if (!warpCostOf(card) || fromZone !== 'aiHand' || action.dashed || action.blitzed) { logs.push(`[Validator] Blocked "${card.name}": it can be cast for its warp cost only from your hand.`); break; }
           card = { ...card, warped: true };
         }
         // EDHREC cluster 214 — buyback: an additional cost, never on a face-down cast.
@@ -535,7 +540,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             return extra ? addCosts(withBuyback, extra) : withBuyback; };
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.warped ? warpCostOf(card) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,

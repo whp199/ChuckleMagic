@@ -89,7 +89,7 @@ import { isAura, enchantScope, enchantControllerRestriction, canEnchant } from '
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { poolFor, pickActionMutations, CHOICE_ACTIONS, rankForAi } from '../engine/cardPick';
 import { isEquipment, equipActivationError } from '../engine/equipment';
-import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOptions, graveyardCastOption, evokeCostOf, dashCostOf, warpCostOf, pitchOf, evokePitchOf, pitchAvailable, pitchDescription, impendingOf, needsVariableTargets, variableTargetSpec, graveyardVariableSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs, sequencedSpellTargetSpecs } from '../engine/abilities';
+import { compileAbilities, modalAbilityClause, modalAbilityTargetSpecs, handActivatableAbilities, manaAbilityProduction, manaAbilityChoices, manaAbilityRiderMutations, overloadCost, overloadEffects, manaCostOf, describeCost, compiledSpellTargetSpec, additionalCastCosts, additionalCastManaCost, canCastFree, castableFromExile, castCostUnderPermission, ghostHandEntries, graveyardCastOptions, graveyardCastOption, evokeCostOf, dashCostOf, blitzCostOf, warpCostOf, pitchOf, evokePitchOf, pitchAvailable, pitchDescription, impendingOf, needsVariableTargets, variableTargetSpec, graveyardVariableSpec, soleModalClause, modalMutations, modalChoiceRange, modalTargetSpecs, toMutations, triggerTargetSpec, sacrificePool, splitAtCondition, xBoundToTargetMv, sequencedTargetSpecs, sequencedSpellTargetSpecs } from '../engine/abilities';
 import { graveyardVariableCandidates, graveyardVariableSelection } from '../engine/graveyardVariable';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
@@ -6042,7 +6042,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const targetName = chosenModes
           ? ((modeTargets || []).map(t => `"${nameOf(t.targetId)}"`).join(', ') || null)
           : (targetCardId ? `"${nameOf(targetCardId)}"` : null);
-        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked ? ' [Kicked]' : ''}${card.dashed ? ' [Dash]' : ''}${card.buyback ? ' [Buyback]' : ''}${card.warped ? ' [Warp]' : ''}${card.pitched ? ' [Alternative cost]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
+        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked ? ' [Kicked]' : ''}${card.dashed ? ' [Dash]' : ''}${card.blitzed ? ' [Blitz]' : ''}${card.buyback ? ' [Buyback]' : ''}${card.warped ? ' [Warp]' : ''}${card.pitched ? ' [Alternative cost]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
         const flash=requiredFlashCost(card,prev,'player');
         if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
       }
@@ -6196,12 +6196,26 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       }
     }
 
+    // EDHREC cluster 218 — blitz: the dash shape (engine/blitz.js).
+    {
+      const blitzCost = blitzCostOf(card);
+      if (!graveAlternative && !freeOption && blitzCost && card.blitzed === undefined && !card.dashed && !isOverloaded) {
+        const live = gameStateRef.current || gameState;
+        const blitzPayment = solveManaPayment(effectiveCost(card, blitzCost, live, 'player'),
+          live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
+        if (blitzPayment.ok) {
+          setEvokeChoice({ keyword: 'blitz', card, isKicked, explicitTargetId, addlChoice, cost: blitzCost });
+          return;
+        }
+      }
+    }
+
     // EDHREC cluster 119 — warp: the dash shape once more, from the HAND only
     // (a warped card cast from exile later pays its mana cost).
     {
       const warpCost = warpCostOf(card);
       const fromHand = (castState.playerHand || []).some(c => c.instanceId === card.instanceId);
-      if (fromHand && !graveAlternative && !freeOption && warpCost && card.warped === undefined && !card.dashed && !isOverloaded) {
+      if (fromHand && !graveAlternative && !freeOption && warpCost && card.warped === undefined && !card.dashed && !card.blitzed && !isOverloaded) {
         const live = gameStateRef.current || gameState;
         const warpPayment = solveManaPayment(effectiveCost(card, warpCost, live, 'player'),
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
@@ -6217,7 +6231,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // picked with the other cast costs below.
     {
       const pitch = pitchOf(card);
-      if (!graveAlternative && !freeOption && pitch && card.pitched === undefined && !isOverloaded && !card.evoked && !card.dashed && !card.warped) {
+      if (!graveAlternative && !freeOption && pitch && card.pitched === undefined && !isOverloaded && !card.evoked && !card.dashed && !card.blitzed && !card.warped) {
         const live = gameStateRef.current || gameState;
         const manaOk = !pitch.mana || solveManaPayment(effectiveCost(card, pitch.mana, live, 'player'),
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card)).ok;
@@ -6632,6 +6646,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       : card.bestowed ? bestowCostOf(card)
         : card.evoked ? (evokeCostOf(card) || parseManaCost(card.manaCost))
         : card.dashed ? (dashCostOf(card) || parseManaCost(card.manaCost))
+        : card.blitzed ? (blitzCostOf(card) || parseManaCost(card.manaCost))
         : card.warped ? (warpCostOf(card) || parseManaCost(card.manaCost))
         : card.pitched ? (pitchOf(card)?.mana || parseManaCost(''))
         : card.impended ? (impendingOf(card)?.cost || parseManaCost(card.manaCost))
@@ -10486,6 +10501,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             ? (chosen ? bestowCard({ ...c.card, bestowChosen: true }) : { ...c.card, bestowChosen: false })
             : c.keyword === 'impending' ? { ...c.card, impended: chosen }
             : c.keyword === 'dash' ? { ...c.card, dashed: chosen }
+            : c.keyword === 'blitz' ? { ...c.card, blitzed: chosen }
             : c.keyword === 'warp' ? { ...c.card, warped: chosen }
             : c.keyword === 'pitch' ? { ...c.card, pitched: chosen }
             : { ...c.card, evoked: chosen }, c.isKicked, c.explicitTargetId, c.addlChoice);
@@ -12990,10 +13006,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               Cast it normally for {formatManaCost(parseManaCost(evokeChoice.card.manaCost))},
-              or <strong style={{ color: '#38bdf8' }}>{evokeChoice.keyword === 'bestow' ? 'bestow' : evokeChoice.keyword === 'impending' ? 'cast it for impending' : evokeChoice.keyword === 'dash' ? 'dash' : evokeChoice.keyword === 'warp' ? 'warp' : evokeChoice.keyword === 'pitch' ? 'pay its alternative cost' : 'evoke'}</strong>{evokeChoice.pitchText ? `: ${evokeChoice.pitchText}` : <> {evokeChoice.keyword === 'impending' ? 'at' : 'it for'} {formatManaCost(evokeChoice.cost)}</>}.
+              or <strong style={{ color: '#38bdf8' }}>{evokeChoice.keyword === 'bestow' ? 'bestow' : evokeChoice.keyword === 'impending' ? 'cast it for impending' : evokeChoice.keyword === 'dash' ? 'dash' : evokeChoice.keyword === 'blitz' ? 'blitz' : evokeChoice.keyword === 'warp' ? 'warp' : evokeChoice.keyword === 'pitch' ? 'pay its alternative cost' : 'evoke'}</strong>{evokeChoice.pitchText ? `: ${evokeChoice.pitchText}` : <> {evokeChoice.keyword === 'impending' ? 'at' : 'it for'} {formatManaCost(evokeChoice.cost)}</>}.
               {evokeChoice.keyword === 'bestow' ? ' It enchants a creature, then becomes a creature itself when it is no longer attached.'
                 : evokeChoice.keyword === 'impending' ? ` It enters with ${evokeChoice.count} time counters and is not a creature until the last one is removed at your end steps; its other abilities work meanwhile.`
                 : evokeChoice.keyword === 'dash' ? ' It gains haste and returns to your hand at the beginning of the next end step.'
+                : evokeChoice.keyword === 'blitz' ? ' It gains haste and "When this creature dies, draw a card," and it is sacrificed at the beginning of the next end step.'
                 : evokeChoice.keyword === 'warp' ? ' It is exiled at the beginning of the next end step; from your next turn on you may cast it from exile for its mana cost.'
                 : evokeChoice.keyword === 'pitch' ? ' Instead of its mana cost.'
                 : ' Its enters ability still happens, then it is sacrificed.'}
@@ -13005,10 +13022,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 onClick={() => {
                   const c = evokeChoice;
                   setEvokeChoice(null);
-                  executeCastSpell(c.keyword === 'bestow' ? bestowCard({ ...c.card, bestowChosen: true }) : c.keyword === 'impending' ? { ...c.card, impended: true } : c.keyword === 'dash' ? { ...c.card, dashed: true } : c.keyword === 'warp' ? { ...c.card, warped: true } : c.keyword === 'pitch' ? { ...c.card, pitched: true } : { ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  executeCastSpell(c.keyword === 'bestow' ? bestowCard({ ...c.card, bestowChosen: true }) : c.keyword === 'impending' ? { ...c.card, impended: true } : c.keyword === 'dash' ? { ...c.card, dashed: true } : c.keyword === 'blitz' ? { ...c.card, blitzed: true } : c.keyword === 'warp' ? { ...c.card, warped: true } : c.keyword === 'pitch' ? { ...c.card, pitched: true } : { ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
-                {evokeChoice.keyword === 'pitch' ? 'Pay alternative cost' : <>{evokeChoice.keyword === 'bestow' ? 'Bestow' : evokeChoice.keyword === 'impending' ? 'Impending' : evokeChoice.keyword === 'dash' ? 'Dash' : evokeChoice.keyword === 'warp' ? 'Warp' : 'Evoke'} {evokeChoice.pitchText ? '(exile a card)' : formatManaCost(evokeChoice.cost)}</>}
+                {evokeChoice.keyword === 'pitch' ? 'Pay alternative cost' : <>{evokeChoice.keyword === 'bestow' ? 'Bestow' : evokeChoice.keyword === 'impending' ? 'Impending' : evokeChoice.keyword === 'dash' ? 'Dash' : evokeChoice.keyword === 'blitz' ? 'Blitz' : evokeChoice.keyword === 'warp' ? 'Warp' : 'Evoke'} {evokeChoice.pitchText ? '(exile a card)' : formatManaCost(evokeChoice.cost)}</>}
               </button>
               <button
                 className="btn-secondary"
@@ -13016,7 +13033,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 onClick={() => {
                   const c = evokeChoice;
                   setEvokeChoice(null);
-                  executeCastSpell({ ...c.card, ...(c.keyword === 'bestow' ? { bestowChosen: false } : c.keyword === 'impending' ? { impended: false } : c.keyword === 'dash' ? { dashed: false } : c.keyword === 'warp' ? { warped: false } : c.keyword === 'pitch' ? { pitched: false } : { evoked: false }) }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  executeCastSpell({ ...c.card, ...(c.keyword === 'bestow' ? { bestowChosen: false } : c.keyword === 'impending' ? { impended: false } : c.keyword === 'dash' ? { dashed: false } : c.keyword === 'blitz' ? { blitzed: false } : c.keyword === 'warp' ? { warped: false } : c.keyword === 'pitch' ? { pitched: false } : { evoked: false }) }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
                 Cast normally

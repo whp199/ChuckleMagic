@@ -358,12 +358,25 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
   const multi = opponents.length > 1;
   const wanted = [];
   const seen = new Set();
+  // EDHREC cluster 218 — encore's token "attacks that opponent this turn if
+  // able": a named entry aimed elsewhere is aimed at that seat while it can be
+  // attacked for free (CR 508.1d — no requirement obliges paying).
+  const seatBound = (c) => c?.mustAttackSeat && opponents.includes(c.mustAttackSeat) && canAttackSeat(c, c.mustAttackSeat, statics) &&
+    attackTaxFor(state, c.mustAttackSeat) === 0 ? c.mustAttackSeat : null;
+  const boundLogs = [];
   (entries || []).forEach(e => {
     if (!e || !e.cardId || seen.has(e.cardId)) return;
     seen.add(e.cardId);
+    const card = (state[fieldKey] || []).find(c => c.instanceId === e.cardId);
+    const bound = seatBound(card);
+    if (bound && (e.defender !== bound || e.walkerId)) {
+      boundLogs.push(`Combat: "${card.name}" must attack ${labelFor(bound)} this turn.`);
+      wanted.push({ ...e, defender: bound, walkerId: undefined });
+      return;
+    }
     wanted.push(e);
   });
-  const logs = [];
+  const logs = [...boundLogs];
   const declared = [];
   const refused = [];
 
@@ -386,6 +399,12 @@ export const declareAttackers = (state, side, entries, { tokensData = {}, solveC
     !c.attacking && !seen.has(c.instanceId) && underRequirement(c) && canDeclareAttacker(c, statics).ok);
   compelled.forEach(c => {
     seen.add(c.instanceId);
+    const bound = seatBound(c);
+    if (bound) {
+      wanted.push({ cardId: c.instanceId, defender: bound });
+      logs.push(`Combat: "${c.name}" must attack ${labelFor(bound)} this turn.`);
+      return;
+    }
     if (goadersOf(state, c, statics).length||effectRequirements.length) {
       const options = attackOptionsFor(state, side, c, statics).filter(o => o.tax === 0);
       if (!options.length) return; // No obligation to pay for attacking.

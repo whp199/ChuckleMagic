@@ -69,7 +69,7 @@ import { chooseOpponent, threatScores } from '../engine/threat';
 import { attackersAimedAt } from '../engine/attackers';
 import { hasBanding } from '../engine/banding';
 import { canTransform, transformFace } from '../engine/transform';
-import { compileAbilities, compiledSpellEffects, compiledSpellTargetSpec, warpCostOf, dashCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
+import { compileAbilities, compiledSpellEffects, compiledSpellTargetSpec, warpCostOf, dashCostOf, blitzCostOf, pitchOf, pitchAvailable, pitchDescription, castPitchCandidates, evokeCostOf, evokePitchOf } from '../engine/abilities';
 import { countNoteFor } from '../engine/countNotes';
 import { eventAmountNote } from '../engine/eventAmount';
 import { seatOfPermanent } from '../engine/seats';
@@ -291,6 +291,9 @@ const additionalCastPrompt = state => {
       // EDHREC cluster 209 — morph, megamorph, disguise.
       if (faceDown) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": ${faceDown.keyword} ${faceDown.cost} — add "faceDown": true to its CAST_SPELL to cast it FACE DOWN for {3} (sorcery timing) as a nameless 2/2 creature with no abilities${faceDown.keyword === 'disguise' ? ' and ward {2}' : ''}; opponents do not learn what it is (never name it in your dialogue). Later, TURN_FACE_UP for ${faceDown.cost} turns it into "${card.name}" at any time you have priority${faceDown.keyword === 'megamorph' ? ' with a +1/+1 counter' : ''}.`);
       if (warp) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": warp ${formatManaCost(warp)} — add "warped": true to its CAST_SPELL to pay ${formatManaCost(warp)} instead of ${card.manaCost || 'its mana cost'}. It is exiled at the beginning of the next end step; from your next turn on you may cast it from exile for its mana cost.`);
+      // EDHREC cluster 218 — blitz.
+      const blitz = blitzCostOf(card);
+      if (blitz) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": blitz ${formatManaCost(blitz)} — add "blitzed": true to its CAST_SPELL to pay ${formatManaCost(blitz)} instead of ${card.manaCost || 'its mana cost'}. It has haste and "When this creature dies, draw a card," and it is sacrificed at the beginning of the next end step.`);
       if (dash) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": dash ${formatManaCost(dash)} — add "dashed": true to its CAST_SPELL to pay ${formatManaCost(dash)} instead of ${card.manaCost || 'its mana cost'}. It has haste and returns to your hand at the beginning of the next end step.`);
       // EDHREC cluster 120 — a pitch cost while its condition holds, and evoke.
       const pitch = pitchOf(card);

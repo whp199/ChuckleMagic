@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster214';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-214-218', fixtures: ['edhrec-buyback-214', 'edhrec-monstrosity-215', 'edhrec-bending-216', 'edhrec-bending-217'] });
+const t = await openTable({ scenario: 'keywords-214-218', fixtures: ['edhrec-buyback-214', 'edhrec-monstrosity-215', 'edhrec-bending-216', 'edhrec-bending-217', 'edhrec-blitz-encore-218'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
@@ -109,4 +109,34 @@ try {
   assert.equal(s.playerBattlefield.find(c => c.name === 'Giant Koi').tapped, false, 'the Koi itself was not tapped');
   assert.ok(s.logHistory.some(l => /can't be blocked|cannot be blocked|unblockable/i.test(l)), 'the Koi can\'t be blocked');
   console.log('PASS 217: firebending 2 adds {R}{R} that lasts through combat and is gone after it; the Waterbend picker pays Giant Koi\'s {3} by tapping two creatures and an artifact.');
+
+  // 218 — Riveteers Requisitioner cast for its blitz cost from the choice
+  // prompt: haste, then sacrificed at the end step, drawing a card and making
+  // a Treasure. Impulsive Pilferer's encore from the graveyard: a hasty copy
+  // for each opponent, each attacking its own opponent, all sacrificed at the
+  // end step.
+  await t.load({ hand: ['Riveteers Requisitioner'], battlefield: Array(3).fill('Mountain'), library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Riveteers Requisitioner')");
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/^Blitz/.test(b.textContent.trim()));`, 5000, 'the blitz choice');
+  await shot('218-blitz-choice');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>/^Blitz/.test(b.textContent.trim())).click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Riveteers Requisitioner'&&c.blitzHaste)`, 'the blitzed creature enters');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 3, 'paid the blitz cost {2}{R}');
+  await restore('blitzed');
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.playerGraveyard.some(c=>c.name==='Riveteers Requisitioner')&&!s.stack.length&&s.playerBattlefield.some(c=>c.name==='Treasure Token')&&s.playerHand.length===1)return true;if(s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 40000, 'the end-step sacrifice, draw and Treasure');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.logHistory.some(l => /\[Blitz\] "Riveteers Requisitioner" died/.test(l)));
+  await t.load({ graveyard: ['Impulsive Pilferer'], battlefield: Array(4).fill('Mountain'), library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { library: Array(6).fill('Mountain') }, ai2: { library: Array(6).fill('Island') }, ai3: { library: Array(6).fill('Swamp') } });
+  await t.act("activate('Impulsive Pilferer','graveyard')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&c.mustAttackSeat).length===3`, 'three encore copies');
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.currentPhase==='declareAttackers'&&s.priorityPlayer==='player'||s.playerBattlefield.some(c=>c.attacking))return true;if(s.priorityPlayer==='player'&&!p&&!['declareAttackers'].includes(s.currentPhase))window.__chuckle.do.pass();return false;`, 20000, 'the declare attackers step');
+  s = await t.raw();
+  if (!s.playerBattlefield.some(c => c.attacking)) await t.act('attack()');
+  await t.progress(`s.playerBattlefield.filter(c=>c.attacking).length===3`, 'the copies attack');
+  s = await t.raw(); t.noFallback(s);
+  for (const c of s.playerBattlefield.filter(c => c.attacking)) assert.equal(c.attackingPlayer, c.mustAttackSeat, `${c.name} attacks its own opponent`);
+  await shot('218-encore-attack');
+  console.log('PASS 218: the blitz prompt casts Riveteers Requisitioner for {2}{R}; it is sacrificed at the end step, drawing a card and making a Treasure; encore makes a hasty copy for each opponent that attacks that opponent.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

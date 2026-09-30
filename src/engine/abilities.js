@@ -6222,6 +6222,10 @@ export const evokeCostOf = (card) =>
 export const dashCostOf = (card) =>
   compileAbilities(card).find(a => a.kind === 'altCast' && a.dashCost)?.dashCost || null;
 
+/** EDHREC cluster 218 — the blitz cost, or null. Same shape as `dashCostOf`. */
+export const blitzCostOf = (card) =>
+  compileAbilities(card).find(a => a.kind === 'altCast' && a.blitzCost)?.blitzCost || null;
+
 /** EDHREC cluster 119 — the warp cost, or null. Same shape as `dashCostOf`; offered from the hand only. */
 export const warpCostOf = (card) =>
   compileAbilities(card).find(a => a.kind === 'altCast' && a.warpCost)?.warpCost || null;
@@ -8972,6 +8976,8 @@ const EVOKE_RE = /^evoke\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 // EDHREC cluster 58 — "Dash {1}{R}" (Ragavan): an alternative cost whose riders
 // the ENTRY path owns — haste, and a return to hand at the next end step.
 const DASH_RE = /^dash\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
+// EDHREC cluster 218 — a mana blitz cost (engine/blitz.js).
+const BLITZ_RE = /^blitz\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 const WARP_RE = /^warp\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 // Deck D — "Impending 5—{1}{B}" (the Overlords). An alternative cost like
 // evoke; what it adds is a rider the ENTRY path and the statics scan own: the
@@ -9071,7 +9077,7 @@ const ADDITIONAL_COST_RE =
   /^as an additional cost to (?:cast|activate) (?:this spell|this ability|.+?),\s*(.+)$/i;
 
 // Keyword costs that are activated abilities written without a colon.
-const KEYWORD_COST_RE = /^(equip|cycling|transmute|flashback|reconfigure|fortify|unearth|embalm|eternalize|harmonize)\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
+const KEYWORD_COST_RE = /^(equip|cycling|transmute|flashback|reconfigure|fortify|unearth|embalm|eternalize|encore|harmonize)\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 
 // 0.7.9 — which zone each of those is activated (or cast) FROM. They are all
 // written the same way, without a colon, which is why they share a regex — but
@@ -9087,6 +9093,8 @@ const KEYWORD_ZONE = {
   unearth: 'graveyard',
   embalm: 'graveyard',
   eternalize: 'graveyard',
+  // EDHREC cluster 218 — encore, exiled from the graveyard as its cost.
+  encore: 'graveyard',
   // EDHREC — Harmonize (Nature's Rhythm): a graveyard cast for its own cost.
   harmonize: 'graveyard'
 };
@@ -9574,6 +9582,15 @@ const classifyClause = (clause, card, index) => {
       ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
       confidence: 'exact', freeCastCondition: null,
       warpCost: parseManaCost(warp[1].replace(/\s+/g, ''))
+    };
+  }
+  // EDHREC cluster 218 — blitz: dash's shape (engine/blitz.js).
+  const blitz = clause.match(BLITZ_RE);
+  if (blitz) {
+    return {
+      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
+      confidence: 'exact', freeCastCondition: null,
+      blitzCost: parseManaCost(blitz[1].replace(/\s+/g, ''))
     };
   }
   const dash = clause.match(DASH_RE);
@@ -10153,9 +10170,9 @@ const classifyClause = (clause, card, index) => {
       // surface — offered all of them on a permanent in play.
       activationZone: KEYWORD_ZONE[keyword[1].toLowerCase()] || 'battlefield',
       costs: [{ kind: 'mana', cost: parseManaCost(keyword[2].replace(/\s+/g, '')) },
-        ...(['embalm','eternalize'].includes(kw)?[{kind:'exileSelf',zone:'graveyard'}]:[])],
+        ...(['embalm','eternalize','encore'].includes(kw)?[{kind:'exileSelf',zone:'graveyard'}]:[])],
       effects: [{ kind: keyword[1].toLowerCase(), raw: clause, ...(kw === 'equip' ? {target:'target creature you control'} : {}) }],
-      timing: /^(?:equip|fortify|reconfigure|unearth|embalm|eternalize)$/i.test(keyword[1]) ? 'sorcery' : 'instant',
+      timing: /^(?:equip|fortify|reconfigure|unearth|embalm|eternalize|encore)$/i.test(keyword[1]) ? 'sorcery' : 'instant',
       targetSpec: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? { scope: 'ownCreature' } : null,
       confidence: 'exact'
     };
@@ -11827,7 +11844,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   // ability.activationCondition, and the graveyard form of "becomes a copy of
   // target …" (Shifting Woodland), served only by the resolution rung's
   // graveyard pick.
-  'activationCondition', 'becomeCopyFromGraveyard', 'embalm', 'eternalize', 'entryGreatestPowerDraw',
+  'activationCondition', 'becomeCopyFromGraveyard', 'embalm', 'eternalize', 'encore', 'entryGreatestPowerDraw',
   // 0.7.21 ZJ — the graveyard pick half of Emry's cast window.
   'chooseGraveyardCard',
   // 0.7.7 O3 — the graveyard recursions, which have said so in prose since

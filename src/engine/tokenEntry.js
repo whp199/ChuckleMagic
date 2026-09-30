@@ -17,7 +17,7 @@ import {attackingDefenders,attackingAnswer,validAttackingDefender,defaultAttacki
 
 const countOf=recipe=>Math.max(0,Math.ceil(Number(recipe.amount??1)||0));
 const battlefieldKeys=state=>seatsOf(state).map(side=>zoneKey(side,'Battlefield'));
-const riders=['tapped','attacking','defender','chooseDefender','defaultDefender','atNextEndStep','delayedDeparture','grantedKeywords','temporaryKeywords','permanentKeywords'];
+const riders=['tapped','attacking','defender','chooseDefender','defaultDefender','atNextEndStep','delayedDeparture','grantedKeywords','temporaryKeywords','permanentKeywords','mustAttackSeat'];
 const contextOf=ctx=>({...entryTransactionContext(ctx),castEntry:false});
 const transaction=(payload,controller,answerKey,ctx)=>({resumeKey:'tokenEntry',payload,controller,answerKey,
  context:contextOf(ctx),eligibleHosts:payload.eligibleHosts});
@@ -161,6 +161,8 @@ export const completeTokenCreation=(state,data,ctx={})=>{
   if(recipe.attacking)card=withAttackingDefender(next,card,arrival.controller,arrival.defender);
   // EDHREC cluster 63 — "attacks this combat if able" (Legion Warboss's token).
   if(recipe.mustAttackThisCombat)card={...card,mustAttackThisTurn:true};
+  // EDHREC cluster 218 — encore's "attacks that opponent this turn if able".
+  if(recipe.mustAttackSeat)card={...card,mustAttackThisTurn:true,mustAttackSeat:recipe.mustAttackSeat};
   card={...card,counters:Object.keys(card.counters||{}).length?card.counters:0,
    ...Object.fromEntries((recipe.grantedKeywords||[]).map(k=>[k,true])),
    ...(recipe.temporaryKeywords?.length?{tempGrants:[...recipe.temporaryKeywords]}:{}),

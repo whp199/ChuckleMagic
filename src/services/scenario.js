@@ -228,6 +228,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (typeof mods.putId==='string') card.putId=mods.putId;
   // EDHREC cluster 119 — the warped object's id, which its end-step exile names.
   if (typeof mods.warpId==='string') card.warpId=mods.warpId;
+  // EDHREC cluster 218 — a blitzed creature: haste, the death draw and its record key.
+  if (typeof mods.blitzId==='string') Object.assign(card,{blitzId:mods.blitzId,blitzHaste:true,blitzDraw:true});
   // EDHREC cluster 61 — the turn's attack tally and attacked seats (Moraug,
   // Port Razer) and the exert stamps (Combat Celebrant).
   if (mods.attacksThisTurn) card.attacksThisTurn = mods.attacksThisTurn;
@@ -235,6 +237,7 @@ const mintCard = (data, owner, mods = {}) => {
   if (Array.isArray(mods.attackedPlayersThisTurn)) card.attackedPlayersThisTurn = [...mods.attackedPlayersThisTurn];
   if (mods.exertedThisTurn) card.exertedThisTurn = true;
   if (mods.mustAttackThisTurn) card.mustAttackThisTurn = true;
+  if (typeof mods.mustAttackSeat === 'string') card.mustAttackSeat = mods.mustAttackSeat;   // EDHREC cluster 218 — encore
   if (mods.skipNextUntap) card.skipNextUntap = true;
   if (mods.sagaEnteredTurn) card.sagaEnteredTurn={...mods.sagaEnteredTurn};
   if (mods.chosenCardName) card.chosenCardName = mods.chosenCardName;
@@ -570,6 +573,7 @@ export const loadScenario = async (spec) => {
       sourceName: record.sourceName, action: record.action, after: record.after,
       ...(record.unearthId?{unearthId:record.unearthId}:{}),
       ...(record.dashId?{dashId:record.dashId,enteredAt:candidate?.enteredAt??null}:{}),
+      ...(record.blitzId?{blitzId:record.blitzId,enteredAt:candidate?.enteredAt??null}:{}),
       ...(record.putId?{putId:record.putId,enteredAt:candidate?.enteredAt??null}:{}),
       ...(record.warpId?{warpId:record.warpId,enteredAt:candidate?.enteredAt??null}:{}),
       // EDHREC cluster 64 — the upkeep exile keeps its step, its turn and the object's entry.
@@ -742,6 +746,7 @@ export const loadScenario = async (spec) => {
         ...(item.castDuringOwnMain ? { castDuringOwnMain: true } : {}),
         ...(['exile', 'graveyard', 'command'].includes(item.castFrom) ? { castFrom: item.castFrom } : {}),
         ...(item.dashed ? { dashed: true } : {}),
+        ...(item.blitzed ? { blitzed: true } : {}),
         ...(item.warped ? { warped: true } : {}),
         // EDHREC cluster 120 — a spell cast for its pitch cost, or evoked.
         ...(item.pitched ? { pitched: true } : {}),
@@ -927,12 +932,15 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.putHaste) mods.putHaste=true;
     if (card.putId) mods.putId=card.putId;
     if (card.warpId) mods.warpId=card.warpId;
+    // EDHREC cluster 218 — a blitzed creature's haste, death draw and record key.
+    if (card.blitzId) mods.blitzId=card.blitzId;
     // EDHREC cluster 61 — the turn's attack stamps and the exert stamps.
     if (card.attacksThisTurn) mods.attacksThisTurn = card.attacksThisTurn;
     if (card.attackedSeatsThisTurn?.length) mods.attackedSeatsThisTurn = [...card.attackedSeatsThisTurn];
     if (card.attackedPlayersThisTurn?.length) mods.attackedPlayersThisTurn = [...card.attackedPlayersThisTurn];
     if (card.exertedThisTurn) mods.exertedThisTurn = true;
     if (card.mustAttackThisTurn) mods.mustAttackThisTurn = true;
+    if (card.mustAttackSeat) mods.mustAttackSeat = card.mustAttackSeat;
     if (card.skipNextUntap) mods.skipNextUntap = true;
     if (card.sagaEnteredTurn) mods.sagaEnteredTurn={...card.sagaEnteredTurn};
     if (card.chosenCardName) mods.chosenCardName = card.chosenCardName;
@@ -1039,7 +1047,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     ...(state.delayedMana?.length ? { delayedMana: state.delayedMana.map(r => ({ ...r })) } : {}),
     ...(state.delayedDepartures?.length ? { delayedDepartures: state.delayedDepartures.map(r => {
       const base = { controller: r.controller, sourceName: r.sourceName, action: r.action, after: r.after,
-        ...(r.unearthId?{unearthId:r.unearthId}:{}), ...(r.dashId?{dashId:r.dashId}:{}), ...(r.putId?{putId:r.putId}:{}), ...(r.warpId?{warpId:r.warpId}:{}),
+        ...(r.unearthId?{unearthId:r.unearthId}:{}), ...(r.dashId?{dashId:r.dashId}:{}), ...(r.blitzId?{blitzId:r.blitzId}:{}), ...(r.putId?{putId:r.putId}:{}), ...(r.warpId?{warpId:r.warpId}:{}),
         ...(r.at?{at:r.at}:{}), ...(Number.isSafeInteger(r.since)?{since:r.since}:{}),
         // EDHREC cluster 131 — the Ring's end-of-combat sacrifice is this turn's only.
         ...(Number.isSafeInteger(r.turn)?{turn:r.turn}:{}) };
@@ -1090,6 +1098,8 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
       ...(['exile', 'graveyard', 'command'].includes(i.castFrom) ? { castFrom: i.castFrom } : {}),
       // EDHREC cluster 58 — a spell cast for its dash cost.
       ...(i.card?.dashed ? { dashed: true } : {}),
+      // EDHREC cluster 218 — and one cast for its blitz cost.
+      ...(i.card?.blitzed ? { blitzed: true } : {}),
       // EDHREC cluster 119 — and one cast for its warp cost.
       ...(i.card?.warped ? { warped: true } : {}),
       ...(i.card?.pitched ? { pitched: true } : {}),

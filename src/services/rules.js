@@ -136,7 +136,7 @@ export const hasKeyword = (card, keyword) => {
   const kw = keyword.toLowerCase();
   if (card.tempLostKeywords?.includes(kw)) return false;
   if(counterKeywordsOf(card).includes(kw))return true;
-  if(kw==='haste'&&(card.suspendHaste||card.dashHaste||card.putHaste||card.riotHaste))return true;
+  if(kw==='haste'&&(card.suspendHaste||card.dashHaste||card.blitzHaste||card.putHaste||card.riotHaste))return true;
   // EDHREC cluster 119 — a keyword a station band prints ("8+ | Flying") is
   // the permanent's only while the band is reached; unreached, it is not
   // there even if Scryfall's array lists it.

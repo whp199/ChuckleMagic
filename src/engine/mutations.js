@@ -588,7 +588,7 @@ const freshOnEntry = (card) => {
   //
   // Everything below must SURVIVE end of turn and must NOT survive a zone
   // change, which is exactly why it is here and not in the shared list.
-  ['attacksThisTurn', 'attackedSeatsThisTurn', 'attackedPlayersThisTurn', 'discoveredTurn', 'nthResolutions', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
+  ['attacksThisTurn', 'attackedSeatsThisTurn', 'attackedPlayersThisTurn', 'discoveredTurn', 'nthResolutions', 'exertedThisTurn', 'entryTargetHint', 'mustAttackThisTurn', 'mustAttackSeat', 'counters', 'counterTimestamps', 'escaped', 'graveyardMode', 'permanentActivatedAbilities',
     // EDHREC cluster 110 — a grant that lasts until its controller's next turn ends with the zone change too (CR 400.7).
     'nextTurnGrants',
     // EDHREC cluster 111 — a lock that lasts as long as a counter goes with the counters (Promise of Loyalty).
@@ -644,6 +644,8 @@ const freshOnEntry = (card) => {
     // `dashHaste` and `dashId` are THIS object's (CR 400.7): a dashed Ragavan
     // that returned to hand and was cast again normally has neither.
     'dashed', 'dashHaste', 'dashId',
+    // EDHREC cluster 218 — blitz, the same way.
+    'blitzed', 'blitzHaste', 'blitzDraw', 'blitzId',
     // EDHREC cluster 119 — warp, the same way: `warped` is the cast's fact,
     // `warpId` names THIS object for its end-step exile.
     'warped', 'warpId',
@@ -1550,6 +1552,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // EDHREC cluster 58 — dash is the same kind of cast-time fact: read here,
   // consumed by this entry (haste and the end-step return), never a later life's.
   const dashed = !!card.dashed;
+  // EDHREC cluster 218 — blitz, the same kind of fact (engine/blitz.js).
+  const blitzed = !!card.blitzed;
   // EDHREC cluster 119 — warp: the same kind of fact, and only a cast that
   // resolves into this entry carries it (a warped spell countered into the
   // graveyard and reanimated is not warped).
@@ -1609,6 +1613,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const entryRolled = stamped.rolled;
   const dashId = dashed ? generateInstanceId('dash') : null;
   if (dashed) cardToInsert = { ...cardToInsert, dashHaste: true, dashId };
+  const blitzId = blitzed ? generateInstanceId('blitz') : null;
+  if (blitzed) cardToInsert = { ...cardToInsert, blitzHaste: true, blitzDraw: true, blitzId };
   const warpId = warped ? generateInstanceId('warp') : null;
   if (warpId) cardToInsert = { ...cardToInsert, warpId };
   // EDHREC cluster 59 — a hand-to-battlefield put's riders (Sneak Attack,
@@ -1636,6 +1642,10 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     controller: seat, cardId: cardToInsert.instanceId, dashId, enteredAt: cardToInsert.enteredAt ?? null, action: 'hand',
     sourceName: cardToInsert.name, after: endStepKeyOf(state, seat) }],
     logHistory: [...updated.logHistory, `[Dash] "${cardToInsert.name}" was cast for its dash cost — it has haste and returns to its owner's hand at the beginning of the next end step.`] };
+  if (blitzed) updated = { ...updated, delayedDepartures: [...(updated.delayedDepartures || []), {
+    controller: seat, cardId: cardToInsert.instanceId, blitzId, enteredAt: cardToInsert.enteredAt ?? null, action: 'sacrifice',
+    sourceName: cardToInsert.name, after: endStepKeyOf(state, seat) }],
+    logHistory: [...updated.logHistory, `[Blitz] "${cardToInsert.name}" was cast for its blitz cost — it has haste and "When this creature dies, draw a card," and it is sacrificed at the beginning of the next end step.`] };
   // EDHREC cluster 119 — "Exile this creature at the beginning of the next
   // end step, then you may cast it from exile on a later turn." The record
   // names this object; its resolution grants the owner the later cast.

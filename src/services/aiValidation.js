@@ -28,7 +28,7 @@ import { turnFaceUpError } from '../engine/faceDownAction';
 import { foretellActionError } from '../engine/foretell';
 import { plotActionError } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
-import { compiledSpellTargetSpec, dashCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf } from '../engine/abilities';
+import { compiledSpellTargetSpec, dashCostOf, blitzCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf } from '../engine/abilities';
 import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
 import { sequencedSpellSelection } from '../engine/fight';
@@ -332,7 +332,7 @@ export const validateAiAction = (state, action) => {
           return {ok:false,action,reason:'CAST_SPELL: choose a currently available graveyard casting cost.'};
       }
       if((state.aiGraveyard||[]).some(c=>c.instanceId===card.instanceId)&&graveyardCastOption(card,state,'ai')?.alternative&&
-        (action.dashed||action.warped||action.pitched||action.bestow||action.evoked||action.isOverloaded||action.impended))
+        (action.dashed||action.blitzed||action.warped||action.pitched||action.bestow||action.evoked||action.isOverloaded||action.impended))
         return {ok:false,action,reason:'CAST_SPELL: alternative casting costs cannot be combined.'};
       // EDHREC clusters 113/114 — a split card is cast as ONE face: the half the
       // action names when the card offers a choice (`castFace`, a half it
@@ -369,7 +369,7 @@ export const validateAiAction = (state, action) => {
         const printed = faceDownCastOf(card);
         if (!printed) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no morph, megamorph or disguise cost — it cannot be cast face down.`, action };
         if (!fromHand) return { ok: false, reason: `CAST_SPELL: "${card.name}" can be cast face down only from your hand.`, action };
-        if (action.dashed || action.warped || action.evoked || action.pitched || action.bestow || action.impended || action.giftPromised !== undefined)
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.bestow || action.impended || action.giftPromised !== undefined)
           return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
         card = { ...faceDownObject(card, printed.keyword), castFaceDown: true };
         const timing = castTimingProblem(state, card);
@@ -396,12 +396,18 @@ export const validateAiAction = (state, action) => {
         if (!dashCostOf(card) || (fromExile && card.castPermission?.free)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no dash cost to pay.`, action };
         card = { ...card, dashed: true };
       }
+      // EDHREC cluster 218 — blitz: the dash rule, and never both.
+      if (action.blitzed) {
+        if (!blitzCostOf(card) || (fromExile && card.castPermission?.free)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no blitz cost to pay.`, action };
+        if (action.dashed) return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        card = { ...card, blitzed: true };
+      }
       // EDHREC cluster 120 — a pitch cost while its condition holds (the
       // payments are checked with the other cast costs); an evoke from the hand.
       if (action.pitched) {
         const pitch = pitchOf(card);
         if (!pitch) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no alternative cost to pay.`, action };
-        if (action.dashed || action.warped || action.evoked) return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked) return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
         if (!pitchConditionHolds(state, pitch.condition, 'ai', card)) return { ok: false, reason: `CAST_SPELL: "${card.name}"'s alternative cost is not available now (${pitchDescription(pitch)} only when its condition holds).`, action };
         card = { ...card, pitched: true };
         const pitchCheck = validateAdditionalCastPayment(card, state, 'ai', action);
@@ -409,14 +415,14 @@ export const validateAiAction = (state, action) => {
       }
       if (action.evoked) {
         if (!evokeCostOf(card) || !fromHand) return { ok: false, reason: `CAST_SPELL: "${card.name}" can be evoked only from your hand.`, action };
-        if (action.dashed || action.warped) return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        if (action.dashed || action.blitzed || action.warped) return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
         card = { ...card, evoked: true };
       }
       // EDHREC cluster 119 — warp: only a card that prints it, only from the
       // hand, and never with dash.
       if (action.warped) {
         if (!warpCostOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no warp cost.`, action };
-        if (!fromHand || action.dashed) return { ok: false, reason: `CAST_SPELL: "${card.name}" can be cast for its warp cost only from your hand.`, action };
+        if (!fromHand || action.dashed || action.blitzed) return { ok: false, reason: `CAST_SPELL: "${card.name}" can be cast for its warp cost only from your hand.`, action };
         card = { ...card, warped: true };
       }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};

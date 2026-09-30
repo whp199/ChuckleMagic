@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.45.0: cluster 218 — blitz and encore
+(2026-09-30).** [The milestone](milestones/edhrec-blitz-encore-218.md): a
+blitzed creature has haste, is sacrificed at the next end step and draws a
+card when it dies; encore makes a hasty token copy for each opponent that
+attacks that opponent. 13,319 passing tests plus one expected failure across
+745 files; the browser drive and a four-seat Practice game (202 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+release 0.46.0.
+
 **Development checkpoint after 0.45.0: cluster 217 — firebending and
 waterbend (2026-09-30).** [The milestone](milestones/edhrec-bending-217.md):
 firebending adds red mana on attack that lasts until end of combat; a

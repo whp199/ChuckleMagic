@@ -68,6 +68,7 @@ import {discardDrawShape,resolveDiscardDraw} from './discardDraw';
 import {apnapSort} from './seats';
 import {resolveUndying} from './undying';
 import {resolveEarthbendReturn} from './earthbendReturn';
+import {resolveBlitzDraw} from './blitz';
 import {graveyardVariableCandidates} from './graveyardVariable';
 import {effectiveTypeLine} from './replacements';
 import {defenderOf} from './attackers';
@@ -115,7 +116,7 @@ import { soleOpponentReanimate } from './opponentReanimationShape';
 import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
 import { resolveMyriad } from './myriad';
-import {graveyardTokenCopyShape} from './graveyardTokenCopy';
+import {graveyardTokenCopyShape,encoreTokenRecipes} from './graveyardTokenCopy';
 import { resolveHandRenewal } from './handRenewal';
 import { resolveDefenderExile } from './defenderExile';
 import { resolveSurvivorWipe } from './survivorWipe';
@@ -2193,6 +2194,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isTrigger&&counterStorageShape(card.ability))return resolveCounterStorage(state,item,ctx);
   if(card.isTrigger&&counterGrowthAbility(card.ability))return resolveCounterGrowth(state,item,ctx);
   if(card.isAbility&&isUnearthAbility(card.ability))return resolveUnearth(state,item,ctx);
+  // EDHREC cluster 218 — encore: a hasty copy for each opponent, attacking that opponent.
+  if(card.isAbility&&graveyardTokenCopyShape(card.ability)?.encore){
+    const opponents=opponentsOf(state,controller);
+    const recipes=encoreTokenRecipes(tokenCopySpec(card.originalCard,{controller}),opponents,card.originalCard?.name||card.name);
+    const popped=popStack(state);
+    return {handled:true,state:applyMutations({...popped,logHistory:[...popped.logHistory,
+      `[Encore] "${card.originalCard?.name||card.name}": a token copy for each opponent (${opponents.map(labelFor).join(', ')||'none'}), each with haste, attacking that opponent this turn if able; they are sacrificed at the beginning of the next end step.`]},
+      recipes,controller,{...ctx,resolvingCard:null})};
+  }
   if(card.isAbility&&graveyardTokenCopyShape(card.ability)){
     const copy=graveyardTokenCopySpec(card.originalCard,controller,graveyardTokenCopyShape(card.ability));
     return {handled:true,state:applyMutations(popStack(state),copy?[copy]:[],controller,{...ctx,resolvingCard:null})};
@@ -2245,6 +2255,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
   if(card.isTrigger&&card.keywordReturn?.kind==='earthbend')return resolveEarthbendReturn(state,item,ctx);
+  if(card.isTrigger&&card.blitzDraw)return resolveBlitzDraw(state,item,ctx);
   if(card.isTrigger&&card.grantedTap?.kind==='hauntedOne')return {handled:true,
     state:applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),
       logHistory:[...state.logHistory,`[Trigger] "${card.name}" grants +2/+0 and undying until end of turn.`]},hauntedOneMutations(state,item),item.controller,ctx)};
@@ -2670,7 +2681,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner,...(record.tapped?{tapped:true}:{})}],owner,ctx)};
     }
     const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut&&(!record.unearthId||c.unearthed?.id===record.unearthId)&&
-      (!record.dashId||c.dashId===record.dashId)&&(!record.putId||c.putId===record.putId)&&(!record.warpId||c.warpId===record.warpId)&&
+      (!record.dashId||c.dashId===record.dashId)&&(!record.blitzId||c.blitzId===record.blitzId)&&(!record.putId||c.putId===record.putId)&&(!record.warpId||c.warpId===record.warpId)&&
       (record.enteredAt===undefined||(c.enteredAt??null)===record.enteredAt));
     // EDHREC cluster 58 — dash: "it's returned from the battlefield to its
     // owner's hand at the beginning of the next end step." The same object
