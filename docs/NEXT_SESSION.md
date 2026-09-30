@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.47.0: cluster 227 — bargain
+(2026-09-30).** [The milestone](milestones/edhrec-bargain-227.md): bargain is
+an optional sacrifice as the spell is cast; its discount, its "if this spell
+was bargained" riders and its bargained-entry triggers read the cast's stamp.
+13,396 passing tests plus one expected failure across 754 files; the browser
+drive and a four-seat Practice game (152 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 228 — "exile
+it instead if it would die this turn".
+
 **Development checkpoint after 0.47.0: cluster 226 — level up
 (2026-09-30).** [The milestone](milestones/edhrec-levelup-226.md): level up
 puts level counters on a leveler, and its level bands (base P/T, keywords,

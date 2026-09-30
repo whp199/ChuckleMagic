@@ -691,6 +691,8 @@ const freshOnEntry = (card) => {
     'castFromExile', 'foretold',
     // EDHREC cluster 215 — monstrous is THIS object's designation (CR 400.7).
     'monstrous',
+    // EDHREC cluster 227 — bargain is the cast's; enterBattlefield re-stamps it for a cast entry.
+    'bargained',
     // EDHREC cluster 150 — which source's put brought THIS visit (Kodama).
     'putBy'
   ].forEach(f => { if (f !== 'faceDown' || !clean.faceDownFront) delete clean[f]; });
@@ -1617,7 +1619,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const tappedBy = opponentEntersTappedSource(ctx.entryReplacementState || state, seat, scrubbed);
   // EDHREC cluster 167 — and from which zone (Chainer's "if you didn't cast it from your hand").
   // EDHREC cluster 179 — and whether that cast was an escape (Uro's "unless it escaped").
-  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(tappedBy ? { tapped: true } : {}),
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry && !card.isCopy && card.castManaHasteTurn === turnOrdinal(state) ? { haste: true } : {}),

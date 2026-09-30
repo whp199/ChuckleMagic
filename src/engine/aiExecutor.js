@@ -13,6 +13,7 @@ import {turnFaceUp} from './faceDownAction';
 import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
+import { castBargained } from './bargain';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
@@ -758,6 +759,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
     delete castCard.castFromExile; delete castCard.foretold;
     // EDHREC cluster 214 — the buyback paid for this cast rides the spell.
     delete castCard.castBuyback; if (card.buyback) castCard.castBuyback = true; delete castCard.buyback;
+    // EDHREC cluster 227 — the bargain branch this cast took.
+    delete castCard.bargained; if (castBargained(card, updated, 'ai', action.additionalCostChoices)) castCard.bargained = true;
     if (parseZoneKey(fromZone)?.zone === 'Exile') castCard.castFromExile = true;
     if (card.castPermission?.foretell) castCard.foretold = true;
         delete castCard.linkedExile;

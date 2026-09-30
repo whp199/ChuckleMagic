@@ -35,6 +35,7 @@ import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COS
 import {permissionCastCost} from '../engine/castPermissionCost';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
 import {buybackCostOf} from '../engine/buyback';
+import { castBargained } from '../engine/bargain';
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import CardWidget from './CardWidget';
@@ -5795,6 +5796,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     delete castCard.castFromExile; delete castCard.foretold;
     // EDHREC cluster 214 — the buyback paid for THIS cast rides the spell.
     delete castCard.castBuyback; if (card.buyback) castCard.castBuyback = true; delete castCard.buyback;
+    // EDHREC cluster 227 — the bargain branch this cast took.
+    delete castCard.bargained; if (castBargained(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.bargained = true;
     if (seatsOf(gameStateRef.current).some(s => (gameStateRef.current[zoneKey(s, 'Exile')] || []).some(c => c.instanceId === card.instanceId))) castCard.castFromExile = true;
     if (card.castPermission?.foretell) castCard.foretold = true;
     // EDHREC cluster 129 — the face question's answer rode the card in; the

@@ -197,11 +197,13 @@ export const restoreCastFace = card => {
   const out = restored === card ? withoutChoice(card) : restored;
   // EDHREC cluster 133 — the stack-only exile mark never leaves the stack.
   // EDHREC cluster 212 — nor the cast's origin stamps.
-  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined) return out;
+  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.bargained === undefined) return out;
   const clean = { ...out };
   delete clean.castExile; delete clean.castFromExile; delete clean.foretold; delete clean.castBuyback;
   // EDHREC cluster 222 — the disturb stamp is the spell's.
   delete clean.castDisturbed;
+  // EDHREC cluster 227 — and bargain's.
+  delete clean.bargained;
   return clean;
 };
 

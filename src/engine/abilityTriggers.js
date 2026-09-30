@@ -479,6 +479,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const counters=normalizeCounters(s),t=Number.isFinite(s.lastKnownToughness)?s.lastKnownToughness:(Number(s.toughness)||0)+(counters['+1/+1']||0)-(counters['-1/-1']||0);
     return t<ability.interveningIf.below;
   }
+  // EDHREC cluster 227 — "if it was bargained": the entering object's cast stamp.
+  if(ability.interveningIf.kind==='subjectBargained')return !!(ctx.subject||ctx.sourceCard)?.bargained;
   if(ability.interveningIf.kind==='subjectNotCastFromHand'){const s=ctx.subject;return !!s&&!(s.wasCast&&(s.castFromZone??'hand')==='hand');}
   if(ability.interveningIf.kind==='sourceHasCounters')return Object.keys(normalizeCounters(sourceForCondition(ctx))).length>0;
   if(ability.interveningIf.kind==='sourceCounters')return (normalizeCounters(sourceForCondition(ctx))[ability.interveningIf.counterType]||0)>=ability.interveningIf.min;

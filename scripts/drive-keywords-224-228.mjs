@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster224';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-224-228', fixtures: ['edhrec-jobselect-224', 'edhrec-backup-225', 'edhrec-levelup-226'] });
+const t = await openTable({ scenario: 'keywords-224-228', fixtures: ['edhrec-jobselect-224', 'edhrec-backup-225', 'edhrec-levelup-226', 'edhrec-bargain-227'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
@@ -53,4 +53,24 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('226-level-up');
   console.log('PASS 226: Student of Warfare levels up twice from the card menu.');
+
+  // 227 — Candy Grapple aimed at a 4/4, then bargained away a Sol Ring (chosen
+  // in the additional-cost modal, then picked): -5/-5 kills the 4/4 the
+  // printed -3/-3 would not.
+  await t.load({ hand: ['Candy Grapple'], battlefield: ['Sol Ring', 'Swamp', 'Swamp'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [{ name: 'Grizzly Bears', counters: { '+1/+1': 2 } }] } });
+  await t.act("cast('Candy Grapple')");
+  await t.aimAt('Grizzly Bears');
+  await t.progress(`p?.kind==='castCost'&&p.mode==='alternative'`, 'the bargain question');
+  assert.deepEqual((await t.prompt()).options.map(o => o.label), ['Bargain — sacrifice an artifact, enchantment, or token', "Don't bargain"]);
+  await t.cdp.evaluate(`document.querySelector('[data-additional-cost-option="0"]').click();`);
+  await t.progress(`p?.kind==='castCost'&&p.mode!=='alternative'`, 'the sacrifice pick');
+  s = await t.raw();
+  await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(s.playerBattlefield.find(c => c.name === 'Sol Ring').instanceId)}).click();`);
+  await t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled)b.click();`);
+  await t.progress(`!s.stack.length&&!p&&!s.aiBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the bargained Grapple kills the 4/4');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.name === 'Sol Ring'), 'the Sol Ring was bargained away');
+  await shot('227-bargain');
+  console.log('PASS 227: Candy Grapple bargained away a Sol Ring kills a 4/4 with -5/-5.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

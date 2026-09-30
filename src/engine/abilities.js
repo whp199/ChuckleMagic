@@ -6699,6 +6699,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'kicked') return 'this spell was kicked';
   if (condition.kind === 'castFromExile') return 'this spell was cast from exile';
   if (condition.kind === 'foretold') return 'this spell was foretold';
+  if (condition.kind === 'bargained') return 'this spell was bargained';
   if (condition.kind === 'notEscaped') return 'it did not escape';
   if (condition.kind === 'anyOf') return (condition.of || []).map(c => conditionDescription(c)).join(' or ');
   if (condition.kind === 'selfCountersTotal') return `it has ${condition.min} or more counters`;
@@ -6756,6 +6757,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // EDHREC cluster 212 — "If this spell was cast from exile / was foretold".
   if (condition.kind === 'castFromExile') return !!sourceCard?.castFromExile;
   if (condition.kind === 'foretold') return !!sourceCard?.foretold;
+  // EDHREC cluster 227 — bargain's sacrifice, stamped on the cast card.
+  if (condition.kind === 'bargained') return !!sourceCard?.bargained;
   // EDHREC cluster 179 — Uro's escape, the Toad's two ways to win.
   if (condition.kind === 'notEscaped') {
     const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
@@ -7084,11 +7087,14 @@ const parseSentence = (sentence, depth = 0) => {
   // the kicker gates that is not an "instead" is read the same way).
   if (/^target player can['’]t cast spells this turn\.?$/i.test(sentence)) return [{ kind: 'forbidPlayerCasts', target: 'player', raw: sentence }];
   if (/^creatures can['’]t attack this turn\.?$/i.test(sentence)) return [{ kind: 'forbidAttacksThisTurn', raw: sentence }];
-  { const kicked = sentence.match(/^if this spell was (kicked|cast from exile|foretold), (.+)$/i);
+  { const kicked = sentence.match(/^if this spell was (kicked|cast from exile|foretold|bargained), (.+)$/i);
     if (kicked && !/\binstead\b/i.test(kicked[2])) {
-      const rider = parseSentence(kicked[2].charAt(0).toUpperCase() + kicked[2].slice(1), depth + 1);
-      // EDHREC cluster 212 — and the foretell riders (Poison the Cup's scry 2).
-      const kind = /^kicked$/i.test(kicked[1]) ? 'kicked' : /^foretold$/i.test(kicked[1]) ? 'foretold' : 'castFromExile';
+      // EDHREC cluster 227 — "that creature ALSO gains …" (Archon's Glory).
+      const riderText = kicked[2].replace(/^(that creature) also (gains?|gets?) /i, '$1 $2 ');
+      const rider = parseSentence(riderText.charAt(0).toUpperCase() + riderText.slice(1), depth + 1);
+      // EDHREC cluster 212 — and the foretell riders (Poison the Cup's scry 2);
+      // cluster 227 — and bargain's.
+      const kind = /^kicked$/i.test(kicked[1]) ? 'kicked' : /^foretold$/i.test(kicked[1]) ? 'foretold' : /^bargained$/i.test(kicked[1]) ? 'bargained' : 'castFromExile';
       if (rider.length && !rider.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind }, then: rider, raw: sentence }];
     } }
   // EDHREC cluster 177 — Temur Battle Rage's Ferocious rider: "That creature
@@ -7888,14 +7894,35 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 212 — "<effect>. If this spell was cast from exile (was
   // foretold), <effect> instead." (Delayed Blast Fireball): the rider in
   // place of the effect when the cast came that way, else the effect.
-  { const instead = wholeText.match(/^(.+?\.)\s+If this spell was (cast from exile|foretold), (.+?) instead\.?$/i);
+  // EDHREC cluster 227 — Farsight Ritual: "Look at the top four cards of your
+  // library. If this spell was bargained, look at the top eight cards of your
+  // library instead. Put two of them …" — one dig, its size by the bargain.
+  { const deeper = wholeText.match(/^(Look at the top (\w+) cards of your library\.)\s+If this spell was bargained, look at the top (\w+) cards of your library instead\.\s+(.+)$/i);
+    const more = deeper && toCount(deeper[3]);
+    if (more) {
+      const dig = parseEffectAtoms(`${deeper[1]} ${deeper[4]}`);
+      if (dig.length === 1 && dig[0].kind === 'libraryDig' && Number.isInteger(dig[0].amount))
+        return [{ ...dig[0], bargainedAmount: more, raw: wholeText }];
+    } }
+  // EDHREC cluster 227 — and bargain's, with "instead" leading too (Torch the
+  // Tower: "If this spell was bargained, instead it deals 3 damage to that
+  // permanent and you scry 1") and "twice X" (Stonesplitter Bolt).
+  { const instead = wholeText.match(/^(.+?\.)\s+If this spell was (cast from exile|foretold|bargained), (.+?) instead\.?$/i)
+      || wholeText.match(/^(.+?\.)\s+If this spell was (bargained), instead (.+?)\.?$/i);
     if (instead) {
       const base = parseEffectAtoms(instead[1]);
-      const lead = instead[1].match(/^([A-Z][^.]*?) deals \d+ damage/)?.[1];
-      const riderText = lead ? instead[3].replace(/^it deals/i, `${lead} deals`) : instead[3];
-      const rider = parseEffectAtoms(riderText.charAt(0).toUpperCase() + riderText.slice(1));
+      const lead = instead[1].match(/^([A-Z][^.]*?) deals (?:\d+|X) damage/)?.[1];
+      const twice = /\bdeals twice X damage\b/i.test(instead[3]);
+      const riderText = (lead ? instead[3].replace(/^it deals/i, `${lead} deals`) : instead[3]).replace(/\bdeals twice X damage\b/i, 'deals X damage');
+      const parsedRider = parseEffectAtoms(riderText.charAt(0).toUpperCase() + riderText.slice(1));
+      const rider = twice ? parsedRider.map(a => a.kind === 'damage' && a.amount === 'X' ? { ...a, per: 2 } : a) : parsedRider;
+      // A spell's bare X damage is the scripted rung's; inside the branch the
+      // compiled path reads it off the spell (Stonesplitter Bolt).
+      // "…to that permanent" in the branch is the spell's own target (Torch the Tower).
+      const spellX = atoms => atoms.map(a => a.kind === 'damage' && a.amount === 'X' && !a.xFrom ? { ...a, xFrom: { kind: 'spellX' } } : a)
+        .map(a => a.kind === 'damage' && /^that (?:permanent|creature)$/i.test(a.target || '') ? { ...a, sameTarget: true } : a);
       if (base.length && rider.length && ![...base, ...rider].some(a => a.kind === 'unparsed'))
-        return [{ kind: 'conditional', condition: { kind: /^foretold$/i.test(instead[2]) ? 'foretold' : 'castFromExile' }, then: rider, otherwise: base, raw: wholeText }];
+        return [{ kind: 'conditional', condition: { kind: /^foretold$/i.test(instead[2]) ? 'foretold' : /^bargained$/i.test(instead[2]) ? 'bargained' : 'castFromExile' }, then: spellX(rider), otherwise: spellX(base), raw: wholeText }];
     } }
   if (/^exile any number of target spells\.?$/i.test(wholeText))
     return [{ kind: 'fixedTargets', action: 'exileStack', zone: 'stack', types: ['spell'], min: 0, max: Number.MAX_SAFE_INTEGER, raw: wholeText }];
@@ -8895,6 +8922,8 @@ const parseKeywordList = (text, { allowChosen = false } = {}) => {
 // not an effect: statics.js's selfCostReductionFor reads the printed line
 // when the cost is paid, and the casting-modifier filter keeps it out of
 // the resolution list.
+// EDHREC cluster 227 — bargain's discount (Ice Out, Johann's Stopgap, Hamlet Glutton).
+const BARGAIN_REDUCTION_RE = /^this spell costs \{(\d+)\} less to cast if it['’]s bargained\.?$/im;
 const SPELL_PROPERTY_RE = /^(?:this spell can'?t be countered|this spell costs \{\d+\} less to cast if you control a creature with power \d+ or greater)\.?$/i;
 
 // ---------------------------------------------------------------------------
@@ -9497,6 +9526,19 @@ const classifyClause = (clause, card, index) => {
   if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(/^improvise\.?$/i.test(clause))return {...base,kind:'property',property:'improvise',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 227 — bargain (CR 702.166): an optional additional cost,
+  // "sacrifice an artifact, enchantment, or token as you cast this spell";
+  // the cast stamps `bargained` for "if this spell was bargained".
+  // "This spell costs {N} less to cast if it's bargained" rides the bargain
+  // branch as a reduction (additionalCastManaCost); an engine seat that names
+  // no choice declines (`declined`).
+  if(/^bargain\.?$/i.test(clause)){
+    const less=Number(String(card?.rulesText||'').match(BARGAIN_REDUCTION_RE)?.[1])||0;
+    return {...base,kind:'additionalCost',keyword:'bargain',
+      costs:[{kind:'choice',bargain:true,declined:1,options:[[{kind:'sacrifice',filter:'artifact or enchantment or token',count:1},...(less?[{kind:'costReduction',amount:less}]:[])],[]],
+        labels:[`Bargain — sacrifice an artifact, enchantment, or token${less?` (costs {${less}} less)`:''}`,"Don't bargain"]}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
+  }
+  if(BARGAIN_REDUCTION_RE.test(clause)&&/^bargain\b/im.test(card?.rulesText||''))return {...base,kind:'property',property:'bargainReduction',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 222 — "Disturb {cost}": a way to cast the back face from
   // the graveyard (graveyardCastOptions), not an ability of the front face.
   if(/^disturb\s*[—-]?\s*(?:\{[^}]+\}\s*)+\.?$/i.test(clause))return {...base,kind:'property',property:'disturb',costs:[],effects:[],confidence:'exact'};
@@ -9914,7 +9956,11 @@ const classifyClause = (clause, card, index) => {
       : subjectCondition[2] ? { kind: 'subjectLacksKeyword', keyword: subjectCondition[2].toLowerCase() }
         : subjectCondition[3] ? { kind: 'subjectToughnessBelow', below: Number(subjectCondition[3]) }
           : { kind: 'subjectNotCastFromHand' }) : null;
-    let triggeredEffects = parseEffectAtoms(boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
+    // EDHREC cluster 227 — "When this creature enters, if it was bargained, …"
+    // (High Fae Negotiator), read off the entering object's cast stamp.
+    const bargainEntry = /^when (.+?) enters(?: the battlefield)?$/i.exec(split?.trigger || '');
+    const bargainedIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if it was bargained,\s*(.+)$/i) : null;
+    let triggeredEffects = parseEffectAtoms(bargainedIf ? bargainedIf[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
@@ -10066,6 +10112,7 @@ const classifyClause = (clause, card, index) => {
       ...(attackersAtYou ? { interveningIf: { kind: 'attackersAtYou', min: toCount(attackersAtYou[1]) } } : {}),
       ...(noneAtYou ? { interveningIf: { kind: 'attackersAtYou', max: 0 } } : {}),
       ...(subjectIf ? { interveningIf: subjectIf } : {}),
+      ...(bargainedIf ? { interveningIf: { kind: 'subjectBargained' } } : {}),
       ...(manaAbove ? { interveningIf: { kind: 'manaSpentAbovePower' } } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
       // list (not card types, so subjectTypeOf cannot see them) and Ledger
@@ -11577,9 +11624,24 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
  * the printed mana, never this.
  */
 export const additionalCastManaCost = (card, state, controller, choices = null, selection = {}) => {
-  const atoms = additionalCastCosts(card, state, controller, choices, selection).filter(atom => atom.kind === 'mana' && atom.cost);
-  if (!atoms.length) return null;
-  return atoms.reduce((sum, atom) => addCosts(sum, atom.cost), parseManaCost(''));
+  const all = additionalCastCosts(card, state, controller, choices ?? unnamedCostChoices(card, state, controller), selection);
+  const atoms = all.filter(atom => atom.kind === 'mana' && atom.cost);
+  // EDHREC cluster 227 — bargain's "costs {N} less": a negative generic,
+  // folded in with the additional mana before the reducers (addCosts floors it).
+  const less = all.filter(atom => atom.kind === 'costReduction').reduce((n, atom) => n + atom.amount, 0);
+  if (!atoms.length && !less) return null;
+  const sum = atoms.reduce((total, atom) => addCosts(total, atom.cost), parseManaCost(''));
+  return less ? { ...sum, generic: sum.generic - less } : sum;
+};
+
+/**
+ * EDHREC cluster 227 — the choices an engine seat's absent selection stands
+ * for: every group's `declined` branch (bargain's "Don't bargain"), or null
+ * when a group has none. The human is always asked (additionalCastCostOptions).
+ */
+export const unnamedCostChoices = (card, state, controller) => {
+  const groups = additionalCastCosts(card, state, controller, []).filter(atom => atom.kind === 'choice');
+  return groups.length && groups.every(g => Number.isInteger(g.declined)) ? groups.map(g => g.declined) : null;
 };
 
 const tapCostCandidates = (card,state,controller,costs) => {
@@ -11773,8 +11835,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
       modes.some(index=>!Number.isInteger(index)||index<0||index>=modal.modes.length))
       return {ok:false,reason:'Choose valid distinct modes before paying the escalate cost.',costs:[],discardIds:[],sacrificeIds:[],tapIds:[],lifeCost:0};
   }
-  const choices = selection.additionalCostChoices;
-  const groups = additionalCastCosts(card, state, controller).filter(atom => atom.kind === 'choice');
+  const choices = selection.additionalCostChoices ?? unnamedCostChoices(card, state, controller) ?? undefined;
+  const groups = additionalCastCosts(card, state, controller, []).filter(atom => atom.kind === 'choice');
   if ((groups.length || choices != null) && (!Array.isArray(choices) || choices.length !== groups.length ||
       choices.some((option, index) => !Number.isInteger(option) || !groups[index]?.options[option])))
     return { ok: false, reason: 'Choose one valid option for each additional cost.', costs: [], discardIds: [], sacrificeIds: [], tapIds: [], lifeCost: 0 };
@@ -14331,7 +14393,12 @@ const spellTargetSpecOf = (card) => {
     // aims at a player the same way.
     if (lookHandSpellShape(compiledSpellEffects(card))) return { zone: 'players', hint: 'player', legal: () => false, lookHand: true };
     const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
-    for (const atom of ability.effects || []) {
+    // EDHREC cluster 227 — a cast-origin branch ("If this spell was bargained,
+    // … instead") aims where its printed arm aims (Candy Grapple): the other
+    // arm names "that creature".
+    const arms = (ability.effects || []).flatMap(atom => atom.kind === 'conditional' && ['bargained', 'castFromExile', 'foretold'].includes(atom.condition?.kind)
+      && Array.isArray(atom.otherwise) ? atom.otherwise : [atom]);
+    for (const atom of arms) {
       // EDHREC cluster 105 — a kicked cast aims at the wider target its
       // "If this spell was kicked, … instead" sentence names (Tear Asunder).
       // `isKicked` rides the cast card, so the hand card (and every seat
@@ -16540,7 +16607,8 @@ export const toMutations = (ability, ctx = {}) => {
         };
         // EDHREC cluster 137 — an X read from its where-tail or "equal to" (a
         // unit when a COUNT_SIZED wrapper sizes it as it applies).
-        const countedX = e.amount === 'X' && e.xFrom ? (e.xUnit ? 1 : resolveXAmount(e.xFrom, xctxFor(e))) : null;
+        // EDHREC cluster 227 — `per`: "twice X damage" (Stonesplitter Bolt).
+        const countedX = e.amount === 'X' && e.xFrom ? (e.xUnit ? 1 : (x => x == null ? x : (e.per ?? 1) * x)(resolveXAmount(e.xFrom, xctxFor(e)))) : null;
         if (e.amount === 'X' && e.xFrom && countedX === 0) { logX0(); break; }
         const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : e.amount === 'sourcePower' ? livePower() : e.amount === 'X' && e.xFrom ? countedX : Number(e.amount);
         if (!Number.isFinite(dmgAmount) || (e.amount === 'thatMuch' && !(dmgAmount > 0))) break;
@@ -16700,7 +16768,8 @@ export const toMutations = (ability, ctx = {}) => {
           // EDHREC cluster 135 — "any target" aimed at a player (a modal spell's
           // damageTargets mode, Prismari Command): the face, as damage.
           if (/^any target$/i.test(phrase) && state && liveSeats(state).includes(targetId)) { faceHit(targetId); break; }
-          if (!/\btarget\b/i.test(phrase)) break;
+          // EDHREC cluster 227 — `sameTarget`: "that permanent" is the spell's target.
+          if (!/\btarget\b/i.test(phrase) && !e.sameTarget) break;
           // Without one it emits nothing and the ability drops to the enactor —
           // which is how Shivan Hellkite stops burning its own controller, and
           // how Blasphemous Act stops dealing 13 to the player who cast it.
@@ -18129,7 +18198,9 @@ export const toMutations = (ability, ctx = {}) => {
       // numbers and names in the mutation, so a saved request and a replayed
       // finish read the same cards.
       case 'libraryDig': {
-        const amount = e.until ? null : e.amount === 'thatMuch' ? eventAmount() : e.amount === 'X' ? resolveXAmount(e.xFrom, xctxFor(e)) : e.amount;
+        // EDHREC cluster 227 — a bargained Farsight Ritual looks deeper.
+        const amount = e.until ? null : e.amount === 'thatMuch' ? eventAmount() : e.amount === 'X' ? resolveXAmount(e.xFrom, xctxFor(e))
+          : e.bargainedAmount && sourceCard?.bargained ? e.bargainedAmount : e.amount;
         if (!e.until && !(Number.isSafeInteger(amount) && amount >= 0)) break;
         if (!e.until && amount === 0) { logX0(); break; }
         if (e.slots.some(slot => slot.mvMax === 'X') && e.amount !== 'X') break;

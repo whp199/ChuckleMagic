@@ -1522,7 +1522,8 @@ export const repeatCost = (cost, times) => {
 /** Adds two parsed costs together (for kicker etc.). */
 export const addCosts = (a, b) => {
   const sum = {
-    generic: a.generic + b.generic,
+    // EDHREC cluster 227 — floored: bargain's discount is a negative generic.
+    generic: Math.max(0, a.generic + b.generic),
     pips: { ...a.pips },
     hybrid: [...a.hybrid, ...b.hybrid],
     phyrexian: [...(a.phyrexian || []), ...(b.phyrexian || [])],

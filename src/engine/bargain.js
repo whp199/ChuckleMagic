@@ -1,0 +1,27 @@
+// EDHREC cluster 227 — bargain (CR 702.166; Wilds of Eldraine).
+//
+// "Bargain (You may sacrifice an artifact, enchantment, or token as you cast
+// this spell.)" compiles to an additional-cost choice (abilities.js): the
+// sacrifice branch — carrying the card's "This spell costs {N} less to cast
+// if it's bargained" as a `costReduction` atom — or "Don't bargain", the
+// branch an engine seat that names no choice takes. A cast that took the
+// sacrifice branch stamps `bargained` on the spell: "If this spell was
+// bargained, …" reads it off the spell at resolution, and a permanent spell
+// carries it to its entry (enterBattlefield), where "When this creature
+// enters, if it was bargained, …" reads it off the entering object. The
+// stamp is the cast's: restoreCastFace strips it off the stack and
+// freshOnEntry off any later entry. A leaf module over abilities.js.
+
+import { additionalCastCosts, unnamedCostChoices } from './abilities';
+
+/** The index of the bargain choice among a card's additional-cost choices, or -1. */
+export const bargainChoiceIndex = (card, state, controller) =>
+  additionalCastCosts(card, state, controller, []).filter(atom => atom.kind === 'choice').findIndex(atom => atom.bargain);
+
+/** Whether a cast with these additional-cost choices bargained (the sacrifice branch, option 0). */
+export const castBargained = (card, state, controller, choices) => {
+  const index = bargainChoiceIndex(card, state, controller);
+  if (index < 0) return false;
+  const chosen = choices ?? unnamedCostChoices(card, state, controller);
+  return chosen?.[index] === 0;
+};
