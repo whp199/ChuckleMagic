@@ -369,6 +369,7 @@ export const loadEngine = async () => {
     // EDHREC cluster 129 — adventure faces and modal back faces.
     castFaces: await server.ssrLoadModule('/src/engine/castFaces.js'),
     transform: await server.ssrLoadModule('/src/engine/transform.js'),
+    disturb: await server.ssrLoadModule('/src/engine/disturb.js'),
     // getManaProduction / hasKeyword are rungs too — coverage-report scores
     // against them so mana rocks and vanilla creatures aren't called "silent".
     rules: await server.ssrLoadModule('/src/services/rules.js'),

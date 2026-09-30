@@ -364,7 +364,11 @@ const KEYWORDS = new Set([
   'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'nonbasic landwalk',
   // EDHREC cluster 123 — toxic N: the poison beside combat damage to a player,
   // added by services/combat.js through engine/toxic.js.
-  'toxic'
+  'toxic',
+  // EDHREC cluster 220 — modular N: the entry counters and the death trigger
+  // (abilities.js keyword trigger); cluster 221 — devour N, typed devour too
+  // (the as-enters sacrifice, mutations.js enterBattlefield, engine/devour.js).
+  'modular', 'devour'
 ]);
 
 const isKeywordLine = (text) => {
@@ -1486,8 +1490,9 @@ export const classifyPerAbility = (card, engine) => {
   const transformsSelf=e=>e?.kind==='transformSelf'||(['returnDepartedSelf','exileReturnSelf'].includes(e?.kind)&&e.transformed)||
     (['ifYouDo','conditional'].includes(e?.kind)&&(e.then||[]).some(transformsSelf));
   const fronts=abilitiesOf(card,engine);
-  const reachesBack=!!engine.transform?.canTransform(card)&&fronts.some((a,k)=>
-    ['activated','triggered'].includes(a.kind)&&(a.effects||[]).some(transformsSelf)&&front.rows[k]?.served);
+  // EDHREC cluster 222 — or cast from the graveyard as the back face (disturb).
+  const reachesBack=!!engine.transform?.canTransform(card)&&(fronts.some((a,k)=>
+    ['activated','triggered'].includes(a.kind)&&(a.effects||[]).some(transformsSelf)&&front.rows[k]?.served)||!!engine.disturb?.disturbCostText?.(card));
   for(const [i,face] of card.cardFaces.entries()){
     if(i===0)continue;
     // EDHREC cluster 129 — a land face is reached by playing it only on a

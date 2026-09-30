@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.47.0: cluster 224 — job select
+(2026-09-30).** [The milestone](milestones/edhrec-jobselect-224.md): job
+select's Hero token wears its Equipment, named equip lines are equips, and
+the coverage report credits modular, devour and disturb back faces. 13,366
+passing tests plus one expected failure across 751 files; the browser drive
+and a four-seat Practice game (154 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 225 — backup.
+
 **Release 0.47.0 — Bonds and Bites (2026-09-30).** [The release
 notes](milestones/bonds-and-bites-0470.md): clusters 219 (reconfigure, and
 interactive own attachments), 220 (modular's death trigger), 221 (devour),

@@ -9392,9 +9392,12 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 171 — Living weapon ("create a 0/0 black Phyrexian Germ
   // creature token, then attach this Equipment to it") and For Mirrodin! (a
   // 2/2 red Rebel): the entry trigger, the token, then the attachment.
+  // EDHREC cluster 224 — Job select: "create a 1/1 colorless Hero creature
+  // token, then attach this to it" (the Final Fantasy Equipment).
   const livingWeapon=/^living weapon\.?$/i.test(clause)?{power:0,toughness:0,color:'black',colors:['B'],subtype:'Phyrexian Germ'}
-    :/^for mirrodin!?\.?$/i.test(clause)?{power:2,toughness:2,color:'red',colors:['R'],subtype:'Rebel'}:null;
-  if(livingWeapon&&/\bequipment\b/i.test(card?.typeLine||''))return {...base,kind:'triggered',keyword:/^living/i.test(clause)?'living weapon':'for mirrodin',
+    :/^for mirrodin!?\.?$/i.test(clause)?{power:2,toughness:2,color:'red',colors:['R'],subtype:'Rebel'}
+    :/^job select\.?$/i.test(clause)?{power:1,toughness:1,color:'colorless',colors:[],subtype:'Hero'}:null;
+  if(livingWeapon&&/\bequipment\b/i.test(card?.typeLine||''))return {...base,kind:'triggered',keyword:/^living/i.test(clause)?'living weapon':/^job/i.test(clause)?'job select':'for mirrodin',
     trigger:'When this Equipment enters',costs:[],effectText:`create a ${livingWeapon.power}/${livingWeapon.toughness} ${livingWeapon.color} ${livingWeapon.subtype} creature token, then attach this Equipment to it`,
     effects:[{kind:'token',amount:1,...livingWeapon,keywords:'',attachSourceEquipment:true}],confidence:'exact'};
   // EDHREC cluster 171 — Offspring {cost}: an optional additional cost paid
@@ -10112,6 +10115,10 @@ const classifyClause = (clause, card, index) => {
     activationCondition: { kind: 'ninjutsuWindow' }, timing: 'instant', targetSpec: null, confidence: 'exact' };
 
   // Keyword costs (Equip {2}, Cycling {1}, Crew 3)
+  // EDHREC cluster 224 — a named equip ability ("Krishna — Equip {3}", the
+  // Final Fantasy Equipment): the name is flavour; the ability is the equip.
+  const namedEquip=/^[A-Z][\w'’ ,.-]{1,60} — (equip\b.*)$/i.exec(clause);
+  if(namedEquip&&/\bequipment\b/i.test(card?.typeLine||'')){const inner=classifyClause(namedEquip[1],card,index);if(inner?.keyword==='equip')return {...inner,id:base.id,raw:clause};}
   const legendaryEquip=clause.match(/^equip legendary creature\s*((?:\{[^}]+\}\s*)+)\.?$/i);
   if(legendaryEquip)return {...base,kind:'activated',keyword:'equip',activationZone:'battlefield',
     costs:[{kind:'mana',cost:parseManaCost(legendaryEquip[1].replace(/\s+/g,''))}],
