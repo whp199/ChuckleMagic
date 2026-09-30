@@ -496,6 +496,13 @@ function SeatLane({
         targeting={targeting}
         onTarget={(aura, side) => handlers.targetSelected(aura, side)}
         sideOf={sideOf}
+        ownSeat={mine ? seatId : null}
+        cardProps={mine ? () => ({
+          onClick: (c, action) => handlers.battlefieldCardAction(c, action, seatId),
+          onTapToggle: (id) => handlers.tapToggle(id, seatId),
+          onActivateAbility: handlers.activateAbility,
+          menuContext: handlers.menuContext, sandbox
+        }) : null}
       />
       </div>
     );

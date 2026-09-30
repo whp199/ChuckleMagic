@@ -10089,6 +10089,14 @@ const classifyClause = (clause, card, index) => {
     costs:[{kind:'mana',cost:parseManaCost(legendaryEquip[1].replace(/\s+/g,''))}],
     effects:[{kind:'equip',raw:clause,target:'target legendary creature you control',legendary:true}],
     timing:'sorcery',targetSpec:{scope:'ownCreature'},confidence:'exact'};
+  // EDHREC cluster 219 — reconfigure's second ability, split off its keyword
+  // line by compileAbilities: "[Cost]: Unattach this permanent. Activate only
+  // if it's attached to a creature and only as a sorcery."
+  const unattach = /^reconfigure unattach ((?:\{[^}]+\}\s*)+)$/i.exec(clause);
+  if (unattach) return { ...base, raw: `Reconfigure ${unattach[1].trim()}`, kind: 'activated', keyword: 'reconfigure', activationZone: 'battlefield',
+    costs: [{ kind: 'mana', cost: parseManaCost(unattach[1].replace(/\s+/g, '')) }],
+    effects: [{ kind: 'unattachSelf', raw: 'Unattach this permanent' }], effectText: 'Unattach this permanent.',
+    activationCondition: { kind: 'sourceAttached' }, timing: 'sorcery', targetSpec: null, confidence: 'exact' };
   const keyword = clause.match(KEYWORD_COST_RE);
   if (keyword) {
     const kw = keyword[1].toLowerCase();
@@ -10171,7 +10179,10 @@ const classifyClause = (clause, card, index) => {
       activationZone: KEYWORD_ZONE[keyword[1].toLowerCase()] || 'battlefield',
       costs: [{ kind: 'mana', cost: parseManaCost(keyword[2].replace(/\s+/g, '')) },
         ...(['embalm','eternalize','encore'].includes(kw)?[{kind:'exileSelf',zone:'graveyard'}]:[])],
-      effects: [{ kind: keyword[1].toLowerCase(), raw: clause, ...(kw === 'equip' ? {target:'target creature you control'} : {}) }],
+      effects: [{ kind: keyword[1].toLowerCase(), raw: clause, ...(kw === 'equip' ? {target:'target creature you control'} : {}),
+        // EDHREC cluster 219 — reconfigure attaches to ANOTHER creature you control.
+        ...(kw === 'reconfigure' ? {target:'another target creature you control'} : {}) }],
+      ...(kw === 'reconfigure' ? { effectText: 'Attach this permanent to another target creature you control.' } : {}),
       timing: /^(?:equip|fortify|reconfigure|unearth|embalm|eternalize|encore)$/i.test(keyword[1]) ? 'sorcery' : 'instant',
       targetSpec: /^equip|fortify|reconfigure$/i.test(keyword[1]) ? { scope: 'ownCreature' } : null,
       confidence: 'exact'
@@ -10995,6 +11006,9 @@ const compilePrintedAbilities = (card) => {
     // Dead, Necromancy): the entry that returns the card, then "When this
     // Aura leaves the battlefield, that creature's controller sacrifices it."
     // Split so the leave clause compiles as its own trigger.
+    // EDHREC cluster 219 — "Reconfigure {2}" is two abilities: attach and unattach.
+    const reconfigure=clause.replace(/\s*\([^)]*\)\s*$/,'').trim().match(/^reconfigure\s*[—-]?\s*((?:\{[^}]+\}\s*)+)\.?$/i);
+    if(reconfigure)return [clause,`Reconfigure unattach ${reconfigure[1].trim()}`];
     const leaveSplit=clause.match(/^(When this (?:Aura|enchantment) enters, .+?)\s+(When this (?:Aura|enchantment) leaves the battlefield, that creature's controller sacrifices it\.?)$/i);
     if(leaveSplit)return [leaveSplit[1],leaveSplit[2]];
     const chapter=/\bsaga\b/i.test(card.typeLine||'')&&CHAPTER_LINE.exec(clause);
@@ -12152,6 +12166,8 @@ const TARGETING_KINDS = {
   doubleCounters: e => (e.target ? specFor(e) : null),
   // EDHREC cluster 216 — earthbend's "target land you control".
   earthbend: specFor,
+  // EDHREC cluster 219 — reconfigure's "another target creature you control".
+  reconfigure: specFor,
   // EDHREC cluster 130 — Dawn Charm's and Asceticism's "Regenerate target creature".
   addTypeToTarget: specFor,
   regenerateTarget: e => e.subtypes ? { ...specFor(e), hint: e.subtypes.join(', '),
@@ -16036,6 +16052,14 @@ export const toMutations = (ability, ctx = {}) => {
       // `ctx.sourceCard` absent means nobody can say WHICH Vehicle became a
       // creature, so this emits nothing rather than guessing — silence is the
       // safe answer.
+      // EDHREC cluster 219 — reconfigure: equip's attachment (another creature
+      // you control, the Equipment stops being a creature), and its unattach.
+      case 'reconfigure':
+        if (targetId && targetId !== sourceCard?.instanceId) out.push({ type: 'ATTACH_EQUIPMENT', sourceCard, targetId, targetEnteredAt: ctx.equipTargetEnteredAt });
+        break;
+      case 'unattachSelf':
+        if (sourceCard?.instanceId) out.push({ type: 'UNATTACH_EQUIPMENT', cardId: sourceCard.instanceId, enteredAt: sourceCard.enteredAt ?? null });
+        break;
       case 'equip':
         out.push({type:'ATTACH_EQUIPMENT',sourceCard, targetId, targetEnteredAt:ctx.equipTargetEnteredAt,
           ...(/an opponent controls/i.test(e.target || '') ? { opponentsCreature: true } : {})});

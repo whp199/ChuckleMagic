@@ -22,6 +22,7 @@ import { computeStatics } from './statics';
 import {nextEffectTimestamp} from './effectTimestamps';
 import {effectiveTypeLine} from './replacements';
 import {activationRestrictionError} from './namedActivations';
+import {stampReconfigured,restoreReconfigured} from './reconfigure';
 
 const type = (card) => (card?.typeLine || '').toLowerCase();
 
@@ -44,7 +45,9 @@ export const canEquip = (equipment, host, controller, hostController, statics = 
   (host.typeLine || '').toLowerCase().includes('creature');
 
 /** Stamp attachment data onto the equipment (mirrors attachAuraOnResolve). */
-export const attachEquipment = (equipment, host, state = null) => equipment.attachedTo === host.instanceId ? equipment : ({
+// EDHREC cluster 219 — a reconfigure Equipment stops being a creature while
+// attached (engine/reconfigure.js).
+export const attachEquipment = (equipment, host, state = null) => equipment.attachedTo === host.instanceId ? equipment : stampReconfigured({
   ...equipment,
   ...(state?{attachedAt:nextEffectTimestamp(state)}:{}),
   attachedTo: host.instanceId,
@@ -103,7 +106,8 @@ export const resolveEquipAttachment = (state, source, targetId, controller, targ
 
 /** Detach an equipment from its current host (host died, bounced, exiled). */
 export const detachEquipment = (equipment) => {
-  const clean = { ...equipment };
+  // EDHREC cluster 219 — and a reconfigure Equipment is a creature again.
+  const clean = restoreReconfigured({ ...equipment });
   delete clean.attachedTo;
   delete clean.attachedToName;
   delete clean.attachedAt;

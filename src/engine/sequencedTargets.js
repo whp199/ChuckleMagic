@@ -329,7 +329,9 @@ export const aiPolicyTargetsFor = (state, seat, ability, source) => {
  */
 export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = null) => {
   if(ability.keyword==='equip' && source?.attachedTo)return null;
-  const baseSpec=triggerTargetSpec(ability);
+  // EDHREC cluster 219 — with the source, so "another target creature"
+  // (reconfigure) never names the source itself.
+  const baseSpec=triggerTargetSpec(ability,source);
   const zoneSpec=baseSpec?{...baseSpec,sourceCard:source}:null;
   // EDHREC cluster 108 — several targets of one spec on its own side (The
   // Earth Crystal's distribution): the seat's most valuable creature takes
@@ -379,7 +381,7 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
     return pick?{targetCardId:pick.instanceId}:null;
   }
   if(zoneSpec?.zone==='graveyard'){const pick=zoneTargetCandidates(state,zoneSpec,seat).sort((a,b)=>(b.cmc||0)-(a.cmc||0))[0];return pick?{targetCardId:pick.instanceId}:null;}
-  const spec = triggerTargetSpec(ability);
+  const spec = triggerTargetSpec(ability, source);
   if (!spec) return {};
   const statics = staticsMap || computeStatics(state);
   const sides = aimSeats(spec, ability?.effects, seat, state);
@@ -389,7 +391,7 @@ export const aiSingleTargetFor = (state, seat, ability, source, staticsMap = nul
   const animationPower=animation&&(animation.power==='X'?resolveXAmount(animation.xFrom,{state,controller:seat,sourceCard:source}):animation.power);
   const pool = legalSequencedTargets(state, spec, source, seat, statics)
     .filter(({card}) => !animation || animationPower>0&&!card.tapped&&!/\bcreature\b/i.test(effectiveTypeLine(card,statics)))
-    .filter(({card}) => ability.keyword!=='equip' || canAttachEquipment(source,card,statics))
+    .filter(({card}) => !['equip','reconfigure'].includes(ability.keyword) || canAttachEquipment(source,card,statics))
     .filter(({ card, seat: at }) => eligible.includes(at) && aiMayAim(card, at, seat, statics));
   if (pool.length === 0) return null;
   // EDHREC cluster 146 — an ability that may double its target's +1/+1

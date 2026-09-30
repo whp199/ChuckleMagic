@@ -1,6 +1,10 @@
 // Whole printed permission clauses; costs and normal timing remain unchanged.
 export const libraryCastingOf = line => {
  const text=String(line||'').replace(/\([^()]*\)/g,'').trim();
+ // EDHREC cluster 219 — "As long as The Reality Chip is attached to a
+ // creature, you may play lands and cast spells from the top of your library."
+ const attached=text.match(/^as long as .+? is attached to a creature, (you may .+)$/i);
+ if(attached){const inner=libraryCastingOf(attached[1].replace(/^./,c=>c.toUpperCase()));return inner?{...inner,whileAttached:true}:null;}
  // EDHREC cluster 176 — "You may play lands and cast spells from the top of
  // your library." (One with the Multiverse — the whole sentence only, so
  // Bolas's Citadel's life-for-mana line is not claimed) and "… cast Bird

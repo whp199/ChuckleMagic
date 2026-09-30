@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.46.0: cluster 219 — reconfigure
+(2026-09-30).** [The milestone](milestones/edhrec-reconfigure-219.md):
+reconfigure's attach and unattach abilities work on every seat, an attached
+reconfigure Equipment is not a creature, The Reality Chip's top-of-library
+permission holds only while attached, and your own attached permanents keep
+their card menu. 13,329 passing tests plus one expected failure across 746
+files; the browser drive and a four-seat Practice game (91 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: cluster
+220 — soulbond.
+
 **Release 0.46.0 — Elements and Encores (2026-09-30).** [The release
 notes](milestones/elements-and-encores-0460.md): clusters 214 (buyback), 215
 (monstrosity), 216 (earthbend and airbend), 217 (firebending and waterbend

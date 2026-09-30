@@ -23,7 +23,7 @@ import './libraryDigResolution';
 import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digRequest,validDigSpec} from './libraryDig';
 import {consumeDrawEvents} from './events';
 import {updateCommander, commanderEntry} from './commandZone';
-import {resolveEquipAttachment, attachEquipment} from './equipment';
+import {resolveEquipAttachment, attachEquipment, detachEquipment} from './equipment';
 import {beginTokenCreation} from './tokenEntry';
 import {resumeEntryTransaction} from './entryTransactions';
 import { updateCityBlessing } from './ascend';
@@ -108,6 +108,7 @@ import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // stamp (Oko's +1) and its restore; imports only seats.js.
 import { applyVanillaCreature, restorePrinted } from './vanilla';
 import { applyEarthbend, restoreEarthbent } from './earthbend';
+import { restoreReconfigured } from './reconfigure';
 import { AIRBEND_COST } from './castPermissionCost';
 import { distinctCardTypes } from './cardTypes';
 // 0.7.10 Y4 — a leaf like temporary.js, so the applier's AI half and the
@@ -557,7 +558,7 @@ const freshOnEntry = (card) => {
   // landed; this is the belt for any path that skipped the funnel.
   // EDHREC cluster 216 — and an earthbent land's stamp, restored before the
   // until-end-of-turn sweep reads the type line it rewrote.
-  const clean = restorePrinted(stripUntilEndOfTurn(restoreEarthbent(card)));
+  const clean = restorePrinted(stripUntilEndOfTurn(restoreEarthbent(restoreReconfigured(card))));
 
   // ONLY battlefield residue. Deliberately NOT scrubbed, each with a reason
   // the suite proved: `squadCount`, `isKicked` and `xValue` are CAST-time
@@ -2245,6 +2246,16 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const auraKey=zoneKey(aura.seat,'Battlefield');
           updated[auraKey]=(updated[auraKey]||[]).map(c=>{if(c.instanceId!==mut.auraId)return c;const attached={...c,attachedTo:host.instanceId,attachedToName:host.name};delete attached.attachedToPlayer;delete attached.attachRefused;return attached;});
           logs.push(`"${aura.card.name}" is attached to "${host.name}".`);
+          break;
+        }
+        // EDHREC cluster 219 — reconfigure's "Unattach this permanent": the
+        // same object only, and only while it is attached.
+        case 'UNATTACH_EQUIPMENT': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || hit.card.phasedOut || !hit.card.attachedTo || (mut.enteredAt !== undefined && (hit.card.enteredAt ?? null) !== mut.enteredAt)) break;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? detachEquipment(c) : c);
+          logs.push(`[Equipment] "${hit.card.name}" becomes unattached${hit.card.reconfiguredOf ? ' and is a creature again' : ''}.`);
           break;
         }
         case 'ATTACH_EQUIPMENT': {

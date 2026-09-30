@@ -358,8 +358,11 @@ const LANDS_FROM_TOP_RE = /\byou may play lands(?: and cast (?:[A-Z][a-z]+ )?spe
 const TOP_REVEALED_RE = /\b(?:play with the top card of your library revealed|you may look at the top card of your library any time)\b/i;
 export const topLandPlayServed = (sentence) => LANDS_FROM_TOP_RE.test(String(sentence || ''));
 export const topRevealedServed = (sentence) => TOP_REVEALED_RE.test(String(sentence || ''));
+// EDHREC cluster 219 — a line conditioned on the source being attached (The
+// Reality Chip) grants it only while it is.
 export const canPlayLandsFromTop = (battlefield) =>
-  (battlefield || []).some(c => LANDS_FROM_TOP_RE.test(String(c?.rulesText || '')));
+  (battlefield || []).some(c => String(c?.rulesText || '').split('\n').some(line => LANDS_FROM_TOP_RE.test(line) &&
+    (!/^as long as .+? is attached to a creature,/i.test(line.trim()) || !!c.attachedTo)));
 export const topCardRevealed = (battlefield) =>
   (battlefield || []).some(c => TOP_REVEALED_RE.test(String(c?.rulesText || '')) || LANDS_FROM_TOP_RE.test(String(c?.rulesText || '')));
 

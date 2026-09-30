@@ -573,6 +573,12 @@ const abilityValue = (ability,state,source) => {
   if(ability.effects?.length===1&&['massCharacteristics','targetAnimation'].includes(ability.effects[0].kind))return state?.activePlayer==='ai'&&['main1','beginCombat'].includes(normalizeStep(state.currentPhase))?4:0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='attackRequirement')return state?.activePlayer!=='ai'&&['main1','beginCombat'].includes(normalizeStep(state?.currentPhase))?1:0;
   if (ability.keyword === 'equip') return 3;
+  // EDHREC cluster 219 — reconfigure: attach a creature Equipment to another
+  // creature before combat when it is not attached; the practice seat never
+  // unattaches.
+  if (ability.keyword === 'reconfigure') return ability.effects?.[0]?.kind === 'reconfigure' && !source?.attachedTo && state?.activePlayer === 'ai' &&
+    normalizeStep(state.currentPhase) === 'main1' && (state.aiBattlefield || []).some(c => c.instanceId !== source?.instanceId && !c.phasedOut &&
+      /\bcreature\b/i.test(effectiveTypeLine(c, computeStatics(state)))) ? 3 : 0;
   // EDHREC cluster 119 — Station: in the seat's own second main phase (the
   // creature it taps has had its combat), while a threshold is still ahead;
   // autoCostChoices taps the biggest creature.

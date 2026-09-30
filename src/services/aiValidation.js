@@ -1389,6 +1389,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   GRANT_FLASH_UNTIL_NEXT_TURN  EDHREC cluster 132: Teferi's +1 only; a model minting it would cast sorceries at instant speed for free.
       //   GRANT_FLASHBACK    EDHREC cluster 133: Snapcaster Mage, Flashback and Past in Flames only; a model minting it would recast its graveyard.
       //   BECOME_MONSTROUS   EDHREC cluster 215: monstrosity's own designation, after its counters; a model minting it would fire "becomes monstrous" triggers at will.
+      //   UNATTACH_EQUIPMENT EDHREC cluster 219: reconfigure's unattach, emitted by the compiled ability for its own source; a model minting it would unequip any creature's Equipment.
       //   EARTHBEND          EDHREC cluster 216: the earthbend keyword action's stamp, emitted by the compiled ability with its counters; a model minting it would animate lands with a free return.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,
       //                     controller, mana permission, and expiry window.

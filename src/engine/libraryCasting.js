@@ -11,6 +11,7 @@ export const canCastFromTop = (state, card, controller) => {
  return (state[zoneKey(controller,'Battlefield')]||[]).some(source=>!source.phasedOut&&!statics.get(source.instanceId)?.losesAbilities&&
   String(source.rulesText||'').split('\n').some(line=>{
    const shape=libraryCastingOf(line);if(!shape)return false;
+   if(shape.whileAttached&&!source.attachedTo)return false;
    if(shape.artifactOrColorless)return /\bartifact\b/i.test(card.typeLine||'')||cardColors(card).size===0;
    // EDHREC cluster 176 — any spell, or one of a subtype.
    if(shape.any)return true;

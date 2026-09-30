@@ -391,6 +391,8 @@ export const activationConditionHolds = (condition, state, side, source = null) 
   }
   if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0
     ? ok : no('Activate only if a creature died this turn.');
+  // EDHREC cluster 219 — reconfigure's unattach.
+  if (condition.kind === 'sourceAttached') return findPermanent(state, source?.instanceId)?.card?.attachedTo ? ok : no('Activate only if it is attached to a creature.');
   if (condition.kind === 'sourceAttacking') return findPermanent(state, source?.instanceId)?.card?.attacking ? ok : no('Activate only while it is attacking.');
   if (condition.kind === 'sourceEnteredThisTurn') {
     const live = findPermanent(state, source?.instanceId)?.card;

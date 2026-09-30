@@ -15,7 +15,11 @@ import CardWidget from './CardWidget';
 // presentational — every card object, hover and targeting click is the same
 // one the lane used before.
 export default function AttachmentFan({
-  host, attached, fanned, onToggle, onHover, targeting, onTarget, sideOf
+  host, attached, fanned, onToggle, onHover, targeting, onTarget, sideOf,
+  // EDHREC cluster 219 — the viewer's own attachments, fanned out, keep their
+  // card menu: an attached Equipment's abilities (reconfigure's unattach,
+  // Umezawa's Jitte, Lion Sash) are activated from here.
+  ownSeat = null, cardProps = null
 }) {
   if (!attached || attached.length === 0) return null;
   const hostSide = sideOf(host);
@@ -80,7 +84,9 @@ export default function AttachmentFan({
               marginBottom: '-62px', cursor: targeting ? 'crosshair' : 'default',
               borderRadius: '6px'
             }}>
-            <CardWidget card={aura} onHover={onHover} canInteract={false} showActionsMenu={false} zone="battlefield" />
+            {cardProps && ownSeat && sideOf(aura) === ownSeat && !targeting
+              ? <CardWidget card={aura} onHover={onHover} zone="battlefield" seat={ownSeat} {...cardProps(aura)} />
+              : <CardWidget card={aura} onHover={onHover} canInteract={false} showActionsMenu={false} zone="battlefield" />}
           </div>
           <div style={{
             fontSize: '0.5rem', fontWeight: 800, color: sideOf(aura) === hostSide ? '#c4b5fd' : '#fca5a5',
