@@ -74,6 +74,7 @@ import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveManifestDread} from './manifest';
 import {beginMadnessCast} from './madness';
+import {returnsByBuyback} from './buyback';
 import {resolveSacrificeRoll} from './sacrificeRoll';
 import {resolveArchivedSacrifice,resolveArchiveReturn} from './archiveResolution';
 import {resolveGraveyardCollection} from './graveyardCollection';
@@ -7374,6 +7375,8 @@ export const resolveWithFallback = (rawState, item, ctx = {}) => {
   // EDHREC cluster 133 — flashback (and every permission that exiles the
   // spell) is honoured here too: the applier's exile branch files it.
   if (item.exileOnResolve) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card, exileOnResolve: true });
+  // EDHREC cluster 214 — buyback: the applier's disposal returns it to hand.
+  if (returnsByBuyback(card)) return applyMutations(popped, [], controller, { ...ctx, resolvingCard: card });
   const graveKey = zoneKey(ownerOf(card, controller), 'Graveyard');
   return {
     ...popped,

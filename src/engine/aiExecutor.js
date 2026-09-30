@@ -12,6 +12,7 @@ import {faceDownCastOf,faceDownObject,FACE_DOWN_CAST_COST} from './faceDown';
 import {turnFaceUp} from './faceDownAction';
 import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
+import {buybackCostOf} from './buyback';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
@@ -381,6 +382,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if (!warpCostOf(card) || fromZone !== 'aiHand' || action.dashed) { logs.push(`[Validator] Blocked "${card.name}": it can be cast for its warp cost only from your hand.`); break; }
           card = { ...card, warped: true };
         }
+        // EDHREC cluster 214 — buyback: an additional cost, never on a face-down cast.
+        if (action.buyback) {
+          if (!buybackCostOf(card) || card.castFaceDown) { logs.push(`[Validator] Blocked "${card.name}": it has no buyback cost to pay.`); break; }
+          card = { ...card, buyback: true };
+        }
         // EDHREC cluster 57 — the gift promise rides the card (engine/gift.js).
         if (action.giftPromised !== undefined) {
           if (!giftOf(card) || (action.giftPromised !== false && !giftRecipients(updated, 'ai').includes(action.giftPromised))) {
@@ -522,7 +528,10 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // reducers, as the player's path adds it (CR 601.2f), and never
           // waived by a free cast — an alternative cost replaces the printed
           // mana only. The choice itself was validated with castPayment above.
-          const withAddlMana = base => { const extra = additionalCastManaCost(card, updated, 'ai', action.additionalCostChoices, action); return extra ? addCosts(base, extra) : base; };
+          const withAddlMana = base => { const extra = additionalCastManaCost(card, updated, 'ai', action.additionalCostChoices, action);
+            // EDHREC cluster 214 — buyback is additional mana, like kicker.
+            const withBuyback = card.buyback ? addCosts(base, parseManaCost(buybackCostOf(card))) : base;
+            return extra ? addCosts(withBuyback, extra) : withBuyback; };
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, commandEntry.taxCount)
             : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.warped ? warpCostOf(card) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (card.castPermission?.foretell ? parseManaCost(card.castPermission.foretell) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
@@ -741,6 +750,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
     if (!castCard.faceDownFront) delete castCard.faceDown;
     // EDHREC cluster 212 — "if this spell was cast from exile / was foretold".
     delete castCard.castFromExile; delete castCard.foretold;
+    // EDHREC cluster 214 — the buyback paid for this cast rides the spell.
+    delete castCard.castBuyback; if (card.buyback) castCard.castBuyback = true; delete castCard.buyback;
     if (parseZoneKey(fromZone)?.zone === 'Exile') castCard.castFromExile = true;
     if (card.castPermission?.foretell) castCard.foretold = true;
         delete castCard.linkedExile;

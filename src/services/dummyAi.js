@@ -47,6 +47,7 @@ import { faceDownCastOf, faceDownObject, isFaceDownObject, FACE_DOWN_CAST_COST }
 import { turnFaceUpError, payableFaceUpOptions } from '../engine/faceDownAction';
 import { foretellActionError, foretellPayment } from '../engine/foretell';
 import { plotActionError, plotPayment } from '../engine/plot';
+import { buybackCostOf } from '../engine/buyback';
 import { chargeCountersOf, stationThresholds } from '../engine/station';
 import { spellManaValue } from '../engine/delayedMana';
 import { liveAttackLimits, attackLimitError } from '../engine/combatLimits';
@@ -1187,6 +1188,13 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           }
           const proposedPayment = solveManaPayment(planCost, aiManaPool, availableSources, proposedX, solveCtx);
           if (!proposedPayment.ok) continue;
+          // EDHREC cluster 214 — buyback taken whenever it can be paid too.
+          const bb = !card.castFaceDown && buybackCostOf(card);
+          if (bb) {
+            const withBuyback = solveManaPayment(addCosts(planCost, parseManaCost(bb)), aiManaPool, availableSources, proposedX, solveCtx);
+            if (withBuyback.ok && validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: withBuyback }).ok)
+              return { payment: withBuyback, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), buyback: true, ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };
+          }
           const paid = validateAdditionalCastPayment(card, castState, 'ai', selection, { payment: proposedPayment });
           if (!paid.ok || (additional.lifeCost > 0 && paid.remainingLife <= 0)) continue;
           return { payment: proposedPayment, xValue: proposedX, castChoices: { ...selection, ...giftChoiceOf(card), ...(card.graveyardMode?{graveyardMode:card.graveyardMode}:{}), ...(card.castFace!=null?{castFace:card.castFace}:{}) } };

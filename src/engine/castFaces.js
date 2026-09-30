@@ -22,6 +22,7 @@
 // land faces already use, because it may stay on the battlefield as that face
 // and every zone sweep already restores it. The FRONT of an adventurer or an
 // MDFC is the physical card itself.
+import { returnsByBuyback } from './buyback';
 import { spellManaValue } from './delayedMana';
 import { castableHalves, physicalOf, restoreSplitFace, splitFaceCard, splitFacesOf } from './splitFaces';
 import { modalFaceCard, restoreModalFront } from './modalFaces';
@@ -193,9 +194,9 @@ export const restoreCastFace = card => {
   const out = restored === card ? withoutChoice(card) : restored;
   // EDHREC cluster 133 — the stack-only exile mark never leaves the stack.
   // EDHREC cluster 212 — nor the cast's origin stamps.
-  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined) return out;
+  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined) return out;
   const clean = { ...out };
-  delete clean.castExile; delete clean.castFromExile; delete clean.foretold;
+  delete clean.castExile; delete clean.castFromExile; delete clean.foretold; delete clean.castBuyback;
   return clean;
 };
 
@@ -245,4 +246,7 @@ export const resolvedSpellFiling = (card, controller, { exileOnResolve = castExi
     line: `[Stack Resolve] "${card.name}" resolves and goes on an adventure.` }
   : exileOnResolve
     ? { zone: 'Exile', card: restoreCastFace(card), line: `[Stack Resolve] "${card.name}" resolves and is exiled by its casting permission.` }
-    : { zone: 'Graveyard', card: restoreCastFace(card), line: `[Stack Resolve] "${card.name}" resolves and moves to Graveyard.` };
+    // EDHREC cluster 214 — buyback: back to its owner's hand.
+    : returnsByBuyback(card)
+      ? { zone: 'Hand', card: restoreCastFace(card), line: `[Buyback] "${card.name}" resolves and returns to its owner's hand.` }
+      : { zone: 'Graveyard', card: restoreCastFace(card), line: `[Stack Resolve] "${card.name}" resolves and moves to Graveyard.` };

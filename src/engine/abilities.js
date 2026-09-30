@@ -83,6 +83,7 @@ import {faceDownKeywordLine} from './faceDown';
 import {madnessLine} from './madness';
 import {foretellLine} from './foretell';
 import {plotLine,PLOT_DISCOUNT_LINE} from './plot';
+import {buybackLine} from './buyback';
 import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
@@ -9547,6 +9548,8 @@ const classifyClause = (clause, card, index) => {
   if(foretellLine(clause))return {...base,kind:'property',keyword:'foretell',effects:[],confidence:'exact'};
   // EDHREC cluster 213 — "Plot {3}{G}": the special action and the free later cast (engine/plot.js).
   if(plotLine(clause))return {...base,kind:'property',keyword:'plot',effects:[],confidence:'exact'};
+  // EDHREC cluster 214 — "Buyback {3}": an additional cost and the return to hand (engine/buyback.js).
+  if(buybackLine(clause))return {...base,kind:'property',keyword:'buyback',effects:[],confidence:'exact'};
   // Doc Aurlock: "Plotting cards from your hand costs {2} less" — read by the plot payment.
   if(PLOT_DISCOUNT_LINE.test(clause.trim()))return {...base,kind:'property',property:'plotDiscount',effects:[],confidence:'exact'};
   const graveyardArrival=graveyardTriggerAbility(clause,card);

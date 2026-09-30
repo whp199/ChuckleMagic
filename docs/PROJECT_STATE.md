@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.45.0: cluster 214 — buyback
+(2026-09-30).** [The milestone](milestones/edhrec-buyback-214.md): a mana
+buyback is an optional additional cost on every seat and the spell returns to
+its owner's hand as it resolves. 13,260 passing tests plus one expected
+failure across 741 files; the browser drive and a four-seat Practice game
+(81 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 215 — monstrosity.
+
 **Release 0.45.0 — Masks and Madness (2026-09-30).** [The release
 notes](milestones/masks-and-madness-0450.md): clusters 209 (morph, megamorph
 and disguise), 210 (manifest, manifest dread, cloak and face-down payoffs),

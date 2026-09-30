@@ -77,6 +77,7 @@ import { faceDownCastOf, faceUpOptions } from '../engine/faceDown';
 import { madnessCostOf } from '../engine/madness';
 import { foretellActionError, foretellCostOf } from '../engine/foretell';
 import { plotActionError, plotCostFor } from '../engine/plot';
+import { buybackCostOf } from '../engine/buyback';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
@@ -281,6 +282,9 @@ const additionalCastPrompt = state => {
     // HAND that the model names with a flag on CAST_SPELL.
     if ((state.aiHand || []).some(c => c.instanceId === card.instanceId)) {
       const warp = warpCostOf(card), dash = dashCostOf(card), faceDown = faceDownCastOf(card);
+      // EDHREC cluster 214 — buyback.
+      const buyback = buybackCostOf(card);
+      if (buyback) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": buyback ${buyback} — add "buyback": true to its CAST_SPELL to pay ${buyback} more; it then returns to your hand as it resolves instead of going to your graveyard.`);
       // EDHREC cluster 211 — madness: discarding it is a way to cast it.
       const madness = madnessCostOf(card);
       if (madness) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": madness ${madness} — if you discard it (to a cost or an effect), it is exiled instead and you may cast it for ${madness} right away.`);

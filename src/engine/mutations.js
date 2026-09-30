@@ -120,6 +120,7 @@ import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 // EDHREC cluster 113 — a split card's face leaving the stack is the whole card again.
 import { restoreCastFace, isAdventureSpell, adventureExileCard, withinManaValueCap, castExileFor } from './castFaces';
 import { faceDownObject } from './faceDown';
+import { returnsByBuyback } from './buyback';
 import { temptRing, RING_ABILITY_TEXT } from './theRing';
 import { ringBearerCandidates } from './ringPolicy';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, cardNameOptions, queueAsEntersChoices, nextAsEntersChoice, COLORS, CARD_TYPES } from './asEnters';
@@ -6370,6 +6371,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       updated = fireCardsExiled({ ...updated, logHistory: [] }, owner, ctx);
       logs.push(...(updated.logHistory || []));
       updated = { ...updated, logHistory: [] };
+    } else if (returnsByBuyback(resolvingCard, { fizzled: !!ctx.fizzled })) {
+      // EDHREC cluster 214 — buyback: the spell returns to its owner's hand.
+      const handKey = zoneKey(ownerOf(resolvingCard, controller), 'Hand');
+      updated[handKey] = [...(updated[handKey] || []), restoreCastFace(resolvingCard)];
+      logs.push(`[Buyback] "${resolvingCard.name}" resolves and returns to its owner's hand.`);
     } else {
       const graveKey = zoneKey(ownerOf(resolvingCard, controller), 'Graveyard');
       updated[graveKey] = [...(updated[graveKey] || []), restoreCastFace(resolvingCard)];

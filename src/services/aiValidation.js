@@ -27,6 +27,7 @@ import { faceDownCastOf, faceDownObject, faceUpOptions } from '../engine/faceDow
 import { turnFaceUpError } from '../engine/faceDownAction';
 import { foretellActionError } from '../engine/foretell';
 import { plotActionError } from '../engine/plot';
+import { buybackCostOf } from '../engine/buyback';
 import { compiledSpellTargetSpec, dashCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf } from '../engine/abilities';
 import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
@@ -383,6 +384,11 @@ export const validateAiAction = (state, action) => {
         if (action.giftPromised !== false && !giftRecipients(state, 'ai').includes(action.giftPromised))
           return { ok: false, reason: `CAST_SPELL: a gift can only be promised to a live opponent (${giftRecipients(state, 'ai').join(', ')}).`, action };
         card = { ...card, giftPromised: action.giftPromised };
+      }
+      // EDHREC cluster 214 — buyback: only a card that prints a mana buyback cost.
+      if (action.buyback) {
+        if (!buybackCostOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no buyback cost.`, action };
+        card = { ...card, buyback: true };
       }
       // EDHREC cluster 58 — dash: only a card that prints it, never over a free
       // permission; the stamp rides the card so the applier charges the dash cost.

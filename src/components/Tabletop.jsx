@@ -33,6 +33,7 @@ import {faceDownCastOf,faceDownObject,faceUpOptions,FACE_DOWN_CAST_COST} from '.
 import {turnFaceUp,turnFaceUpError,payableFaceUpOptions,turnFaceUpPayment} from '../engine/faceDownAction';
 import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COST} from '../engine/foretell';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
+import {buybackCostOf} from '../engine/buyback';
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import CardWidget from './CardWidget';
@@ -4757,7 +4758,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (card && !card.isTrigger && !card.isAbility && !card.isCopy && card.typeLine !== "Triggered Ability" && card.typeLine !== "Activated Ability") {
         // EDHREC cluster 129 — an Adventure (Fertile Footsteps) goes on an adventure.
         const filed = resolvedSpellFiling(card, 'player', { exileOnResolve: !!librarySearch.exileOnResolve });
-        const fileKey = filed.zone === 'Exile' ? 'playerExile' : 'playerGraveyard';
+        const fileKey = filed.zone === 'Exile' ? 'playerExile' : filed.zone === 'Hand' ? 'playerHand' : 'playerGraveyard';
         updated[fileKey] = [...(updated[fileKey] || []), filed.card];
         logs.push(filed.line);
       } else if (card?.isCopy) {
@@ -5503,7 +5504,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         logs.push(`[Stack Resolve] The copy of "${card.name}" resolves and ceases to exist.`);
       } else {
         const filed = resolvedSpellFiling(card, 'player', { exileOnResolve: !!brainstormState?.resolveItem?.exileOnResolve });
-        const fileKey = filed.zone === 'Exile' ? 'playerExile' : 'playerGraveyard';
+        const fileKey = filed.zone === 'Exile' ? 'playerExile' : filed.zone === 'Hand' ? 'playerHand' : 'playerGraveyard';
         updated[fileKey] = [...(updated[fileKey] || []), filed.card];
         logs.push(filed.line);
       }
@@ -5791,6 +5792,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // EDHREC cluster 212 — "if this spell was cast from exile / was foretold",
     // read off the spell at resolution; restoreCastFace strips both.
     delete castCard.castFromExile; delete castCard.foretold;
+    // EDHREC cluster 214 — the buyback paid for THIS cast rides the spell.
+    delete castCard.castBuyback; if (card.buyback) castCard.castBuyback = true; delete castCard.buyback;
     if (seatsOf(gameStateRef.current).some(s => (gameStateRef.current[zoneKey(s, 'Exile')] || []).some(c => c.instanceId === card.instanceId))) castCard.castFromExile = true;
     if (card.castPermission?.foretell) castCard.foretold = true;
     // EDHREC cluster 129 — the face question's answer rode the card in; the
@@ -6038,7 +6041,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const targetName = chosenModes
           ? ((modeTargets || []).map(t => `"${nameOf(t.targetId)}"`).join(', ') || null)
           : (targetCardId ? `"${nameOf(targetCardId)}"` : null);
-        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked ? ' [Kicked]' : ''}${card.dashed ? ' [Dash]' : ''}${card.warped ? ' [Warp]' : ''}${card.pitched ? ' [Alternative cost]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
+        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked ? ' [Kicked]' : ''}${card.dashed ? ' [Dash]' : ''}${card.buyback ? ' [Buyback]' : ''}${card.warped ? ' [Warp]' : ''}${card.pitched ? ' [Alternative cost]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
         const flash=requiredFlashCost(card,prev,'player');
         if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
       }
@@ -6237,6 +6240,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           setEvokeChoice({ keyword: 'impending', card, isKicked, explicitTargetId, addlChoice, cost: imp.cost, count: imp.count });
           return;
         }
+      }
+    }
+
+    // EDHREC cluster 214 — buyback: an additional cost, asked like kicker and
+    // only when the spell and the buyback together can be paid.
+    {
+      const bb = buybackCostOf(card);
+      if (!graveAlternative && bb && card.buyback === undefined && !isOverloaded && !card.castFaceDown) {
+        const live = gameStateRef.current || gameState;
+        const both = solveManaPayment(effectiveCost(card, addCosts(freeOption ? parseManaCost('') : parseManaCost(card.manaCost), parseManaCost(bb)), live, 'player'),
+          live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
+        if (both.ok) { setEvokeChoice({ keyword: 'buyback', card, isKicked, explicitTargetId, addlChoice, cost: parseManaCost(bb) }); return; }
       }
     }
 
@@ -6630,6 +6645,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const kicker = getKickerCost(card);
       if (kicker) cost = addCosts(cost, kicker);
     }
+    // EDHREC cluster 214 — buyback is additional, like kicker.
+    if (card.buyback && buybackCostOf(card)) cost = addCosts(cost, parseManaCost(buybackCostOf(card)));
     // 0.6.2 G5 — squad payments are ADDITIONAL, like kicker, so they are added
     // before the cost reducers below discount the whole thing.
     // 0.7.19 — multikicker payments are additional in exactly the same way,
@@ -7920,7 +7937,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             const wrapper = card.isTrigger || card.isAbility;
             // EDHREC cluster 129 — an Adventure goes on an adventure instead.
             const filed = wrapper || card.isCopy ? null : resolvedSpellFiling(card, itemToResolve.controller, { exileOnResolve: !!itemToResolve.exileOnResolve });
-            const fileKey = filed?.zone === 'Exile' ? graveKey.replace(/Graveyard$/, 'Exile') : graveKey;
+            const fileKey = filed?.zone === 'Exile' ? graveKey.replace(/Graveyard$/, 'Exile') : filed?.zone === 'Hand' ? graveKey.replace(/Graveyard$/, 'Hand') : graveKey;
             return {
               ...prev,
               stack: newStack,
@@ -8036,7 +8053,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               : { ...prev, stack: newStack };
             // EDHREC cluster 129 — an Adventure goes on an adventure instead.
             const chooseFiled = binned ? resolvedSpellFiling(card, itemToResolve.controller, { exileOnResolve: !!itemToResolve.exileOnResolve }) : null;
-            const chooseFileKey = chooseFiled?.zone === 'Exile' ? chooseGraveKey.replace(/Graveyard$/, 'Exile') : chooseGraveKey;
+            const chooseFileKey = chooseFiled?.zone === 'Exile' ? chooseGraveKey.replace(/Graveyard$/, 'Exile') : chooseFiled?.zone === 'Hand' ? chooseGraveKey.replace(/Graveyard$/, 'Hand') : chooseGraveKey;
             return {
               ...chooseBase,
               isBrainstorming: true,
@@ -12927,7 +12944,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         </div>
       )}
 
-      {evokeChoice && (
+      {/* EDHREC cluster 214 — buyback, an additional cost (not an alternative one). */}
+      {evokeChoice?.keyword === 'buyback' && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 2500, background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit' }}>
+          <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', maxWidth: '420px', border: '1px solid rgba(56,189,248,0.3)' }}>
+            <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>{evokeChoice.card.name}</div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
+              Pay <strong style={{ color: '#38bdf8' }}>buyback {formatManaCost(evokeChoice.cost)}</strong> as well? If you do, it returns to your hand as it resolves.
+            </div>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+              <button id="btn-buyback-pay" className="btn-primary" style={{ fontSize: '0.72rem', padding: '8px 16px' }}
+                onClick={() => { const c = evokeChoice; setEvokeChoice(null); executeCastSpell({ ...c.card, buyback: true }, c.isKicked, c.explicitTargetId, c.addlChoice); }}>
+                Pay buyback
+              </button>
+              <button id="btn-buyback-skip" className="btn-secondary" style={{ fontSize: '0.72rem', padding: '8px 16px' }}
+                onClick={() => { const c = evokeChoice; setEvokeChoice(null); executeCastSpell({ ...c.card, buyback: false }, c.isKicked, c.explicitTargetId, c.addlChoice); }}>
+                Cast without buyback
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {evokeChoice && evokeChoice.keyword !== 'buyback' && (
         <div style={{
           position: 'fixed', inset: 0, zIndex: 2500,
           background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
