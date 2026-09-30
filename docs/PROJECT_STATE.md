@@ -1,5 +1,25 @@
 # ChuckleMagic — Project State
 
+**Release 0.46.0 — Elements and Encores (2026-09-30).** [The release
+notes](milestones/elements-and-encores-0460.md): clusters 214 (buyback), 215
+(monstrosity), 216 (earthbend and airbend), 217 (firebending and waterbend
+costs) and 218 (blitz and encore) — eight keyword mechanics that were unread,
+about 250 cards. Validation: 13,319 passing tests plus one expected failure
+across 745 files. All five browser flows pass; every cluster's four-seat
+Practice game passed with zero stalls or validator refusals. Lint has no
+errors and two existing hook warnings; build and included-precon checks pass.
+All four coverage comparisons have no card or ability regressions. The fixed
+top 1,000 has 988/1,000 executable buckets and 1,808/1,823 served rows; the
+top 3,000 has 2,659/3,000 and 5,238/5,907; the presets 546/553 and 986/993;
+the supplied corpus 298/310 and 546/584. Publication status is in
+release/STATUS-0.46.0.md.
+
+Continue with five clusters per release; the next batch is 219–223.
+Candidate wholly-unread mechanics by Commander-legal card count: soulbond
+(25), disturb (25), modular (24), devour (23), reconfigure (17) and cipher
+(15), then waterbend as an additional cost and the bending payoffs.
+Arbitrary legal Commander deck support remains in progress.
+
 **Development checkpoint after 0.45.0: cluster 218 — blitz and encore
 (2026-09-30).** [The milestone](milestones/edhrec-blitz-encore-218.md): a
 blitzed creature has haste, is sacrificed at the next end step and draws a

@@ -1,14 +1,14 @@
 # EDHREC gap audit
 
-The latest [0.45.0 audit](milestones/masks-and-madness-0450.md) covers clusters
-209–213: face-down creatures, manifest and cloak, madness, foretell and plot.
-The fixed top 1,000 now has 1,808/1,823 served rows and 988/1,000 executable
-buckets (Reality Shift is served). Twelve cards still have unserved rows. The
-historical inventory below is the cluster 148 checkpoint; use a fresh coverage
-report to select the next batch, 214–218. A top-5,000 survey
-(`coverage-report --top 5000`) and whole-pool keyword counts are the better
-guide past the top 1,000: wholly unread keyword mechanics block every card
-that prints them.
+The latest [0.46.0 audit](milestones/elements-and-encores-0460.md) covers
+clusters 214–218: buyback, monstrosity, earthbend and airbend, firebending and
+waterbend costs, blitz and encore. The fixed top 1,000 is unchanged at
+1,808/1,823 served rows and 988/1,000 executable buckets; twelve cards still
+have unserved rows. The historical inventory below is the cluster 148
+checkpoint; use a fresh coverage report to select the next batch, 219–223. A
+top-5,000 survey (`coverage-report --top 5000`) and whole-pool keyword counts
+are the better guide past the top 1,000: wholly unread keyword mechanics block
+every card that prints them.
 
 ## Historical inventory after cluster 148
 
