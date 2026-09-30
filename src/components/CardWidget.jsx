@@ -324,6 +324,14 @@ export default function CardWidget({
             EARTHBENT
           </div>
         )}
+        {/* EDHREC cluster 223 — a soulbond pair. */}
+        {zone==='battlefield'&&card.pairedWith&&(
+          <div data-paired={card.pairedWith.id} title="Paired (soulbond): the pair's grants apply to both creatures while you control both."
+            style={{position:'absolute',right:4,bottom:24,padding:'1px 5px',borderRadius:6,background:'rgba(8,30,40,.95)',
+              border:'1px solid #22d3ee',color:'#cffafe',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
+            PAIRED
+          </div>
+        )}
         {/* EDHREC cluster 131 — the seat's Ring-bearer. */}
         {zone==='battlefield'&&isRingBearer(card,seat)&&(
           <div data-ring-bearer={card.ringBearer.controller} title="Ring-bearer: it carries the Ring's abilities for its controller."

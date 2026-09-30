@@ -41,6 +41,7 @@ import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
+import { sweepSoulbondPairs } from './soulbond';
 import { sweepDeadPlaneswalkers } from './planeswalkers';
 import { sweepFinishedSagas } from './sagas';
 import { ownerOf, revertControlWhere } from './ownership';
@@ -592,8 +593,10 @@ export const runStateBasedActions = (state,ctx={}) => {
     updated = sagas.state;
     const aurasSwept = sweepOrphanedAuras(updated,ctx);
     const equipSwept = sweepOrphanedEquipment(aurasSwept);
-    const attachmentsChanged = aurasSwept !== updated || equipSwept !== aurasSwept;
-    updated = equipSwept;
+    // EDHREC cluster 223 — a soulbond pair that no longer holds is unpaired.
+    const pairsSwept = sweepSoulbondPairs(equipSwept);
+    const attachmentsChanged = aurasSwept !== updated || equipSwept !== aurasSwept || pairsSwept !== equipSwept;
+    updated = pairsSwept;
     // 2D / CR 800.4a — the loss check and the departure it entails, after
     // the other state-based actions of this pass (CR 704.3: they happen
     // together; leaving follows losing). A departure empties fields and

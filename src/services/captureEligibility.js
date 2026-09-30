@@ -993,6 +993,15 @@ const knownRequest = (state, key, request) => {
     // EDHREC cluster 210 — manifest dread's pick: the saved look is still this
     // seat's library top, the stack item still prints manifest dread, and the
     // count left is within what it prints.
+    // EDHREC cluster 223 — soulbond's pairing: the saved trigger is still on
+    // the stack, and every offered creature is still on its controller's side.
+    if(request.resumeKey==='soulbond'){
+      const item=stackItem(data?.item?.instanceId),field=state[request.controller+'Battlefield']||[];
+      return !!item&&item.card?.ability?.effects?.[0]?.kind==='soulbondPair'&&item.controller===request.controller&&human(request.who)&&
+        request.who===request.controller&&request.audience===request.controller&&request.kind==='cards'&&choiceCards(request)&&
+        request.min===0&&request.max===1&&request.cards.length>0&&request.cards.every(c=>field.some(f=>f.instanceId===c.instanceId))&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
     if(request.resumeKey==='manifestDread'){
       const item=stackItem(data?.item?.instanceId),library=state[request.controller+'Library']||[],ids=data?.ids;
       const shape=item&&(item.card?.ability?[item.card.ability]:compiledSpellEffects(item.card))

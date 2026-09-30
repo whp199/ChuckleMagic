@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.46.0: cluster 223 — soulbond
+(2026-09-30).** [The milestone](milestones/edhrec-soulbond-223.md): soulbond
+pairs a creature with another unpaired creature as either enters (the human
+chooses), unpairs when the pair no longer holds, and applies the pair's
+keyword, power/toughness and quoted activated grants to both. 13,360 passing
+tests plus one expected failure across 750 files; the browser drive and a
+four-seat Practice game (180 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.47.0.
+
 **Development checkpoint after 0.46.0: cluster 222 — disturb
 (2026-09-30).** [The milestone](milestones/edhrec-disturb-222.md): a disturb
 card is cast from its owner's graveyard as its back face, transformed, for

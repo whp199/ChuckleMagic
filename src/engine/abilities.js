@@ -1135,7 +1135,8 @@ export const hostQuoteDeliverable = (quote) => {
 // served when it compiles whole as the permanent that is given it.
 export const activatedQuoteServed = (quote) => {
   const q = String(quote || '').trim().replace(/\.?$/, '.');
-  if (!/^\{[^}]+\}(?:,\s*\{[^}]+\})*: (?!add\b)/i.test(q)) return false;
+  // EDHREC cluster 223 — a symbol run ("{1}{U}: …") as well as a comma list.
+  if (!/^\{[^}]+\}(?:,?\s*\{[^}]+\})*: (?!add\b)/i.test(q)) return false;
   const abilities = compilePrintedAbilities({ instanceId: 'grant_quote_probe', name: 'Probe', typeLine: 'Creature', rulesText: q, keywords: [] });
   return abilities.length === 1 && abilities[0].kind === 'activated' && (abilities[0].effects || []).length > 0 &&
     abilities[0].effects.every(e => e.kind !== 'unparsed') && (abilities[0].costs || []).every(c => c.kind !== 'unparsed');
@@ -7223,9 +7224,13 @@ const parseSentence = (sentence, depth = 0) => {
   // transformed under its owner's control" (Sheoldred; Fable of the
   // Mirror-Breaker's chapter III "under your control"). The subject must name
   // the card itself (ownGrants), so no targeted blink reads as this.
-  const exileReturn = sentence.match(/^exile (.+?), then return it to the battlefield transformed under (its owner['’]s|your) control\.?$/i);
-  if (exileReturn) return [{ kind: 'exileReturnSelf', subjectName: exileReturn[1], transformed: true,
-    control: /^your$/i.test(exileReturn[2]) ? 'you' : 'owner', raw: sentence }];
+  // EDHREC cluster 223 — and untransformed: Deadeye Navigator's granted
+  // "{1}{U}: Exile this creature, then return it to the battlefield under your control."
+  // Untransformed, only the self nouns: "exile target creature you control,
+  // then return it …" is a targeted blink (Y'shtola Rhul), not this.
+  const exileReturn = sentence.match(/^exile (.+?), then return it to the battlefield( transformed)? under (its owner['’]s|your) control\.?$/i);
+  if (exileReturn && (exileReturn[2] || /^(?:this (?:creature|permanent|artifact)|~)$/i.test(exileReturn[1]))) return [{ kind: 'exileReturnSelf', subjectName: exileReturn[1], transformed: !!exileReturn[2],
+    control: /^your$/i.test(exileReturn[3]) ? 'you' : 'owner', raw: sentence }];
   if (/^Ferocious — /i.test(sentence)) return parseSentence(sentence.replace(/^Ferocious — /i, ''), depth + 1);
   // Deck D — the noun phrase grew a closed adjective slot and a scope tail:
   // "each NONLEGENDARY creature" (Piru, the Volatile's death trigger), "each
@@ -9413,6 +9418,14 @@ const classifyClause = (clause, card, index) => {
     effectText:'That creature gets +1/+1 until end of turn.',costs:[],effects:[{kind:'attackAlonePump',power:1,toughness:1}],confidence:'exact'};
   if(/^prowess\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'prowess',trigger:'Whenever you cast a noncreature spell',
     effectText:'This creature gets +1/+1 until end of turn.',costs:[],effects:[{kind:'selfPump',power:1,toughness:1}],confidence:'exact'};
+  // EDHREC cluster 223 — soulbond's two triggers: this creature entering,
+  // and another creature you control entering (engine/soulbond.js).
+  if(/^soulbond\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'soulbond',trigger:'When this creature enters',costs:[],
+    effectText:'you may pair this creature with another unpaired creature you control',interveningIf:{kind:'soulbondSelf'},
+    effects:[{kind:'soulbondPair',mode:'self'}],confidence:'exact'};
+  if(/^soulbond other$/i.test(clause))return {...base,raw:'Soulbond',kind:'triggered',keyword:'soulbond',trigger:'Whenever another creature you control enters',costs:[],
+    effectText:'you may pair that creature with this creature',interveningIf:{kind:'soulbondOther'},
+    effects:[{kind:'soulbondPair',mode:'other'}],confidence:'exact'};
   // EDHREC cluster 220 — Modular N: "This enters with N +1/+1 counters on it
   // (seeded from the reminder, mutations.js seedEnterCounters). When it dies,
   // you may put its +1/+1 counters on target artifact creature." The count is
@@ -11021,6 +11034,8 @@ const compilePrintedAbilities = (card) => {
     // Dead, Necromancy): the entry that returns the card, then "When this
     // Aura leaves the battlefield, that creature's controller sacrifices it."
     // Split so the leave clause compiles as its own trigger.
+    // EDHREC cluster 223 — "Soulbond" is two triggers (engine/soulbond.js).
+    if(/^soulbond\.?$/i.test(clause.replace(/\s*\([^)]*\)\s*$/,'').trim()))return [clause,'Soulbond other'];
     // EDHREC cluster 219 — "Reconfigure {2}" is two abilities: attach and unattach.
     const reconfigure=clause.replace(/\s*\([^)]*\)\s*$/,'').trim().match(/^reconfigure\s*[—-]?\s*((?:\{[^}]+\}\s*)+)\.?$/i);
     if(reconfigure)return [clause,`Reconfigure unattach ${reconfigure[1].trim()}`];
@@ -11743,6 +11758,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  */
 const RUNG_ONLY_EFFECT_KINDS = [
   'enchantedAttackReward',
+  // EDHREC cluster 223 — soulbond's pairing (engine/soulbond.js).
+  'soulbondPair',
   // EDHREC cluster 210 — manifest dread's look-and-choose (engine/manifest.js).
   'manifestDread',
   'putSubtypeLife',
@@ -13957,6 +13974,8 @@ export const decisionServedTrigger = (ability) => {
   if (enchantedAttackReward(ability)) return true;
   // EDHREC cluster 210 — manifest dread (engine/manifest.js).
   if (ability?.effects?.length === 1 && ability.effects[0].kind === 'manifestDread') return true;
+  // EDHREC cluster 223 — soulbond's pairing.
+  if (ability?.effects?.length === 1 && ability.effects[0].kind === 'soulbondPair') return true;
   if (ability?.keyword === 'myriad') return true;
   // EDHREC cluster 141 — "that much" of an event that carries no number
   // (Ingenious Artillerist) is served by no rung, whatever its shape.

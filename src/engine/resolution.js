@@ -69,6 +69,7 @@ import {apnapSort} from './seats';
 import {resolveUndying} from './undying';
 import {resolveEarthbendReturn} from './earthbendReturn';
 import {resolveBlitzDraw} from './blitz';
+import {resolveSoulbond} from './soulbond';
 import {graveyardVariableCandidates} from './graveyardVariable';
 import {effectiveTypeLine} from './replacements';
 import {defenderOf} from './attackers';
@@ -2256,6 +2257,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
   if(card.isTrigger&&card.keywordReturn?.kind==='earthbend')return resolveEarthbendReturn(state,item,ctx);
   if(card.isTrigger&&card.blitzDraw)return resolveBlitzDraw(state,item,ctx);
+  // EDHREC cluster 223 — soulbond's pairing.
+  if(card.isTrigger&&card.ability?.effects?.length===1&&card.ability.effects[0].kind==='soulbondPair')return resolveSoulbond(state,item,ctx);
   if(card.isTrigger&&card.grantedTap?.kind==='hauntedOne')return {handled:true,
     state:applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),
       logHistory:[...state.logHistory,`[Trigger] "${card.name}" grants +2/+0 and undying until end of turn.`]},hauntedOneMutations(state,item),item.controller,ctx)};

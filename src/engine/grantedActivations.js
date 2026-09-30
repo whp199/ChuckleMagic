@@ -17,7 +17,8 @@
 // (attachedDamageAbility.js); this reader skips it so nothing is granted twice.
 import { attachedDamageAbility } from './attachedDamageAbility';
 
-const COST = String.raw`\{[^}]+\}(?:,\s*\{[^}]+\})*`;
+// EDHREC cluster 223 — a run of symbols too ("{1}{U}: …", Deadeye Navigator), not only a comma list.
+const COST = String.raw`\{[^}]+\}(?:,?\s*\{[^}]+\})*`;
 const ACTIVATED_QUOTE = new RegExp(String.raw`^(${COST}): (?!add\b)(.+)$`, 'i');
 const clean = line => String(line || '').replace(/[“”]/g, '"').replace(/\([^)]*\)/g, '').trim();
 const quotesOf = text => [...text.matchAll(/"([^"]+)"/g)].map(m => m[1].trim().replace(/\.?$/, '.'));

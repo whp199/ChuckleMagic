@@ -64,6 +64,8 @@ describe('devour', () => {
     const asked = drain(act(s, 'player', { type: 'CAST_SPELL', cardId: myco.instanceId }));
     const restored = await loadScenario(JSON.parse(JSON.stringify(toScenario(asked, { mode: 'capture' }))));
     expect(restored.state.pendingAsEntersChoice?.kind).toBe('devour');
+    const { canRestorePendingRequests } = await import('../../services/captureEligibility');
+    expect(canRestorePendingRequests(asked)).toBe(true);
     const t = fourSeatState({ activePlayer: 'ai', priorityPlayer: 'ai', currentPhase: 'main1' });
     const sire = card('Famished Worldsire', 'ai');
     t.aiHand = [sire]; t.aiBattlefield = [card('Forest', 'ai'), card('Forest', 'ai'), token('ai')];

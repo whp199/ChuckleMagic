@@ -1,3 +1,4 @@
+import {soulbondConditionHolds} from './soulbondShape';
 import { eventAmountOf, attackDeclarationOf, qualifyingAttacks } from './eventAmount';
 import {HOST_DEPARTURE_RETURN} from './departureReturnShape';
 import { cardColors } from './colors';
@@ -482,6 +483,9 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   if(ability.interveningIf.kind==='sourceHasCounters')return Object.keys(normalizeCounters(sourceForCondition(ctx))).length>0;
   if(ability.interveningIf.kind==='sourceCounters')return (normalizeCounters(sourceForCondition(ctx))[ability.interveningIf.counterType]||0)>=ability.interveningIf.min;
   if(ability.interveningIf.kind==='boardTrigger')return boardTriggerConditionHolds(ability.interveningIf.condition,ctx,ability.interveningIf.params);
+  // EDHREC cluster 223 — soulbond: both unpaired, and a partner to take.
+  if(ability.interveningIf.kind==='soulbondSelf'||ability.interveningIf.kind==='soulbondOther')
+    return !!ctx.state&&soulbondConditionHolds(ctx.state,ctx.sourceCard,ctx.controller,ability.interveningIf.kind==='soulbondSelf'?'self':'other',ctx.subject);
   if(['graft','evolve'].includes(ability.interveningIf.kind)){
     const original=ctx.sourceCard,found=findPermanent(ctx.state,original?.instanceId);
     const source=found&&!found.card.phasedOut&&(found.card.enteredAt??null)===(original?.enteredAt??null)?found.card:null;

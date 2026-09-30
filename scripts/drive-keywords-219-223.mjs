@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster219';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-219-223', fixtures: ['edhrec-reconfigure-219', 'edhrec-modular-220', 'edhrec-devour-221', 'edhrec-disturb-222'] });
+const t = await openTable({ scenario: 'keywords-219-223', fixtures: ['edhrec-reconfigure-219', 'edhrec-modular-220', 'edhrec-devour-221', 'edhrec-disturb-222', 'edhrec-soulbond-223'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
@@ -89,4 +89,25 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerGraveyard.some(c => /Lunarch/.test(c.name)), false);
   console.log('PASS 222: a graveyard Lunarch Veteran is cast for its disturb cost as Luminous Phantom, transformed; destroyed, it is exiled instead of going to the graveyard.');
+
+  // 223 — Silverblade Paladin enters: the soulbond choice (restored from a
+  // capture mid-choice) pairs it with the Grizzly Bears, and both have double
+  // strike; the Bears dying unpairs it.
+  await t.load({ hand: ['Silverblade Paladin', 'Murder'], battlefield: ['Grizzly Bears', 'Llanowar Elves', ...Array(3).fill('Plains'), ...Array(3).fill('Swamp')], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Silverblade Paladin')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='soulbond'`, 'the soulbond choice');
+  await restore('soulbond-choice'); await shot('223-soulbond-choice');
+  s = await t.raw();
+  const bearsId = s.pendingResolutionChoice.cards.find(c => c.name === 'Grizzly Bears').instanceId;
+  await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(bearsId)}).click();`);
+  await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.find(c=>c.name==='Silverblade Paladin')?.pairedWith?.id===${JSON.stringify(bearsId)}`, 'the pair');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').pairedWith?.id, s.playerBattlefield.find(c => c.name === 'Silverblade Paladin').instanceId);
+  await t.act("cast('Murder')");
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Grizzly Bears')`, 'the Bears die');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Silverblade Paladin').pairedWith, undefined, 'unpaired');
+  console.log('PASS 223: Silverblade Paladin\'s soulbond choice (kept by a capture) pairs it with the Grizzly Bears; the Bears dying unpairs it.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

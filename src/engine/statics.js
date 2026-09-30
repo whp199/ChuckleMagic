@@ -26,6 +26,7 @@ import {LANDWALK_KEYWORDS,conditionalCombatRestriction} from './evasion';
 import {winLossRestrictionOf} from './winLossShape';
 import {damageTokenGrant} from './damageTokenShape';
 import {attachedActivatedGrantsOf,classActivatedGrantOf,classGrantReaches} from './grantedActivations';
+import {pairGrantSentence} from './soulbondGrant';
 import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 // Continuous-effects statics layer (0.2.2 Q2). computeStatics scans every
 // seat's battlefield and derives per-card { powerDelta, toughnessDelta,
@@ -1377,6 +1378,21 @@ const COND_ATTACH =
  * A condition this vocabulary does not recognise emits NOTHING: the sentence is
  * dropped, not converted, so the grant simply does not happen.
  */
+// EDHREC cluster 223 — the virtual attachment sources of this field's soulbond
+// pairs: for each paired creature with a pair grant, one source "attached" to
+// it carrying the grant sentences in the attachment form.
+const pairGrantSources = (field) => (field || []).flatMap(source => {
+  if (!source?.pairedWith || source.phasedOut) return [];
+  const partner = field.find(c => c.instanceId === source.pairedWith.id && (c.enteredAt ?? null) === (source.pairedWith.enteredAt ?? null) &&
+    c.pairedWith?.id === source.instanceId && !c.phasedOut);
+  if (!partner) return [];
+  const sentences = String(source.rulesText || '').split('\n').map(pairGrantSentence).filter(Boolean);
+  if (!sentences.length) return [];
+  const text = sentences.join('\n');
+  return [source, partner].map((host, i) => ({ ...source, instanceId: `${source.instanceId}#pair${i}`, attachedTo: host.instanceId,
+    rulesText: text, keywords: [], pairGrantOf: source.instanceId }));
+});
+
 const attachGrantSentences = (source, host, state) => {
   const out = [];
   attachClauses(source).forEach(sentence => {
@@ -2278,7 +2294,10 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     }
 
     // ---- Attached auras / equipment on this side ----
-    field.forEach(source => {
+    // EDHREC cluster 223 — and a soulbond pair's grants, read as attachment
+    // grants on BOTH creatures (engine/soulbondGrant.js): one virtual source
+    // per paired creature, carrying only the rewritten sentences.
+    [...field, ...pairGrantSources(field)].forEach(source => {
       if (!source.attachedTo || source.phasedOut) return;
       // 0.6.3 — the host is found across BOTH battlefields, not just this one.
       // auras.js:49 picks its host from either side (that is what "Enchant
@@ -2740,6 +2759,14 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     };
     for(const {card:source,side} of everyone){
       if(source.phasedOut||out.get(source.instanceId)?.losesAbilities)continue;
+      // EDHREC cluster 223 — a soulbond pair's quoted activated grants reach
+      // both creatures while they are paired.
+      const partnerRef=source.pairedWith,partner=partnerRef&&everyone.find(e=>e.card.instanceId===partnerRef.id&&(e.card.enteredAt??null)===(partnerRef.enteredAt??null)&&e.card.pairedWith?.id===source.instanceId)?.card;
+      if(partner)String(source.rulesText||'').split('\n').forEach((line,lineIndex)=>{
+        const sentence=pairGrantSentence(line);
+        if(!sentence)return;
+        attachedActivatedGrantsOf(sentence).forEach((quote,q)=>{stamp(source,source,quote,lineIndex*10+q,'paired');stamp(source,partner,quote,lineIndex*10+q,'paired');});
+      });
       for(const [lineIndex,line] of String(source.rulesText||'').split('\n').entries()){
         if(source.attachedTo){
           const host=everyone.find(e=>e.card.instanceId===source.attachedTo)?.card;
@@ -4658,6 +4685,10 @@ const wholeKeywordTail = tail => {
 export const staticClauseServed = (card, sentence) => {
   const s = String(sentence || '').trim();
   if (!s || !card) return false;
+  // EDHREC cluster 223 — a soulbond pair grant is served as the attachment
+  // grant it is read as; a quoted TRIGGER is not delivered to a pair.
+  const pair = pairGrantSentence(s);
+  if (pair) return !/"\s*(?:whenever|when|at)\b/i.test(pair) && staticClauseServed({ ...card, typeLine: 'Artifact — Equipment', rulesText: pair }, pair);
   if (targetLifeClause(card, s) !== null || skipDrawStepClause(s)) return true;
   if(boastTwiceClause(s)||boastDiscountClause(s))return true;
   if(equipGrantOf(s)||instantEquipOf(s)||riotGrantOf(s)||everyCreatureTypeGrantOf(s)||creatureLandGrantOf(s))return true;
