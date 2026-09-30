@@ -39,6 +39,7 @@ import { soleCounterUnlessPay } from '../engine/counterTax';
 import { graveyardVariablePicks } from '../engine/graveyardVariable';
 import { fixedTargetLegal, fixedTargetCandidates } from '../engine/fixedTargets';
 import { fixedSpellTargetSpec, handActivatableAbilities, triggerTargetSpec } from '../engine/abilities';
+import { permissionCastCost } from '../engine/castPermissionCost';
 import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTargets';
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
@@ -421,7 +422,9 @@ const heldForResponse = (card) => {
 // 0.8.5 S19 — Oko's two aimed abilities join the list; both are aimed by policy.
 // EDHREC cluster 152 — 'gainControl': a steal (Captivating Vampire, Kellogg)
 // aimed by aiSingleTargetFor at an opponent's best creature, held without one.
-const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection','fight','libraryDig','gainControl']);
+const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage', 'pump', 'equip', 'becomeVanillaCreature', 'exchangeControl', 'returnSelfFromGraveyard','unearth','embalm','eternalize','librarySelection','fight','libraryDig','gainControl',
+  // EDHREC cluster 216 — a land made a creature with counters.
+  'earthbend']);
 
 // EDHREC cluster 136 — what transforming is worth: a creature face that hits
 // harder than this one (a land counts as power 0). Never a Saga face, whose
@@ -646,6 +649,8 @@ const abilityValue = (ability,state,source) => {
     }
     return back > lost ? 6 : 0;
   }
+  // EDHREC cluster 215 — monstrosity does nothing once the creature is monstrous.
+  if (kinds.includes('monstrosity')) return source?.monstrous ? 0 : 4;
   if (!kinds.some(k => WANTED.has(k))) return 0;
   // Prefer cheap, repeatable value; deprioritise anything that costs cards.
   const cost = (ability.costs || []);
@@ -1055,7 +1060,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       .filter(c => resolutionCardId || !held(c))
       // EDHREC cluster 211 — a resolution window's alternative cost (madness) prices the candidate.
       .forEach(c => candidates.push({ card: c, cost: castCostUnderPermission(c, gameState, 'ai',
-        effectiveCost(c, parseManaCost(resolutionCastCost(gameState, c, 'ai') ?? (c.castPermission.free ? '' : c.castPermission.foretell || c.manaCost)), gameState, 'ai')) }));
+        effectiveCost(c, parseManaCost(resolutionCastCost(gameState, c, 'ai') ?? (c.castPermission.free ? '' : permissionCastCost(c) || c.manaCost)), gameState, 'ai')) }));
     if (resolutionCardId && gameState.pendingResolutionCast?.sourceZone==='Graveyard')
       resolutionCastCandidates(gameState).forEach(card=>candidates.push({card,cost:effectiveCost(card,parseManaCost(''),gameState,'ai')}));
     // EDHREC cluster 129 — a modal double-faced commander (or an adventurer)

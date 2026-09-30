@@ -67,6 +67,7 @@ import {sharedDrawShape,sharedDrawTargetSpec} from './sharedDrawShape';
 import {discardDrawShape,resolveDiscardDraw} from './discardDraw';
 import {apnapSort} from './seats';
 import {resolveUndying} from './undying';
+import {resolveEarthbendReturn} from './earthbendReturn';
 import {graveyardVariableCandidates} from './graveyardVariable';
 import {effectiveTypeLine} from './replacements';
 import {defenderOf} from './attackers';
@@ -2243,6 +2244,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     }
   }
   if(card.isTrigger&&card.keywordReturn?.kind==='undying')return resolveUndying(state,item,ctx);
+  if(card.isTrigger&&card.keywordReturn?.kind==='earthbend')return resolveEarthbendReturn(state,item,ctx);
   if(card.isTrigger&&card.grantedTap?.kind==='hauntedOne')return {handled:true,
     state:applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==item.instanceId),
       logHistory:[...state.logHistory,`[Trigger] "${card.name}" grants +2/+0 and undying until end of turn.`]},hauntedOneMutations(state,item),item.controller,ctx)};

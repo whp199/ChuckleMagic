@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.45.0: cluster 216 — earthbend and airbend
+(2026-09-30).** [The milestone](milestones/edhrec-bending-216.md): earthbend
+makes a land you control a 0/0 land creature with haste and counters that
+returns tapped when it dies or is exiled; airbend exiles a permanent and lets
+its owner cast it for {2}. 13,290 passing tests plus one expected failure
+across 743 files; the browser drive and a four-seat Practice game (68
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 217 — firebending and waterbend.
+
 **Development checkpoint after 0.45.0: cluster 215 — monstrosity
 (2026-09-30).** [The milestone](milestones/edhrec-monstrosity-215.md):
 Monstrosity N and X make the same object monstrous once, "becomes monstrous"

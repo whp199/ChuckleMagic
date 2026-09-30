@@ -519,6 +519,9 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
         if(c.castPermission.sharedSource)desc += ' Playing this card uses your one land-or-spell allowance from this shared pool for this turn. Lands use PLAY_LAND, not CAST_SPELL.';
         desc += c.castPermission.resolutionOnly ? ' Use its current resolution casting window.' : ' Normal spell timing still applies.';
       }
+      // EDHREC cluster 216 — an airbended card its owner may cast for {2}.
+      if (c.castPermission?.airbend && castableFromExile(c, gameState, 'ai'))
+        desc += ` | Airbended: cast it with CAST_SPELL (this ID) for ${c.castPermission.altCost} rather than its mana cost, with normal timing.`;
       if (compiledSpellTargetSpec(c)?.zone === 'players') {
         desc += ` | Cast target: pass targetCardId as one of these player seats: ${zoneTargetCandidates(gameState,compiledSpellTargetSpec(c),'ai').map(c=>c.instanceId).join(', ')}.`;
       }

@@ -107,6 +107,8 @@ import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
 // stamp (Oko's +1) and its restore; imports only seats.js.
 import { applyVanillaCreature, restorePrinted } from './vanilla';
+import { applyEarthbend, restoreEarthbent } from './earthbend';
+import { AIRBEND_COST } from './castPermissionCost';
 import { distinctCardTypes } from './cardTypes';
 // 0.7.10 Y4 — a leaf like temporary.js, so the applier's AI half and the
 // component's player half share ONE definition of what a pick does.
@@ -553,7 +555,9 @@ const freshOnEntry = (card) => {
   // 0.8.5 S19 — and a vanilla-creature stamp (Oko's +1) ends with the zone
   // change too (CR 400.7). The departure funnel restores it where the card
   // landed; this is the belt for any path that skipped the funnel.
-  const clean = restorePrinted(stripUntilEndOfTurn(card));
+  // EDHREC cluster 216 — and an earthbent land's stamp, restored before the
+  // until-end-of-turn sweep reads the type line it rewrote.
+  const clean = restorePrinted(stripUntilEndOfTurn(restoreEarthbent(card)));
 
   // ONLY battlefield residue. Deliberately NOT scrubbed, each with a reason
   // the suite proved: `squadCount`, `isKicked` and `xValue` are CAST-time
@@ -3850,6 +3854,15 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             logs.push(`The exiled card becomes plotted: ${labelFor(owner)} may cast it without paying its mana cost, as a sorcery, on a later turn.`);
             break;
           }
+          // EDHREC cluster 216 — airbend: "While it's exiled, its owner may cast
+          // it for {2} rather than its mana cost." Normal timing, no expiry.
+          if (mut.airbend) {
+            const owner = parseZoneKey(key).seat;
+            updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, castPermission: { by: owner, free: false,
+              altCost: AIRBEND_COST, airbend: true, sourceName: 'Airbend' } } : c);
+            logs.push(`The card is airbended: ${labelFor(owner)} may cast it for ${AIRBEND_COST} rather than its mana cost while it stays exiled.`);
+            break;
+          }
           // EDHREC cluster 119 — warp's permission: for as long as the card
           // stays exiled, from the NEXT turn on ("on a later turn").
           const whileExiled = mut.duration === 'whileExiled';
@@ -5562,6 +5575,24 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           for(const key of battlefieldKeys(updated))updated[key]=(updated[key]||[]).map(c=>ids.has(c.instanceId)&&!c.phasedOut?
             {...c,tempCharacteristics:[...(c.tempCharacteristics||[]),effect]}:c);
           logs.push(`Temporary characteristics apply to ${ids.size} permanent(s) until end of turn.`);
+          break;
+        }
+
+        // EDHREC cluster 216 — earthbend: the land becomes a 0/0 creature with
+        // haste that's still a land, for as long as it stays (engine/earthbend.js).
+        // The ability's ADD_COUNTER follows; its return rides the land.
+        case 'EARTHBEND': {
+          const timestamp = nextEffectTimestamp(updated); updated.entryOrdinal = timestamp;
+          let named = null;
+          for (const zone of battlefieldKeys(updated)) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (c.instanceId !== mut.cardId || c.phasedOut || !/\bland\b/i.test(c.typeLine || '')) return c;
+              named = c.name;
+              return applyEarthbend(c, timestamp);
+            });
+          }
+          if (named) logs.push(`"${named}" is earthbent: it becomes a 0/0 creature with haste that's still a land` +
+            `${Number(mut.amount) > 0 ? ` and gets ${mut.amount} +1/+1 counter${Number(mut.amount) === 1 ? '' : 's'}` : ''}; when it dies or is exiled, it returns to the battlefield tapped.`);
           break;
         }
 

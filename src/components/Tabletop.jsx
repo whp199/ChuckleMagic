@@ -32,6 +32,7 @@ import {suspendFromHand,suspendActionError,suspendPayment,suspendPaymentContext}
 import {faceDownCastOf,faceDownObject,faceUpOptions,FACE_DOWN_CAST_COST} from '../engine/faceDown';
 import {turnFaceUp,turnFaceUpError,payableFaceUpOptions,turnFaceUpPayment} from '../engine/faceDownAction';
 import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COST} from '../engine/foretell';
+import {permissionCastCost} from '../engine/castPermissionCost';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
 import {buybackCostOf} from '../engine/buyback';
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
@@ -6635,8 +6636,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         : card.pitched ? (pitchOf(card)?.mana || parseManaCost(''))
         : card.impended ? (impendingOf(card)?.cost || parseManaCost(card.manaCost))
         : graveOption ? graveOption.cost
-          // EDHREC cluster 212 — a foretold card cast from exile pays its foretell cost.
-          : card.castPermission?.foretell ? parseManaCost(card.castPermission.foretell)
+          // EDHREC cluster 212 — a foretold card cast from exile pays its foretell
+          // cost; cluster 216 — an airbended one pays {2}.
+          : permissionCastCost(card) ? parseManaCost(permissionCastCost(card))
           : parseManaCost(card.manaCost);
     if (graveOption) {
       toast(`${card.name} is cast from your graveyard using ${graveOption.keyword}.`, 'info');

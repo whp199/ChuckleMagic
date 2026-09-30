@@ -1,0 +1,74 @@
+// EDHREC cluster 216 — earthbend N, the Avatar keyword action: "Target land
+// you control becomes a 0/0 creature with haste that's still a land. Put N
+// +1/+1 counters on it. When it dies or is exiled, return it to the
+// battlefield tapped."
+//
+// The becoming has no duration, so it is a STAMP on the land, as Oko's Elk is
+// (vanilla.js has the reasoning: ~50 sites read `card.typeLine` directly). The
+// land keeps its name, abilities, colour and subtypes; its type line gains
+// Creature, its base power and toughness are 0/0 (layer 7b, the counters on
+// top) and it has haste. The pre-stamp values ride as `earthbentOf` and come
+// back when the object changes zones (CR 400.7): at the departure sweep
+// (modalFaces.js restoreModalFront) and on entry (mutations.js freshOnEntry).
+// `earthbentOf.at` is the effect's timestamp, read by statics.js so an older
+// base-P/T effect (an animation this turn, an Aura) does not override the 0/0;
+// `returns` counts the "when it dies or is exiled" triggers, one per earthbend
+// (engine/earthbendReturn.js).
+//
+// A leaf: modalFaces.js, statics.js and mutations.js import it.
+import {addTypesToLine} from './tokens';
+
+/** The reminder text's target, in the parser's target vocabulary. */
+export const EARTHBEND_TARGET = 'land you control';
+
+export const isEarthbent = card => !!card?.earthbentOf;
+
+const stamp = v => (v === undefined ? null : v);
+
+/**
+ * Earthbend the land. Recorded ONCE: a second earthbend keeps the first
+ * record (the printed values), refreshes the timestamp and adds a return.
+ * An until-end-of-turn animation's `original*` stamps are rewritten so the
+ * cleanup step hands back the earthbent land, not the printed one.
+ */
+export const applyEarthbend = (card, timestamp) => {
+  const had = card.earthbentOf;
+  const record = had || {
+    typeLine: String(card.originalTypeLine ?? card.typeLine ?? ''),
+    power: 'originalPower' in card ? card.originalPower : stamp(card.power),
+    toughness: 'originalToughness' in card ? card.originalToughness : stamp(card.toughness),
+    haste: !(card.permanentKeywords || []).some(k => String(k).toLowerCase() === 'haste')
+  };
+  const next = {
+    ...card,
+    typeLine: addTypesToLine(card.typeLine, ['Creature']),
+    power: 0,
+    toughness: 0,
+    permanentKeywords: [...new Set([...(card.permanentKeywords || []), 'haste'])],
+    earthbentOf: { ...record, at: timestamp, returns: (had?.returns || 0) + 1 }
+  };
+  if ('originalTypeLine' in card) next.originalTypeLine = addTypesToLine(card.originalTypeLine, ['Creature']);
+  if ('originalPower' in card) next.originalPower = 0;
+  if ('originalToughness' in card) next.originalToughness = 0;
+  return next;
+};
+
+/** The card with its pre-earthbend values back (a no-op without a stamp). */
+export const restoreEarthbent = card => {
+  const rec = card?.earthbentOf;
+  if (!rec) return card;
+  const clean = { ...card, typeLine: rec.typeLine };
+  for (const key of ['power', 'toughness']) {
+    if (rec[key] === null || rec[key] === undefined) delete clean[key];
+    else clean[key] = rec[key];
+  }
+  if (rec.haste) {
+    const kept = (card.permanentKeywords || []).filter(k => String(k).toLowerCase() !== 'haste');
+    if (kept.length) clean.permanentKeywords = kept; else delete clean.permanentKeywords;
+  }
+  delete clean.earthbentOf;
+  return clean;
+};
+
+/** The timestamp base-P/T effects older than which the 0/0 overrides. */
+export const earthbendCutoff = card => card?.earthbentOf?.at ?? -1;

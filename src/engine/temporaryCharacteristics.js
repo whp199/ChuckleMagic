@@ -20,6 +20,7 @@ export const temporaryTypeLine=(card,line,after=-1,cardTypeAfter=after,grants=[]
 };
 
 export const temporaryBaseStats=(card,record)=>{
- const cutoff=Math.max(record?.baseSetAt??-1,card?.vanillaOf?.abilityLossAt??-1);
+ // EDHREC cluster 216 — an earthbent land's 0/0 beats an older base set.
+ const cutoff=Math.max(record?.baseSetAt??-1,card?.vanillaOf?.abilityLossAt??-1,card?.earthbentOf?.at??-1);
  return (card?.tempCharacteristics||[]).filter(e=>e.timestamp>=cutoff&&Number.isFinite(e.power)&&Number.isFinite(e.toughness)).at(-1)||null;
 };

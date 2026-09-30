@@ -316,6 +316,14 @@ export default function CardWidget({
             MONSTROUS
           </div>
         )}
+        {/* EDHREC cluster 216 — an earthbent land: it returns tapped when it dies or is exiled. */}
+        {zone==='battlefield'&&card.earthbentOf&&(
+          <div data-earthbent={card.earthbentOf.returns||1} title="Earthbent: a 0/0 land creature with haste; when it dies or is exiled, it returns to the battlefield tapped."
+            style={{position:'absolute',left:4,bottom:card.monstrous?40:24,padding:'1px 5px',borderRadius:6,background:'rgba(30,24,8,.95)',
+              border:'1px solid #a3a34a',color:'#ecfccb',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
+            EARTHBENT
+          </div>
+        )}
         {/* EDHREC cluster 131 — the seat's Ring-bearer. */}
         {zone==='battlefield'&&isRingBearer(card,seat)&&(
           <div data-ring-bearer={card.ringBearer.controller} title="Ring-bearer: it carries the Ring's abilities for its controller."

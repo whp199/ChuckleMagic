@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster214';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-214-218', fixtures: ['edhrec-buyback-214', 'edhrec-monstrosity-215'] });
+const t = await openTable({ scenario: 'keywords-214-218', fixtures: ['edhrec-buyback-214', 'edhrec-monstrosity-215', 'edhrec-bending-216'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
@@ -47,4 +47,38 @@ try {
   s = await t.raw();
   assert.equal(s.playerBattlefield.find(c => c.name === 'Alpha Deathclaw').monstrous, true);
   console.log('PASS 215: Monstrosity 4 adds four counters once, the creature is badged monstrous, and its trigger destroys the chosen permanent; capture keeps it.');
+
+  // 216 — Earthbending Lesson on a Forest: a 4/4 land creature with haste,
+  // badged, kept by capture; Airbending Lesson exiles an opponent's creature
+  // with its owner's {2} permission; an airbended card of ours is cast from
+  // the ghost hand for {2}.
+  await t.load({ hand: ['Earthbending Lesson', 'Airbending Lesson'], battlefield: [...Array(4).fill('Forest'), ...Array(3).fill('Plains')], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai2: { battlefield: ['Grizzly Bears'], library: Array(6).fill('Island') } });
+  await t.act("cast('Earthbending Lesson')");
+  await t.aimAt('Forest', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.earthbentOf)`, 'Earthbending Lesson resolves');
+  s = await t.raw(); t.noFallback(s);
+  const bent = s.playerBattlefield.find(c => c.earthbentOf);
+  assert.equal(bent.counters['+1/+1'], 4);
+  assert.match(bent.typeLine, /Land Creature — Forest/);
+  assert.ok(await t.cdp.evaluate(`return !!document.querySelector('[data-earthbent]');`), 'the EARTHBENT badge');
+  await shot('216-earthbent');
+  await restore('earthbent');
+  s = await t.raw();
+  assert.equal(s.playerBattlefield.find(c => c.earthbentOf)?.counters['+1/+1'], 4, 'capture keeps the earthbent land');
+  await t.act("cast('Airbending Lesson')");
+  await t.aimAt('Grizzly Bears', 'ai2');
+  await t.progress(`!s.stack.length&&!p&&s.ai2Exile.some(c=>c.name==='Grizzly Bears'&&c.castPermission?.airbend)`, 'Airbending Lesson resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai2Exile.find(c => c.name === 'Grizzly Bears').castPermission.by, 'ai2');
+  await t.load({ battlefield: ['Plains', 'Plains', 'Plains'],
+    exile: [{ name: 'Grizzly Bears', castPermission: { by: 'player', free: false, altCost: '{2}', airbend: true, sourceName: 'Airbend' } }],
+    library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.cdp.until(`return [...document.querySelectorAll('.hand-fan-card')].some(e=>e.textContent.includes('Grizzly Bears'));`, 5000, 'the airbended card in the ghost hand');
+  await shot('216-airbended-ghost');
+  await t.act("cast('Grizzly Bears')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'Grizzly Bears resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 2, 'paid {2}, not {1}{G}');
+  console.log('PASS 216: Earthbending Lesson makes a badged 4/4 Forest creature that capture keeps; Airbending Lesson exiles an opponent\'s creature with its owner\'s {2} permission; an airbended card is cast from the ghost hand for {2}.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

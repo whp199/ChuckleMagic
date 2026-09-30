@@ -27,6 +27,7 @@ import { opponentOf, grantPriority, afterStackPush, activeForPriority } from './
 import { runStateBasedActions } from './sba';
 import { parseManaCost, solveManaPayment, getCommanderCost } from '../services/rules';
 import { activatableAbilities, graveyardActivatableAbilities, handActivatableAbilities, manaCostOf, canCastFree, triggerTargetSpec, pitchOf, pitchAvailable, castableFromExile } from './abilities';
+import { permissionCastCost } from './castPermissionCost';
 import { activationLifePaymentContext, validateCosts, manaSourcesFor } from './abilityCosts';
 import { effectiveCost, computeStatics } from './statics';
 import { getEffectTargetSpec } from './effects';
@@ -378,8 +379,9 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   const castFaces = [...castable.flatMap(card => card === top
     ? castableFacesOf(card, 'library').filter(face => canCastFromTop(state, face, side))
     : castableFacesOf(card, 'hand')),
-    // EDHREC cluster 212 — a foretold card its owner may cast now (Saw It Coming).
-    ...seatsOf(state).flatMap(seat => state[zoneKey(seat, 'Exile')] || []).filter(c => c.castPermission?.foretell && castableFromExile(c, state, side))];
+    // EDHREC cluster 212 — a foretold card its owner may cast now (Saw It Coming);
+    // cluster 216 — or an airbended one, for {2}.
+    ...seatsOf(state).flatMap(seat => state[zoneKey(seat, 'Exile')] || []).filter(c => permissionCastCost(c) && castableFromExile(c, state, side))];
   for (const card of castFaces) {
     if (!anySpeed && !canCastAtInstantSpeed(card, state, side)) continue;
     if (anySpeed && /\bland\b/i.test(String(card?.typeLine || ''))) continue;   // played, not cast
@@ -392,7 +394,7 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
       if (firstOnly) return found;
       continue;
     }
-    if (canPay(state, side, effectiveCost(card, parseManaCost(card.castPermission?.foretell || card.manaCost), state, side), untapped, card)) {
+    if (canPay(state, side, effectiveCost(card, parseManaCost(permissionCastCost(card) || card.manaCost), state, side), untapped, card)) {
       found.spells.push({ card, free: false });
       if (firstOnly) return found;
       continue;

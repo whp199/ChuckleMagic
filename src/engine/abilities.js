@@ -38,6 +38,7 @@ import {landReturnShape} from './landReturnShape';
 import {hasLandFace} from './modalFaces';
 import {commanderHandShape} from './commanderHandShape';
 import {departureReturnShape} from './departureReturnShape';
+import {EARTHBEND_TARGET} from './earthbend';
 import {graveyardTriggerAbility,graveyardArrivalEffect} from './graveyardTriggerShape';
 import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape';
 import {triggerSuppressionOf} from './triggerSuppressionShape';
@@ -350,6 +351,10 @@ export const parseXDescriptor = (definition) => {
     return of ? { kind: 'half', of, round: halved[2].toLowerCase() } : null;
   }
   if (/^(?:the number of )?opponents(?: you have)?$/i.test(t)) return { kind: 'opponents' };
+  // EDHREC cluster 216 — "the number of experience counters you have" (Toph,
+  // Earthbending Master): a player counter the controller has.
+  const ownPlayerCounters = t.match(/^the number of (experience|energy|poison|rad|ticket) counters you have$/i);
+  if (ownPlayerCounters) return { kind: 'playerCounter', counterType: ownPlayerCounters[1].toLowerCase() };
   const powerCount = t.match(/^(?:the number of )?creatures? you control with power (\d+) or (greater|less)$/i);
   if (powerCount) return /^less$/i.test(powerCount[2]) ? { kind: 'creaturesWithPower', max: Number(powerCount[1]) } : { kind: 'creaturesWithPower', min: Number(powerCount[1]) };
   // 0.7.19 — the ZONE-COUNT half of this vocabulary is statics.js's
@@ -3324,6 +3329,29 @@ const EFFECT_TEMPLATES = [
   },
   // EDHREC cluster 215 — "Monstrosity 3" / "Monstrosity X" (CR 701.37): if
   // this permanent isn't monstrous, N +1/+1 counters and it becomes monstrous.
+  // EDHREC cluster 216 — "earthbend N" / "earthbend X, where X is …": target
+  // land you control becomes a 0/0 creature with haste that's still a land,
+  // gets N +1/+1 counters and returns tapped when it dies or is exiled
+  // (engine/earthbend.js). The target is the reminder text's. Avatar Kyoshi's
+  // "then untap that land" untaps the same land.
+  {
+    re: /^(?:you )?earthbend (\d+)(, then untap that land)?\.?$/i,
+    build: m => ({ kind: 'earthbend', amount: Number(m[1]), target: EARTHBEND_TARGET, ...(m[2] ? { untap: true } : {}) })
+  },
+  {
+    re: /^(?:you )?earthbend X, where X is (.+?)\.?$/i,
+    // "that creature's power" is the trigger's subject (Beifong's Bounty
+    // Hunters' dead creature, as it last existed).
+    build: m => { const xFrom = /^that creature['’]s power$/i.test(m[1]) ? { kind: 'subjectPower' } : parseXDescriptor(m[1]); return xFrom ? { kind: 'earthbend', amount: 'X', xFrom, target: EARTHBEND_TARGET } : { kind: 'unparsed' }; }
+  },
+  // EDHREC cluster 216 — "airbend <target>": exile it; while it's exiled, its
+  // owner may cast it for {2} rather than its mana cost. The targeted exile
+  // with the owner's permission (GRANT_EXILED_CAST `airbend`).
+  {
+    re: /^airbend (up to one )?(another |other )?target (creature|nonland permanent)( you control)?\.?$/i,
+    build: m => ({ kind: 'exileTarget', target: `${m[2] ? 'another ' : ''}${m[3].toLowerCase()}${m[4] ? ' you control' : ''}`,
+      ...(m[1] ? { targetMin: 0 } : {}), castWindow: { airbend: true } })
+  },
   {
     re: /^monstrosity (\d+|X)\.?$/i,
     build: m => /^x$/i.test(m[1]) ? { kind: 'monstrosity', amount: 'X', xFrom: { kind: 'activationX' } } : { kind: 'monstrosity', amount: Number(m[1]) }
@@ -12087,6 +12115,8 @@ const TARGETING_KINDS = {
   exchangeSelfWithTarget: e => ({ ...specFor(e), min: 0, max: 1 }),
   // EDHREC cluster 146 — the doubling aimed at the ability's target.
   doubleCounters: e => (e.target ? specFor(e) : null),
+  // EDHREC cluster 216 — earthbend's "target land you control".
+  earthbend: specFor,
   // EDHREC cluster 130 — Dawn Charm's and Asceticism's "Regenerate target creature".
   addTypeToTarget: specFor,
   regenerateTarget: e => e.subtypes ? { ...specFor(e), hint: e.subtypes.join(', '),
@@ -16533,6 +16563,17 @@ export const toMutations = (ability, ctx = {}) => {
         if(state&&liveSeats(state).includes(targetId))out.push({type:'ADD_COUNTER_TO_PLAYER_CREATURES',
           controller:targetId,counterType:e.counterType,amount:e.amount});
         break;
+      // EDHREC cluster 216 — earthbend: the stamp, then the counters (X read as
+      // it resolves), then Avatar Kyoshi's untap of that land.
+      case 'earthbend': {
+        const land = state && targetId ? findPermanent(state, targetId)?.card : null;
+        if (!land || land.phasedOut) break;
+        const n = e.amount === 'X' ? Math.max(0, Number(resolveXAmount(e.xFrom, xctx)) || 0) : e.amount;
+        out.push({ type: 'EARTHBEND', cardId: targetId, amount: n });
+        if (n > 0) out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType: '+1/+1', amount: n });
+        if (e.untap) out.push({ type: 'TAP_UNTAP_CARD', cardId: targetId, tapped: false });
+        break;
+      }
       // EDHREC cluster 215 — monstrosity: the same object, once (CR 701.37b).
       case 'monstrosity': {
         const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId) : null;

@@ -2463,7 +2463,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     // A later Oko +1 (a vanilla stamp: base 3/3 written on the card) beats an
     // older set, as temporaryBaseStats' cutoff already says.
     const host = allPermanents.find(c => c.instanceId === set.hostId);
-    if (set.ts < (host?.vanillaOf?.abilityLossAt ?? -1)) return;
+    // EDHREC cluster 216 — so does a later earthbend's 0/0.
+    if (set.ts < Math.max(host?.vanillaOf?.abilityLossAt ?? -1, host?.earthbentOf?.at ?? -1)) return;
     const rec = ensure(set.hostId);
     if (set.power !== undefined) {
       if (set.ts < (rec.baseSetAt ?? -1)) return;

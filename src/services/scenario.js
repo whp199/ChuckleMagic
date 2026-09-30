@@ -151,6 +151,7 @@ const namesIn = (spec, sides) => {
  */
 import { bestowCard } from '../engine/bestow';
 import { faceDownObject } from '../engine/faceDown';
+import { applyEarthbend } from '../engine/earthbend';
 import { imprintKey } from '../engine/imprint';
 import { imprintHandKey } from '../engine/imprint';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
@@ -268,6 +269,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (mods.faceDown === true) card.faceDown = true;
   // EDHREC cluster 215 — the monstrous designation.
   if (mods.monstrous) card.monstrous = true;
+  // EDHREC cluster 216 — an earthbent land, with how many returns it carries.
+  if (mods.earthbent) { const bent = applyEarthbend(card, 0); return { ...bent, earthbentOf: { ...bent.earthbentOf, returns: Number(mods.earthbent) || 1 } }; }
   return mods.bestowed ? bestowCard(card) : card;
 };
 const FACE_DOWN_WAYS = ['morph', 'megamorph', 'disguise', 'manifest', 'cloak'];
@@ -952,6 +955,14 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.faceDown && card.faceDownFront) { mods.faceDown = card.faceDownBy; return { name: card.faceDownFront.name, ...mods }; }
     if (card.faceDown) mods.faceDown = true;
     if (card.monstrous) mods.monstrous = true;
+    if (card.earthbentOf) {
+      mods.earthbent = card.earthbentOf.returns || 1;
+      // The loader's earthbend adds the haste it recorded adding.
+      if (card.earthbentOf.haste && mods.permanentKeywords) {
+        mods.permanentKeywords = mods.permanentKeywords.filter(k => String(k).toLowerCase() !== 'haste');
+        if (!mods.permanentKeywords.length) delete mods.permanentKeywords;
+      }
+    }
     return Object.keys(mods).length > 0 ? { name: card.modalFront?.name||card.name, ...mods } : card.name;
   };
   const side = (key) => ({
