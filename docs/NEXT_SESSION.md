@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.49.0 — Roles and Raceways (2026-09-30).** [The release
+notes](milestones/roles-and-raceways-0490.md): clusters 229 (X loyalty
+abilities), 230 (Role tokens), 231 (exhaust), 232 (speed) and 233 (ravenous
+and training). Validation: 13,492 passing tests plus one expected
+failure across 760 files. All five browser flows pass; every cluster's
+four-seat Practice game passed with zero stalls or validator refusals. Lint
+has no errors and two existing hook warnings; build and included-precon
+checks pass. All four coverage comparisons have no card or ability
+regressions. The fixed top 1,000 has 988/1,000 executable
+buckets and 1,808/1,822 served rows; the top 3,000 has 2,662/3,000 and
+5,258/5,911; the presets 546/553 and 986/993; the supplied corpus
+298/310 and 547/584. Publication status is in
+release/STATUS-0.49.0.md. Next: clusters 234–238 toward 0.50.0.
+
 **Development checkpoint after 0.48.0: cluster 233 — ravenous and training
 (2026-09-30).** [The milestone](milestones/edhrec-ravenous-233.md): a
 ravenous creature enters with the cast's X +1/+1 counters and draws at X ≥ 5
