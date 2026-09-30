@@ -1,5 +1,27 @@
 # ChuckleMagic — Project State
 
+**Release 0.45.0 — Masks and Madness (2026-09-30).** [The release
+notes](milestones/masks-and-madness-0450.md): clusters 209 (morph, megamorph
+and disguise), 210 (manifest, manifest dread, cloak and face-down payoffs),
+211 (madness), 212 (foretell) and 213 (plot) — six keyword mechanics that were
+unread, about 475 cards, with face-down and foretold cards hidden from every
+other seat, the table, the log and other seats' prompts. Validation: 13,251
+passing tests plus one expected failure across 740 files. All six browser
+flows pass; every cluster's four-seat Practice game passed with zero stalls
+or validator refusals. Lint has no errors and two existing hook warnings;
+build and included-precon checks pass. All four coverage comparisons have no
+card or ability regressions. The fixed top 1,000 has 988/1,000 executable
+buckets and 1,808/1,823 served rows; the top 3,000 has 2,657/3,000 and
+5,233/5,909. The supplied corpus has 298/310 and 546/584. Publication status
+is in release/STATUS-0.45.0.md.
+
+Continue with five clusters per release; the next batch is 214–218. Candidate
+wholly-unread mechanics by Commander-legal card count: buyback (39),
+monstrosity (37), earthbend (36), waterbend (28), firebending (26), encore
+(26), soulbond (25), disturb (25), modular (24), devour (23), reconfigure (17),
+blitz (17), cipher (15) and airbend (13). Arbitrary legal Commander deck
+support remains in progress.
+
 **Development checkpoint after 0.44.0: cluster 213 — plot
 (2026-09-30).** [The milestone](milestones/edhrec-plot-213.md): plot is a
 sorcery-speed special action on every seat and the plotted card is cast free,

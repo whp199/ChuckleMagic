@@ -10,10 +10,16 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.44.0 — Terms and Timing** adds Braids' shared-type sacrifice
+Version **0.45.0 — Masks and Madness** adds face-down creatures (morph,
+megamorph and disguise, cast face down and turned face up), manifest,
+manifest dread and cloak, madness, foretell and plot — about 475 cards whose
+keywords were unread before — with hidden information kept from every other
+seat ([release notes](docs/milestones/masks-and-madness-0450.md)).
+
+Version 0.44.0 — Terms and Timing brought Braids' shared-type sacrifice
 choices, boast limits and Birgi's second use, Terror of the Peaks' targeting
 cost, Necropotence's hidden delayed exile, and Veil of Summer's conditional
-draw and color-specific hexproof. Captures preserve the new choices and grants
+draw and color-specific hexproof
 ([release notes](docs/milestones/terms-and-timing-0440.md)).
 
 Version 0.40.0 — Cages and Councils brought locks and free casts, watchers and
@@ -22,9 +28,9 @@ counters, activated abilities, spell sentences, and graveyard and equip permissi
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.44.0 includes Commander rules clusters 109–208, the card menu, the
+Version 0.45.0 includes Commander rules clusters 109–213, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/terms-and-timing-0440.md).
+in-app updater. See the [release notes](docs/milestones/masks-and-madness-0450.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
