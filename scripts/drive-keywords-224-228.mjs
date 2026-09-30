@@ -6,7 +6,6 @@ import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster224';
 await mkdir(OUT, { recursive: true });
 const t = await openTable({ scenario: 'keywords-224-228', fixtures: ['edhrec-jobselect-224', 'edhrec-backup-225', 'edhrec-levelup-226', 'edhrec-bargain-227', 'edhrec-dieexile-228'] });
-const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const press = async domId => {

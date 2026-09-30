@@ -1,13 +1,15 @@
 # EDHREC gap audit
 
-The latest [0.47.0 audit](milestones/bonds-and-bites-0470.md) covers
-clusters 219–223: reconfigure, modular, devour, disturb and soulbond. The
-fixed top 1,000 is unchanged at 1,808/1,823 served rows and 988/1,000
-executable buckets; twelve cards still have unserved rows. The historical
-inventory below is the cluster 148 checkpoint; use a fresh coverage report to
-select the next batch, 224–228. The whole-pool keyword survey is nearly
-exhausted (cipher is the last wholly unread keyword): the next batches come
-from the top-3,000 and top-5,000 dead rows grouped by mechanism.
+The latest [0.48.0 audit](milestones/levels-and-bargains-0480.md) covers
+clusters 224–228: job select, backup, level up, bargain, and "exile it
+instead if it would die this turn". The fixed top 1,000 keeps 1,808 served
+rows and 988/1,000 executable buckets; its counted rows fall to 1,822 because
+Beseech the Mirror's bargain line is now a served cost. Twelve cards still
+have unserved rows. The historical inventory below is the cluster 148
+checkpoint; use a fresh coverage report to select the next batch, 229–233.
+The whole-pool keyword survey is nearly exhausted (start your engines, max
+speed, mutate, saddle, craft and cipher remain): the next batches come from
+the top-3,000 and top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

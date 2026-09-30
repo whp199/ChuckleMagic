@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.48.0 — Levels and Bargains (2026-09-30).** [The release
+notes](milestones/levels-and-bargains-0480.md): clusters 224 (job select,
+named equips, coverage credits), 225 (backup), 226 (level up), 227 (bargain)
+and 228 ("exile it instead if it would die this turn"). Validation: 13,411
+passing tests plus one expected failure across 755 files. All five browser
+flows pass; every cluster's four-seat Practice game passed with zero stalls
+or validator refusals. Lint has no errors and two existing hook warnings;
+build and included-precon checks pass. All four coverage comparisons have no
+card or ability regressions. The fixed top 1,000 has 988/1,000 executable
+buckets and 1,808/1,822 served rows; the top 3,000 has 2,662/3,000 and
+5,253/5,911; the presets 546/553 and 986/993; the supplied corpus 298/310
+and 547/584. Publication status is in release/STATUS-0.48.0.md. Next:
+clusters 229–233 toward 0.49.0.
+
 **Development checkpoint after 0.47.0: cluster 228 — exile it instead if it
 would die this turn (2026-09-30).** [The milestone](milestones/edhrec-dieexile-228.md):
 "If that creature would die this turn, exile it instead" and its "dealt

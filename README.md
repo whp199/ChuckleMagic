@@ -10,8 +10,12 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.47.0 — Bonds and Bites** adds reconfigure, modular's counters,
-devour, disturb and soulbond, and makes your own attached Equipment's
+Version **0.48.0 — Levels and Bargains** adds job select, backup, level up,
+bargain, and the removal that exiles a creature if it would die this turn
+([release notes](docs/milestones/levels-and-bargains-0480.md)).
+
+Version 0.47.0 — Bonds and Bites brought reconfigure, modular's counters,
+devour, disturb and soulbond, and made your own attached Equipment's
 abilities usable from the table
 ([release notes](docs/milestones/bonds-and-bites-0470.md)).
 
@@ -25,15 +29,11 @@ cost, Necropotence's hidden delayed exile, and Veil of Summer's conditional
 draw and color-specific hexproof
 ([release notes](docs/milestones/terms-and-timing-0440.md)).
 
-Version 0.40.0 — Cages and Councils brought locks and free casts, watchers and
-counters, activated abilities, spell sentences, and graveyard and equip permissions
-([release notes](docs/milestones/cages-and-councils-0400.md)).
-
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.47.0 includes Commander rules clusters 109–223, the card menu, the
+Version 0.48.0 includes Commander rules clusters 109–228, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/bonds-and-bites-0470.md).
+in-app updater. See the [release notes](docs/milestones/levels-and-bargains-0480.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
