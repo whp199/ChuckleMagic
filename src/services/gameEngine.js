@@ -1131,9 +1131,10 @@ export const progressPhase = (state) => {
   // a field with no tag keeps its identity. EDHREC cluster 146 (review) — the
   // draw step's early return below had skipped it, so upkeep mana survived
   // into the draw step; and a seat's retention keeps what it keeps.
+  // EDHREC cluster 217 — the next step tells a combat's own mana whether combat goes on.
   const emptyPools = () => seats.forEach(seat => {
     updatedState[zoneKey(seat,'ManaPool')]=emptyManaAtBoundary(updatedState[zoneKey(seat,'ManaPool')],
-      turnOrdinal({...updatedState,turnNumber:nextTurnNumber,activePlayer:nextActivePlayer}),manaRetentionFor(updatedState,seat));
+      turnOrdinal({...updatedState,turnNumber:nextTurnNumber,activePlayer:nextActivePlayer}),manaRetentionFor(updatedState,seat),nextPhaseName);
     const key = zoneKey(seat, 'Battlefield');
     updatedState[key] = mapKeepingIdentity(updatedState[key], c =>
       c.floatingFrom ? { ...c, floatingFrom: undefined } : c);

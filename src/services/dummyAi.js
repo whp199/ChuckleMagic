@@ -479,6 +479,12 @@ const sizedPumpOf = effects => (effects || []).find(e => e.kind === 'doublePower
 const isShrink = e => e.kind === 'massPump' && ((e.powerSign ?? 1) < 0 || (e.toughnessSign ?? 1) < 0) || e.kind === 'pumpX' && (e.sign ?? 1) < 0;
 
 const abilityValue = (ability,state,source) => {
+  // EDHREC cluster 217 — a waterbend its mana cannot pay alone would tap the
+  // seat's creatures: not before its own combat.
+  if (state && (ability.costs || []).some(c => c.kind === 'mana' && c.cost?.waterbend) && state.activePlayer === 'ai' &&
+    ['upkeep', 'draw', 'main1', 'beginCombat'].includes(normalizeStep(state.currentPhase)) &&
+    !solveManaPayment(manaCostOf(ability, state, 'ai'), state.aiManaPool, manaSourcesFor(state.aiBattlefield || [], ability, source), 0,
+      { battlefield: state.aiBattlefield || [], abilitySource: source, staticsMap: computeStatics(state), skipImprovise: true }).ok) return 0;
   if(ability.effects?.length===1&&ability.effects[0].kind==='moveCounter')return 3;
   // EDHREC cluster 108 — The Earth Crystal's distribution: counters on the
   // seat's best creature, worth its cost whenever it has one.

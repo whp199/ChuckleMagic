@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.45.0: cluster 217 — firebending and
+waterbend (2026-09-30).** [The milestone](milestones/edhrec-bending-217.md):
+firebending adds red mana on attack that lasts until end of combat; a
+"Waterbend {N}" activation cost can be paid in part by tapping artifacts and
+creatures, with a picker for the human. 13,305 passing tests plus one
+expected failure across 744 files; the browser drive and a four-seat
+Practice game (96 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 218 — blitz and encore.
+
 **Development checkpoint after 0.45.0: cluster 216 — earthbend and airbend
 (2026-09-30).** [The milestone](milestones/edhrec-bending-216.md): earthbend
 makes a land you control a 0/0 land creature with haste and counters that

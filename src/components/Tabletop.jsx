@@ -6732,7 +6732,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // otherwise unpayable. Every applier below routes stamped entries
     // through applyTapPlanSacrifices.
     allowTokenSelfSac: true,
-    spell, abilitySource
+    spell, abilitySource,
+    // EDHREC cluster 217 — a {T} ability's source cannot help pay its waterbend.
+    ...(ability && abilitySource && (ability.costs || []).some(c => c.kind === 'tap' || c.kind === 'untap') ? { abilityTapsSource: true } : {})
   });
 
   const handlePlayerCastCommander = (cardId, face = null) => {
@@ -7077,6 +7079,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         ? { ...cost, generic: cost.generic + cost.x * (xValue ?? 0), x: 0 } : cost;
       setManaPayment({ card, cost: paymentCost, ability, chosen, needIndex, targetCardId,
         ...(xFromTarget || xFromExile ? { boundXValue: xValue } : {}) });
+      return;
+    }
+    // EDHREC cluster 217 — a waterbend the mana alone cannot pay asks which
+    // artifacts and creatures help, rather than tapping attackers unasked.
+    if (cost?.waterbend && !usableManualPayment && !sandboxMode &&
+        !solveManaPayment(cost, state.playerManaPool, manaSourcesFor(state.playerBattlefield, ability, card), xValue ?? 0,
+          { ...playerSolveCtx(state, null, card, null, ability), skipImprovise: true }).ok) {
+      setManaPayment({ card, cost, ability, chosen, needIndex, targetCardId });
       return;
     }
     let payment = usableManualPayment;

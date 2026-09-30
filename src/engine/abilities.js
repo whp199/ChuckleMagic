@@ -882,6 +882,11 @@ const parseCostSegment = (segment, card) => {
     if (Number.isInteger(n) && n > 0) return Array.from({ length: n }, () => ({ kind: 'energy', amount: 1 }));
   }
 
+  // EDHREC cluster 217 — "Waterbend {N}": mana, part of which untapped
+  // artifacts and creatures may pay, one generic each (engine/improvise.js).
+  const waterbendCost = seg.match(/^waterbend ((?:\{(?:\d+|X)\})+)$/i);
+  if (waterbendCost) return [{ kind: 'mana', cost: { ...parseManaCost(waterbendCost[1]), improvise: true, waterbend: true } }];
+
   // A run of mana symbols, possibly including {T}/{Q} without a comma.
   if (/^(\{[^}]+\}\s*)+$/.test(seg)) {
     const symbols = seg.match(/\{[^}]+\}/g) || [];
@@ -9350,6 +9355,18 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 171 — Afflict N: "Whenever this creature becomes blocked,
   // defending player loses N life."
   const afflict=/^afflict (\d+)\.?$/i.exec(clause);
+  // EDHREC cluster 217 — Firebending N / X: "Whenever this creature attacks,
+  // add N {R}. This mana lasts until end of combat." The mana is a lot the
+  // step boundaries keep until combat ends (manaPool.js emptyManaAtBoundary).
+  const firebending=/^firebending (\d+|x)(?:, where x is (.+?))?\.?$/i.exec(clause);
+  if(firebending){
+    const fixed=/^\d+$/.test(firebending[1])&&Number(firebending[1])>0?Number(firebending[1]):null;
+    const xFrom=fixed===null&&firebending[2]?(/^this creature['’]s power$/i.test(firebending[2])?{kind:'selfPower'}:parseXDescriptor(firebending[2])):null;
+    if(fixed!==null||xFrom)return {...base,kind:'triggered',keyword:'firebending',trigger:'Whenever this creature attacks',costs:[],
+      effectText:`add ${fixed??'X'} {R}. This mana lasts until end of combat`,
+      effects:[{kind:'mana',produces:fixed!==null?'{R}'.repeat(fixed):'{R}',...(fixed===null?{variable:true,xFrom}:{}),
+        untilEndOfCombat:true,raw:clause}],confidence:'exact'};
+  }
   if(/^myriad\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'myriad',trigger:'Whenever this creature attacks',
     costs:[],effects:[{kind:'myriad'}],confidence:'exact'};
   if(afflict)return {...base,kind:'triggered',keyword:'afflict',trigger:'Whenever this creature becomes blocked',costs:[],
@@ -10953,8 +10970,9 @@ const compilePrintedAbilities = (card) => {
   const clauses = groupModalClauses(splitClauses(text(card)).flatMap(clause=>{
     // Printed keyword lists can contain a numeric attack keyword. Do not
     // extract it from an ability that grants it to another permanent.
-    if(/(?:^|,\s*)(?:annihilator \d+|myriad)(?:,|\.?$)/i.test(clause)&&
-      clause.split(/,\s*/).every(part=>/^(?:annihilator \d+|myriad|flying|trample|haste|vigilance|reach|menace|deathtouch|lifelink|first strike|double strike|indestructible|protection from [\w ]+)\.?$/i.test(part)))
+    // EDHREC cluster 217 — and firebending N ("Trample, firebending 4, haste").
+    if(/(?:^|,\s*)(?:annihilator \d+|myriad|firebending \d+)(?:,|\.?$)/i.test(clause)&&
+      clause.split(/,\s*/).every(part=>/^(?:annihilator \d+|myriad|firebending \d+|flying|trample|haste|vigilance|reach|menace|deathtouch|lifelink|first strike|double strike|indestructible|protection from [\w ]+)\.?$/i.test(part)))
       return clause.split(/,\s*/);
     // EDHREC — a reanimation Aura's paragraph carries TWO triggers (Animate
     // Dead, Necromancy): the entry that returns the card, then "When this
@@ -14618,7 +14636,7 @@ export const manaCostOf = (ability, state = null, side = null) => {
 export const describeCost = (ability) =>
   (ability?.costs || []).map(c => {
     switch (c.kind) {
-      case 'mana': return formatManaCost(c.cost);
+      case 'mana': return c.cost?.waterbend ? `Waterbend ${formatManaCost(c.cost)}` : formatManaCost(c.cost);
       case 'tap': return '{T}';
       case 'untap': return '{Q}';
       case 'life': return `Pay ${c.amount} life`;
@@ -16315,7 +16333,9 @@ export const toMutations = (ability, ctx = {}) => {
           mana[inner] = (mana[inner] || 0) + count;
         });
         if (readable) out.push({ type: 'ADD_MANA', controller, mana,
-          ...(e.retainThroughTurn?{retainThroughTurn:windowExpiry(state,controller,'endOfTurn')}:{}) });
+          ...(e.retainThroughTurn?{retainThroughTurn:windowExpiry(state,controller,'endOfTurn')}:{}),
+          // EDHREC cluster 217 — firebending's mana lasts until end of combat.
+          ...(e.untilEndOfCombat?{untilEndOfCombat:true}:{}) });
         break;
       }
 

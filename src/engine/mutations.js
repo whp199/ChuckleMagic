@@ -4965,9 +4965,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             added.push(`${n}×{${color}}`);
           });
           if (added.length === 0) break;
-          if(mut.restriction || mut.spellHaste || mut.retainThroughTurn!==undefined) pool.lots=[...(pool.lots||[]),{
+          if(mut.restriction || mut.spellHaste || mut.retainThroughTurn!==undefined || mut.untilEndOfCombat) pool.lots=[...(pool.lots||[]),{
             id:generateInstanceId('mana'),mana:{...mana}, ...(mut.spellHaste ? { spellHaste: true } : {}),
             ...(mut.restriction?{restriction:mut.restriction}:{}),
+            // EDHREC cluster 217 — firebending: kept by the combat step boundaries.
+            ...(mut.untilEndOfCombat?{untilEndOfCombat:true}:{}),
             ...(mut.retainThroughTurn!==undefined?{retainThroughTurn:mut.retainThroughTurn}:{})
           }];
           updated[poolKey] = pool;

@@ -46,7 +46,11 @@ export default function ManaPaymentModal({
   onCancel
 }) {
   const convoking=actionLabel==='Cast'&&hasConvoke(card),delving=actionLabel==='Cast'&&hasDelve(card);
-  const improvising=actionLabel==='Cast'&&hasImprovise(card,{...solveCtx,battlefield:sources,improviseGranted:baseCost.improvise});
+  // EDHREC cluster 217 — a waterbend cost is improvise over artifacts and
+  // creatures, on an activation too.
+  const waterbending=!!baseCost.waterbend;
+  const improvising=(actionLabel==='Cast'||waterbending)&&hasImprovise(card,{...solveCtx,battlefield:sources,improviseGranted:baseCost.improvise});
+  const helperCandidates=improvising?improviseCandidates(sources,{...solveCtx,waterbend:waterbending}).filter(c=>!(waterbending&&solveCtx.abilityTapsSource&&c.instanceId===solveCtx.abilitySource?.instanceId)):[];
   const [improviseIds,setImproviseIds]=useState([]);
   const [delveIds,setDelveIds]=useState([]);
   const [convokeIds,setConvokeIds]=useState([]);
@@ -77,9 +81,9 @@ export default function ManaPaymentModal({
   const attempt = solveManaPayment(baseCost, pool,
     [...selectedSources, ...floatedUnselected], baseCost.x > 0 ? xValue : 0, { ...solveCtx, phyrexianChoices,...(convoking?{convokeIds}:{}),...(delving?{delveIds}:{}),...(improvising?{improviseIds}:{}) });
 
-  const costText = baseCost.x > 0
+  const costText = `${waterbending ? 'Waterbend ' : ''}${baseCost.x > 0
     ? `${formatManaCost(baseCost)} (X = ${xValue})`
-    : formatManaCost(baseCost);
+    : formatManaCost(baseCost)}`;
 
   const toggleSource = (id) => {
     setImproviseIds(old=>old.filter(c=>c!==id));
@@ -237,14 +241,15 @@ export default function ManaPaymentModal({
         )}
 
         {improvising&&<fieldset style={{border:'1px solid var(--ui-border-strong)',borderRadius:8,padding:12,margin:'0 0 18px',color:'var(--text-primary)'}}>
-          <legend>Improvise</legend>
-          <p>Tap an artifact to pay one generic mana. Colored and colorless mana symbols still require mana. Artifact creatures can improvise the turn they enter.</p>
+          <legend>{waterbending?'Waterbend':'Improvise'}</legend>
+          <p>{waterbending?'Tap an artifact or creature to pay one generic mana of the waterbend cost. Creatures can help the turn they enter.'
+            :'Tap an artifact to pay one generic mana. Colored and colorless mana symbols still require mana. Artifact creatures can improvise the turn they enter.'}</p>
           <button type="button" className="btn-secondary" onClick={suggestPayment}>Suggest payment</button>
-          <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}>{improviseCandidates(sources,solveCtx).map(c=>
+          <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}>{helperCandidates.map(c=>
             <button key={c.instanceId} type="button" className="btn-secondary" data-improvise-card={c.instanceId} aria-pressed={improviseIds.includes(c.instanceId)}
               onClick={()=>{setSelectedIds(old=>old.filter(id=>id!==c.instanceId));setConvokeIds(old=>old.filter(id=>id!==c.instanceId));setImproviseIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId]);}}
               style={{padding:'8px 12px',border:improviseIds.includes(c.instanceId)?'2px solid var(--focus-ring)':'1px solid var(--ui-border-strong)'}}>{improviseIds.includes(c.instanceId)?'✓ ':''}{c.name}</button>)}</div>
-          <p aria-live="polite">{improviseIds.length} artifact{improviseIds.length===1?'':'s'} selected.</p>
+          <p aria-live="polite">{improviseIds.length} {waterbending?'permanent':'artifact'}{improviseIds.length===1?'':'s'} selected.</p>
           {!attempt.ok&&<p role="status" style={{color:'var(--status-danger)'}}>{attempt.reason}</p>}
         </fieldset>}
 

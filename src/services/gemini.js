@@ -713,7 +713,9 @@ ${(() => {
     });
     return rows.length === 0
       ? 'None available right now.'
-      : rows.join('\n') + '\nUse ACTIVATE_ABILITY with the exact abilityId shown. Mana costs listed here are still checked against your untapped sources.';
+      : rows.join('\n') + '\nUse ACTIVATE_ABILITY with the exact abilityId shown. Mana costs listed here are still checked against your untapped sources.' +
+        // EDHREC cluster 217 — the waterbend helpers are tapped for the seat.
+        (rows.some(r => /Cost: [^→]*Waterbend \{/.test(r)) ? ' A "Waterbend {N}" cost may also be paid by tapping your untapped artifacts and creatures, each paying {1}; the game taps them for you (artifacts first) when your mana falls short, so activate it after combat when those creatures still need to attack.' : '');
   })()}
 
 -- INSTANTS YOU ARE HOLDING (AI) --

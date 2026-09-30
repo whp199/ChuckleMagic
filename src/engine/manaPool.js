@@ -43,11 +43,16 @@ export const manaSpentFor = (payment, free = false) => {
   return tapped || pool;
 };
 
-export const emptyManaAtBoundary = (pool,nextTurn,retention=null) => {
+// EDHREC cluster 217 — the steps a combat's own mana ("this mana lasts until
+// end of combat", firebending) survives into: the rest of the same combat.
+const LATER_COMBAT_STEPS = ['declareBlockers', 'combatDamage', 'endCombat'];
+
+export const emptyManaAtBoundary = (pool,nextTurn,retention=null,nextStep=null) => {
   const next=Object.fromEntries(COLORS.map(c=>[c,0]));
   const lots=[];
   for(const lot of pool?.lots||[]){
     if(Number.isFinite(lot.retainThroughTurn)&&lot.retainThroughTurn>=nextTurn){lots.push(lot);continue;}
+    if(lot.untilEndOfCombat&&LATER_COMBAT_STEPS.includes(nextStep)){lots.push(lot);continue;}
     if(!retention)continue;
     // EDHREC cluster 146 (review) — a retention keeps a restricted lot's
     // mana of a kept colour, restriction and all; under Kruphix the rest of

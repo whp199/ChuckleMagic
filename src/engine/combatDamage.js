@@ -236,7 +236,7 @@ export const resolveCombatDamageStep = (state, options = {}, ctx = {}) => {
   const assignment=assignmentOptions(state,options,continuation);
   if(assignment.request)return {...state,pendingResolutionChoice:assignment.request};
   // EDHREC cluster 146 (review) — the step between the two damage steps keeps a seat's retained mana too.
-  if(continuation){state={...state};for(const side of seatsOf(state))state[zoneKey(side,'ManaPool')]=emptyManaAtBoundary(state[zoneKey(side,'ManaPool')],turnOrdinal(state),manaRetentionFor(state,side));}
+  if(continuation){state={...state};for(const side of seatsOf(state))state[zoneKey(side,'ManaPool')]=emptyManaAtBoundary(state[zoneKey(side,'ManaPool')],turnOrdinal(state),manaRetentionFor(state,side),'combatDamage');}
   // Damage persists until cleanup, including damage dealt before combat and
   // changes made in the priority window between the two damage steps.
   const priorMarked = allOf(state, 'Battlefield').filter(c => c.damageMarked > 0 || c.damageDeathtouch)

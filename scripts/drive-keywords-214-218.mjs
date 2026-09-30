@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster214';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-214-218', fixtures: ['edhrec-buyback-214', 'edhrec-monstrosity-215', 'edhrec-bending-216'] });
+const t = await openTable({ scenario: 'keywords-214-218', fixtures: ['edhrec-buyback-214', 'edhrec-monstrosity-215', 'edhrec-bending-216', 'edhrec-bending-217'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
@@ -81,4 +81,32 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 2, 'paid {2}, not {1}{G}');
   console.log('PASS 216: Earthbending Lesson makes a badged 4/4 Forest creature that capture keeps; Airbending Lesson exiles an opponent\'s creature with its owner\'s {2} permission; an airbended card is cast from the ghost hand for {2}.');
+
+  // 217 — Fire Lord Azula attacks: firebending 2 adds {R}{R} that lasts
+  // through the combat steps and is gone in the second main phase. Giant
+  // Koi's Waterbend {3} with no lands: the payment panel's Waterbend picker
+  // taps two Grizzly Bears and an Ornithopter, and the Koi can't be blocked.
+  await t.load({ battlefield: ['Fire Lord Azula'], library: Array(8).fill('Plains') }, { phase: 'declareAttackers', ai2: { library: Array(6).fill('Island') } });
+  await t.act("attack('Fire Lord Azula','ai2')");
+  await t.progress(`s.playerManaPool.R===2&&!s.stack.length&&!p`, 'firebending adds {R}{R}');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerManaPool.lots?.[0]?.untilEndOfCombat, true);
+  const seen = new Set();
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();(window.__seen217=window.__seen217||{})[s.currentPhase]=s.playerManaPool.R||0;if(s.currentPhase==='main2')return true;if(s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'combat ends');
+  const redBySteps = await t.cdp.evaluate('return window.__seen217;');
+  for (const [step, red] of Object.entries(redBySteps)) seen.add(`${step}:${red}`);
+  assert.equal(redBySteps.main2, 0, 'the mana is gone after combat');
+  assert.ok(Object.entries(redBySteps).some(([step, red]) => ['declareBlockers', 'combatDamage', 'endCombat'].includes(step) && red === 2), `kept through combat (${[...seen].join(', ')})`);
+  await t.load({ battlefield: ['Giant Koi', 'Grizzly Bears', 'Grizzly Bears', 'Ornithopter'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("activate('Giant Koi')");
+  await t.cdp.until(`return !!document.querySelector('[data-improvise-card]');`, 5000, 'the Waterbend picker');
+  await shot('217-waterbend-picker');
+  await t.cdp.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent==='Suggest payment').click();`);
+  await t.cdp.until(`return document.querySelectorAll('[data-improvise-card][aria-pressed=true]').length===3;`, 5000, 'three helpers');
+  await t.cdp.evaluate(`const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Activate/.test(b.textContent));if(b.disabled)throw Error('Waterbend payment disabled');b.click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.tapped).length===3`, 'Giant Koi\'s ability resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Giant Koi').tapped, false, 'the Koi itself was not tapped');
+  assert.ok(s.logHistory.some(l => /can't be blocked|cannot be blocked|unblockable/i.test(l)), 'the Koi can\'t be blocked');
+  console.log('PASS 217: firebending 2 adds {R}{R} that lasts through combat and is gone after it; the Waterbend picker pays Giant Koi\'s {3} by tapping two creatures and an artifact.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
