@@ -69,7 +69,7 @@ import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds } from './abilityTriggers';
+import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds , combatBatchQualifierHolds } from './abilityTriggers';
 import { CREATURE_TYPES } from './creatureTypeEffects';
 import { cardColors } from './colors';
 import { extortTriggersFor } from './extort';
@@ -184,7 +184,10 @@ const observesEtb = (listener, listenerController, event, state) => {
       /\benters\b/i.test(clause) || (/\bone or more\b/i.test(clause) && /\btriggers only once each turn\b/i.test(line))));
   return clauses.some(clause => {
     const c = clause.toLowerCase();
-    if (/\bland\b|landfall/.test(c)) {
+    // EDHREC cluster 210 — the land word is read in the trigger's head, not in
+    // its effect ("…, search your library for a basic land card", Threats
+    // Around Every Corner).
+    if (/\bland\b|landfall/.test(c.split(',')[0])) {
       // Own-land triggers are emitted through landfall. Opponent-land
       // triggers use this ETB event and still obey its type/side checks.
       if (!/^whenever a land an opponent controls enters\b/.test(c)) return false;
@@ -211,7 +214,7 @@ const observesEtb = (listener, listenerController, event, state) => {
     // the noun phrase itself is matched against the type line — the same
     // word-wise check combatDamageWatches already uses for "a Horror you
     // control".
-    const wantType = subjectTypeOf(c);
+    const wantType = subjectTypeOf(c.split(',')[0]);
     const subjectTypes = effectiveTypeLine(event.subject,state&&computeStatics(state)).toLowerCase();
     if (wantType && !subjectTypes.includes(wantType)) return false;
     // `an?\b` — without the boundary, "an artifact" matched only the "a" and
@@ -251,8 +254,10 @@ const observesEtb = (listener, listenerController, event, state) => {
     const noun = (nounM?.[1] || '').trim();
     // The plural's irregular nouns ("one or more other Elves") read singular.
     const singular = w => ({ elves: 'elf', dwarves: 'dwarf', wolves: 'wolf', werewolves: 'werewolf', thieves: 'thief' })[w.toLowerCase()] || w.replace(/s$/, '');
+    // EDHREC cluster 210 — "a face-down creature (permanent) you control" (Kadena).
+    if (/\bface-down\b/i.test(noun) && !(event.subject?.faceDown && event.subject?.faceDownFront)) return false;
     if (noun && !/^(?:(?:other )?creature|permanent|card|token|nontoken|other)s?$/i.test(noun)) {
-      const words = noun.split(/\s+/).filter(w => !/^(?:another|other|nontoken|token)$/i.test(w));
+      const words = noun.split(/\s+/).filter(w => !/^(?:another|other|nontoken|token|face-down|permanents?)$/i.test(w));
       if (words.length > 0 && !words.every(w =>
         new RegExp(`\\b${singular(w)}s?\\b`, 'i').test(subjectTypes))) return false;
     }
@@ -2608,6 +2613,9 @@ const emitCardEvent = (state, event, ctx = {}) => {
     .filter(c => individualCopy(c) || ctx.forceStackTriggers && hasRegisteredTrigger(event.type,c) || !hasRegisteredTrigger(event.type,c) && matchesPatterns(entry,c))
     .forEach(c => {
       const relevant = compileAbilities(c).filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(event.type));
+      // EDHREC cluster 210 — a qualified batch whose connected attackers do
+      // not qualify is nothing, not an enactor trigger (Yarus).
+      if (event.type === 'combatDamageBatch' && relevant.length && relevant.every(a => !combatBatchQualifierHolds(a.trigger, event.payload?.attackers))) return;
       if (relevant.length && relevant.every(a => a.stage != null || a.interveningIf) && !matchTriggeredAbilities(c, event.type, {
         state: updated, controller, subjectController: controller, subject: c
       }).length) return;
@@ -2929,7 +2937,9 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
         // EDHREC cluster 132 — Ethersworn Canonist counts the nonartifact spells.
         ...((isArtifact || counts[side]?.artifact) ? { artifact: (counts[side]?.artifact || 0) + (isArtifact ? 1 : 0) } : {}),
         ...((isInstantSorcery || counts[side]?.instantSorcery) ? { instantSorcery: (counts[side]?.instantSorcery || 0) + (isInstantSorcery ? 1 : 0) } : {}),
-        ...((isMulticolored || counts[side]?.multicolored) ? { multicolored: (counts[side]?.multicolored || 0) + (isMulticolored ? 1 : 0) } : {})
+        ...((isMulticolored || counts[side]?.multicolored) ? { multicolored: (counts[side]?.multicolored || 0) + (isMulticolored ? 1 : 0) } : {}),
+        // EDHREC cluster 210 — Kadena counts the face-down creature spells.
+        ...((stackItem.card?.castFaceDown || counts[side]?.faceDown) ? { faceDown: (counts[side]?.faceDown || 0) + (stackItem.card?.castFaceDown ? 1 : 0) } : {})
       }
     }
   };

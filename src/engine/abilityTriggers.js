@@ -213,6 +213,20 @@ const EVENT_PATTERNS = [
   [/\benters?\b/i, 'etb']
 ];
 
+// EDHREC cluster 210 — "Whenever one or more face-down creatures (Ninjas,
+// tokens) you control deal combat damage to a player" (Yarus): the attackers
+// that connected, carried by the batch event, must include a qualifying one.
+// No attacker list on the event is the old reading (any connection).
+export const combatBatchQualifierHolds = (trigger, attackers) => {
+  const m = String(trigger || '').match(/^whenever one or more (.+?) you control deal combat damage to a player/i);
+  if (!m || !Array.isArray(attackers)) return true;
+  const words = m[1].toLowerCase().split(/\s+/).filter(w => !/^(?:creatures?|other)$/.test(w));
+  if (!words.length) return true;
+  const typeWord = (a, w) => [w, w.replace(/s$/, ''), w.replace(/ves$/, 'f')].some(t => new RegExp(`\\b${t}\\b`, 'i').test(a.typeLine || ''));
+  return attackers.some(a => words.every(w => w === 'face-down' ? !!(a.faceDown && a.faceDownFront)
+    : /^tokens?$/.test(w) ? !!a.isToken : /^nontoken$/.test(w) ? !a.isToken : typeWord(a, w)));
+};
+
 export const triggerEventOf = (condition) => {
   const text = String(condition || '');
   for (const [re, event] of EVENT_PATTERNS) {
@@ -554,6 +568,7 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return (ctx.departureZone??ctx.payload?.departureZone)==='exile'&&!!subject&&/\bcreature\b/i.test(subject.lastKnownTypeLine||typeOf(subject,ctx.state));
   // EDHREC cluster 179 — Dark Depths: its own counters ran out.
   if(eventType==='noCounters')return subject?.instanceId===card.instanceId;
+  if(eventType==='combatDamageBatch'&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;
   // EDHREC cluster 209 — its own turning face up, or (Secret Plans, Trail of
   // Mystery) a permanent or creature its controller controls.
   if(eventType==='turnedFaceUp'){
@@ -818,6 +833,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // power/toughness/mana-value comparison; any other qualifier refuses, as
   // the observer does.
   if (eventType === 'etb' && subject) {
+    // EDHREC cluster 210 — "Whenever a face-down creature (permanent) you
+    // control enters" (Kadena, Trail of Mystery, Threats Around Every Corner).
+    if (/\bface-down (?:creature|permanent)\b/i.test(ability.trigger || '') && !(subject.faceDown && subject.faceDownFront)) return false;
     const withM = String(ability.trigger || '').match(/\b(?:creature|permanent|artifact|token)s?\s+(?:you control\s+)?with\s+([^,]+?)\s+(?:you control\s+)?enters?\b/i);
     if (withM) {
       const q = withM[1].trim();

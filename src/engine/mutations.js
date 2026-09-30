@@ -119,6 +119,7 @@ import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLog
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 // EDHREC cluster 113 — a split card's face leaving the stack is the whole card again.
 import { restoreCastFace, isAdventureSpell, adventureExileCard, withinManaValueCap, castExileFor } from './castFaces';
+import { faceDownObject } from './faceDown';
 import { temptRing, RING_ABILITY_TEXT } from './theRing';
 import { ringBearerCandidates } from './ringPolicy';
 import { asEntersChoice, defaultAsEntersAnswer, withAsEntersChoice, chosenValueOf, creatureTypeOptions, cardNameOptions, queueAsEntersChoices, nextAsEntersChoice, COLORS, CARD_TYPES } from './asEnters';
@@ -2325,6 +2326,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if(!back){logs.push(`[Return] "${foundCard.name}" cannot enter transformed.`);break;}
             foundCard={...back,transformCount:0};
           }
+          // EDHREC cluster 210 — manifest / cloak (CR 701.40a, 701.58a): the
+          // card enters as a face-down 2/2 (cloak: with ward {2}); its front
+          // is kept hidden for the turn-face-up special action.
+          if(to==='battlefield'&&(mut.manifest==='manifest'||mut.manifest==='cloak')&&!foundCard.isToken&&
+            ['Library','Hand','Graveyard','Exile'].includes(parseZoneKey(foundZone)?.zone))
+            foundCard=faceDownObject(foundCard,mut.manifest);
           const fromZone = parseZoneKey(foundZone);
           // EDHREC cluster 152 — a permanent that "can't be sacrificed"
           // (Alexios) stays where it is; the choice pools never offer it, so
@@ -2401,7 +2408,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (imprintHandKey(c) !== departingImprint) return c;
             const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; return stripped;
           });
-          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};delete foundCard.faceDown;delete foundCard.exileReturnId;delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
+          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};if(!foundCard.faceDownFront)delete foundCard.faceDown;delete foundCard.exileReturnId;delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
           if (foundZone?.endsWith('Graveyard')) foundCard=leaveGraveyard(foundCard);
           // EDHREC cluster 133 — read the stack card's exile mark before the filing strips it.
           const stackCastExile = (foundZone === 'stack' || foundZone === 'resolving') && !foundCard.isCopy ? foundCard.castExile : undefined;

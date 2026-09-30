@@ -175,7 +175,10 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
   batch.batches.forEach(({ attackerSeat, defenderSeat }) => {
     // The damage event occurs before lethal creatures leave. An observer
     // dying in this same damage step still sees its creatures connect.
-    const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat },
+    // EDHREC cluster 210 — the attackers that connected, for a qualified
+    // batch trigger ("one or more face-down creatures you control", Yarus).
+    const attackers = batch.playerDamageByAttacker.filter(p => p.attackerSeat === attackerSeat && p.defenderSeat === defenderSeat).map(p => p.attacker);
+    const res = emitEvent(next, { type: 'combatDamageBatch', controller: attackerSeat, defender: defenderSeat, payload: { defender: defenderSeat, attackers } },
       { ...ctx,tokensData, eventBattlefieldState:batch.beforeBattlefieldState });
     next = res.state;
     res.fired.forEach(n => ctx.onTrigger?.(`Combat damage: "${n}" trigger resolves.`));

@@ -4249,6 +4249,16 @@ const EFFECT_TEMPLATES = [
   // Eater of Days: "you skip your next two turns" (engine/phases.js nextTurnOf).
   { re: /^(?:you )?skip your next (?:(one|two|three|four|\d+) )?turns?\.?$/i,
     build: (m) => ({ kind: 'skipTurns', amount: m[1] ? toCount(m[1]) : 1 }) },
+  // EDHREC cluster 210 — manifest and cloak (CR 701.40, 701.58): the top
+  // card(s) of a library onto the battlefield face down as 2/2 creatures
+  // (cloak: with ward {2}). "Its controller manifests the top card of their
+  // library" (Reality Shift) arrives here deconjugated and is tagged
+  // `who: 'targetController'` by the its-controller rewrite.
+  { re: /^(manifest|cloak) the top (card|two cards|three cards|(\d+) cards) of (?:your|their) library\.?$/i,
+    build: (m) => ({ kind: 'manifestTop', count: m[2] === 'card' ? 1 : m[3] ? Number(m[3]) : toCount(m[2].split(' ')[0]), cloak: /^cloak$/i.test(m[1]) }) },
+  // Manifest dread (CR 701.62): look at the top two cards, manifest one, put
+  // the other into the graveyard — a choice the manifest-dread rung asks.
+  { re: /^manifest dread(?: (twice))?\.?$/i, build: (m) => ({ kind: 'manifestDread', times: m[1] ? 2 : 1 }) },
   // Leveler: "exile all cards from your library" (face down: Inverter of Truth).
   { re: /^exile all cards from your library( face down)?\.?$/i, build: (m) => ({ kind: 'exileLibrary', ...(m[1] ? { faceDown: true } : {}) }) },
   { re: /^shuffle all cards from your graveyard into your library\.?$/i, build: () => ({ kind: 'shuffleZonesIntoLibrary', zones: ['graveyard'] }) },
@@ -5375,7 +5385,9 @@ const THIRD_PERSON = {
   creates: 'create', draws: 'draw', gains: 'gain', loses: 'lose',
   discards: 'discard', sacrifices: 'sacrifice', puts: 'put', exiles: 'exile',
   destroys: 'destroy', shuffles: 'shuffle', mills: 'mill', taps: 'tap',
-  untaps: 'untap', returns: 'return', searches: 'search'
+  untaps: 'untap', returns: 'return', searches: 'search',
+  // EDHREC cluster 210 — "Its controller manifests/cloaks the top card of their library".
+  manifests: 'manifest', cloaks: 'cloak'
 };
 
 const deconjugate = (text) =>
@@ -11583,6 +11595,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  */
 const RUNG_ONLY_EFFECT_KINDS = [
   'enchantedAttackReward',
+  // EDHREC cluster 210 — manifest dread's look-and-choose (engine/manifest.js).
+  'manifestDread',
   'putSubtypeLife',
   // EDHREC cluster 153 — the defending player's exile choice (Bane of Bala
   // Ged) and Hellcarver Demon's free casts: answered by their rungs.
@@ -11905,6 +11919,7 @@ export const compiledSpellEffects = (card) => {
       abilities[1].effects?.length === 1 && abilities[1].effects[0].kind === 'counterInsteadIf')
     return [{ ...abilities[0], effects: [{ ...abilities[0].effects[0], insteadIf: abilities[1].effects[0].condition }] }];
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='lookChooseGraveyard')return abilities;
+  if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='manifestDread')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='sacrificeRollReanimate')return abilities;
   if (abilities.length===1&&abilities[0].effects?.length===1&&abilities[0].effects[0].kind==='opponentSequence')return abilities;
   if (soleKindredSummons(abilities)) return abilities;
@@ -13724,7 +13739,7 @@ export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) ||
   // EDHREC — any-target damage with amass riders (Orcish Bowmasters): the
   // riders alone would apply inline and skip the damage question; the rung
   // asks it and takes the riders along.
-  !!soleAnyTargetDamage(ability)?.riders?.length || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted || ability?.exertGate ||
+  !!soleAnyTargetDamage(ability)?.riders?.length || ability?.keyword==='exploit' || (/^whenever equipped creature dies$/i.test(ability?.trigger||'') && ability.effects?.length===1 && ability.effects[0].kind==='draw') || ability?.effects?.some(e=>e.kind==='token'&&e.attacking) || ability?.optionalOtherCounter || ability?.chosenPlayerCast || ability?.effects?.some(e=>e.kind==='linkedExilePump'||e.xFrom?.kind==='entryX') || ability?.interveningIf?.kind==='creatureDiedThisTurn' || ability?.effects?.some(e=>['lookChooseGraveyard','manifestDread','drainEqualLifeLost'].includes(e.kind)) || ability?.imprintCharacteristics || ability?.effects?.length===1 && ability.effects[0].kind==='linkedControlLock' || ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens' || ability?.interveningIf?.kind === 'boardCondition' || !!optionalLootShape(ability) || ability?.announcedModes || ability?.artifactCreatureEntry || ability?.attackOrOpponentSpellTargeted || ability?.exertGate ||
   (/^whenever one or more creatures you control deal combat damage to a player$/i.test(ability?.trigger || '') &&
     ability?.effects?.length === 1 && ability.effects[0].kind === 'draw') || (ability?.effects?.length === 1 &&
   (['opponentSequence','dividedDamage','dividedCounters','exileGraveyardCopySelf','destroySameName','gainDamagedPlayerArtifacts','destroyOrExileType','fixedTargets', 'lookTopChosenCreature', 'massGrant', 'massPump', 'revealSharedCreatureType', 'damageUnlessSacrifice', 'purification', 'revealUntilLandToGraveyard', 'handRenewal', 'attackersMana', 'tokenGroup', 'subjectControllerLifeLoss', 'returnAuraAfterHostDies', 'subjectOwnerManaLoss', 'otherAttackersLifeLoss', 'drawPerSmallerOpponent'].includes(ability.effects[0].kind) ||
@@ -13785,6 +13800,8 @@ export const enchantedAttackReward = ability => ability?.kind === 'triggered' &&
 
 export const decisionServedTrigger = (ability) => {
   if (enchantedAttackReward(ability)) return true;
+  // EDHREC cluster 210 — manifest dread (engine/manifest.js).
+  if (ability?.effects?.length === 1 && ability.effects[0].kind === 'manifestDread') return true;
   if (ability?.keyword === 'myriad') return true;
   // EDHREC cluster 141 — "that much" of an event that carries no number
   // (Ingenious Artillerist) is served by no rung, whatever its shape.
@@ -15277,6 +15294,16 @@ export const toMutations = (ability, ctx = {}) => {
       case 'skipTurns':
         if (Number.isSafeInteger(e.amount) && e.amount > 0) out.push({ type: 'SKIP_TURNS', controller, amount: e.amount, sourceName: (sourceCard?.originalCard || sourceCard)?.name || null });
         break;
+      // EDHREC cluster 210 — manifest / cloak the top card(s) of the library
+      // of the seat the atom addresses (its controller for Reality Shift).
+      case 'manifestTop': {
+        if (!state) break;
+        const seat = e.who ? sideFor(e) : asSeat(controller, 'ai');
+        if (!seat) break;
+        const top = (state[zoneKey(seat, 'Library')] || []).slice(0, Math.max(0, e.count || 1));
+        top.forEach(c => out.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'battlefield', controller: seat, manifest: e.cloak ? 'cloak' : 'manifest' }));
+        break;
+      }
       // Leveler and Inverter of Truth: the whole library to exile.
       case 'exileLibrary': {
         if (!state) break;

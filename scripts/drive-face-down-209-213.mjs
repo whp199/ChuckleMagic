@@ -1,12 +1,13 @@
-// Face-down creatures through the table (EDHREC cluster 209): the card menu's
-// Cast face down and Turn face up, the face-down badge each seat may see, an
-// AI seat's face-down cast and special action, and capture across both.
+// Face-down creatures through the table (EDHREC clusters 209–210): the card
+// menu's Cast face down and Turn face up, the face-down badge each seat may
+// see, an AI seat's face-down cast and special action, manifest for another
+// seat, the human's manifest dread choice, and capture across all of them.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster209';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'face-down-209-213', fixtures: ['edhrec-facedown-209'] });
+const t = await openTable({ scenario: 'face-down-209-213', fixtures: ['edhrec-facedown-209', 'edhrec-manifest-210'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const text = () => t.cdp.evaluate('return document.body.innerText;');
@@ -63,4 +64,29 @@ try {
   assert.equal(s.ai2Battlefield.find(c => c.name === 'Ainok Survivalist').counters['+1/+1'], 1, 'megamorph adds a +1/+1 counter');
   assert.ok(!s.playerBattlefield.some(c => c.name === 'Sol Ring'), 'the face-up trigger destroyed Sol Ring');
   console.log('PASS 209b: an AI seat casts face down unseen, turns it face up with TURN_FACE_UP (+1/+1 counter), and its trigger destroys an opponent\'s artifact.');
+
+  // 210 — Reality Shift exiles an opponent's creature and that player manifests
+  // their top card (hidden from the human); the human's Unsettling Twins
+  // manifests dread through the card choice, and Kadena draws for it.
+  await t.load({ hand: ['Reality Shift', 'Unsettling Twins'], battlefield: ['Kadena, Slinking Sorcerer', ...Array(7).fill('Plains'), 'Island', 'Island'],
+    library: ['Forest', 'Exalted Angel', ...Array(6).fill('Plains')] },
+  { phase: 'main1', ai2: { battlefield: ['Grizzly Bears'], library: ['Exalted Angel', ...Array(6).fill('Island')] } });
+  await t.act("cast('Reality Shift')"); await t.aimAt('Grizzly Bears', 'ai2');
+  await t.progress(`!s.stack.length&&!p&&s.ai2Battlefield.some(c=>c.faceDown&&c.faceDownFront)`, 'Reality Shift resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai2Exile[0].name, 'Grizzly Bears');
+  assert.ok(!(await text()).includes('Exalted Angel'), 'the manifested card stays hidden from the human');
+  assert.equal(s.playerHand.length, 1, 'Kadena does not draw for another seat\'s face-down creature');
+  await t.act("cast('Unsettling Twins')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='manifestDread'`, 'the manifest dread choice');
+  await restore('manifest-dread-choice'); await shot('210-manifest-dread');
+  s = await t.raw();
+  const angelId = s.pendingResolutionChoice.cards.find(c => c.name === 'Exalted Angel').instanceId;
+  await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(angelId)}).click();`);
+  await t.cdp.evaluate(`document.getElementById('btn-cost-confirm').click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.faceDown&&c.faceDownFront?.name==='Exalted Angel')`, 'manifested and Kadena resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerGraveyard.map(c => c.name).sort(), ['Forest', 'Reality Shift']);
+  assert.equal(s.playerHand.length, 1, 'Kadena drew for the face-down creature');
+  console.log('PASS 210: Reality Shift manifests for its controller unseen; manifest dread asks the human (restored mid-choice); Kadena draws for the face-down creature.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

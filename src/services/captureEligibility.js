@@ -967,6 +967,20 @@ const knownRequest = (state, key, request) => {
         request.cards.length===ids.length&&request.cards.every((c,i)=>c.instanceId===ids[i])&&
         request.remainingSeats?.length===0&&request.answers?.length===0;
     }
+    // EDHREC cluster 210 — manifest dread's pick: the saved look is still this
+    // seat's library top, the stack item still prints manifest dread, and the
+    // count left is within what it prints.
+    if(request.resumeKey==='manifestDread'){
+      const item=stackItem(data?.item?.instanceId),library=state[request.controller+'Library']||[],ids=data?.ids;
+      const shape=item&&(item.card?.ability?[item.card.ability]:compiledSpellEffects(item.card))
+        .find(a=>a.effects?.length===1&&a.effects[0].kind==='manifestDread')?.effects[0];
+      return !!shape&&item.controller===request.controller&&data.item.controller===item.controller&&human(request.who)&&
+        request.who===request.controller&&request.audience===request.controller&&request.kind==='cards'&&choiceCards(request)&&
+        request.min===1&&request.max===1&&Array.isArray(ids)&&distinct(ids)&&ids.length>0&&ids.length===Math.min(2,library.length)&&
+        ids.every((id,i)=>library[i]?.instanceId===id)&&request.cards.length===ids.length&&request.cards.every((c,i)=>c.instanceId===ids[i])&&
+        Number.isSafeInteger(data.remaining)&&data.remaining>=1&&data.remaining<=(shape.times||1)&&
+        request.remainingSeats?.length===0&&request.answers?.length===0;
+    }
     if(request.resumeKey==='scryOrder'){
       const item=stackItem(data?.itemId),library=state[item?.controller+'Library']||[];
       if(!item||item.controller!==request.controller||item.card?.ability?.effects?.length!==1||

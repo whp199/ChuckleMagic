@@ -728,6 +728,8 @@ const classify = (card, engine) => {
     if(compiled.length===1&&engine.abilities.librarySelectionShape?.(compiled[0]))return {bucket:'spellExecutes',executable:true};
     // EDHREC cluster 134 — Forbidden Alchemy's look-choose-graveyard rung.
     if(compiled.length===1&&compiled[0].effects?.length===1&&compiled[0].effects[0].kind==='lookChooseGraveyard')return {bucket:'spellExecutes',executable:true};
+    // EDHREC cluster 210 — manifest dread's rung (engine/manifest.js).
+    if(compiled.length===1&&compiled[0].effects?.length===1&&compiled[0].effects[0].kind==='manifestDread')return {bucket:'spellExecutes',executable:true};
     // EDHREC cluster 66 — the card-selection spells' decision rungs (Valakut
     // Awakening's hand choice, Gitaxian Probe's look), asked of the shared shapes.
     if (engine.abilities.soleHandBottomDraw?.(compiled) || engine.abilities.lookHandSpellShape?.(compiled)) return { bucket: 'spellExecutes', executable: true };
@@ -1301,6 +1303,7 @@ const classifyFaceAbilities = (card, engine) => {
     if (A.decisionServedActivated?.(a)) return { text, served: true, by: 'decision' };
     if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.librarySelectionShape?.(A.compiledSpellEffects(card)[0]))return {text,served:true,by:'decision'};
     if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.compiledSpellEffects(card)[0].effects?.length===1&&A.compiledSpellEffects(card)[0].effects[0].kind==='lookChooseGraveyard')return {text,served:true,by:'decision'};
+    if(a.kind==='spell'&&A.compiledSpellEffects(card).length===1&&A.compiledSpellEffects(card)[0].effects?.length===1&&A.compiledSpellEffects(card)[0].effects[0].kind==='manifestDread')return {text,served:true,by:'decision'};
     // EDHREC cluster 66 — Valakut Awakening's hand choice and Gitaxian Probe's look row (its draw row emits).
     if (a.kind === 'spell' && (A.soleHandBottomDraw?.(A.compiledSpellEffects(card)) || (a.effects?.[0]?.kind === 'lookTargetHand' && A.lookHandSpellShape?.(A.compiledSpellEffects(card))))) return { text, served: true, by: 'decision' };
     // EDHREC cluster 67 — Chain of Vapor's chain.

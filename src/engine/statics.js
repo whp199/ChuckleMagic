@@ -3699,6 +3699,9 @@ const POWER_COST_RE = /(?:^|\n)Creature spells you cast with power (\d+) or grea
 // less to cast." (Conduit of Ruin): the cast tally (events.js) counts the
 // seat's spells and its noncreature ones, so its creature ones are the rest.
 const FIRST_CREATURE_COST_RE = /(?:^|\n)The first creature spell you cast each turn costs \{(\d+)\} less to cast\.?$/im;
+// EDHREC cluster 210 — "The first face-down creature spell you cast each turn
+// costs {3} less to cast" (Kadena), read off the cast tally's face-down count.
+const FIRST_FACE_DOWN_COST_RE = /(?:^|\n)The first face-down creature spell you cast each turn costs \{(\d+)\} less to cast\.?$/im;
 const EITHER_COLOR_COST_RE = /(?:^|\n)Each spell you cast that's (white|blue|black|red|green) or (white|blue|black|red|green) costs \{(\d+)\} less to cast\.?$/im;
 
 const SPELL_TYPES = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land'];
@@ -3838,6 +3841,7 @@ export const hasCostModifier = (card) => {
   if (POWER_COST_RE.test(text)) return true;
   if (EITHER_COLOR_COST_RE.test(text)) return true;
   if (FIRST_CREATURE_COST_RE.test(text)) return true;
+  if (FIRST_FACE_DOWN_COST_RE.test(text)) return true;
   // EDHREC cluster 157 — the clauses COST_RE does not read, the activation
   // discounts, and the self-reductions below.
   if (text.split('\n').some(line => spellCostClauseOf(line) || activationDiscountClauseOf(line) || selfCostMetricOf(line))) return true;
@@ -3931,6 +3935,8 @@ export const costAdjustmentFor = (spell, state, side) => {
       const text = source.rulesText || '';
       const colorCost=EITHER_COLOR_COST_RE.exec(text);
       if(colorCost&&owner===side&&[colorCost[1],colorCost[2]].some(color=>cardColors(spell).has(color.toLowerCase())))delta-=Number(colorCost[3]);
+      const firstFaceDown=FIRST_FACE_DOWN_COST_RE.exec(text);
+      if(firstFaceDown&&owner===side&&spell?.castFaceDown&&!(Number(state?.spellsCastThisTurn?.[side]?.faceDown)>0))delta-=Number(firstFaceDown[1]);
       const firstCreature=FIRST_CREATURE_COST_RE.exec(text);
       if(firstCreature&&owner===side&&/\bcreature\b/i.test(spell.typeLine||'')){
         const cast=state?.spellsCastThisTurn?.[side];
@@ -3955,6 +3961,10 @@ export const costAdjustmentFor = (spell, state, side) => {
         const chosenTypeOnly = !!m[3];
         const amount = toNumber(m[4]);
         const cheaper = m[5].toLowerCase() === 'less';
+        // EDHREC cluster 210 — "Face-down creature spells you cast cost {1}
+        // less" (Dream Chisel, Obscuring Aether) is a face-down spell's
+        // discount only; it discounted every creature spell before.
+        if (/face-down\s*$/i.test(text.slice(Math.max(0, m.index - 12), m.index)) && !spell?.castFaceDown) continue;
 
         // "…you cast" only affects the source's controller
         if (ownOnly && owner !== side) continue;

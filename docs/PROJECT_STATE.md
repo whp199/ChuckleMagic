@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.44.0: cluster 210 — manifest, manifest
+dread and cloak (2026-09-30).** [The milestone](milestones/edhrec-manifest-210.md):
+cards manifested or cloaked from any zone enter as face-down 2/2s (cloak with
+ward {2}) and creature cards turn face up for their mana cost; manifest dread
+asks its controller which of the top two to manifest. Reality Shift manifests
+for the exiled creature's controller and is served (fixed audit 988/1,000 and
+1,808/1,823). Kadena, Trail of Mystery, Threats Around Every Corner and Yarus
+read face-down entries, casts and combat damage; Dream Chisel no longer
+discounts every creature spell. 13,221 passing tests plus one expected failure
+across 737 files; the browser drive and a four-seat Practice game (90 seconds)
+pass with zero stalls or validator refusals. Next: cluster 211 — madness.
+
 **Development checkpoint after 0.44.0: cluster 209 — face-down creatures
 (2026-09-30).** [The milestone](milestones/edhrec-face-down-209.md): morph,
 megamorph and disguise (about 227 Commander-legal cards) are cast face down

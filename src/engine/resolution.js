@@ -72,6 +72,7 @@ import {effectiveTypeLine} from './replacements';
 import {defenderOf} from './attackers';
 import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
+import {resolveManifestDread} from './manifest';
 import {resolveSacrificeRoll} from './sacrificeRoll';
 import {resolveArchivedSacrifice,resolveArchiveReturn} from './archiveResolution';
 import {resolveGraveyardCollection} from './graveyardCollection';
@@ -2247,6 +2248,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (targetRedirectionShape(card.ability)) return resolveTargetRedirection(state,item,ctx);
   const lookChoose=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='lookChooseGraveyard')?.effects[0];
   if(lookChoose)return resolveLookChooseGraveyard(state,item,lookChoose,ctx);
+  // EDHREC cluster 210 — manifest dread's look-and-choose (engine/manifest.js).
+  const dread=(card.ability?[card.ability]:compiledSpellEffects(card)).find(a=>a.effects?.length===1&&a.effects[0].kind==='manifestDread')?.effects[0];
+  if(dread)return resolveManifestDread(state,item,dread,ctx);
   const millReanimate=soleMillReanimate(card.ability?[card.ability]:compiledSpellEffects(card));
   if(millReanimate)return resolveMillReanimate(state,item,millReanimate,ctx);
   // EDHREC cluster 140 — the resolution-time sacrifice gate (the Disciples).
