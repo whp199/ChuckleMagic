@@ -138,6 +138,7 @@ import { counterTargetSpec } from './counterTargets';
 //                                       (graveyard/battlefield fallback)
 
 import { restoreCastFace, isAdventureSpell } from './castFaces';
+import { flagSpellDamage } from './dieExile';
 import { applyMutations, applyTapPlanSacrifices, enterBattlefield, isPermanentCard } from './mutations';
 import { resolveDrawReturn } from './sylvanLibrary';
 import { resolveSharedSacrifice } from './sharedSacrifice';
@@ -7199,14 +7200,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const gift = giftMutations(state, card, controller);
       // 0.8.1 — every target rides along for the X-target atoms (Curse of
       // the Swine); single-target atoms still read `targetId`.
-      const mutations = [...gift.mutations, ...spellAbilities.flatMap(ability =>
+      // EDHREC cluster 228 — a separate "dealt damage by ~" paragraph flags the spell's damage (Torch the Tower).
+      const mutations = flagSpellDamage([...gift.mutations, ...spellAbilities.flatMap(ability =>
         toMutations(ability, { controller, sourceCard: card, targetId, targetIds: item.targetCardIds || null, state,
           // EDHREC cluster 140 — what the spell's additional cost took (Life's
           // Legacy's draw sized by the sacrificed creature's power).
           costPaid: item.costPaid || null,
           castBy:card.isCopy&&!item.castFrom?null:item.castBy??controller,
           // EDHREC cluster 65 — the cast facts a conditional spell reads.
-          castFrom: item.castFrom ?? null, castDuringOwnMain: !!item.castDuringOwnMain }))];
+          castFrom: item.castFrom ?? null, castDuringOwnMain: !!item.castDuringOwnMain }))], card.instanceId);
       if (mutations.length > 0) {
         const popped = { ...popStack(state), logHistory: [...state.logHistory, ...gift.logs] };
         const next = applyMutations(popped, mutations, controller, { ...ctx, resolvingCard: card });

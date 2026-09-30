@@ -57,9 +57,9 @@ bargain line is now a served cost, which the report does not count. Its
 spell is still refused.
 
 Not yet served: Beseech the Mirror's search and free cast, Back for Seconds,
-Thunderous Debut, Rowan's Grim Search, Brave the Wilds, Diminisher Witch's
-Role token, and Torch the Tower's "if a permanent dealt damage by it would
-die this turn, exile it instead" (next, cluster 228).
+Thunderous Debut, Rowan's Grim Search, Brave the Wilds and Diminisher
+Witch's Role token. Torch the Tower's "if a permanent dealt damage by it
+would die this turn, exile it instead" is served by cluster 228.
 
 This is the fourth cluster toward 0.48.0. Arbitrary valid Commander deck
 support remains in progress.

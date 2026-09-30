@@ -4378,6 +4378,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             .flatMap(k => (updated[k] || []).map(c => ({ c, k })))
             .find(x => x.c.instanceId === mut.cardId);
           if (!targetInfo || !(mut.amount > 0)) break;
+          // EDHREC cluster 228 — "if a creature dealt damage this way would die
+          // this turn, exile it instead": marked as it is dealt the damage.
+          if (mut.exileIfDies && !targetInfo.c.exileIfDies) {
+            targetInfo.c = { ...targetInfo.c, exileIfDies: true };
+            updated[targetInfo.k] = updated[targetInfo.k].map(c => c.instanceId === mut.cardId ? targetInfo.c : c);
+          }
           const { c: victim, k: vKey } = targetInfo;
           // 0.6.3 H7a — DAMAGE_CREATURE finds its victim by a bare instanceId
           // scan with no type check, and getStats returns toughness 0 for any
@@ -5987,6 +5993,25 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(...granted.logHistory);updated={...granted,logHistory:[]};
           break;
         }
+        // EDHREC cluster 228 — "If that creature would die this turn, exile it
+        // instead": the mark on the ability's targets (engine/dieExile.js).
+        case 'MARK_EXILE_IF_DIES': {
+          const ids = new Set(mut.cardIds || []);
+          for (const k of battlefieldKeys(updated)) if ((updated[k] || []).some(c => ids.has(c.instanceId)))
+            updated[k] = updated[k].map(c => ids.has(c.instanceId) ? { ...c, exileIfDies: true } : c);
+          break;
+        }
+        // "If a creature [an opponent controls] would die this turn, exile it instead."
+        case 'DIE_EXILE_THIS_TURN': {
+          const turn = turnOrdinal(updated);
+          updated.dieExileEffects = [...(updated.dieExileEffects || []).filter(e => e.turn === turn),
+            { turn, controller: asSeat(mut.controller || controller, 'player'), scope: mut.scope }];
+          logs.push(`"${mut.sourceName || 'An effect'}": ${mut.scope === 'opponents' ? 'a creature an opponent controls' : 'a creature'} that would die this turn is exiled instead.`);
+          break;
+        }
+        // The spell rung already flagged the spell's damage (flagSpellDamage).
+        case 'DIE_EXILE_DAMAGED':
+          break;
         case 'GRANT_TEMP': {
           // Until-end-of-turn buffs/flags for a set of battlefield cards
           const { cardIds, tempPower = 0, tempToughness = 0, flags = [], protection = [] } = mut;

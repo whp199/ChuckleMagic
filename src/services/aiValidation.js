@@ -1390,6 +1390,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //   GRANT_FLASHBACK    EDHREC cluster 133: Snapcaster Mage, Flashback and Past in Flames only; a model minting it would recast its graveyard.
       //   BECOME_MONSTROUS   EDHREC cluster 215: monstrosity's own designation, after its counters; a model minting it would fire "becomes monstrous" triggers at will.
       //   GRANT_BACKUP       EDHREC cluster 225: backup's grant of the source's printed lines to its target, emitted by the compiled trigger; a model minting it could hand any creature any text.
+      //   MARK_EXILE_IF_DIES EDHREC cluster 228: "if that creature would die this turn, exile it instead", emitted ahead of the ability's own damage; a model minting it would exile any creature's death.
+      //   DIE_EXILE_THIS_TURN  EDHREC cluster 228: Malicious Malfunction's turn-long replacement; a model minting it would exile every death this turn.
+      //   DIE_EXILE_DAMAGED  EDHREC cluster 228: a spell's own "dealt damage by ~" paragraph, read by the spell rung; it does nothing on its own.
       //   UNATTACH_EQUIPMENT EDHREC cluster 219: reconfigure's unattach, emitted by the compiled ability for its own source; a model minting it would unequip any creature's Equipment.
       //   EARTHBEND          EDHREC cluster 216: the earthbend keyword action's stamp, emitted by the compiled ability with its counters; a model minting it would animate lands with a free return.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,

@@ -8,6 +8,7 @@ import { computeStatics, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { ownerOf } from './ownership';
 import { exileInsteadLine, diesExileLine, selfExileLine } from './graveyardReplacementShape';
+import { diesIntoExile } from './dieExile';
 
 export const linesOf = card => String(card?.rulesText || '').split('\n').map(line => line.trim()).filter(Boolean);
 
@@ -58,6 +59,9 @@ export const exileReplacement = (s, extra = {}) => ({ zone: 'Exile', source: s.s
  * death, or null. `controller` is the seat it dies under.
  */
 export const deathReplacementOf = (state, card, controller, sources = sourcesIn(state)) => {
+  // EDHREC cluster 228 — "…would die this turn, exile it instead" (engine/dieExile.js).
+  if (card && !card.phasedOut && diesIntoExile(state, card, controller, /\bcreature\b/i.test(effectiveTypeLine(card, computeStatics(state)))))
+    return { zone: 'Exile', source: card, seat: controller, gain: 0, counter: null, link: false };
   if (!card || card.phasedOut || !sources.length) return null;
   const self = sources.find(s => s.kind === 'selfExile' && s.source.instanceId === card.instanceId);
   if (self) return { zone: 'Exile', source: card, seat: controller, gain: 0, counter: null, link: false };

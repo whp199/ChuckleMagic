@@ -59,7 +59,9 @@ export const UNTIL_EOT_FLAGS = [
   // battlefield object and covers effects that end the turn during combat.
   'cantAttackSeats',
   // Marked damage from combat and noncombat wears off in cleanup (CR 514.2).
-  'damageMarked', 'damageDeathtouch'
+  'damageMarked', 'damageDeathtouch',
+  // EDHREC cluster 228 — "if it would die this turn, exile it instead" (engine/dieExile.js).
+  'exileIfDies'
 ];
 
 /**

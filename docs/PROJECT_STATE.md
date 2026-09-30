@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.47.0: cluster 228 — exile it instead if it
+would die this turn (2026-09-30).** [The milestone](milestones/edhrec-dieexile-228.md):
+"If that creature would die this turn, exile it instead" and its "dealt
+damage this way", every-creature and opponents' forms mark or watch the
+creatures, and every death site exiles them; bare X damage on an X spell
+reads the spell's X. 13,411 passing tests plus one expected failure across
+755 files; the browser drive and a four-seat Practice game (122 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+release 0.48.0.
+
 **Development checkpoint after 0.47.0: cluster 227 — bargain
 (2026-09-30).** [The milestone](milestones/edhrec-bargain-227.md): bargain is
 an optional sacrifice as the spell is cast; its discount, its "if this spell

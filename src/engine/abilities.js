@@ -43,6 +43,7 @@ import {disturbCostText} from './disturb';
 import {backupGrantLines} from './backup';
 import {graveyardTriggerAbility,graveyardArrivalEffect} from './graveyardTriggerShape';
 import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape';
+import { dieExileScopeOf, applyDieExile } from './dieExile';
 import {triggerSuppressionOf} from './triggerSuppressionShape';
 import {damageTokenAtom, damageTokenGrant} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
@@ -7087,6 +7088,10 @@ const parseSentence = (sentence, depth = 0) => {
   // the kicker gates that is not an "instead" is read the same way).
   if (/^target player can['’]t cast spells this turn\.?$/i.test(sentence)) return [{ kind: 'forbidPlayerCasts', target: 'player', raw: sentence }];
   if (/^creatures can['’]t attack this turn\.?$/i.test(sentence)) return [{ kind: 'forbidAttacksThisTurn', raw: sentence }];
+  // EDHREC cluster 228 — "If that creature would die this turn, exile it
+  // instead." (Lava Coil) and its family: a rider on the ability it closes
+  // (toMutations' dieExile pass, engine/dieExile.js).
+  { const scope = dieExileScopeOf(sentence); if (scope) return [{ kind: 'dieExile', scope, raw: sentence }]; }
   { const kicked = sentence.match(/^if this spell was (kicked|cast from exile|foretold|bargained), (.+)$/i);
     if (kicked && !/\binstead\b/i.test(kicked[2])) {
       // EDHREC cluster 227 — "that creature ALSO gains …" (Archon's Glory).
@@ -16608,9 +16613,13 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 137 — an X read from its where-tail or "equal to" (a
         // unit when a COUNT_SIZED wrapper sizes it as it applies).
         // EDHREC cluster 227 — `per`: "twice X damage" (Stonesplitter Bolt).
-        const countedX = e.amount === 'X' && e.xFrom ? (e.xUnit ? 1 : (x => x == null ? x : (e.per ?? 1) * x)(resolveXAmount(e.xFrom, xctxFor(e)))) : null;
-        if (e.amount === 'X' && e.xFrom && countedX === 0) { logX0(); break; }
-        const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : e.amount === 'sourcePower' ? livePower() : e.amount === 'X' && e.xFrom ? countedX : Number(e.amount);
+        // EDHREC cluster 228 — a bare X on an instant or sorcery with {X} in
+        // its cost is the spell's X, as a draw's and a life amount's are
+        // (Red Sun's Zenith, Demonfire).
+        const dmgXFrom = e.xFrom || (e.amount === 'X' && /\{X\}/i.test(sourceCard?.manaCost || '') && /\b(?:instant|sorcery)\b/i.test(sourceCard?.typeLine || '') ? { kind: 'spellX' } : null);
+        const countedX = e.amount === 'X' && dmgXFrom ? (e.xUnit ? 1 : (x => x == null ? x : (e.per ?? 1) * x)(resolveXAmount(dmgXFrom, xctxFor(e)))) : null;
+        if (e.amount === 'X' && dmgXFrom && countedX === 0) { logX0(); break; }
+        const dmgAmount = e.amount === 'thatMuch' ? eventAmount() : e.amount === 'sourcePower' ? livePower() : e.amount === 'X' && dmgXFrom ? countedX : Number(e.amount);
         if (!Number.isFinite(dmgAmount) || (e.amount === 'thatMuch' && !(dmgAmount > 0))) break;
         if (e.amount === 'sourcePower' && dmgAmount <= 0) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'The source'}" has no power — no damage is dealt.` }); break; }
         // EDHREC cluster 141 — "IT deals that much damage": the trigger's
@@ -18297,6 +18306,8 @@ export const toMutations = (ability, ctx = {}) => {
   };
 
   emit(ability?.effects || []);
+  // EDHREC cluster 228 — "…would die this turn, exile it instead".
+  if (!parked) applyDieExile(out, ability?.effects || [], { targetIds, controller, sourceCard });
   // EDHREC cluster 146 — everything after a rummage's discard waits for a
   // discard the player is still choosing (mutations.js parks `afterDiscardOf`).
   if (rummageMark) for (let i = rummageMark.from; i < out.length; i++) out[i] = { ...out[i], afterDiscardOf: rummageMark.side };
