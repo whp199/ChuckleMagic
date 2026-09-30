@@ -332,6 +332,14 @@ export default function CardWidget({
             SADDLED
           </div>
         )}
+        {/* EDHREC cluster 237 — a suspected creature: menace, and it can't block. */}
+        {zone==='battlefield'&&card.suspected&&(
+          <div data-suspected="1" title="Suspected: it has menace and can't block."
+            style={{position:'absolute',right:4,bottom:card.pairedWith?40:24,padding:'1px 5px',borderRadius:6,background:'rgba(50,10,20,.95)',
+              border:'1px solid #f43f5e',color:'#fecdd3',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
+            SUSPECTED
+          </div>
+        )}
         {/* EDHREC cluster 223 — a soulbond pair. */}
         {zone==='battlefield'&&card.pairedWith&&(
           <div data-paired={card.pairedWith.id} title="Paired (soulbond): the pair's grants apply to both creatures while you control both."

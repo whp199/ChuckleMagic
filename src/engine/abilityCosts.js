@@ -136,6 +136,10 @@ export const matchesFilter = (card, filter, source, statics = null) => {
   // candidates. The `/^non-?(.+)$/` read at abilities.js:4455 and 4550 is the
   // existing in-repo shape; this is the same question asked in the one place
   // every filtered cost and pool already asks it.
+  // EDHREC cluster 237 — "a suspected creature" (Rune-Brand Juggler): the
+  // designation, and then the rest of the filter.
+  const suspectedNoun = noun.match(/^suspected\s+(.+)$/);
+  if (suspectedNoun) return !!card?.suspected && matchesFilter(card, suspectedNoun[1], source);
   const negated = noun.match(/^non-?([\w-]+)(?:\s+(.*))?$/);
   if (negated) {
     // 0.7.7 review — a negation this predicate cannot EVALUATE must narrow,

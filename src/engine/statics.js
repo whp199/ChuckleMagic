@@ -1937,6 +1937,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       if(target.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(target,out)))continue;
       const rec=ensure(target.instanceId);rec.powerDelta+=emblem.power;rec.toughnessDelta+=emblem.toughness;grantKeywords(rec,emblem.keywords,emblem);
     }
+    // EDHREC cluster 237 — a suspected creature has menace and "This creature
+    // can't block" (CR 701.60c; engine/suspect.js).
+    for(const c of field){
+      if(c.phasedOut||!c.suspected||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
+      const rec=ensure(c.instanceId);grantKeywords(rec,['menace'],c);rec.cantBlock=true;
+    }
     // EDHREC cluster 131 — the Ring's first ability: the seat's Ring-bearer is
     // legendary (and, read by combat, can't be blocked by greater power). The
     // ability is the emblem's, so it holds for a bearer that lost its own.

@@ -106,6 +106,11 @@ const probeStateFor = (ability, baseState, source = null) => {
   if (source && (ability?.effects || []).some(e => e.kind === 'tapHost')) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield, { ...source, attachedTo: 'probe_c1' }]
   };
+  // EDHREC cluster 237 — "suspect enchanted creature" reads the Aura's host,
+  // and Repeat Offender's branch reads the creature itself on the battlefield.
+  if (source && (ability?.effects || []).some(e => (e.kind === 'suspect' && e.scope === 'host') || e.kind === 'suspectOrCounter')) baseState = {
+    ...baseState, playerBattlefield: [...baseState.playerBattlefield, { ...source, ...(/\baura\b/i.test(source.typeLine || '') ? { attachedTo: 'probe_c1' } : {}) }]
+  };
   // EDHREC cluster 165 — a discard or sacrifice trigger's "that card" lies in
   // a graveyard when the trigger resolves; the probe's subject is the card.
   if (source && (ability?.effects || []).some(e => ['exileSubjectFromGraveyard', 'putSubjectFromGraveyard', 'toLibraryBottom'].includes(e.kind))) baseState = {

@@ -3494,7 +3494,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           const legal = pickField.filter(c => spec.legal(c, trigStatics) && canTarget(original, controller, c, pickSide, trigStatics));
           // EDHREC cluster 146 — an ability that may double its target's
           // counters (Scythecat Cub) grows the creature carrying the most.
-          const doubles = (targetedAbility.nthBranches || []).some(b => (b.effects || []).some(e => e.kind === 'doubleCounters' && e.scope === 'thatTarget'));
+          // EDHREC cluster 237 — and one that doubles them outright (Ornery Tumblewagg).
+          const doubles = (targetedAbility.nthBranches || []).some(b => (b.effects || []).some(e => e.kind === 'doubleCounters' && e.scope === 'thatTarget')) ||
+            (targetedAbility.effects || []).some(e => e.kind === 'doubleCounters' && e.target);
           const plus = c => normalizeCounters(c)['+1/+1'] || 0;
           const pick = Number.isFinite(dmgAmount) && legal.length > 1
             ? [...legal].sort((a, b) => Number(kills(b)) - Number(kills(a)) || spellManaValue({ ...b, xValue: 0 }) - spellManaValue({ ...a, xValue: 0 }))[0]

@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.49.0: cluster 237 — suspect
+(2026-09-30).** [The milestone](milestones/edhrec-suspect-237.md): a
+suspected creature has menace and can't block until it leaves or an effect
+ends the suspicion; "suspect it / target creature / enchanted creature",
+"no longer suspected", Agrus Kos's and Repeat Offender's branches, Nelly
+Borca's goad, Rubblebelt Braggart and "sacrifice a suspected creature" are
+served, and the table marks a suspected creature. The practice AI now aims
+helpful counters and doubling at its own side. 13,552 passing tests plus
+one expected failure across 764 files; the browser drive and a four-seat
+Practice game (112 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 238 (collect evidence).
+
 **Development checkpoint after 0.49.0: cluster 236 — saddle
 (2026-09-30).** [The milestone](milestones/edhrec-saddle-236.md): Saddle N
 is a sorcery-speed tap of other creatures with total power N that marks

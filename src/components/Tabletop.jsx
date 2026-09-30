@@ -7956,6 +7956,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               lifePerMv: !!request.lifePerMv,
               gainPerMv: !!request.gainPerMv,   // 0.7.4 T2
               attachSource: !!request.attachSource,   // 0.7.7 W3
+              suspectIt: !!request.suspectIt,   // EDHREC cluster 237
               // 0.7.9 X3 — the rung's own candidate list rides through. It is
               // the only thing that knows a card reading "from A graveyard"
               // may reach the opponent's pile, and the modal used to re-derive
@@ -8778,7 +8779,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // "queue owns it" with nothing scheduled to wake it, and the game froze.
   const handleReanimatePickComplete = (pickedCard) => {
     if (!reanimatePick) return;
-    const { sourceCardName, lifePerMv, gainPerMv, attachSource, sourceCardId, destination = 'battlefield' } = reanimatePick;
+    const { sourceCardName, lifePerMv, gainPerMv, attachSource, suspectIt, sourceCardId, destination = 'battlefield' } = reanimatePick;
     recordHistory();
     setReanimatePick(null);
     const pickResult = (prev) => {
@@ -8798,7 +8799,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           { type: 'CHANGE_LIFE', target: 'Player', amount: lifeGain },
           { type: 'LOG_MESSAGE', message: `"${sourceCardName}": PLAYER gains ${lifeGain} life.` });
       }
-      const applied = applyEnactorMutations(prev, mutations, 'player', null);
+      const moved = applyEnactorMutations(prev, mutations, 'player', null);
+      // EDHREC cluster 237 — "Suspect it." (It Doesn't Add Up): the engine's
+      // own verb, applied to the returned creature once it is on the battlefield.
+      const applied = suspectIt ? applyMutations(moved, [{ type: 'SUSPECT', cardId: pickedCard.instanceId, sourceName: sourceCardName }], 'player') : moved;
       // 0.7.7 W3 — Necromancy attaches ITSELF to the creature it just
       // returned. Done after the move so the host is on the battlefield to
       // attach to, and stamped the way every other attach is

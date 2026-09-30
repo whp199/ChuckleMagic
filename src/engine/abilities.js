@@ -48,6 +48,7 @@ import { bindLoyaltyX } from './loyaltyX';
 import { ROLE_TOKENS, roleTokenAtom } from './roleShape';
 import { isMaxSpeedLine } from './speed';
 import { SADDLE_RE, saddledAttackOf } from './saddle';
+import { suspectAtom, suspectBranchOf } from './suspect';
 import {triggerSuppressionOf} from './triggerSuppressionShape';
 import {damageTokenAtom, damageTokenGrant} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
@@ -4278,6 +4279,9 @@ const EFFECT_TEMPLATES = [
     build: m => ({ kind: 'goad', target: m[1] }) },
   { re: /^goad all creatures you don'?t control\.?$/i,
     build: () => ({ kind: 'goad', allOpponents: true }) },
+  // EDHREC cluster 237 — Nelly Borca: "Then goad all suspected creatures."
+  { re: /^(?:then )?goad all suspected creatures\.?$/i,
+    build: () => ({ kind: 'goad', suspected: true }) },
   { re: /^you become the monarch\.?$/i, build: () => ({ kind: 'becomeMonarch' }) },
   // EDHREC cluster 131 — "the Ring tempts you" (CR 701.54).
   { re: /^the ring tempts you\.?$/i, build: () => ({ kind: 'ringTempts' }) },
@@ -6986,6 +6990,8 @@ const parseVillainousOption = (text) => {
 const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 230 — "Create a Monster Role token attached to …" (engine/roleShape.js).
   { const role = roleTokenAtom(sentence); if (role) return [role]; }
+  // EDHREC cluster 237 — "Suspect it / target creature …" (engine/suspect.js).
+  { const suspect = suspectAtom(sentence); if (suspect) return [suspect]; }
   if (/^draw a card if an opponent has cast a blue or black spell this turn\.?$/i.test(sentence)) return [{ kind: 'drawIfOpponentColors', colors: ['blue','black'] }];
   if (/^you and permanents you control gain hexproof from blue and from black until end of turn\.?$/i.test(sentence)) return [{ kind: 'colorHexproof', colors: ['blue','black'] }];
   // EDHREC cluster 193 — Battle Angels of Tyr's independent rewards. These
@@ -7932,6 +7938,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  // EDHREC cluster 237 — the suspect branches (Agrus Kos, Repeat Offender).
+  { const branch = suspectBranchOf(wholeText); if (branch) return [branch]; }
   // EDHREC cluster 213 — "exile target spell. It becomes plotted." (Aven Interrupter).
   if (/^exile target spell\. It becomes plotted\.?$/i.test(wholeText)) return [{ kind: 'exileTarget', target: 'spell', plotted: true, raw: wholeText }];
   // EDHREC cluster 212 — "<effect>. If this spell was cast from exile (was
@@ -10033,7 +10041,10 @@ const classifyClause = (clause, card, index) => {
     // (High Fae Negotiator), read off the entering object's cast stamp.
     const bargainEntry = /^when (.+?) enters(?: the battlefield)?$/i.exec(split?.trigger || '');
     const bargainedIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if it was bargained,\s*(.+)$/i) : null;
-    let triggeredEffects = parseEffectAtoms(bargainedIf ? bargainedIf[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
+    // EDHREC cluster 237 — Rubblebelt Braggart: "Whenever this creature
+    // attacks, if it's not suspected, you may suspect it."
+    const notSuspected = /^whenever this creature attacks$/i.test(split?.trigger || '') ? effectText.match(/^if it['’]s not suspected,\s*(.+)$/i) : null;
+    let triggeredEffects = parseEffectAtoms(bargainedIf ? bargainedIf[1] : notSuspected ? notSuspected[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
@@ -10186,6 +10197,7 @@ const classifyClause = (clause, card, index) => {
       ...(noneAtYou ? { interveningIf: { kind: 'attackersAtYou', max: 0 } } : {}),
       ...(subjectIf ? { interveningIf: subjectIf } : {}),
       ...(bargainedIf ? { interveningIf: { kind: 'subjectBargained' } } : {}),
+      ...(notSuspected ? { interveningIf: { kind: 'selfNotSuspected' } } : {}),
       ...(manaAbove ? { interveningIf: { kind: 'manaSpentAbovePower' } } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
       // list (not card types, so subjectTypeOf cannot see them) and Ledger
@@ -12402,6 +12414,7 @@ const specFor = (e) => ({
  */
 const targetedSpecFor = (e) =>
   /\btarget\b/i.test(String(e.target || '')) ? specFor(e) : null;
+const HELPFUL_COUNTER_RE = /^(?:\+1\/\+1|shield|flying|first strike|double strike|deathtouch|hexproof|indestructible|lifelink|menace|reach|trample|vigilance)$/i;
 
 const TARGETING_KINDS = {
   // EDHREC cluster 167 — the host the event named is no target (Hero's Blade).
@@ -12411,7 +12424,10 @@ const TARGETING_KINDS = {
   donateSelf: () => ({ zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false }),
   exchangeSelfWithTarget: e => ({ ...specFor(e), min: 0, max: 1 }),
   // EDHREC cluster 146 — the doubling aimed at the ability's target.
-  doubleCounters: e => (e.target ? specFor(e) : null),
+  // EDHREC cluster 237 — doubling is a gift: the seat's own creature first (Ornery Tumblewagg).
+  doubleCounters: e => (e.target ? { ...specFor(e), prefersOwn: true } : null),
+  suspect: e => (e.target ? specFor(e) : null),
+  suspectOrExile: specFor,
   // EDHREC cluster 216 — earthbend's "target land you control".
   earthbend: specFor,
   // EDHREC cluster 219 — reconfigure's "another target creature you control".
@@ -12509,7 +12525,9 @@ const TARGETING_KINDS = {
   // never reached for it — hasTargetedEffect and triggerTargetSpec both gate
   // on the field.
   copySpell: specFor,
-  counter: targetedSpecFor,
+  // EDHREC cluster 237 — a +1/+1, shield or keyword counter is a gift, aimed
+  // at the seat's own side first; a -1/-1 or stun counter at an opponent's.
+  counter: e => { const spec = targetedSpecFor(e); return spec && HELPFUL_COUNTER_RE.test(String(e.counterType || '')) ? { ...spec, prefersOwn: true } : spec; },
   // `targetGrant` needs no such guard: the kind exists ONLY for a clause that
   // begins "Target …", and both templates that build it now carry the filter
   // in `target` ("creature", "creature you control"). specFor is reached only
@@ -17094,6 +17112,34 @@ export const toMutations = (ability, ctx = {}) => {
       // target, or for "it" the object the ability names (its target, else
       // the event's subject — an entering creature), or each creature of a
       // "for each" (engine/roleShape.js). No host is no Role.
+      // EDHREC cluster 237 — suspect (engine/suspect.js). "It" is the ability's
+      // target, else the event's subject (the entering creature), else the
+      // source; "enchanted creature" is the Aura's host.
+      case 'suspect': {
+        const host = e.scope === 'host' ? (state ? findPermanent(state, sourceCard?.instanceId)?.card?.attachedTo : null) || sourceCard?.attachedTo : null;
+        const id = e.target ? targetId : e.scope === 'self' ? sourceCard?.instanceId : e.scope === 'host' ? host
+          : targetId || ctx.subject?.instanceId || sourceCard?.instanceId;
+        if (id) out.push({ type: 'SUSPECT', cardId: id, sourceName: sourceCard?.name || null });
+        else if (e.target && e.targetMin === 0) out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The effect'} suspects no creature.` });
+        break;
+      }
+      case 'unsuspectAll':
+        out.push({ type: 'UNSUSPECT_ALL', sourceName: sourceCard?.name || null });
+        break;
+      case 'suspectOrExile': {
+        if (!targetId) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'The effect'} chooses no creature.` }); break; }
+        const chosen = state ? findPermanent(state, targetId)?.card : null;
+        out.push(chosen?.suspected ? { type: 'MOVE_CARD', cardId: targetId, to: 'exile' }
+          : { type: 'SUSPECT', cardId: targetId, sourceName: sourceCard?.name || null });
+        break;
+      }
+      case 'suspectOrCounter': {
+        const self = state ? findPermanent(state, sourceCard?.instanceId)?.card : null;
+        if (!self) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'It'}" is no longer on the battlefield.` }); break; }
+        out.push(self.suspected ? { type: 'ADD_COUNTER', cardId: self.instanceId, counterType: '+1/+1', amount: 1 }
+          : { type: 'SUSPECT', cardId: self.instanceId, sourceName: sourceCard?.name || null });
+        break;
+      }
       case 'roleToken': {
         const recipe = PREDEFINED_TOKENS[`${e.role} role`];
         if (!recipe) break;
@@ -17791,7 +17837,14 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({type:'BLOCK_LIMIT',max:e.max,controller,sourceName:sourceCard?.name});
         break;
       case 'goad': {
-        const ids = e.allOpponents ? allOf(state, 'Battlefield').filter(c =>
+        // EDHREC cluster 237 — "goad all suspected creatures" reads the board
+        // as it resolves, after the suspect before it (Nelly Borca).
+        if (e.suspected && idx > 0 && effects.slice(0, idx).some(a => a.kind === 'suspect')) {
+          out.push({ type: 'EMIT_ATOMS_LIVE', effects: [e], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null });
+          break;
+        }
+        const ids = e.suspected ? allOf(state, 'Battlefield').filter(c => c.suspected && !c.phasedOut).map(c => c.instanceId)
+          : e.allOpponents ? allOf(state, 'Battlefield').filter(c =>
           /\bcreature\b/i.test(c.typeLine || '') && !c.phasedOut && seatOfPermanent(state, c.instanceId) !== controller)
           .map(c => c.instanceId) : targetId ? [targetId] : [];
         if (ids.length) out.push({ type: 'GOAD', cardIds: ids, controller });

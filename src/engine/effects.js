@@ -291,7 +291,7 @@ const PROBE_STATE = {
   stack: [], logHistory: [], activePlayer: 'player', turn: 1
 };
 
-const dropsAnEmittingSibling = (card, ownKinds, recursionRe) => {
+const dropsAnEmittingSibling = (card, ownKinds, recursionRe, isRider = () => false) => {
   const text = registryTextOf(card);
   if (!text) return false;
   const source = card?.originalCard || card;
@@ -314,7 +314,7 @@ const dropsAnEmittingSibling = (card, ownKinds, recursionRe) => {
     const isOurs = effects.some(holdsOwn) ||
       (recursionRe && recursionRe.test(String(a.raw || a.effectText || '')));
     if (!isOurs) return false;
-    return effects.some(e => !holdsOwn(e) && e.kind !== 'unparsed' &&
+    return effects.some(e => !holdsOwn(e) && !isRider(e) && e.kind !== 'unparsed' &&
       // A LOG_MESSAGE-only emission is the emitter ANNOUNCING it did nothing
       // (the 0.3.3 U4 "condition not met" line). Nothing is being dropped, so
       // it must not be read as a sibling worth refusing the whole card over.
@@ -1347,7 +1347,9 @@ export const EFFECT_REGISTRY = [
       // actually produce mutations for counts.
       // Same intervening-if posture as recursion-to-hand (the Golbez fix).
       if (interveningIfFor(card, ['reanimate'], RECURSION_TO_FIELD).unreadable) return false;
-      return !dropsAnEmittingSibling(card, ['reanimate'], RECURSION_TO_FIELD);
+      // EDHREC cluster 237 — "Suspect it." is a rider on the returned card
+      // (It Doesn't Add Up), applied from the pick below.
+      return !dropsAnEmittingSibling(card, ['reanimate'], RECURSION_TO_FIELD, e => e.kind === 'suspect' && e.scope === 'it');
     },
     resolve: ({ state, item, controller }) => {
       const source = item.card?.originalCard || item.card;
@@ -1403,6 +1405,8 @@ export const EFFECT_REGISTRY = [
       // and it travels the same way: a marker on the request, applied from
       // the pick.
       const attachSource = /attach (?:this enchantment|it) to (?:it|that creature)/i.test(text);
+      // EDHREC cluster 237 — "Suspect it." (It Doesn't Add Up), the same kind of rider.
+      const suspectIt = /(?:^|[.\n]\s*)suspect it\b/i.test(text);
 
       if (seatIsHuman(state, controller)) {
         return {
@@ -1413,6 +1417,7 @@ export const EFFECT_REGISTRY = [
             lifePerMv,
             gainPerMv,
             attachSource,
+            suspectIt,
             candidates: creatures.map(c => ({
               instanceId: c.instanceId, name: c.name, manaCost: c.manaCost,
               cmc: c.cmc || 0, power: c.power, toughness: c.toughness,
@@ -1440,6 +1445,7 @@ export const EFFECT_REGISTRY = [
       // human path this; the AI's entered unattached, so its printed
       // leave-sacrifice could never find the creature).
       if (attachSource) mutations.push({ type: 'ATTACH_AURA', auraId: source.instanceId, hostId: best.instanceId, sourceName: source.name });
+      if (suspectIt) mutations.push({ type: 'SUSPECT', cardId: best.instanceId, sourceName: source.name });
       if (lifePerMv && (best.cmc || 0) > 0) {
         mutations.push({ type: 'CHANGE_LIFE', target: controller, amount: -(best.cmc || 0) });
       }

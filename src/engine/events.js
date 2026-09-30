@@ -1125,7 +1125,7 @@ const gatedAttackTriggerOff = (card, event, state) => {
   if (!attackTriggers.length) return false;
   // EDHREC cluster 236 — and "attacks while saddled" (triggerMatches `whileSaddled`).
   const gated = attackTriggers.filter(a => /\battacks for the first time each turn\b/i.test(a.trigger || '') ||
-    a.interveningIf?.kind === 'attackingMostLife' || !!a.exertGate || !!a.whileSaddled);
+    a.interveningIf?.kind === 'attackingMostLife' || a.interveningIf?.kind === 'selfNotSuspected' || !!a.exertGate || !!a.whileSaddled);
   if (gated.length !== attackTriggers.length) return false;
   return matchTriggeredAbilities(card, 'attack', { controller: event.controller, subjectController: event.controller,
     subject: card, state, ...(event.payload || {}) }).length === 0;

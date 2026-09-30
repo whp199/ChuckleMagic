@@ -629,6 +629,8 @@ const freshOnEntry = (card) => {
     'exhaustedAbilities',
     // EDHREC cluster 236 — saddled, and by whom, is this object's (CR 702.171b).
     'saddledTurn', 'saddledBy',
+    // EDHREC cluster 237 — and so is suspected (CR 701.60d).
+    'suspected',
     // EDHREC cluster 133 — the stack's exile mark (a spell that became a permanent).
     'castExile',
     // EDHREC — a hand imprint's stamps (Chrome Mox's colours) belong to the object
@@ -5635,6 +5637,31 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // turn (engine/saddle.js), adding the creatures that saddled it. The
         // object that activated it only: a Mount that left and came back is
         // a new object (CR 400.7).
+        // EDHREC cluster 237 — suspect (engine/suspect.js): a creature on the
+        // battlefield becomes suspected; UNSUSPECT_ALL ends every suspicion.
+        case 'SUSPECT': {
+          const found = findPermanent(updated, mut.cardId);
+          if (!found || found.card.phasedOut || !/\bcreature\b/i.test(effectiveTypeLine(found.card, computeStatics(updated)))) {
+            logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'The effect'} suspects nothing: that creature is no longer on the battlefield.`);
+            break;
+          }
+          const key = zoneKey(found.seat, 'Battlefield');
+          if (!found.card.suspected) updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, suspected: true } : c);
+          logs.push(`[Suspect] "${found.card.name}" is suspected: it has menace and can't block.`);
+          break;
+        }
+        case 'UNSUSPECT_ALL': {
+          const cleared = [];
+          for (const zone of battlefieldKeys(updated)) updated[zone] = (updated[zone] || []).map(c => {
+            if (!c.suspected) return c;
+            cleared.push(c.name);
+            const rest = { ...c };
+            delete rest.suspected;
+            return rest;
+          });
+          logs.push(cleared.length ? `[Suspect] ${cleared.map(n => `"${n}"`).join(', ')} ${cleared.length === 1 ? 'is' : 'are'} no longer suspected.` : '[Suspect] No creature was suspected.');
+          break;
+        }
         case 'SADDLE': {
           const ordinal = turnOrdinal(updated);
           let saddled = false;
