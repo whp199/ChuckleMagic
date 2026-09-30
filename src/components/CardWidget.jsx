@@ -24,6 +24,7 @@ export default function CardWidget({
   onActivateAbility, // callback: (card, pick) — pick is { index, id } of the ability
   onCycle, // callback: (card, pick) — hand-activated abilities (cycling, typecycling)
   onSuspend,
+  onTurnFaceUp,
   landPlayOnly = false,
   canPlayLand = true,
   zone = 'battlefield',
@@ -72,7 +73,7 @@ export default function CardWidget({
   // given (a ghost card cannot be discarded, another seat's permanent has no
   // activation handler) is dropped rather than drawn dead.
   const handlerFor = {
-    cast: onClick, cast_face: onClick, play_land: onClick, play_land_back: onClick, attack: onClick, block: onClick,
+    cast: onClick, cast_face: onClick, cast_face_down: onClick, turn_face_up: onTurnFaceUp, play_land: onClick, play_land_back: onClick, attack: onClick, block: onClick,
     hand_ability: onCycle, suspend: onSuspend, flip: true, tap: onTapToggle,
     activate: onActivateAbility, counter_add: onAddCounter, counter_remove: onRemoveCounter,
     move: onMoveToZone, discard: onMoveToZone
@@ -114,6 +115,9 @@ export default function CardWidget({
         onClick?.(card, a.type); break;
       // EDHREC cluster 129 — one face of a card with a face to choose.
       case 'cast_face': onClick?.(card, a.type, a); break;
+      // EDHREC cluster 209 — morph, megamorph, disguise.
+      case 'cast_face_down': onClick?.(card, a.type, a); break;
+      case 'turn_face_up': onTurnFaceUp?.(card, a.kind); break;
       case 'hand_ability': onCycle?.(card, { index: a.index, id: a.id }); break;
       case 'suspend': onSuspend?.(card); break;
       case 'flip': setFlipped(f => !f); break;
@@ -129,6 +133,8 @@ export default function CardWidget({
 
   // Determine what type of card it is to color-code fallback cards
   const getCardBg = () => {
+    // EDHREC cluster 209 — a face-down object reads as a card back.
+    if (card?.faceDown && card?.faceDownFront) return 'repeating-linear-gradient(45deg, #3b2616 0 8px, #2a1a0e 8px 16px)';
     const type = (typeLine || '').toLowerCase();
     if (type.includes('land')) return 'linear-gradient(135deg, #2e2824 0%, #171311 100%)';
     if (type.includes('creature')) return 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)';
@@ -285,6 +291,17 @@ export default function CardWidget({
             style={{position:'absolute',right:4,top:'50%',transform:'translateY(-50%)',padding:'1px 5px',borderRadius:6,
               background:'rgba(15,40,70,.95)',border:'1px solid #7dd3fc',color:'#bae6fd',fontSize:9,fontWeight:800,zIndex:11}}>
             ⇄
+          </div>
+        )}
+        {/* EDHREC cluster 209 — a face-down permanent or spell. Its controller
+            may look at it (CR 708.5); every other seat sees a nameless 2/2. */}
+        {(zone==='battlefield'||zone==='stack')&&card.faceDown&&card.faceDownFront&&(
+          <div data-face-down={seat==='player'?card.faceDownFront.name:'hidden'}
+            title={seat==='player'?`Face down — it is "${card.faceDownFront.name}". Only you can see this.`:'Face down — a 2/2 creature with no name, text or mana cost.'}
+            style={{position:'absolute',left:4,right:4,top:'38%',padding:'2px 5px',borderRadius:5,textAlign:'center',
+              background:'rgba(24,14,6,.94)',border:'1px solid #d6a45a',color:'#fde7c2',fontSize:9,fontWeight:800,
+              whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',pointerEvents:'none',zIndex:6}}>
+            {seat==='player'?`Face down · ${card.faceDownFront.name}`:'Face down'}
           </div>
         )}
         {/* EDHREC cluster 131 — the seat's Ring-bearer. */}

@@ -73,6 +73,7 @@ import { compileAbilities, compiledSpellEffects, compiledSpellTargetSpec, warpCo
 import { countNoteFor } from '../engine/countNotes';
 import { eventAmountNote } from '../engine/eventAmount';
 import { seatOfPermanent } from '../engine/seats';
+import { faceDownCastOf, faceUpOptions } from '../engine/faceDown';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
@@ -253,6 +254,16 @@ export const seatShortOf = (state, seat) => {
   return persona && persona.id === personaId ? persona.short : labelFor(seat);
 };
 
+// EDHREC cluster 209 — what a seat may know of a face-down permanent: its
+// controller (the prompt's seat, "ai") sees the card and how to turn it up.
+const faceDownNote = (c, seat) => {
+  if (seat !== 'ai') return ' | FACE DOWN — a 2/2 creature with no name, abilities or mana cost; what it is stays hidden until it is turned face up.';
+  const front = c.faceDownFront, ways = faceUpOptions(c);
+  return ` | FACE DOWN — only you know it is "${front.name}" (keep it secret in your dialogue) (${front.manaCost || 'no cost'}, ${front.typeLine}${front.power != null ? `, ${front.power}/${front.toughness}` : ''}): ${String(front.rulesText || '').replace(/\s*\([^)]*\)/g, '').replace(/\n/g, ' ')}. ${ways.length
+    ? `Turn it face up any time you have priority with TURN_FACE_UP {"cardId": "${c.instanceId}"${ways.length > 1 ? ', "kind": one of ' + ways.map(w => `"${w.kind}"`).join(' or ') : ''}} — pay ${ways.map(w => `${w.cost} (${w.kind === 'manaCost' ? 'its mana cost' : w.kind}${w.kind === 'megamorph' ? ', +1/+1 counter' : ''})`).join(' or ')}; a special action: no stack, can't be responded to, and its "turned face up" abilities then trigger.`
+    : 'It cannot be turned face up.'}`;
+};
+
 const additionalCastPrompt = state => {
   const cards = [...(state.aiHand || []),
     ...commandersInZone(state.aiCommandZone).map(entry=>entry.commander),
@@ -266,7 +277,9 @@ const additionalCastPrompt = state => {
     // EDHREC cluster 119 — warp, and dash beside it: cheaper casts from the
     // HAND that the model names with a flag on CAST_SPELL.
     if ((state.aiHand || []).some(c => c.instanceId === card.instanceId)) {
-      const warp = warpCostOf(card), dash = dashCostOf(card);
+      const warp = warpCostOf(card), dash = dashCostOf(card), faceDown = faceDownCastOf(card);
+      // EDHREC cluster 209 — morph, megamorph, disguise.
+      if (faceDown) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": ${faceDown.keyword} ${faceDown.cost} — add "faceDown": true to its CAST_SPELL to cast it FACE DOWN for {3} (sorcery timing) as a nameless 2/2 creature with no abilities${faceDown.keyword === 'disguise' ? ' and ward {2}' : ''}; opponents do not learn what it is (never name it in your dialogue). Later, TURN_FACE_UP for ${faceDown.cost} turns it into "${card.name}" at any time you have priority${faceDown.keyword === 'megamorph' ? ' with a +1/+1 counter' : ''}.`);
       if (warp) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": warp ${formatManaCost(warp)} — add "warped": true to its CAST_SPELL to pay ${formatManaCost(warp)} instead of ${card.manaCost || 'its mana cost'}. It is exiled at the beginning of the next end step; from your next turn on you may cast it from exile for its mana cost.`);
       if (dash) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": dash ${formatManaCost(dash)} — add "dashed": true to its CAST_SPELL to pay ${formatManaCost(dash)} instead of ${card.manaCost || 'its mana cost'}. It has haste and returns to your hand at the beginning of the next end step.`);
       // EDHREC cluster 120 — a pitch cost while its condition holds, and evoke.
@@ -480,7 +493,7 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
   const formatZone = (cards, hideOracle = false, asSeat = null) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
-      if (c.faceDown) return `[ID: ${c.instanceId}] Face-down card`;
+      if (c.faceDown && !c.faceDownFront) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       const landFaces=modalLandFaces(c);
       if(landFaces.length&&!c.modalFront)desc+=` | Land face choices: ${landFaces.map(f=>`${f.index}: ${f.name} (${f.rulesText})`).join('; ')}. Use PLAY_LAND with faceIndex and this card id when permitted to play a land from this zone.`;
@@ -513,6 +526,9 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       if (c.tapped) desc += ' (TAPPED)';
       if(c.mustBlockThisTurn)desc+=' (MUST BLOCK THIS TURN IF ABLE)';
       desc += counterNote(c);
+      // EDHREC cluster 209 — a face-down permanent: a 2/2 with no name or text
+      // to every seat; only its controller knows what it is (CR 708.5).
+      if (c.faceDown && c.faceDownFront) desc += faceDownNote(c, asSeat || seatOfPermanent(gameState, c.instanceId));
       // 0.7.3 S3 — a host-referencing clause ("enchanted/equipped creature")
       // resolves by guesswork when the LLM cannot see the attachment; that is
       // how Endless Evil minted a copy of the wrong creature.
@@ -553,7 +569,7 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       const c = item.card;
       // Only the LAST item is the top: every line used to say "(Top of Stack)".
       const where = index === stackList.length - 1 ? 'Top of Stack' : index === 0 ? 'Bottom of Stack' : 'below the top';
-      if (c.faceDown) return `[ID: ${c.instanceId}] Face-down card`;
+      if (c.faceDown && !c.faceDownFront) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `[Position ${index + 1} (${where})] [ID: ${item.instanceId}] "${c.name}" (Controlled by: ${item.controller.toUpperCase()}) - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       if (item.targetCardIds && item.targetCardIds.length > 1) {
         desc += ` | Targets: ${item.targetCardIds.map(stackTargetLabel).join(', ')}`;
@@ -1495,7 +1511,9 @@ export const KNOWN_ACTION_TYPES = new Set([
   'TAP_CARD', 'CAST_SPELL', 'PLAY_LAND', 'DECLARE_ATTACK',
   // 0.7.19 — CYCLE_CARD. Added here in the same commit as its executor case
   // and its validator case, which is exactly what the note above is about.
-  'CHANGE_LIFE', 'ADD_COUNTER', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD', 'MOVE_ZONE', 'PASS_PHASE'
+  'CHANGE_LIFE', 'ADD_COUNTER', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD', 'MOVE_ZONE', 'PASS_PHASE',
+  // EDHREC cluster 209 — the face-up special action (engine/faceDownAction.js).
+  'TURN_FACE_UP'
 ]);
 
 /**
@@ -1507,7 +1525,7 @@ export const KNOWN_ACTION_TYPES = new Set([
 export const RESPONSE_ACTION_TYPES = new Set([
   // 0.7.19 — cycling is an instant-speed activated ability (CR 702.29a), so it
   // belongs in a priority window on exactly the same terms as ACTIVATE_ABILITY.
-  'TAP_CARD', 'CAST_SPELL', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD'
+  'TAP_CARD', 'CAST_SPELL', 'ACTIVATE_ABILITY', 'CYCLE_CARD', 'SUSPEND_CARD', 'TURN_FACE_UP'
 ]);
 
 /**
@@ -1696,7 +1714,7 @@ export const compileJudgePrompt = (gameState, recentLogs, playerQuestion) => {
   const formatZone = (cards) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
-      if (c.faceDown) return `[ID: ${c.instanceId}] Face-down card`;
+      if (c.faceDown && !c.faceDownFront) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `"${c.name}" (ID: ${c.instanceId}) | Type: ${promptTypeLine(c,boardStatics)}`;
       if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);
@@ -1861,7 +1879,7 @@ export const compileEnactResolutionPrompt = (gameState, stackItem) => {
   const formatZoneShort = (cards) => {
     if (!cards || cards.length === 0) return 'Empty';
     return cards.map(c => {
-      if (c.faceDown) return `[ID: ${c.instanceId}] Face-down card`;
+      if (c.faceDown && !c.faceDownFront) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       if(c.sacrificeArchive)desc+=` | Exiled with: ${c.sacrificeArchive.sourceName} (${c.sacrificeArchive.key})`;
       desc += statNote(c, boardStatics);

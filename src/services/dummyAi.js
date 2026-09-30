@@ -43,6 +43,8 @@ import {groupedSpellTargets, chooseGroupedTargets} from '../engine/groupedTarget
 import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { castableFromExile, castCostUnderPermission, dashCostOf, warpCostOf, pitchOf, pitchAvailable } from '../engine/abilities';
+import { faceDownCastOf, faceDownObject, isFaceDownObject, FACE_DOWN_CAST_COST } from '../engine/faceDown';
+import { turnFaceUpError, payableFaceUpOptions } from '../engine/faceDownAction';
 import { chargeCountersOf, stationThresholds } from '../engine/station';
 import { spellManaValue } from '../engine/delayedMana';
 import { liveAttackLimits, attackLimitError } from '../engine/combatLimits';
@@ -256,7 +258,7 @@ export const survivorWipeWorth = (state, atom, seat = 'ai') => {
     }
   return { mine, theirs };
 };
-const giftChoiceOf = (card) => ({ ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}) });
+const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -1027,7 +1029,16 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // EDHREC cluster 120 — a pitch cost the same way (Blasphemous Edict for
       // {B}, a Flare for a creature): tried after every printed-cost cast.
       .flatMap(entry => !resolutionCardId && !entry.card.dashed && !entry.card.warped && pitchOf(entry.card) && pitchAvailable(entry.card, gameState, 'ai')
-        ? [entry, { card: { ...entry.card, pitched: true }, cost: effectiveCost(entry.card, pitchOf(entry.card).mana || parseManaCost(''), gameState, 'ai') }] : [entry]);
+        ? [entry, { card: { ...entry.card, pitched: true }, cost: effectiveCost(entry.card, pitchOf(entry.card).mana || parseManaCost(''), gameState, 'ai') }] : [entry])
+      // EDHREC cluster 209 — morph, megamorph, disguise: a face-down 2/2 for
+      // {3}, tried after every printed-cost cast (the sort below), so the seat
+      // casts one face down when it cannot afford the card outright.
+      .flatMap(entry => {
+        const printed = !resolutionCardId && !entry.card.dashed && !entry.card.warped && !entry.card.pitched && faceDownCastOf(entry.card);
+        if (!printed) return [entry];
+        const down = { ...faceDownObject(entry.card, printed.keyword), castFaceDown: true };
+        return [entry, { card: down, cost: effectiveCost(down, parseManaCost(FACE_DOWN_CAST_COST), gameState, 'ai') }];
+      });
     // 0.6.0 E12a — cards an impulse exile left castable for free. Exile is
     // owner-keyed, so the opponent's pile counts too (that is where
     // Villainous Wealth puts them). A free cast sorts to the front below
@@ -1079,7 +1090,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     }
     if(!resolutionCardId)for(const entry of ghostHandEntries(gameState,'ai').filter(e=>e.zone==='library'&&!e.landPlay&&!held(e.card)))
       candidates.push({card:entry.card,cost:effectiveCost(entry.card,parseManaCost(entry.card.manaCost),gameState,'ai')});
-    candidates.sort((a, b) => Number(!!(a.card.warped || a.card.pitched)) - Number(!!(b.card.warped || b.card.pitched)) || totalManaCost(a.cost) - totalManaCost(b.cost));
+    candidates.sort((a, b) => Number(!!(a.card.warped || a.card.pitched || a.card.castFaceDown)) - Number(!!(b.card.warped || b.card.pitched || b.card.castFaceDown)) || totalManaCost(a.cost) - totalManaCost(b.cost));
     // EDHREC cluster 132 — one spell a turn (Archon of Emeria, Rule of Law):
     // spend it on the biggest affordable spell, not the cheapest.
     if (castRestrictionsFor(gameState, 'ai').some(r => r.kind === 'limit')) candidates.sort((a, b) =>
@@ -1531,6 +1542,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     if(!resolutionCardId&&!actions.some(a=>a.type==='CAST_SPELL')){
       const card=aiHand.find(c=>!suspendActionError(gameState,c,'ai')&&suspendPayment(gameState,c,'ai')?.ok);
       if(card)return {thoughtProcess:`Suspending ${card.name} for its printed cost.`,dialogue:'',actions:[...actions,{type:'SUSPEND_CARD',cardId:card.instanceId}]};
+      // EDHREC cluster 209 — a face-down permanent turned face up when the
+      // seat has nothing to cast and can pay.
+      const down=(gameState.aiBattlefield||[]).find(c=>isFaceDownObject(c)&&!turnFaceUpError(gameState,c,'ai')&&payableFaceUpOptions(gameState,c,'ai').length);
+      if(down)return {thoughtProcess:`Turning ${down.faceDownFront.name} face up.`,dialogue:'',actions:[...actions,{type:'TURN_FACE_UP',cardId:down.instanceId}]};
     }
     // 3. Use an activated ability (0.3.0 R3). Only when nothing was cast —
     // both pause the queue on the stack, so one per decision cycle.
@@ -1785,7 +1800,8 @@ export const generateDummyResponse = (gameState) => {
   const options = respondableOptions(gameState, 'ai');
   if(options.specialActions?.length){
     const option=options.specialActions[0];
-    return {thoughtProcess:`Suspending ${option.card.name}.`,dialogue:'',actions:[{type:option.type,cardId: option.card.instanceId, ...faceOf(option.card)}]};
+    return {thoughtProcess:option.type==='TURN_FACE_UP'?`Turning ${option.card.faceDownFront?.name||'a face-down creature'} face up.`:`Suspending ${option.card.name}.`,dialogue:'',
+      actions:[option.type==='TURN_FACE_UP'?{type:option.type,cardId:option.card.instanceId}:{type:option.type,cardId: option.card.instanceId, ...faceOf(option.card)}]};
   }
   if (options.spells.length === 0 && options.abilities.length === 0) {
     return pass('Nothing I can cast at instant speed.');

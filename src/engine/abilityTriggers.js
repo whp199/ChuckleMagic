@@ -72,6 +72,9 @@ const EVENT_PATTERNS = [
   [/^whenever a spell or ability you control counters a spell$/i,'spellCountered'],
   // EDHREC cluster 178 — Exemplar of Light: the counters its controller put on it.
   [/^whenever you put one or more \+1\/\+1 counters on this creature$/i,'countersPlaced'],
+  // EDHREC cluster 209 — "When this creature is turned face up" (morph,
+  // disguise, manifest) and "Whenever a permanent you control is turned face up".
+  [/\bis turned face up\b/i,'turnedFaceUp'],
   [/\bexploits a creature\b/i,'exploited'],
   [/\bbecomes level \d+\b/i,'classLevel'],
   [/\bbecomes untapped\b/i, 'untapped'],
@@ -272,6 +275,8 @@ export const triggerEventsOf = (condition) => {
   // two events; first-match order classified it attack-only, so the etb
   // half never matched at resolution.
   if (/\benters or attacks\b/i.test(text)) return ['etb', 'attack'];
+  // EDHREC cluster 209 — "When this creature enters or is turned face up".
+  if (/\benters or is turned face up\b/i.test(text)) return ['etb', 'turnedFaceUp'];
   // EDHREC — Orcish Bowmasters: "When this creature enters and whenever an
   // opponent draws a card except the first one they draw in each of their
   // draw steps" — one trigger on two events, each half with its own scope
@@ -549,6 +554,17 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     return (ctx.departureZone??ctx.payload?.departureZone)==='exile'&&!!subject&&/\bcreature\b/i.test(subject.lastKnownTypeLine||typeOf(subject,ctx.state));
   // EDHREC cluster 179 — Dark Depths: its own counters ran out.
   if(eventType==='noCounters')return subject?.instanceId===card.instanceId;
+  // EDHREC cluster 209 — its own turning face up, or (Secret Plans, Trail of
+  // Mystery) a permanent or creature its controller controls.
+  if(eventType==='turnedFaceUp'){
+    if(!subject)return false;
+    if(/^when(?:ever)? (?:this \w+|.+?) (?:enters or )?is turned face up$/i.test(ability.trigger||'')&&!/\byou control\b/i.test(ability.trigger||''))
+      return subject.instanceId===card.instanceId;
+    const m=String(ability.trigger||'').match(/^whenever (?:a|another) (permanent|creature) you control is turned face up$/i);
+    if(!m||subjectController!==controller)return false;
+    if(/^whenever another/i.test(ability.trigger)&&subject.instanceId===card.instanceId)return false;
+    return m[1].toLowerCase()==='permanent'||/\bcreature\b/i.test(typeOf(subject,ctx.state));
+  }
   // EDHREC cluster 178 — Baral: the counter was its controller's.
   if(eventType==='spellCountered')return subjectController===controller;
   if(eventType==='countersPlaced'){

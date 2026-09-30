@@ -8,6 +8,8 @@ import {requiredFlashCost} from './castingTiming';
 import {resolutionCastCost} from './resolutionCastPermission';
 import {replicateTapCost} from './replicate';
 import {suspendFromHand} from './suspendAction';
+import {faceDownCastOf,faceDownObject,FACE_DOWN_CAST_COST} from './faceDown';
+import {turnFaceUp} from './faceDownAction';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
@@ -254,6 +256,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
       else logs.push(`[Validator] Blocked AI suspend: ${result.reason}`);
       break;
     }
+    // EDHREC cluster 209 — the face-up special action (engine/faceDownAction.js).
+    case 'TURN_FACE_UP': {
+      const result=turnFaceUp({...updated,logHistory:[]},action.cardId,'ai',{kind:action.kind??null,tokensData});
+      if(result.ok){updated=result.state;logs.push(...updated.logHistory);}
+      else logs.push(`[Validator] Blocked AI turning a permanent face up: ${result.reason}`);
+      break;
+    }
     case 'CAST_SPELL': {
       let pendingCostSacrifices = [];
       const pendingLifeCosts = [];
@@ -296,6 +305,16 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // (castFaces.js); the zone KEY reads as its zone ('aiCommandZone' is
         // the command zone), and `faceIndex` is the same word as `castFace`.
         card = castFaceOf(card, fromZone, action.castFace ?? action.faceIndex);
+        // EDHREC cluster 209 — cast face down (morph, megamorph, disguise): a
+        // 2/2 creature spell with no text for {3}, from the hand only, never
+        // with another alternative cost (engine/faceDown.js).
+        if (action.faceDown) {
+          const printed = faceDownCastOf(card);
+          if (!printed || fromZone !== 'aiHand' || action.dashed || action.warped || action.evoked || action.pitched || action.bestow || action.impended) {
+            logs.push(`[Validator] Blocked "${card.name}": it can be cast face down only from your hand, for {3}.`); break;
+          }
+          card = { ...faceDownObject(card, printed.keyword), castFaceDown: true };
+        }
         if (fromZone === 'aiLibrary' && !canCastFromTop(updated, card, 'ai')) {
           logs.push(`[Validator] Blocked "${card.name}": the top-of-library permission does not cover that face.`);break;
         }
@@ -450,7 +469,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // 0.7.19 — how many times Multikicker was paid, stamped on the cast card
       // below so `seedEnterCounters` can read it on entry.
       let timesKicked = 0;
-        const castsFree = !graveOption?.alternative && !card.bestowed && (canCastFree(card, updated, 'ai') ||
+        const castsFree = !graveOption?.alternative && !card.bestowed && !card.castFaceDown && (canCastFree(card, updated, 'ai') ||
           // A permission that says "without paying their mana costs" is an
           // alternative cost like any other — and it must still be live:
           // the stamp outlives the exile pile it was granted in.
@@ -490,7 +509,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
           const withAddlMana = base => { const extra = additionalCastManaCost(card, updated, 'ai', action.additionalCostChoices, action); return extra ? addCosts(base, extra) : base; };
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.warped ? warpCostOf(card) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.warped ? warpCostOf(card) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost)) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,

@@ -430,6 +430,7 @@ function SeatLane({
           onRemoveCounter={(id) => handlers.removeCounter(id, seatId)}
           onMoveToZone={(id, from, to) => handlers.moveToZone(id, from, to, seatId)}
           onActivateAbility={mine ? handlers.activateAbility : undefined}
+          onTurnFaceUp={mine ? handlers.turnFaceUp : undefined}
           zone="battlefield"
           seat={seatId}
           menuContext={handlers.menuContext}

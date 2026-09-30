@@ -29,6 +29,8 @@ import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import {suspendCost} from '../engine/suspend';
 import {observeGraveyardArrivals} from '../engine/graveyardArrivals';
 import {suspendFromHand,suspendActionError,suspendPayment,suspendPaymentContext} from '../engine/suspendAction';
+import {faceDownCastOf,faceDownObject,faceUpOptions,FACE_DOWN_CAST_COST} from '../engine/faceDown';
+import {turnFaceUp,turnFaceUpError,payableFaceUpOptions,turnFaceUpPayment} from '../engine/faceDownAction';
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import CardWidget from './CardWidget';
@@ -344,7 +346,7 @@ const LANE_HANDLER_NAMES = [
   // in this list, so the bag and the ref never disagree).
   'focusSeat', 'pinSeat', 'hoverSeat', 'choosePlayer',
   'hover', 'targetSelected', 'blockTargetSelected', 'battlefieldCardAction',
-  'tapToggle', 'addCounter', 'removeCounter', 'moveToZone', 'activateAbility',
+  'tapToggle', 'addCounter', 'removeCounter', 'moveToZone', 'activateAbility', 'turnFaceUp',
   'beginCardDrag', 'setFannedHost', 'setFannedStack', 'openZoneBrowser',
   'lifeChange', 'manualDraw', 'manualShuffle', 'toggleLibraryTools',
   'libraryTool', 'castCommander', 'recoverCommander', 'untapAll', 'exitGame', 'openPreferences',
@@ -5687,6 +5689,39 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     executeCastSpell(card, false);
   };
 
+  // EDHREC cluster 209 — cast face down (morph, megamorph, disguise): a 2/2
+  // creature spell with no text for {3}, from the hand. The face-down object
+  // walks the ordinary cast path: its own timing (no flash), no targets, the
+  // {3} the cost chain charges for `castFaceDown`.
+  const handlePlayerCastFaceDown = (physicalCard) => {
+    const live = gameStateRef.current || gameState;
+    const printed = faceDownCastOf(physicalCard);
+    if (!printed || !(live.playerHand || []).some(c => c.instanceId === physicalCard.instanceId)) {
+      notifyRule(`"${physicalCard.name}" can be cast face down only from your hand, and only with morph, megamorph or disguise.`);
+      return;
+    }
+    const card = { ...faceDownObject(physicalCard, printed.keyword), castFaceDown: true };
+    const timing = !sandboxMode && printedCastTimingProblem(card, live, 'player');
+    if (timing) { notifyRule(`Face-down creature: ${timing}`); return; }
+    executeCastSpell(card, false);
+  };
+  // EDHREC cluster 209 — turn a face-down permanent face up: a special action
+  // (no stack), paid from the pool and lands like suspend; the manual payment
+  // modal resumes here with the chosen sources.
+  const handlePlayerTurnFaceUp = (card, manualPayment = null, kind = null) => {
+    const live = gameStateRef.current || gameState;
+    const reason = turnFaceUpError(live, card, 'player');
+    if (reason) { notifyRule(reason); return; }
+    const option = (kind && faceUpOptions(card).find(o => o.kind === kind)) || payableFaceUpOptions(live, card, 'player')[0] || faceUpOptions(card)[0];
+    const payment = manualPayment || turnFaceUpPayment(live, card, 'player', option);
+    if (!payment?.ok) { setManaPayment({ card, cost: parseManaCost(option.cost), faceUp: option.kind, reasonHint: payment?.reason }); return; }
+    recordHistory();
+    setGameState(prev => {
+      const result = turnFaceUp(prev, card.instanceId, 'player', { payment, kind: option.kind, tokensData });
+      return result.ok ? result.state : { ...prev, logHistory: [...prev.logHistory, `[Rules] ${result.reason}`] };
+    });
+  };
+
   const handleResolutionCastChoice = ({ selectedIndices }) => {
     const live = gameStateRef.current;
     const request = live?.pendingResolutionCast;
@@ -6076,7 +6111,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       notifyRule(`${card.name}: the selected graveyard casting permission is no longer available.`);return;
     }
     const graveAlternative=!!selectedGrave?.alternative;
-    const freeOption = !graveAlternative && !card.bestowed && (canCastFree(card, castState, 'player') ||
+    // EDHREC cluster 209 — casting face down IS the alternative cost ({3}); no free permission joins it.
+    const freeOption = !graveAlternative && !card.bestowed && !card.castFaceDown && (canCastFree(card, castState, 'player') ||
       (castableFromExile(card, castState, 'player') && !!card.castPermission.free));
     // 0.4.2 Y7 — Overload is asked FIRST, ahead of targeting: an overloaded
     // spell has no targets at all ("each" replaced every instance of
@@ -6566,7 +6602,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // cost, not an addition, so the kicker branch below is skipped with it.
     // 0.7.19 — evoke REPLACES the printed cost, like overload, so the kicker
     // and multikicker additions below are skipped with it for the same reason.
-    let cost = resolutionCastCost(state, card, 'player') ? parseManaCost(resolutionCastCost(state, card, 'player')) : freeOption ? parseManaCost('') : isOverloaded ? overloadCost(card)
+    let cost = card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST)
+      : resolutionCastCost(state, card, 'player') ? parseManaCost(resolutionCastCost(state, card, 'player')) : freeOption ? parseManaCost('') : isOverloaded ? overloadCost(card)
       : card.bestowed ? bestowCostOf(card)
         : card.evoked ? (evokeCostOf(card) || parseManaCost(card.manaCost))
         : card.dashed ? (dashCostOf(card) || parseManaCost(card.manaCost))
@@ -6716,6 +6753,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const { card, cost, isKicked, isCommander, explicitTargetId, ability, chosen } = manaPayment;
     setManaPayment(null);
     if(manaPayment.suspend){handlePlayerSuspend(card,paymentSolution);return;}
+    if(manaPayment.faceUp){handlePlayerTurnFaceUp(card,paymentSolution,manaPayment.faceUp);return;}
     // The modal serves both casting and ability activation (0.3.0 R2); an
     // `ability` on the request means the mana is paying an activation cost.
     if (ability) {
@@ -10252,6 +10290,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // harness that cannot reach a new surface cannot test it.
       cycle: (name) => handlePlayerCycle(find(name, 'playerHand')),
       suspend: (name) => handlePlayerSuspend(find(name,'playerHand')),
+      // EDHREC cluster 209 — cast face down by the card's real name; turn face
+      // up by its real name (the face-down object's front) or its id.
+      castFaceDown: (name) => handlePlayerCastFaceDown(find(name,'playerHand')),
+      turnFaceUp: (name, kind = null) => {
+        const field = gameStateRef.current?.playerBattlefield || [];
+        const hit = field.find(c => c.instanceId === name || c.faceDownFront?.name?.toLowerCase() === String(name).toLowerCase());
+        if (!hit) throw new Error(`No face-down "${name}" on your battlefield.`);
+        handlePlayerTurnFaceUp(hit, null, kind);
+      },
       // — the board —
       activate: (name, zone = 'battlefield') => handlePlayerActivateAbility(find(name, zone === 'graveyard' ? 'playerGraveyard' : 'playerBattlefield')),
       // Faceoff 2026-09-16 — run an AI seat's action list as if a model had
@@ -10765,6 +10812,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     removeCounter: handleCardRemoveCounter,
     moveToZone: handleMoveToZone,
     activateAbility: handlePlayerActivateAbility,
+    turnFaceUp: (card, kind) => handlePlayerTurnFaceUp(card, null, kind),
     beginCardDrag,
     setFannedHost: setFannedHostId,
     setFannedStack: setFannedStackId,
@@ -11813,6 +11861,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             // Adventure is a spell).
                             if (action === 'cast_face') {
                               handlePlayerCastSpell({ ...c, chosenHalf: item?.index });
+                            } else if (action === 'cast_face_down') {
+                              handlePlayerCastFaceDown(c);
                             } else if (action === 'play_land_back' || action === 'play_land' || (c.typeLine || '').toLowerCase().includes('land')) {
                               handlePlayerPlayLand(c,action==='play_land_back'?1:undefined);
                             } else {
@@ -12417,7 +12467,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {/* 0.4.4 A6 — the hovered card, large, following the cursor. Rendered
           here at the top level so it sits ABOVE the zone browser and the
           search modal, which is the case the sidebar version could not serve. */}
-      <CardPreview card={hoveredCard} statics={hoveredCard ? computeStatics(gameState) : null} />
+      {/* EDHREC cluster 209 — the human may look at their own face-down permanents (CR 708.5). */}
+      <CardPreview card={hoveredCard?.faceDown && hoveredCard.faceDownFront && (gameState.playerBattlefield || []).some(c => c.instanceId === hoveredCard.instanceId)
+        ? { ...hoveredCard, ...hoveredCard.faceDownFront, power: hoveredCard.power, toughness: hoveredCard.toughness, faceDownPeek: true } : hoveredCard} statics={hoveredCard ? computeStatics(gameState) : null} />
 
       {gameState.pendingResolutionChoice && <ResolutionChoiceModal
         key={[tableGenRef.current,gameState.pendingResolutionChoice.payload.item?.instanceId||gameState.pendingResolutionChoice.resumeKey,gameState.pendingResolutionChoice.payload.stage,
@@ -12973,11 +13025,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {manaPayment && (
         <ManaPaymentModal
           card={manaPayment.card}
-          actionLabel={manaPayment.suspend?'Suspend':manaPayment.ability ? 'Activate' : 'Cast'}
+          actionLabel={manaPayment.suspend?'Suspend':manaPayment.faceUp?'Turn face up':manaPayment.ability ? 'Activate' : 'Cast'}
           baseCost={manaPayment.cost}
           pool={playerManaPool}
           sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}
-          solveCtx={manaPayment.suspend?suspendPaymentContext(gameState,'player'):playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
+          solveCtx={manaPayment.suspend||manaPayment.faceUp?suspendPaymentContext(gameState,'player'):playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
           reasonHint={manaPayment.reasonHint}
           onConfirm={handleManaPaymentConfirm}
           onCancel={() => setManaPayment(null)}

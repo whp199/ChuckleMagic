@@ -608,6 +608,8 @@ const freshOnEntry = (card) => {
     // 0.7.20 ZE — "triggers only once each turn" is a fact about THIS object;
     // a blinked Morbid Opportunist is a new one and may trigger again.
     'oncePerTurnFired',
+    // EDHREC cluster 209 — `faceDown` is a face-down EXILE mark (Necropotence);
+    // a face-down spell entering (its `faceDownFront` kept) stays face down.
     'activationLimits', 'boastUses', 'faceDown', 'exileReturnId',
     // EDHREC cluster 133 — the stack's exile mark (a spell that became a permanent).
     'castExile',
@@ -671,7 +673,7 @@ const freshOnEntry = (card) => {
     'entryLifeLost', 'noCombatDamage',
     // EDHREC cluster 150 — which source's put brought THIS visit (Kodama).
     'putBy'
-  ].forEach(f => { delete clean[f]; });
+  ].forEach(f => { if (f !== 'faceDown' || !clean.faceDownFront) delete clean[f]; });
   if(isClass(clean))clean.classLevel=1;
   return clean;
 };

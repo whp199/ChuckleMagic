@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.44.0: cluster 209 — face-down creatures
+(2026-09-30).** [The milestone](milestones/edhrec-face-down-209.md): morph,
+megamorph and disguise (about 227 Commander-legal cards) are cast face down
+for {3} and turned face up by a special action on every seat; the
+face-down object is a 2/2 with no characteristics whose printed card is
+hidden from every other seat, the table, the log and other seats' prompts.
+Turned-face-up triggers, Secret Plans' anthem and draw, and disguise's ward
+are served. 13,202 passing tests plus one expected failure across 736 files;
+the browser drive and a fresh four-seat Practice game (123 seconds) pass with
+zero stalls or validator refusals. All four coverage comparisons have no
+regressions. Next: cluster 210 — manifest, manifest dread, cloak and the
+face-down payoffs (Kadena, Yarus, Trail of Mystery).
+
 **Release 0.44.0 — Terms and Timing (2026-09-29).** [The release
 notes](milestones/terms-and-timing-0440.md): clusters 204 (Braids shared-type
 sacrifices), 205 (boast and Birgi), 206 (target-dependent life costs),

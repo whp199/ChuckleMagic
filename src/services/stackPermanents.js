@@ -76,6 +76,9 @@ export const stackKey = (card, battlefield = []) => {
   // A host is never collapsed: the attachment is a visible difference that
   // lives on the OTHER card, so no field on this one would reveal it.
   if ((battlefield || []).some(c => c.attachedTo === card.instanceId)) return null;
+  // EDHREC cluster 209 — a face-down permanent stands alone: whether two of
+  // them would stack is itself a fact about their hidden fronts.
+  if (card.faceDown && card.faceDownFront) return null;
 
   // The denylist is the IDENTITY FIELDS and nothing else — `instanceId`, and
   // since 0.8.5 `enteredAt`, the entry ordinal the legend rule stamps on every

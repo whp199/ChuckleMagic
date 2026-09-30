@@ -1,13 +1,15 @@
 import {restoreTransformFront} from './transform';
 import {spellManaValue} from './delayedMana';
 import {restoreSplitFace} from './splitFaces';
+import {restoreFaceDown} from './faceDown';
 // Printed face choice is a play decision. Previewing a face never changes it.
 // This leaf is shared by the UI, land plays and zone-change restoration.
 const CHARACTERISTICS=['name','typeLine','rulesText','manaCost','cmc','power','toughness','loyalty','colors','color','keywords',
  'imageUrl','backImageUrl','backRulesText','isLegendary'];
 
 export const restoreModalFront=card=>{
- card=restoreTransformFront(card);
+ // EDHREC cluster 209 — a face-down object is its printed card in every other zone (CR 708.9).
+ card=restoreTransformFront(restoreFaceDown(card));
  if(!card?.modalFront)return card;
  const restored={...card};for(const key of CHARACTERISTICS)delete restored[key];
  Object.assign(restored,card.modalFront);delete restored.modalFront;delete restored.modalFaceIndex;
@@ -74,7 +76,7 @@ export const restoreModalZoneFaces=state=>{
  for(const [key,cards] of Object.entries(state)){
   // EDHREC cluster 129 — a split half or an Adventure filed raw by a path
   // that forgot to restore it is the whole card again here too.
-  if(!/^(player|ai\d*)(Hand|Library|Graveyard|Exile|CommandZone)$/.test(key)||!Array.isArray(cards)||!cards.some(c=>c.modalFront||c.transformFront||c.splitPhysical))continue;
+  if(!/^(player|ai\d*)(Hand|Library|Graveyard|Exile|CommandZone)$/.test(key)||!Array.isArray(cards)||!cards.some(c=>c.modalFront||c.transformFront||c.splitPhysical||c.faceDownFront))continue;
   next={...next,[key]:cards.map(c=>c.splitPhysical?restoreSplitFace(c):restoreModalFront(c))};
  }
  return next;

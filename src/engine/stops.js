@@ -692,7 +692,7 @@ export const turnActionAvailable = (state, side) => {
       return 'a land to play';
     }
     const { spells, abilities, specialActions } = respondableOptions(state, side, { firstOnly: true, anySpeed: true });
-    if(specialActions?.length>0)return 'a card you can suspend';
+    if(specialActions?.length>0)return specialActions[0].type==='TURN_FACE_UP'?'a face-down permanent you can turn face up':'a card you can suspend';
     if (spells.length > 0) return 'a spell you can cast';
     if (abilities.length > 0) return 'an ability you can activate';
     return null;

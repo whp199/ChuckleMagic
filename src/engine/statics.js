@@ -107,7 +107,7 @@ export const grantsArtifactTypeWithCounters = card => String(card?.rulesText || 
 // granted. The P/T and tail groups moved to 5, 6 and 7.
 // EDHREC cluster 178 — group 2 admits a hyphenated "non-Human" (Mikaeus,
 // the Unhallowed); subjectWordMatches reads the negation.
-const LORD_RE = /^(other\s+)?((?:non-[A-Za-z]+|[\w']+)(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you control(?:\s+of the chosen (type|color))? get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
+const LORD_RE = /^(other\s+)?((?:non-[A-Za-z]+|face-down|[\w']+)(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you control(?:\s+of the chosen (type|color))? get\s+([+-]\d+)\s*\/\s*([+-]\d+)(?:\s+and\s+(?:have|gain)\s+([^\n.]+))?/i;
 // EDHREC — the OPPONENTS' anthem (Elesh Norn, Grand Cenobite: "Creatures your
 // opponents control get -2/-2"): the same groups, applied to every other live
 // seat's creatures instead of the source's own field.
@@ -200,7 +200,7 @@ const INEXPRESSIBLE_GRANT_CLAUSE =
 // LORD_RE cannot see these because it requires a "+X/+Y" before the keyword
 // clause. Note this can grant to NON-creatures, which the P/T path never does.
 // 0.6.3 H3 anchored it for the same reason as LORD_RE.
-const GRANT_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|artifacts?|enchantments?|permanents?|lands?|[\w']+)\s+you control (?:have|has|gain)\s+([^\n.]+)/i;
+const GRANT_RE = /^(other\s+)?((?:face-down|[\w']+)(?:\s+[\w']+)?\s+)?(creatures?|artifacts?|enchantments?|permanents?|lands?|[\w']+)\s+you control (?:have|has|gain)\s+([^\n.]+)/i;
 
 // Keyword words we recognize in a grant clause
 const KEYWORD_WORDS = [
@@ -254,7 +254,10 @@ const singularCandidates = (word) => {
 // (Flowering of the White Tree's "Nonlegendary creatures", "non-Human").
 const SUBJECT_QUALIFIERS = new Set([
   'white', 'blue', 'black', 'red', 'green', 'colorless', 'multicolored', 'monocolored',
-  'attacking', 'blocking', 'tapped', 'untapped', 'token'
+  'attacking', 'blocking', 'tapped', 'untapped', 'token',
+  // EDHREC cluster 209 — "Face-down creatures you control get +0/+1" (Secret
+  // Plans), "… have menace" (Roshan): a face-down permanent (engine/faceDown.js).
+  'face-down'
 ]);
 const qualifierMatches = (card, w) => {
   const colors = cardColors(card);
@@ -267,6 +270,7 @@ const qualifierMatches = (card, w) => {
     case 'tapped': return !!card?.tapped;
     case 'untapped': return !card?.tapped;
     case 'token': return !!card?.isToken;
+    case 'face-down': return !!card?.faceDown && !!card?.faceDownFront;
     default: return colors.has(w);
   }
 };

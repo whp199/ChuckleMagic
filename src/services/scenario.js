@@ -150,6 +150,7 @@ const namesIn = (spec, sides) => {
  * a rendering bug three hours later.
  */
 import { bestowCard } from '../engine/bestow';
+import { faceDownObject } from '../engine/faceDown';
 import { imprintKey } from '../engine/imprint';
 import { imprintHandKey } from '../engine/imprint';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
@@ -260,8 +261,12 @@ const mintCard = (data, owner, mods = {}) => {
   if (Array.isArray(mods.cantAttackSeats)) card.cantAttackSeats = [...mods.cantAttackSeats];
   // EDHREC cluster 111 — Promise of Loyalty's counter-tied attack lock.
   if (Array.isArray(mods.counterAttackLocks)) card.counterAttackLocks = mods.counterAttackLocks.map(l => ({ ...l }));
+  // EDHREC cluster 209 — a face-down permanent, stated by how it got that way
+  // ("morph", "megamorph", "disguise", "manifest", "cloak"); named by its front.
+  if (FACE_DOWN_WAYS.includes(mods.faceDown)) return faceDownObject(card, mods.faceDown);
   return mods.bestowed ? bestowCard(card) : card;
 };
+const FACE_DOWN_WAYS = ['morph', 'megamorph', 'disguise', 'manifest', 'cloak'];
 
 /** Turn a `{ W: 1, G: 2 }` shorthand into a full mana pool. */
 const poolFrom = (mana) => ({ ...createEmptyManaPool(), ...(mana || {}) });
@@ -940,6 +945,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.goads?.length) mods.goads = card.goads.map(g => ({ ...g }));
     if (card.cantAttackSeats?.length) mods.cantAttackSeats = [...card.cantAttackSeats];
     if (card.counterAttackLocks?.length) mods.counterAttackLocks = card.counterAttackLocks.map(l => ({ ...l }));
+    if (card.faceDown && card.faceDownFront) { mods.faceDown = card.faceDownBy; return { name: card.faceDownFront.name, ...mods }; }
     return Object.keys(mods).length > 0 ? { name: card.modalFront?.name||card.name, ...mods } : card.name;
   };
   const side = (key) => ({

@@ -104,6 +104,13 @@ export default function CardPreview({ card, statics }) {
         </div>
       )}
 
+      {/* EDHREC cluster 209 — the controller's look at a face-down permanent. */}
+      {card.faceDownPeek && (
+        <div data-face-down-peek="1" style={{ background: '#2a1a0e', border: '1px solid #d6a45a', borderRadius: 8, padding: '8px 12px',
+          color: '#fde7c2', fontSize: '.85rem', lineHeight: 1.4 }}>
+          Face down: a 2/2 creature with no abilities until it is turned face up. Only you can see this card.
+        </div>
+      )}
       {card.chosenCardName && (
         <div style={{ background: '#20102f', border: '1px solid #8c60ac', borderRadius: 8, padding: '8px 12px',
           color: '#e9d5ff', fontSize: '.85rem', lineHeight: 1.4 }}>

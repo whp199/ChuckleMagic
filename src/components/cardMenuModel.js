@@ -34,6 +34,8 @@ import { declarationPending, normalizeStep } from '../engine/phases';
 import { DECLARE_FIRST_RULE } from '../engine/attackers';
 import { suspendCost } from '../engine/suspend';
 import { suspendActionError } from '../engine/suspendAction';
+import { faceDownCastOf, faceDownObject, faceUpOptions, FACE_DOWN_CAST_COST } from '../engine/faceDown';
+import { turnFaceUpError } from '../engine/faceDownAction';
 import { modalLandFaces } from '../engine/modalFaces';
 import { castFaceOf, faceForCast, faceChoicesOf, castZoneWord } from '../engine/castFaces';
 import { canCastFromTop } from '../engine/libraryCasting';
@@ -215,6 +217,17 @@ const handSections = (state, card, ctx) => {
         reason: sandbox ? null : castProblem(state, card, seat, castZone)
       });
     }
+    // EDHREC cluster 209 — morph, megamorph, disguise: cast face down for {3}
+    // from the hand, with the face-down spell's own timing (no flash).
+    const faceDownCast = !ghostZone && !landPlayOnly ? faceDownCastOf(card) : null;
+    if (faceDownCast) {
+      play.push({
+        key: 'cast_face_down', domId: `btn-cast-face-down-${id}`, icon: 'faceDown', label: 'Cast face down',
+        detail: `${FACE_DOWN_CAST_COST} — a 2/2${faceDownCast.keyword === 'disguise' ? ' with ward {2}' : ''}; ${faceDownCast.keyword} ${faceDownCast.cost}`,
+        action: { type: 'cast_face_down' },
+        reason: sandbox ? null : castProblem(state, { ...faceDownObject(card, faceDownCast.keyword), castFaceDown: true }, seat, 'hand')
+      });
+    }
     const backLand = canPlayLand ? modalLandFaces(card).find(face => face.index === 1) : null;
     if (backLand) {
       play.push({ key: 'play_land_back', domId: `btn-play-back-${id}`, icon: 'land', label: `Play ${backLand.name}`, detail: 'back face', action: { type: 'play_land_back' }, reason: landReason });
@@ -292,6 +305,14 @@ const battlefieldSections = (state, card, ctx) => {
         reason: sandbox ? null : abilityProblem(state, card, ability, seat, statics)
       });
     });
+    // EDHREC cluster 209 — a face-down permanent's controller may turn it
+    // face up any time they have priority, once per payable way.
+    faceUpOptions(card).forEach(option => abilities.push({
+      key: `face_up:${option.kind}`, domId: option.kind === faceUpOptions(card)[0].kind ? `btn-face-up-${id}` : `btn-face-up-${id}-${option.kind}`,
+      icon: 'faceUp', label: 'Turn face up', detail: `${option.cost} — ${option.kind === 'manaCost' ? 'its mana cost' : option.kind}${option.kind === 'megamorph' ? ' (+1/+1 counter)' : ''}`,
+      action: { type: 'turn_face_up', kind: option.kind },
+      reason: sandbox ? null : turnFaceUpError(state, card, seat)
+    }));
     if (/\bcreature\b/i.test(effectiveTypeLine(card, statics))) {
       const attack = attackItem(state, card, seat, statics, sandbox);
       if (attack) combat.push(attack);

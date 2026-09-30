@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import {
   Sparkles, Mountain, Recycle, Hourglass, RefreshCw, RotateCw, RotateCcw, Swords, Shield, Zap,
-  Star, PlusCircle, MinusCircle, CornerUpLeft, Ban, Skull, Trash2
+  Star, PlusCircle, MinusCircle, CornerUpLeft, Ban, Skull, Trash2, EyeOff, Eye
 } from 'lucide-react';
 
 // The card menu's popover (0.28.0) — the model is cardMenuModel.js.
@@ -18,7 +18,7 @@ const ICONS = {
   cast: Sparkles, land: Mountain, cycle: Recycle, suspend: Hourglass, flip: RefreshCw,
   tap: RotateCw, untap: RotateCcw, attack: Swords, block: Shield, ability: Zap, loyalty: Star,
   counterAdd: PlusCircle, counterRemove: MinusCircle, toHand: CornerUpLeft, exile: Ban,
-  graveyard: Skull, discard: Trash2
+  graveyard: Skull, discard: Trash2, faceDown: EyeOff, faceUp: Eye
 };
 
 const PIP = {

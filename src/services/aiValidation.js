@@ -23,6 +23,8 @@ import { bestowCard } from '../engine/bestow';
 import { bestowCostOf, castExileSelection } from '../engine/abilities';
 import { sequencedTargetLegal } from '../engine/sequencedTargets';
 import { canTarget } from '../engine/targeting';
+import { faceDownCastOf, faceDownObject, faceUpOptions } from '../engine/faceDown';
+import { turnFaceUpError } from '../engine/faceDownAction';
 import { compiledSpellTargetSpec, dashCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf } from '../engine/abilities';
 import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
@@ -355,6 +357,21 @@ export const validateAiAction = (state, action) => {
         // A top-of-library permission is read for the FACE cast.
         if (fromLibrary && !canCastFromTop(state, card, 'ai'))
           return { ok: false, action, reason: `CAST_SPELL: "${card.name}" cannot be cast from the top of your library — the permission does not cover it.` };
+      }
+      // EDHREC cluster 209 — cast face down (morph, megamorph, disguise): only
+      // a card that prints it, only from the hand, never with another
+      // alternative cost. Swapped in before timing and targets are read: the
+      // face-down spell is a 2/2 creature with no text (no flash, no targets).
+      if (action.faceDown) {
+        const printed = faceDownCastOf(card);
+        if (!printed) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no morph, megamorph or disguise cost — it cannot be cast face down.`, action };
+        if (!fromHand) return { ok: false, reason: `CAST_SPELL: "${card.name}" can be cast face down only from your hand.`, action };
+        if (action.dashed || action.warped || action.evoked || action.pitched || action.bestow || action.impended || action.giftPromised !== undefined)
+          return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        card = { ...faceDownObject(card, printed.keyword), castFaceDown: true };
+        const timing = castTimingProblem(state, card);
+        if (timing) return { ok: false, reason: `CAST_SPELL: ${timing}`, action };
+        return { ok: true, action: { type: 'CAST_SPELL', cardId: action.cardId, faceDown: true, ...(action.convokeIds ? { convokeIds: action.convokeIds } : {}), ...(action.improviseIds ? { improviseIds: action.improviseIds } : {}) } };
       }
       // EDHREC cluster 57 — the gift promise: only a gift spell, only to a
       // live opponent (or false for none); stamped before the target spec is
@@ -845,6 +862,17 @@ export const validateAiAction = (state, action) => {
       const card=(state.aiHand||[]).find(c=>c.instanceId===action.cardId);
       const reason=suspendActionError(state,card,'ai');
       return reason?{ok:false,action,reason:`SUSPEND_CARD: ${reason}`}:{ok:true,action:{type:'SUSPEND_CARD',cardId:card.instanceId}};
+    }
+    // EDHREC cluster 209 — turn a face-down permanent the AI controls face
+    // up; `kind` names the way when it has two (a manifested morph creature).
+    // Mana is enforced by the applier, as for SUSPEND_CARD.
+    case 'TURN_FACE_UP': {
+      const card=(state.aiBattlefield||[]).find(c=>c.instanceId===action.cardId);
+      const reason=turnFaceUpError(state,card,'ai');
+      if(reason)return {ok:false,action,reason:`TURN_FACE_UP: ${reason}`};
+      if(action.kind!=null&&!faceUpOptions(card).some(o=>o.kind===action.kind))
+        return {ok:false,action,reason:`TURN_FACE_UP: "kind" must be one of ${faceUpOptions(card).map(o=>`"${o.kind}"`).join(', ')}.`};
+      return {ok:true,action:{type:'TURN_FACE_UP',cardId:card.instanceId,...(action.kind!=null?{kind:action.kind}:{})}};
     }
     case 'CYCLE_CARD': {
       // EDHREC cluster 124 — commander ninjutsu is activated from the command

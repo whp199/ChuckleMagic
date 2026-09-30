@@ -2,6 +2,8 @@ import {canCastFromTop} from './libraryCasting';
 import { castableFaces, faceForCast } from './castFaces';
 import {commanderIdentity,commandersInZone} from './commandZone';
 import {suspendActionError,suspendPayment} from './suspendAction';
+import {isFaceDownObject} from './faceDown';
+import {turnFaceUpError,payableFaceUpOptions} from './faceDownAction';
 // Priority — who may act, and what happens when nobody wants to.
 //
 // 0.4.0 W2. Until now `rules.js` said it outright: "We don't model full
@@ -339,6 +341,14 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   for(const card of castable){
     if(!suspendActionError(state,card,side)&&suspendPayment(state,card,side)?.ok){
       (found.specialActions||=[]).push({type:'SUSPEND_CARD',card});
+      if(firstOnly)return found;
+    }
+  }
+  // EDHREC cluster 209 — turning a face-down permanent face up, any time its
+  // controller has priority and can pay.
+  for(const card of battlefield){
+    if(isFaceDownObject(card)&&!turnFaceUpError(state,card,side)&&payableFaceUpOptions(state,card,side).length){
+      (found.specialActions||=[]).push({type:'TURN_FACE_UP',card});
       if(firstOnly)return found;
     }
   }

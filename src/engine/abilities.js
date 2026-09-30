@@ -79,6 +79,7 @@ import {FRENZY_TIMING,COMBAT_CAST_TIMING,frenzyClause,frenzyShape} from './frenz
 import {sharedExilePlayable} from './sharedExile';
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
 import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
+import {faceDownKeywordLine} from './faceDown';
 import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
@@ -9495,6 +9496,10 @@ const classifyClause = (clause, card, index) => {
 
   // 0.7.19 — "Spectacle {R}". Same class as overload and evoke above.
   if(SUSPEND_LINE.test(clause)||/^suspend\.?$/i.test(clause))return {...base,kind:'property',keyword:'suspend',effects:[],confidence:'exact'};
+  // EDHREC cluster 209 — "Morph {4}{G}{G}", "Megamorph {5}{G}", "Disguise {1}{W}":
+  // how the card may be cast (face down, for {3}) and turned face up. The cast
+  // paths and the special action read faceDownCastOf (engine/faceDown.js).
+  if(faceDownKeywordLine(clause))return {...base,kind:'property',keyword:clause.trim().split(/[\s—–-]/)[0].toLowerCase(),effects:[],confidence:'exact'};
   const graveyardArrival=graveyardTriggerAbility(clause,card);
   if(graveyardArrival)return {...base,...graveyardArrival};
   // EDHREC cluster 127 — "When Kozilek is put into a graveyard from anywhere,

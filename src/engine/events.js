@@ -1619,6 +1619,19 @@ export const EVENT_CATALOG = {
     fallbackRules: (card) => card.rulesText || `end step trigger of ${card.name}.`,
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} end-step trigger(s) pushed onto the Stack.`
   },
+  // EDHREC cluster 209 — "When this creature is turned face up" (morph,
+  // megamorph, disguise; engine/faceDownAction.js) and "Whenever a permanent
+  // you control is turned face up" (Secret Plans, Trail of Mystery). Turning
+  // face up is a special action; its triggers use the stack.
+  turnedFaceUp: {
+    mode:'observed',forceStack:true,checkSubject:true,
+    selfMatches:(card,event,state)=>!!event&&matchTriggeredAbilities(card,'turnedFaceUp',{controller:event.controller,subjectController:event.controller,subject:event.subject||card,state}).length>0,
+    observes:(card,controller,event,state)=>matchTriggeredAbilities(card,'turnedFaceUp',{controller,subjectController:event.controller,subject:event.subject,state}).length>0,
+    patterns:[/\bis turned face up\b/i],
+    idSuffix:'_face_up_trigger',stackName:card=>`${card.name} Face-Up Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:(names,event)=>`[Trigger] "${event.subject?.name}" is turned face up — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   untapped: {
     mode:'observed',forceStack:true,checkSubject:true,
     selfMatches:(card,event,state)=>!!event&&matchTriggeredAbilities(card,'untapped',{controller:event.controller,subjectController:event.controller,subject:event.subject,state}).length>0,
