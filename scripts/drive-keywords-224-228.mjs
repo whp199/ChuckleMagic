@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster224';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-224-228', fixtures: ['edhrec-jobselect-224'] });
+const t = await openTable({ scenario: 'keywords-224-228', fixtures: ['edhrec-jobselect-224', 'edhrec-backup-225'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
@@ -28,4 +28,16 @@ try {
   assert.equal(s.playerBattlefield.find(c => c.name === "Samurai's Katana").attachedTo, hero.instanceId);
   await shot('224-job-select');
   console.log("PASS 224: Samurai's Katana's job select creates a Hero token and equips it.");
+
+  // 225 — Boon-Bringer Valkyrie's backup aimed at Grizzly Bears: a counter,
+  // and flying, first strike and lifelink until end of turn.
+  await t.load({ hand: ['Boon-Bringer Valkyrie'], battlefield: ['Grizzly Bears', ...Array(5).fill('Plains')], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Boon-Bringer Valkyrie')");
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Grizzly Bears')?.counters?.['+1/+1']||0)===1`, 'backup resolves');
+  s = await t.raw(); t.noFallback(s);
+  const bears = s.playerBattlefield.find(c => c.name === 'Grizzly Bears');
+  assert.ok(bears.flying && bears['first strike'] && bears.lifelink, 'the Bears gained the Valkyrie\'s keywords');
+  await shot('225-backup');
+  console.log('PASS 225: Boon-Bringer Valkyrie backs up the Grizzly Bears with a counter and its flying, first strike and lifelink.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -101,7 +101,7 @@ import { umbraArmorFor, umbraSaved } from './umbraArmor';
 import { endBestow } from './bestow';
 import {deathDestination,deathExileCard} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
-import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount, toMutations } from './abilities';
+import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount, toMutations, GRANTABLE_KEYWORDS } from './abilities';
 import { policySearchPicks } from './searchPolicy';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
@@ -2283,6 +2283,37 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const auraKey=zoneKey(aura.seat,'Battlefield');
           updated[auraKey]=(updated[auraKey]||[]).map(c=>{if(c.instanceId!==mut.auraId)return c;const attached={...c,attachedTo:host.instanceId,attachedToName:host.name};delete attached.attachedToPlayer;delete attached.attachRefused;return attached;});
           logs.push(`"${aura.card.name}" is attached to "${host.name}".`);
+          break;
+        }
+        // EDHREC cluster 225 — backup's grant: keyword lines as until-end-of-
+        // turn keyword grants, the rest appended to the rules text under the
+        // `originalRulesText` stamp the cleanup step restores.
+        case 'GRANT_BACKUP': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || hit.card.phasedOut) break;
+          const keywordsOf = line => { const parts = line.replace(/\.$/, '').split(/,\s*|\s+and\s+/).map(p => p.trim().toLowerCase()).filter(Boolean);
+            return parts.length && parts.every(p => GRANTABLE_KEYWORDS.has(p)) ? parts : null; };
+          const flags = [], texts = [];
+          for (const line of mut.lines || []) { const k = keywordsOf(line); if (k) flags.push(...k); else texts.push(line); }
+          const timestamp = flags.length ? nextEffectTimestamp(updated) : null;
+          if (timestamp !== null) updated.entryOrdinal = timestamp;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated[key] = (updated[key] || []).map(c => {
+            if (c.instanceId !== mut.cardId) return c;
+            const next = { ...c };
+            // The keyword flags GRANT_TEMP writes, recorded for the cleanup's removal.
+            if (flags.length) {
+              next.tempGrants = [...new Set([...(c.tempGrants || []), ...flags])];
+              next.tempKeywordGrants = [...(c.tempKeywordGrants || []), ...flags.map(keyword => ({ keyword, timestamp }))];
+              flags.forEach(flag => { next[flag] = true; });
+            }
+            if (texts.length) {
+              if (c.originalRulesText === undefined) next.originalRulesText = c.rulesText ?? null;
+              next.rulesText = [c.rulesText, ...texts].filter(Boolean).join('\n');
+            }
+            return next;
+          });
+          logs.push(`[Backup] "${hit.card.name}" gains ${mut.sourceName ? `"${mut.sourceName}"'s` : 'the'} other abilities until end of turn.`);
           break;
         }
         // EDHREC cluster 219 — reconfigure's "Unattach this permanent": the

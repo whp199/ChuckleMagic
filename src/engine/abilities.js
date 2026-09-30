@@ -40,6 +40,7 @@ import {commanderHandShape} from './commanderHandShape';
 import {departureReturnShape} from './departureReturnShape';
 import {EARTHBEND_TARGET} from './earthbend';
 import {disturbCostText} from './disturb';
+import {backupGrantLines} from './backup';
 import {graveyardTriggerAbility,graveyardArrivalEffect} from './graveyardTriggerShape';
 import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape';
 import {triggerSuppressionOf} from './triggerSuppressionShape';
@@ -9421,6 +9422,12 @@ const classifyClause = (clause, card, index) => {
     effectText:'That creature gets +1/+1 until end of turn.',costs:[],effects:[{kind:'attackAlonePump',power:1,toughness:1}],confidence:'exact'};
   if(/^prowess\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'prowess',trigger:'Whenever you cast a noncreature spell',
     effectText:'This creature gets +1/+1 until end of turn.',costs:[],effects:[{kind:'selfPump',power:1,toughness:1}],confidence:'exact'};
+  // EDHREC cluster 225 — Backup N (engine/backup.js): the entry trigger that
+  // puts the counters on a creature and hands another creature the lines below.
+  const backupLine=/^backup (\d+)\.?$/i.exec(clause);
+  if(backupLine)return {...base,kind:'triggered',keyword:'backup',trigger:'When this creature enters',costs:[],
+    effectText:`put ${backupLine[1]} +1/+1 counter${backupLine[1]==='1'?'':'s'} on target creature; if that's another creature, it gains this creature's other abilities until end of turn`,
+    effects:[{kind:'backup',amount:Number(backupLine[1]),target:'creature',raw:clause}],confidence:'exact'};
   // EDHREC cluster 223 — soulbond's two triggers: this creature entering,
   // and another creature you control entering (engine/soulbond.js).
   if(/^soulbond\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'soulbond',trigger:'When this creature enters',costs:[],
@@ -12210,6 +12217,8 @@ const TARGETING_KINDS = {
   // EDHREC cluster 220 — modular's counters go on an artifact creature; an
   // engine seat only ever gives them to its own.
   modularMove: e => ({ ...specFor(e), prefersOwn: true }),
+  // EDHREC cluster 225 — backup's counters and grants, the same way.
+  backup: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 130 — Dawn Charm's and Asceticism's "Regenerate target creature".
   addTypeToTarget: specFor,
   regenerateTarget: e => e.subtypes ? { ...specFor(e), hint: e.subtypes.join(', '),
@@ -16101,6 +16110,15 @@ export const toMutations = (ability, ctx = {}) => {
       case 'reconfigure':
         if (targetId && targetId !== sourceCard?.instanceId) out.push({ type: 'ATTACH_EQUIPMENT', sourceCard, targetId, targetEnteredAt: ctx.equipTargetEnteredAt });
         break;
+      // EDHREC cluster 225 — backup: the counters, and another creature gains
+      // the source's following abilities until end of turn.
+      case 'backup': {
+        if (!targetId || !state) break;
+        out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType: '+1/+1', amount: e.amount });
+        const lines = backupGrantLines(sourceCard);
+        if (targetId !== sourceCard?.instanceId && lines.length) out.push({ type: 'GRANT_BACKUP', cardId: targetId, lines, sourceName: sourceCard?.name || null });
+        break;
+      }
       // EDHREC cluster 220 — modular: the dead creature's +1/+1 counters.
       case 'modularMove': {
         const n = normalizeCounters(ctx.subject || sourceCard || {})['+1/+1'] || 0;

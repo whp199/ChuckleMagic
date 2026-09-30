@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.47.0: cluster 225 — backup
+(2026-09-30).** [The milestone](milestones/edhrec-backup-225.md): backup's
+entry trigger puts its counters on a creature and gives another creature the
+lines printed below it until end of turn. 13,374 passing tests plus one
+expected failure across 752 files; the browser drive and a four-seat Practice
+game (71 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 226 — level up.
+
 **Development checkpoint after 0.47.0: cluster 224 — job select
 (2026-09-30).** [The milestone](milestones/edhrec-jobselect-224.md): job
 select's Hero token wears its Equipment, named equip lines are equips, and
