@@ -44,6 +44,7 @@ import {backupGrantLines} from './backup';
 import {graveyardTriggerAbility,graveyardArrivalEffect} from './graveyardTriggerShape';
 import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape';
 import { dieExileScopeOf, applyDieExile } from './dieExile';
+import { bindLoyaltyX } from './loyaltyX';
 import {triggerSuppressionOf} from './triggerSuppressionShape';
 import {damageTokenAtom, damageTokenGrant} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
@@ -2213,8 +2214,9 @@ const EFFECT_TEMPLATES = [
   { re: new RegExp(`^target player mills ${COUNT_RE} cards?\\.?$`, 'i'),
     build: m => ({kind:'millPlayer',target:'any player',amount:toCount(m[1])}) },
   // EDHREC cluster 130 — "Target player mills twice X cards." (Drown in Dreams).
-  { re: /^target player mills twice X cards?\.?$/i,
-    build: () => ({ kind: 'millPlayer', target: 'any player', amount: 'X', xFrom: { kind: 'spellX' }, per: 2 }) },
+  // EDHREC cluster 229 — "three times X" (Jace, the Perfected Mind's −X).
+  { re: /^target player mills (twice|three times) X cards?\.?$/i,
+    build: m => ({ kind: 'millPlayer', target: 'any player', amount: 'X', xFrom: { kind: 'spellX' }, per: /^twice$/i.test(m[1]) ? 2 : 3 }) },
   // EDHREC cluster 130 — "Return all land cards from your graveyard to the
   // battlefield tapped." inside a sentence list (Will of the Sultai, Lumra).
   { re: /^return all (land|creature|artifact) cards from your graveyard to the battlefield( tapped)?\.?$/i,
@@ -7092,6 +7094,9 @@ const parseSentence = (sentence, depth = 0) => {
   // instead." (Lava Coil) and its family: a rider on the ability it closes
   // (toMutations' dieExile pass, engine/dieExile.js).
   { const scope = dieExileScopeOf(sentence); if (scope) return [{ kind: 'dieExile', scope, raw: sentence }]; }
+  // EDHREC cluster 229 — Ugin, the Spirit Dragon's −X: the colored sweep capped by X.
+  if (/^exile each permanent with mana value X or less that['’]s one or more colors\.?$/i.test(sentence))
+    return [{ kind: 'wipe', filter: 'permanent', side: 'both', exile: true, colored: true, mvMax: 'X', xFrom: { kind: 'spellX' }, raw: sentence }];
   { const kicked = sentence.match(/^if this spell was (kicked|cast from exile|foretold|bargained), (.+)$/i);
     if (kicked && !/\binstead\b/i.test(kicked[2])) {
       // EDHREC cluster 227 — "that creature ALSO gains …" (Archon's Glory).
@@ -9195,7 +9200,8 @@ const bindCostXTokens = (effects,kind) => {
 };
 
 /** Loyalty abilities use U+2212 MINUS SIGN in oracle text, not a hyphen. */
-const LOYALTY_RE = /^([+−-]?\d+):\s*(.+)$/s;
+// EDHREC cluster 229 — and "−X:" (Ugin, the Spirit Dragon; engine/loyaltyX.js).
+const LOYALTY_RE = /^([+−-]?(?:\d+|X)):\s*(.+)$/s;
 
 // An ABILITY WORD ("Landfall — ", "Magecraft — ", "Imprint — ") is italic
 // flavor with no rules meaning whatsoever (CR 207.2c). The trigger regexes
@@ -10151,11 +10157,12 @@ const classifyClause = (clause, card, index) => {
   // Loyalty
   const loyalty = clause.match(LOYALTY_RE);
   if (loyalty) {
-    const delta = parseInt(loyalty[1].replace('−', '-'), 10);
-    const effects = parseEffectAtoms(loyalty[2]);
+    const xLoyalty = /X$/.test(loyalty[1]);
+    const delta = xLoyalty ? null : parseInt(loyalty[1].replace('−', '-'), 10);
+    const effects = xLoyalty ? bindLoyaltyX(parseEffectAtoms(loyalty[2])) : parseEffectAtoms(loyalty[2]);
     return {
       ...base, kind: 'loyalty',
-      costs: [{ kind: 'loyalty', amount: delta }],
+      costs: [xLoyalty ? { kind: 'loyalty', x: /^\+/.test(loyalty[1]) ? 1 : -1 } : { kind: 'loyalty', amount: delta }],
       // Without this the log reads "+2: +2: Each player draws a card."
       effectText: loyalty[2].trim(),
       effects,
@@ -14830,7 +14837,8 @@ export const describeCost = (ability) =>
       case 'exile': return `Exile ${c.filter} from your graveyard`;
       case 'exileSelf': return 'Exile this';
       case 'exert': return 'Exert this';
-      case 'loyalty': return c.amount >= 0 ? `+${c.amount}` : String(c.amount);
+      // EDHREC cluster 229 — "−X" / "+X".
+      case 'loyalty': return c.x ? (c.x < 0 ? '−X' : '+X') : c.amount >= 0 ? `+${c.amount}` : String(c.amount);
       case 'crew': return `Crew ${c.power}`;
       case 'energy': return '{E}';
       default: return c.kind;
@@ -14911,6 +14919,8 @@ export const toMutations = (ability, ctx = {}) => {
   const targetIds = Array.isArray(ctx.targetIds) && ctx.targetIds.length > 0 ? ctx.targetIds : (targetId ? [targetId] : []);
   const out = [];
   let rummageMark = null;
+  // EDHREC cluster 229 — atoms another atom's emission folded in (a token's "Put X counters on it").
+  const consumedAtoms = new Set();
 
   // -------------------------------------------------------------------------
   // Step 3D — the audiences (plan §9.2). "The opponent" is never a value
@@ -15206,6 +15216,7 @@ export const toMutations = (ability, ctx = {}) => {
   };
 
   const emitOne = (e, idx, effects) => {
+    if (consumedAtoms.has(e)) return;
     if (refusedByProtection(e)) return;
     // EDHREC cluster 154 — "If X is N or more, …" on a token or a wipe
     // (Finale of Glory's Angels, White Sun's Twilight's wipe): the spell's X,
@@ -15502,7 +15513,8 @@ export const toMutations = (ability, ctx = {}) => {
             // case's 0.7.19 rule, one atom over). The pre-scan refused the
             // list if it is not there; re-checked because a NaN life total
             // costs a game.
-            const n = resolveXAmount({ kind: 'spellX' }, { ...xctxFor(e), subjectSide: side });
+            // EDHREC cluster 229 — or the activation's (Sorin, Grim Nemesis's −X).
+            const n = resolveXAmount(e.xFrom?.kind === 'activationX' ? e.xFrom : { kind: 'spellX' }, { ...xctxFor(e), subjectSide: side });
             if (n === null) return null;
             // EDHREC cluster 181 — "two times X" (Debt to the Deathless).
             amount = (e.sign ?? 1) * n * (e.multiplier || 1) + 0;
@@ -16989,8 +17001,18 @@ export const toMutations = (ability, ctx = {}) => {
           if (power === 'X') power = x;
           if (toughness === 'X') toughness = x;
         }
+        // EDHREC cluster 229 — "Create a 0/0 … token. Put X +1/+1 counters on
+        // it." (Kasmina, Enigma Sage's −X): the counters enter with the token.
+        // A live count ("for each creature you control") is left to the late
+        // count, which reads the board after the token exists.
+        const onIt = amount === 1 && effects?.[idx + 1]?.kind === 'counter' && effects[idx + 1].target === 'it' &&
+          !LIVE_COUNT_KINDS.has(effects[idx + 1].xFrom?.kind) ? effects[idx + 1] : null;
+        const onItAmount = onIt ? (onIt.amount === 'X' ? resolveXAmount(onIt.xFrom, xctx) : Number(onIt.amount)) : null;
+        const entryCounters = onIt && Number.isFinite(onItAmount) && onItAmount > 0 ? { [onIt.counterType]: onItAmount } : null;
+        if (entryCounters) consumedAtoms.add(onIt);
         out.push({
           type: 'CREATE_TOKEN', controller: tokenSide,
+          ...(entryCounters ? { entryCounters } : {}),
           // EDHREC cluster 63 — an attacking token's defender. The trigger's
           // own is only the DEFAULT (Hero of Bladehold's Soldiers may attack
           // anyone; a human controller is still asked); a per-opponent recipe
@@ -17837,6 +17859,9 @@ export const toMutations = (ability, ctx = {}) => {
           if (!Number.isFinite(p0)) break;
           thresholdFields = { powerGt: p0 };
         }
+        // EDHREC cluster 229 — a cap of X (Ugin's −X), read as it resolves.
+        const wipeMv = e.mvMax === 'X' ? resolveXAmount(e.xFrom, xctx) : e.mvMax;
+        if (e.mvMax === 'X' && !Number.isFinite(wipeMv)) break;
         // 0.3.4 V4: `exile` rides on the same mutation — Farewell's four
         // modes are all "Exile all <type>".
         out.push({
@@ -17857,7 +17882,7 @@ export const toMutations = (ability, ctx = {}) => {
             // EDHREC — the printed power floor (Dusk, Elspeth's −3), live power.
             ...(e.powerGt !== undefined ? { powerGt: e.powerGt } : {}),
             // EDHREC cluster 65 — the mana-value cap and the colour gate.
-            ...(e.mvMax !== undefined ? { mvMax: e.mvMax } : {}),
+            ...(e.mvMax !== undefined ? { mvMax: wipeMv } : {}),
             ...(e.colored ? { colored: true } : {}),
             // EDHREC cluster 139 — "all attacking creatures" (Settle).
             ...(e.attacking ? { attacking: true } : {}),

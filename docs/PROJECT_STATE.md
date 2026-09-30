@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.48.0: cluster 229 — X loyalty abilities
+(2026-09-30).** [The milestone](milestones/edhrec-loyaltyx-229.md): a
+planeswalker's "−X:" ability is a loyalty ability whose X the activator names,
+up to the walker's loyalty (the human's loyalty prompt, a model seat's
+`xValue`, the Practice seat's own pick); the cost removes that much loyalty
+and the effect reads the X. 13,433 passing tests plus one expected failure
+across 756 files; the browser drive and a four-seat Practice game (95
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 230.
+
 **Release 0.48.0 — Levels and Bargains (2026-09-30).** [The release
 notes](milestones/levels-and-bargains-0480.md): clusters 224 (job select,
 named equips, coverage credits), 225 (backup), 226 (level up), 227 (bargain)

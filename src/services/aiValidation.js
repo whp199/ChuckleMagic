@@ -10,7 +10,8 @@ import {suspendActionError} from '../engine/suspendAction';
 // illegal moves; everything here re-checks them against the real rules before
 // the Tabletop appliers touch state.
 
-import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canPlayLandNow, canActivateSorcerySpeed } from './rules';
+import { canDeclareAttacker, getManaProduction, isUsableManaSource, MANA_COLORS, parseManaCost, solveManaPayment, canPlayLandNow, canActivateSorcerySpeed, normalizeCounters } from './rules';
+import { loyaltyXAtom } from '../engine/loyaltyX';
 import { attackTaxFor, computeStatics, hasLostAllAbilities } from '../engine/statics';
 import {activationRestrictionError} from '../engine/namedActivations';
 import { attackOptionsFor } from '../engine/attackers';
@@ -731,6 +732,12 @@ export const validateAiAction = (state, action) => {
         const limit = canActivateLoyalty(found.card);
         if (!limit.ok) {
           return { ok: false, reason: `ACTIVATE_ABILITY: ${limit.reason}`, action };
+        }
+        // EDHREC cluster 229 — "−X": a whole X from 0 to the walker's loyalty.
+        if (loyaltyXAtom(ability)) {
+          const x = Number(action.xValue ?? 0), have = normalizeCounters(found.card).loyalty || 0;
+          if (!Number.isInteger(x) || x < 0 || (loyaltyXAtom(ability).x < 0 && x > have))
+            return { ok: false, reason: `ACTIVATE_ABILITY: choose X from 0 to ${have} (the loyalty on "${found.card.name}").`, action };
         }
       }
 

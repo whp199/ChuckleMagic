@@ -116,6 +116,8 @@ export const completeTokenCreation=(state,data,ctx={})=>{
   if(spellAura&&attachment===undefined)attachment=null;
   const overrides={...data.overrides,eligibleHosts:data.eligibleHosts,allAsEntersChoices:true,
    auraAttachments:data.auraAttachments,asEntersAnswers:data.asEntersAnswers,tapped:recipe.tapped||undefined,
+   // EDHREC cluster 229 — "Put X +1/+1 counters on it" (Kasmina's −X): the token enters with them.
+   ...(recipe.entryCounters?{entryCounters:recipe.entryCounters}:{}),
    ...(attachment!==undefined?{auraAttachment:attachment}:{})};
   const plan=prepareBattlefieldBatch(state,tokens,controller,{...ctx,castEntry:false,
    auraSpellEntry:false,entryReplacementState:board},overrides);

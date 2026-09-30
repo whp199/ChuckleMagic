@@ -14,6 +14,7 @@ import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
 import { castBargained } from './bargain';
+import { loyaltyXAtom } from './loyaltyX';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
@@ -1092,7 +1093,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
         updated.logHistory = state.logHistory;
       }
 
-      const abilityPaid = payNonManaCosts(updated, ability, source, 'ai', abilityChoices);
+      // EDHREC cluster 229 — an X loyalty cost removes the X the seat named (validated ≤ loyalty).
+      const loyaltyX = loyaltyXAtom(ability) ? Math.max(0, parseInt(action.xValue, 10) || 0) : null;
+      const abilityPaid = payNonManaCosts(updated, ability, source, 'ai', loyaltyX === null ? abilityChoices : { ...abilityChoices, loyaltyX });
       updated = abilityPaid.state;
       abilityPaid.logs.forEach(l => logs.push(l));
 
@@ -1136,6 +1139,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             ? { targetCardIds: action.targetCardIds } : {}),
           // 0.8.4 S16 — the X charged, for an effect that reads it back.
           ...(abilityCost?.x > 0 ? { xValue: abilityX } : {}),
+          ...(loyaltyX !== null ? { xValue: loyaltyX } : {}),
           countered: false,
           isAbility: true
         }];

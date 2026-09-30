@@ -28,6 +28,7 @@ import { creatureTypeNames } from './creatureTypeEffects';
 
 const PERMANENT_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
 import { playerCountersOf } from './playerCounters';
+import { loyaltyDelta } from './loyaltyX';
 import { normalizeStep, labelOf,turnOrdinal, COMBAT_STEPS } from './phases';
 import { activationRestrictionError } from './namedActivations';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
@@ -518,7 +519,7 @@ export const activationConditionHolds = (condition, state, side, source = null) 
   return { ok: false, reason: 'This engine cannot check that ability\'s activation restriction yet.' };
 };
 
-export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null } = {}) => {
+export const validateCosts = (ability, source, state, side, { manaSolvable = true, manaReason = null, loyaltyX = null } = {}) => {
   if (!ability) return { ok: false, reason: 'No ability selected.' };
   const split=splitSecondProblem(state,ability);if(split)return {ok:false,reason:split};
   const restriction = !activationAbilityExists(source,ability,computeStatics(state),state)
@@ -694,11 +695,14 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
       }
 
       case 'loyalty': {
-        if (atom.amount >= 0) break;
+        // EDHREC cluster 229 — "−X": the X the activator chose (`loyaltyX`),
+        // 0 until one is named.
+        const delta = atom.x ? loyaltyDelta(atom, { loyaltyX }) : atom.amount;
+        if (delta >= 0) break;
         const counters = normalizeCounters(source);
         const loyalty = counters.loyalty || 0;
-        if (loyalty < Math.abs(atom.amount)) {
-          return { ok: false, reason: `"${source.name}" has ${loyalty} loyalty; ${Math.abs(atom.amount)} needed.` };
+        if (loyalty < Math.abs(delta)) {
+          return { ok: false, reason: `"${source.name}" has ${loyalty} loyalty; ${Math.abs(delta)} needed.` };
         }
         break;
       }
@@ -940,13 +944,15 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
       }
 
       case 'loyalty': {
+        // EDHREC cluster 229 — "−X" removes the chosen X.
+        const delta = atom.x ? loyaltyDelta(atom, chosen) : atom.amount;
         next[fKey] = (next[fKey] || []).map(c => {
           if (c.instanceId !== source.instanceId) return c;
           const counters = { ...normalizeCounters(c) };
-          counters.loyalty = Math.max(0, (counters.loyalty || 0) + atom.amount);
+          counters.loyalty = Math.max(0, (counters.loyalty || 0) + delta);
           return { ...c, counters };
         });
-        logs.push(`[Cost] ${who} ${atom.amount >= 0 ? 'adds' : 'removes'} ${Math.abs(atom.amount)} loyalty on "${source.name}".`);
+        logs.push(`[Cost] ${who} ${delta >= 0 ? 'adds' : 'removes'} ${Math.abs(delta)} loyalty on "${source.name}"${atom.x ? ` (X=${Math.abs(delta)})` : ''}.`);
         break;
       }
 

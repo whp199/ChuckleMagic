@@ -44,6 +44,7 @@ import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEM
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
 import {allocatedManaShape} from '../engine/allocatedMana';
+import { loyaltyXAtom } from '../engine/loyaltyX';
 import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
   escalateManaCost, spreeModalOf,
   additionalCastCostOptions, castableFromExile, graveyardCastOptions, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause, entwineManaCost, modalChoiceRange } from '../engine/abilities';
@@ -704,6 +705,9 @@ ${(() => {
         if(allocatedManaShape(ability))spendingHint=' (optional manaAllocation: {W:0,U:0,B:0,R:0,G:0}, with counts totaling X before mana multipliers; omit for automatic colors)';
         if (ability.borrowedGrant?.blueAsAnyColor && ability.borrowedGrant.controller === 'ai') spendingHint = ' (you may spend blue mana as mana of any color for this ability)';
         const countNote = countNoteFor(gameState, ability, card, 'ai');
+        // EDHREC cluster 229 — a "−X" loyalty ability's X is the seat's to name.
+        const lx = loyaltyXAtom(ability);
+        if (lx) spendingHint += ` (choose X: pass xValue, a whole number ${lx.x < 0 ? `from 0 to ${normalizeCounters(card).loyalty || 0}` : '0 or more'} — ${lx.x < 0 ? 'it removes' : 'it adds'} that much loyalty and the ability uses that X)`;
         rows.push(
           `[abilityId: ${ability.id}] on [ID: ${card.instanceId}] "${card.name}" — Cost: ${describeCost(ability) || 'none'} → ${ability.effectText || ability.raw}` +
           (countNote ? ` [${countNote}]` : '') +

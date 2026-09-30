@@ -2463,8 +2463,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (!zoneTargetLegal(state, playerMillSpec, controller, item.targetCardId)) return declineWith(`"${card.name}" has no legal player target and does not resolve.`);
     // EDHREC — the paid record rides along (Altar of Dementia's "cards equal
     // to the sacrificed creature's power"), as the compiled-ability rung's does.
+    // EDHREC cluster 229 — and the X an activation chose (Jace, the Perfected Mind's −X).
     return {handled:true,state:applyMutations(popStack(state),toMutations(zoneAbility,{
-      controller,targetId:item.targetCardId,sourceCard:card.originalCard || card,state,costPaid:item.costPaid||null
+      controller,targetId:item.targetCardId,sourceCard:card.originalCard || card,state,costPaid:item.costPaid||null,
+      ...(item.xValue !== undefined && item.xValue !== null ? { xValue: item.xValue } : {})
     }),controller,{...ctx,resolvingCard:card})};
   }
   const stackSpec = card.isTrigger && counterTargetSpec(zoneAbility, item.instanceId);
@@ -6781,7 +6783,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const paid = item.costPaid?.sacrificed;
       if (spec.filter.mvFromSacrifice != null && (paid?.length !== 1 || !Number.isFinite(paid[0].manaValue))) return {handled:false};
       spec = {...spec,filter:{...spec.filter,mvMax:spec.filter.mvFromSacrifice != null
-        ? Math.max(0,paid[0].manaValue + spec.filter.mvFromSacrifice) : Math.max(0,Number(card.xValue)||0)}};
+        // EDHREC cluster 229 — an ability's X rides the stack item (Tezzeret the Seeker's −X).
+        ? Math.max(0,paid[0].manaValue + spec.filter.mvFromSacrifice) : Math.max(0,Number(card.isAbility ? item.xValue : card.xValue)||0)}};
     }
     // EDHREC cluster 166 — "up to that many" (The Earth King): the count the
     // trigger's event carried; none carried is no search.

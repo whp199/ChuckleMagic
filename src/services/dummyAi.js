@@ -62,6 +62,7 @@ import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/st
 import { effectiveStats, staticClauses } from '../engine/statics';
 import { escalateManaCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
 import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
+import { loyaltyXAtom, aiLoyaltyX } from '../engine/loyaltyX';
 import { isLifeLocked } from '../engine/playerProtection';
 import { normalizeStep, COMBAT_STEPS } from '../engine/phases';
 import { respondableOptions } from '../engine/priority';
@@ -647,6 +648,9 @@ const abilityValue = (ability,state,source) => {
   }
   // Loyalty abilities are free value once per turn; a plus ability that also
   // grows the walker is the best thing a planeswalker can be doing (R5).
+  // EDHREC cluster 229 — an X sweep (Ugin, Chandra, Flamecaller) is worth
+  // what aiLoyaltyX finds for it; it holds the ability when that is nothing.
+  if (ability.kind === 'loyalty' && loyaltyXAtom(ability) && kinds.some(k => ['wipe', 'massDamage', 'tapTarget'].includes(k))) return 6;
   if (ability.kind === 'loyalty' && kinds.some(k => WANTED.has(k))) {
     return (ability.costs[0]?.amount ?? 0) >= 0 ? 7 : 6;
   }
@@ -840,6 +844,16 @@ const pickAbility = (gameState, battlefield, availableSources) => {
           .sort((a, b) => effectiveStats(gameState, b).power - effectiveStats(gameState, a).power);
         if (!ready.length) return;
         aim = { ...aim, targetCardId: ready[0].instanceId };
+      }
+      // EDHREC cluster 229 — an X loyalty ability's X (and, for lethal damage, its target).
+      if (loyaltyXAtom(ability)) {
+        const lxSpec = triggerTargetSpec(ability, card), lxStatics = computeStatics(gameState);
+        const lx = aiLoyaltyX(gameState, card, ability, { ...aim, legal: lxSpec?.legal ? (c => lxSpec.legal(c, lxStatics, gameState)) : null });
+        if (!lx) return;
+        aim = { ...aim, ...(lx.targetCardId ? { targetCardId: lx.targetCardId } : {}) };
+        // A kill it can name outranks a plus ability (Chandra Nalaar's −X over her +1 ping).
+        options.push({ card, ability, value: value + aimed + (lx.targetCardId ? 2 : 0), aim: { ...aim, xValue: lx.xValue } });
+        return;
       }
       options.push({ card, ability, value: value + aimed, aim:{...aim,...(cost?.x?{xValue}:{})} });
     });
