@@ -441,7 +441,8 @@ export const drawCards = (state, side, n = 1, options = {}) => {
     } else {
       const drawIndexNext = (next.drawsThisTurn?.[seat] || 0) + 1;
       const firstOfDrawStep = drawIndexNext === 1 && next.currentPhase === 'draw' && next.activePlayer === seat;
-      const doubler = (!next[handKey].length && replacements.find(r => r.kind === 'emptyHandDrawTwo')) ||
+      const doubler = replacements.find(r => r.kind === 'drawTwo') ||
+        (!next[handKey].length && replacements.find(r => r.kind === 'emptyHandDrawTwo')) ||
         (!firstOfDrawStep && replacements.find(r => r.kind === 'exceptFirstDrawTwo')) || null;
       if (doubler) {
         count += 1; extras += 1;

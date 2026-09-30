@@ -23,9 +23,18 @@
 // The sentence readers are pure; `activeDrawReplacements` reads the board.
 import { zoneKey, opponentsOf } from './seats';
 import { computeStatics, hasLostAllAbilities } from './statics';
+import { speedGatedLines, MAX_SPEED_PREFIX } from './speed';
 
-const lines = card => String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').map(s => s.trim().replace(/\s+/g, ' ')).filter(Boolean);
+// EDHREC cluster 232 — a "Max speed —" line (Vnwxt, Verbose Host) is read on
+// the board only at its controller's max speed; asked of a card alone, it is
+// the line it prints.
+const lines = (card, state = null, seat = null) => {
+  const raw = String(card?.rulesText || '').replace(/\([^)]*\)/g, '').split('\n').map(s => s.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  return state ? speedGatedLines(raw, state, seat) : raw.map(line => line.replace(MAX_SPEED_PREFIX, ''));
+};
 
+// EDHREC cluster 232 — the unconditional doubler (Thought Reflection; Vnwxt at max speed).
+export const DRAW_TWO = /^if you would draw a card, draw two cards instead\.?$/i;
 export const EMPTY_HAND_DRAW_TWO = /^if you would draw a card while you have no cards in hand, draw two cards instead\.?$/i;
 export const EXCEPT_FIRST_DRAW_TWO = /^if you would draw a card except the first one you draw in each of your draw steps, draw two cards instead\.?$/i;
 export const EMPTY_LIBRARY_RETURN = /^if you would draw a card while your library has no cards in it, instead return a creature card from your graveyard to the battlefield\. if you can'?t, you lose the game\.?$/i;
@@ -38,6 +47,7 @@ export const OPPONENT_DRAW_STEAL = /^if an opponent would draw a card except the
 /** One printed line → `{ kind }` or null. */
 export const drawReplacementOf = (line) => {
   const s = String(line || '').trim();
+  if (DRAW_TWO.test(s)) return { kind: 'drawTwo' };
   if (EMPTY_HAND_DRAW_TWO.test(s)) return { kind: 'emptyHandDrawTwo' };
   if (EXCEPT_FIRST_DRAW_TWO.test(s)) return { kind: 'exceptFirstDrawTwo' };
   if (EMPTY_LIBRARY_RETURN.test(s)) return { kind: 'emptyLibraryReturn' };
@@ -45,7 +55,7 @@ export const drawReplacementOf = (line) => {
   if (OPPONENT_DRAW_STEAL.test(s)) return { kind: 'opponentDrawSteal' };
   return null;
 };
-export const drawReplacementsOf = (card) => lines(card).map(drawReplacementOf).filter(Boolean);
+export const drawReplacementsOf = (card, state = null, seat = null) => lines(card, state, seat).map(drawReplacementOf).filter(Boolean);
 export const hasDrawReplacement = (card) => drawReplacementsOf(card).length > 0;
 
 // EDHREC cluster 109 — dredge (Life from the Loam): a draw replacement that
@@ -87,7 +97,7 @@ export const activeDrawReplacements = (state, seat) => {
   const out = [];
   for (const card of field) {
     if (!card || card.phasedOut) continue;
-    const found = drawReplacementsOf(card);
+    const found = drawReplacementsOf(card, state, seat);
     if (found.length === 0) continue;
     if (statics === null) statics = computeStatics(state);
     if (hasLostAllAbilities(statics, card)) continue;
@@ -105,7 +115,7 @@ export const drawStealerFor = (state, seat) => {
   let statics = null;
   for (const other of opponentsOf(state, seat)) {
     for (const card of state?.[zoneKey(other, 'Battlefield')] || []) {
-      if (!card || card.phasedOut || !drawReplacementsOf(card).some(r => r.kind === 'opponentDrawSteal')) continue;
+      if (!card || card.phasedOut || !drawReplacementsOf(card, state, other).some(r => r.kind === 'opponentDrawSteal')) continue;
       if (statics === null) statics = computeStatics(state);
       if (hasLostAllAbilities(statics, card)) continue;
       return { source: card, seat: other };

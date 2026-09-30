@@ -65,6 +65,7 @@ import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated } from './se
 import { PLAYER_HEXPROOF_STATIC_RE } from './playerProtection';
 import { manaRetentionOf } from './manaRetention';
 import { refuelClause } from './exhaust';
+import { isMaxSpeedLine, MAX_SPEED_PREFIX, hasMaxSpeed, speedGatedLines, speedGatedText, speedOf } from './speed';
 import { staticConditionOf, staticConditionHolds, selfStaticOf, splitSelfAndOthers } from './staticConditions';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -122,7 +123,8 @@ const PER_ATTACK_ANTHEM_RE = /^each creature you control gets ([+-]\d+)\/([+-]\d
 // EDHREC cluster 138 — a lord whose size is a count: "Legendary creatures
 // you control get +X/+X, where X is the number of legendary creatures you
 // control" (Jodah). The count is read once per source.
-const LORD_X_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you control get\s+([+-])X\s*\/\s*([+-])X, where X is (.+?)\.?$/i;
+// EDHREC cluster 232 — or one fixed half: "+X/+0" (Samut, the Driving Force).
+const LORD_X_RE = /^(other\s+)?([\w']+(?:\s+[\w']+)?\s+)?(creatures?|[\w']+)\s+you control get\s+([+-])(X|\d+)\s*\/\s*([+-])(X|\d+), where X is (.+?)\.?$/i;
 // EDHREC cluster 138 — an anthem sized per creature: "Each creature you
 // control gets +2/+0 for each Equipment attached to it" (Bruenor), "Each
 // legendary creature you control gets +1/+1 for each other legendary creature
@@ -1157,6 +1159,15 @@ const readConditionalGrants = (liveText) => {
   for (const raw of liveText.split('\n')) {
     if (BACK_MARKER.test(raw) || LEVEL_MARKER.test(raw)) gated = true;
     if (gated) continue;
+    // EDHREC cluster 232 — "Max speed — <static>" holds while its controller's
+    // speed is 4 (engine/speed.js). Its costs, replacements and cast
+    // permissions are read elsewhere, gated the same way.
+    if (isMaxSpeedLine(raw)) {
+      const sentence = raw.trim().replace(MAX_SPEED_PREFIX, '').replace(/\.$/, '');
+      if (!TRIGGER_OPENER.test(sentence) && !sentence.includes(':') && !/^if\b|\bcosts? \{|\bcast this card\b/i.test(sentence))
+        (splitSelfAndOthers(sentence) || [sentence]).forEach(one => out.push({ zone: 'Battlefield', text: one, condition: { kind: 'maxSpeed' } }));
+      continue;
+    }
     const text = raw.trim().replace(ABILITY_WORD_PREFIX, '').replace(/\.$/, '');
     const counter = counterAnthemOf(text);
     if(counter){out.push({zone:'Battlefield',...counter});continue;}
@@ -2063,8 +2074,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
             if (lordX.other && target.instanceId === source.instanceId) return;
             if (!matchesSubtype(target, lordX.words, out)) return;
             const rec = ensure(target.instanceId);
-            rec.powerDelta += lordX.powerSign * n;
-            rec.toughnessDelta += lordX.toughnessSign * n;
+            rec.powerDelta += lordX.powerSign * (lordX.powerFixed ?? n);
+            rec.toughnessDelta += lordX.toughnessSign * (lordX.toughnessFixed ?? n);
           });
           return;
         }
@@ -2272,6 +2283,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       const rec = ensure(host.instanceId);
       rec.manaBonus = { ...(rec.manaBonus || {}) };
       Object.entries(bonus).forEach(([c, n]) => { rec.manaBonus[c] = (rec.manaBonus[c] || 0) + n; });
+    });
+
+    // EDHREC cluster 232 — a "Max speed —" mana line taps only at max speed:
+    // stamped here for getManaProduction, as the multipliers below are.
+    if (hasMaxSpeed(state, side)) field.forEach(c => {
+      if (!c.phasedOut && /max speed/i.test(c.rulesText || '') && String(c.rulesText).split('\n').some(isMaxSpeedLine)) ensure(c.instanceId).maxSpeed = true;
     });
 
     // ---- 0.8.5 S19 — mana multipliers and land echoes on this side ----
@@ -3126,6 +3143,8 @@ export const parseCountPhrase = (phrase) => {
   if (!p) return null;
   if (TRIBAL_MAX_RE.test(p)) return { kind: 'count', metric: 'tribalMax' };
   if (/^your life total$/i.test(p)) return { kind: 'count', metric: 'lifeTotal' };
+  // EDHREC cluster 232 — "your speed" (Samut, the Driving Force; engine/speed.js).
+  if (/^your speed$/i.test(p)) return { kind: 'count', metric: 'speed' };
   // 0.7.20 ZF — "your devotion to black" (Gray Merchant of Asphodel; CR
   // 700.5: the number of mana symbols of that colour among the mana costs of
   // permanents you control). A named metric like the two above: not a zone
@@ -3363,12 +3382,14 @@ export const perSubjectCountOf = (sentence) => {
 /** EDHREC cluster 138 — LORD_X_RE with a count that reads, or null. */
 export const lordXOf = (sentence) => {
   const m = String(sentence || '').trim().replace(/[‘’]/g, "'").match(LORD_X_RE);
-  if (!m) return null;
-  const count = parseCountPhrase(m[6]);
+  if (!m || (m[5] !== 'X' && m[7] !== 'X')) return null;
+  const count = parseCountPhrase(m[8]);
   const headNoun = m[3] || '';
   const words = subtypeWords(((m[2] || '') + (/^creatures?$/i.test(headNoun) ? '' : ` ${headNoun}`)).trim());
   if (!count || !expressibleSubject(words)) return null;
-  return { other: !!m[1], words, count, powerSign: m[4] === '-' ? -1 : 1, toughnessSign: m[5] === '-' ? -1 : 1 };
+  // A fixed half is a number, not the count: "+X/+0" adds nothing to toughness.
+  return { other: !!m[1], words, count, powerSign: m[4] === '-' ? -1 : 1, toughnessSign: m[6] === '-' ? -1 : 1,
+    ...(m[5] !== 'X' ? { powerFixed: Number(m[5]) } : {}), ...(m[7] !== 'X' ? { toughnessFixed: Number(m[7]) } : {}) };
 };
 
 /**
@@ -3565,6 +3586,7 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
   // evaluator always had.
   const own = asSeat(side, 'ai');
   if (count.metric === 'lifeTotal') return toNumber(state[zoneKey(own, 'Life')]);
+  if (count.metric === 'speed') return speedOf(state, own);
   if (count.metric === 'tribalMax') return tribalMaxFor(state, own);
   if (count.metric === 'sameNameMax') return sameNameMaxFor(state, own, count.filter);
   if (count.metric === 'devotion') return devotionOf(state[zoneKey(own, 'Battlefield')], count.color);
@@ -3780,6 +3802,15 @@ export const spellCostClauseOf = (line) => {
     return { types, who: /^you$/i.test(m[2]) ? 'you' : 'opponents', zones, ...(m[4] ? { mv: { n: Number(m[5]), dir: m[6].toLowerCase() } } : {}),
       amount: Number(m[7]), sign: /^less$/i.test(m[8]) ? -1 : 1 };
   }
+  // EDHREC cluster 232 — "Noncreature spells you cast cost {X} less to cast,
+  // where X is your speed." (Samut, the Driving Force): the amount is read as
+  // the discount is asked.
+  const bySpeed = t.match(/^(.+?) spells you cast cost \{X\} less to cast, where X is your speed$/i);
+  if (bySpeed) {
+    const types = bySpeed[1].toLowerCase().split(/,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+/).map(w => w.trim()).filter(Boolean);
+    if (types.some(w => !COST_CLAUSE_WORDS.includes(w.replace(/^non/, '')))) return null;
+    return { types, who: 'you', zones: null, amount: 'speed', sign: -1 };
+  }
   // EDHREC cluster 180 — Defense Grid: every player's spells, off their own turn.
   const grid = t.match(/^each spell costs \{(\d+)\} more to cast except during its controller['’]s turn$/i);
   if (grid) return { types: [], who: 'all', offTurn: true, zones: null, amount: Number(grid[1]), sign: 1 };
@@ -3974,7 +4005,8 @@ export const costAdjustmentFor = (spell, state, side) => {
   seatsOf(state).forEach(owner => {
     (state?.[zoneKey(owner, 'Battlefield')] || []).forEach(source => {
       if (source.phasedOut || hasLostAllAbilities(map, source)) return;
-      const text = source.rulesText || '';
+      // EDHREC cluster 232 — a "Max speed —" discount only at max speed (Racers' Scoreboard).
+      const text = speedGatedText(source.rulesText || '', state, owner);
       const colorCost=EITHER_COLOR_COST_RE.exec(text);
       if(colorCost&&owner===side&&[colorCost[1],colorCost[2]].some(color=>cardColors(spell).has(color.toLowerCase())))delta-=Number(colorCost[3]);
       const firstFaceDown=FIRST_FACE_DOWN_COST_RE.exec(text);
@@ -3988,12 +4020,12 @@ export const costAdjustmentFor = (spell, state, side) => {
       if(powerCost && owner===side && /\bcreature\b/i.test(spell.typeLine||'') &&
         effectiveStats(state,{...spell,owner:side}).power >= Number(powerCost[1]))delta-=Number(powerCost[2]);
       // EDHREC cluster 157 — the clauses COST_RE does not read, line by line.
-      for (const line of levelGatedLines(source)) {
+      for (const line of speedGatedLines(levelGatedLines(source), state, owner)) {
         const clause = spellCostClauseOf(line);
         if (!clause) continue;
         if (clause.who === 'all' ? (clause.offTurn && state?.activePlayer === side) : clause.who === 'you' ? owner !== side : owner === side) continue;
         if (!spellCostClauseMatches(clause, spell, state, side, map)) continue;
-        delta += clause.sign * clause.amount;
+        delta += clause.sign * (clause.amount === 'speed' ? speedOf(state, owner) : clause.amount);
       }
       COST_RE.lastIndex = 0;
       let m;

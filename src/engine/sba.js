@@ -35,7 +35,7 @@ import { umbraArmorFor, umbraSaved } from './umbraArmor';
 import { observeTargetEvents } from './targetEvents';
 import { IDENTITY_FIELDS } from './identity';
 import { getStats, normalizeCounters, hasKeywordWithStatics } from '../services/rules';
-import { computeStatics, staticsFor, legendRuleExemptionOf } from './statics';
+import { computeStatics, staticsFor, legendRuleExemptionOf, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { emitPermanentLeft, orderSimultaneousTriggers,stackPendingTappedTriggers, emitEvent, EVENT_CATALOG, NON_OWNER_CONTROL_SUFFIX, NO_COUNTERS_SUFFIX, noCountersTriggerType } from './events';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
@@ -43,6 +43,7 @@ import { sweepOrphanedAuras } from './auras';
 import { sweepOrphanedEquipment } from './equipment';
 import { sweepSoulbondPairs } from './soulbond';
 import { sweepRedundantRoles } from './roles';
+import { sweepSpeed } from './speed';
 import { sweepDeadPlaneswalkers } from './planeswalkers';
 import { sweepFinishedSagas } from './sagas';
 import { ownerOf, revertControlWhere } from './ownership';
@@ -595,6 +596,9 @@ export const runStateBasedActions = (state,ctx={}) => {
     // EDHREC cluster 230 — CR 704.5y: a player's older Roles on a permanent go.
     const roles = sweepRedundantRoles(updated,ctx);
     updated = roles.state;
+    // EDHREC cluster 232 — start your engines!, and the turn's speed increase.
+    const speed = sweepSpeed(updated, c => !hasLostAllAbilities(computeStatics(updated), c));
+    updated = speed.state;
     const aurasSwept = sweepOrphanedAuras(updated,ctx);
     const equipSwept = sweepOrphanedEquipment(aurasSwept);
     // EDHREC cluster 223 — a soulbond pair that no longer holds is unpaired.
@@ -610,8 +614,8 @@ export const runStateBasedActions = (state,ctx={}) => {
     updated = departed.state;
     // A reverted permanent can orphan an aura in the same way a death can, so
     // it has to keep the fixed point running.
-    if(pass.changed||walkers.changed||legends.changed||sagas.changed||roles.changed||attachmentsChanged||control.changed||departed.changed)ctx.onStateBasedAction?.();
-    if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed && !roles.changed &&
+    if(pass.changed||walkers.changed||legends.changed||sagas.changed||roles.changed||speed.changed||attachmentsChanged||control.changed||departed.changed)ctx.onStateBasedAction?.();
+    if (!pass.changed && !walkers.changed && !legends.changed && !sagas.changed && !roles.changed && !speed.changed &&
         !attachmentsChanged && !control.changed && !departed.changed) break;
   }
   return raiseStateTriggers(observeTargetEvents(stackPendingTappedTriggers(observeGraveyardArrivals(state,updated,ctx),ctx,state.stack)),ctx);

@@ -1,6 +1,7 @@
 import {counterKeywordsOf} from '../engine/counterKeywords';
 import {conditionalPrintedKeyword} from '../engine/selfStaticShape';
 import {stationBandKeyword,liveStationText} from '../engine/station';
+import {isMaxSpeedLine,MAX_SPEED_PREFIX} from '../engine/speed';
 import {creatureSpellTypeLine} from '../engine/continuousTypes';
 import {spendPermittedManaCost} from '../engine/manaSpendingPermission';
 import {hasDelve,solveDelvePayment} from '../engine/delve';
@@ -635,10 +636,16 @@ export const getManaProduction = (card, ctx = {}) => {
   const lines = [...liveStationText(card).split('\n'), ...(transformed?.manaGrants || [])];
   for (const rawLine of lines) {
     lineIsSelfSac = false; lineUsesTap = true; linePain = 0;
-    const line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
+    let line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
     // EDHREC cluster 231 — an exhaust mana ability (Loot, the Pathfinder) is
     // activated once per object, which a tap plan cannot spend: never offered.
     if (/^Exhaust\s+[—–]/i.test(line)) continue;
+    // EDHREC cluster 232 — "Max speed — {T}: Add {C}{C}" (Muraganda Raceway)
+    // only while its controller's speed is 4: the statics scan's stamp.
+    if (isMaxSpeedLine(line)) {
+      if (!transformed?.maxSpeed) continue;
+      line = line.replace(MAX_SPEED_PREFIX, '');
+    }
     const parts = line.split(':');
     if (parts.length < 2) continue;
     const activation = parts[0];

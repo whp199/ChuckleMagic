@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.48.0: cluster 232 — speed
+(2026-09-30).** [The milestone](milestones/edhrec-speed-232.md): each seat
+has a speed that start your engines! starts and an opponent's life loss on
+the seat's turn raises, once a turn, to 4; "Max speed —" abilities (several
+of which used to work at any speed) now need it, whether static, activated,
+mana, triggered, a discount or a draw replacement; Samut reads "your speed".
+13,480 passing tests plus one expected failure across 759 files; the browser
+drive and a four-seat Practice game (192 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: cluster 233.
+
 **Development checkpoint after 0.48.0: cluster 231 — exhaust
 (2026-09-30).** [The milestone](milestones/edhrec-exhaust-231.md): an exhaust
 ability is activated once per object (it used to run every turn), the menu

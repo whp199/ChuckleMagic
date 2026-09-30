@@ -27,6 +27,7 @@ import { zoneKey, asSeat, opponentsOf, findPermanent, liveSeats } from './seats'
 import { goadersOf } from './goad';
 import { ownerOf } from './ownership';
 import { computeStatics, effectiveStats } from './statics';
+import { hasMaxSpeed } from './speed';
 import {linkedCastCard} from './linkedCastExile';
 import { effectiveTypeLine } from './replacements';
 import { hasKeyword } from '../services/rules';
@@ -551,6 +552,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (!ability || ability.kind !== 'triggered') return false;
   if (!(ability.grantedDamageTokens?eventType==='damageDealt':triggerEventsOf(ability.trigger).includes(eventType))) return false;
   if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
+  // EDHREC cluster 232 — "Max speed — Whenever …" triggers only at max speed.
+  if (ability.maxSpeed && !(ctx.state && hasMaxSpeed(ctx.state, ctx.controller))) return false;
   // EDHREC cluster 61 — "attacks for the first time each turn" (Aurelia, Godo,
   // Scourge of the Throne) reads the declaration's stamp; an exert trigger
   // (Combat Celebrant) is spent once the object has been exerted this turn.

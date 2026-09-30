@@ -30,6 +30,7 @@ const PERMANENT_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'land'
 import { playerCountersOf } from './playerCounters';
 import { loyaltyDelta } from './loyaltyX';
 import { exhaustSpent, exhaustRefueled } from './exhaust';
+import { hasMaxSpeed, speedOf } from './speed';
 import { normalizeStep, labelOf,turnOrdinal, COMBAT_STEPS } from './phases';
 import { activationRestrictionError } from './namedActivations';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
@@ -537,6 +538,9 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
     const used = source.boastUses?.[ability.id.split('#').at(-1)];
     if (used?.turn === turnOrdinal(state) && used.count >= boastLimitFor(state, side)) return { ok: false, reason: 'This boast ability has reached its limit for this turn.' };
   }
+  // EDHREC cluster 232 — "Max speed — …": only while the activator's speed is 4.
+  if (ability.maxSpeed && !hasMaxSpeed(state, side))
+    return { ok: false, reason: `"${source.name}": that ability works only at max speed (your speed is ${speedOf(state, side)} of 4).` };
   // EDHREC cluster 231 — "Activate each exhaust ability only once" (this
   // object), unless Elvish Refueler lets the seat reuse one this turn.
   if (ability.exhaust && exhaustSpent(source, ability) && !exhaustRefueled(state, side, c => !hasLostAllAbilities(computeStatics(state), c)))

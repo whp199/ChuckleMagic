@@ -9,6 +9,7 @@
 import { zoneKey, opponentsOf, isEliminated, seatsOf } from './seats';
 import { normalizeCounters } from '../services/rules';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
+import { hasMaxSpeed } from './speed';
 
 const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const num = w => (/^\d+$/.test(w) ? Number(w) : WORDS[String(w).toLowerCase()] ?? null);
@@ -73,6 +74,8 @@ const fieldOf = (state, seat) => (state?.[zoneKey(seat, 'Battlefield')] || []).f
 export const staticConditionHolds = (condition, state, side, source) => {
   if (!condition || !state) return false;
   switch (condition.kind) {
+    // EDHREC cluster 232 — "Max speed — …" (engine/speed.js).
+    case 'maxSpeed': return hasMaxSpeed(state, side);
     case 'lifeAtLeast': return lifeOf(state, side) >= condition.n;
     case 'opponentLifeAtMost': return opponentsOf(state, side).some(s => !isEliminated(state, s) && lifeOf(state, s) <= condition.n);
     // The stamped designation (ascend.js keeps it); a board of ten with an

@@ -108,7 +108,9 @@ export const SIDE_KEYED_MAPS = new Set([
   // EDHREC cluster 188 — the turn of a seat's first equip (Bruenor, Forge Anew).
   'equipsActivatedTurn',
   // EDHREC cluster 231 — the turn a seat last activated an exhaust ability (Elvish Refueler).
-  'exhaustActivatedTurn'
+  'exhaustActivatedTurn',
+  // EDHREC cluster 232 — a seat's speed (start your engines!).
+  'speed'
 ]);
 
 /** Fields whose VALUE names a seat (a string, or an array of them), anywhere in the tree. */

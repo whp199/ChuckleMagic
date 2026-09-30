@@ -1,11 +1,11 @@
 // Keyword mechanics through the table (EDHREC clusters 229–233): loyalty X
-// abilities, Role tokens, exhaust, and the later clusters' flows.
+// abilities, Role tokens, exhaust, speed, and the later clusters' flows.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster229';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-229-233', fixtures: ['edhrec-loyaltyx-229', 'edhrec-roles-230', 'edhrec-exhaust-231'] });
+const t = await openTable({ scenario: 'keywords-229-233', fixtures: ['edhrec-loyaltyx-229', 'edhrec-roles-230', 'edhrec-exhaust-231', 'edhrec-speed-232'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const pressText = async text => {
@@ -71,4 +71,17 @@ try {
   assert.ok(spent?.disabled, `the spent exhaust is disabled (${JSON.stringify(spent)})`);
   await shot('231-exhaust');
   console.log('PASS 231: Greenbelt Guardian\'s exhaust puts three counters on it once; the menu then disables it.');
+
+  // 232 — Muraganda Raceway starts the player's engines (the scoreboard reads
+  // "Speed 1"); the Grizzly Bears' combat damage to an opponent raises it to 2.
+  await t.load({ battlefield: ['Muraganda Raceway', 'Grizzly Bears'], library: Array(8).fill('Plains') }, { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.cdp.until(`return window.__chuckle.state.speed?.player?.level===1&&!!document.querySelector('[data-speed-seat=player][data-speed="1"]');`, 10000, 'speed 1 on the scoreboard');
+  const lifeBefore = (await t.raw()).aiLife;
+  await t.act("attack('Grizzly Bears','ai')");
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.speed?.player?.level===2)return true;if(s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'combat damage raises the speed');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, lifeBefore - 2);
+  await t.cdp.until(`return !!document.querySelector('[data-speed-seat=player][data-speed="2"]');`, 5000, 'speed 2 on the scoreboard');
+  await shot('232-speed');
+  console.log('PASS 232: start your engines! reads speed 1; combat damage to an opponent raises it to 2 on the scoreboard.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

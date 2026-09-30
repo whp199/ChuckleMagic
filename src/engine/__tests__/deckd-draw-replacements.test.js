@@ -24,7 +24,8 @@ describe('the readers', () => {
     expect(drawReplacementOf(PHIAL_TEXT.split('\n')[0])).toEqual({ kind: 'emptyHandDrawTwo' });
     expect(drawReplacementOf(OUT_OF_THE_TOMBS_TEXT.split('\n')[1])).toEqual({ kind: 'emptyLibraryReturn' });
     expect(drawReplacementOf(LAB_MAN_TEXT)).toEqual({ kind: 'emptyLibraryWin' });
-    expect(drawReplacementOf('If you would draw a card, draw two cards instead.')).toBeNull();
+    // EDHREC cluster 232 — the plain doubler is read now (Thought Reflection; Vnwxt at max speed).
+    expect(drawReplacementOf('If you would draw a card, draw two cards instead.')).toEqual({ kind: 'drawTwo' });
     expect(drawReplacementsOf(phial('ai2')).map(r => r.kind)).toEqual(['emptyHandDrawTwo']);
     expect(hasDrawReplacement(outOfTheTombs('ai2'))).toBe(true);
     expect(hasReplacementEffect(labMan('ai2'))).toBe(true);

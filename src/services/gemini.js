@@ -45,6 +45,7 @@ import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
 import {allocatedManaShape} from '../engine/allocatedMana';
 import { loyaltyXAtom } from '../engine/loyaltyX';
+import { speedOf } from '../engine/speed';
 import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
   escalateManaCost, spreeModalOf,
   additionalCastCostOptions, castableFromExile, graveyardCastOptions, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause, entwineManaCost, modalChoiceRange } from '../engine/abilities';
@@ -660,7 +661,7 @@ ${legacy
     ? `\nSuggested target this turn: ${suggested} (${suggestionReason}) — the threat policy's advice; you may attack or target whom you like.`
     : ''}
 
-${Object.keys(gameState.playerCounters || {}).length ? '-- PLAYER COUNTERS (ten poison loses the game) --\n' + seatsOf(gameState).map(side => [side, Object.entries(playerCountersOf(gameState, side)).map(([kind, amount]) => amount + ' ' + kind).join(', ')]).filter(([, counters]) => counters).map(([side, counters]) => side + ': ' + counters).join('\n') + '\n\n' : ''}-- YOUR MANA POOL (AI) --
+${Object.keys(gameState.playerCounters || {}).length ? '-- PLAYER COUNTERS (ten poison loses the game) --\n' + seatsOf(gameState).map(side => [side, Object.entries(playerCountersOf(gameState, side)).map(([kind, amount]) => amount + ' ' + kind).join(', ')]).filter(([, counters]) => counters).map(([side, counters]) => side + ': ' + counters).join('\n') + '\n\n' : ''}${seatsOf(gameState).some(seat => speedOf(gameState, seat)) ? '-- SPEED (start your engines!: it rises once on its player\'s turn when an opponent loses life; "Max speed —" abilities work only at speed 4) --\n' + seatsOf(gameState).filter(seat => speedOf(gameState, seat)).map(seat => seat + ': ' + speedOf(gameState, seat) + (speedOf(gameState, seat) >= 4 ? ' (max speed)' : '')).join('\n') + '\n\n' : ''}-- YOUR MANA POOL (AI) --
 White: ${aiManaPool.W} | Blue: ${aiManaPool.U} | Black: ${aiManaPool.B} | Red: ${aiManaPool.R} | Green: ${aiManaPool.G} | Colorless: ${aiManaPool.C}
 
 -- YOUR AVAILABLE MANA SOURCES (untapped, AI) --

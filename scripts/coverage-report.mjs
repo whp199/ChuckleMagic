@@ -368,7 +368,9 @@ const KEYWORDS = new Set([
   // EDHREC cluster 220 — modular N: the entry counters and the death trigger
   // (abilities.js keyword trigger); cluster 221 — devour N, typed devour too
   // (the as-enters sacrifice, mutations.js enterBattlefield, engine/devour.js).
-  'modular', 'devour'
+  'modular', 'devour',
+  // EDHREC cluster 232 — start your engines!: the seat's speed (engine/speed.js sweepSpeed).
+  'start your engines!'
 ]);
 
 const isKeywordLine = (text) => {

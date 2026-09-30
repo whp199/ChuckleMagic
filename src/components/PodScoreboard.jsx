@@ -56,6 +56,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
                 {row.label}
               </span>
               {row.cityBlessing && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
+              {row.speed > 0 && <span data-speed-seat={row.id} data-speed={row.speed} title="Speed (start your engines!): it rises once on each of this player's turns when an opponent loses life. Max speed is 4." style={{ color: row.speed >= 4 ? '#fca5a5' : '#93c5fd', fontSize: '0.65rem' }}>{row.speed >= 4 ? 'Max speed' : `Speed ${row.speed}`}</span>}
               {(row.emblems||[]).map(e=>(e.kind==='theRing'?<span key={e.id} data-emblem-seat={row.id} data-ring-seat={row.id} data-ring-level={Math.min(4,e.tempted||0)} title={ringTitle(e)} style={{color:'#fcd34d',fontSize:'0.65rem'}}>The Ring {Math.min(4,e.tempted||0)}/4</span>:<span key={e.id} data-emblem-seat={row.id} title={e.text||undefined} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>))}
               {row.monarch && <span data-monarch-seat={row.id} style={{ color: '#fde68a', fontSize: '0.65rem' }}>♛ Monarch</span>}
               {curses.length > 0 && (
@@ -137,6 +138,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
               {row.model && <small data-cm-score-model={row.id} title={row.model} style={{display:'block',fontSize:'.59rem',fontWeight:500,color:'var(--text-secondary)',overflow:'hidden',textOverflow:'ellipsis'}}>{row.model}</small>}
             </span>
             {row.cityBlessing && !out && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
+            {row.speed > 0 && !out && <span data-speed-seat={row.id} data-speed={row.speed} title="Speed (start your engines!): it rises once on each of this player's turns when an opponent loses life. Max speed is 4." style={{ color: row.speed >= 4 ? '#fca5a5' : '#93c5fd', fontSize: '0.65rem' }}>{row.speed >= 4 ? 'Max speed' : `Speed ${row.speed}`}</span>}
             {!out&&(row.emblems||[]).map(e=>(e.kind==='theRing'?<span key={e.id} data-emblem-seat={row.id} data-ring-seat={row.id} data-ring-level={Math.min(4,e.tempted||0)} title={ringTitle(e)} style={{color:'#fcd34d',fontSize:'0.65rem'}}>The Ring {Math.min(4,e.tempted||0)}/4</span>:<span key={e.id} data-emblem-seat={row.id} title={e.text||undefined} style={{color:'#fcd34d',fontSize:'0.65rem'}}>{e.name}</span>))}
             {row.monarch && !out && <span data-monarch-seat={row.id} style={{ color: '#fde68a', fontSize: '0.65rem' }}>♛ Monarch</span>}
             {curses.length > 0 && !out && (

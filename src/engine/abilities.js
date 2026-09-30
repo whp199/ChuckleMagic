@@ -46,6 +46,7 @@ import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape
 import { dieExileScopeOf, applyDieExile } from './dieExile';
 import { bindLoyaltyX } from './loyaltyX';
 import { ROLE_TOKENS, roleTokenAtom } from './roleShape';
+import { isMaxSpeedLine } from './speed';
 import {triggerSuppressionOf} from './triggerSuppressionShape';
 import {damageTokenAtom, damageTokenGrant} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
@@ -11154,9 +11155,14 @@ const compilePrintedAbilities = (card) => {
     // EDHREC cluster 119 — a band's "N+ | " is layout, not text: the ability
     // is classified without it and carries the band as its stage.
     const printed = stages[i]?.kind === 'station' && typeof clause === 'string' ? clause.replace(STATION_BAND_RE, '') : clause;
-    const ability = (printed && printed.__modal)
+    const classified = (printed && printed.__modal)
       ? classifyModal(printed, card, i)
       : classifyClause(printed, card, i);
+    // EDHREC cluster 232 — "Max speed — …": an activated, mana or triggered
+    // ability that exists only at max speed (validateCosts and the trigger
+    // matcher check the flag; engine/speed.js).
+    const ability = typeof printed === 'string' && isMaxSpeedLine(printed) && ['activated', 'mana', 'triggered'].includes(classified?.kind)
+      ? { ...classified, maxSpeed: true } : classified;
     return stages[i] ? { ...ability, stage: stages[i] } : ability;
   });
   const ownGrants=a=>{
