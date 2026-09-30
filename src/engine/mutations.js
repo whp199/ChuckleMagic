@@ -451,6 +451,12 @@ export const seedEnterCountersX = (card, state, side) => {
   // Ballista, Hangarback Walker): X is the CAST's X, stamped on the arriving
   // card as `entryX` (0 for an entry that was not a cast — a blinked Ballista
   // comes back empty, CR 107.3), read here and nowhere else.
+  // EDHREC cluster 233 — Ravenous: X +1/+1 counters, the cast's X (its
+  // reminder runs on past "on it", so the plain reader below misses it).
+  if (/^ravenous\b/im.test(String(card.rulesText || ''))) {
+    const x = Number.isSafeInteger(card.entryX) ? Math.max(0, card.entryX) : 0;
+    return x > 0 ? { ...card, counters: { ...normalizeCounters(card), '+1/+1': (normalizeCounters(card)['+1/+1'] || 0) + x } } : card;
+  }
   const plain = String(card.rulesText || '').match(/enters(?:\s+the\s+battlefield)?\s+with\s+x\s+([\w+/\-']+?)\s+counters?\s+on\s+it\.?(?:\n|$)/i);
   if (plain) {
     const x = Number.isSafeInteger(card.entryX) ? Math.max(0, card.entryX) : 0;

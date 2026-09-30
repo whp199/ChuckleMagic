@@ -1341,7 +1341,8 @@ export const EVENT_CATALOG = {
     selfMatches: (card, event, state) => (hasSelfEtbTrigger(card) && !isLandEntryOwned(card)) ||
       matchTriggeredAbilities(card, 'etb', { controller: event?.controller, subjectController: event?.controller, subject: card, state, ...event?.payload })
         // EDHREC cluster 171 — living weapon / For Mirrodin!: a keyword's own entry trigger.
-        .some(a => entryAttachmentShape(a) || a.keyword==='exploit' || a.keyword==='living weapon' || a.keyword==='for mirrodin' || a.keyword==='job select' ||
+        // EDHREC cluster 233 — ravenous's reminder says "when it enters".
+        .some(a => entryAttachmentShape(a) || a.keyword==='exploit' || a.keyword==='living weapon' || a.keyword==='for mirrodin' || a.keyword==='job select' || a.keyword==='ravenous' ||
           // EDHREC cluster 223 — soulbond's reminder says "when either of them enters".
           (a.keyword==='soulbond' && a.effects?.[0]?.mode==='self') || a.entrySelfOrType || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
     observes: observesEtb,
@@ -1805,7 +1806,8 @@ export const EVENT_CATALOG = {
     // the attack half entirely (no stack, no enactor, no log).
     selfMatches: (card,event,state) => !gatedAttackTriggerOff(card,event,state) && (hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
       (compileAbilities(card).some(a=>a.keyword==='exalted')&&event?.payload?.attackingAlone) ||
-      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor','mobilize','firebending'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
+      // EDHREC cluster 233 — training (its greater-power partner is checked by triggerMatches).
+      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor','mobilize','firebending','training'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
       hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card })),
     observes: observesAttack,

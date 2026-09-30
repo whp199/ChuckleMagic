@@ -1,11 +1,11 @@
 // Keyword mechanics through the table (EDHREC clusters 229–233): loyalty X
-// abilities, Role tokens, exhaust, speed, and the later clusters' flows.
+// abilities, Role tokens, exhaust, speed, ravenous and training.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster229';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-229-233', fixtures: ['edhrec-loyaltyx-229', 'edhrec-roles-230', 'edhrec-exhaust-231', 'edhrec-speed-232'] });
+const t = await openTable({ scenario: 'keywords-229-233', fixtures: ['edhrec-loyaltyx-229', 'edhrec-roles-230', 'edhrec-exhaust-231', 'edhrec-speed-232', 'edhrec-ravenous-233'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const pressText = async text => {
@@ -84,4 +84,21 @@ try {
   await t.cdp.until(`return !!document.querySelector('[data-speed-seat=player][data-speed="2"]');`, 5000, 'speed 2 on the scoreboard');
   await shot('232-speed');
   console.log('PASS 232: start your engines! reads speed 1; combat damage to an opponent raises it to 2 on the scoreboard.');
+
+  // 233 — Tervigon cast for X = 5 (ravenous): it enters with five +1/+1
+  // counters and its controller draws a card. Hopeful Initiate attacking
+  // beside a Serra Angel trains: a +1/+1 counter.
+  await t.load({ hand: ['Tervigon'], battlefield: Array(7).fill('Forest'), library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Tervigon')");
+  await t.progress(`p?.kind==='manaPayment'`, 'the X payment');
+  await t.act('payX(5)');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Tervigon')&&s.playerHand.length===1`, 'Tervigon resolves and draws');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Tervigon').counters['+1/+1'], 5);
+  await shot('233-ravenous');
+  await t.load({ battlefield: ['Hopeful Initiate', 'Serra Angel'], library: Array(8).fill('Plains') }, { phase: 'declareAttackers', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("attack('Hopeful Initiate','Serra Angel','ai')");
+  await t.progress(`(s.playerBattlefield.find(c=>c.name==='Hopeful Initiate')?.counters?.['+1/+1']||0)===1&&!s.stack.length`, 'training resolves');
+  s = await t.raw(); t.noFallback(s);
+  console.log('PASS 233: Tervigon for X = 5 enters with five counters and draws; Hopeful Initiate trains beside a Serra Angel.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

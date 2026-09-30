@@ -480,6 +480,11 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const live=ctx.subject&&ctx.state?findPermanent(ctx.state,ctx.subject.instanceId)?.card:null;
     return !!live&&effectiveStats(ctx.state,live).toughness<=ability.interveningIf.max;
   }
+  // EDHREC cluster 233 — ravenous: the X the entering creature was cast with.
+  if(ability.interveningIf.kind==='entryXAtLeast'){
+    const s=ctx.subject||ctx.sourceCard;
+    return !!s&&(Number(s.entryX)||0)>=ability.interveningIf.min;
+  }
   if(ability.interveningIf.kind==='subjectToughnessBelow'){
     const s=ctx.subjectLastKnown||ctx.subject;if(!s)return false;
     const counters=normalizeCounters(s),t=Number.isFinite(s.lastKnownToughness)?s.lastKnownToughness:(Number(s.toughness)||0)+(counters['+1/+1']||0)-(counters['-1/-1']||0);
@@ -547,11 +552,24 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   return false;
 };
 
+// EDHREC cluster 233 — "attacks with another creature with greater power"
+// (training): read as the attack triggers, after the whole declaration.
+const trainingPartnerAttacks = (card, ctx) => {
+  const state = ctx.state;
+  if (!state || !card) return false;
+  const field = state[zoneKey(ctx.controller, 'Battlefield')] || [];
+  const self = field.find(c => c.instanceId === card.instanceId) || card;
+  const power = effectiveStats(state, self).power;
+  return field.some(c => c.instanceId !== card.instanceId && c.attacking && !c.phasedOut && effectiveStats(state, c).power > power);
+};
+
 export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if(ability?.keyword==='exalted'&&!(ctx.attackingAlone??ctx.payload?.attackingAlone))return false;
   if (!ability || ability.kind !== 'triggered') return false;
   if (!(ability.grantedDamageTokens?eventType==='damageDealt':triggerEventsOf(ability.trigger).includes(eventType))) return false;
   if (!interveningConditionHolds(ability, {...ctx,sourceCard:card})) return false;
+  // EDHREC cluster 233 — training: another attacker of this controller with greater power.
+  if (ability.keyword === 'training' && eventType === 'attack' && !trainingPartnerAttacks(card, ctx)) return false;
   // EDHREC cluster 232 — "Max speed — Whenever …" triggers only at max speed.
   if (ability.maxSpeed && !(ctx.state && hasMaxSpeed(ctx.state, ctx.controller))) return false;
   // EDHREC cluster 61 — "attacks for the first time each turn" (Aurelia, Godo,

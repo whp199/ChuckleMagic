@@ -9498,6 +9498,18 @@ const classifyClause = (clause, card, index) => {
   if(/^modular (\d+)\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'modular',trigger:'When this creature dies',costs:[],
     effectText:'you may put its +1/+1 counters on target artifact creature',
     effects:[{kind:'modularMove',target:'artifact creature',optional:true,raw:'you may put its +1/+1 counters on target artifact creature'}],confidence:'exact'};
+  // EDHREC cluster 233 — Ravenous: "This creature enters with X +1/+1
+  // counters on it (mutations.js seedEnterCountersX, off the cast's X). If X
+  // is 5 or more, draw a card when it enters."
+  if(/^ravenous\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'ravenous',trigger:'When this creature enters',costs:[],
+    effectText:'if X is 5 or more, draw a card',interveningIf:{kind:'entryXAtLeast',min:5},
+    effects:[{kind:'draw',amount:1,who:'you',raw:'draw a card'}],confidence:'exact'};
+  // EDHREC cluster 233 — Training: "Whenever this creature attacks with another
+  // creature with greater power, put a +1/+1 counter on this creature." The
+  // other attacker is checked as the attack triggers (abilityTriggers.js).
+  if(/^training\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'training',trigger:'Whenever this creature attacks',costs:[],
+    effectText:'put a +1/+1 counter on this creature',
+    effects:[{kind:'counter',amount:1,counterType:'+1/+1',target:'this creature',raw:'put a +1/+1 counter on this creature'}],confidence:'exact'};
   const graft=/^graft (\d+)\.?$/i.exec(clause);
   if(graft)return {...base,kind:'triggered',keyword:'graft',trigger:'Whenever another creature enters',
     interveningIf:{kind:'graft'},costs:[],effects:[{kind:'graft'}],confidence:'exact'};
@@ -17101,7 +17113,9 @@ export const toMutations = (ability, ctx = {}) => {
           // Keywords ride in the rules text: hasKeyword reads it by regex, so
           // a Drake "with flying" actually flies in combat.
           rulesText: e.rulesText ||
-            `${power}/${toughness} ${e.color || ''} ${e.subtype} creature token${e.keywords ? ` with ${e.keywords}` : ''}.`.replace(/\s+/g, ' '),
+            `${power}/${toughness} ${e.color || ''} ${e.subtype} creature token${e.keywords ? ` with ${e.keywords}` : ''}.`.replace(/\s+/g, ' ') +
+            // EDHREC cluster 233 — a triggered keyword ("with training", Torens) is a line the compiler reads.
+            (/\btraining\b/i.test(e.keywords || '') ? '\nTraining' : ''),
           custom: true
         });
         // EDHREC cluster 63 — Adeline: one token per live opponent, each

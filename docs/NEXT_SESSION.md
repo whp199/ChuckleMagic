@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.48.0: cluster 233 — ravenous and training
+(2026-09-30).** [The milestone](milestones/edhrec-ravenous-233.md): a
+ravenous creature enters with the cast's X +1/+1 counters and draws at X ≥ 5
+(it used to enter as a 0/0 and die); training puts a counter on a creature
+attacking beside a bigger one, tokens with training included. 13,492 passing
+tests plus one expected failure across 760 files; the browser drive and a
+four-seat Practice game (102 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: release 0.49.0.
+
 **Development checkpoint after 0.48.0: cluster 232 — speed
 (2026-09-30).** [The milestone](milestones/edhrec-speed-232.md): each seat
 has a speed that start your engines! starts and an opponent's life loss on
