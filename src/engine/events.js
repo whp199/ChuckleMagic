@@ -47,6 +47,7 @@ import { generateInstanceId } from '../services/gameEngine';
 import { monarchTriggerFor, insertMonarchTrigger } from './monarch';
 import { reboundTriggersFor } from './rebound';
 import {suspendTriggersFor,suspendGraveyardObserver} from './suspend';
+import {madnessTriggersFor} from './madness';
 import {findPermanent} from './seats';
 import {graveyardCollectorAbility} from './graveyardCollectorShape';
 import {deathDestination,deathExileCard} from './deathDestination';
@@ -2240,7 +2241,9 @@ const emitEventCore = (state, event, ctx = {}) => {
   // cast a spell, this emblem deals 5 damage to any target").
   const quotedEmblems = quotedEmblemTriggersFor(ring.state,event,buildStackItem,EVENT_CATALOG[event.type]);
   const undying=undyingTriggersFor(ring.state,event,ctx,generateInstanceId);
-  let result = insertMonarchTrigger(state, emitCardEvent(undying.state, event, ctx), inherent);
+  // EDHREC cluster 211 — a discarded madness card goes on to exile and its madness trigger stacks.
+  const madness=madnessTriggersFor(undying.state,event,generateInstanceId);
+  let result = insertMonarchTrigger(state, emitCardEvent(madness.state, event, ctx), inherent);
   if(ctx.forceStackTriggers){
     const old=new Set((state.stack||[]).map(i=>i.instanceId));
     result={...result,state:{...result.state,stack:(result.state.stack||[]).map(i=>old.has(i.instanceId)?i:
@@ -2267,7 +2270,7 @@ const emitEventCore = (state, event, ctx = {}) => {
     buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} Myriad` }, card, side, ev, ability));
   const annihilator = grantedAnnihilatorTriggersFor(observerState, event, (card, side, ev, ability) =>
     buildStackItem({ ...EVENT_CATALOG.attack, stackName: c => `${c.name} ${ability.raw}` }, card, side, ev, ability));
-  const extra = [...annihilator,...myriad,...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
+  const extra = [...annihilator,...myriad,...deathReturnGrants,...combatTokenGrants,...entryCopies,...attackingGrants,...granted,...rebound.items,...suspend.items,...madness.items,...payments.items, ...draws.items, ...departures.items,...upkeepDepartures.items,...extraTurnLoss.items,...emblems.items,...ring.items,...quotedEmblems,...undying.items, ...extortTriggersFor(state, event, (card,side,ev,ability) =>
     buildStackItem({...EVENT_CATALOG.cast, stackName: c=>`${c.name} Extort`},card,side,ev,ability))];
   if (!extra.length) return ctx.deferTriggerAnnouncement ? result : {...result,state:orderCopyEntryTriggers(orderLifeLossTriggers(result.state,event,state.stack),event,state.stack)};
   const existing = new Set((state.stack || []).map(i => i.instanceId));

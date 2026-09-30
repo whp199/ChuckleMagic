@@ -54,6 +54,7 @@ import {blockingContext,blockPlanProblem} from '../engine/blockRequirements';
 import {blockChooserFor} from '../engine/blockingControl';
 import {blockWindowOf} from './tableSeats';
 import {suspendedCard} from '../engine/suspend';
+import {madnessCard} from '../engine/madness';
 import {compiledSpellEffects,soleTapXPump,soleGraveyardGate,soleEachImpulse,soleImprintFromHand,soleImprintCopyCast,isTransformRider,LIVE_COUNT_KINDS} from '../engine/abilities';
 import {imprintCandidates} from '../engine/imprintHand';
 import {matchTriggeredAbilities} from '../engine/abilityTriggers';
@@ -456,6 +457,17 @@ const knownRequest = (state, key, request) => {
       distinct(request.cardIds)&&request.cardIds.length===1&&distinct(request.exiledIds)&&request.exiledIds.length===1&&
       request.cardIds[0]===request.exiledIds[0]&&candidate?.instanceId===request.cardIds[0]&&
       candidate.castPermission?.by===request.controller&&candidate.castPermission?.free===true&&candidate.castPermission?.resolutionOnly===item.instanceId;
+  }
+  // EDHREC cluster 211 — madness: the trigger's own card, still that exiled
+  // object, castable only at the madness cost the trigger names.
+  if(key==='pendingResolutionCast'&&request.cleanup==='madness'){
+    const item=stackItem(request.sourceItemId),record=item?.card?.madness;
+    const candidate=record&&madnessCard(state,record);
+    return human(request.controller)&&item?.controller===request.controller&&!!record&&request.alternativeCost===record.cost&&
+      request.multiple===undefined&&request.finishCard===undefined&&request.sourceZone===undefined&&
+      distinct(request.cardIds)&&request.cardIds.length===1&&distinct(request.exiledIds)&&request.exiledIds.length===1&&
+      request.cardIds[0]===request.exiledIds[0]&&candidate?.instanceId===request.cardIds[0]&&
+      candidate.castPermission?.by===request.controller&&candidate.castPermission?.free===false&&candidate.castPermission?.resolutionOnly===item.instanceId;
   }
   if(key==='pendingResolutionCast'&&request.cleanup==='removeCopies'){
     const item=stackItem(request.sourceItemId),effects=item&&compiledSpellEffects(item.card).flatMap(a=>a.effects);

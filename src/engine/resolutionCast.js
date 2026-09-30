@@ -6,6 +6,7 @@ import { applyMutations } from './mutations';
 import { toMutations, parseEffectAtoms } from './abilities';
 import { ownerOf } from './ownership';
 import { cardColors } from './colors';
+import { madnessUncast } from './madness';
 import { computeStatics, hasLostAllAbilities } from './statics';
 
 // EDHREC cluster 145 — "Spells you cast with mana value 6 or greater have
@@ -56,6 +57,15 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
     if (cardIds.length) return { ...state, pendingResolutionCast: { ...request, cardIds } };
   }
   const remaining = new Set(request.exiledIds.filter(id => id !== castCardId));
+  // EDHREC cluster 211 — madness: a card not cast goes to its owner's graveyard.
+  if (request.cleanup === 'madness') {
+    const filed = madnessUncast({ ...state, pendingResolutionCast: null,
+      stack: (state.stack || []).filter(i => i.instanceId !== request.sourceItemId) }, remaining, request.controller);
+    const name = request.sourceCardName;
+    return { ...filed.state, logHistory: [...(filed.state.logHistory || []), castCardId
+      ? `[Madness] ${labelFor(request.controller)} casts "${name}" for its madness cost.`
+      : `[Madness] ${labelFor(request.controller)} does not cast "${name}"; it goes to the graveyard.`] };
+  }
   const bottom = [];
   // EDHREC cluster 145 — discover: the card not cast goes to its owner's hand.
   const discover = request.discover || null;

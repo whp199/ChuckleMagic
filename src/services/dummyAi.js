@@ -22,7 +22,7 @@ import { creatureTypeNames } from '../engine/creatureTypeEffects';
 import { putCandidates, aiPutPick } from '../engine/handPuts';
 import {graveyardReturnShape,graveyardReturnTargetSpec} from '../engine/graveyardReturns';
 import {counterTargetSpec} from '../engine/counterTargets';
-import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
+import { resolutionCastCandidates, resolutionCastCost } from '../engine/resolutionCastPermission';
 // Built-in "Practice Mode" opponent: a scripted heuristic AI with the exact
 // same response contract as queryGeminiAi ({ thoughtProcess, dialogue, actions }).
 // Zero network, deterministic enough for E2E tests, legal by construction
@@ -1050,8 +1050,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       .flatMap(c => expandFaces(c, 'exile'))
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
       .filter(c => resolutionCardId || !held(c))
+      // EDHREC cluster 211 — a resolution window's alternative cost (madness) prices the candidate.
       .forEach(c => candidates.push({ card: c, cost: castCostUnderPermission(c, gameState, 'ai',
-        effectiveCost(c, parseManaCost(c.castPermission.free ? '' : c.manaCost), gameState, 'ai')) }));
+        effectiveCost(c, parseManaCost(resolutionCastCost(gameState, c, 'ai') ?? (c.castPermission.free ? '' : c.manaCost)), gameState, 'ai')) }));
     if (resolutionCardId && gameState.pendingResolutionCast?.sourceZone==='Graveyard')
       resolutionCastCandidates(gameState).forEach(card=>candidates.push({card,cost:effectiveCost(card,parseManaCost(''),gameState,'ai')}));
     // EDHREC cluster 129 — a modal double-faced commander (or an adventurer)

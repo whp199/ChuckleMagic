@@ -74,6 +74,7 @@ import { countNoteFor } from '../engine/countNotes';
 import { eventAmountNote } from '../engine/eventAmount';
 import { seatOfPermanent } from '../engine/seats';
 import { faceDownCastOf, faceUpOptions } from '../engine/faceDown';
+import { madnessCostOf } from '../engine/madness';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
@@ -278,6 +279,9 @@ const additionalCastPrompt = state => {
     // HAND that the model names with a flag on CAST_SPELL.
     if ((state.aiHand || []).some(c => c.instanceId === card.instanceId)) {
       const warp = warpCostOf(card), dash = dashCostOf(card), faceDown = faceDownCastOf(card);
+      // EDHREC cluster 211 — madness: discarding it is a way to cast it.
+      const madness = madnessCostOf(card);
+      if (madness) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": madness ${madness} — if you discard it (to a cost or an effect), it is exiled instead and you may cast it for ${madness} right away.`);
       // EDHREC cluster 209 — morph, megamorph, disguise.
       if (faceDown) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": ${faceDown.keyword} ${faceDown.cost} — add "faceDown": true to its CAST_SPELL to cast it FACE DOWN for {3} (sorcery timing) as a nameless 2/2 creature with no abilities${faceDown.keyword === 'disguise' ? ' and ward {2}' : ''}; opponents do not learn what it is (never name it in your dialogue). Later, TURN_FACE_UP for ${faceDown.cost} turns it into "${card.name}" at any time you have priority${faceDown.keyword === 'megamorph' ? ' with a +1/+1 counter' : ''}.`);
       if (warp) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": warp ${formatManaCost(warp)} — add "warped": true to its CAST_SPELL to pay ${formatManaCost(warp)} instead of ${card.manaCost || 'its mana cost'}. It is exiled at the beginning of the next end step; from your next turn on you may cast it from exile for its mana cost.`);

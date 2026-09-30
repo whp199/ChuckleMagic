@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.44.0: cluster 211 — madness
+(2026-09-30).** [The milestone](milestones/edhrec-madness-211.md): a
+discarded madness card goes to exile through every discard path and its
+trigger lets its owner cast it for the madness cost or put it into the
+graveyard, on every seat, through capture; Anje Falkenrath reads "if it has
+madness". 13,232 passing tests plus one expected failure across 738 files;
+the browser drive and a four-seat Practice game (96 seconds) pass with zero
+stalls or validator refusals; coverage is unchanged. Next: cluster 212 —
+foretell.
+
 **Development checkpoint after 0.44.0: cluster 210 — manifest, manifest
 dread and cloak (2026-09-30).** [The milestone](milestones/edhrec-manifest-210.md):
 cards manifested or cloaked from any zone enter as face-down 2/2s (cloak with

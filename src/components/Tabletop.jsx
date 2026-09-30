@@ -12582,7 +12582,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           sourceCardName={req.sourceCardName}
           modes={[...candidates.map(c => req.alternativeCost ? `Cast ${c.name} for ${req.alternativeCost}` : `Cast ${c.name} without paying its mana cost`),
             // EDHREC cluster 145 — discover: the card not cast goes to the hand.
-            req.multiple ? 'Finish casting' : req.discover?.candidateName ? `Put ${req.discover.candidateName} into your hand` : 'Decline']}
+            req.multiple ? 'Finish casting' : req.discover?.candidateName ? `Put ${req.discover.candidateName} into your hand`
+              // EDHREC cluster 211 — madness: the card not cast goes to the graveyard.
+              : req.cleanup === 'madness' ? 'Put it into your graveyard' : 'Decline']}
           min={1} max={1}
           onComplete={handleResolutionCastChoice}
         />;

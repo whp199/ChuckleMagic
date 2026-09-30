@@ -80,6 +80,7 @@ import {sharedExilePlayable} from './sharedExile';
 import {replicateTapCost,replicateTapCandidates,REPLICATE_HORROR_LINE} from './replicate';
 import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
 import {faceDownKeywordLine} from './faceDown';
+import {madnessLine} from './madness';
 import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
@@ -9512,6 +9513,9 @@ const classifyClause = (clause, card, index) => {
   // how the card may be cast (face down, for {3}) and turned face up. The cast
   // paths and the special action read faceDownCastOf (engine/faceDown.js).
   if(faceDownKeywordLine(clause))return {...base,kind:'property',keyword:clause.trim().split(/[\s—–-]/)[0].toLowerCase(),effects:[],confidence:'exact'};
+  // EDHREC cluster 211 — "Madness {1}{R}": the discard replacement and its
+  // cast trigger (engine/madness.js), not an ability the card has in hand.
+  if(madnessLine(clause))return {...base,kind:'property',keyword:'madness',effects:[],confidence:'exact'};
   const graveyardArrival=graveyardTriggerAbility(clause,card);
   if(graveyardArrival)return {...base,...graveyardArrival};
   // EDHREC cluster 127 — "When Kozilek is put into a graveyard from anywhere,
@@ -9744,14 +9748,16 @@ const classifyClause = (clause, card, index) => {
     // that spell is greater than Liberator's power" (the cast's own record).
     const manaAbovePower = effectText.match(/^if the amount of mana spent to cast (?:that spell|it) is greater than (.+?)['’]s power,\s*(.+)$/i);
     const manaAbove = manaAbovePower && namesCard(manaAbovePower[1], card) ? manaAbovePower : null;
-    const subjectCondition = effectText.match(/^if (it had no counters on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand),\s*(.+)$/i);
+    const subjectCondition = effectText.match(/^if (it had no counters on it|it didn'?t have ([a-z]+)|its toughness was less than (\d+)|you didn'?t cast it from your hand|it has (madness)),\s*(.+)$/i);
     const subjectIf = subjectCondition ? (/^it had no/i.test(subjectCondition[1]) ? { kind: 'departedNoCounters' }
+      // EDHREC cluster 211 — Anje Falkenrath: "if it has madness" (the discarded card).
+      : subjectCondition[4] ? { kind: 'subjectHasKeyword', keyword: subjectCondition[4].toLowerCase() }
       : subjectCondition[2] ? { kind: 'subjectLacksKeyword', keyword: subjectCondition[2].toLowerCase() }
         : subjectCondition[3] ? { kind: 'subjectToughnessBelow', below: Number(subjectCondition[3]) }
           : { kind: 'subjectNotCastFromHand' }) : null;
     let triggeredEffects = parseEffectAtoms(boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
-        : subjectCondition ? subjectCondition[4] : manaAbove ? manaAbove[2] : effectText);
+        : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
     // owner's control [with N <kind> counters on it]" on a death trigger: the
     // card that died — this one (Unstoppable Slasher) or the one an observer
@@ -9759,7 +9765,7 @@ const classifyClause = (clause, card, index) => {
     // (departureReturnShape.js).
     {
       const returnIt = /^return it to the battlefield( tapped)? under its owner['’]?s control(?: with (a|an|one|two|three|\d+) ([\w+/-]+) counters? on it)?\.?$/i
-        .exec(subjectCondition ? subjectCondition[4] : effectText);
+        .exec(subjectCondition ? subjectCondition[5] : effectText);
       if (returnIt && /\bdies$/i.test(split?.trigger || ''))
         triggeredEffects = [{ kind: 'returnDepartedSelf', ...(returnIt[1] ? { tapped: true } : {}),
           ...(returnIt[3] ? { entryCounters: { [returnIt[3].toLowerCase()]: toCount(returnIt[2]) ?? 1 } } : {}), raw: effectText }];

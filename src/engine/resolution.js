@@ -73,6 +73,7 @@ import {defenderOf} from './attackers';
 import {hauntedOneMutations} from './tappedTriggers';
 import {resolveLookChooseGraveyard} from './lookChooseGraveyard';
 import {resolveManifestDread} from './manifest';
+import {beginMadnessCast} from './madness';
 import {resolveSacrificeRoll} from './sacrificeRoll';
 import {resolveArchivedSacrifice,resolveArchiveReturn} from './archiveResolution';
 import {resolveGraveyardCollection} from './graveyardCollection';
@@ -3148,6 +3149,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if(next.pendingResolutionCast)next={...next,pendingResolutionCast:{...next.pendingResolutionCast,suspendHaste:true}};
       return {handled:true,state:seatIsAi(next,controller)?resolveAutomaticCastChoice(next,ctx):next};
     }
+  }
+  // EDHREC cluster 211 — madness: cast it for its madness cost, or it goes to the graveyard.
+  if(card.isTrigger&&card.madness){
+    const next=beginMadnessCast(state,item);
+    if(!next.pendingResolutionCast.cardIds.length)return {handled:true,state:finishResolutionCast(next,null,ctx)};
+    return {handled:true,state:seatIsAi(next,controller)?resolveAutomaticCastChoice(next,ctx):next};
   }
   if(card.isTrigger&&card.graveyardCollection)return resolveGraveyardCollection(state,item,ctx);
   const pileSpell=soleRevealPiles(compiledSpellEffects(card));

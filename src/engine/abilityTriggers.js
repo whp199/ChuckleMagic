@@ -465,6 +465,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   }
   if(ability.interveningIf.kind==='departedNoCounters')return !!(ctx.subjectLastKnown||ctx.subject)&&Object.keys(normalizeCounters(ctx.subjectLastKnown||ctx.subject)).length===0;
   if(ability.interveningIf.kind==='subjectLacksKeyword'){const s=ctx.subjectLastKnown||ctx.subject;return !!s&&!hasKeyword(s,ability.interveningIf.keyword);}
+  if(ability.interveningIf.kind==='subjectHasKeyword'){const s=ctx.subjectLastKnown||ctx.subject,kw=ability.interveningIf.keyword;
+    return !!s&&(hasKeyword(s,kw)||(s.keywords||[]).some(k=>String(k).toLowerCase()===kw)||new RegExp(`(?:^|\\n)${kw}\\b`,'i').test(s.rulesText||''));}
   if(ability.interveningIf.kind==='subjectToughnessBelow'){
     const s=ctx.subjectLastKnown||ctx.subject;if(!s)return false;
     const counters=normalizeCounters(s),t=Number.isFinite(s.lastKnownToughness)?s.lastKnownToughness:(Number(s.toughness)||0)+(counters['+1/+1']||0)-(counters['-1/-1']||0);

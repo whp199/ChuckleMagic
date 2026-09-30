@@ -1,13 +1,14 @@
 // Face-down creatures through the table (EDHREC clusters 209–210): the card
 // menu's Cast face down and Turn face up, the face-down badge each seat may
 // see, an AI seat's face-down cast and special action, manifest for another
-// seat, the human's manifest dread choice, and capture across all of them.
+// seat, the human's manifest dread choice, madness through a real discard,
+// and capture across all of them.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster209';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'face-down-209-213', fixtures: ['edhrec-facedown-209', 'edhrec-manifest-210'] });
+const t = await openTable({ scenario: 'face-down-209-213', fixtures: ['edhrec-facedown-209', 'edhrec-manifest-210', 'edhrec-madness-211'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const text = () => t.cdp.evaluate('return document.body.innerText;');
@@ -89,4 +90,24 @@ try {
   assert.deepEqual(s.playerGraveyard.map(c => c.name).sort(), ['Forest', 'Reality Shift']);
   assert.equal(s.playerHand.length, 1, 'Kadena drew for the face-down creature');
   console.log('PASS 210: Reality Shift manifests for its controller unseen; manifest dread asks the human (restored mid-choice); Kadena draws for the face-down creature.');
+
+  // 211 — Faithless Looting discards Fiery Temper; madness exiles it and the
+  // human casts it for {R} from the cast window, at an opponent's creature.
+  await t.load({ hand: ['Faithless Looting', 'Fiery Temper'], battlefield: ['Mountain', 'Mountain'], library: ['Mountain', 'Mountain', ...Array(6).fill('Plains')] },
+    { phase: 'main1', ai2: { battlefield: ['Craterhoof Behemoth'], library: Array(6).fill('Island') } });
+  await t.act("cast('Faithless Looting')");
+  await t.progress('!!s.pendingDiscardRequest', 'the discard choice');
+  await t.act("discard('Fiery Temper','Mountain')");
+  await t.progress(`!!s.pendingResolutionCast&&p?.kind==='resolutionCast'`, 'the madness cast window');
+  s = await t.raw();
+  assert.equal(s.playerExile[0].name, 'Fiery Temper');
+  await restore('madness-window'); await shot('211-madness-window');
+  assert.ok((await text()).includes('Cast Fiery Temper for {R}'));
+  await t.act('chooseModes(0)');
+  await t.aimAt('Craterhoof Behemoth', 'ai2');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Fiery Temper')`, 'Fiery Temper resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai2Battlefield.find(c => c.name === 'Craterhoof Behemoth').damageMarked, 3);
+  assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 2, 'Looting and madness each paid {R}');
+  console.log('PASS 211: a discarded Fiery Temper is exiled by madness; the restored cast window casts it for {R} at an opponent\'s creature.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
