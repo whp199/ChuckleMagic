@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster219';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-219-223', fixtures: ['edhrec-reconfigure-219'] });
+const t = await openTable({ scenario: 'keywords-219-223', fixtures: ['edhrec-reconfigure-219', 'edhrec-modular-220'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
@@ -44,4 +44,16 @@ try {
   assert.equal(s.playerBattlefield.find(c => c.name === 'Lizard Blades').typeLine, 'Artifact Creature — Equipment Lizard');
   assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 4, 'paid {2} twice');
   console.log('PASS 219: the card menu reconfigures Lizard Blades onto Grizzly Bears (not a creature while attached; capture keeps it) and unattaches it into a creature again.');
+
+  // 220 — Shock our own Arcbound Worker (two +1/+1 counters): its modular
+  // trigger asks for an artifact creature and the Ornithopter gets both.
+  await t.load({ hand: ['Shock'], battlefield: [{ name: 'Arcbound Worker', counters: { '+1/+1': 2 } }, 'Ornithopter', 'Mountain'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Shock')");
+  await t.aimAt('Arcbound Worker', 'player');
+  await t.progress(`s.playerGraveyard.some(c=>c.name==='Arcbound Worker')&&(p?.kind==='targeting'||!!window.__chuckleFlags?.targeting)`, 'the modular trigger asks for a target');
+  await shot('220-modular-target');
+  await t.act("target('Ornithopter','player')");
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Ornithopter')?.counters?.['+1/+1']||0)===2`, 'the counters move');
+  s = await t.raw(); t.noFallback(s);
+  console.log('PASS 220: a dying Arcbound Worker\'s modular trigger puts its two +1/+1 counters on the Ornithopter the player chose.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

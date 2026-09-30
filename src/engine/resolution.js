@@ -3468,7 +3468,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // and the E7b rung already make.
         // 3E — every live opponent's field, the one `chooseOpponent` names
         // for a wipe-shaped purpose (largest board) scanned first.
-        const pickSides = spec.targetSeat ? [spec.targetSeat] : spec.ownSideOnly ? [controller]
+        // EDHREC cluster 220 — a gift of counters (modular) is only ever the seat's own.
+        const pickSides = spec.targetSeat ? [spec.targetSeat] : spec.ownSideOnly || spec.prefersOwn ? [controller]
           : /attacking/.test(spec.hint || '') ? [controller, ...opponentsByPreference(state, controller, 'wipe')]
             : opponentsByPreference(state, controller, 'wipe');
         const trigStatics = computeStatics(state);

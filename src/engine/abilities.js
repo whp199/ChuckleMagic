@@ -9408,6 +9408,13 @@ const classifyClause = (clause, card, index) => {
     effectText:'That creature gets +1/+1 until end of turn.',costs:[],effects:[{kind:'attackAlonePump',power:1,toughness:1}],confidence:'exact'};
   if(/^prowess\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'prowess',trigger:'Whenever you cast a noncreature spell',
     effectText:'This creature gets +1/+1 until end of turn.',costs:[],effects:[{kind:'selfPump',power:1,toughness:1}],confidence:'exact'};
+  // EDHREC cluster 220 — Modular N: "This enters with N +1/+1 counters on it
+  // (seeded from the reminder, mutations.js seedEnterCounters). When it dies,
+  // you may put its +1/+1 counters on target artifact creature." The count is
+  // the dead object's, as it last existed.
+  if(/^modular (\d+)\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'modular',trigger:'When this creature dies',costs:[],
+    effectText:'you may put its +1/+1 counters on target artifact creature',
+    effects:[{kind:'modularMove',target:'artifact creature',optional:true,raw:'you may put its +1/+1 counters on target artifact creature'}],confidence:'exact'};
   const graft=/^graft (\d+)\.?$/i.exec(clause);
   if(graft)return {...base,kind:'triggered',keyword:'graft',trigger:'Whenever another creature enters',
     interveningIf:{kind:'graft'},costs:[],effects:[{kind:'graft'}],confidence:'exact'};
@@ -12168,6 +12175,9 @@ const TARGETING_KINDS = {
   earthbend: specFor,
   // EDHREC cluster 219 — reconfigure's "another target creature you control".
   reconfigure: specFor,
+  // EDHREC cluster 220 — modular's counters go on an artifact creature; an
+  // engine seat only ever gives them to its own.
+  modularMove: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 130 — Dawn Charm's and Asceticism's "Regenerate target creature".
   addTypeToTarget: specFor,
   regenerateTarget: e => e.subtypes ? { ...specFor(e), hint: e.subtypes.join(', '),
@@ -16057,6 +16067,12 @@ export const toMutations = (ability, ctx = {}) => {
       case 'reconfigure':
         if (targetId && targetId !== sourceCard?.instanceId) out.push({ type: 'ATTACH_EQUIPMENT', sourceCard, targetId, targetEnteredAt: ctx.equipTargetEnteredAt });
         break;
+      // EDHREC cluster 220 — modular: the dead creature's +1/+1 counters.
+      case 'modularMove': {
+        const n = normalizeCounters(ctx.subject || sourceCard || {})['+1/+1'] || 0;
+        if (targetId && n > 0) out.push({ type: 'ADD_COUNTER', cardId: targetId, counterType: '+1/+1', amount: n, modular: true });
+        break;
+      }
       case 'unattachSelf':
         if (sourceCard?.instanceId) out.push({ type: 'UNATTACH_EQUIPMENT', cardId: sourceCard.instanceId, enteredAt: sourceCard.enteredAt ?? null });
         break;

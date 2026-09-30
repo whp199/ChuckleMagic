@@ -1744,7 +1744,9 @@ export const EVENT_CATALOG = {
       (hasMultipleDeathAbilities(card) &&
         matchTriggeredAbilities(card,'dies',{controller:event?.controller,subjectController:event?.controller,subject:card}).length>0) ||
       matchTriggeredAbilities(card, 'dies', { controller: event?.controller, subjectController: event?.controller,
-        subject: card }).some(a => a.combatDeathRoles),
+        subject: card }).some(a => a.combatDeathRoles) ||
+      // EDHREC cluster 220 — modular's reminder says "When it dies".
+      compileAbilities(card).some(a => a.keyword === 'modular'),
     observes: observesDies,
     idSuffix: '_dies_trigger',
     stackName: (card) => `${card.name} Death Trigger`,
@@ -1801,7 +1803,7 @@ export const EVENT_CATALOG = {
     // the attack half entirely (no stack, no enactor, no log).
     selfMatches: (card,event,state) => !gatedAttackTriggerOff(card,event,state) && (hasArtifactAttack(card)&&(!event||artifactAttackWatches(card,event.controller,event,state))||
       (compileAbilities(card).some(a=>a.keyword==='exalted')&&event?.payload?.attackingAlone) ||
-      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor','mobilize'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
+      compileAbilities(card).some(a=>['annihilator','melee','dethrone','battle cry','mentor','mobilize','firebending'].includes(a.keyword)||(a.exertGate&&!card.exertedThisTurn)) ||
       hasSelfTrigger(card, "attacks(?! and isn'?t blocked)") || hasSelfTrigger(card, 'enters or attacks') ||
       tribalAttackWatches(card, 'player', { controller: 'player', subject: card })),
     observes: observesAttack,

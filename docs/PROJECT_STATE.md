@@ -1,5 +1,13 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.46.0: cluster 220 — modular
+(2026-09-30).** [The milestone](milestones/edhrec-modular-220.md): a dying
+modular creature may put its +1/+1 counters on an artifact creature, chosen
+by the human or given to an engine seat's own. 13,336 passing tests plus one
+expected failure across 747 files; the browser drive and a four-seat Practice
+game (98 seconds) pass with zero stalls or validator refusals; coverage has
+no regressions. Next: cluster 221 — devour.
+
 **Development checkpoint after 0.46.0: cluster 219 — reconfigure
 (2026-09-30).** [The milestone](milestones/edhrec-reconfigure-219.md):
 reconfigure's attach and unattach abilities work on every seat, an attached
