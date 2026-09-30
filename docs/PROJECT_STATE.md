@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.49.0: cluster 234 — emblem triggers
+(2026-09-30).** [The milestone](milestones/edhrec-emblems-234.md): an emblem's
+trigger now compiles for every shape the event bus delivers to an emblem
+(steps, typed casts, enters, draws, life gain), so 19 more walkers' ultimates
+work; a spell granted haste keeps it as a creature, and the practice AI takes
+emblem ultimates. 13,509 passing tests plus one expected failure across 761
+files; the browser drive and a four-seat Practice game (120 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 235.
+
 **Release 0.49.0 — Roles and Raceways (2026-09-30).** [The release
 notes](milestones/roles-and-raceways-0490.md): clusters 229 (X loyalty
 abilities), 230 (Role tokens), 231 (exhaust), 232 (speed) and 233 (ravenous

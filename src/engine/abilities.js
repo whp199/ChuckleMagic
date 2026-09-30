@@ -1154,13 +1154,25 @@ export const activatedQuoteServed = (quote) => {
 // source, Ral's storm, and a trigger the bus stacks for the emblem — one
 // whose event is any spell you cast or a creature dying, with every effect
 // read.
-const EMBLEM_TRIGGER_RE = /^whenever (?:you cast a spell|a creature (?:you control )?dies)$/i;
+// The emblem triggers the bus delivers (events.js quotedEmblemTriggersFor):
+// a spell cast and a creature's death (cluster 143); EDHREC cluster 234 —
+// the steps, typed casts, an entering creature, artifact, enchantment or land
+// (a basic land type too), a draw and a life gain, each measured through the
+// bus. "Becomes tapped" is not delivered for an emblem (the tapped
+// collector reads permanents only) and stays unread.
+const EMBLEM_TRIGGER_RES = [
+  /^whenever (?:you cast a spell|a creature (?:you control )?dies)$/i,
+  /^at the beginning of (?:combat on your turn|your (?:upkeep|draw step|end step)|each (?:upkeep|end step)|each opponent['’]s (?:upkeep|end step))$/i,
+  /^whenever (?:you cast|a player casts) (?:a|an) (?:[a-z]+(?: or [a-z]+)? )?spell$/i,
+  /^whenever (?:a|an) (?:creature|artifact|enchantment|land|plains|island|swamp|mountain|forest) you control enters$/i,
+  /^whenever you (?:draw a card|gain life)$/i
+];
 export const quotedEmblemServed = (text) => {
   const t = String(text || '').trim();
   if (EMBLEM_STORM_RE.test(t) || emblemStaticServed(t)) return true;
-  if (!/^whenever\b/i.test(t)) return false;
+  if (!/^(?:whenever|at the beginning)\b/i.test(t)) return false;
   const abilities = compilePrintedAbilities({ instanceId: 'emblem_probe', name: 'Emblem', typeLine: 'Emblem', rulesText: t, keywords: [] });
-  return abilities.length === 1 && abilities[0].kind === 'triggered' && EMBLEM_TRIGGER_RE.test(abilities[0].trigger || '') &&
+  return abilities.length === 1 && abilities[0].kind === 'triggered' && EMBLEM_TRIGGER_RES.some(re => re.test(abilities[0].trigger || '')) &&
     !abilities[0].interveningIf && (abilities[0].effects || []).length > 0 && abilities[0].effects.every(e => e.kind !== 'unparsed');
 };
 

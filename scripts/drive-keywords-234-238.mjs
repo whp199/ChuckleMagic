@@ -1,0 +1,33 @@
+// Keyword mechanics through the table (EDHREC clusters 234–238): emblem
+// triggers, and the later clusters' flows.
+import assert from 'node:assert/strict';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { openTable } from './lib/table-drive.mjs';
+const OUT = process.env.DRIVE_OUT || 'output/cluster234';
+await mkdir(OUT, { recursive: true });
+const t = await openTable({ scenario: 'keywords-234-238', fixtures: ['edhrec-emblems-234'] });
+const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
+const pressText = async text => {
+  await t.cdp.until(`return !!document.querySelector('[data-cm-card-menu]');`, 5000, 'the card menu');
+  await t.sleep(300);   // the menu swallows a click inside 250 ms of opening (0.7.5 U2)
+  await t.cdp.evaluate(`const b=[...document.querySelectorAll('[data-cm-card-menu] button')].find(b=>b.textContent.includes(${JSON.stringify(text)}));if(!b)throw Error('no item ${text}');if(b.disabled)throw Error('disabled: '+b.textContent);b.click();`);
+};
+try {
+  await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  let s;
+
+  // 234 — Kiora, the Crashing Wave's −5 from the card menu gives the player
+  // her emblem (on the scoreboard); at the player's end step it makes a 9/9 Kraken.
+  await t.load({ battlefield: [{ name: 'Kiora, the Crashing Wave', counters: { loyalty: 5 } }], library: Array(8).fill('Island') }, { phase: 'main2' });
+  s = await t.raw();
+  const kiora = s.playerBattlefield.find(c => c.name === 'Kiora, the Crashing Wave').instanceId;
+  await clickPermanent(kiora); await pressText('-5');
+  await t.progress(`(s.emblems||[]).some(e=>e.controller==='player'&&e.kind==='quoted')&&!s.stack.length`, 'the emblem');
+  await t.cdp.until(`return !!document.querySelector('[data-emblem-seat=player]');`, 5000, 'the emblem on the scoreboard');
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.playerBattlefield.some(c=>/Kraken/.test(c.name)))return true;if(p)return false;if(s.stack.length&&s.priorityPlayer==='player'){window.__chuckle.do.pass();return false;}if(s.activePlayer==='player'&&!s.stack.length)window.__chuckle.do.nextStep();return false;`, 30000, 'the end-step Kraken');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.some(c => /Kraken/.test(c.name) && String(c.power) === '9'), 'a 9/9 Kraken');
+  await shot('234-emblem');
+  console.log('PASS 234: Kiora\'s −5 gives the player her emblem; the end step makes a 9/9 Kraken.');
+} catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

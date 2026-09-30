@@ -6062,6 +6062,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
               return withPostControlGrants(next,[...flags,...(mut.hexproofColors||[]).map(color=>'hexproof:'+color),...protection.map(color=>'protection:'+String(color).toLowerCase())]);
             });
           }
+          // EDHREC cluster 234 — "it gains haste until end of turn" said of a
+          // SPELL (Tyvar Kell's emblem, on the Elf spell cast): the creature it
+          // becomes has haste this turn, through the cast-haste stamp the entry reads.
+          if (flags.includes('haste') && (updated.stack || []).some(i => idSet.has(i.card?.instanceId)))
+            updated.stack = updated.stack.map(i => idSet.has(i.card?.instanceId) ? { ...i, card: { ...i.card, castManaHasteTurn: turnOrdinal(updated) } } : i);
           break;
         }
 

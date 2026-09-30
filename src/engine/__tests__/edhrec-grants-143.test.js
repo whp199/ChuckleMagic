@@ -318,7 +318,8 @@ describe('143: the review', () => {
   });
   it('an emblem\'s cast trigger reads its spell qualifier; a dies trigger fires for any creature', () => {
     const emblem = (text, id) => ({ id, controller: 'ai2', kind: 'quoted', name: 'Probe Emblem', text, enteredAt: 1 });
-    expect(quotedEmblemServed('Whenever you cast an instant or sorcery spell, you gain 1 life.')).toBe(false);
+    // EDHREC cluster 234 — a typed cast is served now; the qualifier is read below.
+    expect(quotedEmblemServed('Whenever you cast an instant or sorcery spell, you gain 1 life.')).toBe(true);
     const s = fourSeatState({ activePlayer: 'ai2', priorityPlayer: 'ai2', emblems: [emblem('Whenever you cast an instant or sorcery spell, you gain 1 life.', 'emblem_a')] });
     const cast = spell => emitEvent({ ...s, stack: [{ instanceId: 'stack_x', card: spell, controller: 'ai2' }] }, { type: 'cast', controller: 'ai2', subject: spell }, {}).state.stack.length;
     expect(cast(card('Grizzly Bears'))).toBe(1);

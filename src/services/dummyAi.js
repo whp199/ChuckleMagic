@@ -651,6 +651,9 @@ const abilityValue = (ability,state,source) => {
   // EDHREC cluster 229 — an X sweep (Ugin, Chandra, Flamecaller) is worth
   // what aiLoyaltyX finds for it; it holds the ability when that is nothing.
   if (ability.kind === 'loyalty' && loyaltyXAtom(ability) && kinds.some(k => ['wipe', 'massDamage', 'tapTarget'].includes(k))) return 6;
+  // EDHREC cluster 234 — an emblem is the walker's lasting reward: taken as
+  // soon as the loyalty allows (validateCosts), over any plus ability.
+  if (ability.kind === 'loyalty' && kinds.some(k => k === 'quotedEmblem' || k === 'anthemEmblem')) return 8;
   if (ability.kind === 'loyalty' && kinds.some(k => WANTED.has(k))) {
     return (ability.costs[0]?.amount ?? 0) >= 0 ? 7 : 6;
   }
@@ -750,8 +753,9 @@ const pickAbility = (gameState, battlefield, availableSources) => {
       // on is worth more than any one-shot the values above can weigh, so a
       // minus is only ever paid from loyalty that survives it. Paying exactly
       // what the walker has is legal (the cost check below allows it); this is
-      // policy, not legality.
-      if (ability.kind === 'loyalty' && loyaltyOf(card) + (ability.costs[0]?.amount ?? 0) <= 0 && !['artifactReturnEmblem','sacrificeReanimate'].includes(ability.effects?.[0]?.kind)) return;
+      // policy, not legality. EDHREC cluster 234 — an emblem outlives the
+      // walker, so an ultimate may spend it.
+      if (ability.kind === 'loyalty' && loyaltyOf(card) + (ability.costs[0]?.amount ?? 0) <= 0 && !['artifactReturnEmblem','sacrificeReanimate','quotedEmblem','anthemEmblem'].includes(ability.effects?.[0]?.kind)) return;
       if(ability.effects?.[0]?.kind==='sacrificeReanimate'&&!battlefield.some(c=>!c.phasedOut&&new RegExp(`\\b${ability.effects[0].cardType}\\b`,'i').test(effectiveTypeLine(c,computeStatics(gameState)))))return;
       const check = validateCosts(ability, card, gameState, 'ai', { manaSolvable: true });
       if (!check.ok) return;
