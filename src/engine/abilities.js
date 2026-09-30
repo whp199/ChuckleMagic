@@ -165,7 +165,7 @@ import { selfImpulseMutation } from './selfImpulse';
 import { resolutionCastAllowed } from './resolutionCastPermission';
 import { extraLandStaticServed, eachPlayerExtraLandServed, graveyardLandPlayServed, canPlayLandsFromGraveyard, topLandPlayServed, topRevealedServed, canPlayLandsFromTop, staysTappedServed, untapsOnOthersServed, mustAttackServed } from '../services/triggers';
 import { manaBonusServed, manaMultiplierServed, manaEchoServed, staticsFor } from './statics';
-import { emblemStaticServed, staticFreeCastFor, firstEquipIsFree } from './statics';
+import { emblemStaticServed, staticFreeCastFor, firstEquipIsFree, ownsStaticGrant, freeCastStaticOf } from './statics';
 import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
 import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
 import { nthResolutionClause, nthResolutionAbility } from './nthResolution';
@@ -1170,6 +1170,14 @@ const EMBLEM_TRIGGER_RES = [
 export const quotedEmblemServed = (text) => {
   const t = String(text || '').trim();
   if (EMBLEM_STORM_RE.test(t) || emblemStaticServed(t)) return true;
+  // EDHREC cluster 235 — the static emblems the readers take: a grant the
+  // statics layer applies from the emblem as it would from a permanent
+  // (anthems with keyword lists, lords, base power and toughness: Vivien Reid,
+  // Kaito, Bane of Nightmares, The Capitoline Triad), no maximum hand size
+  // (handSize.js) and a free cast (staticFreeCastFor: Tamiyo, Field Researcher).
+  if (/\byou control (?:get|have)\b/i.test(t) &&
+      ownsStaticGrant({ instanceId: 'emblem_probe', name: 'Emblem', typeLine: 'Enchantment', rulesText: t, keywords: [] })) return true;
+  if (/^you have no maximum hand size\.?$/i.test(t) || freeCastStaticOf(t)) return true;
   if (!/^(?:whenever|at the beginning)\b/i.test(t)) return false;
   const abilities = compilePrintedAbilities({ instanceId: 'emblem_probe', name: 'Emblem', typeLine: 'Emblem', rulesText: t, keywords: [] });
   return abilities.length === 1 && abilities[0].kind === 'triggered' && EMBLEM_TRIGGER_RES.some(re => re.test(abilities[0].trigger || '')) &&
@@ -2237,6 +2245,10 @@ const EFFECT_TEMPLATES = [
   // battlefield tapped." inside a sentence list (Will of the Sultai, Lumra).
   { re: /^return all (land|creature|artifact) cards from your graveyard to the battlefield( tapped)?\.?$/i,
     build: m => ({ kind: 'returnAllGraveyard', cardType: m[1].toLowerCase(), tapped: !!m[2] }) },
+  // EDHREC cluster 235 — "Return all permanent cards from your graveyard to
+  // your hand." (Wrenn and Seven's −8): the mass return, to the hand.
+  { re: /^return all (permanent|creature|artifact|enchantment|land) cards from your graveyard to your hand\.?$/i,
+    build: m => ({ kind: 'returnAllGraveyard', cardType: m[1].toLowerCase(), to: 'hand' }) },
   // EDHREC cluster 156 — "Return all artifact and enchantment cards …"
   // (Brilliant Restoration), "all enchantment cards" (Resurgent Belief), "all
   // legendary permanent cards" (Primevals' Glorious Rebirth), "all creature
@@ -15498,7 +15510,7 @@ export const toMutations = (ability, ctx = {}) => {
       case 'returnAllGraveyard': {
         // EDHREC cluster 64 — the X cap is the spell's X as it was cast.
         const cap = e.maxManaValue === 'X' ? Math.max(0, Number(ctx.xValue ?? sourceCard?.xValue) || 0) : e.maxManaValue;
-        out.push({type:'RETURN_ALL_GRAVEYARD',controller,cardType:e.cardType,from:e.from,tapped:!!e.tapped,...(e.legendary?{legendary:true}:{}),
+        out.push({type:'RETURN_ALL_GRAVEYARD',controller,cardType:e.cardType,from:e.from,tapped:!!e.tapped,...(e.legendary?{legendary:true}:{}),...(e.to?{to:e.to}:{}),
           ...(e.each ? { each: true } : {}), ...(e.colors ? { colors: e.colors } : {}),
           ...(Number.isFinite(cap) ? { maxManaValue: cap } : {}), ...(e.diedThisTurn ? { diedThisTurn: true } : {}),
           ...(e.departure ? { departure: e.departure } : {}), sourceName: sourceCard?.name || null});

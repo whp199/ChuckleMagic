@@ -1,11 +1,11 @@
 // Keyword mechanics through the table (EDHREC clusters 234–238): emblem
-// triggers, and the later clusters' flows.
+// triggers and statics, and the later clusters' flows.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster234';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-234-238', fixtures: ['edhrec-emblems-234'] });
+const t = await openTable({ scenario: 'keywords-234-238', fixtures: ['edhrec-emblems-234', 'edhrec-emblemstatics-235'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const pressText = async text => {
@@ -30,4 +30,18 @@ try {
   assert.ok(s.playerBattlefield.some(c => /Kraken/.test(c.name) && String(c.power) === '9'), 'a 9/9 Kraken');
   await shot('234-emblem');
   console.log('PASS 234: Kiora\'s −5 gives the player her emblem; the end step makes a 9/9 Kraken.');
+
+  // 235 — Vivien Reid's −8 from the card menu: her emblem makes the player's
+  // Grizzly Bears a 4/4 with vigilance, trample and indestructible.
+  await t.load({ battlefield: [{ name: 'Vivien Reid', counters: { loyalty: 8 } }, 'Grizzly Bears'], library: Array(8).fill('Forest') }, { phase: 'main1' });
+  s = await t.raw();
+  const vivien = s.playerBattlefield.find(c => c.name === 'Vivien Reid').instanceId;
+  await clickPermanent(vivien); await pressText('-8');
+  await t.progress(`(s.emblems||[]).some(e=>e.controller==='player'&&/Vivien/.test(e.name))&&!s.stack.length`, 'Vivien\'s emblem');
+  s = await t.raw(); t.noFallback(s);
+  // The card face shows the printed 2/2; the hover preview shows the live stats.
+  await t.cdp.evaluate(`const e=[...document.querySelectorAll('.mtg-card-container')].find(e=>e.textContent.includes('Grizzly Bears'));window.dispatchEvent(new MouseEvent('mousemove',{clientX:350,clientY:300}));e.dispatchEvent(new MouseEvent('mouseover',{bubbles:true,clientX:350,clientY:300}));`);
+  await t.cdp.until(`return [...document.querySelectorAll('[aria-hidden=true]')].some(e=>e.textContent.includes('now 4/4'));`, 10000, 'the Bears previewed at 4/4');
+  await shot('235-emblem-statics');
+  console.log('PASS 235: Vivien Reid\'s −8 makes the player\'s Grizzly Bears a 4/4 through her emblem.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

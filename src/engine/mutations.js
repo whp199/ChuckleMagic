@@ -5895,6 +5895,18 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             && (!mut.colors || mut.colors.some(letter => cardColors(c).has(COLOR_LETTERS[letter] || letter)))
             && (mut.maxManaValue === undefined || spellManaValue({ ...c, xValue: 0 }) <= mut.maxManaValue)
             && (!mut.diedThisTurn || c.graveyardFromBattlefieldTurn === now);
+          // EDHREC cluster 235 — "Return all permanent cards from your graveyard
+          // to your hand" (Wrenn and Seven's −8): each card moves as a single
+          // regrowth moves one.
+          if (mut.to === 'hand') {
+            const moving = piles.flatMap(owner => (updated[zoneKey(owner, 'Graveyard')] || []).filter(wanted));
+            if (moving.length) {
+              const currentLogs = logs.splice(0, logs.length);
+              updated = applyMutations({ ...updated, logHistory: currentLogs }, moving.map(c => ({ type: 'MOVE_CARD', cardId: c.instanceId, from: 'graveyard', to: 'hand', controller: side })), side, { ...ctx, resolvingCard: null });
+              logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+            }
+            break;
+          }
           const keys = piles.map(owner => zoneKey(owner, 'Graveyard'));
           const entries = piles.flatMap(owner => (updated[zoneKey(owner, 'Graveyard')] || []).filter(wanted)
             .map(card => ({ card, controller: mut.each ? owner : side, origin: entryOriginOf(updated, card), overrides: { tapped: !!mut.tapped } })));

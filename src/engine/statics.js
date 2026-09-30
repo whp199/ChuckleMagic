@@ -885,7 +885,8 @@ export const staticFreeCastFor = (state, seat, card) => {
   if (!state || !seat || !card || /\{X\}/i.test(String(card.manaCost || ''))) return null;
   const inHand = (state[zoneKey(seat, 'Hand')] || []).some(c => c.instanceId === card.instanceId);
   let statics = null;
-  for (const source of state[zoneKey(seat, 'Battlefield')] || []) {
+  // EDHREC cluster 235 — and the seat's emblems (Tamiyo, Field Researcher's).
+  for (const source of [...(state[zoneKey(seat, 'Battlefield')] || []), ...quotedEmblemsOf(state, seat).map(quotedEmblemCard)]) {
     if (source.phasedOut) continue;
     for (const line of printedLines(source)) {
       const free = freeCastStaticOf(line);

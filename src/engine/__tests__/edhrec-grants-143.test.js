@@ -177,12 +177,13 @@ describe('143: activated abilities granted in quotation marks', () => {
 describe('143: emblems with a quoted ability', () => {
   it('reads the quote, nested quotes made double, and serves only what the engine reads', () => {
     expect(quotedEmblemText(`You get an emblem with "Swamps you control have '{T}: Add {B}{B}{B}{B}.'"`)).toBe('Swamps you control have "{T}: Add {B}{B}{B}{B}."');
-    for (const n of ['Chandra, Torch of Defiance', 'Nissa, Who Shakes the World', 'Liliana of the Dark Realms', 'Ral, Crackling Wit'])
+    // EDHREC cluster 235 — Tamiyo, Field Researcher's free-cast emblem is read now (staticFreeCastFor).
+    for (const n of ['Chandra, Torch of Defiance', 'Nissa, Who Shakes the World', 'Liliana of the Dark Realms', 'Ral, Crackling Wit', 'Tamiyo, Field Researcher'])
       expect(ultimate(card(n)).effects.map(e => e.kind), n).toContain('quotedEmblem');
-    for (const n of ['Tezzeret, Cruel Captain', 'Tamiyo, Field Researcher', 'Wrenn and Realmbreaker'])
+    for (const n of ['Tezzeret, Cruel Captain', 'Wrenn and Realmbreaker'])
       expect(ultimate(card(n)).effects.some(e => e.kind === 'unparsed'), n).toBe(true);
     expect(quotedEmblemServed('Whenever you cast a spell, this emblem deals 5 damage to any target.')).toBe(true);
-    expect(quotedEmblemServed('You may cast spells from your hand without paying their mana costs.')).toBe(false);
+    expect(quotedEmblemServed('You may cast spells from your hand without paying their mana costs.')).toBe(true);
   });
   it('Chandra, Torch of Defiance: each spell you cast stacks the emblem\'s 5 damage; an opponent\'s does not, and Chandra never observes her own quote', () => {
     const chandra = card('Chandra, Torch of Defiance');

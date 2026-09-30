@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.49.0: cluster 235 — emblem statics
+(2026-09-30).** [The milestone](milestones/edhrec-emblemstatics-235.md): an
+emblem's anthem, lord, base power and toughness, no-maximum-hand-size and
+free-cast lines now apply, read by the same statics, hand-size and free-cast
+readers as a permanent's (Vivien Reid, Kaito, The Capitoline Triad, Wrenn
+and Seven, Tamiyo, Field Researcher). Wrenn and Seven no longer lifts the
+hand limit before her ultimate, and a mass "return all … cards from your
+graveyard to your hand" returns every card. 13,525 passing tests plus one
+expected failure across 762 files; the browser drive and a four-seat
+Practice game (78 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 236.
+
 **Development checkpoint after 0.49.0: cluster 234 — emblem triggers
 (2026-09-30).** [The milestone](milestones/edhrec-emblems-234.md): an emblem's
 trigger now compiles for every shape the event bus delivers to an emblem
