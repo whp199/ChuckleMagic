@@ -1382,6 +1382,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   SKIP_TURNS         EDHREC cluster 153: Eater of Days' entry only; a model minting one would take a seat's turns away.
       //   GRANT_FLASH_UNTIL_NEXT_TURN  EDHREC cluster 132: Teferi's +1 only; a model minting it would cast sorceries at instant speed for free.
       //   GRANT_FLASHBACK    EDHREC cluster 133: Snapcaster Mage, Flashback and Past in Flames only; a model minting it would recast its graveyard.
+      //   BECOME_MONSTROUS   EDHREC cluster 215: monstrosity's own designation, after its counters; a model minting it would fire "becomes monstrous" triggers at will.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,
       //                     controller, mana permission, and expiry window.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine

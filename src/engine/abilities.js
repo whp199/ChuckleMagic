@@ -1321,6 +1321,14 @@ export const parseTokenSpec = (sentence) => {
   // EDHREC cluster 141 — "create that many <token>" (Hornet Nest): the
   // firing event's number. Treasure, Clue and Food keep their own atom
   // (damageTokenShape.js), claimed by an earlier template.
+  // EDHREC cluster 215 — "create X X/X green Hydra creature tokens" on a
+  // "becomes monstrous" trigger (Hydra Broodmaster): X is the monstrosity X,
+  // which the event carries (engine/eventAmount.js).
+  const monstrousX = text.match(/^create X X\/X (.+?) creature tokens\.?$/i);
+  if (monstrousX) {
+    const token = parseTokenSpec(`create two 1/1 ${monstrousX[1]} creature tokens`);
+    if (token && token.amount === 2 && !token.xFrom) return { ...token, amount: 'X', power: 'X', toughness: 'X', xFrom: { kind: 'eventAmount' }, monstrousX: true };
+  }
   const thatMany = text.match(/^create that many (.+?)\.?$/i);
   if (thatMany) {
     const token = parseTokenSpec(`create two ${thatMany[1]}`);
@@ -3313,6 +3321,12 @@ const EFFECT_TEMPLATES = [
   {
     re: /^adapt (\d+)\.?$/i,
     build: m => ({kind:'adapt',amount:Number(m[1])})
+  },
+  // EDHREC cluster 215 — "Monstrosity 3" / "Monstrosity X" (CR 701.37): if
+  // this permanent isn't monstrous, N +1/+1 counters and it becomes monstrous.
+  {
+    re: /^monstrosity (\d+|X)\.?$/i,
+    build: m => /^x$/i.test(m[1]) ? { kind: 'monstrosity', amount: 'X', xFrom: { kind: 'activationX' } } : { kind: 'monstrosity', amount: Number(m[1]) }
   },
   {
     re: /^double the number of \+1\/\+1 counters on (this creature|each creature you control|that creature|enchanted creature)\.?$/i,
@@ -16519,6 +16533,16 @@ export const toMutations = (ability, ctx = {}) => {
         if(state&&liveSeats(state).includes(targetId))out.push({type:'ADD_COUNTER_TO_PLAYER_CREATURES',
           controller:targetId,counterType:e.counterType,amount:e.amount});
         break;
+      // EDHREC cluster 215 — monstrosity: the same object, once (CR 701.37b).
+      case 'monstrosity': {
+        const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId) : null;
+        const same = live && !live.card.phasedOut && (live.card.enteredAt ?? null) === (sourceCard.enteredAt ?? null) ? live.card : null;
+        if (!same || same.monstrous) { out.push({ type: 'LOG_MESSAGE', message: `${sourceCard?.name || 'This creature'} is already monstrous (or gone) — monstrosity does nothing.` }); break; }
+        const n = e.amount === 'X' ? Math.max(0, Number(ctx.xValue ?? ctx.costPaid?.xValue) || 0) : e.amount;
+        if (n > 0) out.push({ type: 'ADD_COUNTER', cardId: same.instanceId, counterType: '+1/+1', amount: n });
+        out.push({ type: 'BECOME_MONSTROUS', cardId: same.instanceId, amount: n });
+        break;
+      }
       case 'adapt':
       case 'doubleCounters': {
         if (!state) break;

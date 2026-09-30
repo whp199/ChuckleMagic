@@ -675,6 +675,8 @@ const freshOnEntry = (card) => {
     'entryLifeLost', 'noCombatDamage',
     // EDHREC cluster 212 — a cast's origin stamps (foretell).
     'castFromExile', 'foretold',
+    // EDHREC cluster 215 — monstrous is THIS object's designation (CR 400.7).
+    'monstrous',
     // EDHREC cluster 150 — which source's put brought THIS visit (Kodama).
     'putBy'
   ].forEach(f => { if (f !== 'faceDown' || !clean.faceDownFront) delete clean[f]; });
@@ -3819,6 +3821,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 215 — the monstrous designation (CR 701.37b) and its trigger.
+        case 'BECOME_MONSTROUS': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || hit.card.monstrous) break;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, monstrous: true } : c);
+          logs.push(`"${hit.card.name}" becomes monstrous.`);
+          const currentLogs = logs.splice(0, logs.length);
+          updated = emitEvent({ ...updated, logHistory: currentLogs }, { type: 'becameMonstrous', controller: hit.seat,
+            subject: updated[key].find(c => c.instanceId === mut.cardId), payload: { amount: mut.amount } }, ctx).state;
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
         case 'GRANT_EXILED_CAST': {
           const side = mut.controller || controller;
           const key = seatsOf(updated).map(s => zoneKey(s, 'Exile'))

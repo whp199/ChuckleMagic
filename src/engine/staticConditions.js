@@ -30,6 +30,8 @@ const CONDITIONS = [
     m => ({ kind: 'graveyardTypeCount', min: num(m[1]), type: m[2].toLowerCase() })],
   [new RegExp(`^you have at least ${N} life more than your starting life total$`, 'i'), m => ({ kind: 'lifeOverStarting', n: num(m[1]) })],
   [/^it['’]s untapped$/i, () => ({ kind: 'selfUntapped' })],
+  // EDHREC cluster 215 — "As long as this creature is monstrous, it has trample".
+  [/^(?:this creature|it) is monstrous$/i, () => ({ kind: 'selfMonstrous' })],
   [new RegExp(`^it has ${N} or more \\+1\\/\\+1 counters on it$`, 'i'), m => ({ kind: 'selfCounters', counterType: '+1/+1', min: num(m[1]) })],
   [new RegExp(`^you control ${N} or more (artifacts|creatures|enchantments|lands)$`, 'i'), m => ({ kind: 'controlCount', min: num(m[1]), type: m[2].toLowerCase().slice(0, -1) })],
   [/^you control your commander$/i, () => ({ kind: 'controlsCommander' })],
@@ -59,7 +61,9 @@ export const staticConditionOf = (text) => {
   const [sentence, clause] = leading ? [leading[2], leading[1]] : trailing ? [trailing[1], trailing[2]] : [null, null];
   const condition = clause && readStaticCondition(clause);
   if (!condition) return null;
-  return { sentence: sentence.replace(/\byou control also (get|have)\b/i, 'you control $1'), condition };
+  // EDHREC cluster 215 — "As long as this creature is monstrous, it has …": "it" is this creature.
+  const own = condition.kind === 'selfMonstrous' || condition.kind === 'selfUntapped' || condition.kind === 'selfCounters';
+  return { sentence: (own ? sentence.replace(/^it\b/i, 'this creature') : sentence).replace(/\byou control also (get|have)\b/i, 'you control $1'), condition };
 };
 
 const lifeOf = (state, seat) => Number(state?.[zoneKey(seat, 'Life')]) || 0;
@@ -85,6 +89,7 @@ export const staticConditionHolds = (condition, state, side, source) => {
       return lifeOf(state, side) >= (Number.isFinite(start) ? start : 40) + condition.n;
     }
     case 'selfUntapped': return !!source && !source.tapped;
+    case 'selfMonstrous': return !!source?.monstrous;
     case 'selfCounters': return (normalizeCounters(source || {})[condition.counterType] || 0) >= condition.min;
     case 'controlCount': return fieldOf(state, side).filter(c => typeRe(condition.type).test(c.typeLine || '')).length >= condition.min;
     case 'controlsCommander': return fieldOf(state, side).some(c => c.isCommander && (c.owner ?? side) === side);

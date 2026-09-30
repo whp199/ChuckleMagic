@@ -56,6 +56,8 @@ export const eventAmountOf = (eventType, payload = {}, ability = null) => {
       return shape?.counts ? qualifyingAttacks(shape, p).length : null;
     }
     case 'lifeLost': return finite(p.lifeLost);
+    // EDHREC cluster 215 — the X of the monstrosity that made it monstrous.
+    case 'becameMonstrous': return finite(p.amount);
     case 'lifeGained': return finite(p.lifeGained);
     case 'damageReceived':
     case 'combatDamageToPlayer': return finite(p.damage);

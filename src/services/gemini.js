@@ -536,6 +536,8 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       if (boardStatics?.get?.(c.instanceId)?.evenBlockLockBy) desc += ` | CAN'T BLOCK ("${boardStatics.get(c.instanceId).evenBlockLockBy}")`;
       if (boardStatics?.get?.(c.instanceId)?.cantAttackBy) desc += ` | CAN'T ATTACK ("${boardStatics.get(c.instanceId).cantAttackBy}")`;
       if (c.tapped) desc += ' (TAPPED)';
+      // EDHREC cluster 215 — monstrosity does nothing more once it is monstrous.
+      if (c.monstrous) desc += ' (MONSTROUS)';
       if(c.mustBlockThisTurn)desc+=' (MUST BLOCK THIS TURN IF ABLE)';
       desc += counterNote(c);
       // EDHREC cluster 209 — a face-down permanent: a 2/2 with no name or text

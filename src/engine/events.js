@@ -1625,6 +1625,16 @@ export const EVENT_CATALOG = {
     fallbackRules: (card) => card.rulesText || `end step trigger of ${card.name}.`,
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} end-step trigger(s) pushed onto the Stack.`
   },
+  // EDHREC cluster 215 — "When this creature becomes monstrous": its own trigger.
+  becameMonstrous: {
+    mode: 'observed', forceStack: true, checkSubject: true,
+    selfMatches: (card, event, state) => !!event && matchTriggeredAbilities(card, 'becameMonstrous', { controller: event.controller, subjectController: event.controller, subject: event.subject || card, state, ...event.payload }).length > 0,
+    observes: () => false,
+    patterns: [/\bbecomes monstrous\b/i],
+    idSuffix: '_monstrous_trigger', stackName: card => `${card.name} Monstrous Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" becomes monstrous — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   // EDHREC cluster 213 — "When this card becomes plotted" (Pyretic Charge):
   // only the plotted card listens, from exile.
   plotted: {

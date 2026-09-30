@@ -266,6 +266,8 @@ const mintCard = (data, owner, mods = {}) => {
   if (FACE_DOWN_WAYS.includes(mods.faceDown)) return faceDownObject(card, mods.faceDown);
   // EDHREC cluster 212 — a face-down card in exile (foretold, Necropotence's).
   if (mods.faceDown === true) card.faceDown = true;
+  // EDHREC cluster 215 — the monstrous designation.
+  if (mods.monstrous) card.monstrous = true;
   return mods.bestowed ? bestowCard(card) : card;
 };
 const FACE_DOWN_WAYS = ['morph', 'megamorph', 'disguise', 'manifest', 'cloak'];
@@ -949,6 +951,7 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.counterAttackLocks?.length) mods.counterAttackLocks = card.counterAttackLocks.map(l => ({ ...l }));
     if (card.faceDown && card.faceDownFront) { mods.faceDown = card.faceDownBy; return { name: card.faceDownFront.name, ...mods }; }
     if (card.faceDown) mods.faceDown = true;
+    if (card.monstrous) mods.monstrous = true;
     return Object.keys(mods).length > 0 ? { name: card.modalFront?.name||card.name, ...mods } : card.name;
   };
   const side = (key) => ({

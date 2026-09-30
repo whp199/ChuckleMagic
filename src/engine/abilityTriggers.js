@@ -77,6 +77,8 @@ const EVENT_PATTERNS = [
   [/\bis turned face up\b/i,'turnedFaceUp'],
   // EDHREC cluster 213 — "When this card becomes plotted" (engine/plot.js).
   [/^when this card becomes plotted$/i,'plotted'],
+  // EDHREC cluster 215 — "When this creature becomes monstrous".
+  [/\bbecomes monstrous\b/i,'becameMonstrous'],
   [/\bexploits a creature\b/i,'exploited'],
   [/\bbecomes level \d+\b/i,'classLevel'],
   [/\bbecomes untapped\b/i, 'untapped'],
@@ -293,6 +295,8 @@ export const triggerEventsOf = (condition) => {
   if (/\benters or attacks\b/i.test(text)) return ['etb', 'attack'];
   // EDHREC cluster 209 — "When this creature enters or is turned face up".
   if (/\benters or is turned face up\b/i.test(text)) return ['etb', 'turnedFaceUp'];
+  // EDHREC cluster 215 — "When this creature enters or becomes monstrous".
+  if (/\benters or becomes monstrous\b/i.test(text)) return ['etb', 'becameMonstrous'];
   // EDHREC — Orcish Bowmasters: "When this creature enters and whenever an
   // opponent draws a card except the first one they draw in each of their
   // draw steps" — one trigger on two events, each half with its own scope
@@ -573,6 +577,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   // EDHREC cluster 179 — Dark Depths: its own counters ran out.
   if(eventType==='noCounters')return subject?.instanceId===card.instanceId;
   if(eventType==='combatDamageBatch'&&!combatBatchQualifierHolds(ability.trigger,ctx.attackers??ctx.payload?.attackers))return false;
+  // EDHREC cluster 215 — only the creature that became monstrous.
+  if(eventType==='becameMonstrous')return !!subject&&subject.instanceId===card.instanceId;
   // EDHREC cluster 209 — its own turning face up, or (Secret Plans, Trail of
   // Mystery) a permanent or creature its controller controls.
   if(eventType==='turnedFaceUp'){

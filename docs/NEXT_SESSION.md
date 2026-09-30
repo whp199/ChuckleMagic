@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.45.0: cluster 215 — monstrosity
+(2026-09-30).** [The milestone](milestones/edhrec-monstrosity-215.md):
+Monstrosity N and X make the same object monstrous once, "becomes monstrous"
+triggers read the X, and "as long as this creature is monstrous" statics
+apply. 13,268 passing tests plus one expected failure across 742 files; the
+browser drive and a four-seat Practice game (131 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster
+216 — earthbend and airbend.
+
 **Development checkpoint after 0.45.0: cluster 214 — buyback
 (2026-09-30).** [The milestone](milestones/edhrec-buyback-214.md): a mana
 buyback is an optional additional cost on every seat and the spell returns to

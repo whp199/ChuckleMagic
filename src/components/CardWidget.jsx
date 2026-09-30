@@ -308,6 +308,14 @@ export default function CardWidget({
             {seat==='player'?`Face down · ${card.faceDownFront.name}`:'Face down'}
           </div>
         )}
+        {/* EDHREC cluster 215 — the monstrous designation. */}
+        {zone==='battlefield'&&card.monstrous&&(
+          <div data-monstrous="1" title="Monstrous: its monstrosity ability does nothing more."
+            style={{position:'absolute',left:4,bottom:24,padding:'1px 5px',borderRadius:6,background:'rgba(60,20,10,.95)',
+              border:'1px solid #f97316',color:'#fed7aa',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
+            MONSTROUS
+          </div>
+        )}
         {/* EDHREC cluster 131 — the seat's Ring-bearer. */}
         {zone==='battlefield'&&isRingBearer(card,seat)&&(
           <div data-ring-bearer={card.ringBearer.controller} title="Ring-bearer: it carries the Ring's abilities for its controller."
