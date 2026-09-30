@@ -64,6 +64,7 @@ import {cardHasName, selfNamesOf, normalizeCardName} from './cardNames';
 import { zoneKey, asSeat, seatsOf, allOf, opponentsOf, isEliminated } from './seats';
 import { PLAYER_HEXPROOF_STATIC_RE } from './playerProtection';
 import { manaRetentionOf } from './manaRetention';
+import { refuelClause } from './exhaust';
 import { staticConditionOf, staticConditionHolds, selfStaticOf, splitSelfAndOthers } from './staticConditions';
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -3815,11 +3816,15 @@ const spellCostClauseMatches = (clause, spell, state, side, map) => {
 // (Fighter Class, from level 2).
 const ACTIVATION_DISCOUNT_RE = /^activated abilities of (creatures|artifacts|lands|planeswalkers) you control cost \{(\d+)\} less to activate\.?(?:\s*this effect can['’]t reduce the mana in that cost to less than one mana\.?)?$/i;
 const EQUIP_DISCOUNT_RE = /^equip abilities you activate cost \{(\d+)\} less to activate\.?$/i;
+// EDHREC cluster 231 — Boom Scholar: "Exhaust abilities of other permanents you control cost {2} less to activate."
+const EXHAUST_DISCOUNT_RE = /^exhaust abilities of other permanents you control cost \{(\d+)\} less to activate\.?$/i;
 export const activationDiscountClauseOf = (line) => {
   const t = String(line || '').trim();
   if (boastDiscountClause(t)) return { boast: true, amount: 1, floorOne: false };
   const m = t.match(ACTIVATION_DISCOUNT_RE);
   if (m) return { of: m[1].toLowerCase().replace(/s$/, ''), amount: Number(m[2]), floorOne: /less than one mana/i.test(t) };
+  const x = t.match(EXHAUST_DISCOUNT_RE);
+  if (x) return { exhaust: true, amount: Number(x[1]), floorOne: false };
   const e = t.match(EQUIP_DISCOUNT_RE);
   return e ? { equip: true, amount: Number(e[1]), floorOne: false } : null;
 };
@@ -3833,7 +3838,8 @@ export const activationDiscountFor = (state, side, ability, source) => {
     for (const line of levelGatedLines(perm)) {
       const clause = activationDiscountClauseOf(line);
       if (!clause) continue;
-      if (clause.boast ? ability?.keyword !== 'boast' : clause.equip ? !(ability?.keyword === 'equip' || (ability?.effects || []).some(e => e.kind === 'equip'))
+      if (clause.exhaust ? !(ability?.exhaust && perm.instanceId !== source.instanceId)
+        : clause.boast ? ability?.keyword !== 'boast' : clause.equip ? !(ability?.keyword === 'equip' || (ability?.effects || []).some(e => e.kind === 'equip'))
         : !new RegExp(`\\b${clause.of}\\b`).test(effectiveTypeLine(source, map).toLowerCase())) continue;
       amount += clause.amount * (clause.boast ? (state[zoneKey(side, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c,map)) && creatureTypeNames(c,map).includes('Dragon')).length : 1);
       floorOne = floorOne || clause.floorOne;
@@ -4701,6 +4707,8 @@ export const staticClauseServed = (card, sentence) => {
   if(boastTwiceClause(s)||boastDiscountClause(s))return true;
   if(equipGrantOf(s)||instantEquipOf(s)||riotGrantOf(s)||everyCreatureTypeGrantOf(s)||creatureLandGrantOf(s))return true;
   if(extraVillainousChoice(s))return true;
+  // EDHREC cluster 231 — Elvish Refueler's exhaust permission (engine/exhaust.js, read by validateCosts).
+  if(refuelClause(s))return true;
   if(grantsImprovise(s))return true;
   // EDHREC cluster 122 — Trouble in Pairs' skip, read where a turn begins.
   if(extraTurnSkipClause(s))return true;

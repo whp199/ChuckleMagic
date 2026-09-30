@@ -1,5 +1,15 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.48.0: cluster 231 — exhaust
+(2026-09-30).** [The milestone](milestones/edhrec-exhaust-231.md): an exhaust
+ability is activated once per object (it used to run every turn), the menu
+labels and disables it, Boom Scholar discounts other permanents' exhausts,
+and Elvish Refueler reuses a spent one each turn; Loot's exhaust mana is kept
+from the solver. 13,466 passing tests plus one expected failure across 758
+files; the browser drive and a four-seat Practice game (133 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 232.
+
 **Development checkpoint after 0.48.0: cluster 230 — Role tokens
 (2026-09-30).** [The milestone](milestones/edhrec-roles-230.md): the seven
 Role tokens are game-defined Aura tokens created attached to their target,

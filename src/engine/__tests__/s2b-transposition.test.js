@@ -117,6 +117,8 @@ const fourSeatState = () => ({
   turnSkips: { ai2: 2 },
   // EDHREC cluster 188 — the turn of a seat's first equip (Bruenor).
   equipsActivatedTurn: { ai3: 9 },
+  // EDHREC cluster 231 — the turn a seat last activated an exhaust ability (Elvish Refueler).
+  exhaustActivatedTurn: { ai2: 7 },
   // EDHREC — the turn's tokens and attackers (Idol of Oblivion, Minas Tirith).
   tokensCreatedThisTurn: { player: 0, ai: 1, ai2: 0, ai3: 0 },
   attackedWithThisTurn: { player: 2, ai: 0, ai2: 0, ai3: 0 },

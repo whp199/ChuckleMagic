@@ -29,6 +29,7 @@ import { creatureTypeNames } from './creatureTypeEffects';
 const PERMANENT_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
 import { playerCountersOf } from './playerCounters';
 import { loyaltyDelta } from './loyaltyX';
+import { exhaustSpent, exhaustRefueled } from './exhaust';
 import { normalizeStep, labelOf,turnOrdinal, COMBAT_STEPS } from './phases';
 import { activationRestrictionError } from './namedActivations';
 import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
@@ -536,6 +537,10 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
     const used = source.boastUses?.[ability.id.split('#').at(-1)];
     if (used?.turn === turnOrdinal(state) && used.count >= boastLimitFor(state, side)) return { ok: false, reason: 'This boast ability has reached its limit for this turn.' };
   }
+  // EDHREC cluster 231 — "Activate each exhaust ability only once" (this
+  // object), unless Elvish Refueler lets the seat reuse one this turn.
+  if (ability.exhaust && exhaustSpent(source, ability) && !exhaustRefueled(state, side, c => !hasLostAllAbilities(computeStatics(state), c)))
+    return { ok: false, reason: `"${source.name}": each exhaust ability can be activated only once.` };
   if(ability.activationLimit && source?.activationLimits?.[ability.id.split('#').at(-1)]===turnOrdinal(state))
     return {ok:false,reason:`"${source.name}": activate this ability only once each turn.`};
   if (state.pendingResolutionChoice) return {ok:false,reason:'Finish the current resolution choice first.'};
@@ -975,6 +980,13 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
     const key = ability.id.split('#').at(-1), old = c.boastUses?.[key], turn = turnOrdinal(state);
     return { ...c, boastUses: { ...c.boastUses, [key]: { turn, count: (old?.turn === turn ? old.count : 0) + 1 } } };
   });
+  // EDHREC cluster 231 — the exhaust ability is spent for this object (CR
+  // 400.7 scrubs it), and the seat has activated one this turn (Elvish Refueler).
+  if (ability.exhaust) {
+    next[fKey] = (next[fKey] || []).map(c => c.instanceId === source.instanceId
+      ? { ...c, exhaustedAbilities: { ...c.exhaustedAbilities, [ability.id.split('#').at(-1)]: true } } : c);
+    next = { ...next, exhaustActivatedTurn: { ...(next.exhaustActivatedTurn || {}), [side]: turnOrdinal(state) } };
+  }
   if(ability.activationLimit)next[fKey]=(next[fKey]||[]).map(c=>c.instanceId===source.instanceId?{
     ...c,activationLimits:{...c.activationLimits,[ability.id.split('#').at(-1)]:turnOrdinal(state)}
   }:c);

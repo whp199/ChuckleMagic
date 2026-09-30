@@ -10533,6 +10533,8 @@ const classifyClause = (clause, card, index) => {
     // EDHREC — the ability word that names the hand activation (Channel).
     const channelWord = /^Channel\s+—\s+/i.test(left.trim());
     const boast = /^Boast\s+[—–]\s+/i.test(left.trim());
+    // EDHREC cluster 231 — "Exhaust — cost: effect": activated once per object.
+    const exhaust = /^Exhaust\s+[—–]\s+/i.test(left.trim());
     let costs = parseCostAtoms(left, card);
     if (!costs) {
       const stripped = left.replace(/^(?:•\s*)?[A-Z][\w'’-]*(?: [A-Za-z'’-]+)*\s+—\s+/, '');
@@ -10589,6 +10591,7 @@ const classifyClause = (clause, card, index) => {
         ...(effects.some(e=>e.counterPayment)?{counterSourceName:name(card)}:{}),
         ...(activationLimit?{activationLimit:activationLimit.limit}:{}),
         ...(boast ? { keyword: 'boast' } : {}),
+        ...(exhaust ? { exhaust: true } : {}),
         costs,
         effects,
         ...(isGraveyardReturnAbility({ effects }) ? { activationZone: 'graveyard' } : {}),

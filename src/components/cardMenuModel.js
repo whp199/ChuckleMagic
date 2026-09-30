@@ -318,7 +318,8 @@ const battlefieldSections = (state, card, ctx) => {
       abilities.push({
         key: `activate:${index}`, domId: index ? `btn-activate-${id}-${index}` : `btn-activate-${id}`,
         icon: ability.kind === 'loyalty' ? 'loyalty' : 'ability',
-        label: cost || 'Activate', title: ability.raw || undefined,
+        // EDHREC cluster 231 — an exhaust ability says so (activated once).
+        label: ability.exhaust ? `Exhaust — ${cost}` : cost || 'Activate', title: ability.raw || undefined,
         // EDHREC cluster 143 — and where a granted ability comes from.
         detail: [ability.effectText || ability.raw || '', countNote, ability.activationGrant ? `From ${ability.activationGrant.sourceName}` : ''].filter(Boolean).join(' — '),
         multiline: true, action: { type: 'activate', index, id: ability.id },

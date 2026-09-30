@@ -1,11 +1,11 @@
 // Keyword mechanics through the table (EDHREC clusters 229–233): loyalty X
-// abilities, Role tokens, and the later clusters' flows.
+// abilities, Role tokens, exhaust, and the later clusters' flows.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster229';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-229-233', fixtures: ['edhrec-loyaltyx-229', 'edhrec-roles-230'] });
+const t = await openTable({ scenario: 'keywords-229-233', fixtures: ['edhrec-loyaltyx-229', 'edhrec-roles-230', 'edhrec-exhaust-231'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const pressText = async text => {
@@ -53,4 +53,22 @@ try {
   assert.deepEqual(s.playerBattlefield.filter(c => /\bRole\b/.test(c.typeLine || '')).map(c => [c.name, c.attachedTo]), [['Royal Role', bears]]);
   await shot('230-roles');
   console.log('PASS 230: Monstrous Rage attaches a Monster Role; Royal Treatment\'s Royal Role replaces it.');
+
+  // 231 — Greenbelt Guardian's exhaust from the card menu ("Exhaust — {3}{G}"):
+  // three +1/+1 counters, and the spent item is disabled afterwards.
+  await t.load({ battlefield: ['Greenbelt Guardian', ...Array(4).fill('Forest')], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  s = await t.raw();
+  const guardian = s.playerBattlefield.find(c => c.name === 'Greenbelt Guardian').instanceId;
+  await clickPermanent(guardian); await pressText('Exhaust');
+  // A payment panel, if one opens, pays by its suggestion.
+  await t.cdp.until(`const s=window.__chuckle.state;if((s.playerBattlefield.find(c=>c.instanceId===${JSON.stringify(guardian)})?.counters?.['+1/+1']||0)===3&&!s.stack.length)return true;const d=document.querySelector('[role=dialog]');if(d){const bs=[...d.querySelectorAll('button')],sug=bs.find(b=>b.textContent==='Suggest payment');if(sug&&!window.__sug231){window.__sug231=1;sug.click();return false;}const go=bs.find(b=>/^(Activate|Pay)/.test(b.textContent.trim())&&!b.disabled);if(go)go.click();}if(s.priorityPlayer==='player'&&s.stack.length)window.__chuckle.do.pass();return false;`, 30000, 'the exhaust resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.instanceId === guardian).counters['+1/+1'], 3);
+  await clickPermanent(guardian);
+  await t.cdp.until(`return !!document.querySelector('[data-cm-card-menu]');`, 5000, 'the card menu');
+  await t.sleep(300);
+  const spent = await t.cdp.evaluate(`const b=[...document.querySelectorAll('[data-cm-card-menu] button')].find(b=>b.textContent.includes('Exhaust'));return b?{disabled:b.disabled,text:b.textContent}:null;`);
+  assert.ok(spent?.disabled, `the spent exhaust is disabled (${JSON.stringify(spent)})`);
+  await shot('231-exhaust');
+  console.log('PASS 231: Greenbelt Guardian\'s exhaust puts three counters on it once; the menu then disables it.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

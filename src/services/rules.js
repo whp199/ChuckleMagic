@@ -636,6 +636,9 @@ export const getManaProduction = (card, ctx = {}) => {
   for (const rawLine of lines) {
     lineIsSelfSac = false; lineUsesTap = true; linePain = 0;
     const line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
+    // EDHREC cluster 231 — an exhaust mana ability (Loot, the Pathfinder) is
+    // activated once per object, which a tap plan cannot spend: never offered.
+    if (/^Exhaust\s+[—–]/i.test(line)) continue;
     const parts = line.split(':');
     if (parts.length < 2) continue;
     const activation = parts[0];

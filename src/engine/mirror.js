@@ -106,7 +106,9 @@ export const SIDE_KEYED_MAPS = new Set([
   // EDHREC cluster 153 — a seat's pending turn skips (Eater of Days).
   'turnSkips',
   // EDHREC cluster 188 — the turn of a seat's first equip (Bruenor, Forge Anew).
-  'equipsActivatedTurn'
+  'equipsActivatedTurn',
+  // EDHREC cluster 231 — the turn a seat last activated an exhaust ability (Elvish Refueler).
+  'exhaustActivatedTurn'
 ]);
 
 /** Fields whose VALUE names a seat (a string, or an array of them), anywhere in the tree. */

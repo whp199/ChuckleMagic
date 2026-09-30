@@ -619,6 +619,8 @@ const freshOnEntry = (card) => {
     // EDHREC cluster 209 — `faceDown` is a face-down EXILE mark (Necropotence);
     // a face-down spell entering (its `faceDownFront` kept) stays face down.
     'activationLimits', 'boastUses', 'faceDown', 'exileReturnId',
+    // EDHREC cluster 231 — a spent exhaust ability is this object's.
+    'exhaustedAbilities',
     // EDHREC cluster 133 — the stack's exile mark (a spell that became a permanent).
     'castExile',
     // EDHREC — a hand imprint's stamps (Chrome Mox's colours) belong to the object
