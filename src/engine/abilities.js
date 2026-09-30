@@ -47,6 +47,7 @@ import { dieExileScopeOf, applyDieExile } from './dieExile';
 import { bindLoyaltyX } from './loyaltyX';
 import { ROLE_TOKENS, roleTokenAtom } from './roleShape';
 import { isMaxSpeedLine } from './speed';
+import { SADDLE_RE, saddledAttackOf } from './saddle';
 import {triggerSuppressionOf} from './triggerSuppressionShape';
 import {damageTokenAtom, damageTokenGrant} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
@@ -3396,10 +3397,12 @@ const EFFECT_TEMPLATES = [
     build: m => /^x$/i.test(m[1]) ? { kind: 'monstrosity', amount: 'X', xFrom: { kind: 'activationX' } } : { kind: 'monstrosity', amount: Number(m[1]) }
   },
   {
-    re: /^double the number of \+1\/\+1 counters on (this creature|each creature you control|that creature|enchanted creature)\.?$/i,
+    re: /^double the number of \+1\/\+1 counters on (this creature|each creature you control|that creature|enchanted creature|target creature)\.?$/i,
     // EDHREC cluster 146 — "on that creature": the ability's own target (Scythecat Cub's branch).
     // EDHREC cluster 185 — "on enchanted creature": the Aura's host (Hydra's Growth).
-    build: m => ({kind:'doubleCounters',scope:/^each/i.test(m[1])?'ownCreatures':/^that/i.test(m[1])?'thatTarget':/^enchanted/i.test(m[1])?'host':'self'})
+    // EDHREC cluster 236 — "on target creature": its own target (Ornery Tumblewagg).
+    build: m => /^target/i.test(m[1]) ? {kind:'doubleCounters',scope:'thatTarget',target:'target creature'}
+      : ({kind:'doubleCounters',scope:/^each/i.test(m[1])?'ownCreatures':/^that/i.test(m[1])?'thatTarget':/^enchanted/i.test(m[1])?'host':'self'})
   },
   // EDHREC cluster 179 — any count and kind (Contagion Engine's "a -1/-1
   // counter on each creature target player controls").
@@ -9415,6 +9418,23 @@ const classifyClause = (clause, card, index) => {
     return card?.nthOrdinal && full.nthResolution ? nthResolutionAbility(full, card.nthOrdinal) : full;
   }
   const base = { id: `${card?.instanceId || name(card)}#${index}`, source: card?.instanceId ?? null, raw: clause };
+  // EDHREC cluster 236 — "Whenever this creature attacks while saddled, …":
+  // the attack trigger, gated on the Mount being saddled as it attacks
+  // (abilityTriggers.js triggerMatches `whileSaddled`).
+  const saddledAttack = saddledAttackOf(clause);
+  if (saddledAttack && (/^this creature$/i.test(saddledAttack.subject) || namesCard(saddledAttack.subject, card))) {
+    // The Mount is the "it" of its own trigger: Congregation Gryff's "it
+    // gets +X/+X …", Brightfield Mustang's "untap it and put a +1/+1 counter
+    // on it", and Bounding Felidar's "each of those creatures" (the ones its
+    // counters went on, counted as they resolve).
+    const effect = saddledAttack.effect
+      .replace(/^it gets (?=[+-]X\/[+-]X\b)/i, 'this creature gets ')
+      .replace(/^untap it and (put .+ on it\.?)$/i, 'untap it. $1')
+      .replace(/(on each other creature you control\. You gain \d+ life for each) of those creatures/i, '$1 other creature you control');
+    const plain = classifyClause(`Whenever this creature attacks, ${effect}`, card, index);
+    return plain?.kind === 'triggered' ? { ...plain, raw: clause, whileSaddled: true }
+      : { ...base, kind: 'triggered', trigger: 'Whenever this creature attacks', costs: [], effects: [{ kind: 'unparsed', raw: clause }], confidence: 'unparsed' };
+  }
   const counterStorage=parseCounterStorage(clause,card);if(counterStorage)return {...base,...counterStorage};
   const nextUpkeepCost=/\b(?:instant|sorcery)\b/i.test(card?.typeLine||'')&&upkeepPaymentCost(clause);
   if(nextUpkeepCost)return {...base,kind:'spell',costs:[],effects:[{kind:'scheduleUpkeepPayment',manaCost:nextUpkeepCost}],confidence:'exact'};
@@ -10552,6 +10572,18 @@ const classifyClause = (clause, card, index) => {
       costs: [{ kind: 'crew', power: parseInt(crew[1], 10) }],
       effects: [{ kind: 'crew', raw: clause }],
       timing: 'instant', targetSpec: null, confidence: 'exact'
+    };
+  }
+  // EDHREC cluster 236 — Saddle N: crew's threshold tap of OTHER creatures,
+  // as a sorcery; the Mount becomes saddled until end of turn (engine/saddle.js).
+  const saddle = clause.match(SADDLE_RE);
+  if (saddle) {
+    return {
+      ...base, kind: 'activated', keyword: 'saddle',
+      costs: [{ kind: 'crew', power: parseInt(saddle[1], 10), saddle: true }],
+      effectText: 'This Mount becomes saddled until end of turn.',
+      effects: [{ kind: 'saddle', raw: clause }],
+      timing: 'sorcery', targetSpec: null, confidence: 'exact'
     };
   }
 
@@ -14916,7 +14948,7 @@ export const describeCost = (ability) =>
       case 'exert': return 'Exert this';
       // EDHREC cluster 229 — "−X" / "+X".
       case 'loyalty': return c.x ? (c.x < 0 ? '−X' : '+X') : c.amount >= 0 ? `+${c.amount}` : String(c.amount);
-      case 'crew': return `Crew ${c.power}`;
+      case 'crew': return c.saddle ? `Saddle ${c.power}` : `Crew ${c.power}`;
       case 'energy': return '{E}';
       default: return c.kind;
     }
@@ -16360,6 +16392,13 @@ export const toMutations = (ability, ctx = {}) => {
             sourceName: ctx.sourceCard.name
           });
         }
+        break;
+
+      // EDHREC cluster 236 — the Mount, as the object that activated it, and
+      // the creatures the cost tapped (abilityCosts.js paid.saddledBy).
+      case 'saddle':
+        if (ctx.sourceCard?.instanceId) out.push({ type: 'SADDLE', cardId: ctx.sourceCard.instanceId,
+          enteredAt: ctx.sourceCard.enteredAt ?? null, by: ctx.costPaid?.saddledBy || [], sourceName: ctx.sourceCard.name });
         break;
 
       case 'returnSelfFromGraveyard': {

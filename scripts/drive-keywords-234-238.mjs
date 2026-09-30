@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster234';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-234-238', fixtures: ['edhrec-emblems-234', 'edhrec-emblemstatics-235'] });
+const t = await openTable({ scenario: 'keywords-234-238', fixtures: ['edhrec-emblems-234', 'edhrec-emblemstatics-235', 'edhrec-saddle-236'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const pressText = async text => {
@@ -44,4 +44,25 @@ try {
   await t.cdp.until(`return [...document.querySelectorAll('[aria-hidden=true]')].some(e=>e.textContent.includes('now 4/4'));`, 10000, 'the Bears previewed at 4/4');
   await shot('235-emblem-statics');
   console.log('PASS 235: Vivien Reid\'s −8 makes the player\'s Grizzly Bears a 4/4 through her emblem.');
+
+  // 236 — District Mascot's Saddle 1 from the card menu, paid with the
+  // Grizzly Bears in the cost picker: the Mount shows SADDLED, and attacking
+  // while saddled puts a +1/+1 counter on it.
+  await t.load({ battlefield: [{ name: 'District Mascot', counters: { '+1/+1': 1 } }, 'Grizzly Bears'], library: Array(8).fill('Forest') }, { phase: 'main1' });
+  s = await t.raw();
+  const mascot = s.playerBattlefield.find(c => c.name === 'District Mascot').instanceId;
+  const grown = (s.playerBattlefield.find(c => c.name === 'District Mascot').counters?.['+1/+1'] || 0) + 1;
+  await clickPermanent(mascot); await pressText('Saddle 1');
+  await t.cdp.until(`return window.__chuckle.do.prompt()?.kind==='abilityCost'&&!!document.querySelector('[role=dialog][aria-label$="Tap to saddle"]');`, 5000, 'the saddle picker');
+  await t.cdp.evaluate(`window.__chuckle.do.payCost('Grizzly Bears');`);
+  await t.progress(`s.playerBattlefield.some(c=>c.name==='District Mascot'&&c.saddledTurn!=null)&&!s.stack.length`, 'the Mascot saddled');
+  await t.cdp.until(`return !!document.querySelector('[data-saddled="1"]');`, 5000, 'the SADDLED badge');
+  s = await t.raw();
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').tapped, 'the Bears tapped to saddle');
+  await shot('236-saddled');
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.currentPhase==='declareAttackers'&&s.priorityPlayer==='player')return true;if(p)return false;if(s.stack.length&&s.priorityPlayer==='player'){window.__chuckle.do.pass();return false;}if(s.activePlayer==='player'&&!s.stack.length)window.__chuckle.do.nextStep();return false;`, 20000, 'the attack step');
+  await t.cdp.evaluate(`window.__chuckle.do.attack('District Mascot','ai');`);
+  await t.progress(`(s.playerBattlefield.find(c=>c.name==='District Mascot')?.counters?.['+1/+1']||0)===${grown}&&!s.stack.length`, 'the saddled attack counter');
+  s = await t.raw(); t.noFallback(s);
+  console.log('PASS 236: District Mascot saddles with the Grizzly Bears from the card menu and grows as it attacks while saddled.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

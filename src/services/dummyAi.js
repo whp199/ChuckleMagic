@@ -50,6 +50,7 @@ import { foretellActionError, foretellPayment } from '../engine/foretell';
 import { plotActionError, plotPayment } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
 import { chargeCountersOf, stationThresholds } from '../engine/station';
+import { isSaddled } from '../engine/saddle';
 import { spellManaValue } from '../engine/delayedMana';
 import { liveAttackLimits, attackLimitError } from '../engine/combatLimits';
 import { hasBanding } from '../engine/banding';
@@ -590,6 +591,8 @@ const abilityValue = (ability,state,source) => {
   // 0.7.0 P7 — crew. Modest: worth doing when nothing better is available, and
   // gated separately in pickAbility on whether it actually gains any power.
   if (ability.keyword === 'crew') return 2;
+  // EDHREC cluster 236 — saddle: gated in pickAbility on a Mount about to attack.
+  if (ability.keyword === 'saddle') return 3;
   const kinds = (ability.effects || []).map(e => e.kind);
   // EDHREC cluster 134 — two digs the practice seat leaves alone: one sized by
   // the creatures its cost taps (Belisarius Cawl would tap the whole team), and
@@ -773,6 +776,16 @@ const pickAbility = (gameState, battlefield, availableSources) => {
         if (wouldTap.length === 0) return;
         const given = wouldTap.reduce((n, c) => n + getStats(c).power, 0);
         if (getStats(card).power <= given) return;
+      }
+      // EDHREC cluster 236 — saddle, in the seat's own first main phase: a
+      // Mount that can attack this turn, is not saddled yet, and has an
+      // attack trigger that wants it saddled. autoCostChoices taps the
+      // creatures that cannot attack this turn first.
+      if (ability.keyword === 'saddle') {
+        if (normalizeStep(gameState.currentPhase) !== 'main1' || gameState.activePlayer !== 'ai') return;
+        if (!attackReadyCard(gameState, card) || isSaddled(gameState, card)) return;
+        if (!compileAbilities(card).some(a => a.whileSaddled && a.confidence !== 'unparsed')) return;
+        if (!(autoCostChoices(gameState, ability, card, 'ai')[0] || []).length) return;
       }
       // EDHREC cluster 136 — a transform paid for with several creatures
       // (Westvale Abbey's five): only in the seat's own first main phase, and

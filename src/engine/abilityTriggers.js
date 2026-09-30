@@ -28,6 +28,7 @@ import { goadersOf } from './goad';
 import { ownerOf } from './ownership';
 import { computeStatics, effectiveStats } from './statics';
 import { hasMaxSpeed } from './speed';
+import { isSaddled } from './saddle';
 import {linkedCastCard} from './linkedCastExile';
 import { effectiveTypeLine } from './replacements';
 import { hasKeyword } from '../services/rules';
@@ -572,6 +573,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (ability.keyword === 'training' && eventType === 'attack' && !trainingPartnerAttacks(card, ctx)) return false;
   // EDHREC cluster 232 — "Max speed — Whenever …" triggers only at max speed.
   if (ability.maxSpeed && !(ctx.state && hasMaxSpeed(ctx.state, ctx.controller))) return false;
+  // EDHREC cluster 236 — "attacks while saddled": the Mount as it attacks. A
+  // trigger condition, not an intervening if, so resolution does not ask again.
+  if (ability.whileSaddled && !(ctx.state && isSaddled(ctx.state, findPermanent(ctx.state, card?.instanceId)?.card))) return false;
   // EDHREC cluster 61 — "attacks for the first time each turn" (Aurelia, Godo,
   // Scourge of the Throne) reads the declaration's stamp; an exert trigger
   // (Combat Celebrant) is spent once the object has been exerted this turn.

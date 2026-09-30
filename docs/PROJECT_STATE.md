@@ -1,5 +1,16 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.49.0: cluster 236 — saddle
+(2026-09-30).** [The milestone](milestones/edhrec-saddle-236.md): Saddle N
+is a sorcery-speed tap of other creatures with total power N that marks
+the Mount saddled for the turn, remembering who saddled it; "attacks while
+saddled" triggers only for a saddled Mount; the practice AI saddles before
+combat; a saddled Mount shows a badge. All 30 saddle Mounts now execute.
+13,537 passing tests plus one expected failure across 763 files; the
+browser drive and a four-seat Practice game (87 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster
+237 (suspect), then 238 (collect evidence).
+
 **Development checkpoint after 0.49.0: cluster 235 — emblem statics
 (2026-09-30).** [The milestone](milestones/edhrec-emblemstatics-235.md): an
 emblem's anthem, lord, base power and toughness, no-maximum-hand-size and

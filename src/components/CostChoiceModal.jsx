@@ -39,7 +39,8 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   // was the string 'X', whose `picked.length === 'X'` ready check could never
   // be true — a modal with no legal Confirm (the 0.7.4-review warning).
   const required = need.variable || need.count === 'hand' ? candidates.length : need.count;
-  const verb = VERB[need.atom.kind] || 'Choose';
+  // EDHREC cluster 236 — saddle pays with crew's threshold tap.
+  const verb = need.atom.saddle ? 'Tap to saddle' : VERB[need.atom.kind] || 'Choose';
 
   // 0.7.20 — the caller supplies the power a creature crews FOR, read through
   // the statics layer (`crewPowerOf`): counters, anthems and Equipment count,

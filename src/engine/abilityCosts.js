@@ -212,8 +212,10 @@ export const candidatesFor = (state, side, atom, source) => {
     // itself is a legal crewer once it is one (it never is here — a Vehicle is
     // not a creature until it has been crewed). Excluding the source anyway
     // would be a rule this file invented.
+    // EDHREC cluster 236 — saddle taps OTHER creatures (CR 702.171a).
     case 'crew':
-      return field.filter(c => !c.tapped && /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
+      return field.filter(c => !c.tapped && !(atom.saddle && c.instanceId === source?.instanceId) &&
+        /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
     default:
       return [];
   }
@@ -315,7 +317,13 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
     if (need.metric === 'power') {
       const legalIds = (claimed[index] || [])
         .filter(id => candidates.some(c => c.instanceId === id));
-      const byPower = [...candidates].sort((a, b) => statPower(b, state) - statPower(a, state));
+      // EDHREC cluster 236 — saddling taps creatures that could have attacked
+      // beside the Mount: those that cannot attack this turn go first, then
+      // the smallest.
+      const idle = c => !!c.summoningSickness && !c.haste && !/(?:^|\n)haste\b/i.test(c.rulesText || '');
+      const byPower = [...candidates].sort((a, b) => need.atom.saddle
+        ? Number(idle(b)) - Number(idle(a)) || (idle(a) ? statPower(b, state) - statPower(a, state) : statPower(a, state) - statPower(b, state))
+        : statPower(b, state) - statPower(a, state));
       const picked = [];
       let total = 0;
       [...legalIds.map(id => candidates.find(c => c.instanceId === id)),
@@ -729,7 +737,9 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         if (total < atom.power) {
           return {
             ok: false,
-            reason: `Crewing "${source.name}" needs untapped creatures with total power ${atom.power}; you have ${total}.`
+            reason: atom.saddle
+              ? `Saddling "${source.name}" needs other untapped creatures with total power ${atom.power}; you have ${total}.`
+              : `Crewing "${source.name}" needs untapped creatures with total power ${atom.power}; you have ${total}.`
           };
         }
         break;
@@ -837,9 +847,11 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         next[fKey] = (next[fKey] || []).map(c =>
           ids.has(c.instanceId) ? { ...c, tapped: true } : c);
         const names = crewers.map(c => `"${c.name}"`).join(', ');
+        // EDHREC cluster 236 — the creatures that saddled it (CR 702.171c).
+        if (atom.saddle) paid.saddledBy = crewers.map(c => c.instanceId);
         logs.push(crewers.length
-          ? `[Cost] ${who} taps ${names} to crew "${source.name}".`
-          : `[Cost] ${who} crews "${source.name}" with nothing.`);
+          ? `[Cost] ${who} taps ${names} to ${atom.saddle ? 'saddle' : 'crew'} "${source.name}".`
+          : `[Cost] ${who} ${atom.saddle ? 'saddles' : 'crews'} "${source.name}" with nothing.`);
         break;
       }
 

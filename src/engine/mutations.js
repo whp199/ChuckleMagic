@@ -627,6 +627,8 @@ const freshOnEntry = (card) => {
     'activationLimits', 'boastUses', 'faceDown', 'exileReturnId',
     // EDHREC cluster 231 — a spent exhaust ability is this object's.
     'exhaustedAbilities',
+    // EDHREC cluster 236 — saddled, and by whom, is this object's (CR 702.171b).
+    'saddledTurn', 'saddledBy',
     // EDHREC cluster 133 — the stack's exile mark (a spell that became a permanent).
     'castExile',
     // EDHREC — a hand imprint's stamps (Chrome Mox's colours) belong to the object
@@ -5629,6 +5631,26 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // restore. Idempotent: crewing an already-crewed Vehicle is legal and
         // must not stack a second "Creature" onto its type line, and must not
         // overwrite the ORIGINAL line with the crewed one.
+        // EDHREC cluster 236 — saddle: the Mount becomes saddled until end of
+        // turn (engine/saddle.js), adding the creatures that saddled it. The
+        // object that activated it only: a Mount that left and came back is
+        // a new object (CR 400.7).
+        case 'SADDLE': {
+          const ordinal = turnOrdinal(updated);
+          let saddled = false;
+          for (const zone of battlefieldKeys(updated)) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (c.instanceId !== mut.cardId || (mut.enteredAt != null && c.enteredAt != null && c.enteredAt !== mut.enteredAt)) return c;
+              saddled = true;
+              const before = c.saddledTurn === ordinal ? c.saddledBy || [] : [];
+              return { ...c, saddledTurn: ordinal, saddledBy: [...new Set([...before, ...(mut.by || [])])] };
+            });
+          }
+          logs.push(saddled ? `"${mut.sourceName || 'A Mount'}" becomes saddled until end of turn.`
+            : `"${mut.sourceName || 'A Mount'}" is no longer on the battlefield and does not become saddled.`);
+          break;
+        }
+
         case 'BECOME_CREATURE': {
           const idSet = new Set(mut.cardIds || []);
           for (const zone of battlefieldKeys(updated)) {

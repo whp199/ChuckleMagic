@@ -324,6 +324,14 @@ export default function CardWidget({
             EARTHBENT
           </div>
         )}
+        {/* EDHREC cluster 236 — a saddled Mount (cleared at cleanup, engine/temporary.js). */}
+        {zone==='battlefield'&&card.saddledTurn!=null&&(
+          <div data-saddled={(card.saddledBy||[]).length} title={`Saddled until end of turn${card.saddledBy?.length?` (by ${card.saddledBy.length} creature${card.saddledBy.length===1?'':'s'})`:''}.`}
+            style={{position:'absolute',left:4,bottom:(card.monstrous?16:0)+(card.earthbentOf?16:0)+24,padding:'1px 5px',borderRadius:6,background:'rgba(40,24,8,.95)',
+              border:'1px solid #d97706',color:'#fde68a',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
+            SADDLED
+          </div>
+        )}
         {/* EDHREC cluster 223 — a soulbond pair. */}
         {zone==='battlefield'&&card.pairedWith&&(
           <div data-paired={card.pairedWith.id} title="Paired (soulbond): the pair's grants apply to both creatures while you control both."

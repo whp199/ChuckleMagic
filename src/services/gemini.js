@@ -715,6 +715,8 @@ ${(() => {
           (costNeeds(ability, card).length > 0 ? ' (this cost requires choosing cards — see costChoices)' : '') + aimHint +
           (ability.activationGrant ? ` (granted by "${ability.activationGrant.sourceName}")` : '') +
           ((ability.costs || []).some(c => c.kind === 'untap') ? ' ({Q} is the untap symbol: the permanent must be tapped, and untaps to pay it)' : '') +
+          // EDHREC cluster 236 — saddle is a sorcery, and pays off in the attack after it.
+          (ability.keyword === 'saddle' ? ' (saddle only in your main phase with an empty stack, before you attack with it; the tapped creatures cannot attack)' : '') +
           spendingHint
         );
       });
