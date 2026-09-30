@@ -10,15 +10,14 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.46.0 — Elements and Encores** adds buyback, monstrosity, the
-Avatar bending actions (earthbend, airbend, firebending and waterbend costs),
-blitz and encore — about 250 cards whose keywords were unread before
-([release notes](docs/milestones/elements-and-encores-0460.md)).
+Version **0.47.0 — Bonds and Bites** adds reconfigure, modular's counters,
+devour, disturb and soulbond, and makes your own attached Equipment's
+abilities usable from the table
+([release notes](docs/milestones/bonds-and-bites-0470.md)).
 
-Version 0.45.0 — Masks and Madness brought face-down creatures (morph,
-megamorph and disguise), manifest, manifest dread and cloak, madness, foretell
-and plot, with hidden information kept from every other seat
-([release notes](docs/milestones/masks-and-madness-0450.md)).
+Version 0.46.0 — Elements and Encores brought buyback, monstrosity, the
+Avatar bending actions, blitz and encore
+([release notes](docs/milestones/elements-and-encores-0460.md)).
 
 Version 0.44.0 — Terms and Timing brought Braids' shared-type sacrifice
 choices, boast limits and Birgi's second use, Terror of the Peaks' targeting
@@ -32,9 +31,9 @@ counters, activated abilities, spell sentences, and graveyard and equip permissi
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.46.0 includes Commander rules clusters 109–218, the card menu, the
+Version 0.47.0 includes Commander rules clusters 109–223, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/elements-and-encores-0460.md).
+in-app updater. See the [release notes](docs/milestones/bonds-and-bites-0470.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

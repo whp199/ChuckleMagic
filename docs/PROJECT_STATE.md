@@ -1,5 +1,25 @@
 # ChuckleMagic — Project State
 
+**Release 0.47.0 — Bonds and Bites (2026-09-30).** [The release
+notes](milestones/bonds-and-bites-0470.md): clusters 219 (reconfigure, and
+interactive own attachments), 220 (modular's death trigger), 221 (devour),
+222 (disturb and self-exiling back faces) and 223 (soulbond). Validation:
+13,360 passing tests plus one expected failure across 750 files. All five
+browser flows pass; every cluster's four-seat Practice game passed with zero
+stalls or validator refusals. Lint has no errors and two existing hook
+warnings; build and included-precon checks pass. All four coverage
+comparisons have no card or ability regressions. The fixed top 1,000 has
+988/1,000 executable buckets and 1,808/1,823 served rows; the top 3,000 has
+2,661/3,000 and 5,249/5,912; the presets 546/553 and 986/993; the supplied
+corpus 298/310 and 546/584. Publication status is in
+release/STATUS-0.47.0.md.
+
+Continue with five clusters per release; the next batch is 224–228. The
+whole-pool keyword survey is nearly exhausted (cipher is the last wholly
+unread keyword), so select by mechanism from the top-3,000/top-5,000 dead
+rows (`coverage-report --top 5000 --dead-rows`). Arbitrary legal Commander
+deck support remains in progress.
+
 **Development checkpoint after 0.46.0: cluster 223 — soulbond
 (2026-09-30).** [The milestone](milestones/edhrec-soulbond-223.md): soulbond
 pairs a creature with another unpaired creature as either enters (the human
