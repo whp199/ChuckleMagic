@@ -82,6 +82,7 @@ import {SUSPEND_LINE,SUSPEND_GRAVEYARD_LINE} from './suspend';
 import {faceDownKeywordLine} from './faceDown';
 import {madnessLine} from './madness';
 import {foretellLine} from './foretell';
+import {plotLine,PLOT_DISCOUNT_LINE} from './plot';
 import {GRAVEYARD_COLLECT_LINE} from './graveyardCollectorShape';
 import {commanderIdentity} from './commandZone';
 import {borrowedArtifactShape, borrowedArtifactSpec, activeBorrowedAbilities} from './borrowedAbilities';
@@ -6342,6 +6343,8 @@ export const castableFromExile = (card, state, controller) => {
   if (p.onlyIfNoSpellsCastThisTurn && (state?.spellsCastThisTurn?.[asSeat(p.by, 'ai')]?.all || 0) > 0) return false;
   // EDHREC cluster 119 — warp's "on a later turn": not the turn it was exiled.
   if (Number.isFinite(p.notBeforeTurn) && turnOrdinal(state) < p.notBeforeTurn) return false;
+  // EDHREC cluster 213 — a plotted card is cast as a sorcery, whatever its type.
+  if (p.sorceryOnly && !(state?.activePlayer === controller && ['main1', 'main2'].includes(state?.currentPhase) && !(state?.stack || []).length)) return false;
   // 0.7.21 ZJ — the stamp names its zone. A graveyard window (Emry) is live
   // only while the card is in a GRAVEYARD; every older stamp names none and
   // keeps meaning exile, so nothing that existed before reads differently.
@@ -7817,6 +7820,8 @@ export const parseEffectAtoms = (right) => {
   // Add an amount of mana of that color equal to …", Nykthos and Three Tree
   // City): matched whole before the sentence split would part them.
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
+  // EDHREC cluster 213 — "exile target spell. It becomes plotted." (Aven Interrupter).
+  if (/^exile target spell\. It becomes plotted\.?$/i.test(wholeText)) return [{ kind: 'exileTarget', target: 'spell', plotted: true, raw: wholeText }];
   // EDHREC cluster 212 — "<effect>. If this spell was cast from exile (was
   // foretold), <effect> instead." (Delayed Blast Fireball): the rider in
   // place of the effect when the cast came that way, else the effect.
@@ -9540,6 +9545,10 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 212 — "Foretell {1}{U}": the special action from the hand
   // and the later cast from exile (engine/foretell.js).
   if(foretellLine(clause))return {...base,kind:'property',keyword:'foretell',effects:[],confidence:'exact'};
+  // EDHREC cluster 213 — "Plot {3}{G}": the special action and the free later cast (engine/plot.js).
+  if(plotLine(clause))return {...base,kind:'property',keyword:'plot',effects:[],confidence:'exact'};
+  // Doc Aurlock: "Plotting cards from your hand costs {2} less" — read by the plot payment.
+  if(PLOT_DISCOUNT_LINE.test(clause.trim()))return {...base,kind:'property',property:'plotDiscount',effects:[],confidence:'exact'};
   const graveyardArrival=graveyardTriggerAbility(clause,card);
   if(graveyardArrival)return {...base,...graveyardArrival};
   // EDHREC cluster 127 — "When Kozilek is put into a graveyard from anywhere,
@@ -16789,6 +16798,11 @@ export const toMutations = (ability, ctx = {}) => {
         if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: e.kind === 'destroy' ? 'graveyard' : 'exile', ...(e.kind==='destroy'?{destroy:true}:{}) });
         if (targetId && e.castWindow) out.push({ type: 'GRANT_EXILED_CAST', cardId: targetId, controller,
           sourceName: sourceCard?.name, ...e.castWindow });
+        // EDHREC cluster 213 — Aven Interrupter: the exiled spell becomes plotted.
+        if (targetId && e.plotted && state) {
+          const spell = (state.stack || []).find(i => i.instanceId === targetId || i.card?.instanceId === targetId);
+          if (spell?.card && !spell.card.isCopy) out.push({ type: 'GRANT_EXILED_CAST', cardId: spell.card.instanceId, plotted: true, sourceName: sourceCard?.name });
+        }
         break;
       case 'destroyOrExileType': {
         const victim=state && allOf(state,'Battlefield').find(c=>c.instanceId===targetId);

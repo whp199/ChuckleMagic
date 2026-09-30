@@ -2,13 +2,14 @@
 // menu's Cast face down and Turn face up, the face-down badge each seat may
 // see, an AI seat's face-down cast and special action, manifest for another
 // seat, the human's manifest dread choice, madness through a real discard,
-// foretell from the menu and a foretold cast, and capture across all of them.
+// foretell from the menu and a foretold cast, plot and a plotted free cast,
+// and capture across all of them.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster209';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'face-down-209-213', fixtures: ['edhrec-facedown-209', 'edhrec-manifest-210', 'edhrec-madness-211', 'edhrec-foretell-212'] });
+const t = await openTable({ scenario: 'face-down-209-213', fixtures: ['edhrec-facedown-209', 'edhrec-manifest-210', 'edhrec-madness-211', 'edhrec-foretell-212', 'edhrec-plot-213'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const text = () => t.cdp.evaluate('return document.body.innerText;');
@@ -135,4 +136,23 @@ try {
   assert.equal(s.ai2Battlefield.length, 0, 'the wipe destroyed the opponent\'s creature');
   assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 3, 'paid the foretell cost {1}{W}{W}');
   console.log('PASS 212: the menu foretells Doomskar for {2}, face down and unnamed; a later turn casts it from the ghost hand for {1}{W}{W}.');
+
+  // 213 — Plot Railway Brawler from the card menu for {3}{G} (face up, at
+  // sorcery speed); on a later turn the plotted Brawler is cast free.
+  await t.load({ hand: ['Railway Brawler'], battlefield: ['Forest', 'Forest', 'Forest', 'Forest'], library: Array(8).fill('Forest') }, { phase: 'main1' });
+  await clickHand('Railway Brawler'); await press('btn-plot-');
+  await t.progress(`s.playerExile.length===1&&!s.playerHand.length`, 'plotted');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerExile[0].castPermission.plotted, true);
+  assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 4, 'plot paid {3}{G}');
+  await restore('plotted');
+  await t.load({ battlefield: ['Forest'], exile: [{ name: 'Railway Brawler', castPermission: { by: 'player', free: true, plotted: true, sorceryOnly: true, notBeforeTurn: 0, sourceName: 'Plot' } }],
+    library: Array(8).fill('Forest') }, { phase: 'main1' });
+  await t.cdp.until(`return [...document.querySelectorAll('.hand-fan-card')].some(e=>e.textContent.includes('Railway Brawler'));`, 5000, 'the plotted card in the ghost hand');
+  await shot('213-plotted-ghost');
+  await t.act("cast('Railway Brawler')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Railway Brawler')`, 'the plotted Brawler resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 0, 'cast without paying its mana cost');
+  console.log('PASS 213: the menu plots Railway Brawler for {3}{G}; on a later turn it is cast from the ghost hand without paying its mana cost.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

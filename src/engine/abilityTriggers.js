@@ -75,6 +75,8 @@ const EVENT_PATTERNS = [
   // EDHREC cluster 209 — "When this creature is turned face up" (morph,
   // disguise, manifest) and "Whenever a permanent you control is turned face up".
   [/\bis turned face up\b/i,'turnedFaceUp'],
+  // EDHREC cluster 213 — "When this card becomes plotted" (engine/plot.js).
+  [/^when this card becomes plotted$/i,'plotted'],
   [/\bexploits a creature\b/i,'exploited'],
   [/\bbecomes level \d+\b/i,'classLevel'],
   [/\bbecomes untapped\b/i, 'untapped'],

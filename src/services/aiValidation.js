@@ -26,6 +26,7 @@ import { canTarget } from '../engine/targeting';
 import { faceDownCastOf, faceDownObject, faceUpOptions } from '../engine/faceDown';
 import { turnFaceUpError } from '../engine/faceDownAction';
 import { foretellActionError } from '../engine/foretell';
+import { plotActionError } from '../engine/plot';
 import { compiledSpellTargetSpec, dashCostOf, warpCostOf, pitchOf, pitchConditionHolds, pitchDescription, evokeCostOf } from '../engine/abilities';
 import { giftOf, giftRecipients } from '../engine/gift';
 // EDHREC — the fight spell's two announced targets (engine/fight.js).
@@ -866,6 +867,12 @@ export const validateAiAction = (state, action) => {
     }
     // EDHREC cluster 212 — foretell a card from the AI's hand (its turn only);
     // mana is enforced by the applier, as for SUSPEND_CARD.
+    // EDHREC cluster 213 — plot a card from the AI's hand (sorcery speed).
+    case 'PLOT_CARD': {
+      const card=(state.aiHand||[]).find(c=>c.instanceId===action.cardId);
+      const reason=plotActionError(state,card,'ai');
+      return reason?{ok:false,action,reason:`PLOT_CARD: ${reason}`}:{ok:true,action:{type:'PLOT_CARD',cardId:card.instanceId}};
+    }
     case 'FORETELL_CARD': {
       const card=(state.aiHand||[]).find(c=>c.instanceId===action.cardId);
       const reason=foretellActionError(state,card,'ai');

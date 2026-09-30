@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.44.0: cluster 213 — plot
+(2026-09-30).** [The milestone](milestones/edhrec-plot-213.md): plot is a
+sorcery-speed special action on every seat and the plotted card is cast free,
+as a sorcery, on a later turn; "When this card becomes plotted", Aven
+Interrupter and Doc Aurlock are served. Top 3,000: 2,657/3,000 and
+5,233/5,909. 13,251 passing tests plus one expected failure across 740 files;
+the browser drive and a four-seat Practice game (133 seconds) pass with zero
+stalls or validator refusals. Next: release 0.45.0.
+
 **Development checkpoint after 0.44.0: cluster 212 — foretell
 (2026-09-30).** [The milestone](milestones/edhrec-foretell-212.md): foretell
 is a special action on every seat ({2}, face down in exile, hidden from other

@@ -32,6 +32,7 @@ import {suspendFromHand,suspendActionError,suspendPayment,suspendPaymentContext}
 import {faceDownCastOf,faceDownObject,faceUpOptions,FACE_DOWN_CAST_COST} from '../engine/faceDown';
 import {turnFaceUp,turnFaceUpError,payableFaceUpOptions,turnFaceUpPayment} from '../engine/faceDownAction';
 import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COST} from '../engine/foretell';
+import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import CardWidget from './CardWidget';
@@ -6765,6 +6766,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if(manaPayment.suspend){handlePlayerSuspend(card,paymentSolution);return;}
     if(manaPayment.faceUp){handlePlayerTurnFaceUp(card,paymentSolution,manaPayment.faceUp);return;}
     if(manaPayment.foretell){handlePlayerForetell(card,paymentSolution);return;}
+    if(manaPayment.plot){handlePlayerPlot(card,paymentSolution);return;}
     // The modal serves both casting and ability activation (0.3.0 R2); an
     // `ability` on the request means the mana is paying an activation cost.
     if (ability) {
@@ -6947,6 +6949,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     recordHistory();
     setGameState(prev => {
       const result = foretellFromHand(prev, card.instanceId, 'player', { payment, tokensData });
+      return result.ok ? result.state : { ...prev, logHistory: [...prev.logHistory, `[Rules] ${result.reason}`] };
+    });
+  };
+  // EDHREC cluster 213 — plot: the suspend shape at the plot cost.
+  const handlePlayerPlot = (card, manualPayment = null) => {
+    const live = gameStateRef.current || gameState;
+    const reason = plotActionError(live, card, 'player');
+    if (reason) { notifyRule(reason); return; }
+    const payment = manualPayment || plotPayment(live, card, 'player');
+    if (!payment?.ok) { setManaPayment({ card, cost: plotCostFor(live, card, 'player'), plot: true, reasonHint: payment?.reason }); return; }
+    recordHistory();
+    setGameState(prev => {
+      const result = plotFromHand(prev, card.instanceId, 'player', { payment, tokensData });
       return result.ok ? result.state : { ...prev, logHistory: [...prev.logHistory, `[Rules] ${result.reason}`] };
     });
   };
@@ -10320,6 +10335,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       castFaceDown: (name) => handlePlayerCastFaceDown(find(name,'playerHand')),
       // EDHREC cluster 212 — foretell by name, through the Foretell item's handler.
       foretell: (name) => handlePlayerForetell(find(name,'playerHand')),
+      plot: (name) => handlePlayerPlot(find(name,'playerHand')),
       turnFaceUp: (name, kind = null) => {
         const field = gameStateRef.current?.playerBattlefield || [];
         const hit = field.find(c => c.instanceId === name || c.faceDownFront?.name?.toLowerCase() === String(name).toLowerCase());
@@ -11904,6 +11920,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           onCycle={ghostZone ? undefined : handlePlayerCycle}
                           onSuspend={ghostZone ? undefined : handlePlayerSuspend}
                           onForetell={ghostZone ? undefined : handlePlayerForetell}
+                          onPlot={ghostZone ? undefined : handlePlayerPlot}
                           zone="hand"
                           seat="player"
                           menuContext={laneHandlers.menuContext}
@@ -13055,11 +13072,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       {manaPayment && (
         <ManaPaymentModal
           card={manaPayment.card}
-          actionLabel={manaPayment.suspend?'Suspend':manaPayment.foretell?'Foretell':manaPayment.faceUp?'Turn face up':manaPayment.ability ? 'Activate' : 'Cast'}
+          actionLabel={manaPayment.suspend?'Suspend':manaPayment.foretell?'Foretell':manaPayment.plot?'Plot':manaPayment.faceUp?'Turn face up':manaPayment.ability ? 'Activate' : 'Cast'}
           baseCost={manaPayment.cost}
           pool={playerManaPool}
           sources={manaPayment.ability?manaSourcesFor(playerBattlefield,manaPayment.ability,manaPayment.card):playerBattlefield}
-          solveCtx={manaPayment.suspend||manaPayment.faceUp||manaPayment.foretell?suspendPaymentContext(gameState,'player'):playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
+          solveCtx={manaPayment.suspend||manaPayment.faceUp||manaPayment.foretell||manaPayment.plot?suspendPaymentContext(gameState,'player'):playerSolveCtx(undefined, manaPayment?.ability?null:manaPayment?.card,manaPayment?.ability?manaPayment.card:null,manaPayment.addlChoice,manaPayment.ability)}
           reasonHint={manaPayment.reasonHint}
           onConfirm={handleManaPaymentConfirm}
           onCancel={() => setManaPayment(null)}

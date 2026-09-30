@@ -3413,6 +3413,13 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             }
           };
         }
+        // EDHREC cluster 213 — Aven Interrupter: exile target spell; it becomes plotted.
+        if (targetedAbility.effects?.length === 1 && targetedAbility.effects[0].kind === 'exileTarget' && targetedAbility.effects[0].plotted) {
+          const muts = toMutations(targetedAbility, { controller, sourceCard: original, targetId: spellItem.instanceId, state });
+          const popped = popStack(state);
+          return { handled: true, state: applyMutations({ ...popped, logHistory: [...popped.logHistory,
+            `[Trigger] "${original.name}" exiles "${spellItem.card.name}"; it becomes plotted.`] }, muts, controller, { ...ctx, resolvingCard: card }) };
+        }
         if (!soleCopySpell(targetedAbility)) return { handled: false };
         return resolveCopySpell({
           state, item, ability: targetedAbility, spellItem, controller, ctx, popStack, card, sourceCard: original,

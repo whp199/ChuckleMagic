@@ -1625,6 +1625,14 @@ export const EVENT_CATALOG = {
     fallbackRules: (card) => card.rulesText || `end step trigger of ${card.name}.`,
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} end-step trigger(s) pushed onto the Stack.`
   },
+  // EDHREC cluster 213 — "When this card becomes plotted" (Pyretic Charge):
+  // only the plotted card listens, from exile.
+  plotted: {
+    mode: 'subject', forceStack: true, patterns: [/when this card becomes plotted/i],
+    idSuffix: '_plot_trigger', stackName: card => `${card.name} Plot Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: names => `[Plot] ${names.map(n => `"${n}"`).join(', ')} trigger(s) pushed onto the Stack.`
+  },
   // EDHREC cluster 209 — "When this creature is turned face up" (morph,
   // megamorph, disguise; engine/faceDownAction.js) and "Whenever a permanent
   // you control is turned face up" (Secret Plans, Trail of Mystery). Turning

@@ -5,6 +5,7 @@ import {suspendActionError,suspendPayment} from './suspendAction';
 import {isFaceDownObject} from './faceDown';
 import {turnFaceUpError,payableFaceUpOptions} from './faceDownAction';
 import {foretellActionError,foretellPayment} from './foretell';
+import {plotActionError,plotPayment} from './plot';
 // Priority — who may act, and what happens when nobody wants to.
 //
 // 0.4.0 W2. Until now `rules.js` said it outright: "We don't model full
@@ -342,6 +343,13 @@ export const respondableOptions = (state, side, { firstOnly = false, anySpeed = 
   for(const card of castable){
     if(!suspendActionError(state,card,side)&&suspendPayment(state,card,side)?.ok){
       (found.specialActions||=[]).push({type:'SUSPEND_CARD',card});
+      if(firstOnly)return found;
+    }
+  }
+  // EDHREC cluster 213 — plotting a card from the hand, at sorcery speed.
+  for(const card of state[z.hand]||[]){
+    if(!plotActionError(state,card,side)&&plotPayment(state,card,side)?.ok){
+      (found.specialActions||=[]).push({type:'PLOT_CARD',card});
       if(firstOnly)return found;
     }
   }

@@ -37,6 +37,7 @@ import { suspendActionError } from '../engine/suspendAction';
 import { faceDownCastOf, faceDownObject, faceUpOptions, FACE_DOWN_CAST_COST } from '../engine/faceDown';
 import { turnFaceUpError } from '../engine/faceDownAction';
 import { foretellCostOf, foretellActionError, FORETELL_ACTION_COST } from '../engine/foretell';
+import { plotCostOf, plotActionError } from '../engine/plot';
 import { modalLandFaces } from '../engine/modalFaces';
 import { castFaceOf, faceForCast, faceChoicesOf, castZoneWord } from '../engine/castFaces';
 import { canCastFromTop } from '../engine/libraryCasting';
@@ -252,6 +253,15 @@ const handSections = (state, card, ctx) => {
           key: 'foretell', domId: `btn-foretell-${id}`, icon: 'faceDown', label: 'Foretell',
           detail: `${FORETELL_ACTION_COST} now — cast it on a later turn for ${foretell}`, title: `Foretell — ${FORETELL_ACTION_COST}; later ${foretell}`,
           action: { type: 'foretell' }, reason: sandbox ? null : foretellActionError(state, card, seat)
+        });
+      }
+      // EDHREC cluster 213 — plot: pay its plot cost and exile it, as a sorcery.
+      const plot = plotCostOf(card);
+      if (plot) {
+        abilities.push({
+          key: 'plot', domId: `btn-plot-${id}`, icon: 'suspend', label: 'Plot',
+          detail: `${plot} now — cast it free on a later turn, as a sorcery`, title: `Plot — ${plot}`,
+          action: { type: 'plot' }, reason: sandbox ? null : plotActionError(state, card, seat)
         });
       }
       const suspend = suspendCost(card);

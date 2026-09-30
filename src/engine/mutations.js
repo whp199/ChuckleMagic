@@ -3823,6 +3823,17 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const key = seatsOf(updated).map(s => zoneKey(s, 'Exile'))
             .find(k => (updated[k] || []).some(c => c.instanceId === mut.cardId));
           if (!key) break;
+          // EDHREC cluster 213 — "It becomes plotted" (Aven Interrupter): its
+          // OWNER may cast it free, as a sorcery, on a later turn.
+          if (mut.plotted) {
+            const owner = parseZoneKey(key).seat;
+            // The permission engine/plot.js stamps (plottedPermission), written here
+            // to keep mutations.js free of that module.
+            updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? { ...c, castPermission: { by: owner, free: true, plotted: true, sorceryOnly: true,
+              notBeforeTurn: turnOrdinal(updated) + 1, sourceName: 'Plot' } } : c);
+            logs.push(`The exiled card becomes plotted: ${labelFor(owner)} may cast it without paying its mana cost, as a sorcery, on a later turn.`);
+            break;
+          }
           // EDHREC cluster 119 — warp's permission: for as long as the card
           // stays exiled, from the NEXT turn on ("on a later turn").
           const whileExiled = mut.duration === 'whileExiled';

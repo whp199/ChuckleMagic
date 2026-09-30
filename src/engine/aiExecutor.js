@@ -11,6 +11,7 @@ import {suspendFromHand} from './suspendAction';
 import {faceDownCastOf,faceDownObject,FACE_DOWN_CAST_COST} from './faceDown';
 import {turnFaceUp} from './faceDownAction';
 import {foretellFromHand} from './foretell';
+import {plotFromHand} from './plot';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
@@ -258,6 +259,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
       break;
     }
     // EDHREC cluster 212 — foretell (engine/foretell.js).
+    // EDHREC cluster 213 — plot (engine/plot.js).
+    case 'PLOT_CARD': {
+      const result=plotFromHand({...updated,logHistory:[]},action.cardId,'ai',{tokensData});
+      if(result.ok){updated=result.state;logs.push(...updated.logHistory);}
+      else logs.push(`[Validator] Blocked AI plot: ${result.reason}`);
+      break;
+    }
     case 'FORETELL_CARD': {
       const result=foretellFromHand({...updated,logHistory:[]},action.cardId,'ai',{tokensData});
       if(result.ok){updated=result.state;logs.push(...updated.logHistory);}

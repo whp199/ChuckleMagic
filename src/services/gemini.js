@@ -76,6 +76,7 @@ import { seatOfPermanent } from '../engine/seats';
 import { faceDownCastOf, faceUpOptions } from '../engine/faceDown';
 import { madnessCostOf } from '../engine/madness';
 import { foretellActionError, foretellCostOf } from '../engine/foretell';
+import { plotActionError, plotCostFor } from '../engine/plot';
 import {groupedSpellTargets} from '../engine/groupedTargets';
 import { legalPlayerTargets } from '../engine/playerProtection';
 import {zoneTargetCandidates} from '../engine/zoneTargets';
@@ -769,6 +770,10 @@ ${(() => {
  // EDHREC cluster 212 — foretell: a special action during your own turn.
  const rows=(aiHand||[]).filter(card=>!foretellActionError(gameState,card,'ai')).map(card=>`[ID: ${card.instanceId}] "${card.name}": foretell cost ${foretellCostOf(card)} (mana cost ${card.manaCost||'none'}).`);
  return rows.length?'\n-- CARDS YOU CAN FORETELL --\n'+rows.join('\n')+'\nUse FORETELL_CARD with cardId to pay {2} and exile it face down now (a special action during your turn; opponents do not learn what it is). From your next turn on you may cast it from exile for its foretell cost with CAST_SPELL and the same ID.':'';
+})()}${(() => {
+ // EDHREC cluster 213 — plot: a special action at sorcery speed.
+ const rows=(aiHand||[]).filter(card=>!plotActionError(gameState,card,'ai')).map(card=>`[ID: ${card.instanceId}] "${card.name}": plot cost ${formatManaCost(plotCostFor(gameState,card,'ai'))} (mana cost ${card.manaCost||'none'}).`);
+ return rows.length?'\n-- CARDS YOU CAN PLOT --\n'+rows.join('\n')+'\nUse PLOT_CARD with cardId to pay the plot cost and exile it face up now (a special action at sorcery speed). From your next turn on you may cast it from exile WITHOUT paying its mana cost with CAST_SPELL and the same ID, but only in your main phase with an empty stack.':'';
 })()}${(() => {
   // EDHREC cluster 114 — a split card in hand is cast as ONE half, for that
   // half's cost and with that half's targets; the model names it.
@@ -1526,7 +1531,9 @@ export const KNOWN_ACTION_TYPES = new Set([
   // EDHREC cluster 209 — the face-up special action (engine/faceDownAction.js).
   'TURN_FACE_UP',
   // EDHREC cluster 212 — foretell (engine/foretell.js).
-  'FORETELL_CARD'
+  'FORETELL_CARD',
+  // EDHREC cluster 213 — plot (engine/plot.js).
+  'PLOT_CARD'
 ]);
 
 /**

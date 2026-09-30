@@ -26,6 +26,7 @@ export default function CardWidget({
   onSuspend,
   onTurnFaceUp,
   onForetell,
+  onPlot,
   landPlayOnly = false,
   canPlayLand = true,
   zone = 'battlefield',
@@ -75,7 +76,7 @@ export default function CardWidget({
   // activation handler) is dropped rather than drawn dead.
   const handlerFor = {
     cast: onClick, cast_face: onClick, cast_face_down: onClick, turn_face_up: onTurnFaceUp, play_land: onClick, play_land_back: onClick, attack: onClick, block: onClick,
-    hand_ability: onCycle, suspend: onSuspend, foretell: onForetell, flip: true, tap: onTapToggle,
+    hand_ability: onCycle, suspend: onSuspend, foretell: onForetell, plot: onPlot, flip: true, tap: onTapToggle,
     activate: onActivateAbility, counter_add: onAddCounter, counter_remove: onRemoveCounter,
     move: onMoveToZone, discard: onMoveToZone
   };
@@ -122,6 +123,7 @@ export default function CardWidget({
       case 'hand_ability': onCycle?.(card, { index: a.index, id: a.id }); break;
       case 'suspend': onSuspend?.(card); break;
       case 'foretell': onForetell?.(card); break;
+      case 'plot': onPlot?.(card); break;
       case 'flip': setFlipped(f => !f); break;
       case 'tap': onTapToggle?.(instanceId); break;
       case 'activate': onActivateAbility?.(card, { index: a.index, id: a.id }); break;

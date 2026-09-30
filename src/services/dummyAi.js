@@ -46,6 +46,7 @@ import { castableFromExile, castCostUnderPermission, dashCostOf, warpCostOf, pit
 import { faceDownCastOf, faceDownObject, isFaceDownObject, FACE_DOWN_CAST_COST } from '../engine/faceDown';
 import { turnFaceUpError, payableFaceUpOptions } from '../engine/faceDownAction';
 import { foretellActionError, foretellPayment } from '../engine/foretell';
+import { plotActionError, plotPayment } from '../engine/plot';
 import { chargeCountersOf, stationThresholds } from '../engine/station';
 import { spellManaValue } from '../engine/delayedMana';
 import { liveAttackLimits, attackLimitError } from '../engine/combatLimits';
@@ -1551,6 +1552,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // EDHREC cluster 212 — with nothing to cast, foretell a card for a later turn.
       const told=aiHand.find(c=>!foretellActionError(gameState,c,'ai')&&foretellPayment(gameState,c,'ai')?.ok);
       if(told)return {thoughtProcess:`Foretelling ${told.name}.`,dialogue:'',actions:[...actions,{type:'FORETELL_CARD',cardId:told.instanceId}]};
+      // EDHREC cluster 213 — and plot a card to cast for free on a later turn.
+      const plot=aiHand.find(c=>!plotActionError(gameState,c,'ai')&&plotPayment(gameState,c,'ai')?.ok);
+      if(plot)return {thoughtProcess:`Plotting ${plot.name}.`,dialogue:'',actions:[...actions,{type:'PLOT_CARD',cardId:plot.instanceId}]};
     }
     // 3. Use an activated ability (0.3.0 R3). Only when nothing was cast —
     // both pause the queue on the stack, so one per decision cycle.
@@ -1804,7 +1808,7 @@ export const generateDummyResponse = (gameState) => {
 
   const options = respondableOptions(gameState, 'ai');
   // EDHREC cluster 212 — foretelling is a main-phase plan (below), not a response.
-  const responseActions=(options.specialActions||[]).filter(o=>o.type!=='FORETELL_CARD');
+  const responseActions=(options.specialActions||[]).filter(o=>o.type!=='FORETELL_CARD'&&o.type!=='PLOT_CARD');
   if(responseActions.length){
     const option=responseActions[0];
     return {thoughtProcess:option.type==='TURN_FACE_UP'?`Turning ${option.card.faceDownFront?.name||'a face-down creature'} face up.`:`Suspending ${option.card.name}.`,dialogue:'',
