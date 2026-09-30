@@ -1,0 +1,465 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Lunarch Veteran // Luminous Phantom",
+      "typeLine": "Creature — Human Cleric",
+      "rulesText": "Whenever another creature you control enters, you gain 1 life.\nDisturb {1}{W} (You may cast this card from your graveyard transformed for its disturb cost.)",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Transform",
+        "Disturb"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "Flying\nWhenever another creature you control leaves the battlefield, you gain 1 life.\nIf Luminous Phantom would be put into a graveyard from anywhere, exile it instead.",
+      "cardFaces": [
+        {
+          "name": "Lunarch Veteran",
+          "keywords": [
+            "Transform",
+            "Disturb"
+          ],
+          "typeLine": "Creature — Human Cleric",
+          "rulesText": "Whenever another creature you control enters, you gain 1 life.\nDisturb {1}{W} (You may cast this card from your graveyard transformed for its disturb cost.)",
+          "manaCost": "{W}",
+          "colors": [
+            "W"
+          ],
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Luminous Phantom",
+          "keywords": [
+            "Flying",
+            "Transform"
+          ],
+          "typeLine": "Creature — Spirit Cleric",
+          "rulesText": "Flying\nWhenever another creature you control leaves the battlefield, you gain 1 life.\nIf Luminous Phantom would be put into a graveyard from anywhere, exile it instead.",
+          "manaCost": "",
+          "colors": [
+            "W"
+          ],
+          "power": "1",
+          "toughness": "1"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Malevolent Hermit // Benevolent Geist",
+      "typeLine": "Creature — Human Wizard",
+      "rulesText": "{U}, Sacrifice this creature: Counter target noncreature spell unless its controller pays {3}.\nDisturb {2}{U} (You may cast this card from your graveyard transformed for its disturb cost.)",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Transform",
+        "Disturb"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "transform",
+      "backRulesText": "Flying\nNoncreature spells you control can't be countered.\nIf Benevolent Geist would be put into a graveyard from anywhere, exile it instead.",
+      "cardFaces": [
+        {
+          "name": "Malevolent Hermit",
+          "keywords": [
+            "Transform",
+            "Disturb"
+          ],
+          "typeLine": "Creature — Human Wizard",
+          "rulesText": "{U}, Sacrifice this creature: Counter target noncreature spell unless its controller pays {3}.\nDisturb {2}{U} (You may cast this card from your graveyard transformed for its disturb cost.)",
+          "manaCost": "{1}{U}",
+          "colors": [
+            "U"
+          ],
+          "power": "2",
+          "toughness": "1"
+        },
+        {
+          "name": "Benevolent Geist",
+          "keywords": [
+            "Flying",
+            "Transform"
+          ],
+          "typeLine": "Creature — Spirit Wizard",
+          "rulesText": "Flying\nNoncreature spells you control can't be countered.\nIf Benevolent Geist would be put into a graveyard from anywhere, exile it instead.",
+          "manaCost": "",
+          "colors": [
+            "U"
+          ],
+          "power": "2",
+          "toughness": "2"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Lantern Bearer // Lanterns' Lift",
+      "typeLine": "Creature — Spirit",
+      "rulesText": "Flying\nDisturb {2}{U} (You may cast this card from your graveyard transformed for its disturb cost.)",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Transform",
+        "Disturb"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "transform",
+      "backRulesText": "Enchant creature\nEnchanted creature gets +1/+1 and has flying.\nIf Lanterns' Lift would be put into a graveyard from anywhere, exile it instead.",
+      "cardFaces": [
+        {
+          "name": "Lantern Bearer",
+          "keywords": [
+            "Flying",
+            "Transform",
+            "Disturb"
+          ],
+          "typeLine": "Creature — Spirit",
+          "rulesText": "Flying\nDisturb {2}{U} (You may cast this card from your graveyard transformed for its disturb cost.)",
+          "manaCost": "{U}",
+          "colors": [
+            "U"
+          ],
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Lanterns' Lift",
+          "keywords": [
+            "Flying",
+            "Transform",
+            "Enchant"
+          ],
+          "typeLine": "Enchantment — Aura",
+          "rulesText": "Enchant creature\nEnchanted creature gets +1/+1 and has flying.\nIf Lanterns' Lift would be put into a graveyard from anywhere, exile it instead.",
+          "manaCost": "",
+          "colors": [
+            "U"
+          ]
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Twinblade Geist // Twinblade Invocation",
+      "typeLine": "Creature — Spirit Warrior",
+      "rulesText": "Double strike\nDisturb {2}{W} (You may cast this card from your graveyard transformed for its disturb cost.)",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Transform",
+        "Double strike",
+        "Disturb"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "Enchant creature\nEnchanted creature has double strike.\nIf Twinblade Invocation would be put into a graveyard from anywhere, exile it instead.",
+      "cardFaces": [
+        {
+          "name": "Twinblade Geist",
+          "keywords": [
+            "Transform",
+            "Double strike",
+            "Disturb"
+          ],
+          "typeLine": "Creature — Spirit Warrior",
+          "rulesText": "Double strike\nDisturb {2}{W} (You may cast this card from your graveyard transformed for its disturb cost.)",
+          "manaCost": "{1}{W}",
+          "colors": [
+            "W"
+          ],
+          "power": "1",
+          "toughness": "1"
+        },
+        {
+          "name": "Twinblade Invocation",
+          "keywords": [
+            "Transform",
+            "Enchant",
+            "Double strike"
+          ],
+          "typeLine": "Enchantment — Aura",
+          "rulesText": "Enchant creature\nEnchanted creature has double strike.\nIf Twinblade Invocation would be put into a graveyard from anywhere, exile it instead.",
+          "manaCost": "",
+          "colors": [
+            "W"
+          ]
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Baithook Angler // Hook-Haunt Drifter",
+      "typeLine": "Creature — Human Peasant",
+      "rulesText": "Disturb {1}{U} (You may cast this card from your graveyard transformed for its disturb cost.)",
+      "manaCost": "{1}{U}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Transform",
+        "Disturb"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "transform",
+      "backRulesText": "Flying\nIf Hook-Haunt Drifter would be put into a graveyard from anywhere, exile it instead.",
+      "cardFaces": [
+        {
+          "name": "Baithook Angler",
+          "keywords": [
+            "Transform",
+            "Disturb"
+          ],
+          "typeLine": "Creature — Human Peasant",
+          "rulesText": "Disturb {1}{U} (You may cast this card from your graveyard transformed for its disturb cost.)",
+          "manaCost": "{1}{U}",
+          "colors": [
+            "U"
+          ],
+          "power": "2",
+          "toughness": "1"
+        },
+        {
+          "name": "Hook-Haunt Drifter",
+          "keywords": [
+            "Flying",
+            "Transform"
+          ],
+          "typeLine": "Creature — Spirit",
+          "rulesText": "Flying\nIf Hook-Haunt Drifter would be put into a graveyard from anywhere, exile it instead.",
+          "manaCost": "",
+          "colors": [
+            "U"
+          ],
+          "power": "1",
+          "toughness": "2"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Llanowar Elves",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Murder",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target creature.",
+      "manaCost": "{1}{B}{B}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Counterspell",
+      "typeLine": "Instant",
+      "rulesText": "Counter target spell.",
+      "manaCost": "{U}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Doom Blade",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target nonblack creature.",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Cancel",
+      "typeLine": "Instant",
+      "rulesText": "Counter target spell.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

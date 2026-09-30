@@ -7,7 +7,7 @@ import { liveSeats, zoneKey, opponentsOf } from './seats';
 import { computeStatics, hasLostAllAbilities } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { ownerOf } from './ownership';
-import { exileInsteadLine, diesExileLine } from './graveyardReplacementShape';
+import { exileInsteadLine, diesExileLine, selfExileLine } from './graveyardReplacementShape';
 
 export const linesOf = card => String(card?.rulesText || '').split('\n').map(line => line.trim()).filter(Boolean);
 
@@ -25,6 +25,8 @@ export const sourcesIn = (state) => {
         if (exile) out.push({ seat, source, kind: 'exile', ...exile });
         const dies = diesExileLine(line);
         if (dies) out.push({ seat, source, kind: 'dies', ...dies });
+        // EDHREC cluster 222 — a permanent's exile of itself (a disturb back face).
+        if (selfExileLine(line, source)) out.push({ seat, source, kind: 'selfExile' });
       }
     }
   }
@@ -57,6 +59,8 @@ export const exileReplacement = (s, extra = {}) => ({ zone: 'Exile', source: s.s
  */
 export const deathReplacementOf = (state, card, controller, sources = sourcesIn(state)) => {
   if (!card || card.phasedOut || !sources.length) return null;
+  const self = sources.find(s => s.kind === 'selfExile' && s.source.instanceId === card.instanceId);
+  if (self) return { zone: 'Exile', source: card, seat: controller, gain: 0, counter: null, link: false };
   const creature = /\bcreature\b/i.test(effectiveTypeLine(card, computeStatics(state)));
   const dies = creature && sources.find(s => s.kind === 'dies' && opponentsOf(state, s.seat).includes(controller) && !(s.nontoken && card.isToken));
   if (dies) return { zone: 'Exile', source: dies.source, seat: dies.seat, gain: dies.gain || 0, counter: null, link: true };

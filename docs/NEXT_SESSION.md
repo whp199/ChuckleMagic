@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.46.0: cluster 222 — disturb
+(2026-09-30).** [The milestone](milestones/edhrec-disturb-222.md): a disturb
+card is cast from its owner's graveyard as its back face, transformed, for
+its disturb cost, and the back face exiles itself instead of going to a
+graveyard; graveyard ghosts name their way and cost. 13,351 passing tests
+plus one expected failure across 749 files; the browser drive and a
+four-seat Practice game (94 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 223 — soulbond.
+
 **Development checkpoint after 0.46.0: cluster 221 — devour
 (2026-09-30).** [The milestone](milestones/edhrec-devour-221.md): devour is
 an as-enters sacrifice of any number of the controller's creatures (or lands,

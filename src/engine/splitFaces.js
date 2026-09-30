@@ -21,6 +21,7 @@
 // each half as its own candidate. Fuse — both halves at once for both costs —
 // is not offered; a fused card is cast as one half.
 import {spellManaValue} from './delayedMana';
+import {castsDisturbed,disturbFaceOf} from './disturb';
 
 export const physicalOf = card => card?.splitPhysical || card;
 
@@ -82,6 +83,8 @@ export const needsHalfChoice = (card, zone) => card?.castFace == null && castabl
  */
 export const castFaceOf = (card, zone, chosen = card?.chosenHalf) => {
   if (!card || card.castFace != null) return card;
+  // EDHREC cluster 222 — a disturb cast from the graveyard is the back face.
+  if (fromGraveyard(zone) && castsDisturbed(card)) return disturbFaceOf(card);
   const halves = castableHalves(card, zone);
   if (halves.length === 0) return card;
   const index = halves.includes(Number(chosen)) ? Number(chosen) : halves[0];

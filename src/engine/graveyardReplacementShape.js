@@ -31,6 +31,14 @@ export const selfShuffleLine = (line, card) => {
   return !!m && namesSelf(m[1], card) && namesSelf(m[2], card);
 };
 
+// EDHREC cluster 222 — a disturb back face: "If Luminous Phantom would be put
+// into a graveyard from anywhere, exile it instead." Its own line, of itself.
+const SELF_EXILE = /^if (.+?) would be put into a graveyard from anywhere, exile it instead\.?$/i;
+export const selfExileLine = (line, card) => {
+  const m = SELF_EXILE.exec(clean(line));
+  return !!m && !/^a (?:card|creature)\b/i.test(m[1]) && namesSelf(m[1], card);
+};
+
 /**
  * "… would be put into a graveyard from anywhere, exile it instead":
  *   Rest in Peace — "If a card or token would be put into a graveyard from
@@ -98,4 +106,4 @@ export const VOID_PLAY_EFFECT = /^choose an exiled card an opponent owns with an
 
 /** Any line of this family the engine charges — the replacement layer's claim. */
 export const graveyardReplacementLine = (line, card) =>
-  selfShuffleLine(line, card) || !!exileInsteadLine(line) || !!diesExileLine(line);
+  selfShuffleLine(line, card) || selfExileLine(line, card) || !!exileInsteadLine(line) || !!diesExileLine(line);

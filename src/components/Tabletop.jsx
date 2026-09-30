@@ -11878,7 +11878,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // discard) and never count against hand size.
             const fanEntries = [
               ...playerHand.map(card => ({ card, ghostZone: null })),
-              ...ghostHand.map(({ card, zone, landPlay, option, permission }) => ({ card, ghostZone: zone, landPlayOnly:landPlay&&!option&&!permission }))
+              ...ghostHand.map(({ card, zone, landPlay, option, permission }) => ({ card, ghostZone: zone, landPlayOnly:landPlay&&!option&&!permission, option }))
             ];
             if (fanEntries.length === 0) {
               return (
@@ -11889,7 +11889,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             }
             return (
               <div className="hand-fan" style={{ flex: 1, minWidth: 0, gap: fanEntries.length > 8 ? '2px' : '6px' }}>
-                {fanEntries.map(({ card, ghostZone, landPlayOnly }, i) => {
+                {fanEntries.map(({ card, ghostZone, landPlayOnly, option }, i) => {
                   // Gentle Arena arc: middle card upright, edges fan out + dip.
                   const n = fanEntries.length;
                   const center = (n - 1) / 2;
@@ -11935,7 +11935,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             fontSize: '0.5rem', fontWeight: 800, textTransform: 'uppercase',
                             letterSpacing: '0.08em', fontFamily: 'Outfit', whiteSpace: 'nowrap'
                           }}>
-                            {chrome.label}{permissionManaLabel(card.castPermission) ? ` · ${permissionManaLabel(card.castPermission)}` : ''}
+                            {chrome.label}{permissionManaLabel(card.castPermission) ? ` · ${permissionManaLabel(card.castPermission)}`
+                              // EDHREC cluster 222 — a graveyard cast names its way and cost ("Disturb {1}{W}").
+                              : ghostZone === 'graveyard' && option?.keyword && option.cost ? ` · ${option.keyword} ${formatManaCost(option.cost)}` : ''}
                           </div>
                         )}
                         <CardWidget

@@ -650,6 +650,8 @@ const freshOnEntry = (card) => {
     'blitzed', 'blitzHaste', 'blitzDraw', 'blitzId',
     // EDHREC cluster 221 — what this object devoured.
     'devoured',
+    // EDHREC cluster 222 — a disturb cast's stamp belongs to the spell.
+    'castDisturbed',
     // EDHREC cluster 119 — warp, the same way: `warped` is the cast's fact,
     // `warpId` names THIS object for its end-step exile.
     'warped', 'warpId',

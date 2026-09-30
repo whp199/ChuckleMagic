@@ -32,7 +32,7 @@
 
 import { seatsOf, zoneKey, findPermanent, labelFor } from './seats';
 import { shuffle } from '../services/gameEngine';
-import { selfShuffleLine, selfArrivalAbilityOf } from './graveyardReplacementShape';
+import { selfShuffleLine, selfExileLine, selfArrivalAbilityOf } from './graveyardReplacementShape';
 import { linesOf, sourcesAround, exileSourceFor, exileReplacement, deathReplacementOf, replacementStamp } from './graveyardReplacementCore';
 
 export { deathReplacementOf, replacementStamp, deathExileCard } from './graveyardReplacementCore';
@@ -50,6 +50,13 @@ const controllerBefore = (before, id) => findPermanent(before, id)?.seat ||
  */
 export const graveyardReplacementOf = (before, after, card, owner, sources = sourcesAround(before, after)) => {
   if (linesOf(card).some(line => selfShuffleLine(line, card))) return { zone: 'Library', source: card };
+  // EDHREC cluster 222 — the object as it was (a disturb back face on the
+  // battlefield or the stack) exiles itself; the card that arrived is its
+  // front face again, so its own lines no longer say so.
+  const prior = before && (findPermanent(before, card.instanceId)?.card ||
+    (before.stack || []).find(item => item?.card?.instanceId === card.instanceId && !item.card.isCopy)?.card);
+  if ([card, prior].filter(Boolean).some(c => linesOf(c).some(line => selfExileLine(line, c))))
+    return { zone: 'Exile', source: prior || card, seat: owner, gain: 0, counter: null, link: false };
   if (!sources.length) return null;
   const was = before ? findPermanent(before, card.instanceId) : null;
   if (was) {

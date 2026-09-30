@@ -39,6 +39,7 @@ import {hasLandFace} from './modalFaces';
 import {commanderHandShape} from './commanderHandShape';
 import {departureReturnShape} from './departureReturnShape';
 import {EARTHBEND_TARGET} from './earthbend';
+import {disturbCostText} from './disturb';
 import {graveyardTriggerAbility,graveyardArrivalEffect} from './graveyardTriggerShape';
 import {selfArrivalAbilityOf,VOID_PLAY_EFFECT} from './graveyardReplacementShape';
 import {triggerSuppressionOf} from './triggerSuppressionShape';
@@ -6556,13 +6557,17 @@ export const grantedFlashbackSource = (card,state,controller) => {
 };
 
 export const graveyardCastOptions = (card,state=null,controller=null) => {
-  if (!card || /\bland\b/i.test(card.typeLine || '')) return [];
-  const options = [], escape = escapeCostOf(card);
+  if (!card || /\bland\b/i.test(card.typeLine || '') && !card.castDisturbed) return [];
+  const options = [], escape = card.castDisturbed ? null : escapeCostOf(card);
   if (escape) options.push({id:'printed-escape',...escape,alternative:true});
   if (/^retrace\b/im.test(card.rulesText || '')) {
     options.push({id:'printed-retrace',keyword:'retrace',cost:parseManaCost(card.manaCost),exileOnResolve:false,
       additionalCosts:[{kind:'discard',amount:1,filter:'land'}]});
   }
+  // EDHREC cluster 222 — disturb: the back face, transformed, for the disturb
+  // cost (engine/disturb.js); read on the front face whichever is showing.
+  const disturb = disturbCostText(card);
+  if (disturb) options.push({ id: 'printed-disturb', keyword: 'disturb', cost: parseManaCost(disturb), exileOnResolve: false, alternative: true, face: 1 });
   if(canCastSelfFromGraveyard(state,card,controller))options.push({id:'printed-permission',keyword:'its printed permission',cost:parseManaCost(card.manaCost),exileOnResolve:false});
   // EDHREC cluster 113 — aftermath (Dusk // Dawn): the split card's second
   // half is cast from the graveyard for that half's own cost and exiled
@@ -9460,6 +9465,9 @@ const classifyClause = (clause, card, index) => {
   if(EISENHORN_REVEAL.test(clause))return {...base,kind:'triggered',firstDrawReveal:true,trigger:'When you reveal your first drawn instant or sorcery',costs:[],effects:[{kind:'firstDrawToken'}],confidence:'exact'};
   if(/^convoke\.?$/i.test(clause))return {...base,kind:'property',property:'convoke',costs:[],effects:[],confidence:'exact'};
   if(/^improvise\.?$/i.test(clause))return {...base,kind:'property',property:'improvise',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 222 — "Disturb {cost}": a way to cast the back face from
+  // the graveyard (graveyardCastOptions), not an ability of the front face.
+  if(/^disturb\s*[—-]?\s*(?:\{[^}]+\}\s*)+\.?$/i.test(clause))return {...base,kind:'property',property:'disturb',costs:[],effects:[],confidence:'exact'};
   if(splitSecondLine(clause))return {...base,kind:'static',keyword:'splitSecond',costs:[],effects:[],confidence:'exact'};
   if(selfCostClauseServed(clause))return {...base,kind:'property',property:'selfCostReduction',costs:[],effects:[],confidence:'exact'};
   if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
