@@ -5,6 +5,15 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.46.0: cluster 221 — devour
+(2026-09-30).** [The milestone](milestones/edhrec-devour-221.md): devour is
+an as-enters sacrifice of any number of the controller's creatures (or lands,
+Food, artifacts), chosen by the human in the panel, and its counters are
+doubled by Doubling Season. 13,344 passing tests plus one expected failure
+across 748 files; the browser drive and a four-seat Practice game (126
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 222 — disturb.
+
 **Development checkpoint after 0.46.0: cluster 220 — modular
 (2026-09-30).** [The milestone](milestones/edhrec-modular-220.md): a dying
 modular creature may put its +1/+1 counters on an artifact creature, chosen

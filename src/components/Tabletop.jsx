@@ -12729,7 +12729,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           isOpen
           sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
             ({ creatureType: 'choose a creature type', cardType: 'choose a card type',
-              discardEntry:'discard a land or decline entry', riot:'choose riot counters or haste', chapter: 'choose a starting chapter', player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
+              discardEntry:'discard a land or decline entry', riot:'choose riot counters or haste',
+              devour:`devour: sacrifice any number (${gameState.pendingAsEntersChoice.devourAmount} +1/+1 counters each)`, chapter: 'choose a starting chapter', player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
             /* Only when there IS a remainder — one choice reads exactly as it
                always has. */
             (gameState.pendingAsEntersChoice.rest || []).length > 0
@@ -12738,11 +12739,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             gameState.pendingAsEntersChoice.kind==='attackingDefender'?gameState.pendingAsEntersChoice.defenderOptions.map(d=>d.cardId?`${d.name} (${seatShortIn(gameState,d.controller)})`:seatShortIn(gameState,d.controller)):
             gameState.pendingAsEntersChoice.kind==='player'?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options)}
           searchable={gameState.pendingAsEntersChoice.kind === 'creatureType'}
-          choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : 'option'}
-          min={1}
-          max={1}
+          choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : gameState.pendingAsEntersChoice.kind === 'devour' ? 'permanent' : 'option'}
+          // EDHREC cluster 221 — devour picks any number, none included.
+          min={gameState.pendingAsEntersChoice.kind === 'devour' ? 0 : 1}
+          confirmLabel={gameState.pendingAsEntersChoice.kind === 'devour' ? 'Devour' : undefined}
+          max={gameState.pendingAsEntersChoice.kind === 'devour' ? gameState.pendingAsEntersChoice.options.length : 1}
           onComplete={({ selectedIndices }) =>
-            handleAsEntersChoice(gameState.pendingAsEntersChoice.kind==='attackingDefender'?selectedIndices?.[0]:
+            handleAsEntersChoice(gameState.pendingAsEntersChoice.kind==='devour'?(selectedIndices||[]).map(i=>gameState.pendingAsEntersChoice.options[i]):
+              gameState.pendingAsEntersChoice.kind==='attackingDefender'?selectedIndices?.[0]:
               (gameState.pendingAsEntersChoice.playerOptions||gameState.pendingAsEntersChoice.options)[selectedIndices?.[0]])}
         />
       )}

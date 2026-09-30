@@ -6,6 +6,7 @@ import {expectedCounterMovementRequest} from '../engine/counterMovement';
 import {expectedChangeTargetRequest} from '../engine/changeTarget';
 import {entryRiotCount} from '../engine/riot';
 import {riotChoices} from '../engine/riotShape';
+import {devourOf} from '../engine/devour';
 import {chosenTypeEntryCounterOf} from '../engine/counterAnthemShape';
 import {CREATURE_TYPES} from '../engine/creatureTypeEffects';
 import {validMillSelectionRequest} from '../engine/millSelectionResolution';
@@ -322,6 +323,16 @@ const knownRequest = (state, key, request) => {
         origin?.cardId===mutation.cardId&&origin.zoneKey===request.controller+'Graveyard'&&text(origin.graveyardObjectId)&&!!source&&
         (deferred.context===undefined||record(deferred.context))&&!request.deferredEntry&&!request.deferredBatch&&!request.deferredTransaction&&
         !request.rest?.length&&(request.continuations===undefined||Array.isArray(request.continuations)&&request.continuations.every(mutationStep));
+    }
+    // EDHREC cluster 221 — devour's as-enters sacrifice: a card entering from
+    // another zone, offered its controller's own permanents.
+    if(request.kind==='devour'){
+      const entry=request.deferredEntry;
+      return human(request.controller)&&card(request.choiceCard)&&!!devourOf(request.choiceCard)&&text(request.cardId)&&request.chosen===null&&
+        distinct(request.options)&&request.options.length>0&&Array.isArray(request.optionLabels)&&request.optionLabels.length===request.options.length&&
+        request.options.every(id=>(state[request.controller+'Battlefield']||[]).some(c=>c.instanceId===id))&&
+        !!entry&&!request.deferredMutation&&!request.deferredBatch&&!request.deferredTransaction&&!request.rest?.length&&
+        card(entry.card)&&entry.controller===request.controller&&record(entry.overrides)&&(entry.context===undefined||record(entry.context));
     }
     if(request.kind==='riot'||request.kind==='chapter'||request.kind==='creatureType'&&chosenTypeEntryCounterOf(request.choiceCard)){
       const choice=request.kind==='riot'?{kind:'riot',options:riotChoices(entryRiotCount(state,request.choiceCard,request.controller))}:asEntersChoice(request.choiceCard);

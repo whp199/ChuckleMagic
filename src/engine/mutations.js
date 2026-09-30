@@ -109,6 +109,7 @@ import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 import { applyVanillaCreature, restorePrinted } from './vanilla';
 import { applyEarthbend, restoreEarthbent } from './earthbend';
 import { restoreReconfigured } from './reconfigure';
+import { devourOf, devourCandidates, aiDevourPick } from './devour';
 import { AIRBEND_COST } from './castPermissionCost';
 import { distinctCardTypes } from './cardTypes';
 // 0.7.10 Y4 — a leaf like temporary.js, so the applier's AI half and the
@@ -647,6 +648,8 @@ const freshOnEntry = (card) => {
     'dashed', 'dashHaste', 'dashId',
     // EDHREC cluster 218 — blitz, the same way.
     'blitzed', 'blitzHaste', 'blitzDraw', 'blitzId',
+    // EDHREC cluster 221 — what this object devoured.
+    'devoured',
     // EDHREC cluster 119 — warp, the same way: `warped` is the cast's fact,
     // `warpId` names THIS object for its end-step exile.
     'warped', 'warpId',
@@ -1390,15 +1393,20 @@ export const completeAsEntersChoice = (state,answer,ctx={}) => {
     answer=canonical;
   }else if(req.kind==='player'){
     if(!req.playerOptions.includes(answer)||!liveSeats(state).includes(answer))return state;
+  // EDHREC cluster 221 — devour: any subset of the offered permanents.
+  }else if(req.kind==='devour'){
+    if(!Array.isArray(answer)||new Set(answer).size!==answer.length||answer.some(id=>!req.options?.includes(id)))return state;
   }else if(!req.options?.includes(answer))return state;
   let next={...state,pendingAsEntersChoice:nextAsEntersChoice(req),logHistory:[...state.logHistory,
     defender?`[Combat] "${req.cardName}" will enter attacking ${defender.cardId?`"${defender.name}"`:labelFor(defender.controller)}.`:
       req.kind==='auraAttachment'?`[Aura] "${req.cardName}": ${originMissing?'the original card is no longer in its source zone':answer?'attachment chosen':'no legal attachment remains'}.`:
-        `[As enters] "${req.cardName}": ${req.kind==='player'?labelFor(answer):req.kind==='discardEntry'?req.optionLabels[req.options.indexOf(answer)]:answer}.`]};
+        `[As enters] "${req.cardName}": ${req.kind==='player'?labelFor(answer):req.kind==='discardEntry'?req.optionLabels[req.options.indexOf(answer)]:
+          req.kind==='devour'?(answer.length?`devours ${answer.map(id=>`"${req.optionLabels[req.options.indexOf(id)]}"`).join(', ')}`:'devours nothing'):answer}.`]};
   if(req.deferredEntry){
     const {card,controller,context,overrides}=req.deferredEntry;
     next=enterBattlefield(next,card,controller,{...ctx,...context},{...overrides,
-      ...(req.kind==='discardEntry'?{discardEntryAnswer:answer}:req.kind==='auraAttachment'?{auraAttachment:answer}:req.kind==='riot'?{riotAnswer:answer}:{asEntersAnswer:answer})});
+      ...(req.kind==='discardEntry'?{discardEntryAnswer:answer}:req.kind==='auraAttachment'?{auraAttachment:answer}:req.kind==='riot'?{riotAnswer:answer}:
+        req.kind==='devour'?{devourAnswer:answer}:{asEntersAnswer:answer})});
   }else if(req.deferredBatch){
     const {cards,controller,context,overrides,answerKey}=req.deferredBatch;
     next=enterBattlefieldBatch(next,cards,controller,{...ctx,...context},{...overrides,
@@ -1535,6 +1543,28 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     return queueAsEntersChoices(state,[riotRequest(ctx.entryReplacementState||state,card,seat,{deferredEntry:{card,controller,
       context:entryContext(ctx),overrides}},prepared)]);
   }
+  // EDHREC cluster 221 — devour (engine/devour.js): "As this enters, you may
+  // sacrifice any number of creatures." The human is asked; an engine seat
+  // devours its small tokens. What actually left the battlefield is counted.
+  const devour = devourOf(prepared);
+  let devouredCount = 0;
+  if (devour) {
+    const devourStatics = computeStatics(state);
+    const candidates = devourCandidates(state[fieldKey] || [], card, devour, c => effectiveTypeLine(c, devourStatics));
+    let answer = overrides.devourAnswer;
+    if (answer === undefined && candidates.length) {
+      if (seatIsHuman(state, seat)) return queueAsEntersChoices(state, [{ kind: 'devour', cardId: generateInstanceId('devour_choice'), cardName: prepared.name,
+        choiceCard: prepared, controller: seat, chosen: null, options: candidates.map(c => c.instanceId), optionLabels: candidates.map(c => c.name),
+        devourAmount: devour.amount, devourFilter: devour.filter, deferredEntry: { card, controller, context: entryContext(ctx), overrides } }]);
+      answer = aiDevourPick(candidates, devour, c => effectiveStats(state, c).power);
+    }
+    const ids = (Array.isArray(answer) ? answer : []).filter(id => candidates.some(c => c.instanceId === id));
+    if (ids.length) {
+      state = applyMutations(state, ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'graveyard', sacrifice: true })), seat, { ...ctx, resolvingCard: null });
+      devouredCount = ids.filter(id => !(state[fieldKey] || []).some(c => c.instanceId === id)).length;
+      state = { ...state, logHistory: [...(state.logHistory || []), `[Devour] "${prepared.name}" devours ${devouredCount} ${devour.filter === 'creature' ? 'creature' : devour.filter}${devouredCount === 1 ? '' : 's'}.`] };
+    }
+  }
   // A planeswalker arrives with its printed loyalty (0.3.0 R5); loyalty is
   // just another entry in the typed counters map.
   // 0.6.5 K4 — CR 714.3a: a Saga arrives with its first lore counter already on
@@ -1601,8 +1631,11 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const entryCounters={...normalizeCounters(arriving)};
   for(const [name,count] of Object.entries(overrides.entryCounters||{}))entryCounters[name]=(entryCounters[name]||0)+count;
   if(overrides.extraCopyCounter)entryCounters[overrides.extraCopyCounter]=(entryCounters[overrides.extraCopyCounter]||0)+1;
+  // EDHREC cluster 221 — devour's counters, before the CR 614.1c pass.
+  if (devouredCount > 0) entryCounters['+1/+1'] = (entryCounters['+1/+1'] || 0) + devour.amount * devouredCount;
   const stamped = stampEntering(ctx.entryReplacementState || state, {
     ...arriving,
+    ...(devour ? { devoured: devouredCount } : {}),
     // 0.7.19 — handed to the seeder for this entry only, then dropped inside.
     ...(timesKicked !== undefined ? { timesKicked } : {}),
     counters: entryCounters,

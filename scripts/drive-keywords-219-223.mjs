@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster219';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-219-223', fixtures: ['edhrec-reconfigure-219', 'edhrec-modular-220'] });
+const t = await openTable({ scenario: 'keywords-219-223', fixtures: ['edhrec-reconfigure-219', 'edhrec-modular-220', 'edhrec-devour-221'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
@@ -56,4 +56,21 @@ try {
   await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.name==='Ornithopter')?.counters?.['+1/+1']||0)===2`, 'the counters move');
   s = await t.raw(); t.noFallback(s);
   console.log('PASS 220: a dying Arcbound Worker\'s modular trigger puts its two +1/+1 counters on the Ornithopter the player chose.');
+
+  // 221 — Mycoloth's devour: the as-enters choice lists the player's
+  // creatures; devouring Grizzly Bears and Llanowar Elves gives four counters.
+  await t.load({ hand: ['Mycoloth'], battlefield: ['Grizzly Bears', 'Llanowar Elves', ...Array(5).fill('Forest')], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Mycoloth')");
+  await t.progress(`s.pendingAsEntersChoice?.kind==='devour'`, 'the devour choice');
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/^Devour/.test(b.textContent.trim()));`, 5000, 'the Devour button');
+  for (const name of ['Grizzly Bears', 'Llanowar Elves'])
+    await t.cdp.evaluate(`const b=[...document.querySelectorAll('button[aria-pressed]')].find(b=>b.textContent.trim()===${JSON.stringify(name)});if(!b)throw Error('no option ${name}');b.click();`);
+  await t.sleep(200);
+  await shot('221-devour-choice');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>/^Devour/.test(b.textContent.trim())).click();`);
+  await t.progress(`!s.stack.length&&!p&&!s.pendingAsEntersChoice&&s.playerBattlefield.some(c=>c.name==='Mycoloth')`, 'Mycoloth enters');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Mycoloth').counters['+1/+1'], 4);
+  assert.deepEqual(s.playerGraveyard.map(c => c.name).sort(), ['Grizzly Bears', 'Llanowar Elves']);
+  console.log('PASS 221: Mycoloth\'s devour choice sacrifices the two creatures the player picked and it enters with four +1/+1 counters.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
