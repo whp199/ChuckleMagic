@@ -1,4 +1,5 @@
 import { readStaticCondition } from './staticConditions';
+import { liveStationText } from './station';
 
 // The landwalk forms for which combat can inspect a defending battlefield.
 export const LANDWALK_KEYWORDS = ['swampwalk','islandwalk','forestwalk','mountainwalk','plainswalk','nonbasic landwalk'];
@@ -20,7 +21,9 @@ export const selfBlockingRestriction = (line, name = null) => {
   const text=match[1].toLowerCase();
   return {cantBlock:text!=='be blocked',unblockable:text!=='block'};
 };
-export const hasSelfBlockingRestriction = (card,property) => String(card?.rulesText||'').split('\n')
+// EDHREC cluster 226 — read the live text: a band (level up, station) the
+// permanent has not reached prints no restriction.
+export const hasSelfBlockingRestriction = (card,property) => String(liveStationText(card)||'').split('\n')
   .some(line=>selfBlockingRestriction(line,card?.name)?.[property]);
 // EDHREC cluster 178 — "This creature can't attack or block unless you have
 // the city's blessing" (Wayward Swordtooth), "… unless you control seven or

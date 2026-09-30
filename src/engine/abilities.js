@@ -139,7 +139,7 @@ import {equippedAbilityCopyOf,hasOpposingEntryCopy} from './stackCopies';
 import {sacrificeRollShape} from './sacrificeRollShape';
 import {sacrificeArchiveAbility,archiveReturnEffect} from './sacrificeArchiveShape';
 import {classLevelOf} from './classLevels';
-import {STATION_BAND_RE,hasStationBands,chargeCountersOf,stationBandOf} from './station';
+import {STATION_BAND_RE,hasStationBands,chargeCountersOf,stationBandOf,hasLevelBands,levelCountersOf,LEVEL_BAND_RE} from './station';
 import { parseManaCost, formatManaCost, addCosts, getManaProduction, parseManaRestriction, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
@@ -9422,6 +9422,15 @@ const classifyClause = (clause, card, index) => {
     effectText:'That creature gets +1/+1 until end of turn.',costs:[],effects:[{kind:'attackAlonePump',power:1,toughness:1}],confidence:'exact'};
   if(/^prowess\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'prowess',trigger:'Whenever you cast a noncreature spell',
     effectText:'This creature gets +1/+1 until end of turn.',costs:[],effects:[{kind:'selfPump',power:1,toughness:1}],confidence:'exact'};
+  // EDHREC cluster 226 — level up (CR 711): "Level up {cost}" is "{cost}: Put a
+  // level counter on this. Level up only as a sorcery."; the band headers and
+  // their power/toughness lines are the card's frame (engine/station.js).
+  const levelUp=/^level up\s*((?:\{[^}]+\}\s*)+)\.?$/i.exec(clause);
+  if(levelUp)return {...base,kind:'activated',keyword:'level up',activationZone:'battlefield',
+    costs:[{kind:'mana',cost:parseManaCost(levelUp[1].replace(/\s+/g,''))}],effectText:'Put a level counter on this creature.',
+    effects:[{kind:'counter',amount:1,counterType:'level',target:'this creature',raw:'Put a level counter on this creature'}],timing:'sorcery',targetSpec:null,confidence:'exact'};
+  if(hasLevelBands(card)&&(LEVEL_BAND_RE.test(clause.trim())||/^\d+\/\d+$/.test(clause.trim())))
+    return {...base,kind:'property',property:'levelBand',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 225 — Backup N (engine/backup.js): the entry trigger that
   // puts the counters on a creature and hands another creature the lines below.
   const backupLine=/^backup (\d+)\.?$/i.exec(clause);
@@ -10891,6 +10900,9 @@ const stagesForClauses = (clauses, card) => {
 
   const stages = new Array(clauses.length).fill(null);
   let level = null;
+  // EDHREC cluster 226 — a level band: "LEVEL 1-4" and the lines under it.
+  const leveler = hasLevelBands(card);
+  let levelBand = null;
   // EDHREC cluster 119 — a station band: "N+ | …" and every line after it
   // until the next band (engine/station.js). The frame prints the bands last,
   // so nothing after the first header is unbanded.
@@ -10898,6 +10910,13 @@ const stagesForClauses = (clauses, card) => {
   let band = null;
   clauses.forEach((clause, i) => {
     const raw = typeof clause === 'string' ? clause.trim() : String(clause?.raw || '').trim();
+
+    if (leveler) {
+      const m = LEVEL_BAND_RE.exec(raw);
+      if (m) levelBand = { min: Number(m[1]), max: m[2] != null ? Number(m[2]) : Infinity };
+      if (levelBand) stages[i] = { kind: 'levelBand', min: levelBand.min, max: levelBand.max };
+      return;
+    }
 
     if (station) {
       const header = stationBandOf(raw);
@@ -10973,7 +10992,8 @@ export const STAGE_MACHINERY = {
 
   level: true,     // K3 — the `Level N` atom and LEVEL_UP
   chapter: true,  // K4 — lore counters on entry and after the draw step
-  station: true   // EDHREC cluster 119 — the Station ability's charge counters
+  station: true,  // EDHREC cluster 119 — the Station ability's charge counters
+  levelBand: true // EDHREC cluster 226 — level up's level counters
 };
 
 export const stageReachable = (ability) => {
@@ -11010,6 +11030,8 @@ export const abilityIsLive = (card, ability) => {
   if (stage.kind === 'level') return classLevelOf(card) >= stage.n;
   if (stage.kind === 'chapter') return (counters.lore || 0) === stage.n;
   if (stage.kind === 'station') return chargeCountersOf(card) >= stage.n;
+  // EDHREC cluster 226 — a level band: its level counters in range.
+  if (stage.kind === 'levelBand') { const n = levelCountersOf(card); return n >= stage.min && n <= stage.max; }
   if (stage.kind === 'mode') {
     return String(card?.chosenMode || '').toLowerCase() === String(stage.name || '').toLowerCase();
   }

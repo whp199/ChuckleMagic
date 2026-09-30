@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster224';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-224-228', fixtures: ['edhrec-jobselect-224', 'edhrec-backup-225'] });
+const t = await openTable({ scenario: 'keywords-224-228', fixtures: ['edhrec-jobselect-224', 'edhrec-backup-225', 'edhrec-levelup-226'] });
 const restore = async label => { const capture = await t.act(`capture(${JSON.stringify(label)})`); assert.deepEqual(await t.act(`load(${JSON.stringify(capture)})`), { ok: true }); };
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
@@ -40,4 +40,17 @@ try {
   assert.ok(bears.flying && bears['first strike'] && bears.lifelink, 'the Bears gained the Valkyrie\'s keywords');
   await shot('225-backup');
   console.log('PASS 225: Boon-Bringer Valkyrie backs up the Grizzly Bears with a counter and its flying, first strike and lifelink.');
+
+  // 226 — Student of Warfare levelled twice from the card menu: a 3/3 with
+  // first strike at level 2.
+  await t.load({ battlefield: ['Student of Warfare', 'Plains', 'Plains'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  s = await t.raw();
+  const student = s.playerBattlefield.find(c => c.name === 'Student of Warfare').instanceId;
+  for (let i = 0; i < 2; i++) {
+    await clickPermanent(student); await press(`btn-activate-${student}`);
+    await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.instanceId===${JSON.stringify(student)})?.counters?.level||0)===${i + 1}`, `level ${i + 1}`);
+  }
+  s = await t.raw(); t.noFallback(s);
+  await shot('226-level-up');
+  console.log('PASS 226: Student of Warfare levels up twice from the card menu.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

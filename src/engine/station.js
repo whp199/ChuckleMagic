@@ -30,8 +30,44 @@ export const chargeCountersOf = (card) => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 
-/** Does this text print station bands? */
-export const hasStationBands = (card) => hasBands(String(card?.rulesText || ''));
+// EDHREC cluster 226 — level up (CR 711): a leveler prints "LEVEL 1-4" /
+// "LEVEL 5+" bands, each a power/toughness line and the abilities it has
+// while its level counters are in range. The same readers serve both kinds
+// of band: the live text, the band keywords and (statics.js) the base P/T.
+export const LEVEL_BAND_RE = /^level (\d+)(?:-(\d+)|\+)\s*$/i;
+const LEVEL_UP_RE = /(?:^|\n)\s*level up\b/i;
+const LEVEL_PT_RE = /^\d+\/\d+$/;
+export const hasLevelBands = (card) => {
+  const text = String(card?.rulesText || '');
+  return LEVEL_UP_RE.test(text) && text.split('\n').some(line => LEVEL_BAND_RE.test(line.trim()));
+};
+export const levelCountersOf = (card) => {
+  const raw = card?.counters;
+  return raw && typeof raw === 'object' && Number(raw.level) > 0 ? Number(raw.level) : 0;
+};
+/** Each line with its level band ({ min, max }), marking the band header and the P/T line. */
+export const levelLines = (text) => {
+  let band = null;
+  return String(text || '').split('\n').map(line => {
+    const m = LEVEL_BAND_RE.exec(line.trim());
+    if (m) { band = { min: Number(m[1]), max: m[2] != null ? Number(m[2]) : Infinity }; return { line, band, header: true }; }
+    return { line, band, pt: !!band && LEVEL_PT_RE.test(line.trim()) };
+  });
+};
+const inLevelBand = (card, band) => { const n = levelCountersOf(card); return n >= band.min && n <= band.max; };
+/** The base power/toughness the reached level band prints, or null. */
+export const levelBasePT = (card) => {
+  if (!hasLevelBands(card)) return null;
+  let out = null;
+  for (const l of levelLines(card.rulesText)) if (l.pt && inLevelBand(card, l.band)) {
+    const [power, toughness] = l.line.trim().split('/').map(Number);
+    out = { power, toughness };
+  }
+  return out;
+};
+
+/** Does this text print station (or level) bands? */
+export const hasStationBands = (card) => hasBands(String(card?.rulesText || '')) || hasLevelBands(card);
 
 /** The N of a band header line, or null. */
 export const stationBandOf = (line) => {
@@ -60,6 +96,7 @@ export const stationLines = (text) => {
  */
 export const liveStationText = (card, text = card?.rulesText) => {
   const raw = String(text || '');
+  if (hasLevelBands({ rulesText: raw })) return levelLines(raw).filter(l => !l.header && !l.pt && (!l.band || inLevelBand(card, l.band))).map(l => l.line).join('\n');
   if (!hasBands(raw)) return raw;
   const charge = chargeCountersOf(card);
   return stationLines(raw).filter(l => l.band === null || charge >= l.band).map(l => l.line).join('\n');
@@ -85,10 +122,22 @@ const KEYWORD_WORDS = new Set(['flying', 'vigilance', 'trample', 'lifelink', 'de
  * false while it is not, null when no band prints it — so the caller knows a
  * keyword its Scryfall array may list is not unconditional.
  */
+const keywordWordsOf = line => line.trim().replace(/\.$/, '').toLowerCase().split(/,\s*(?:and\s+)?|\s+and\s+/).map(w => w.trim()).filter(Boolean);
 export const stationBandKeyword = (card, keyword) => {
   const raw = String(card?.rulesText || '');
-  if (!hasBands(raw)) return null;
   const kw = String(keyword || '').toLowerCase();
+  if (hasLevelBands(card)) {
+    let printed = null;
+    for (const l of levelLines(raw)) {
+      if (!l.band || l.header || l.pt) continue;
+      const words = keywordWordsOf(l.line);
+      if (!words.length || !words.every(w => KEYWORD_WORDS.has(w)) || !words.includes(kw)) continue;
+      if (inLevelBand(card, l.band)) return true;
+      printed = false;
+    }
+    return printed;
+  }
+  if (!hasBands(raw)) return null;
   const charge = chargeCountersOf(card);
   let printed = null;
   for (const { line, band } of stationLines(raw)) {
@@ -104,6 +153,16 @@ export const stationBandKeyword = (card, keyword) => {
 /** The keywords the reached bands print, spelled as Scryfall's array spells them ("Flying"). */
 export const liveStationKeywords = (card) => {
   const raw = String(card?.rulesText || '');
+  if (hasLevelBands(card)) {
+    const out = [];
+    for (const l of levelLines(raw)) {
+      if (!l.band || l.header || l.pt || !inLevelBand(card, l.band)) continue;
+      const words = keywordWordsOf(l.line);
+      if (!words.length || !words.every(w => KEYWORD_WORDS.has(w))) continue;
+      words.forEach(w => { const spelled = w.replace(/\b\w/g, ch => ch.toUpperCase()); if (!out.includes(spelled)) out.push(spelled); });
+    }
+    return out;
+  }
   if (!hasBands(raw)) return [];
   const charge = chargeCountersOf(card);
   const out = [];

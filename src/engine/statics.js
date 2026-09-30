@@ -56,7 +56,7 @@ import { keywordAttackRestrictionOf, combatLimitClause } from './combatLimitShap
 import { extraLandsPerTurnOf, eachPlayerExtraLandServed, graveyardLandPlayServed, topLandPlayServed, topRevealedServed, staysTappedServed, untapsOnOthersServed, untapsAllOnOthersServed, untapLockServed, mustAttackServed } from '../services/triggers';
 import { cloneShapeOf, impendingOf, hostQuotesServed, activatedQuoteServed } from './abilities';
 import {classLevelOf,isClass} from './classLevels';
-import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature} from './station';
+import {hasStationBands,liveStationText,liveStationKeywords,stationIsCreature,levelBasePT} from './station';
 import { lifeGainProhibitionOf } from './lifeGainShape';
 import {combatAssignmentShape} from './combatAssignmentShape';
 import {namedActivationProhibitionServed, namedActivationScopeOf, activationProhibitionOf} from './namedActivations';
@@ -1725,6 +1725,8 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // EDHREC cluster 119 — a Station permanent has only the bands its charge
   // counters have reached: the scan reads that text, and the band keywords
   // join its keyword list (engine/station.js). The card itself is unchanged.
+  // EDHREC cluster 226 — a leveler's band P/T, read before the live text drops its band lines.
+  const levelPTs=new Map(allOf(state,'Battlefield').map(card=>[card.instanceId,levelBasePT(card)]).filter(([,pt])=>pt));
   if(allOf(state,'Battlefield').some(hasStationBands)){
     state={...state};
     for(const side of seatsOf(state))state[zoneKey(side,'Battlefield')]=(state[zoneKey(side,'Battlefield')]||[]).map(card=>
@@ -1741,6 +1743,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     if (!card || card.phasedOut || !stationIsCreature(card)) return;
     const rec = ensure(card.instanceId);
     if (!rec.addedTypes.includes('Creature')) rec.addedTypes.push('Creature');
+  });
+  // EDHREC cluster 226 — a leveler's reached band prints its base P/T (7b).
+  allPermanents.forEach(card => {
+    if (!card || card.phasedOut) return;
+    const pt = levelPTs.get(card.instanceId);
+    if (pt) baseSets.push({ hostId: card.instanceId, ts: effectTimestamp(card), power: pt.power, toughness: pt.toughness });
   });
   // Deck D — impending (CR 702.177b): a permanent with time counters that was
   // cast for its impending cost is not a creature. The counters are the marker

@@ -1,5 +1,14 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.47.0: cluster 226 — level up
+(2026-09-30).** [The milestone](milestones/edhrec-levelup-226.md): level up
+puts level counters on a leveler, and its level bands (base P/T, keywords,
+abilities) apply through the station band machinery; self-evasion reads the
+live text. 13,381 passing tests plus one expected failure across 753 files;
+the browser drive and a four-seat Practice game (142 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 227
+— bargain.
+
 **Development checkpoint after 0.47.0: cluster 225 — backup
 (2026-09-30).** [The milestone](milestones/edhrec-backup-225.md): backup's
 entry trigger puts its counters on a creature and gives another creature the
