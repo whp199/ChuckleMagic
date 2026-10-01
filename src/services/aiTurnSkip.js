@@ -58,6 +58,19 @@ export const responseWindowKey = (state, seat) =>
   `${seat}:${state?.turnNumber}${extraTurnTag(state)}:${state?.activePlayer}:${state?.currentPhase}:${(state?.stack || []).map(i => i.instanceId).join(',')}`;
 
 /**
+ * 0.51.0 fix pass — is a RESPONSE run still answering the window `state`
+ * shows `seat`? `run` is the table's run token (`{ gen, responseSeat,
+ * windowKey }`, taken when the run starts): it names this seat, belongs to
+ * this board generation, and the window — turn, step, stack — is the one it
+ * started in. The priority loop neither asks nor passes for the seat while
+ * this holds; the moment the run's own cast changes the stack (and an
+ * opponent's cast trigger can land on top of it in the same commit) the
+ * window is a new one and the loop treats it as such.
+ */
+export const responseRunHolds = (run, state, seat, gen) =>
+  !!run && !!seat && run.responseSeat === seat && run.gen === gen && run.windowKey === responseWindowKey(state, seat);
+
+/**
  * Own-turn idle skip. `{ kind: 'idle', reason }` when the seat — `ai` in its
  * view, the active seat, an empty stack, in a main phase or its declare-
  * attackers step — has nothing to do; `{ kind: 'gap', practice }` when the
@@ -86,15 +99,22 @@ export const idleWindowSkip = (view) => {
  * one of its permanents (the practice actor's own planner, `sweepTakes`).
  * Null otherwise. An attack trigger on the stack while attacked is not a
  * threat of its own (its target, if any, is).
+ *
+ * 0.51.0 fix pass — 'attacked' also holds with an opponent's object on top
+ * when that object is a SPELL (the combat trick, the removal on a blocker,
+ * the flash blocker's answer — Giant Growth on the creature attacking it)
+ * or aims at a creature attacking the seat. It used to need an empty stack,
+ * so the most important combat window went to the practice actor the
+ * moment anything was cast in it.
  */
 export const windowThreatensSeat = (view, seat = 'ai') => {
   const stack = view?.stack || [];
   const top = stack[stack.length - 1];
-  if (!top) {
-    return COMBAT_STEPS.includes(normalizeStep(view?.currentPhase)) && attackersAimedAt(view, seat).length > 0 ? 'attacked' : null;
-  }
+  const attackers = COMBAT_STEPS.includes(normalizeStep(view?.currentPhase)) ? attackersAimedAt(view, seat) : [];
+  if (!top) return attackers.length > 0 ? 'attacked' : null;
   if (top.controller === seat) return null;
-  if (stackTargetsOf(top, view).some(t => t.seat === seat || t.id === seat)) return 'targeted';
+  const targets = stackTargetsOf(top, view);
+  if (targets.some(t => t.seat === seat || t.id === seat)) return 'targeted';
   if (isSpellObject(top)) {
     let takes;
     try {
@@ -104,6 +124,7 @@ export const windowThreatensSeat = (view, seat = 'ai') => {
     }
     if ((takes || []).some(plan => (plan.takes || []).some(t => t.side === seat))) return 'sweeper';
   }
+  if (attackers.length > 0 && (isSpellObject(top) || targets.some(t => attackers.some(a => a.instanceId === t.id)))) return 'attacked';
   return null;
 };
 

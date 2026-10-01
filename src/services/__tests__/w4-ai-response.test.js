@@ -90,6 +90,16 @@ describe('W4 — the practice opponent finally responds', () => {
     expect(generateDummyResponse(baseState({ aiHand: [counterspell], stack: [trigger] })).actions).toEqual([]);
   });
 
+  // 0.51.0 fix pass — the engine marks a TRIGGER `isTrigger` (events.js:
+  // "<name> Cast Trigger"), not `isAbility`; a four-seat pod's practice seat
+  // spent Counterspell on a Maddening Hex trigger.
+  it('does not spend a counter on a cast trigger marked as a trigger', () => {
+    const hex = { instanceId: 'stack_3', controller: 'player', isTrigger: true, card: { name: 'Maddening Hex Cast Trigger', isTrigger: true } };
+    expect(generateDummyResponse(baseState({ aiHand: [counterspell], stack: [hex] })).actions).toEqual([]);
+    const flagOnCard = { ...hex, isTrigger: undefined };
+    expect(generateDummyResponse(baseState({ aiHand: [counterspell], stack: [flagOnCard] })).actions).toEqual([]);
+  });
+
   const aiSwamp = (id) => ({
     instanceId: `ai_${id}`, owner: 'ai', name: 'Swamp',
     typeLine: 'Basic Land — Swamp', rulesText: '', tapped: false

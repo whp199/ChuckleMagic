@@ -52,15 +52,32 @@ describe('the model-chosen pass-through', () => {
   const run = codeOf(between('const executeAiActionList = async (actionsList', '  // Anything the opponent says'));
   it('the PASS_PHASE branch notes it first — before the attackers hand-over — and only from the seat\'s own decision', () => {
     const at = run.indexOf("if (action.type === 'PASS_PHASE') {");
-    const note = run.indexOf("if (doneForTurn && !isResponse) notePassThrough(seat, 'turn');");
+    const note = run.indexOf("if (doneForTurn && !isResponse) notePassThrough(seat, 'turn', rawAction?.passThroughAt);");
     expect(note).toBeGreaterThan(at);
     expect(note).toBeLessThan(run.indexOf('const liveState = liveFor(seat);', at));
     expect(run).toContain("const doneForTurn = action.until === 'endOfTurn';");
     expect(run).toContain("const doneNote = doneForTurn ? ' (done for this turn)' : '';");
   });
-  it('the response path honours a model\'s pass-through and says so', () => {
+  // 0.51.0 fix pass — the hand the record stands against is the one the
+  // seat DECIDED with: taken before the model is asked, stamped on the
+  // list's pass-through (whatever the reply held), read off the raw entry
+  // when the PASS_PHASE finally runs after the list's own spells resolved.
+  it('the record is taken when the seat decides, not when its PASS_PHASE runs', () => {
+    const fn = codeOf(between('const triggerAiDecision = async', '  const handleCompleteLibrarySearch'));
+    const decided = fn.indexOf('const decided = passThroughRecord(gameStateRef.current || gameState, seat, gen);');
+    expect(decided).toBeGreaterThan(-1);
+    expect(decided).toBeLessThan(fn.indexOf('await queryGeminiAi('));
+    expect(fn).toContain(".map(a => (a?.type === 'PASS_PHASE' && a.until === 'endOfTurn' ? { ...a, passThroughAt: decided } : a)), { seat });");
+    const note = codeOf(between('const notePassThrough = (seat, from, at = null) => {', '\n  };\n'));
+    expect(note).toContain('const record_ = Array.isArray(at?.handIds) ? at : passThroughRecord(real, seat, tableGenRef.current);');
+  });
+  // 0.51.0 fix pass — and a response's sit-out only on another seat's turn:
+  // on its own turn it would have skipped the seat's attack and main 2.
+  it('the response path honours a model\'s pass-through on another seat\'s turn only, and says so', () => {
     const resp = codeOf(between('const runAiResponse = async', '  // Phase controller.'));
-    expect(resp).toContain("if (res.passThrough === 'endOfTurn') notePassThrough(seat, 'response');");
+    expect(resp).toContain("const sitsOut = res.passThrough === 'endOfTurn' && real?.activePlayer !== seat;");
+    expect(resp).toContain("if (sitsOut) notePassThrough(seat, 'response');");
+    expect(resp).not.toContain("if (res.passThrough === 'endOfTurn') notePassThrough(");
     expect(resp).toContain('passes priority (sitting out the rest of this turn).');
   });
   it('the priority loop sits the seat out unless the window threatens it, and counts each window once', () => {
@@ -79,28 +96,83 @@ describe('the model-chosen pass-through', () => {
 });
 
 describe('the response double-ask', () => {
-  it('a response run names its seat, and the loop neither re-asks nor passes for it while its window stands', () => {
-    expect(SRC).toContain('aiRunRef.current = { gen, owned, responseSeat: isResponse ? seat : null };');
+  it('a response run names its seat and its window, and the loop neither re-asks nor passes for it while THAT window stands', () => {
+    // 0.51.0 fix pass — keyed to the window (`responseRunHolds`), not to
+    // "still a response window": a response whose cast fired an opponent's
+    // cast trigger was a response window again inside its own commit, and
+    // the table froze once the run had parked.
+    expect(SRC).toContain('const run = { gen, owned, responseSeat: isResponse ? seat : null,');
+    expect(SRC).toContain('windowKey: isResponse ? responseWindowKey(gameStateRef.current || gameState, seat) : null };');
+    expect(SRC).toContain('aiRunRef.current = run;');
     const loop = codeOf(between('// 0.4.0 W3 — THE PRIORITY LOOP.', '// 3A (§0.4 M11) — `spellStopsThisTurn`'));
-    expect(loop).toContain('if (aiRunRef.current?.responseSeat === holder && aiRunRef.current.gen === tableGenRef.current && aiHasResponseWindow(view)) {');
+    expect(loop).toContain('if (responseRunHolds(aiRunRef.current, gameState, holder, tableGenRef.current)) {');
+    expect(loop).not.toMatch(/aiRunRef\.current\?\.responseSeat === holder/);
     expect(loop).toContain('return trace(`${tag} response running`);');
     // …ahead of the response gate it guards
     expect(loop.indexOf('response running')).toBeLessThan(loop.indexOf('runAiResponse({ seat: holder })'));
   });
-  it('a response run that put nothing on the stack settles its own window', () => {
+  it('every response run settles its own window when it ends with that window still open — whichever exit it took', () => {
+    // 0.51.0 fix pass — once the WHOLE run is over (each step awaits the
+    // next), with the run's own token: completion, any park, a failed step.
     const run = codeOf(between('const executeAiActionList = async (actionsList', '  // Anything the opponent says'));
     const completion = run.slice(run.indexOf('if (index >= currentQueue.length) {'), run.indexOf('if (isEliminated(gameStateRef.current, seat)) {'));
-    expect(completion).toContain('if (isResponse) settleResponseRun(seat);');
-    expect(completion.indexOf('parkRunExit(seat, owned);')).toBeLessThan(completion.indexOf('settleResponseRun(seat)'));
-    const settle = codeOf(between('const settleResponseRun = (seat) => {', '\n  };\n'));
-    expect(settle).toContain('if (!live || live.gameOver || live.priorityPlayer !== seat) return;');
+    expect(completion).toContain('parkRunExit(seat, owned);');
+    expect(completion).not.toContain('settleResponseRun(');
+    const tail = run.slice(run.indexOf('await runNext(0, owned);'));
+    expect(tail).toContain('if (isResponse) settleResponseRun(seat, run);');
+    expect(run).toContain('await runNext(index + 1, currentQueue);');
+    expect(run).toContain('await runNext(index + consumed, currentQueue);');
+    const settle = codeOf(between('const settleResponseRun = (seat, run) => {', '\n  };\n'));
+    expect(settle).toContain('if (!live || live.gameOver || !responseRunHolds(run, live, seat, tableGenRef.current)) return;');
+    expect(settle).toContain('if (live.priorityPlayer !== seat) return;');
     expect(settle).toContain('passPriorityFor(seat);');
     expect(settle).toContain("record('priority', { at, decision: why, stack: (live.stack || []).length });");
   });
-  it('the per-window ask cap binds a model seat as a backstop', () => {
+  it('a step that fails leaves through the ordinary exit — the token cleared, the flag following the queue', () => {
+    const run = codeOf(between('const executeAiActionList = async (actionsList', '  // Anything the opponent says'));
+    const from = run.indexOf('await runNext(0, owned);');
+    const failed = run.slice(run.indexOf('} catch (error) {', from), run.indexOf('if (isResponse) settleResponseRun(seat, run);'));
+    expect(failed).toContain('if (tableGenRef.current === gen) {');
+    expect(failed).toContain('if (aiRunRef.current === run) parkRunExit(seat, owned);');
+    expect(failed).toContain('endUndoGroup();');
+    expect(failed).toContain("record('queue',");
+  });
+  it('the per-window cap binds a model seat as a backstop, and counts the responses that came to nothing', () => {
+    // 0.51.0 fix pass — not every ask: two instants cast into one window
+    // that resolves back to the same stack are two plays, not two refusals.
     const resp = codeOf(between('const runAiResponse = async', '  // Phase controller.'));
     expect(resp).toContain('const windowKey = responseWindowKey(real, seat);');
-    expect(resp).toContain('if (asks > (byPolicy ? 3 : 2)) {');
+    expect(resp).toContain('const refused = practiceResponseAsksRef.current[windowKey] || 0;');
+    expect(resp).toContain('if (refused >= (byPolicy ? 3 : 2)) {');
+    expect(resp).toContain('was refused ${refused} times');
+    expect(resp).not.toMatch(/practiceResponseAsksRef\.current\[windowKey\] =/);
+    const settle = codeOf(between('const settleResponseRun = (seat, run) => {', '\n  };\n'));
+    const count = settle.indexOf('practiceResponseAsksRef.current[run.windowKey] = (practiceResponseAsksRef.current[run.windowKey] || 0) + 1;');
+    expect(count).toBeGreaterThan(settle.indexOf('responseRunHolds('));
+    expect(count).toBeLessThan(settle.indexOf('passPriorityFor(seat);'));
+  });
+});
+
+// 0.51.0 fix pass — CR 508.2: after an AI seat declares attackers the step
+// has its priority round. The hand-over used to `progressPhase` straight
+// into declare blockers, so the human's opponents' Declare Attackers stop
+// (and an attacked seat's response) never had a window after a real attack.
+describe('the declare attackers round after an AI attack', () => {
+  const run = codeOf(between('const executeAiActionList = async (actionsList', '  // Anything the opponent says'));
+  const handOver = run.slice(run.indexOf('const humanAttacked = attacked.some(s => seatIsHuman(real, s));'), run.indexOf('setIsAiExecuting(true);', run.indexOf('const humanAttacked')));
+  it('the seat passes priority in declare attackers instead of walking to declare blockers', () => {
+    expect(handOver).toContain('const { state, action } = passPriority(prev.holdingPriority ? { ...prev, holdingPriority: false } : prev);');
+    expect(handOver).toContain('return noted(action === PASS_RESULT.ADVANCE_STEP ? progressPhase(state) : state);');
+    expect(handOver).toMatch(/if \(normalizeStep\(prev\.currentPhase\) !== 'declareAttackers' \|\|\s*\(prev\.stack \|\| \[\]\)\.length > 0 \|\| prev\.priorityPlayer !== seat\) return noted\(prev\);/);
+    expect(handOver).not.toMatch(/=== 'declareAttackers' \? progressPhase\(prev\) : prev/);
+    expect(handOver).toContain('parkRunExit(seat, owned);');
+  });
+  it('the attacker is not asked again once its declaration is made', () => {
+    const skip = codeOf(between('const aiDecisionSkipOf = (view, seat) => {', '\n  };\n'));
+    const declared = skip.indexOf("if (normalizeStep(view?.currentPhase) === 'declareAttackers' && view?.attackersDeclared) {");
+    expect(declared).toBeGreaterThan(-1);
+    expect(declared).toBeLessThan(skip.indexOf('const standing = aiSkipRef.current.passThrough[seat];'));
+    expect(skip).toContain("return { kind: 'idle', reason: 'attackers already declared' };");
   });
 });
 

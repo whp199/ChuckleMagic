@@ -10,7 +10,7 @@ CURRENT GAME STATE
 Active Player: YOU (AI)
 Current Phase: MAIN1
 -- WHAT YOU MAY DO RIGHT NOW --
-A PRIORITY WINDOW in your Main 1 step with something on the stack: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. With nothing worth doing, return "actions": [] — or [{"type": "PASS_PHASE", "until": "endOfTurn"}] to sit out the rest of this turn: you are then asked again only if something targets you or your permanents or spells, a spell would destroy your permanents, or creatures attack you.
+A PRIORITY WINDOW in your Main 1 step with something on the stack: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. With nothing worth doing, return "actions": [].
 Has Played Land This Turn: NO
 
 -- THE ACTIVE STACK (FILO) --

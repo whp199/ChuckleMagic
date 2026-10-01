@@ -28,7 +28,15 @@
 //      response window, and one at the end step before the AI's turn, whose
 //      reply sits the seat out for the rest of the turn. The practice actor
 //      answers within a microtask, so only a model's latency shows the old
-//      double-ask (the thinking flag rendered, then cleared mid-response).
+//      double-ask (the thinking flag rendered, then cleared mid-response);
+//   H. (0.51.0 fix pass, the stub) Divination and the sit-out in ONE main-1
+//      list: the cards Divination draws re-arm the seat — the record stands
+//      against the hand it decided with, not the one its PASS_PHASE meets —
+//      so main 2 is asked and the drawn Mountain is played;
+//   I. (0.51.0 fix pass, the stub) a sit-out answered in a response window
+//      on the AI's OWN turn (the human's Giant Growth at its beginning of
+//      combat) is not recorded: its declare-attackers decision is still
+//      asked.
 //
 // The human's stops are 'full' and the drive passes for the human, so the
 // AI's own windows are the only thing that moves the game on its own. Table
@@ -49,6 +57,12 @@ const base = JSON.parse(await readFile(new URL('../scenarios/ai-pass-through.jso
 const storage = { ai_config: JSON.stringify({ provider: 'practice', apiKey: '' }), ai_seat_configs_v1: '{}', player_seat_ai: '0',
   table_speed: 'normal', taunts_enabled: 'false', priority_stops: JSON.stringify({ mode: 'full' }), sandbox_mode: 'false', debug_capture: 'true' };
 for (const c of await fixture('included-precons')) storage['scryfall_card_v3_' + c.name.toLowerCase().replace(/[^a-z0-9]/g, '')] = JSON.stringify({ ...c, imageUrl: null });
+// H and I's cards, from the fixtures that carry them.
+for (const [file, name] of [['edhrec-conditional-148', 'Divination'], ['edhrec-bending-216', 'Counterspell'], ['edhrec-combat-evasion', 'Giant Growth']]) {
+  const c = { ...(await fixture(file)).find(x => x.name === name), imageUrl: null };
+  delete c.instanceId; delete c.owner;   // a probe card's own stamps
+  storage['scryfall_card_v3_' + c.name.toLowerCase().replace(/[^a-z0-9]/g, '')] = JSON.stringify(c);
+}
 
 // G's model: every request is counted with the step its prompt names, and
 // answered after 400 ms with the next queued reply (else a pass).
@@ -62,7 +76,10 @@ const server = createServer((req, res) => {
     let prompt = '';
     try { prompt = JSON.parse(body).messages.map(m => m.content).join('\n'); } catch { /* not a chat request */ }
     stub.requests.push({ at: Date.now(), step: /Current Phase: (\S+)/.exec(prompt)?.[1] || null });
-    const reply = stub.replies.shift() || { thoughtProcess: '', dialogue: '', actions: [] };
+    // A queued reply may be a function of the prompt (it reads the ids the
+    // loader minted off the prompt's own "[ID: …]" lines).
+    const queued = stub.replies.shift();
+    const reply = (typeof queued === 'function' ? queued(prompt) : queued) || { thoughtProcess: '', dialogue: '', actions: [] };
     setTimeout(() => {
       res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(reply) } }] }));
@@ -97,7 +114,7 @@ const thoughtIn = (samples, steps) => samples.some(([active, step, thinking]) =>
  * (a hold released with nothing running would wake nothing). Returns what
  * was measured.
  */
-const aiTurn = async (label, spec, before = null, done = "s.activePlayer==='player'") => {
+const aiTurn = async (label, spec, before = null, done = "s.activePlayer==='player'", act = null) => {
   const skips0 = await skipsNow(), cap0 = await captureNow();
   await startSampler();
   const t0 = Date.now();
@@ -106,7 +123,7 @@ const aiTurn = async (label, spec, before = null, done = "s.activePlayer==='play
   if (before) await before();
   await cdp.evaluate('window.__chuckle.do.holdAi(false);');
   await cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();
-    if(${done})return true;
+    if(${done})return true;${act ? `\n    if(${act})return false;` : ''}
     if(s.priorityPlayer==='player'&&!p&&!s.pendingZoneTarget)window.__chuckle.do.pass();return false;`, 90000, `${label}: the AI's window to end`, { every: 150 });
   const ms = Date.now() - t0;
   await cdp.evaluate('window.__chuckle.do.holdAi(true);');
@@ -225,8 +242,68 @@ try {
   assert.equal(r.state.aiHand.filter(c => c.name === 'Terminate').length, 1, 'G: one Terminate cast, one kept');
   console.log(`PASS G: against a model with 400 ms latency — requests at ${asked.join(', ')}: one for the attack (Terminate cast once), one at the end step, whose PASS_PHASE until endOfTurn is logged and recorded; no second ask.`);
 
-  // The settings row (response windows), as the player sees it.
-  await cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>/Judge\\s*&\\s*Rules Office/.test(b.textContent)).click();return true;`);
+  // H. 0.51.0 fix pass — the pass-through stands against the hand the seat
+  // DECIDED with. Main 1: Divination, then the sit-out, in one list; the two
+  // cards Divination draws (a Mountain among them) reach the hand before the
+  // PASS_PHASE runs, and must re-arm the seat: main 2 is asked again and the
+  // Mountain is played. (The record used to be read when the PASS_PHASE ran,
+  // drawn cards and all, and main 2 was sat out.)
+  const idOf = (prompt, name) => new RegExp(`\\[ID: (ai_\\S+)\\] "${name}"`).exec(prompt)?.[1];
+  const divination = { ...base, hasPlayedLandThisTurn: false, landsPlayedThisTurn: 0,
+    ai: { ...base.ai, battlefield: ['Island', 'Island', 'Island'], hand: ['Divination'], library: ['Mountain', 'Meteor Golem', 'Meteor Golem', 'Meteor Golem'] } };
+  stub.requests.length = 0;
+  stub.replies.push(
+    prompt => ({ thoughtProcess: 'Draw, then done for the turn.', dialogue: '', actions: [{ type: 'CAST_SPELL', cardId: idOf(prompt, 'Divination') }, { type: 'PASS_PHASE', until: 'endOfTurn' }] }),
+    prompt => ({ thoughtProcess: 'A land after all.', dialogue: '', actions: [{ type: 'PLAY_LAND', cardId: idOf(prompt, 'Mountain') }, { type: 'PASS_PHASE' }] }));
+  r = await aiTurn('H', divination);
+  const askedH = stub.requests.map(q => q.step);
+  assert.ok(r.log.some(l => /^AI casts "Divination"/.test(l)), `H: Divination is cast (${r.log.slice(-12).join(' | ')})`);
+  assert.ok(r.entries.some(e => e.skip === 'passThroughSet' && e.from === 'turn'), `H: the pass-through is recorded (${JSON.stringify(r.entries)})`);
+  assert.ok(r.entries.some(e => e.skip === 'passThroughCleared' && e.reason === 'a new card in hand'), `H: the drawn cards clear it (${JSON.stringify(r.entries)})`);
+  assert.equal(r.entries.filter(e => e.skip === 'passThrough').length, 0, `H: nothing is sat out (${JSON.stringify(r.entries)})`);
+  assert.deepEqual(askedH, ['MAIN1', 'MAIN2'], `H: main 2 is asked again (${JSON.stringify(askedH)})`);
+  assert.ok(r.log.some(l => /^AI plays land: "Mountain"/.test(l)), 'H: the drawn Mountain is played');
+  console.log(`PASS H: Divination then the sit-out in one list — the cards it drew re-arm the seat: requests at ${askedH.join(', ')}, and the drawn Mountain is played in main 2.`);
+
+  // I. 0.51.0 fix pass — a sit-out chosen in a response window on the
+  // seat's OWN turn is not recorded: it would have cost the seat its attack
+  // (and main 2). The human's Giant Growth at the AI's beginning of combat;
+  // the AI holds Counterspell, so it is asked (every window, for the
+  // stub), and its model says "until endOfTurn". The declare-attackers
+  // decision must still be asked — the Shaman can attack.
+  await cdp.evaluate("window.__chuckle.do.setStops({ responsePolicy: 'llm' });");
+  const ownTurnWindow = { ...base,
+    player: { ...base.player, battlefield: ['Bastion Protector', 'Forest'], hand: ['Giant Growth'] },
+    ai: { ...base.ai, battlefield: ['Island', 'Island', 'Island', 'Dragonspeaker Shaman'], hand: ['Counterspell'] } };
+  // Answered by step: the sit-out only in that window, a plain pass in any
+  // of the seat's own decisions (main 1 may be asked as well).
+  stub.requests.length = 0;
+  const byStep = prompt => (/Current Phase: BEGINCOMBAT/.test(prompt)
+    ? { thoughtProcess: 'Not worth it; done for the turn.', dialogue: '', actions: [{ type: 'PASS_PHASE', until: 'endOfTurn' }] }
+    : { thoughtProcess: 'Nothing now.', dialogue: '', actions: [{ type: 'PASS_PHASE' }] });
+  stub.replies.push(byStep, byStep, byStep, byStep, byStep);
+  // The human acts once: Giant Growth on its Bastion Protector when it first
+  // holds priority in the AI's beginning of combat (then answers the target).
+  await cdp.evaluate('window.__ptGrown=false;');
+  r = await aiTurn('I', ownTurnWindow, null, "s.activePlayer==='player'",
+    `(p?.kind==='targeting'&&(window.__chuckle.do.target('Bastion Protector','player'),true))||
+     (!window.__ptGrown&&s.activePlayer==='ai'&&s.currentPhase==='beginCombat'&&s.priorityPlayer==='player'&&!s.stack.length&&!p&&
+      (window.__ptGrown=true,window.__chuckle.do.cast('Giant Growth'),true))`);
+  await cdp.evaluate('window.__chuckle.do.setStops({ responsePolicy: undefined });');
+  stub.replies.length = 0;
+  const grown = r.log.some(l => /^PLAYER casts "Giant Growth"/.test(l));
+  const askedI = stub.requests.map(q => q.step);
+  assert.ok(grown, `I: the human's Giant Growth is cast at the AI's beginning of combat (${r.log.slice(-14).join(' | ')})`);
+  assert.ok(askedI.includes('BEGINCOMBAT'), `I: the AI is asked in that window (${JSON.stringify(askedI)})`);
+  assert.ok(!r.log.includes('AI passes priority (sitting out the rest of this turn).'), 'I: the own-turn sit-out is not logged as one');
+  assert.ok(!r.entries.some(e => e.skip === 'passThroughSet'), `I: and not recorded (${JSON.stringify(r.entries)})`);
+  assert.ok(askedI.includes('DECLAREATTACKERS'), `I: the declare-attackers decision is still asked (${JSON.stringify(askedI)})`);
+  assert.ok(askedI.indexOf('BEGINCOMBAT') < askedI.indexOf('DECLAREATTACKERS'), `I: …after that window (${JSON.stringify(askedI)})`);
+  console.log(`PASS I: a sit-out answered in the AI's own beginning of combat is not recorded — requests at ${askedI.join(', ')}: its declare-attackers decision is still its own.`);
+
+  // The settings row (response windows), as the player sees it. The panel's
+  // button is found by its data attribute: its label has been renamed twice.
+  await cdp.evaluate(`document.querySelector('[data-cm-open-settings]').click();return true;`);
   await cdp.until(`return !!document.querySelector('[data-cm-setting="responsePolicy"]');`, 5000, 'the settings row');
   await cdp.evaluate(`document.querySelector('[data-cm-setting="responsePolicy"]').scrollIntoView({block:'center'});return true;`);
   await sleep(300);

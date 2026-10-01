@@ -155,6 +155,20 @@ describe('what the prompt says is legal right now', () => {
     expect(format).toMatch(/\{\n\s*"type": "PASS_PHASE"\n\s*\}/);
     expect(format).not.toContain('until');
   });
+  // 0.51.0 fix pass — but not in a priority window on the seat's OWN turn:
+  // a sit-out there would also give up the attack and the second main phase
+  // still to come (and the table no longer records one from a response).
+  it('a priority window on the seat\'s own turn offers no sit-out', async () => {
+    const legalNow = (prompt) => /-- WHAT YOU MAY DO RIGHT NOW --\n([^\n]*)/.exec(prompt)[1];
+    const onStack = [{ instanceId: 's', card: { name: 'X', typeLine: 'Instant', rulesText: '' }, controller: 'player' }];
+    for (const over of [{ activePlayer: 'ai', currentPhase: 'main1', stack: onStack }, { activePlayer: 'ai', currentPhase: 'beginCombat', stack: onStack }, { activePlayer: 'ai', currentPhase: 'upkeep' }]) {
+      const line = legalNow(await promptFor(over));
+      expect(line).toMatch(/^A PRIORITY WINDOW in your /);
+      expect(line).not.toContain('until');
+      expect(line).not.toContain('sit out');
+      expect(line).toMatch(/With nothing worth doing, return "actions": \[\]\.$/);
+    }
+  });
   it('marks a summoning-sick creature on the battlefield line', async () => {
     const prompt = await promptFor({ activePlayer: 'ai', currentPhase: 'main1', aiBattlefield: [sick, { ...sick, instanceId: 'ai_old', name: 'Old Bear', summoningSickness: false }] });
     expect(prompt).toMatch(/"Grizzly Bears"[^\n]*SUMMONING SICK: cannot attack/);

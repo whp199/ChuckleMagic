@@ -1971,7 +1971,11 @@ export const generateDummyResponse = (gameState) => {
   // EDHREC — a spell that can't be countered (its own text, a Rhythm of the
   // Wild on its controller's board, Mistrise Village's stamp) is not worth a
   // counter; the seat keeps it for the next one.
-  if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.isAbility && !top.card?.isAbility && !top.countered && !spellCantBeCountered(gameState, top)) {
+  // 0.51.0 fix pass — a TRIGGERED ability is marked `isTrigger`, not
+  // `isAbility`: a Maddening Hex cast trigger read as a spell here, and the
+  // practice actor spent its Counterspell on it.
+  if (top && isSeatId(top.controller) && top.controller !== 'ai' && !top.isAbility && !top.card?.isAbility &&
+      !top.isTrigger && !top.card?.isTrigger && !top.countered && !spellCantBeCountered(gameState, top)) {
     let counter = null, counterMode = null, counterExtras = [];
     for (const option of options.spells) {
       if (!/counter target/.test(text(option.card))) continue;

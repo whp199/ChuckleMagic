@@ -9,14 +9,15 @@
 //                            board generation and this hand only;
 //   windowThreatensSeat    — targeted, swept, attacked;
 //   responseWindowRelevant — the 'llm-relevant' response policy;
-//   responseWindowKey      — the ask cap's key, unchanged.
+//   responseWindowKey      — the ask cap's key, unchanged;
+//   responseRunHolds       — the loop's wait on a response run in flight.
 //
 // Every oracle string is real Scryfall text.
 
 import { describe, it, expect } from 'vitest';
 import {
   idleWindowSkip, passThroughRecord, passThroughHonoured, windowThreatensSeat,
-  responseWindowRelevant, responseWindowKey, turnKeyOf
+  responseWindowRelevant, responseWindowKey, responseRunHolds, turnKeyOf
 } from '../aiTurnSkip';
 import { viewFor } from '../../engine/mirror';
 import { realCard } from '../../engine/__tests__/real-cards';
@@ -138,6 +139,35 @@ describe('windowThreatensSeat', () => {
   it('my own object on top is never a threat', () => {
     expect(windowThreatensSeat(window_(spellOf(murder('ai_m', 'ai'), 'ai', { targetCardId: 'ai_b1' }), { aiBattlefield: [bears('ai_b1', 'ai')] }))).toBeNull();
   });
+  // 0.51.0 fix pass — still attacked once something is cast in the combat:
+  // the human's Giant Growth on its own attacker used to read as no threat
+  // at all, and the window went to the practice actor.
+  describe('attacked, with an opponent\'s object on the stack', () => {
+    const GROWTH = 'Target creature gets +3/+3 until end of turn.';
+    const growth = (id) => card(id, 'player', 'Giant Growth', 'Instant', { manaCost: '{G}', cmc: 1, rulesText: GROWTH });
+    const blocked = { currentPhase: 'declareBlockers', attackersDeclared: true, blocksDeclared: true,
+      playerBattlefield: [bears('player_att', 'player', { attacking: true, attackingPlayer: 'ai', blockedBy: ['ai_blk'] })],
+      aiBattlefield: [bears('ai_blk', 'ai', { blocking: 'player_att' }), swamp('ai_l1', 'ai'), swamp('ai_l2', 'ai'), swamp('ai_l3', 'ai')],
+      aiHand: [murder('ai_mu', 'ai')] };
+    it('a combat trick on the creature attacking me', () => {
+      const s = window_(spellOf(growth('player_gg'), 'player', { targetCardId: 'player_att' }), blocked);
+      expect(windowThreatensSeat(s)).toBe('attacked');
+      expect(responseWindowRelevant(s)).toBe(true);
+    });
+    it('any opponent\'s spell while I am attacked (an untargeted pump, a flash creature)', () => {
+      expect(windowThreatensSeat(window_(spellOf(bears('player_fl', 'player'), 'player'), blocked))).toBe('attacked');
+    });
+    it('an ability aimed at the creature attacking me; one aimed elsewhere is still nothing', () => {
+      const aimed = { instanceId: 'stack_a', controller: 'player', isAbility: true, card: { name: 'Pump Ability', isAbility: true }, targetCardId: 'player_att' };
+      expect(windowThreatensSeat(window_(aimed, blocked))).toBe('attacked');
+      const elsewhere = { ...aimed, targetCardId: 'player_other' };
+      expect(windowThreatensSeat(window_(elsewhere, { ...blocked, playerBattlefield: [...blocked.playerBattlefield, bears('player_other', 'player')] }))).toBeNull();
+    });
+    it('not when nothing attacks me, and not outside combat', () => {
+      expect(windowThreatensSeat(window_(spellOf(growth('player_gg'), 'player', { targetCardId: 'player_x' }), { currentPhase: 'declareBlockers', playerBattlefield: [bears('player_x', 'player')] }))).toBeNull();
+      expect(windowThreatensSeat(window_(spellOf(growth('player_gg'), 'player', { targetCardId: 'player_att' }), { ...blocked, currentPhase: 'main2' }))).toBeNull();
+    });
+  });
 });
 
 describe("responseWindowRelevant — the 'llm-relevant' policy", () => {
@@ -179,5 +209,33 @@ describe('responseWindowKey — the ask cap\'s key, as it was', () => {
     expect(responseWindowKey(s, 'ai')).toBe(`ai:${s.turnNumber}:player:main1:stack_player_s`);
     expect(responseWindowKey({ ...s, currentExtraTurn: { slot: 1, index: 2 } }, 'ai2')).toBe(`ai2:${s.turnNumber}:x1.2:player:main1:stack_player_s`);
     expect(responseWindowKey({ ...s, stack: [] }, 'ai')).toBe(`ai:${s.turnNumber}:player:main1:`);
+  });
+});
+
+// 0.51.0 fix pass — the priority loop's wait on a response run in flight.
+// It was "the run names this seat and this is still a response window",
+// which a response whose cast fires an opponent's cast trigger (Maddening
+// Hex) satisfies inside the run's own commit: the loop waited there and,
+// once the run parked, nothing re-ran it. The wait is keyed to the window
+// the run answered.
+describe('responseRunHolds — the loop waits only on the window the run answers', () => {
+  const bolt = spellOf(card('player_bolt', 'player', 'Lightning Bolt', 'Instant', { rulesText: 'Lightning Bolt deals 3 damage to any target.' }), 'player', { targetCardId: 'ai_b1' });
+  const asked = window_(bolt, { aiBattlefield: [bears('ai_b1', 'ai')] });
+  const run = { gen: 4, responseSeat: 'ai', windowKey: responseWindowKey(asked, 'ai') };
+  it('the same window: the run is still answering it', () => {
+    expect(responseRunHolds(run, asked, 'ai', 4)).toBe(true);
+    expect(responseRunHolds(run, { ...asked, logHistory: ['a refusal line'] }, 'ai', 4)).toBe(true);
+  });
+  it('its own counter on the stack, with the opponent\'s Hex trigger on top of it: a new window', () => {
+    const counter = spellOf(counterspell('ai_cs', 'ai'), 'ai', { targetCardId: bolt.instanceId });
+    const hex = { instanceId: 'stack_hex', controller: 'player', isTrigger: true, card: { name: 'Maddening Hex Cast Trigger', isTrigger: true } };
+    expect(responseRunHolds(run, { ...asked, stack: [bolt, counter, hex] }, 'ai', 4)).toBe(false);
+    expect(responseRunHolds(run, { ...asked, stack: [bolt, counter] }, 'ai', 4)).toBe(false);
+  });
+  it('another seat, another board generation, a turn run or no run: never', () => {
+    expect(responseRunHolds(run, asked, 'ai2', 4)).toBe(false);
+    expect(responseRunHolds(run, asked, 'ai', 5)).toBe(false);
+    expect(responseRunHolds({ ...run, responseSeat: null }, asked, 'ai', 4)).toBe(false);
+    expect(responseRunHolds(null, asked, 'ai', 4)).toBe(false);
   });
 });

@@ -433,6 +433,11 @@ const combatLimitNote = (gameState) => {
 // first main phase would throw away the seat's attack.
 export const PASS_THROUGH_TURN_NOTE = ' Finished for the WHOLE turn? End with {"type": "PASS_PHASE", "until": "endOfTurn"}: you are not asked again this turn (no attack, no later main phase) unless a new card reaches your hand. A plain PASS_PHASE keeps your later steps.';
 export const PASS_THROUGH_WINDOW_NOTE = 'With nothing worth doing, return "actions": [] — or [{"type": "PASS_PHASE", "until": "endOfTurn"}] to sit out the rest of this turn: you are then asked again only if something targets you or your permanents or spells, a spell would destroy your permanents, or creatures attack you.';
+// 0.51.0 fix pass — a priority window on the seat's OWN turn offers no
+// sit-out: there it would also give up the attack and the second main phase
+// still to come, and the table no longer records one (Tabletop.jsx
+// `runAiResponse`).
+export const OWN_TURN_WINDOW_NOTE = 'With nothing worth doing, return "actions": [].';
 
 export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'chatty' } = {}) => {
   const {
@@ -466,7 +471,7 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
       ? `Your ${stepNow === 'main1' ? 'FIRST' : 'SECOND'} MAIN PHASE with an empty stack: PLAY_LAND (once per turn), CAST_SPELL of any type, ACTIVATE_ABILITY, and TAP_CARD for the mana to pay for them.${stepNow === 'main1' ? ' To attack, include DECLARE_ATTACK actions — the game moves to combat for you.' : (gameState.extraCombats || []).some(g => g.after === 'main2') ? ' An ADDITIONAL COMBAT PHASE follows this main phase: include DECLARE_ATTACK actions to attack again — the game moves to that combat for you.' : ' Combat is OVER this turn: DECLARE_ATTACK will be refused.'}${PASS_THROUGH_TURN_NOTE}`
       : ownTurn && stepNow === 'declareAttackers'
         ? `Your DECLARE ATTACKERS step: DECLARE_ATTACK with each untapped creature that is not summoning sick, or PASS_PHASE to attack with nothing. No lands and no sorcery-speed spells now.${PASS_THROUGH_TURN_NOTE}`
-        : `A PRIORITY WINDOW${ownTurn ? ` in your ${stepLabelOf(stepNow) || currentPhase} step` : ` on ${labelFor(activePlayer)}'s turn`}${stackEmpty ? '' : ' with something on the stack'}: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. ${PASS_THROUGH_WINDOW_NOTE}`)
+        : `A PRIORITY WINDOW${ownTurn ? ` in your ${stepLabelOf(stepNow) || currentPhase} step` : ` on ${labelFor(activePlayer)}'s turn`}${stackEmpty ? '' : ' with something on the stack'}: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. ${ownTurn ? OWN_TURN_WINDOW_NOTE : PASS_THROUGH_WINDOW_NOTE}`)
     // EDHREC cluster 132 — the printed cast limits that bind this seat, and
     // the attack and block caps in force.
     + castLimitNote(gameState)

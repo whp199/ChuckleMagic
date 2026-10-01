@@ -13,6 +13,9 @@ import { turnActionAvailable } from '../stops';
 import { viewFor } from '../mirror';
 import { realCard } from './real-cards';
 import { twoSeatState, fourSeatState, card, island, bears, emptyPool } from '../../services/__tests__/seats-prompts.fixture';
+import { idleWindowSkip } from '../../services/aiTurnSkip';
+import modalLands from './fixtures/edhrec-modal-lands.json';
+import bounceLands from './fixtures/edhrec-bounce-lands.json';
 
 const mountain = (id, owner, tapped = false) =>
   card(id, owner, 'Mountain', 'Basic Land — Mountain', { rulesText: '({T}: Add {R}.)', tapped });
@@ -123,5 +126,39 @@ describe('seatPlayAvailable — the same answers on a pod seat\'s view', () => {
   it('the real ai seat is not asked about ai3\'s turn', () => {
     const real4 = fourSeatState({ activePlayer: 'ai3', priorityPlayer: 'ai3', currentPhase: 'main2', stack: [], aiHand: [real('forgotten cave', 'ai_cave')], aiBattlefield: [mountain('ai_m1', 'ai')] });
     expect(seatPlayAvailable(real4, 'ai')).toBeNull();
+  });
+});
+
+// 0.51.0 fix pass — the land back of a spell//land modal double-faced card.
+// Its `typeLine` is the FRONT only ('Creature — Elf Druid'), and the land
+// test read the type line: on an extra land drop the AI's idle skip answered
+// a window with a land to play as idle (the practice shadow plays only a
+// first land), and the same test fed the human's stops. Real Scryfall cards
+// (edhrec-modal-lands, edhrec-bounce-lands fixtures).
+describe('turnActionAvailable / seatPlayAvailable — a modal double-faced card\'s land face', () => {
+  const fixtureCard = (cards, name, id, over = {}) => ({ ...JSON.parse(JSON.stringify(cards.find(c => c.name === name))), instanceId: id, owner: 'ai', tapped: false, counters: {}, ...over });
+  const disciple = (id) => fixtureCard(modalLands.cards, 'Disciple of Freyalise // Garden of Freyalise', id);
+  const forest = (id, tapped = false) => card(id, 'ai', 'Forest', 'Basic Land — Forest', { rulesText: '({T}: Add {G}.)', tapped });
+  const extraDrop = (over = {}) => base({ currentPhase: 'main1', aiHand: [disciple('ai_h1')], aiBattlefield: [forest('ai_l1', true), forest('ai_l2')], extraLandDrops: { ai: 1 }, ...over });
+  it('an extra land drop with only an MDFC land back in hand is a land to play, in both main phases', () => {
+    for (const currentPhase of ['main1', 'main2']) {
+      const s = extraDrop({ currentPhase });
+      expect(turnActionAvailable(s, 'ai')).toBe('a land to play');
+      expect(seatPlayAvailable(s, 'ai')).toBe('a land to play');
+      expect(idleWindowSkip(s)).toBeNull();   // the skip used to answer {kind:'idle'} here
+    }
+  });
+  it('…and not once the extra drop is spent too', () => {
+    expect(turnActionAvailable(extraDrop({ landsPlayedThisTurn: 2 }), 'ai')).toBeNull();
+  });
+  it('an MDFC land back in the graveyard under Crucible of Worlds', () => {
+    const s = base({ currentPhase: 'main1', hasPlayedLandThisTurn: false, landsPlayedThisTurn: 0,
+      aiGraveyard: [fixtureCard(modalLands.cards, "Agadeem's Awakening // Agadeem, the Undercrypt", 'ai_g1')],
+      aiBattlefield: [fixtureCard(bounceLands.cards, 'Crucible of Worlds', 'ai_cr')] });
+    expect(turnActionAvailable(s, 'ai')).toBe('a land to play');
+  });
+  it('a plain spell front with no land back is still not a land', () => {
+    const s = base({ currentPhase: 'main1', hasPlayedLandThisTurn: false, landsPlayedThisTurn: 0, aiHand: [sevenDrop('ai_h1', 'ai')] });
+    expect(turnActionAvailable(s, 'ai')).toBeNull();
   });
 });

@@ -14,6 +14,7 @@ import { normalizeStep, nextTurnOf, STOP_STEPS } from './phases';
 import { canRespond, respondableOptions } from './priority';
 import { getExtraLandAllowance } from '../services/triggers';
 import { ghostHandEntries } from './abilities';
+import { hasLandFace } from './modalFaces';
 import { viableAttackers, proposedAttackers, attackersAimedAt } from './attackers';
 import { isEliminated, seatIsAi, nextSeatAfter, liveSeats, zoneKey, labelFor, allOf } from './seats';
 
@@ -731,7 +732,13 @@ export const turnActionAvailable = (state, side) => {
   if (isActive && (step === 'main1' || step === 'main2')) {
     const fieldKey = zoneKey(side, 'Battlefield');
     const handKey = zoneKey(side, 'Hand');
-    const isLand = (c) => /\bland\b/i.test(String(c?.typeLine || ''));
+    // 0.51.0 fix pass — a land FACE, not the type line: a spell//land modal
+    // double-faced card keeps only its front in `typeLine` (Disciple of
+    // Freyalise reads 'Creature — Elf Druid'), so its land back was missed —
+    // on an extra land drop, by the AI's idle skip and the human's stops
+    // alike — and so was one playable from exile, the graveyard or the top
+    // of the library. `hasLandFace` is the land-play path's own test.
+    const isLand = (c) => hasLandFace(c);
     const drops = 1 + getExtraLandAllowance(state[fieldKey] || [], state) + (state.extraLandDrops?.[side] || 0);
     const played = state.landsPlayedThisTurn || (state.hasPlayedLandThisTurn ? 1 : 0);
     if (played < drops &&

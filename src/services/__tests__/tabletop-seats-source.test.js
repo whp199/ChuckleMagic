@@ -184,7 +184,10 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // signature refuses the omission.
     const run = between('const executeAiActionList = async (actionsList', '  // Anything the opponent says');
     expect(run).not.toMatch(/setAiActionQueue\(/);
-    expect((run.match(/parkRunExit\(seat, owned\)/g) || []).length).toBe(4);   // the two completions and the two PASS_PHASE exits
+    // 0.51.0 fix pass — and a FIFTH plain one: a step that failed leaves the
+    // run through the ordinary exit (the catch around `await runNext(0,
+    // owned)`), instead of rejecting with the token and the flag still set.
+    expect((run.match(/parkRunExit\(seat, owned\)/g) || []).length).toBe(5);   // the two completions, the two PASS_PHASE exits and the failed step
     // Faceoff 2026-09-16 — the move-to-combat exit is a FIFTH `parkRunExit`,
     // with a remainder: the declaration and everything after it are parked
     // and the wake-up timer brings them back once the table has walked to
@@ -206,7 +209,9 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // with "the run has left the queue".
     // 0.51.0 — the token also names a RESPONSE run's seat, which the loop
     // reads to neither re-ask nor pass for that seat mid-response.
-    expect(run).toContain('aiRunRef.current = { gen, owned, responseSeat: isResponse ? seat : null };');
+    // 0.51.0 fix pass — and the WINDOW it is answering (`responseRunHolds`).
+    expect(run).toContain('const run = { gen, owned, responseSeat: isResponse ? seat : null,');
+    expect(run).toContain('aiRunRef.current = run;');
     expect((code.match(/aiRunRef\.current = null;/g) || []).length).toBe(1);
     expect(between('const parkQueueFor = (seat, rest, owned) => {', "  // Wave-5 fix pass (problem 1) — a RUN'S EXIT"))
       .toContain('aiRunRef.current = null;');
@@ -260,8 +265,10 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // region belongs to the `setSeatState` updater inside `flushSync` — a
     // nested pure function, not a way out of the run — and it is listed here
     // so that a second one has to be justified rather than slipped in.
+    // 0.51.0 fix pass — and the attackers hand-over's updater, another
+    // nested pure function (the seat's pass in declare attackers, CR 508.2).
     expect(lines.filter(l => /^\s*return .+;\s*$/.test(l) && !/=>/.test(l)))
-      .toEqual(['          return res.state;']);
+      .toEqual(['            return noted(action === PASS_RESULT.ADVANCE_STEP ? progressPhase(state) : state);', '          return res.state;']);
     expect(run).not.toMatch(/\bthrow\b/);
   });
   it('SECOND fix pass (problems 4 and 5): a swallowed wake-up is remembered, and one is refused while the run still owns the queue', () => {
