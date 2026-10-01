@@ -2,7 +2,7 @@
 // rendered to static markup (react-dom/server; no DOM runner, no effects —
 // the store is set directly).
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createElement } from 'react';
+import { createElement, useId } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ChoiceOverlay from '../ChoiceOverlay';
 import BoardPeek from '../BoardPeek';
@@ -16,6 +16,14 @@ const overlay = () => renderToStaticMarkup(createElement(ChoiceOverlay,
   { label: 'Edict', role: 'dialog', style: { position: 'fixed', inset: 0, zIndex: 2400 } },
   createElement('button', { id: 'btn-cost-confirm' }, 'Confirm')));
 const peek = () => renderToStaticMarkup(createElement(BoardPeek));
+// The id ChoiceOverlay's useId gets at the root of a render: ids follow the
+// tree position, so a probe at the same position reads the same one.
+const rootToken = () => {
+  let id = null;
+  const Probe = () => { id = useId(); return null; };
+  renderToStaticMarkup(createElement(Probe));
+  return id;
+};
 
 describe('ChoiceOverlay', () => {
   it('renders its root with the marker, its own props and style untouched', () => {
@@ -27,7 +35,7 @@ describe('ChoiceOverlay', () => {
     expect(html).not.toContain('inert');
   });
   it('while peeking: hidden, out of hit testing, inert — and its children STILL rendered', () => {
-    registerChoiceOverlay('fake', { z: 2400 }); registerBoardPeekHost(); startBoardPeek();
+    registerChoiceOverlay(rootToken(), { z: 2400 }); registerBoardPeekHost(); startBoardPeek();
     const html = overlay();
     expect(html).toContain('data-cm-choice-overlay="peeking"');
     expect(html).toContain('visibility:hidden');
@@ -35,6 +43,16 @@ describe('ChoiceOverlay', () => {
     expect(html).toContain('inert=""');
     expect(html).not.toContain('display:none');
     expect(html).toContain('id="btn-cost-confirm"');
+  });
+  // 0.51.0 — a question that mounts during a peek rendered inert on
+  // its first commit, so its own autofocus did nothing; its registration
+  // ends the peek a moment later anyway.
+  it('a question mounted mid-peek renders shown and focusable until it is registered', () => {
+    registerChoiceOverlay('older', { z: 2400 }); registerBoardPeekHost(); startBoardPeek();
+    const html = overlay();
+    expect(html).toContain('data-cm-choice-overlay="open"');
+    expect(html).not.toContain('inert');
+    expect(html).not.toContain('visibility');
   });
 });
 

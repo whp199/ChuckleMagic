@@ -21,6 +21,15 @@
 //   6. Sandbox: "Resolve Damage & Clash" and "AI Declare Blockers" on the
 //      human's turn, and "AI Attack All" on a pod AI's turn attacking with
 //      THAT seat's creatures.
+// And, from the 0.51.0 review:
+//   3b. After Confirm Blocks a double-click on a mana creature is its tap
+//       again: the blocking Llanowar Elves floats {G} and keeps its block,
+//       an idle one taps instead of arming a late block.
+//   7. Default stops: the beginning of combat walks itself and the bar never
+//      offers "To attackers" for the moment before the walk; a Space landing
+//      just after "No attacks" appears is held, a later one declares.
+//   8. An AI in the player's chair: Space neither passes for it nor declares
+//      "no attackers" for it.
 // Screenshots go to output/combat-bar/ at 1600x1000 and 1366x768.
 //
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT (lib/cdp.mjs).
@@ -203,6 +212,38 @@ try {
   noFallback(s);
   console.log('PASS: the AI\'s attack — "Confirm Blocks" exactly; a double-click arms, Escape cancels, the attacker is clicked, Space confirms and Space passes to damage.');
 
+  // 3b. After the blocks, a double-click on a mana creature taps it.
+  await load({ ...duel, phase: 'declareBlockers', activePlayer: 'ai', priority: 'player',
+    player: { ...lib('Forest'), battlefield: ['Llanowar Elves', 'Llanowar Elves'] },
+    ai: { ...lib('Forest'), battlefield: [{ name: 'Grizzly Bears', attacking: 'player', tapped: true }] } });
+  await cdp.until("return document.querySelector('[data-cm-combat-bar]')?.dataset.cmCombatPrimary==='confirmBlocks';", 8000, 'Confirm Blocks (3b)');
+  const [elfA, elfB] = await cdp.evaluate("return window.__chuckle.state.playerBattlefield.filter(c=>c.name==='Llanowar Elves').map(c=>c.instanceId);");
+  const bearsAttacker = await idOf('ai', 'Grizzly Bears');
+  const elf = (id) => `window.__chuckle.state.playerBattlefield.find(c=>c.instanceId===${JSON.stringify(id)})`;
+  // In the open window a double-click on the Elves arms its block.
+  await mouse(elfA, 2);
+  await cdp.until(`return window.__chuckleFlags?.activeBlockingCreatureId===${JSON.stringify(elfA)};`, 5000, 'the window\'s double-click arms the Elves');
+  assert.ok(!(await cdp.evaluate(`return ${elf(elfA)}.tapped;`)), 'the Elves did not tap');
+  await mouse(bearsAttacker, 1);
+  await cdp.until(`return ${elf(elfA)}.blocking===${JSON.stringify(bearsAttacker)};`, 5000, 'the Elves block the Bears');
+  await key('Space');
+  await cdp.until('return !!window.__chuckle.state.blocksDeclaredBy?.player||!!window.__chuckle.state.blocksDeclared;', 8000, 'Space confirms the blocks (3b)');
+  await cdp.until("return document.querySelector('[data-cm-combat-bar]')?.dataset.cmCombatPrimary==='passToDamage';", 10000, 'the human holds priority after the blocks');
+  await mouse(elfA, 2);
+  await cdp.until(`return ${elf(elfA)}.tapped===true;`, 5000, 'the blocking Elves tap for mana');
+  s = await raw();
+  assert.equal(s.playerBattlefield.find(c => c.instanceId === elfA).blocking, bearsAttacker, 'the Elves still block');
+  assert.ok((s.aiBattlefield.find(c => c.instanceId === bearsAttacker).blockedBy || []).includes(elfA), 'the Bears are still blocked by the Elves');
+  assert.ok(!(await cdp.evaluate('return window.__chuckleFlags?.activeBlockingCreatureId;')), 'nothing armed');
+  await mouse(elfB, 2);
+  await cdp.until(`return ${elf(elfB)}.tapped===true;`, 5000, 'the idle Elves tap for mana');
+  s = await raw();
+  assert.ok(!s.playerBattlefield.find(c => c.instanceId === elfB).blocking, 'no late block');
+  assert.ok(!(await cdp.evaluate('return window.__chuckleFlags?.activeBlockingCreatureId;')), 'no blocker armed after the window');
+  for (const id of [elfA, elfB]) assert.equal(s.playerBattlefield.find(c => c.instanceId === id).floatingFrom?.G, 1, 'each Elves floated {G}');
+  await shot('09b-after-blocks-elves-tapped');
+  console.log('PASS: after Confirm Blocks a double-click taps a mana creature — the blocking Elves float {G} and keep the block; an idle one taps rather than arming a late block.');
+
   // 4. A pod where the human is not attacked.
   await load({ ...pod, phase: 'declareBlockers', activePlayer: 'ai2', priority: 'ai2', attackersDeclared: true,
     player: { ...pod.player, battlefield: ['Grizzly Bears'] },
@@ -251,6 +292,52 @@ try {
   await cdp.until("return ![...document.querySelectorAll('div')].some(d=>d.style.zIndex==='2200');", 5000, 'Escape closes the zone browser');
   console.log('PASS: Space outside combat is Next Step (not while typing); Escape closes the zone browser.');
 
+  // 7. Default stops: no "To attackers" before the walk; Space is held as
+  //    the primary changes.
+  await boot(false, duel, { priority_stops: JSON.stringify({ mode: 'auto' }) });
+  await load({ ...duel, phase: 'main1', player: { ...lib('Forest'), battlefield: ['Grizzly Bears'] }, ai: lib('Forest') });
+  await cdp.until("const s=window.__chuckle.state;return s.currentPhase==='main1'&&s.priorityPlayer==='player'&&!s.stack.length;", 8000, 'main phase (auto stops)');
+  await cdp.evaluate(`window.__barSeen=[];window.__barObs?.disconnect();window.__barObs=new MutationObserver(()=>{const b=document.querySelector('[data-cm-combat-bar]');
+    if(b)window.__barSeen.push(b.dataset.cmCombatStep+':'+[...b.querySelectorAll('button')].map(x=>x.innerText).join('|'));});
+    window.__barObs.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true});return true;`);
+  await key('Space');
+  await cdp.until("return !!document.getElementById('btn-confirm-attackers');", 8000, 'the walk reaches declare attackers', { every: 20 });
+  await key('Space');   // lands within the settle time of the new primary
+  await sleep(250);
+  s = await raw();
+  assert.equal(s.currentPhase, 'declareAttackers');
+  assert.ok(!s.attackersDeclared, 'the Space that landed as "No attacks" appeared declared nothing');
+  const seen = await cdp.evaluate('return window.__barSeen;');
+  assert.ok(seen.some(x => x.startsWith('beginCombat')), 'the bar was drawn in the beginning of combat');
+  assert.ok(!seen.some(x => /To attackers/.test(x)), `no "To attackers" before the walk (${[...new Set(seen)].join(' / ')})`);
+  await shot('14-auto-declare-held', [[1600, 1000]]);
+  await sleep(400);
+  await key('Space');
+  await cdp.until('return window.__chuckle.state.attackersDeclared;', 5000, 'a settled Space declares');
+  assert.ok(!(await raw()).playerBattlefield.some(c => c.attacking), '"No attacks" it was');
+  await cdp.evaluate('window.__barObs?.disconnect();');
+  console.log('PASS: default stops — the beginning of combat walks with nothing to press (no "To attackers"); a Space landing as "No attacks" appears is held; a settled Space declares.');
+
+  // 8. An AI in the player's chair (the AI-vs-AI mirror; the AI held).
+  const chair = [{ id: 'player', kind: 'ai', personaId: 'jace' }, { id: 'ai', kind: 'ai', personaId: 'chandra' }];
+  await load({ ...duel, phase: 'declareAttackers', seats: chair, player: { ...lib('Forest'), battlefield: ['Grizzly Bears'] }, ai: lib('Forest') });
+  await cdp.until("const s=window.__chuckle.state;return s.seats?.player?.kind==='ai'&&s.currentPhase==='declareAttackers'&&s.priorityPlayer==='player';", 8000, 'an AI in the chair, declaring');
+  await sleep(600);
+  await key('Space');
+  await sleep(600);
+  s = await raw();
+  assert.equal(s.currentPhase, 'declareAttackers', 'Space did not move the AI\'s step on');
+  assert.ok(!s.attackersDeclared, 'Space declared nothing for the AI in the chair');
+  await load({ ...duel, phase: 'main1', seats: chair, player: { ...lib('Forest'), battlefield: ['Grizzly Bears'] }, ai: lib('Forest') });
+  await cdp.until("const s=window.__chuckle.state;return s.seats?.player?.kind==='ai'&&s.currentPhase==='main1'&&s.priorityPlayer==='player';", 8000, 'an AI in the chair, main phase');
+  await sleep(600);
+  await key('Space');
+  await sleep(600);
+  s = await raw();
+  assert.equal(s.currentPhase, 'main1', 'Space did not pass the AI\'s priority');
+  assert.equal(s.priorityPlayer, 'player');
+  console.log('PASS: an AI in the player\'s chair — Space neither declares "no attackers" for it nor passes its priority.');
+
   // 6. Sandbox keeps the toolbox.
   await boot(true, pod);
   await load({ ...pod, phase: 'declareAttackers', activePlayer: 'player', priority: 'player',
@@ -273,6 +360,6 @@ try {
   await cdp.until('return !window.__chuckle.state.ai2Battlefield.some(c=>c.attacking);', 5000, 'Clear AI Attackers clears ai2');
   console.log('PASS: sandbox — "Resolve Damage & Clash" and "AI Declare Blockers" on the human\'s turn; "AI Attack All" and "Clear AI Attackers" act for the active pod seat.');
 } finally {
-  await cdp.evaluate('window.__aiBlocksObs?.disconnect();').catch(() => {});
+  await cdp.evaluate('window.__aiBlocksObs?.disconnect();window.__barObs?.disconnect();').catch(() => {});
   cdp.close();
 }

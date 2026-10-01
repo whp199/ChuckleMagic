@@ -24,7 +24,10 @@ import { useHoverPreview } from './hoverPreview';
 //   - Keys, capture phase, only while an overlay is open: a Space tap toggles
 //     the peek, holding Space peeks only while held, Esc or Enter come back.
 //     stopImmediatePropagation, so a table-wide Space hotkey never sees a
-//     Space meant for this. Typing in a text field is left alone.
+//     Space meant for this. Typing in a text field is left alone, and so is a
+//     control the player TABBED to (0.51.0): a checkbox, a tile, a button
+//     reached by Tab or the arrows keeps Space as its own key — Enter
+//     activates everywhere, and a checkbox has no other key.
 //
 // No game state is read or written; no overlay open means no listeners.
 const HOLD_MS = 300;
@@ -39,6 +42,25 @@ const isSpace = (e) => e.key === ' ' || e.code === 'Space';
 const ownUi = (t) => !!t?.closest?.('[data-cm-board-peek]');
 const editable = (t) => !!t && (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
   || (t.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|color|file)$/i.test(t.type || '')));
+// 0.51.0 — Space inside a choice was always the peek, so its checkboxes
+// ("Same target for the rest of this declaration", "Show Valid Search Targets
+// Only") could not be toggled from the keyboard at all, and CostChoiceModal's
+// own Space toggle never ran. A control keeps Space when keyboard navigation
+// (Tab, the arrows) put focus on it and the browser shows it as
+// keyboard-focused. A control focused by a click, or by a dialog's own
+// autofocus as it opens, still peeks — the drive's "Space never toggles the
+// focused tile" — and so does the pull-tab itself.
+const NAV_KEY = /^(Tab|Arrow(Up|Down|Left|Right))$/;
+const KEEPS_SPACE = 'button, [role="button"], input[type="checkbox"], input[type="radio"], summary, [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="option"]';
+const focusVisible = (t) => { try { return t.matches(':focus-visible'); } catch { return true; } };
+const keepsSpace = (t, navigated) => !!t && t === navigated && !ownUi(t) && !!t.closest?.(KEEPS_SPACE) && focusVisible(t);
+// The question on top (the store's rule: the highest layer, ties to the
+// last), as the DOM has it.
+const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+const topChoiceRoot = (z) => {
+  const roots = [...document.querySelectorAll('[data-cm-choice-overlay]')];
+  return roots.filter(r => (Number(r.style.zIndex) || 0) === z).pop() || roots.pop() || null;
+};
 const cssEscape = (value) =>
   (window.CSS && window.CSS.escape) ? window.CSS.escape(value) : String(value).replace(/["\\]/g, '\\$&');
 // Focus is taken BEFORE the overlay goes inert, so it can be given back.
@@ -62,6 +84,7 @@ export default function BoardPeek() {
   const returnFocus = useRef(null);
   const spaceDown = useRef(null);   // the Space press in flight: { started, timer }
   const shown = useRef(false);      // the peeking state last acted on
+  const navFocus = useRef(null);    // the control keyboard navigation last focused (keepsSpace)
   const [nudge, setNudge] = useState(false);
   const [rings, setRings] = useState({ marks: null, list: [] });
 
@@ -78,9 +101,16 @@ export default function BoardPeek() {
     } else {
       const el = returnFocus.current;
       returnFocus.current = null;
-      restoreFocus(el);
+      // 0.51.0 — a question that opened mid-peek ended it, and focus went
+      // home to the OLDER dialog it now covers (its Tab trap no longer
+      // applied, and Enter pressed a hidden control). The top question keeps
+      // the focus its own autofocus gave it; else the saved element when it
+      // is inside that question; else its first control.
+      const top = peek.interrupted ? topChoiceRoot(peek.topZ) : null;
+      if (!top) restoreFocus(el);
+      else if (!top.contains(document.activeElement)) restoreFocus(el && top.contains(el) ? el : top.querySelector(FOCUSABLE));
     }
-  }, [peek.peeking, setHovered]);
+  }, [peek.peeking, peek.interrupted, peek.topZ, setHovered]);
 
   useEffect(() => {
     if (!peek.open) return undefined;
@@ -88,8 +118,20 @@ export default function BoardPeek() {
       if (spaceDown.current?.timer) clearTimeout(spaceDown.current.timer);
       spaceDown.current = null;
     };
+    let navKey = false;   // a Tab or arrow key is down: the focus it moves was moved by the keyboard
+    const onFocusIn = (e) => {
+      if (ownUi(e.target)) return;
+      if (navKey) navFocus.current = e.target;
+      else if (e.target !== navFocus.current) navFocus.current = null;
+    };
+    const onPointerDown = () => {
+      if (boardPeekSnapshot().peeking) return;   // swallowed by the shield; the control is still the one tabbed to
+      navKey = false;
+      navFocus.current = null;
+    };
     const onKeyDown = (e) => {
       const snap = boardPeekSnapshot();
+      if (!snap.peeking && NAV_KEY.test(e.key)) navKey = true;
       if (snap.peeking) {
         e.stopImmediatePropagation();
         if (isSpace(e) || e.key === 'Escape' || e.key === 'Enter') {
@@ -103,6 +145,7 @@ export default function BoardPeek() {
         return;
       }
       if (!isSpace(e) || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || editable(e.target)) return;
+      if (keepsSpace(e.target, navFocus.current)) return;   // its own key: native activation, the modal's handler
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.repeat) return;
@@ -111,6 +154,7 @@ export default function BoardPeek() {
       spaceDown.current = { started, timer: started ? setTimeout(() => setBoardPeekMode('hold'), HOLD_MS) : null };
     };
     const onKeyUp = (e) => {
+      navKey = false;
       const snap = boardPeekSnapshot();
       if (!isSpace(e)) {
         if (snap.peeking) e.stopImmediatePropagation();
@@ -132,10 +176,15 @@ export default function BoardPeek() {
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('focusin', onFocusIn, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focusin', onFocusIn, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      navFocus.current = null;
       clearPress();
     };
   }, [peek.open]);
@@ -215,7 +264,7 @@ export default function BoardPeek() {
         id="btn-board-peek"
         data-cm-board-peek="open"
         aria-keyshortcuts="Space"
-        title="Look at the battlefield without answering. Space toggles; hold Space to peek. Nothing on the board can be clicked while you look."
+        title="Look at the battlefield without answering. Space toggles; hold Space to peek — except on a control you tabbed to, which Space presses (Enter presses it too). Nothing on the board can be clicked while you look."
         // Keep focus inside the dialog, so it can be given back afterwards.
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => beginPeek(returnFocus, 'toggle')}

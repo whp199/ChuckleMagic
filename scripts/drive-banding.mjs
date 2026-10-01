@@ -5,7 +5,9 @@
 // Angel's 4 damage, which goes all on the Dragon — the Hero lives, the Angel
 // dies to both. (3) The human's Shield Bearer and Grizzly Bears block an
 // engine seat's Craw Wurm: the human divides the Wurm's 6 damage, 5 on the
-// Bearer and 1 on the Bears, and the Bears live.
+// Bearer and 1 on the Bears, and the Bears live. (1b, 0.51.0)
+// The band formed with Band survives "Attack with all", which used to drop
+// it: the Hero and the Dragon attack as a band, the Bears beside them.
 //
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT (lib/cdp.mjs).
 import assert from 'node:assert/strict';
@@ -28,6 +30,7 @@ const divide=async(pairs)=>{
 };
 const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
 try{
+ let s;
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
 
  // 1. Mark, Band, confirm.
@@ -39,13 +42,33 @@ try{
  await cdp.until("return window.__chuckle.state.playerBattlefield.filter(c=>c.proposedBandId).length===2;",8000,'the proposed band');
  await cdp.evaluate("document.getElementById('btn-confirm-attackers').click();");
  await cdp.until("return window.__chuckle.state.playerBattlefield.filter(c=>c.attacking).length===2;",8000,'the declaration');
- let s=await raw();
+ s=await raw();
  const hero=onField(s,'player','Benalish Hero'),dragon=onField(s,'player','Shivan Dragon');
  assert.ok(hero.bandId&&hero.bandId===dragon.bandId,'one band');
  assert.ok(!onField(s,'player','Grizzly Bears').attacking,'the Bears stayed home');
  assert.ok(s.logHistory.some(l=>/\[Banding\] "Benalish Hero", "Shivan Dragon" attack as a band\./.test(l)));
  noFallback(s);
  console.log('PASS: the human marks Benalish Hero and Shivan Dragon, presses Band, and they attack as a band.');
+
+ // 1b. Band, then "Attack with all".
+ await load({player:{...base.player,battlefield:['Benalish Hero','Shivan Dragon','Grizzly Bears']}});
+ await cdp.evaluate("window.__chuckle.do.mark('Benalish Hero','ai');window.__chuckle.do.mark('Shivan Dragon','ai');");
+ await cdp.until("return !!document.getElementById('btn-band-attackers');",8000,'the Band button (1b)');
+ await cdp.evaluate("document.getElementById('btn-band-attackers').click();");
+ await cdp.until("return window.__chuckle.state.playerBattlefield.filter(c=>c.proposedBandId).length===2;",8000,'the proposed band (1b)');
+ assert.equal(await cdp.evaluate("return document.getElementById('btn-attack-all')?.innerText;"),'Attack with all (3)');
+ await cdp.evaluate("document.getElementById('btn-attack-all').click();");
+ // At a pod the unmarked Bears need a defender: the one bulk question.
+ await cdp.until("return !!document.getElementById('btn-attack-target-ai')||window.__chuckle.state.playerBattlefield.filter(c=>c.attacking).length===3;",8000,'the bulk target or the declaration');
+ if(await cdp.evaluate("return !!document.getElementById('btn-attack-target-ai');"))await cdp.evaluate("document.getElementById('btn-attack-target-ai').click();");
+ await cdp.until("return window.__chuckle.state.playerBattlefield.filter(c=>c.attacking).length===3;",8000,'all three attack');
+ s=await raw();
+ const hero1b=onField(s,'player','Benalish Hero'),dragon1b=onField(s,'player','Shivan Dragon');
+ assert.ok(hero1b.bandId&&hero1b.bandId===dragon1b.bandId,'"Attack with all" keeps the band');
+ assert.ok(!onField(s,'player','Grizzly Bears').bandId,'the Bears attack outside it');
+ assert.ok(s.logHistory.some(l=>/\[Banding\] "Benalish Hero", "Shivan Dragon" attack as a band\./.test(l)));
+ noFallback(s);
+ console.log('PASS: Band, then "Attack with all" — the Hero and the Dragon still attack as a band, the Bears beside them.');
 
  // 2. The band blocked by Serra Angel: the human divides the Angel's damage.
  await load({phase:'declareBlockers',blocksDeclared:true,blocksDeclaredBy:{ai:true,ai2:true,ai3:true,player:true},

@@ -20,6 +20,11 @@
 //      same question with its pick and focus; a library search keeps its
 //      typed text, and Space in its search box types;
 //   4. the overload prompt's Cancel Cast closes it.
+// And, from the 0.51.0 review: a tile (3) and a checkbox (3b) the player TABBED
+// to keep Space as their own key — it toggles them, never peeks — while a
+// clicked or restored focus still peeks; and (3c) a choice that opens during
+// a peek ends it with focus inside that choice, not in the older dialog it
+// covers.
 // Screenshots go to output/hover-peek/ (09/10 at 1366x768).
 //
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT (lib/cdp.mjs).
@@ -205,6 +210,27 @@ try{
  await key(' ','Space',32);
  await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='open';",3000,'back at 1366×768');
  await cdp.send('Emulation.setDeviceMetricsOverride',{width:W,height:H,deviceScaleFactor:1,mobile:false});await sleep(400);
+ // A tile reached with Tab keeps Space: it toggles, it does not peek.
+ const overlayState=()=>cdp.evaluate("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay;");
+ const pressedOf=name=>cdp.evaluate(`return document.getElementById('cost-pick-${ids[name]}').getAttribute('aria-pressed');`);
+ assert.equal(await cdp.evaluate('return document.activeElement?.id;'),`cost-pick-${ids.Island}`,'focus is back on the Island tile');
+ await key('Tab','Tab',9);
+ assert.equal(await cdp.evaluate('return document.activeElement?.id;'),`cost-pick-${ids['Sol Ring']}`,'Tab moves to the Sol Ring tile');
+ await key(' ','Space',32);await sleep(150);
+ assert.equal(await overlayState(),'open','Space on a tabbed-to tile does not peek');
+ assert.equal(await pressedOf('Sol Ring'),'true','Space toggles the tabbed-to tile on');
+ await shot('10b-tabbed-tile-toggled');
+ await key(' ','Space',32);await sleep(150);
+ assert.equal(await pressedOf('Sol Ring'),'false','and off again');
+ assert.equal(await overlayState(),'open');
+ // A click elsewhere in the dialog ends the keyboard's claim: Space peeks again.
+ c=await center('[data-cm-choice-overlay] > div:first-child span');await move(c.x,c.y);await press();
+ await key(' ','Space',32);
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='peeking';",3000,'Space peeks again after a click');
+ await key(' ','Space',32);
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='open';",3000,'and returns');
+ assert.equal(await pressedOf('Island'),'true','the Island is still picked');
+ console.log('PASS: a tile reached with Tab keeps Space — it toggles on and off without peeking; after a click Space peeks again.');
  // Answer it: the peek never changed the answer.
  c=await center(`#cost-pick-${ids['Sol Ring']}`);await move(c.x,c.y);await press();
  c=await center('#btn-cost-confirm');await move(c.x,c.y);await press();
@@ -232,7 +258,41 @@ try{
  const typed=await cdp.evaluate("const i=document.querySelector('[data-cm-choice-overlay] input');return {value:i.value,focused:document.activeElement===i};");
  assert.deepEqual(typed,{value:'Is ',focused:true},'the typed search text and its focus survive the peek');
  console.log('PASS: a library search — Space typed into its search box, not a peek; the Back button returns to the same search with "Is " still typed.');
+ // Its "Show Valid Search Targets Only" checkbox, reached with Tab, toggles on Space.
+ await key('Tab','Tab',9);
+ const box=()=>cdp.evaluate("const a=document.activeElement;return a?.type==='checkbox'?{checked:a.checked,label:a.parentElement?.textContent.trim()}:null;");
+ const before3b=await box();
+ assert.ok(before3b&&/Show Valid Search Targets Only/.test(before3b.label),`Tab reaches the checkbox (${JSON.stringify(before3b)})`);
+ await key(' ','Space',32);await sleep(150);
+ assert.equal(await cdp.evaluate("return document.querySelector('[data-cm-choice-overlay]').dataset.cmChoiceOverlay;"),'open','Space on the tabbed-to checkbox does not peek');
+ assert.equal((await box())?.checked,!before3b.checked,'Space toggles the checkbox');
+ await shot('11b-checkbox-toggled');
+ await key(' ','Space',32);await sleep(150);
+ assert.equal((await box())?.checked,before3b.checked,'and back');
+ console.log('PASS: the library search\'s "Show Valid Search Targets Only" checkbox, reached with Tab, toggles on Space (it used to peek).');
  await cdp.evaluate("window.__chuckle.do.closeComponentPrompts?.();");
+
+ // 3c. A choice that opens during a peek: the zone browser is open and the
+ //     player is looking past it when the Annihilator trigger resolves.
+ await load({battlefield:['Island','Sol Ring','Anger'],graveyard:['Forest']},{ai2:{...empty,battlefield:[ELDRAZI.name]},stack:[{card:ELDRAZI.name,controller:'ai2',triggerEvent:'attack',defender:'player'}]});
+ await cdp.evaluate("window.__chuckle.do.openZone('graveyard');");
+ await cdp.until("return document.querySelectorAll('[data-cm-choice-overlay]').length===1&&!!document.getElementById('btn-board-peek');",5000,'the zone browser, with the handle');
+ await move(20,H-20);
+ await key(' ','Space',32);
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='peeking';",3000,'peeking past the zone browser');
+ await cdp.until("const s=window.__chuckle.state;if(s.pendingResolutionChoice?.resumeKey==='annihilator')return true;if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;",25000,'the sacrifice opens mid-peek');
+ await cdp.until("const o=[...document.querySelectorAll('[data-cm-choice-overlay]')];return o.length===2&&o.every(x=>x.dataset.cmChoiceOverlay==='open');",3000,'the new question ends the peek');
+ await cdp.until("return /^cost-pick-/.test(document.activeElement?.id||'');",1500,'focus inside the new question',{every:50}).catch(()=>{});
+ const focus3c=await cdp.evaluate("const a=document.activeElement;const o=a?.closest('[data-cm-choice-overlay]');return {id:a?.id||a?.tagName,z:o?Number(o.style.zIndex):null,top:Math.max(...[...document.querySelectorAll('[data-cm-choice-overlay]')].map(x=>Number(x.style.zIndex)||0))};");
+ assert.ok(/^cost-pick-/.test(focus3c.id)&&focus3c.z===focus3c.top,`focus is on the new question's first tile, not in the zone browser under it (${JSON.stringify(focus3c)})`);
+ await shot('11c-choice-opened-mid-peek');
+ console.log(`PASS: a choice that opened during a peek ends it with focus on its own first tile (${focus3c.id}), not in the zone browser it covers.`);
+ for(const name of ['Island','Sol Ring']){const id=(await raw()).playerBattlefield.find(card=>card.name===name).instanceId;c=await center(`#cost-pick-${id}`);await move(c.x,c.y);await press();}
+ c=await center('#btn-cost-confirm');await move(c.x,c.y);await press();
+ await cdp.until("return !window.__chuckle.state.pendingResolutionChoice;",5000,'the sacrifice is answered (3c)');
+ await cdp.evaluate("window.__chuckle.do.closeComponentPrompts?.();");
+ await key('Escape','Escape',27);
+ await progress('!s.stack.length','the stack resolves (3c)');
 
  // 4. Overload's Cancel Cast closed the evoke prompt instead, so it did nothing.
  await load({battlefield:['Swamp','Swamp','Plains','Plains'],hand:['Damn']},{ai:{...empty,battlefield:['Grizzly Bears']}});

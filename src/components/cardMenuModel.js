@@ -387,8 +387,8 @@ const statusOf = (card, zone, statics) => {
  * `{ key, label?, items }` with at least one item; an item is `{ key, domId,
  * icon, label, detail?, title?, tone?, reason?, action }`, disabled when it
  * has a `reason`. `primary` is the key a double-click on a battlefield card
- * runs (its Attack or Block in the combat windows, otherwise its tap), or
- * null.
+ * runs (its Attack or Block while the seat's own declaration or blocks
+ * window is open, otherwise its tap), or null.
  */
 export const cardMenuModel = (state, {
   card, zone = 'battlefield', seat = 'player', viewer = 'player', sandbox = false,
@@ -405,10 +405,19 @@ export const cardMenuModel = (state, {
   const tap = enabled.find(i => i.action.type === 'tap');
   // 0.51.0 — in your own declaration and your own blocks window a
   // double-click is the combat shortcut: it marks or unmarks an attacker, and
-  // arms or cancels a block. Those items exist only in those windows, so
-  // everywhere else (and in sandbox, where the tools never close) the tap
-  // stays the double-click.
-  const combat = zone === 'battlefield' && !sandbox ? enabled.find(i => i.key === 'attack' || i.key === 'block') : null;
+  // arms or cancels a block. Attack exists only in the undeclared
+  // declaration, but Block… and Cancel block stay on the menu for the rest of
+  // the step (blocks are editable until damage), so the block shortcut is
+  // asked for the window itself: open, yours, and chosen by you. After
+  // Confirm Blocks, in a response round, at a pod while a later seat
+  // declares — and in sandbox, where the tools never close — the double-click
+  // is the tap again, so floating mana from a blocking Llanowar Elves never
+  // takes its block back. In the open window a mana creature that can block
+  // arms the block; its menu still offers both.
+  const ownBlockWindow = blockWindowOf(state).pendingSeat === seat && blockChooserFor(state, seat) === seat;
+  const combat = zone === 'battlefield' && !sandbox
+    ? enabled.find(i => i.key === 'attack' || (i.key === 'block' && ownBlockWindow))
+    : null;
   return {
     title: card.name || 'Unknown Card',
     subtitle: card.typeLine || '',

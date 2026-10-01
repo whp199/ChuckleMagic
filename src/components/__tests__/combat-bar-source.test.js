@@ -13,6 +13,9 @@
 //   · Sandbox's "Clear AI Attackers" edits the seat it names.
 //   · The keyboard lives in TableHotkeys, nowhere else; the bar's <kbd> hint
 //     sits outside its button (the drivers read innerText exactly).
+//   · 0.51.0 — Space acts only for the live human seat, runs only
+//     the action the table drew, and is held for a moment after that action
+//     changes; "Attack with all" keeps a band.
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -72,6 +75,13 @@ describe('the handlers behind the bar', () => {
     expect(handler('handleConfirmAttackers')).toContain('commitAttackers(side, proposedDeclarationEntries(live, side))');
   });
 
+  // 0.51.0 — "Attack with all" dropped a band formed with "Band (n)".
+  it('"Attack with all" builds its entries with attackAllEntries, which keeps each mark\'s band', () => {
+    const all = handler('handleDeclareAllAttackers');
+    expect(all).toContain('const entries = attackAllEntries(live, side, viable);');
+    expect(all).not.toMatch(/viable\.map\(c => \(\{/);
+  });
+
   it('sandbox\'s clear edits the named seat\'s battlefield', () => {
     expect(handler('handleClearAttackers')).toContain("const fieldKey = zoneKey(side, 'Battlefield');");
   });
@@ -91,7 +101,7 @@ describe('the handlers behind the bar', () => {
 describe('the keyboard', () => {
   it('TableHotkeys is rendered once and is the only window keydown listener for Space', () => {
     expect(TABLETOP.match(/<TableHotkeys /g)).toHaveLength(1);
-    expect(TABLETOP).toContain('<TableHotkeys blocked={tableKeysBlocked} onSpace={handleTableSpace} onEscape={handleTableEscape} />');
+    expect(TABLETOP).toContain('<TableHotkeys blocked={tableKeysBlocked} onSpace={handleTableSpace} onEscape={handleTableEscape} spaceKey={tableSpaceKey} />');
     expect(BAR).not.toMatch(/addEventListener|keydown/);
     expect(TABLETOP).not.toMatch(/code === 'Space'/);
   });
@@ -105,8 +115,46 @@ describe('the keyboard', () => {
     expect(KEYS).toContain('[data-cm-choice-overlay]');
     expect(KEYS).toContain('[role="dialog"]');
     expect(KEYS).toContain("e.key !== 'Escape'");
-    // The latest props through a ref written in an effect, never in render.
-    expect(KEYS).toContain('useEffect(() => { live.current = { blocked, onSpace, onEscape }; });');
+    // The latest props through a ref written in an effect, never in render —
+    // 0.51.0: a LAYOUT effect, so the handler and the screen change
+    // in the same commit.
+    expect(KEYS).toMatch(/useLayoutEffect\(\(\) => \{\s*live\.current = \{ blocked, onSpace, onEscape \};/);
+    expect(KEYS).not.toContain('useEffect(() => { live.current = { blocked, onSpace, onEscape }; });');
+  });
+
+  // 0.51.0 — the review's Space findings.
+  it('Space is only ever the live human seat\'s: tableSpaceOf decides, and no seat-blind fallback is left', () => {
+    expect(TABLETOP).toContain('const tableSpace = tableSpaceOf(gameState, combatBar);');
+    const space = handler('handleTableSpace');
+    expect(space).toMatch(/^const handleTableSpace = \(!tableSpace \|\| /);
+    expect(space).not.toMatch(/activePlayer === 'player' \|\| gameState\.priorityPlayer === 'player'/);
+    expect(TABLETOP).not.toContain('combatPrimary');
+  });
+
+  it('a press runs only what was drawn: the live state must name the same action, else it is dropped', () => {
+    const space = handler('handleTableSpace');
+    const check = space.indexOf('if (tableSpaceOf(live, liveBar)?.key !== tableSpace.key) return;');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(space.indexOf('handleCombatBarAction(tableSpace.action)'));
+    expect(check).toBeLessThan(space.indexOf('handleProgressPhase()'));
+    expect(TABLETOP).toContain('const tableSpaceKey = handleTableSpace ? tableSpace.key : null;');
+  });
+
+  it('TableHotkeys swallows a Space for SETTLE_MS after what it does changed', () => {
+    expect(KEYS).toMatch(/export const SETTLE_MS = \d{3};/);
+    // A change between two actions; no action at all in between is not one.
+    expect(KEYS).toContain('if (spaceKey != null && settle.current.key !== spaceKey) settle.current = { key: spaceKey, at: performance.now() };');
+    const prevent = KEYS.indexOf('e.preventDefault();\n      if (performance.now() - settle.current.at < SETTLE_MS) return;');
+    expect(prevent).toBeGreaterThan(-1);
+    expect(prevent).toBeLessThan(KEYS.indexOf('runSpace();'));
+  });
+
+  it('the bar is told when its step walks itself, from the timer\'s own questions', () => {
+    expect(TABLETOP).toContain('walking: combatStepWalks(gameState),');
+    const walks = TABLETOP.slice(TABLETOP.indexOf('const combatStepWalks = (s) =>'), TABLETOP.indexOf('const combatBar = isCombatStep'));
+    for (const q of ['isAutoAdvanceStep(s.currentPhase, { hasAttackers: anyAttackers(s) })', '!playerStoppedIn(s)', '!humanStepStopPending(s)', '!pendingDecisionOf(s)']) {
+      expect(walks).toContain(q);
+    }
   });
 
   it('Escape: an armed blocker, then the zone browser, then the settings pop-out', () => {

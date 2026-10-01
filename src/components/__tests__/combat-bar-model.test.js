@@ -9,7 +9,8 @@
 // declared the AI's attack for it in rules-enforced games.
 
 import { describe, it, expect } from 'vitest';
-import { combatBarModel } from '../combatBarModel';
+import { combatBarModel, attackAllEntries, tableSpaceOf } from '../combatBarModel';
+import { declareAttackers, proposedDeclarationEntries } from '../../engine/attackers';
 import { twoSeatState, fourSeatState, human, perm } from '../../engine/__tests__/deckd.fixture';
 
 const bears = (owner, id, over = {}) => perm(owner, id, 'Grizzly Bears', 'Creature — Bear', { power: '2', toughness: '2', manaCost: '{1}{G}', ...over });
@@ -223,5 +224,90 @@ describe('outside combat', () => {
   });
   it('names the step of this combat in its stepKey', () => {
     expect(combatBarModel(myDeclare({ turnNumber: 7, combatOrdinal: 2 })).stepKey).toBe('7:2:declareAttackers');
+  });
+});
+
+// 0.51.0 — the defects the review and the drives found in the bar's
+// keyboard and its bulk declaration.
+describe('a step that walks itself offers nothing to press', () => {
+  it('beginning of combat with no stop: no "To attackers" flashing up before the walk; stopped there, the pass is back', () => {
+    const begin = myDeclare({ currentPhase: 'beginCombat' });
+    const walking = combatBarModel(begin, { walking: true });
+    expect(walking.primaryKey).toBeNull();
+    expect(walking.actions).toEqual([]);
+    expect(walking.hint).toMatch(/Beginning of combat/);
+    expect(combatBarModel(begin).primaryKey).toBe('pass');
+    // The end of combat and an empty combat's later steps walk the same way.
+    expect(combatBarModel(myDeclare({ currentPhase: 'endCombat' }), { walking: true }).primaryKey).toBeNull();
+    expect(combatBarModel(myDeclare({ currentPhase: 'declareBlockers', attackersDeclared: true }), { walking: true }).primaryKey).toBeNull();
+  });
+  it('the declaration and the blocks are never walked over: their primaries stay', () => {
+    expect(combatBarModel(myDeclare(), { walking: true }).primaryKey).toBe('confirmAttackers');
+    const attacked = twoSeatState({ activePlayer: 'ai', priorityPlayer: 'player', currentPhase: 'declareBlockers', attackersDeclared: true,
+      aiBattlefield: [bears('ai', 'x', { attacking: true, tapped: true })], playerBattlefield: [bears('player', 'm')] });
+    expect(combatBarModel(attacked, { walking: true }).primaryKey).toBe('confirmBlocks');
+  });
+});
+
+describe('"Attack with all" keeps a band formed with the Band button', () => {
+  const banded = () => myDeclare({ playerBattlefield: [
+    bander('player', 'h', { proposedAttack: true, proposedBandId: '1' }),
+    perm('player', 'p', 'Mesa Pegasus', 'Creature — Pegasus', { power: '1', toughness: '1', manaCost: '{1}{W}', rulesText: 'Banding\nFlying', keywords: ['Banding', 'Flying'], proposedAttack: true, proposedBandId: '1' }),
+    bears('player', 'a')
+  ] });
+  it('the entries carry the marks\' band, and every viable creature, the unmarked one unbanded', () => {
+    const entries = attackAllEntries(banded(), 'player');
+    expect(entries.map(e => e.cardId)).toEqual(['player_h', 'player_p', 'player_a']);
+    expect(entries.map(e => e.band)).toEqual(['1', '1', undefined]);
+    expect(entries[2]).not.toHaveProperty('band');
+    // The marked entries are exactly what the confirm paths build.
+    expect(entries.slice(0, 2)).toEqual(proposedDeclarationEntries(banded(), 'player'));
+  });
+  it('declared, the two banders attack as one band and the Bears attack alone', () => {
+    const { state, declared } = declareAttackers(banded(), 'player', attackAllEntries(banded(), 'player'));
+    expect(declared).toHaveLength(3);
+    const field = state.playerBattlefield;
+    const band = field.find(c => c.instanceId === 'player_h').bandId;
+    expect(band).toBeTruthy();
+    expect(field.find(c => c.instanceId === 'player_p').bandId).toBe(band);
+    expect(field.find(c => c.instanceId === 'player_a').bandId).toBeFalsy();
+  });
+});
+
+describe('what Space does (tableSpaceOf)', () => {
+  const bar = (s, opts) => combatBarModel(s, opts);
+  it('the bar\'s primary, named by this combat\'s step and the action', () => {
+    const s = myDeclare({ turnNumber: 5 });
+    expect(tableSpaceOf(s, bar(s))).toMatchObject({ key: '5:0:declareAttackers:confirmAttackers', action: { key: 'confirmAttackers', label: 'No attacks' } });
+  });
+  it('the ribbon\'s pass on the human\'s turn or priority; nothing on an AI\'s turn without it', () => {
+    const main = myDeclare({ currentPhase: 'main1' });
+    expect(tableSpaceOf(main, null)).toEqual({ key: 'next', action: null });
+    const theirs = twoSeatState({ activePlayer: 'ai', priorityPlayer: 'ai', currentPhase: 'main1' });
+    expect(tableSpaceOf(theirs, null)).toBeNull();
+    expect(tableSpaceOf({ ...theirs, priorityPlayer: 'player' }, null)).toEqual({ key: 'next', action: null });
+  });
+  it('a stack hides the bar: Space is the pass, under a different name than the primary it replaces', () => {
+    const s = myDeclare({ stack: [{ instanceId: 'x', name: 'Giant Growth' }] });
+    const space = tableSpaceOf(s, bar(s));
+    expect(space.action).toBeNull();
+    expect(space.key).not.toBe(tableSpaceOf(myDeclare(), bar(myDeclare())).key);
+  });
+  it('the walked beginning of combat and the declaration that follows have different names (the press is held between them)', () => {
+    const begin = myDeclare({ currentPhase: 'beginCombat' });
+    const walk = tableSpaceOf(begin, bar(begin, { walking: true }));
+    expect(walk.action).toBeNull();
+    expect(walk.key).not.toBe(tableSpaceOf(myDeclare(), bar(myDeclare())).key);
+  });
+  it('never for an AI in the chair: no pass, no "no attackers", no damage in sandbox', () => {
+    const mirror = (over) => ({ ...myDeclare(over), seats: { player: { kind: 'ai', personaId: 'chandra' }, ai: { kind: 'ai', personaId: 'jace' } } });
+    for (const s of [mirror(), mirror({ currentPhase: 'main1' }), mirror({ currentPhase: 'beginCombat' })]) {
+      expect(tableSpaceOf(s, combatBarModel(s, { viewer: null }))).toBeNull();
+    }
+    const sandbox = mirror({ attackersDeclared: true, playerBattlefield: [bears('player', 'a', { attacking: true, tapped: true })] });
+    expect(combatBarModel(sandbox, { sandbox: true, viewer: null }).primaryKey).toBe('resolveDamage');
+    expect(tableSpaceOf(sandbox, combatBarModel(sandbox, { sandbox: true, viewer: null }))).toBeNull();
+    // The four-seat practice pod with nobody human: nothing either.
+    expect(tableSpaceOf(fourSeatState({ activePlayer: 'player', priorityPlayer: 'player', currentPhase: 'main1' }), null)).toBeNull();
   });
 });

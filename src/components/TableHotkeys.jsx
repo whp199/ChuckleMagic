@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 // 0.51.0 — the table's keyboard, in ONE place. Arena players expect Space to
 // move the game on, and Escape did nothing outside targeting and a few
@@ -31,10 +31,25 @@ import { useEffect, useRef } from 'react';
 const TYPING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 const CLAIMED = '[role="dialog"], [aria-modal="true"], [data-cm-choice-overlay], [data-cm-card-menu]';
 const ACTIVATABLE = 'button, [role="button"], a[href], summary, [tabindex]';
+// 0.51.0 — Space runs only what is on screen. The ref is written in
+// a LAYOUT effect, in the same commit as the DOM, so a key can never meet
+// the new screen with the old handler (a passive effect may run a frame
+// later). And `spaceKey` names what Space does right now (Tabletop: this
+// combat's step and its primary, or the ribbon's pass); for SETTLE_MS after
+// it changes to a different action a Space is swallowed and does nothing, so
+// a press aimed at "To attackers" that lands as the step walks on is never
+// "No attacks". A stretch with no action at all (null: a blocker waiting for
+// its attacker, an opponent's priority) is not a change — clicking the
+// attacker and pressing Space at once still confirms the blocks.
+export const SETTLE_MS = 450;
 
-export default function TableHotkeys({ blocked = false, onSpace = null, onEscape = null }) {
+export default function TableHotkeys({ blocked = false, onSpace = null, onEscape = null, spaceKey = null }) {
   const live = useRef({ blocked, onSpace, onEscape });
-  useEffect(() => { live.current = { blocked, onSpace, onEscape }; });
+  const settle = useRef({ key: spaceKey, at: -Infinity });   // the last action Space had, and when it became that
+  useLayoutEffect(() => {
+    live.current = { blocked, onSpace, onEscape };
+    if (spaceKey != null && settle.current.key !== spaceKey) settle.current = { key: spaceKey, at: performance.now() };
+  });
   useEffect(() => {
     const onKey = (e) => {
       if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -53,6 +68,7 @@ export default function TableHotkeys({ blocked = false, onSpace = null, onEscape
       if (!runSpace || document.querySelector(CLAIMED)) return;
       if (target && target.matches(':focus-visible') && target.closest(ACTIVATABLE)) return;
       e.preventDefault();
+      if (performance.now() - settle.current.at < SETTLE_MS) return;
       target?.blur?.();
       runSpace();
     };

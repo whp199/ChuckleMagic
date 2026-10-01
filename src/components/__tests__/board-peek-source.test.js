@@ -98,6 +98,35 @@ describe('BoardPeek', () => {
     expect(PEEK).toContain("t?.closest?.('[data-cm-board-peek]')");
     expect(PEEK).toMatch(/editable\(e\.target\)/);
   });
+  // 0.51.0 — Space inside a choice was always the peek: its
+  // checkboxes had no keyboard path, and CostChoiceModal's own Space toggle
+  // never ran.
+  it('a control reached by Tab or the arrows keeps Space; anything else still peeks', () => {
+    expect(PEEK).toMatch(/const NAV_KEY = \/\^\(Tab\|Arrow/);
+    for (const sel of ['[role="button"]', 'input[type="checkbox"]', 'input[type="radio"]', 'summary']) expect(PEEK).toContain(sel);
+    // The tabbed-to control, shown as keyboard-focused, and never the pull-tab.
+    expect(PEEK).toContain("const keepsSpace = (t, navigated) => !!t && t === navigated && !ownUi(t) && !!t.closest?.(KEEPS_SPACE) && focusVisible(t);");
+    expect(PEEK).toContain("t.matches(':focus-visible')");
+    // Asked after the text-field check and before the peek takes the key.
+    const branch = PEEK.slice(PEEK.indexOf('if (!isSpace(e) || e.isComposing'), PEEK.indexOf('const onKeyUp'));
+    const keep = branch.indexOf('if (keepsSpace(e.target, navFocus.current)) return;');
+    expect(keep).toBeGreaterThan(-1);
+    expect(keep).toBeLessThan(branch.indexOf('e.preventDefault();'));
+    expect(keep).toBeLessThan(branch.indexOf('beginPeek('));
+    // Keyboard navigation is what marks a control; a press clears the mark.
+    expect(PEEK).toContain("window.addEventListener('focusin', onFocusIn, true);");
+    expect(PEEK).toContain("window.addEventListener('pointerdown', onPointerDown, true);");
+    expect(PEEK).toContain('if (navKey) navFocus.current = e.target;');
+    // The pull-tab says so.
+    expect(PEEK).toMatch(/title="[^"]*except on a control you tabbed to, which Space presses/);
+  });
+  it('a question that opened mid-peek keeps the focus: the old dialog\'s element is not restored over it', () => {
+    const effect = PEEK.slice(PEEK.indexOf('if (peek.peeking === shown.current) return;'), PEEK.indexOf('useEffect(() => {\n    if (!peek.open) return undefined;'));
+    expect(effect).toContain('const top = peek.interrupted ? topChoiceRoot(peek.topZ) : null;');
+    expect(effect).toContain('if (!top) restoreFocus(el);');
+    expect(effect).toContain('else if (!top.contains(document.activeElement))');
+    expect(effect).toMatch(/\}, \[peek\.peeking, peek\.interrupted, peek\.topZ, setHovered\]\);/);
+  });
   it('is UI only: no engine, no services, no game state', () => {
     expect(PEEK).not.toMatch(/from '\.\.\/(engine|services)\//);
     expect(PEEK).not.toMatch(/setGameState/);
@@ -118,6 +147,9 @@ describe('ChoiceOverlay', () => {
     expect(OVERLAY).toMatch(/>\s*\{children\}\s*</);
     expect(OVERLAY).toContain("data-cm-choice-overlay={peeking ? 'peeking' : 'open'}");
     expect(OVERLAY).toContain('inert={peeking || undefined}');
+  });
+  it('hides only once it is registered, so a question mounted mid-peek is focusable on its first commit (0.51.0)', () => {
+    expect(OVERLAY).toContain('const peeking = snap.peeking && snap.tokens.includes(token);');
   });
   it('its subtree drops transitions while hidden, so nothing lingers over the board', () => {
     expect(read('../index.css')).toMatch(/\[data-cm-choice-overlay="peeking"\] \* \{\s*transition: none !important;/);

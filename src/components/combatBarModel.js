@@ -41,7 +41,9 @@ const BAND_TITLE = 'Any creatures with banding, and up to one without, attack as
  * Options: `sandbox` (rules off), `armedBlockerId` (the creature waiting for
  * its attacker to be clicked), `retarget` ({ seat } while a pod declaration
  * is sending every mark at one remembered seat), `thinkingSeat` (the seat the
- * table is waiting on, for the hint), and `shortOf` / `possessiveOf` (how a
+ * table is waiting on, for the hint), `walking` (this step will move on by
+ * itself — Tabletop's automatic combat step, nothing stopping the human —
+ * so no pass is offered to press), and `shortOf` / `possessiveOf` (how a
  * seat is named: Tabletop passes the persona names and "you" / "Your").
  *
  * Returns `{ step, stepKey, tone, title, hint, actions, primaryKey,
@@ -59,7 +61,7 @@ const BAND_TITLE = 'Any creatures with banding, and up to one without, attack as
  */
 export const combatBarModel = (state, {
   sandbox = false, viewer = humanSeat(state), armedBlockerId = null, retarget = null,
-  thinkingSeat = null, shortOf = labelFor, possessiveOf = (seat) => `${shortOf(seat)}'s`
+  thinkingSeat = null, walking = false, shortOf = labelFor, possessiveOf = (seat) => `${shortOf(seat)}'s`
 } = {}) => {
   const step = normalizeStep(state?.currentPhase);
   if (!state || !COMBAT_STEPS.includes(step)) {
@@ -119,13 +121,17 @@ export const combatBarModel = (state, {
   // CR 509.1a — the defenders declare in APNAP order; while an AI seat's turn
   // to declare is open, the automatic declaration owns it and the human waits.
   if (step === 'declareBlockers' && pending && !seatIsHuman(state, pending)) waitSeat = pending;
+  // 0.51.0 — a step that walks itself offers nothing to press: the beginning
+  // of combat with no stop drew "To attackers [Space]" for the 350 ms before
+  // the walk, then the primary became "No attacks", so a Space aimed at the
+  // first label declared no attackers.
   const pass = (label, title) => {
-    if (!iHold) return;
+    if (!iHold || walking) return;
     push({ key: 'pass', label, kind: 'primary', title: title || 'Pass priority — the step ends when everyone passes in succession.' });
     primaryKey = 'pass';
   };
   const passToDamage = () => {
-    if (!iHold) return;
+    if (!iHold || walking) return;
     push({ key: 'passToDamage', label: 'Pass to Damage', kind: 'primary', title: 'Pass priority — when everyone passes, combat damage is dealt.' });
     primaryKey = 'passToDamage';
   };
@@ -230,4 +236,44 @@ export const combatBarModel = (state, {
       title: `Declare ${possessiveOf(waitSeat)} blockers now — only if the table looks stuck.` });
   }
   return { step, stepKey, tone, title, hint, actions, primaryKey, waitSeat, slim: !actions.some(a => !a.stallOnly) && !waitSeat };
+};
+
+/**
+ * 0.51.0 — the "Attack with all" declaration: every creature `side` could
+ * declare (`viable`, by default `viableAttackers`), each mark keeping what it
+ * was aimed at and the band it was put in. The bar draws "Band (n)" and
+ * "Attack with all (n)" side by side, and the bulk declaration built its
+ * entries without `band`, so a band formed with the Band button was dropped
+ * without a word — the engine reads bands only from the entries
+ * (`proposedDeclarationEntries` has the same rule for the confirm paths).
+ */
+export const attackAllEntries = (state, side, viable = viableAttackers(state, side)) =>
+  viable.map(c => ({
+    cardId: c.instanceId, walkerId: c.proposedWalkerId, defender: c.proposedDefender,
+    ...(c.proposedBandId ? { band: c.proposedBandId } : {})
+  }));
+
+/**
+ * 0.51.0 — what Space does at the table (TableHotkeys.jsx), for the live
+ * HUMAN seat and nobody else: the bar's primary while the bar is on screen
+ * with an empty stack (the stack panel replaces it), else the ribbon's main
+ * button — Next Step / Pass Priority, which passes for the `player` chair —
+ * on that seat's turn or while it holds priority, else nothing. An AI in the
+ * chair (the AI-vs-AI mirror) is never passed for, nor declared for. `bar` is
+ * this state's combatBarModel, null outside combat.
+ *
+ * Returns `{ key, action }` or null: `action` is the bar's action, null for
+ * the ribbon's pass; `key` names what Space does right now (this combat's
+ * step and the action), so the keyboard holds a press that lands just after
+ * it changed, and the press checks that the live state still agrees with
+ * what was drawn.
+ */
+export const tableSpaceOf = (state, bar = null) => {
+  const human = humanSeat(state);
+  if (!state || !human) return null;
+  const where = bar?.stepKey ? `${bar.stepKey}:` : '';
+  const primary = bar && !(state.stack || []).length ? bar.actions.find(a => a.key === bar.primaryKey) || null : null;
+  if (primary) return { key: `${where}${primary.key}`, action: primary };
+  if (human === 'player' && (state.activePlayer === 'player' || state.priorityPlayer === 'player')) return { key: `${where}next`, action: null };
+  return null;
 };

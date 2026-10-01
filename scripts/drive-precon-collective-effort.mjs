@@ -51,7 +51,9 @@ try{
  await load();const costCancel=await resources();await begin([0,2]);await targets([0,2]);await prompt('castCost');
  await mkdir('tmp/collective-effort',{recursive:true});await writeFile('tmp/collective-effort/tap-cost.png',Buffer.from((await cdp.send('Page.captureScreenshot',{format:'png'})).result.data,'base64'));
  assert.equal(await cdp.evaluate(`return document.activeElement?.getAttribute('aria-label');`),'Solemn Simulacrum');
- await key(' ','Space');assert.equal(await cdp.evaluate(`return document.querySelector('#btn-cost-confirm').disabled;`),false);await key('Escape');
+ // 0.51.0 — Space on a dialog's autofocused tile is the board peek ("View
+ // battlefield"); Enter, or Space on a tile reached with Tab, selects it.
+ await key('Enter');assert.equal(await cdp.evaluate(`return document.querySelector('#btn-cost-confirm').disabled;`),false);await key('Escape');
  await cdp.until(`return !window.__chuckle.do.prompt();`,5000,'tap cancellation');assert.deepEqual(await resources(),costCancel);
  console.log('PASS: Keyboard selects a summoning-sick creature for Escalate; Escape cancels before any payment.');
 

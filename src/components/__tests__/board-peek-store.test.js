@@ -45,6 +45,30 @@ describe('the peek never outlives its question', () => {
     unregisterChoiceOverlay('b'); unregisterChoiceOverlay('c');
     expect(boardPeekSnapshot()).toMatchObject({ open: false, peeking: false });
   });
+  // 0.51.0 — focus after a peek a new question ended belongs to
+  // that question (BoardPeek reads `interrupted`), and an overlay hides only
+  // once it is registered (ChoiceOverlay reads `tokens`).
+  it('a new question ending the peek marks it interrupted; the next peek starts clean', () => {
+    registerChoiceOverlay('a'); registerBoardPeekHost();
+    expect(boardPeekSnapshot().interrupted).toBe(false);
+    startBoardPeek();
+    registerChoiceOverlay('b');
+    expect(boardPeekSnapshot()).toMatchObject({ peeking: false, interrupted: true });
+    startBoardPeek();
+    expect(boardPeekSnapshot().interrupted).toBe(false);
+    endBoardPeek();
+    expect(boardPeekSnapshot()).toMatchObject({ peeking: false, interrupted: false });
+    // A question opening while nobody peeks interrupts nothing.
+    registerChoiceOverlay('c');
+    expect(boardPeekSnapshot().interrupted).toBe(false);
+  });
+  it('lists the registered overlays, frozen, in mount order', () => {
+    registerChoiceOverlay('a'); registerChoiceOverlay('b');
+    expect(boardPeekSnapshot().tokens).toEqual(['a', 'b']);
+    expect(Object.isFrozen(boardPeekSnapshot().tokens)).toBe(true);
+    unregisterChoiceOverlay('a');
+    expect(boardPeekSnapshot().tokens).toEqual(['b']);
+  });
   it('the host leaving ends it, and its cleanup runs once', () => {
     registerChoiceOverlay('a');
     const release = registerBoardPeekHost();

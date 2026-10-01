@@ -23,7 +23,12 @@ const PEEKING = { visibility: 'hidden', pointerEvents: 'none' };
 
 export default function ChoiceOverlay({ ref, style, label = null, marks = null, children, ...rest }) {
   const token = useId();
-  const { peeking } = useSyncExternalStore(subscribeBoardPeek, boardPeekSnapshot, boardPeekSnapshot);
+  const snap = useSyncExternalStore(subscribeBoardPeek, boardPeekSnapshot, boardPeekSnapshot);
+  // 0.51.0 — hidden only once registered. A question that mounts during a
+  // peek used to render inert on its first commit, so its own autofocus
+  // (CostChoiceModal's first tile) did nothing; its registration ends the
+  // peek a moment later anyway.
+  const peeking = snap.peeking && snap.tokens.includes(token);
   const z = Number(style?.zIndex) || 0;
   const marksKey = marksKeyOf(marks);
   useEffect(() => {

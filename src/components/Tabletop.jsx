@@ -47,7 +47,7 @@ import PhaseTracker from './PhaseTracker';
 // the table's keyboard (Space / Escape), both child components so the new
 // hooks live there.
 import CombatBar from './CombatBar';
-import { combatBarModel } from './combatBarModel';
+import { combatBarModel, attackAllEntries, tableSpaceOf } from './combatBarModel';
 import TableHotkeys from './TableHotkeys';
 import TableTalkPanel from './TableTalkPanel';
 import PodScoreboard from './PodScoreboard';
@@ -10012,9 +10012,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // a confident line: a board with nothing able to swing is a refusal, not
     // a declaration of no attackers.
     const viable = viableAttackers(live, side);
-    const entries = viable.map(c => ({
-      cardId: c.instanceId, walkerId: c.proposedWalkerId, defender: c.proposedDefender
-    }));
+    // 0.51.0 — each mark keeps its band (`attackAllEntries`): a band formed
+    // with "Band (n)" was dropped when "Attack with all" declared.
+    const entries = attackAllEntries(live, side, viable);
     if (entries.length === 0) {
       notifyRule(`${side === 'player' ? 'You have' : 'The AI has'} no creature able to attack right now.`);
       return;
@@ -10153,12 +10153,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // when a third seat makes "who is being attacked" a question (§0.4 M21) —
   // the old banner's rule — and reads the RENDERED state for the names (5A:
   // the ref lags a commit). Null outside combat.
+  // 0.51.0 — a combat step that will walk itself (the 0.4.0 W1 timer above,
+  // asked its own questions: empty stack, no decision, an automatic step,
+  // nothing stopping the human) offers no pass to press.
+  const combatStepWalks = (s) => !!s && !(s.stack || []).length && !pendingDecisionOf(s) &&
+    !s.isSearchingLibrary && !s.isBrainstorming &&
+    isAutoAdvanceStep(s.currentPhase, { hasAttackers: anyAttackers(s) }) &&
+    !playerStoppedIn(s) && !humanStepStopPending(s);
   const combatBar = isCombatStep(currentPhase) ? combatBarModel(gameState, {
     sandbox: sandboxMode,
     viewer: humanSeat(gameState),
     armedBlockerId: activeBlockingCreatureId,
     retarget: podTable && attackDefault?.sticky ? { seat: attackDefault.defender } : null,
     thinkingSeat: (isAiThinking || isAiExecuting) ? thinkingSeat : null,
+    walking: combatStepWalks(gameState),
     shortOf: seat => seatShortIn(gameState, seat),
     possessiveOf: seat => seatPossessiveIn(gameState, seat)
   }) : null;
@@ -10201,16 +10209,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // live — your turn, or you hold priority. Nothing while a prompt, a
   // decision, the mulligan or the end of the game owns the table, or while a
   // blocker waits for its attacker (Escape cancels that first).
-  const combatPrimary = combatBar && !(gameState.stack || []).length
-    ? combatBar.actions.find(a => a.key === combatBar.primaryKey) || null
-    : null;
+  // 0.51.0 — and only ever for the live HUMAN seat (`tableSpaceOf`): an AI in
+  // the chair was passed for, or declared "no attackers" for. The press runs
+  // only what the table drew: when the live state has already moved on to a
+  // different action (the ref is newer than the screen), it is dropped rather
+  // than run as something the player never saw.
+  const tableSpace = tableSpaceOf(gameState, combatBar);
   const tableKeysBlocked = anyComponentPrompt() || isJudgeModalOpen || tokenCreatorOpen ||
     !!gameState.mulliganPhase || !!gameState.gameOver || !!pendingDecisionOf(gameState) ||
     !!gameState.isSearchingLibrary || !!gameState.isBrainstorming;
-  const handleTableSpace = (judgePanelOpen || zoneBrowser || activeBlockingCreatureId) ? null
-    : combatPrimary ? () => handleCombatBarAction(combatPrimary)
-      : (activePlayer === 'player' || gameState.priorityPlayer === 'player') ? handleProgressPhase
+  const handleTableSpace = (!tableSpace || judgePanelOpen || zoneBrowser || activeBlockingCreatureId) ? null : () => {
+    const live = gameStateRef.current || gameState;
+    if (live !== gameState) {
+      const liveBar = isCombatStep(live?.currentPhase)
+        ? combatBarModel(live, { sandbox: sandboxMode, viewer: humanSeat(live), armedBlockerId: activeBlockingCreatureId, walking: combatStepWalks(live) })
         : null;
+      if (tableSpaceOf(live, liveBar)?.key !== tableSpace.key) return;
+    }
+    if (tableSpace.action) handleCombatBarAction(tableSpace.action); else handleProgressPhase();
+  };
+  // …and what it does now, by name: TableHotkeys holds a press that lands
+  // just after this changes, so a Space aimed at one label never runs the
+  // next one.
+  const tableSpaceKey = handleTableSpace ? tableSpace.key : null;
   const handleTableEscape = () => {
     if (activeBlockingCreatureId) { setActiveBlockingCreatureId(null); return true; }
     if (zoneBrowser) { setZoneBrowser(null); return true; }
@@ -11507,7 +11528,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', padding: '12px' }}>
 
         {/* 0.51.0 — Space and Escape for the whole table (renders nothing) */}
-        <TableHotkeys blocked={tableKeysBlocked} onSpace={handleTableSpace} onEscape={handleTableEscape} />
+        <TableHotkeys blocked={tableKeysBlocked} onSpace={handleTableSpace} onEscape={handleTableEscape} spaceKey={tableSpaceKey} />
 
         {/* Floating steps bar */}
         <PhaseTracker

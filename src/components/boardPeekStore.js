@@ -18,6 +18,7 @@ let overlays = [];          // [{ token, label, marks, marksKey, z }] in mount o
 let hosts = 0;
 let peeking = false;
 let mode = null;            // 'toggle' | 'hold' while peeking
+let interrupted = false;    // the last peek was ended by a question that opened during it
 
 // Marks are the candidates the top overlay chooses among (rings on the board)
 // and the ones already picked; compared by this key, so a modal that builds a
@@ -30,7 +31,10 @@ const build = () => {
   const t = top();
   return Object.freeze({
     open: overlays.length > 0, host: hosts > 0, peeking, mode,
-    label: t?.label ?? null, marks: t?.marks ?? null, topZ: t?.z ?? 0
+    label: t?.label ?? null, marks: t?.marks ?? null, topZ: t?.z ?? 0,
+    // 0.51.0 — the registered overlays (ChoiceOverlay hides only once it is
+    // one of them) and why the last peek ended.
+    tokens: Object.freeze(overlays.map(o => o.token)), interrupted
   });
 };
 let snapshot = build();
@@ -43,7 +47,11 @@ export const boardPeekSnapshot = () => snapshot;
 
 export function registerChoiceOverlay(token, { label = null, marks = null, z = 0 } = {}) {
   overlays = [...overlays.filter(o => o.token !== token), { token, label, marks, marksKey: marksKeyOf(marks), z }];
-  stop();   // a question that just appeared is shown, never mounted hidden behind a peek
+  // A question that just appeared is shown, never mounted hidden behind a
+  // peek. 0.51.0 — and the peek it ends says so: focus then belongs to that
+  // question, not to the element of the one it now covers.
+  if (peeking) interrupted = true;
+  stop();
   emit();
 }
 
@@ -82,6 +90,7 @@ export function registerBoardPeekHost() {
 export function startBoardPeek(how = 'toggle') {
   if (peeking || !overlays.length || !hosts) return false;
   peeking = true;
+  interrupted = false;
   mode = how === 'hold' ? 'hold' : 'toggle';
   emit();
   return true;
@@ -103,6 +112,7 @@ export function endBoardPeek() {
 export function resetBoardPeekForTests() {
   overlays = [];
   hosts = 0;
+  interrupted = false;
   stop();
   listeners.clear();
   snapshot = build();

@@ -120,6 +120,64 @@ describe('a permanent', () => {
     expect(cardMenuModel(declaring, { card: elves }).primary).toBe('attack');
     expect(cardMenuModel(declaring, { card: elves, sandbox: true }).primary).toBe('tap');
   });
+  // 0.51.0 — the block shortcut asked only whether a Block item was
+  // enabled, and Block… / Cancel block stay on the menu for the whole step,
+  // so after Confirm Blocks a double-click on a blocking Llanowar Elves (to
+  // float {G} for a trick) took its block back, and on an idle one armed a
+  // late block. The shortcut belongs to the seat's OPEN window only.
+  describe('a mana creature in the declare blockers step', () => {
+    const elves = (id, over = {}) => perm('player', id, 'Llanowar Elves', 'Creature — Elf Druid', { power: '1', toughness: '1', manaCost: '{G}', rulesText: '{T}: Add {G}.', ...over });
+    const attacker = bears('ai', 'attacker', { attacking: true, tapped: true, blockedBy: ['player_blocking'] });
+    const blocking = elves('blocking', { blocking: 'ai_attacker' });
+    const idle = elves('idle');
+    const window = (over = {}) => twoSeatState({ activePlayer: 'ai', priorityPlayer: 'player', currentPhase: 'declareBlockers',
+      aiBattlefield: [attacker], playerBattlefield: [blocking, idle], ...over });
+    const confirmed = (over = {}) => window({ blocksDeclared: true, blocksDeclaredBy: { player: true }, ...over });
+
+    it('in your own open window a double-click arms (or cancels) the block — the menu still offers the tap beside it', () => {
+      const m = cardMenuModel(window(), { card: idle });
+      expect(m.primary).toBe('block');
+      expect(item(m, 'tap')).toMatchObject({ label: 'Tap for mana', reason: null });
+      expect(item(m, 'block')).toMatchObject({ label: 'Block…', reason: null });
+      expect(cardMenuModel(window(), { card: blocking }).primary).toBe('block');
+    });
+
+    it('after Confirm Blocks the double-click taps for mana again; Block… and Cancel block stay on the menu', () => {
+      const blockingMenu = cardMenuModel(confirmed(), { card: blocking });
+      expect(blockingMenu.primary).toBe('tap');
+      expect(item(blockingMenu, 'block').label).toBe('Cancel block');
+      const idleMenu = cardMenuModel(confirmed(), { card: idle });
+      expect(idleMenu.primary).toBe('tap');
+      expect(item(idleMenu, 'block')).toMatchObject({ label: 'Block…', reason: null });
+    });
+
+    it('in the response rounds of the combat — a pump spell on the stack, the declare attackers round, damage — the tap', () => {
+      const pump = { instanceId: 'ai_pump', name: 'Giant Growth', controller: 'ai', typeLine: 'Instant' };
+      expect(cardMenuModel(confirmed({ stack: [pump] }), { card: blocking }).primary).toBe('tap');
+      expect(cardMenuModel(confirmed({ stack: [pump] }), { card: idle }).primary).toBe('tap');
+      const attackRound = twoSeatState({ activePlayer: 'ai', priorityPlayer: 'player', currentPhase: 'declareAttackers', attackersDeclared: true,
+        aiBattlefield: [bears('ai', 'attacker', { attacking: true, tapped: true })], playerBattlefield: [idle] });
+      expect(cardMenuModel(attackRound, { card: idle }).primary).toBe('tap');
+      expect(cardMenuModel(confirmed({ currentPhase: 'combatDamage' }), { card: blocking }).primary).toBe('tap');
+    });
+
+    it('at a pod, once you have confirmed and a later seat declares, the tap', () => {
+      // ai2 attacks: APNAP after it is ai3, the player, then ai — so the
+      // player declares first and ai is still to come.
+      const pod = (declaredBy) => human(fourSeatState({ activePlayer: 'ai2', priorityPlayer: 'player', currentPhase: 'declareBlockers', blocksDeclaredBy: declaredBy,
+        ai2Battlefield: [bears('ai2', 'a', { attacking: true, attackingPlayer: 'player', blockedBy: ['player_blocking'] }), bears('ai2', 'b', { attacking: true, attackingPlayer: 'ai' })],
+        playerBattlefield: [{ ...blocking, blocking: 'ai2_a' }, idle] }), 'player');
+      expect(cardMenuModel(pod({}), { card: blocking }).primary).toBe('block');
+      expect(cardMenuModel(pod({}), { card: idle }).primary).toBe('block');
+      expect(cardMenuModel(pod({ player: true }), { card: blocking }).primary).toBe('tap');
+      expect(cardMenuModel(pod({ player: true }), { card: idle }).primary).toBe('tap');
+    });
+
+    it('in sandbox the double-click is the tap, window or not', () => {
+      expect(cardMenuModel(window(), { card: idle, sandbox: true }).primary).toBe('tap');
+      expect(cardMenuModel(confirmed(), { card: blocking, sandbox: true }).primary).toBe('tap');
+    });
+  });
   it('a pod seat blocks in its turn of the APNAP order', () => {
     const attackerA = bears('ai', 'a', { attacking: true, attackingPlayer: 'player' });
     const attackerB = bears('ai', 'b', { attacking: true, attackingPlayer: 'ai2' });
