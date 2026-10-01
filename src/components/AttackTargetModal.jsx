@@ -1,6 +1,7 @@
 import { Swords, User, X } from 'lucide-react';
 import { loyaltyOf } from '../engine/planeswalkers';
 import CardHover from './CardHover';
+import ChoiceOverlay from './ChoiceOverlay';
 
 /**
  * Whom does this creature attack? (CR 508.1b, 903.2 — Commander's default is
@@ -65,7 +66,7 @@ export default function AttackTargetModal({
   );
 
   return (
-    <div style={{
+    <ChoiceOverlay label={`${attackerName} attacks`} style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(7, 5, 12, 0.9)', backdropFilter: 'blur(12px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -144,6 +145,6 @@ export default function AttackTargetModal({
           <X size={13} /> Cancel
         </button>
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 }

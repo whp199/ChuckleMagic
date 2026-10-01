@@ -1,5 +1,6 @@
 import { X, ChevronRight } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import ChoiceOverlay from './ChoiceOverlay';
 
 export default function AdditionalCastCostModal({ sourceName, options = [], graveyard = false, onChoose, onCancel }) {
   const dialog = useRef(null);
@@ -17,7 +18,7 @@ export default function AdditionalCastCostModal({ sourceName, options = [], grav
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(7, 5, 12, 0.92)',
+    <ChoiceOverlay label={sourceName} style={{ position: 'fixed', inset: 0, background: 'rgba(7, 5, 12, 0.92)',
       backdropFilter: 'blur(12px)', display: 'flex', alignItems: 'center', justifyContent: 'center',
       zIndex: 2450, color: 'var(--text-heading)', fontFamily: 'Outfit, Inter, sans-serif' }}>
       <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="additional-cost-title" onKeyDown={handleKeyDown}
@@ -55,6 +56,6 @@ export default function AdditionalCastCostModal({ sourceName, options = [], grav
           <X size={15} aria-hidden="true" /> Cancel Cast
         </button>
       </section>
-    </div>
+    </ChoiceOverlay>
   );
 }

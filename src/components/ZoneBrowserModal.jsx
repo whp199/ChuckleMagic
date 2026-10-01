@@ -2,6 +2,7 @@ import { publicExileCard } from '../engine/concealedCard';
 import CardWidget from './CardWidget';
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { X, Hand, ArrowDownToLine, Sparkles } from 'lucide-react';
+import ChoiceOverlay from './ChoiceOverlay';
 
 // Browsable view of a public zone (graveyard or exile). Both sides' piles are
 // clickable; own-side cards offer Return-to-Hand / Return-to-Battlefield
@@ -35,7 +36,7 @@ export default function ZoneBrowserModal({
   const showActions = sandboxMode && side === 'player' && !pickMode;
 
   return (
-    <div style={{
+    <ChoiceOverlay label={pickMode?.sourceCardName || title} style={{
       position: 'fixed',
       top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(7, 5, 12, 0.94)',
@@ -205,6 +206,6 @@ export default function ZoneBrowserModal({
           })
         )}
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 }

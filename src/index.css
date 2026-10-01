@@ -888,6 +888,15 @@ h1, h2, h3, h4, h5, h6 {
   text-underline-offset: 3px;
 }
 
+/* 0.51.0 — a choice overlay hidden while the player looks at the board
+   (ChoiceOverlay.jsx, BoardPeek.jsx). Visibility is inherited THROUGH a
+   transition, so a card or tile with `transition: all` would fade out over
+   its own duration and float over the board for a beat. */
+[data-cm-choice-overlay="peeking"],
+[data-cm-choice-overlay="peeking"] * {
+  transition: none !important;
+}
+
 /* 0.28.0 — the card menu (CardActionMenu.jsx): labelled, full size, beside
    the card instead of a row of icons inside it. Colours come from the theme
    variables, so midnight and high contrast restyle it with everything else. */

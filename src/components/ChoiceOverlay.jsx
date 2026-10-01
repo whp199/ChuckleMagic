@@ -1,0 +1,47 @@
+import { useEffect, useId, useSyncExternalStore } from 'react';
+import {
+  subscribeBoardPeek, boardPeekSnapshot, registerChoiceOverlay, updateChoiceOverlay, unregisterChoiceOverlay, marksKeyOf
+} from './boardPeekStore';
+
+// 0.51.0 — the root every choice overlay renders instead of its own fixed
+// div, so one mechanism lets the player look past ANY question at the board
+// (BoardPeek.jsx). Only the root tag changes per modal: the style object,
+// ref, role, aria and key handlers pass straight through, and every inner
+// element, id and handler stays where it was.
+//
+// While peeking the overlay is hidden with visibility, never display:none or
+// an unmount: it stays mounted and laid out, so picks, typed search text,
+// scroll position and entry animations survive. pointer-events:none takes it
+// out of hit testing, so the board's own hover zoom works under it, and
+// `inert` takes it out of focus and the accessibility tree.
+//
+// `label` names the question on the peek bar ("Your choice: …"); `marks`
+// ({ candidates, picked } instanceIds) rings those permanents on the board.
+// `data-cm-choice-overlay` is also how table-wide hotkeys know a choice is
+// open and stand aside.
+const PEEKING = { visibility: 'hidden', pointerEvents: 'none' };
+
+export default function ChoiceOverlay({ ref, style, label = null, marks = null, children, ...rest }) {
+  const token = useId();
+  const { peeking } = useSyncExternalStore(subscribeBoardPeek, boardPeekSnapshot, boardPeekSnapshot);
+  const z = Number(style?.zIndex) || 0;
+  const marksKey = marksKeyOf(marks);
+  useEffect(() => {
+    registerChoiceOverlay(token, { label, marks, z });
+    return () => unregisterChoiceOverlay(token);
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps -- later values go through the update below
+  useEffect(() => {
+    updateChoiceOverlay(token, { label, marks, z });
+  }, [token, label, marksKey, z]); // eslint-disable-line react-hooks/exhaustive-deps -- marks are compared by key
+  return (
+    <div
+      ref={ref}
+      {...rest}
+      data-cm-choice-overlay={peeking ? 'peeking' : 'open'}
+      inert={peeking || undefined}
+      style={peeking ? { ...style, ...PEEKING } : style}
+    >
+      {children}
+    </div>
+  );
+}

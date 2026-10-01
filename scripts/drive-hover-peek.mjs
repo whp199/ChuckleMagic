@@ -1,8 +1,8 @@
 // scripts/drive-hover-peek.mjs — 0.51.0: the hover zoom inside choice
-// dialogs and a preview that cannot stick, through the REAL table with real
-// pointer input (CDP Input.dispatchMouseEvent — trusted mouseover/mouseout,
-// the events React builds onMouseEnter/onMouseLeave from, not a synthetic
-// dispatch).
+// dialogs, a preview that cannot stick, and "View battlefield" from a choice,
+// through the REAL table with real input (CDP Input.dispatchMouseEvent and
+// dispatchKeyEvent — trusted mouseover/mouseout, the events React builds
+// onMouseEnter/onMouseLeave from, not a synthetic dispatch).
 //
 // Reported: the hover zoom did nothing in the discard-to-hand-size window,
 // and sometimes stayed up after the pointer had left a card until another
@@ -12,7 +12,15 @@
 //   2. a stack item: hover it, move to empty space, the preview is gone; a
 //      stack item resolving under a still pointer; a hand card cast by
 //      double-click under a still pointer.
-// Screenshots go to output/hover-peek/.
+// And: a choice dialog covered the whole table, so "which permanent" was
+// answered without seeing the board.
+//   3. an Annihilator sacrifice: the View battlefield handle (and Space) hide
+//      the dialog — still mounted — ring the candidates, let a board card be
+//      hovered, swallow board clicks, and Esc / Space / Back return to the
+//      same question with its pick and focus; a library search keeps its
+//      typed text, and Space in its search box types;
+//   4. the overload prompt's Cancel Cast closes it.
+// Screenshots go to output/hover-peek/ (09/10 at 1366x768).
 //
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT (lib/cdp.mjs).
 import assert from 'node:assert/strict';
@@ -22,7 +30,12 @@ const corpus=JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures
 const base=JSON.parse(await readFile(new URL('../scenarios/vrondiss-pod.json',import.meta.url),'utf8'));
 const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat_configs_v1:'{}',player_seat_ai:'0',table_speed:'instant',taunts_enabled:'false',
  priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
-for(const card of corpus.cards)storage['scryfall_card_v3_'+card.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...card,imageUrl:null});
+const casualties=JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/edhrec-casualties-139.json',import.meta.url),'utf8'));
+// The Annihilator attacker drive-annihilator.mjs uses: its trigger makes the
+// human sacrifice two permanents, a choice with no Cancel.
+const ELDRAZI={name:'It That Betrays',typeLine:'Creature — Eldrazi',manaCost:'{12}',cmc:12,power:'11',toughness:'11',
+ rulesText:'Annihilator 2 (Whenever this creature attacks, defending player sacrifices two permanents.)\nWhenever an opponent sacrifices a nontoken permanent, put that card onto the battlefield under your control.'};
+for(const card of [...corpus.cards,...casualties.cards.filter(c=>c.name==='Damn'),ELDRAZI])storage['scryfall_card_v3_'+card.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...card,imageUrl:null});
 const W=1600,H=1000;
 const cdp=await connect(),empty={library:Array(12).fill('Forest')};
 const raw=()=>cdp.evaluate('return window.__chuckle.state;');
@@ -41,6 +54,9 @@ const press=async(clickCount=1)=>{
  await sleep(60);
 };
 const dblclick=async()=>{await press(1);await press(2);};
+const keyDown=(k,code,vk,text)=>cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:k,code,windowsVirtualKeyCode:vk,nativeVirtualKeyCode:vk,...(text?{text}:{})});
+const keyUp=(k,code,vk)=>cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:k,code,windowsVirtualKeyCode:vk,nativeVirtualKeyCode:vk});
+const key=async(k,code,vk,text)=>{await keyDown(k,code,vk,text);await keyUp(k,code,vk);await sleep(80);};
 const nudge=()=>move(at.x+1,at.y);
 const center=async selector=>{const r=await cdp.evaluate(`const el=document.querySelector(${JSON.stringify(selector)});if(!el)return null;const b=el.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2,w:b.width,h:b.height};`);
  assert.ok(r&&r.w>0,`${selector} is on screen`);return r;};
@@ -63,6 +79,9 @@ const settledAfterUnmount=async label=>{
 };
 
 try{
+ // A reused profile can serve a module from its memory cache across the
+ // reload, so the drive would test the build before the last edit.
+ await cdp.send('Network.enable');await cdp.send('Network.setCacheDisabled',{cacheDisabled:true});
  await cdp.send('Emulation.setDeviceMetricsOverride',{width:W,height:H,deviceScaleFactor:1,mobile:false});
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
 
@@ -117,6 +136,114 @@ try{
  await shot('04-hand-cast');
  console.log(`PASS: a hand card cast by double-click under a still pointer — ${await settledAfterUnmount('cast hand card')}.`);
  await progress('!s.stack.length','Sol Ring resolves');
+
+ // 3. The board peek: an Annihilator sacrifice, a choice with no Cancel and
+ //    battlefield candidates.
+ await load({battlefield:['Island','Sol Ring','Anger']},{ai2:{...empty,battlefield:[ELDRAZI.name]},stack:[{card:ELDRAZI.name,controller:'ai2',triggerEvent:'attack',defender:'player'}]});
+ await progress("s.pendingResolutionChoice?.resumeKey==='annihilator'",'the annihilator sacrifice');
+ const choice=(await raw()).pendingResolutionChoice;
+ const ids=Object.fromEntries((await raw()).playerBattlefield.map(card=>[card.name,card.instanceId]));
+ assert.equal(await cdp.evaluate("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay;"),'open');
+ await cdp.until("return !!document.getElementById('btn-board-peek');",3000,'the View battlefield handle');
+ // Pick the Island first, with a real click: the peek must keep it.
+ c=await center(`#cost-pick-${ids.Island}`);await move(c.x,c.y);await press();
+ assert.equal(await cdp.evaluate(`return document.getElementById('cost-pick-${ids.Island}').getAttribute('aria-pressed');`),'true');
+ await shot('05-peek-handle');
+ c=await center('#btn-board-peek');await move(c.x,c.y);await press();
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='peeking';",3000,'peeking');
+ const hidden=await cdp.evaluate("const o=document.querySelector('[data-cm-choice-overlay]');return {visibility:getComputedStyle(o).visibility,inert:o.hasAttribute('inert'),bar:!!document.querySelector('[data-cm-board-peek=bar]'),focus:document.activeElement?.id,handle:!!document.getElementById('btn-board-peek')};");
+ assert.deepEqual(hidden,{visibility:'hidden',inert:true,bar:true,focus:'btn-board-peek-back',handle:false},'the dialog hides (still mounted), the bar takes focus');
+ await cdp.until("return document.querySelectorAll('[data-cm-peek-ring]').length===3;",3000,'a ring on each candidate');
+ assert.equal(await cdp.evaluate(`return document.querySelector('[data-cm-peek-ring="${ids.Island}"]')?.dataset.picked;`),'1','the picked Island wears the rose ring');
+ await shot('06-peeking');
+ console.log('PASS: View battlefield hides the sacrifice dialog (visibility, inert, still mounted), focuses Back, and rings the three candidates — the picked one rose.');
+ // Hover zoom on the board while looking.
+ c=await center(`[data-cm-card="${ids['Sol Ring']}"] .mtg-card-container`);await move(c.x,c.y);
+ assert.equal(await cdp.evaluate(`return !!document.elementFromPoint(${at.x},${at.y})?.closest('[data-cm-card="${ids['Sol Ring']}"]');`),true,'the board is hit-tested through the hidden dialog');
+ await previewShows('Sol Ring','a board card previews while peeking');
+ await shot('07-peek-hover');
+ // The click shield: a click on the card, and on the stack panel's pass button.
+ const facts=()=>cdp.evaluate("const s=window.__chuckle.state;return JSON.stringify([s.playerBattlefield.map(c=>[c.name,!!c.tapped]),s.stack.length,s.priorityPlayer,s.currentPhase,s.pendingResolutionChoice?.resumeKey]);");
+ const before=await facts();
+ await press();await press(2);
+ const pass=await cdp.evaluate("const b=[...document.querySelectorAll('button')].find(b=>/Pass Priority|Next Step|End Step/i.test(b.textContent)&&b.getBoundingClientRect().width>0);if(!b)return null;const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,text:b.textContent.trim()};");
+ if(pass){await move(pass.x,pass.y);await press();}
+ await sleep(400);
+ assert.equal(await cdp.evaluate("return !!document.querySelector('[data-cm-card-menu]');"),false,'no card menu opened');
+ assert.equal(await facts(),before,'nothing on the board changed');
+ assert.equal(await cdp.evaluate("return document.querySelector('[data-cm-choice-overlay]').dataset.cmChoiceOverlay;"),'peeking','still peeking');
+ console.log(`PASS: while peeking, clicks on the board${pass?` and on "${pass.text}"`:''} do nothing; hover still zooms.`);
+ // Esc comes back, with the pick and the focus kept.
+ await key('Escape','Escape',27);
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='open';",3000,'back to the choice');
+ const back=await cdp.evaluate(`return {pressed:document.getElementById('cost-pick-${ids.Island}').getAttribute('aria-pressed'),focus:document.activeElement?.id,resume:window.__chuckle.state.pendingResolutionChoice?.resumeKey,preview:!!document.querySelector('[data-cm-card-preview]')};`);
+ assert.deepEqual(back,{pressed:'true',focus:`cost-pick-${ids.Island}`,resume:choice.resumeKey,preview:false},'the question, its pick and its focus are as they were');
+ console.log('PASS: Esc returns to the same question — the Island still picked, focus back on it, the preview cleared.');
+ // A Space tap toggles; a second tap returns; holding Space peeks only while held.
+ await key(' ','Space',32);
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='peeking';",3000,'a Space tap peeks');
+ await key(' ','Space',32);
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='open';",3000,'a second tap returns');
+ await keyDown(' ','Space',32);await sleep(550);
+ assert.match(await cdp.evaluate("return document.querySelector('[data-cm-board-peek=bar]')?.textContent||'';"),/Release Space/,'holding Space peeks in hold mode');
+ await shot('08-peek-hold');
+ await keyUp(' ','Space',32);
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='open';",3000,'releasing Space returns');
+ assert.equal(await cdp.evaluate(`return document.getElementById('cost-pick-${ids.Island}').getAttribute('aria-pressed');`),'true','Space never toggled the focused tile');
+ console.log('PASS: a Space tap toggles the peek, a second tap returns, holding Space peeks until it is released; the focused tile is never toggled.');
+ // The same at a laptop's 1366×768.
+ await cdp.send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});await sleep(500);
+ await shot('09-peek-handle-1366');
+ await key(' ','Space',32);
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='peeking';",3000,'peeking at 1366×768');
+ await sleep(300);
+ // A ring is cut to what its card shows, so a lane squeezed off a short
+ // window rings only what is on screen.
+ const rings1366=await cdp.evaluate("return [...document.querySelectorAll('[data-cm-peek-ring]')].map(r=>{const b=r.getBoundingClientRect();return b.bottom<=innerHeight+3&&b.right<=innerWidth+3;});");
+ assert.ok(rings1366.every(Boolean),'every ring at 1366×768 is on screen');
+ await shot('10-peeking-1366');
+ await key(' ','Space',32);
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='open';",3000,'back at 1366×768');
+ await cdp.send('Emulation.setDeviceMetricsOverride',{width:W,height:H,deviceScaleFactor:1,mobile:false});await sleep(400);
+ // Answer it: the peek never changed the answer.
+ c=await center(`#cost-pick-${ids['Sol Ring']}`);await move(c.x,c.y);await press();
+ c=await center('#btn-cost-confirm');await move(c.x,c.y);await press();
+ await cdp.until("return !window.__chuckle.state.pendingResolutionChoice;",5000,'the sacrifice is answered');
+ await progress('!s.stack.length','the stack resolves');
+ assert.deepEqual((await raw()).playerBattlefield.map(card=>card.name),['Anger'],'Island and Sol Ring were sacrificed');
+ assert.equal(await cdp.evaluate("return !!document.getElementById('btn-board-peek');"),false,'no handle without a choice open');
+ console.log('PASS: the sacrifice answered after peeking takes exactly the Island and Sol Ring; the handle leaves with the dialog.');
+
+ // 3b. A library search: typing a space in its search box is typing, and the
+ //     typed text survives a peek.
+ await load({battlefield:['Forest','Forest'],hand:['Rampant Growth'],library:['Island','Forest','Mountain','Swamp','Plains','Forest']});
+ await cdp.evaluate("window.__chuckle.do.cast('Rampant Growth');");
+ await progress("!!document.querySelector('[data-cm-choice-overlay] input')",'the library search');
+ c=await center('[data-cm-choice-overlay] input');await move(c.x,c.y);await press();
+ await cdp.send('Input.insertText',{text:'Is'});
+ await key(' ','Space',32,' ');
+ assert.equal(await cdp.evaluate("return document.querySelector('[data-cm-choice-overlay]').dataset.cmChoiceOverlay;"),'open','Space in the search box does not peek');
+ c=await center('#btn-board-peek');await move(c.x,c.y);await press();
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='peeking';",3000,'peeking over the search');
+ await shot('11-peek-library-search');
+ c=await center('#btn-board-peek-back');await move(c.x,c.y);await press();
+ await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='open';",3000,'back to the search');
+ await cdp.until("return document.activeElement===document.querySelector('[data-cm-choice-overlay] input');",1500,'focus back in the search box',{every:50}).catch(()=>{});
+ const typed=await cdp.evaluate("const i=document.querySelector('[data-cm-choice-overlay] input');return {value:i.value,focused:document.activeElement===i};");
+ assert.deepEqual(typed,{value:'Is ',focused:true},'the typed search text and its focus survive the peek');
+ console.log('PASS: a library search — Space typed into its search box, not a peek; the Back button returns to the same search with "Is " still typed.');
+ await cdp.evaluate("window.__chuckle.do.closeComponentPrompts?.();");
+
+ // 4. Overload's Cancel Cast closed the evoke prompt instead, so it did nothing.
+ await load({battlefield:['Swamp','Swamp','Plains','Plains'],hand:['Damn']},{ai:{...empty,battlefield:['Grizzly Bears']}});
+ await cdp.evaluate("window.__chuckle.do.cast('Damn');");
+ await cdp.until("return [...document.querySelectorAll('[data-cm-choice-overlay] button')].some(b=>b.textContent.trim()==='Cancel Cast');",5000,'the overload choice');
+ await shot('12-overload-choice');
+ const cancel=await cdp.evaluate("const b=[...document.querySelectorAll('[data-cm-choice-overlay] button')].find(b=>b.textContent.trim()==='Cancel Cast');const r=b.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};");
+ await move(cancel.x,cancel.y);await press();
+ await cdp.until("return !document.querySelector('[data-cm-choice-overlay]');",3000,'the overload choice closes');
+ assert.ok((await raw()).playerHand.some(card=>card.name==='Damn'),'Damn stays in hand');
+ console.log('PASS: the overload prompt\'s Cancel Cast closes it and casts nothing.');
 
  console.log('ALL PASS');
 }finally{cdp.close();}

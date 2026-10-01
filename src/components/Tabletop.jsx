@@ -191,6 +191,8 @@ import CardPreview from './CardPreview';
 import { HoverPreviewContext } from './hoverPreview';
 import { hoverKeyOf, hoverSourceProps } from './hoverGuard';
 import CardHover from './CardHover';
+import ChoiceOverlay from './ChoiceOverlay';
+import BoardPeek from './BoardPeek';
 import { toast } from './Toast';
 import { VERSION_LABEL } from '../services/appInfo';
 import { queryGeminiAi, queryAiResponse, queryAiEnactor, queryAiChat, practiceTaunt, seatShortOf } from '../services/gemini';
@@ -12641,6 +12643,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       <CardPreview card={hoveredCard?.faceDown && hoveredCard.faceDownFront && (gameState.playerBattlefield || []).some(c => c.instanceId === hoveredCard.instanceId)
         ? { ...hoveredCard, ...hoveredCard.faceDownFront, power: hoveredCard.power, toughness: hoveredCard.toughness, faceDownPeek: true } : hoveredCard} statics={hoveredCard ? computeStatics(gameState) : null}
         sourceKey={hoverKeyOf(hoveredCard)} setHovered={setHoveredCard} />
+      {/* 0.51.0 — "View battlefield": look past any open choice at the board
+          (BoardPeek.jsx). Every choice overlay below renders through
+          ChoiceOverlay, which hides while the player looks. */}
+      <BoardPeek />
 
       {gameState.pendingResolutionChoice && <ResolutionChoiceModal
         key={[tableGenRef.current,gameState.pendingResolutionChoice.payload.item?.instanceId||gameState.pendingResolutionChoice.resumeKey,gameState.pendingResolutionChoice.payload.stage,
@@ -12916,7 +12922,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           paying your whole total to cast a spell loses the game on the next
           state-based check, which nobody means to do. */}
       {xLifeChoice && (
-        <div style={{
+        <ChoiceOverlay label={xLifeChoice.card.name} style={{
           position: 'fixed', inset: 0, zIndex: 2500,
           background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit'
@@ -12965,13 +12971,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               </button>
             </div>
           </div>
-        </div>
+        </ChoiceOverlay>
       )}
 
       {/* Overload (0.4.2 Y7). A real decision, unlike a free cast: it costs
           more and hits a different set of permanents. */}
       {overloadChoice && (
-        <div style={{
+        <ChoiceOverlay label={overloadChoice.card.name} style={{
           position: 'fixed', inset: 0, zIndex: 2500,
           background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit'
@@ -13008,10 +13014,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               >
                 Cast normally
               </button>
-              <button className="btn-secondary" onClick={() => setEvokeChoice(null)}>Cancel Cast</button>
+              <button className="btn-secondary" onClick={() => setOverloadChoice(null)}>Cancel Cast</button>
             </div>
           </div>
-        </div>
+        </ChoiceOverlay>
       )}
 
       {/* Evoke (0.7.19). A real decision like overload above, and in the same
@@ -13019,7 +13025,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           enters, so all you keep is the enters-the-battlefield ability. */}
       {/* EDHREC cluster 57 — the gift promise (engine/gift.js), asked before targeting. */}
       {giftChoice && (
-        <div style={{
+        <ChoiceOverlay label={giftChoice.card.name} style={{
           position: 'fixed', inset: 0, zIndex: 2500,
           background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit'
@@ -13060,12 +13066,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               </button>
             </div>
           </div>
-        </div>
+        </ChoiceOverlay>
       )}
 
       {/* EDHREC cluster 214 — buyback, an additional cost (not an alternative one). */}
       {evokeChoice?.keyword === 'buyback' && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 2500, background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
+        <ChoiceOverlay label={evokeChoice.card.name} style={{ position: 'fixed', inset: 0, zIndex: 2500, background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit' }}>
           <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', maxWidth: '420px', border: '1px solid rgba(56,189,248,0.3)' }}>
             <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}><CardHover card={evokeChoice.card} className="cm-hover-name" /></div>
@@ -13083,10 +13089,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               </button>
             </div>
           </div>
-        </div>
+        </ChoiceOverlay>
       )}
       {evokeChoice && evokeChoice.keyword !== 'buyback' && (
-        <div style={{
+        <ChoiceOverlay label={evokeChoice.card.name} style={{
           position: 'fixed', inset: 0, zIndex: 2500,
           background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit'
@@ -13131,13 +13137,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               </button>
             </div>
           </div>
-        </div>
+        </ChoiceOverlay>
       )}
 
       {/* "Add one mana of any color" (0.4.2 Y1c). Chosen before the cost is
           charged, so cancelling is free. */}
       {manaColorChoice && (
-        <div style={{
+        <ChoiceOverlay label={manaColorChoice.card.name} style={{
           position: 'fixed', inset: 0, zIndex: 2500,
           background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -13185,7 +13191,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               Cancel
             </button>
           </div>
-        </div>
+        </ChoiceOverlay>
       )}
 
       {/* Scenario panel (0.4.2 Y2c) — dev only, and the DEV guard is what
@@ -13619,7 +13625,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           every affordable number rather than a yes/no; 0 is always legal and
           is what the Escape-shaped "no thanks" button means. */}
       {squadPrompt && (
-        <div style={{
+        <ChoiceOverlay label={squadPrompt.card?.name} style={{
           position: 'fixed', inset: 0, zIndex: 470,
           background: 'rgba(6, 4, 11, 0.9)', backdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px'
@@ -13661,13 +13667,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               Cancel the cast
             </button>
           </div>
-        </div>
+        </ChoiceOverlay>
       )}
 
       {/* 0.7.19 — how many times to pay Multikicker. Same count-not-yes/no
           shape as Squad above; 0 is always legal and is what "No kicks" means. */}
       {multikickerPrompt && (
-        <div style={{
+        <ChoiceOverlay label={multikickerPrompt.card?.name} style={{
           position: 'fixed', inset: 0, zIndex: 470,
           background: 'rgba(6, 4, 11, 0.9)', backdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px'
@@ -13709,7 +13715,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               Cancel the cast
             </button>
           </div>
-        </div>
+        </ChoiceOverlay>
       )}
 
       {splitFacePrompt && (
@@ -13720,7 +13726,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           onChoose={splitFacePrompt.onChoose} onCancel={() => setSplitFacePrompt(null)} />
       )}
       {kickerPrompt.isOpen && (
-        <div style={{
+        <ChoiceOverlay label={kickerPrompt.card?.name} style={{
           position: 'fixed',
           top: 0,
           left: 0,
@@ -13837,12 +13843,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               </button>
             </div>
           </div>
-        </div>
+        </ChoiceOverlay>
       )}
 
       {/* Starting Mulligan Phase Overlay */}
       {gameState?.mulliganPhase && gameState.mulliganPhase !== 'opening' && (
-        <div style={{
+        <ChoiceOverlay label="Mulligan" style={{
           position: 'fixed',
           top: 0,
           left: 0,
@@ -13906,7 +13912,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               
               {/* Hand Section */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div style={{ display: 'flex', justifycontent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
                     {gameState.playerMulliganState === 'putting_back' 
                       ? `Select cards to put on the bottom (${selectedMulliganCards.length} of ${mulliganBottomCount(gameState, gameState.playerMulliganCount)} selected)`
@@ -14253,7 +14259,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </div>
 
           </div>
-        </div>
+        </ChoiceOverlay>
       )}
 
       {/* AI Resolution Portal Overlay */}

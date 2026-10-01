@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { X, Check } from 'lucide-react';
 import CardWidget from './CardWidget';
 import CardHover from './CardHover';
+import ChoiceOverlay from './ChoiceOverlay';
 
 const VERB = {
   mode: 'Choose mode',
@@ -83,7 +84,9 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
         : picked.length === required;
 
   return (
-    <div ref={dialog} role="dialog" aria-modal="true" aria-label={`${sourceName} — ${verb}`} onKeyDown={event => {
+    <ChoiceOverlay ref={dialog} label={need.prompt || `${sourceName} — ${verb}`}
+      marks={{ candidates: candidates.filter(c => !c.isPlayerTarget).map(c => c.instanceId), picked }}
+      role="dialog" aria-modal="true" aria-label={`${sourceName} — ${verb}`} onKeyDown={event => {
       event.stopPropagation();
       if (event.key === 'Escape' && onCancel) { event.preventDefault(); onCancel(); }
       if (event.key !== 'Tab') return;
@@ -188,6 +191,6 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
           );
         })}
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 }

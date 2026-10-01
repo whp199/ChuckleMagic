@@ -1,5 +1,6 @@
 import CardWidget from './CardWidget';
 import { Eye, ArrowDownToLine, ArrowUpToLine, Trash2 } from 'lucide-react';
+import ChoiceOverlay from './ChoiceOverlay';
 
 // Scry / Surveil modal (N5): shows the top card of the player's library and
 // offers the appropriate choice.
@@ -19,7 +20,7 @@ export default function ScrySurveilModal({
   const accent = isScry ? '#38bdf8' : '#c084fc';
 
   return (
-    <div style={{
+    <ChoiceOverlay label={sourceCardName} style={{
       position: 'fixed', inset: 0, zIndex: 2400,
       backgroundColor: 'rgba(7, 5, 12, 0.92)', backdropFilter: 'blur(12px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -68,6 +69,6 @@ export default function ScrySurveilModal({
           </button>
         </div>
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 }

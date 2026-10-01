@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {ALLOCATION_COLORS,validManaAllocation} from '../engine/manaAllocation';
+import ChoiceOverlay from './ChoiceOverlay';
 
 const COLORS={W:['White','#f8e6b1'],U:['Blue','#60a5fa'],B:['Black','#c4b5fd'],R:['Red','#fb7185'],G:['Green','#4ade80']};
 
@@ -9,7 +10,7 @@ export default function ManaAllocationModal({request,onConfirm,onCancel}) {
   const counterPayment=request.kind==='counterMana';
   const valid=validManaAllocation(counterPayment?chosen:request.amount,mana)&&chosen<=request.amount;
   const colors=request.allowedColors||ALLOCATION_COLORS;
-  return <div style={{position:'fixed',inset:0,background:'var(--panel-bg)',backdropFilter:'blur(14px)',zIndex:2450,display:'grid',placeItems:'center',color:'var(--text-heading)'}}>
+  return <ChoiceOverlay label={request.sourceCardName} style={{position:'fixed',inset:0,background:'var(--panel-bg)',backdropFilter:'blur(14px)',zIndex:2450,display:'grid',placeItems:'center',color:'var(--text-heading)'}}>
     <section role="dialog" aria-modal="true" aria-labelledby="mana-allocation-title" style={{width:'min(580px,90vw)',padding:28,background:'var(--bg-card)',border:'1px solid var(--ui-border-strong)',borderRadius:14}}>
       <h2 id="mana-allocation-title" style={{margin:'0 0 10px'}}>{counterPayment?'Spend storage counters':`Choose ${request.amount} mana`}</h2>
       <p style={{margin:'0 0 8px'}}>{request.sourceCardName}</p>
@@ -32,5 +33,5 @@ export default function ManaAllocationModal({request,onConfirm,onCancel}) {
         <button className="btn-premium" disabled={!valid} onClick={()=>onConfirm(mana)}>{counterPayment?'Remove counters and add mana':'Add mana'}</button>
       </div>
     </section>
-  </div>;
+  </ChoiceOverlay>;
 }

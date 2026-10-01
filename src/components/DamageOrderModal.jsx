@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {Swords,Check} from 'lucide-react';
 import {defaultDamageAssignments,validDamageAssignments} from '../engine/combatDistribution';
 import CardHover from './CardHover';
+import ChoiceOverlay from './ChoiceOverlay';
 
 // Kept at the old component path for existing imports. Damage is allocated
 // by amount; a blocker order is no longer a rules decision.
@@ -10,7 +11,8 @@ export default function DamageOrderModal({assignments=[],onComplete}){
  const valid=validDamageAssignments(assignments,answers);
  const setAmount=(cardId,targetId,value)=>setAnswers(prev=>prev.map(a=>a.cardId!==cardId?a:
   targetId===null?{...a,defenderDamage:value}:{...a,blockers:a.blockers.map(b=>b.cardId===targetId?{...b,amount:value}:b)}));
- return <div role="dialog" aria-modal="true" aria-labelledby="damage-assignment-title" style={{position:'fixed',inset:0,zIndex:2500,
+ return <ChoiceOverlay label="Combat damage" marks={{candidates:assignments.flatMap(r=>[r.attacker.instanceId,...r.blockers.map(b=>b.card.instanceId)]),picked:[]}}
+  role="dialog" aria-modal="true" aria-labelledby="damage-assignment-title" style={{position:'fixed',inset:0,zIndex:2500,
   padding:24,background:'rgba(7,5,12,.97)',color:'var(--text-heading)',overflowY:'auto',fontFamily:'Outfit, Inter, sans-serif'}}>
   <div style={{maxWidth:900,margin:'0 auto'}}>
    <h2 id="damage-assignment-title" style={{display:'flex',gap:12,alignItems:'center'}}><Swords/>Assign combat damage</h2>
@@ -44,7 +46,7 @@ export default function DamageOrderModal({assignments=[],onComplete}){
     {!valid&&<span role="status">Assign exactly each creature’s power and meet any trample requirement.</span>}
    </div>
   </div>
- </div>;
+ </ChoiceOverlay>;
 }
 const rowStyle={display:'flex',alignItems:'center',justifyContent:'space-between',gap:16,padding:'12px 0',borderTop:'1px solid #334155'};
 const inputStyle={width:86,padding:10,fontSize:18,color:'var(--text-heading)',background:'var(--bg-dark)',border:'1px solid #64748b',borderRadius:6};

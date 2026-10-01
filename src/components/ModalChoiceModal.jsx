@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Layers, Check } from 'lucide-react';
 import CardHover from './CardHover';
+import ChoiceOverlay from './ChoiceOverlay';
 
 /**
  * Pick the mode(s) of a modal spell — "Choose one —" and its bullets.
@@ -49,7 +50,7 @@ export default function ModalChoiceModal({
   };
 
   return (
-    <div style={{
+    <ChoiceOverlay label={sourceCardName} style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(7, 5, 12, 0.92)', backdropFilter: 'blur(12px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -148,6 +149,6 @@ export default function ModalChoiceModal({
         {onCancel && <button type="button" onClick={onCancel} className="btn-secondary"
           style={{ marginTop: 10, width: '100%', padding: 10 }}>Cancel cast</button>}
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 }

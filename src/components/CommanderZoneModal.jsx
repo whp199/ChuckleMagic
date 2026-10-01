@@ -1,5 +1,6 @@
 import { Crown, Layers } from 'lucide-react';
 import CardHover from './CardHover';
+import ChoiceOverlay from './ChoiceOverlay';
 
 /**
  * State-based choice when the player's commander hits the graveyard or
@@ -9,7 +10,7 @@ export default function CommanderZoneModal({ card, fromZone, onReturn, onLeave }
   if (!card) return null;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`${card.name} commander recovery`} style={{
+    <ChoiceOverlay label={card.name} role="dialog" aria-modal="true" aria-label={`${card.name} commander recovery`} style={{
       position: 'fixed', inset: 0, zIndex: 350,
       backgroundColor: 'rgba(7, 5, 12, 0.88)', backdropFilter: 'blur(10px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center'
@@ -45,6 +46,6 @@ export default function CommanderZoneModal({ card, fromZone, onReturn, onLeave }
           </button>
         </div>
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 }

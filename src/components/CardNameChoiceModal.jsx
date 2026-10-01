@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Search, Check } from 'lucide-react';
 import { autocompleteCardName, fetchCardNameDetails } from '../services/scryfall';
 import { cardNameChoicesForCard, normalizeCardName } from '../engine/cardNames';
+import ChoiceOverlay from './ChoiceOverlay';
 
 export default function CardNameChoiceModal({ sourceName, options = [], nonland = false, onChoose }) {
   const [query, setQuery] = useState('');
@@ -58,7 +59,7 @@ export default function CardNameChoiceModal({ sourceName, options = [], nonland 
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(7,5,12,.92)', backdropFilter: 'blur(12px)',
+    <ChoiceOverlay label={sourceName} style={{ position: 'fixed', inset: 0, background: 'rgba(7,5,12,.92)', backdropFilter: 'blur(12px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2500, color: 'var(--text-heading)' }}>
       <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="card-name-title" onKeyDown={keyDown}
         style={{ width: 'min(520px,92vw)', maxHeight: '85vh', overflowY: 'auto', boxSizing: 'border-box', padding: 24,
@@ -101,6 +102,6 @@ export default function CardNameChoiceModal({ sourceName, options = [], nonland 
           {selected ? `Choose ${selected}` : 'Choose name'}
         </button>
       </section>
-    </div>
+    </ChoiceOverlay>
   );
 }

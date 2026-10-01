@@ -1,5 +1,6 @@
 import CardWidget from './CardWidget';
 import { X } from 'lucide-react';
+import ChoiceOverlay from './ChoiceOverlay';
 
 // Generic choice modal for the simple request shapes:
 //   shockChoice: two option buttons (pay 2 life / enter tapped)
@@ -16,7 +17,7 @@ export default function LandChoiceModal({
   if (!isOpen || !request) return null;
 
   return (
-    <div style={{
+    <ChoiceOverlay label={request?.cardName} style={{
       position: 'fixed', inset: 0, zIndex: 2400,
       backgroundColor: 'rgba(7, 5, 12, 0.92)', backdropFilter: 'blur(12px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -119,6 +120,6 @@ export default function LandChoiceModal({
           </div>
         )}
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 }

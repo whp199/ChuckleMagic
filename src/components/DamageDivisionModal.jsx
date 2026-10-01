@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {defaultDamageDivision,validDamageDivision} from '../engine/damageDivision';
 import CardHover from './CardHover';
+import ChoiceOverlay from './ChoiceOverlay';
 
 // EDHREC cluster 110 — `noun` names the currency ("damage", "+1/+1 counter")
 // and `atMost` lets the total fall short of `amount` ("any number of
@@ -9,7 +10,7 @@ export default function DamageDivisionModal({sourceName,targets,amount,onComplet
  const [answers,setAnswers]=useState(()=>defaultDamageDivision(targets,amount));
  const total=answers.reduce((sum,a)=>sum+a.amount,0),valid=validDamageDivision(targets,amount,answers,{atMost});
  const counters=noun!=='damage';
- return <div role="dialog" aria-modal="true" aria-labelledby="damage-division-title" style={{position:'fixed',inset:0,zIndex:2500,
+ return <ChoiceOverlay label={sourceName} role="dialog" aria-modal="true" aria-labelledby="damage-division-title" style={{position:'fixed',inset:0,zIndex:2500,
   background:'rgba(7,5,12,.96)',color:'var(--text-heading)',display:'grid',placeItems:'center',padding:24,fontFamily:'Outfit, Inter, sans-serif'}}>
   <div style={{width:'min(600px,100%)',background:'#15121e',padding:24,border:'1px solid #475569',borderRadius:12}}>
    <h2 id="damage-division-title">{sourceName} — {counters?`move ${atMost?'up to ':''}${amount} ${noun}${amount===1?'':'s'}`:`divide ${amount} damage`}</h2>
@@ -25,5 +26,5 @@ export default function DamageDivisionModal({sourceName,targets,amount,onComplet
    <button id="btn-divide-damage" disabled={!valid} onClick={()=>onComplete(answers)} style={{width:'100%',padding:12,borderRadius:8,border:0,
     background:valid?(counters?'#15803d':'#b91c1c'):'#334155',color:'white',fontWeight:700,cursor:valid?'pointer':'not-allowed'}}>{counters?'Confirm counter movement':'Confirm damage division'}</button>
   </div>
- </div>;
+ </ChoiceOverlay>;
 }

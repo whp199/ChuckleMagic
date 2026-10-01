@@ -4,6 +4,7 @@ import { Search, X, Check, Shuffle, AlertCircle, BookOpen } from 'lucide-react';
 import { shuffle } from '../services/gameEngine';
 import { buildSelectableCheck } from './librarySearchFilter';
 import { searchSelectionLegal } from '../engine/abilities';
+import ChoiceOverlay from './ChoiceOverlay';
 
 export default function LibrarySearchModal({
   isOpen,
@@ -157,7 +158,7 @@ export default function LibrarySearchModal({
   // Choose whether to search before exposing any cards. Declining does not
   // search or shuffle; failing to find after accepting still shuffles.
   if (!accepted) return (
-    <div role="dialog" aria-label="Optional library search" style={{ position: 'fixed', inset: 0,
+    <ChoiceOverlay label={sourceCardName || title} role="dialog" aria-label="Optional library search" style={{ position: 'fixed', inset: 0,
       zIndex: 2000, background: 'rgba(7, 5, 12, 0.96)', display: 'grid', placeItems: 'center' }}>
       <div style={{ maxWidth: '480px', padding: '24px', color: 'var(--text-heading)',
         background: '#171125', border: '1px solid #6d4c91', borderRadius: '12px' }}>
@@ -170,11 +171,11 @@ export default function LibrarySearchModal({
           })}>Decline search</button>
         </div>
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 
   return (
-    <div style={{
+    <ChoiceOverlay label={sourceCardName || title} style={{
       position: 'fixed',
       top: 0,
       left: 0,
@@ -516,6 +517,6 @@ export default function LibrarySearchModal({
           })
         )}
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 }

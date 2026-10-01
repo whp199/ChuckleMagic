@@ -1,6 +1,7 @@
 import { Zap, X } from 'lucide-react';
 import { describeCost } from '../engine/abilities';
 import CardHover from './CardHover';
+import ChoiceOverlay from './ChoiceOverlay';
 
 // Pick which of a permanent's activated abilities to use (0.3.0 R2). Cards
 // with a single ability skip this and activate directly; this only appears
@@ -9,7 +10,7 @@ export default function AbilityPickerModal({ card, abilities = [], onChoose, onC
   if (!card || abilities.length === 0) return null;
 
   return (
-    <div style={{
+    <ChoiceOverlay label={card?.name} style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: 'rgba(7, 5, 12, 0.9)', backdropFilter: 'blur(12px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -90,6 +91,6 @@ export default function AbilityPickerModal({ card, abilities = [], onChoose, onC
           <X size={13} /> Cancel
         </button>
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 }

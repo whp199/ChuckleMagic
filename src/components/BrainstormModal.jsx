@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import CardWidget from './CardWidget';
 import { Layers, Check, AlertCircle } from 'lucide-react';
+import ChoiceOverlay from './ChoiceOverlay';
 
 /**
  * Select N cards from hand, in order.
@@ -59,7 +60,7 @@ export default function BrainstormModal({
   };
 
   return (
-    <div style={{
+    <ChoiceOverlay label={title} style={{
       position: 'fixed',
       top: 0,
       left: 0,
@@ -299,6 +300,6 @@ export default function BrainstormModal({
           );
         })}
       </div>
-    </div>
+    </ChoiceOverlay>
   );
 }
