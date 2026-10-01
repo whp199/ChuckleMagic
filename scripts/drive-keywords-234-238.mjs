@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster234';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-234-238', fixtures: ['edhrec-emblems-234', 'edhrec-emblemstatics-235', 'edhrec-saddle-236', 'edhrec-suspect-237'] });
+const t = await openTable({ scenario: 'keywords-234-238', fixtures: ['edhrec-emblems-234', 'edhrec-emblemstatics-235', 'edhrec-saddle-236', 'edhrec-suspect-237', 'edhrec-evidence-238'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const pressText = async text => {
@@ -76,4 +76,22 @@ try {
   s = await t.raw(); t.noFallback(s);
   await shot('237-suspected');
   console.log('PASS 237: Barbed Servitor enters from the hand suspected, and the table marks it SUSPECTED.');
+
+  // 238 — Forensic Researcher's "{T}, Collect evidence 3: Tap target creature
+  // you don't control" from the card menu: the picker takes the graveyard's
+  // Serra Angel by mana value, it is exiled, and the AI's Grizzly Bears tap.
+  await t.load({ battlefield: ['Forensic Researcher'], graveyard: ['Serra Angel', 'Forest'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'] } });
+  s = await t.raw();
+  const researcher = s.playerBattlefield.find(c => c.name === 'Forensic Researcher').instanceId;
+  await clickPermanent(researcher); await pressText('Collect evidence 3');
+  await t.cdp.until(`const p=window.__chuckle.do.prompt(),s=window.__chuckle.state;if(s.stack.length)return true;
+    if(p?.kind==='abilityCost'){if(document.querySelector('[role=dialog][aria-label$="Exile to collect evidence"]'))window.__chuckle.do.payCost('Serra Angel');return false;}
+    if(p?.kind==='targeting'||window.__chuckleFlags?.targeting){window.__chuckle.do.target('Grizzly Bears','ai');return false;}return false;`, 15000, 'the evidence ability on the stack');
+  await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.name==='Grizzly Bears'&&c.tapped)`, 'the Bears tapped');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerExile.some(c => c.name === 'Serra Angel'), 'the Angel exiled as evidence');
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Forest'), 'the Forest stays');
+  await shot('238-evidence');
+  console.log('PASS 238: Forensic Researcher collects evidence 3 (the graveyard\'s Serra Angel) from the card menu and taps the AI\'s Grizzly Bears.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

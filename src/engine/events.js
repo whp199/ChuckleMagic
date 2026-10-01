@@ -1490,6 +1490,13 @@ export const EVENT_CATALOG = {
   // graveyard — so a battlefield scan would find nothing and an 'observed' row
   // would walk two battlefields to reach a card on neither. The subject path
   // works off the event's card rather than a field, exactly as `dies` does.
+  // EDHREC cluster 238 — "Whenever you collect evidence" (engine/evidence.js).
+  collectEvidence: {
+    mode: 'observed', forceStack: true, patterns: [/whenever you collect evidence/i],
+    observes: (card, side, event) => side === event.controller && /whenever you collect evidence/i.test(card.rulesText || ''),
+    idSuffix: '_evidence_trigger', stackName: card => `${card.name} Evidence Trigger`,
+    fallbackRules: card => card.rulesText, stackLog: names => `[Evidence] ${names.join(', ')} trigger(s) pushed onto the Stack.`
+  },
   boasted: {
     mode: 'observed', forceStack: true, patterns: [/whenever you activate a boast ability/i],
     observes: (card, side, event) => side === event.controller && /whenever you activate a boast ability/i.test(card.rulesText || ''),

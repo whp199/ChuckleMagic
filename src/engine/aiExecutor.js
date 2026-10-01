@@ -14,6 +14,7 @@ import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
 import { castBargained } from './bargain';
+import { collectEvidenceMutations } from './evidence';
 import { loyaltyXAtom } from './loyaltyX';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
 import { playableExiledLands, compileAbilities } from './abilities';
@@ -712,6 +713,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
             pendingDiscards.push({ type: 'DISCARD', controller: 'ai', amount: discardChoice.count, cardIds: discardChoice.ids });
           }
           pendingDiscards.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile',...(exileCostLink?{castCostExile:exileCostLink}:{}) })));
+          // EDHREC cluster 238 — collected evidence (engine/evidence.js).
+          if ((castPayment.evidenceIds || []).length) {
+            const amount = castPayment.costs.filter(atom => atom.kind === 'collectEvidence').reduce((n, atom) => n + atom.amount, 0);
+            pendingDiscards.push(...collectEvidenceMutations('ai', castPayment.evidenceIds, amount));
+            logs.push(`[Cost] AI collects evidence ${amount}, exiling ${castPayment.evidenceIds.map(id => `"${(updated.aiGraveyard || []).find(c => c.instanceId === id)?.name || id}"`).join(', ')} from its graveyard.`);
+          }
           // EDHREC cluster 120 — the cards a pitch exiles from the hand.
           if ((castPayment.pitchIds || []).length) {
             pendingDiscards.push(...castPayment.pitchIds.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile' })));
@@ -762,6 +769,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
     delete castCard.castBuyback; if (card.buyback) castCard.castBuyback = true; delete castCard.buyback;
     // EDHREC cluster 227 — the bargain branch this cast took.
     delete castCard.bargained; if (castBargained(card, updated, 'ai', action.additionalCostChoices)) castCard.bargained = true;
+    // EDHREC cluster 238 — "if evidence was collected" reads this cast's stamp.
+    delete castCard.evidenceCollected; if ((castPayment.evidenceIds || []).length) castCard.evidenceCollected = true;
     if (parseZoneKey(fromZone)?.zone === 'Exile') castCard.castFromExile = true;
     if (card.castPermission?.foretell) castCard.foretold = true;
         delete castCard.linkedExile;

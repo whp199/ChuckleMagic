@@ -20,7 +20,10 @@ export default function ResolutionChoiceModal({request,onAnswer}) {
   // Genesis, Ojer Kaslem) offers the same cards as its first.
   if (request.kind==='cards') return <CostChoiceModal key={`${request.resumeKey}:${request.payload?.stage??''}:${(request.cards||[]).map(c=>c.instanceId).join('|')}`} candidates={request.cards} selectableIds={request.selectableIds} sourceName={request.sourceCardName}
     showAbilityText={request.resumeKey==='triggerOrder'}
-    need={{description:request.choiceDescription,emptyText:'No cards to choose.',atom:{kind:'choice'},count:request.max,min:request.min,exactOrNone:request.exactOrNone,prompt:request.prompt || request.choiceLabel}} onConfirm={onAnswer} />;
+    need={{description:request.choiceDescription,emptyText:'No cards to choose.',atom:{kind:'choice'},count:request.max,min:request.min,exactOrNone:request.exactOrNone,prompt:request.prompt || request.choiceLabel,
+      // EDHREC cluster 238 — a total to reach (collect evidence's mana value); declining answers none.
+      ...(request.threshold ? { metric: request.metric, threshold: request.threshold } : {}), ...(request.declinable ? { cancelLabel: 'Decline' } : {})}}
+    onConfirm={onAnswer} onCancel={request.declinable ? () => onAnswer([]) : undefined} />;
   return <ModalChoiceModal isOpen sourceCardName={request.sourceCardName} modes={request.labels}
     confirmLabel={['chosenBlocks','chosenBlocksTax'].includes(request.resumeKey)?'Continue':'Resolve'}
     choiceNote={request.choiceNote} choiceLabel={request.choiceLabel || 'option'}

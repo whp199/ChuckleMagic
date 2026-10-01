@@ -36,6 +36,7 @@ import {permissionCastCost} from '../engine/castPermissionCost';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
 import {buybackCostOf} from '../engine/buyback';
 import { castBargained } from '../engine/bargain';
+import { evidenceCandidates, collectEvidenceMutations } from '../engine/evidence';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { speedOf } from '../engine/speed';
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
@@ -4829,7 +4830,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!choice) return;
     const picked = selectedInstanceIds || [];
     executeCastSpell(choice.card, choice.isKicked, choice.explicitTargetId,
-      { ...choice.addlChoice, ...(choice.mode === 'sacrifice' ? { sacrificeIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : choice.mode === 'pitch' ? { pitchIds: picked } : choice.mode === 'tap' ? { tapIds: picked } : { discardIds: picked }) });
+      { ...choice.addlChoice, ...(choice.mode === 'sacrifice' ? { sacrificeIds: picked } : choice.mode === 'evidence' ? { evidenceIds: picked } : choice.mode === 'exile' ? { exileIds: picked } : choice.mode === 'pitch' ? { pitchIds: picked } : choice.mode === 'tap' ? { tapIds: picked } : { discardIds: picked }) });
   };
 
   const handleChooseAdditionalCost = (optionIndex) => {
@@ -5800,6 +5801,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     delete castCard.castBuyback; if (card.buyback) castCard.castBuyback = true; delete castCard.buyback;
     // EDHREC cluster 227 — the bargain branch this cast took.
     delete castCard.bargained; if (castBargained(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.bargained = true;
+    // EDHREC cluster 238 — "if evidence was collected": the cards the picker exiled.
+    delete castCard.evidenceCollected; if ((addlChoice?.evidenceIds || []).length) castCard.evidenceCollected = true;
     if (seatsOf(gameStateRef.current).some(s => (gameStateRef.current[zoneKey(s, 'Exile')] || []).some(c => c.instanceId === card.instanceId))) castCard.castFromExile = true;
     if (card.castPermission?.foretell) castCard.foretold = true;
     // EDHREC cluster 129 — the face question's answer rode the card in; the
@@ -6082,6 +6085,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           logs.push(`[Cost] PLAYER exiles ${pitchIds.map(id => `"${prev.playerHand.find(c => c.instanceId === id)?.name || id}"`).join(', ')} from hand to cast "${card.name}".`);
         }
         sacrificeMutations.push(...exileChoice.ids.map(cardId => ({ type: 'MOVE_CARD', cardId, to: 'exile',...(exileCostLink?{castCostExile:exileCostLink}:{}) })));
+        // EDHREC cluster 238 — collected evidence (engine/evidence.js).
+        if ((additionalPayment.evidenceIds || []).length) {
+          const amount = additionalPayment.costs.filter(atom => atom.kind === 'collectEvidence').reduce((n, atom) => n + atom.amount, 0);
+          sacrificeMutations.push(...collectEvidenceMutations('player', additionalPayment.evidenceIds, amount));
+          logs.push(`[Cost] PLAYER collects evidence ${amount}, exiling ${additionalPayment.evidenceIds.map(id => `"${prev.playerGraveyard.find(c => c.instanceId === id)?.name || id}"`).join(', ')} from their graveyard.`);
+        }
         // 0.4.2 Y1b — a sacrificed cost goes through the one applier, never
         // spliced out of the array by hand, so `dies` fires and Blood Artist
         // drains. Collected here and applied after the stack push below: the
@@ -6524,6 +6533,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             prompt: `Tap ${tap.count} creature${tap.count === 1 ? '' : 's'} for Escalate`,
             description: 'Tap one untapped creature you control for each mode beyond the first. Creatures that entered this turn can pay this cost.' },
           candidates: tap.candidates });
+        return;
+      }
+      // EDHREC cluster 238 — the collect-evidence branch: the graveyard cards,
+      // picked by total mana value (engine/evidence.js).
+      const evidenceAmount = addlCosts.filter(atom => atom.kind === 'collectEvidence').reduce((n, atom) => n + atom.amount, 0);
+      if (evidenceAmount > 0 && !addlChoice?.evidenceIds) {
+        setCastCostChoice({ mode: 'evidence', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts,
+          need: { atom: { kind: 'collectEvidence', amount: evidenceAmount }, metric: 'manaValue', threshold: evidenceAmount },
+          candidates: evidenceCandidates(live, 'player', card.instanceId) });
         return;
       }
       const exile = castExileSelection(card, live, 'player', null, addlChoice?.additionalCostChoices);
@@ -13136,7 +13154,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <AdditionalCastCostModal sourceName={castCostChoice.card.name} options={castCostChoice.options} graveyard={castCostChoice.mode==='graveyard'}
           onChoose={handleChooseAdditionalCost} onCancel={() => setCastCostChoice(null)} />
       )}
-      {castCostChoice && ['sacrifice', 'tap'].includes(castCostChoice.mode) && (
+      {castCostChoice && ['sacrifice', 'tap', 'evidence'].includes(castCostChoice.mode) && (
         <CostChoiceModal
           need={castCostChoice.need}
           candidates={castCostChoice.candidates}

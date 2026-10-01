@@ -10,7 +10,8 @@ const VERB = {
   exile: 'Exile from graveyard',
   tapOther: 'Tap',
   returnToHand: 'Return to hand',
-  crew: 'Tap to crew'
+  crew: 'Tap to crew',
+  collectEvidence: 'Exile to collect evidence'
 };
 
 // Pick the cards that pay a cost atom (0.3.0 R2) — "Sacrifice a creature",
@@ -32,7 +33,9 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   // coverage report moves and the game does not, which is the 0.5.1 lesson-2
   // failure exactly. `need.metric` is absent on every other cost, so every
   // other cost behaves as it always has.
-  const threshold = need.metric === 'power' ? need.threshold : null;
+  // EDHREC cluster 238 — and collect evidence's, by mana value.
+  const threshold = need.metric === 'power' || need.metric === 'manaValue' ? need.threshold : null;
+  const metricLabel = need.metric === 'manaValue' ? 'mana value' : 'power';
   // 0.7.19 — a VARIABLE need ("Sacrifice X Treasures", "Tap X untapped
   // creatures") has no printed count: the controller sizes X, so the ceiling
   // is everything legal and the floor is need.min. The old `count` for these
@@ -49,7 +52,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
   // Reported live: Scrapyard Recombiner (a printed 0/0 carrying two +1/+1
   // counters) read as 0 here and could never reach Crew 2.
   const powerOf = (c) => {
-    const n = Number(powerOfProp ? powerOfProp(c) : c?.power);
+    const n = Number(need.metric === 'manaValue' ? c?.cmc : powerOfProp ? powerOfProp(c) : c?.power);
     return Number.isFinite(n) ? n : 0;
   };
   const total = candidates
@@ -104,7 +107,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
             textTransform: 'uppercase', color: '#fb7185'
           }}>
             {need.prompt || (threshold !== null
-              ? `${verb} — total power ${threshold}`
+              ? `${verb} — total ${metricLabel} ${threshold}`
               : need.variable
                 ? `${verb} any number (X)`
                 : need.atom.kind === 'target' && need.min != null && need.min < required
@@ -113,7 +116,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
           </span>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             {['target','mode','choice'].includes(need.atom.kind) ? `for ${sourceName}` : `to pay ${sourceName}'s cost`} · {threshold !== null
-              ? `${total}/${threshold} power chosen`
+              ? `${total}/${threshold} ${metricLabel} chosen`
               : `${picked.length}/${required} chosen`}
           </span>
         </div>
@@ -135,7 +138,7 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
             className="btn-secondary"
             style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 14px', fontSize: '0.72rem' }}
           >
-            <X size={13} /> Cancel
+            <X size={13} /> {need.cancelLabel || 'Cancel'}
           </button>}
         </div>
       </div>

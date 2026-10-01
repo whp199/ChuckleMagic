@@ -30,6 +30,7 @@ const PERMANENT_TYPES = ['artifact', 'battle', 'creature', 'enchantment', 'land'
 import { playerCountersOf } from './playerCounters';
 import { loyaltyDelta } from './loyaltyX';
 import { exhaustSpent, exhaustRefueled } from './exhaust';
+import { evidenceCandidates, evidenceValue, canCollectEvidence, collectEvidenceMutations } from './evidence';
 import { hasMaxSpeed, speedOf } from './speed';
 import { normalizeStep, labelOf,turnOrdinal, COMBAT_STEPS } from './phases';
 import { activationRestrictionError } from './namedActivations';
@@ -216,6 +217,9 @@ export const candidatesFor = (state, side, atom, source) => {
     // itself is a legal crewer once it is one (it never is here — a Vehicle is
     // not a creature until it has been crewed). Excluding the source anyway
     // would be a rule this file invented.
+    // EDHREC cluster 238 — collect evidence: the cards in its graveyard.
+    case 'collectEvidence':
+      return evidenceCandidates(state, side);
     // EDHREC cluster 236 — saddle taps OTHER creatures (CR 702.171a).
     case 'crew':
       return field.filter(c => !c.tapped && !(atom.saddle && c.instanceId === source?.instanceId) &&
@@ -238,7 +242,8 @@ export const costNeeds = (ability, source) =>
     atom.kind === 'tapOther' ||
     atom.kind === 'exile' ||
     atom.kind === 'returnToHand' ||
-    atom.kind === 'crew'
+    atom.kind === 'crew' ||
+    atom.kind === 'collectEvidence'
   ).map(atom => ({
     atom,
     // 0.7.0 P7 — crew is the first cost whose requirement is a THRESHOLD rather
@@ -246,6 +251,8 @@ export const costNeeds = (ability, source) =>
     // greater". Every consumer reads `metric` and falls back to `count`, so a
     // cost that does not carry one behaves exactly as it always did.
     ...(atom.kind === 'crew' ? { metric: 'power', threshold: atom.power } : {}),
+    // EDHREC cluster 238 — and collect evidence's, by mana value.
+    ...(atom.kind === 'collectEvidence' ? { metric: 'manaValue', threshold: atom.amount } : {}),
     // 0.7.19 — a count of 'X' is the CONTROLLER's to size ("Sacrifice X
     // Treasures", "Tap X untapped creatures you control"). `variable` is what
     // the modal's ready check and autoCostChoices read; `count: null` so no
@@ -318,7 +325,8 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
     // up the least valuable permanent), and using it here would tap the most
     // creatures possible to crew — legal, and a terrible choice nobody would
     // make by hand.
-    if (need.metric === 'power') {
+    if (need.metric === 'power' || need.metric === 'manaValue') {
+      const valueOf = c => (need.metric === 'manaValue' ? evidenceValue(c) : statPower(c, state));
       const legalIds = (claimed[index] || [])
         .filter(id => candidates.some(c => c.instanceId === id));
       // EDHREC cluster 236 — saddling taps creatures that could have attacked
@@ -327,14 +335,14 @@ export const autoCostChoices = (state, ability, source, side, claimed = {}) => {
       const idle = c => !!c.summoningSickness && !c.haste && !/(?:^|\n)haste\b/i.test(c.rulesText || '');
       const byPower = [...candidates].sort((a, b) => need.atom.saddle
         ? Number(idle(b)) - Number(idle(a)) || (idle(a) ? statPower(b, state) - statPower(a, state) : statPower(a, state) - statPower(b, state))
-        : statPower(b, state) - statPower(a, state));
+        : valueOf(b) - valueOf(a));
       const picked = [];
       let total = 0;
       [...legalIds.map(id => candidates.find(c => c.instanceId === id)),
         ...byPower.filter(c => !legalIds.includes(c.instanceId))].forEach(c => {
         if (total >= need.threshold) return;
         picked.push(c.instanceId);
-        total += statPower(c, state);
+        total += valueOf(c);
       });
       chosen[index] = total >= need.threshold ? picked : [];
       return;
@@ -749,6 +757,12 @@ export const validateCosts = (ability, source, state, side, { manaSolvable = tru
         break;
       }
 
+      // EDHREC cluster 238 — collect evidence: enough mana value in the graveyard.
+      case 'collectEvidence':
+        if (!canCollectEvidence(state, side, atom.amount))
+          return { ok: false, reason: `Collecting evidence ${atom.amount} needs cards with total mana value ${atom.amount} or more in your graveyard.` };
+        break;
+
       // EDHREC cluster 167 — energy is a player counter the controller must
       // have: every {E} of the cost together (one atom per symbol).
       case 'energy': {
@@ -889,6 +903,17 @@ export const payNonManaCosts = (state, ability, source, side, chosen = {}) => {
         paid.exiled = [...(paid.exiled || []), ...cards.map(c => ({ ...c }))];
         cards.forEach(c => mutations.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'exile' }));
         logs.push(`[Cost] ${who} exiles ${cards.map(c => `"${c.name}"`).join(', ')} from their graveyard.`);
+        break;
+      }
+
+      // EDHREC cluster 238 — collect evidence: the picked graveyard cards are
+      // exiled, then "Whenever you collect evidence" (engine/evidence.js).
+      case 'collectEvidence': {
+        const ids = takeChoice(atom).picked;
+        const cards = candidatesFor(next, side, atom, source).filter(c => ids.has(c.instanceId));
+        paid.exiled = [...(paid.exiled || []), ...cards.map(c => ({ ...c }))];
+        mutations.push(...collectEvidenceMutations(side, cards.map(c => c.instanceId), atom.amount));
+        logs.push(`[Cost] ${who} collects evidence ${atom.amount}, exiling ${cards.map(c => `"${c.name}"`).join(', ')} from their graveyard.`);
         break;
       }
 

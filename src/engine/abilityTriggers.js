@@ -131,6 +131,8 @@ const EVENT_PATTERNS = [
   // discard/draw rules below cannot claim this ahead of it either way.
   [/when(?:ever)? you cycle this card/i, 'cycle'],
   [/whenever you activate a boast ability/i, 'boasted'],
+  // EDHREC cluster 238 — "Whenever you collect evidence".
+  [/^whenever you collect evidence$/i, 'collectEvidence'],
   // EDHREC — "draws their second card each turn" (Faerie Mastermind) is the
   // same event with an ordinal the matcher reads off the payload.
   // EDHREC cluster 161 — and "whenever you draw your second card each turn"
@@ -496,6 +498,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const live=ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null;
     return !!live&&!live.suspected;
   }
+  // EDHREC cluster 238 — "if evidence was collected": the entering object's cast stamp.
+  if(ability.interveningIf.kind==='subjectEvidenceCollected')return !!(ctx.subject||ctx.sourceCard)?.evidenceCollected;
   // EDHREC cluster 227 — "if it was bargained": the entering object's cast stamp.
   if(ability.interveningIf.kind==='subjectBargained')return !!(ctx.subject||ctx.sourceCard)?.bargained;
   if(ability.interveningIf.kind==='subjectNotCastFromHand'){const s=ctx.subject;return !!s&&!(s.wasCast&&(s.castFromZone??'hand')==='hand');}

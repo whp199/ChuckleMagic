@@ -120,6 +120,8 @@ import { resolveMyriad } from './myriad';
 import {graveyardTokenCopyShape,encoreTokenRecipes} from './graveyardTokenCopy';
 import { resolveHandRenewal } from './handRenewal';
 import { resolveDefenderExile } from './defenderExile';
+import { resolveEvidenceGate } from './evidenceGate';
+import { soleEvidenceGate } from './evidence';
 import { resolveSurvivorWipe } from './survivorWipe';
 import { resolveConnive } from './connive';
 import { counterTargetSpec } from './counterTargets';
@@ -189,7 +191,7 @@ import {
   soleModalClause, modalChoiceRange, modalMutations, modalTargetSpecs,
   overloadEffects, soleReorderSpec, soleChosenColorProtection, soleHandRenewal,
   soleChoiceAtom, choiceOptionMutations, triggerTargetSpec, solePayGateShape, soleMayGateShape, soleSacrificeUnlessPay, soleMillThenPick,
-  soleKeepSacrifice, edictAfterEffectsShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
+  soleKeepSacrifice, castBranchEdict, edictAfterEffectsShape, survivorWipeShape, decisionServedTrigger, soleHandPeekPick, solePunisher, hellcarverShape, soleDefenderExile,
   soleChooseDestroy, soleDestroyPerPlayer, soleSearchSplit,
   solePutLandShape, soleLandRepeat, soleVillainous,
   soleGraveyardGate, soleGraveyardReturn, parseEffectAtoms, soleGyToHandLesser, soleImpulseExile, soleExileTop, soleSelfImpulse, soleHostDeathImpulse, soleDamagedPlayerImpulse,
@@ -3366,6 +3368,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   if (card.isTrigger && soleDefenderExile(card.ability)) {
     return { handled: true, state: resolveDefenderExile(state, item, soleDefenderExile(card.ability), ctx) };
   }
+  // EDHREC cluster 238 — "You may collect evidence N. If you do, …" (engine/evidenceGate.js).
+  if ((card.isTrigger || card.isAbility) && soleEvidenceGate(card.ability)) {
+    return { handled: true, state: resolveEvidenceGate(state, item, soleEvidenceGate(card.ability), ctx) };
+  }
 
   // EDHREC cluster 152 — Gilded Drake: "exchange control of this creature and
   // up to one target creature an opponent controls. If you don't or can't
@@ -4202,6 +4208,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (!card.isAbility && !card.isTrigger) {
       const spells = compiledSpellEffects(card);
       if (spells.length === 1 && soleKeepSacrifice(spells[0])) ksAbility = spells[0];
+      // EDHREC cluster 238 — the edict the cast's stamp chose (Extract a Confession).
+      else if (spells.length === 1 && castBranchEdict(spells[0], card)) ksAbility = { ...spells[0], effects: [castBranchEdict(spells[0], card)] };
       // EDHREC cluster 155 — Crackling Doom: the damage every opponent takes
       // first (state-based actions wait for the resolution to end), then the edict.
       const preEdict = spells.length === 1 && !ksAbility ? edictAfterEffectsShape(spells[0]) : null;

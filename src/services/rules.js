@@ -711,7 +711,7 @@ export const getManaProduction = (card, ctx = {}) => {
     {
       const activationRest = activation.replace(/\{T\}/gi, '');
       const genericCost = (activationRest.match(/\{(\d+)\}/g) || []).reduce((n, sym) => n + parseInt(sym.slice(1, -1), 10), 0);
-      const wordedCost = /sacrifice|pay|discard|exile|exert|remove|\btap\b|\breturn\b|\bunattach\b|\{[WUBRGCXYZQ]\}/i.test(activationRest);
+      const wordedCost = /sacrifice|pay|discard|exile|exert|remove|\btap\b|\breturn\b|\bunattach\b|\bcollect evidence\b|\{[WUBRGCXYZQ]\}/i.test(activationRest);
       const field = (ctx.battlefield || []).filter(c=>!c.phasedOut);
       if (!wordedCost && /^choose a colou?r\. add an amount of mana of that colou?r equal to your devotion to that colou?r/i.test(effect)) {
         ALL_FIVE.forEach(color => {
@@ -770,7 +770,9 @@ export const getManaProduction = (card, ctx = {}) => {
       /sacrifice this (?:token|artifact)/i.test(activationWithoutTap) &&
       !/pay|discard|exile|remove|\btap\b|\breturn\b|\bunattach\b|\{[XYZQ]\}/i.test(activationWithoutTap) &&
       !/sacrifice (?!this (?:token|artifact))/i.test(activationWithoutTap);
-    if (/sacrifice|pay|discard|exile|exert|remove|\btap\b|\breturn\b|\bunattach\b|\{[XYZQ]\}/i.test(activationWithoutTap) && !selfSacToken) continue;
+    // EDHREC cluster 238 — and "Collect evidence N" (Cryptex): a choice the
+    // solver cannot make, so the line is no automatic source.
+    if (/sacrifice|pay|discard|exile|exert|remove|\btap\b|\breturn\b|\bunattach\b|\bcollect evidence\b|\{[XYZQ]\}/i.test(activationWithoutTap) && !selfSacToken) continue;
     lineIsSelfSac = selfSacToken;
     if (/\{[WUBRGC]\}/i.test(activationWithoutTap)) continue;
     let cost = 0;

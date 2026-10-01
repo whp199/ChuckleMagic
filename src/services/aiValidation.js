@@ -1193,6 +1193,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //   SUSPECT            suspect (EDHREC cluster 237): the compiled
       //                      emitter names the creature, a target or the event's
       //   UNSUSPECT_ALL      subject; the enactor has no reading of either
+      //   COLLECT_EVIDENCE   collect evidence (EDHREC cluster 238): the event of
+      //                      a paid cost, raised by the cost's payment only
       //   PUT_FROM_HAND      needs card-specific state the model cannot see
       //   SCHEDULE_UPKEEP_DRAW delayed timing and trigger ownership are engine-owned
       //   SCHEDULE_UPKEEP_PAYMENT delayed timing and loss conditions are engine-owned

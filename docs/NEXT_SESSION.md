@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.49.0: cluster 238 — collect evidence
+(2026-10-01).** [The milestone](milestones/edhrec-evidence-238.md):
+"Collect evidence N" is paid by mana value like crew by power, as an
+activation cost, as a spell's optional additional cost (stamping "if
+evidence was collected" for the spell and its permanent), and as a
+trigger's "you may collect evidence N. If you do"; "Whenever you collect
+evidence" fires for every collection. Cryptex is no longer a free mana
+source. 13,566 passing tests plus one expected failure across 765 files;
+the browser drive and a four-seat Practice game (163 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next:
+release 0.50.0.
+
 **Development checkpoint after 0.49.0: cluster 237 — suspect
 (2026-09-30).** [The milestone](milestones/edhrec-suspect-237.md): a
 suspected creature has menace and can't block until it leaves or an effect

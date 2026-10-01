@@ -49,6 +49,7 @@ import { ROLE_TOKENS, roleTokenAtom } from './roleShape';
 import { isMaxSpeedLine } from './speed';
 import { SADDLE_RE, saddledAttackOf } from './saddle';
 import { suspectAtom, suspectBranchOf } from './suspect';
+import { EVIDENCE_COST_RE, EVIDENCE_REDUCTION_RE, soleEvidenceGate, evidenceCandidates, autoEvidence, evidencePays } from './evidence';
 import {triggerSuppressionOf} from './triggerSuppressionShape';
 import {damageTokenAtom, damageTokenGrant} from './damageTokenShape';
 import {triggeredLibraryOrder} from './libraryOrderShape';
@@ -882,6 +883,10 @@ const parseCostSegment = (segment, card) => {
   const seg = String(segment || '').trim();
   if (!seg) return null;
   const lower = seg.toLowerCase();
+
+  // EDHREC cluster 238 — "Collect evidence N" (engine/evidence.js).
+  const evidenceCost = seg.match(EVIDENCE_COST_RE);
+  if (evidenceCost) return [{ kind: 'collectEvidence', amount: Number(evidenceCost[1]) }];
 
   // EDHREC cluster 167 — "Pay eight {E}" (Aethersquall Ancient): energy by count.
   const payEnergy = seg.match(/^pay (a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) \{E\}$/i);
@@ -4275,6 +4280,10 @@ const EFFECT_TEMPLATES = [
     }
   },
 
+  // EDHREC cluster 238 — Kylox's Voltstrider: "This Vehicle becomes an
+  // artifact creature until end of turn" is crew's animation, by another cost.
+  { re: /^this vehicle becomes an artifact creature until end of turn\.?$/i,
+    build: () => ({ kind: 'crew' }) },
   { re: /^goad target (creature(?: an opponent controls)?)\.?$/i,
     build: m => ({ kind: 'goad', target: m[1] }) },
   { re: /^goad all creatures you don'?t control\.?$/i,
@@ -6738,6 +6747,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'castFromExile') return 'this spell was cast from exile';
   if (condition.kind === 'foretold') return 'this spell was foretold';
   if (condition.kind === 'bargained') return 'this spell was bargained';
+  if (condition.kind === 'evidenceCollected') return 'evidence was collected';
   if (condition.kind === 'notEscaped') return 'it did not escape';
   if (condition.kind === 'anyOf') return (condition.of || []).map(c => conditionDescription(c)).join(' or ');
   if (condition.kind === 'selfCountersTotal') return `it has ${condition.min} or more counters`;
@@ -6797,6 +6807,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'foretold') return !!sourceCard?.foretold;
   // EDHREC cluster 227 — bargain's sacrifice, stamped on the cast card.
   if (condition.kind === 'bargained') return !!sourceCard?.bargained;
+  // EDHREC cluster 238 — the collect branch, stamped on the cast card.
+  if (condition.kind === 'evidenceCollected') return !!sourceCard?.evidenceCollected;
   // EDHREC cluster 179 — Uro's escape, the Toad's two ways to win.
   if (condition.kind === 'notEscaped') {
     const live = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
@@ -7136,14 +7148,15 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 229 — Ugin, the Spirit Dragon's −X: the colored sweep capped by X.
   if (/^exile each permanent with mana value X or less that['’]s one or more colors\.?$/i.test(sentence))
     return [{ kind: 'wipe', filter: 'permanent', side: 'both', exile: true, colored: true, mvMax: 'X', xFrom: { kind: 'spellX' }, raw: sentence }];
-  { const kicked = sentence.match(/^if this spell was (kicked|cast from exile|foretold|bargained), (.+)$/i);
+  { const kicked = sentence.match(/^if this spell was (kicked|cast from exile|foretold|bargained), (.+)$/i) || sentence.match(/^if (evidence) was collected, (.+)$/i);
     if (kicked && !/\binstead\b/i.test(kicked[2])) {
       // EDHREC cluster 227 — "that creature ALSO gains …" (Archon's Glory).
       const riderText = kicked[2].replace(/^(that creature) also (gains?|gets?) /i, '$1 $2 ');
       const rider = parseSentence(riderText.charAt(0).toUpperCase() + riderText.slice(1), depth + 1);
       // EDHREC cluster 212 — and the foretell riders (Poison the Cup's scry 2);
       // cluster 227 — and bargain's.
-      const kind = /^kicked$/i.test(kicked[1]) ? 'kicked' : /^foretold$/i.test(kicked[1]) ? 'foretold' : /^bargained$/i.test(kicked[1]) ? 'bargained' : 'castFromExile';
+      const kind = /^kicked$/i.test(kicked[1]) ? 'kicked' : /^foretold$/i.test(kicked[1]) ? 'foretold' : /^bargained$/i.test(kicked[1]) ? 'bargained'
+        : /^evidence$/i.test(kicked[1]) ? 'evidenceCollected' : 'castFromExile';
       if (rider.length && !rider.some(a => a.kind === 'unparsed')) return [{ kind: 'conditional', condition: { kind }, then: rider, raw: sentence }];
     } }
   // EDHREC cluster 177 — Temur Battle Rage's Ferocious rider: "That creature
@@ -7958,8 +7971,17 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 227 — and bargain's, with "instead" leading too (Torch the
   // Tower: "If this spell was bargained, instead it deals 3 damage to that
   // permanent and you scry 1") and "twice X" (Stonesplitter Bolt).
+  // EDHREC cluster 238 — "You may collect evidence N[. If you do, …]" (engine/evidenceGate.js).
+  { const gate = wholeText.match(/^you may collect evidence (\d+)(?:\.\s+If you do, (.+?))?\.?$/i);
+    if (gate) {
+      const then = gate[2] ? parseEffectAtoms(gate[2].charAt(0).toUpperCase() + gate[2].slice(1)) : [];
+      if (!then.some(a => a.kind === 'unparsed' || /\btarget\b/i.test(String(a.target || ''))))
+        return [{ kind: 'evidenceGate', amount: Number(gate[1]), then, raw: wholeText }];
+    } }
   { const instead = wholeText.match(/^(.+?\.)\s+If this spell was (cast from exile|foretold|bargained), (.+?) instead\.?$/i)
-      || wholeText.match(/^(.+?\.)\s+If this spell was (bargained), instead (.+?)\.?$/i);
+      || wholeText.match(/^(.+?\.)\s+If this spell was (bargained), instead (.+?)\.?$/i)
+      || wholeText.match(/^(.+?\.)\s+If (evidence) was collected, (.+?) instead\.?$/i)
+      || wholeText.match(/^(.+?\.)\s+If (evidence) was collected, instead (.+?)\.?$/i);
     if (instead) {
       const base = parseEffectAtoms(instead[1]);
       const lead = instead[1].match(/^([A-Z][^.]*?) deals (?:\d+|X) damage/)?.[1];
@@ -7973,7 +7995,7 @@ export const parseEffectAtoms = (right) => {
       const spellX = atoms => atoms.map(a => a.kind === 'damage' && a.amount === 'X' && !a.xFrom ? { ...a, xFrom: { kind: 'spellX' } } : a)
         .map(a => a.kind === 'damage' && /^that (?:permanent|creature)$/i.test(a.target || '') ? { ...a, sameTarget: true } : a);
       if (base.length && rider.length && ![...base, ...rider].some(a => a.kind === 'unparsed'))
-        return [{ kind: 'conditional', condition: { kind: /^foretold$/i.test(instead[2]) ? 'foretold' : /^bargained$/i.test(instead[2]) ? 'bargained' : 'castFromExile' }, then: spellX(rider), otherwise: spellX(base), raw: wholeText }];
+        return [{ kind: 'conditional', condition: { kind: /^foretold$/i.test(instead[2]) ? 'foretold' : /^bargained$/i.test(instead[2]) ? 'bargained' : /^evidence$/i.test(instead[2]) ? 'evidenceCollected' : 'castFromExile' }, then: spellX(rider), otherwise: spellX(base), raw: wholeText }];
     } }
   if (/^exile any number of target spells\.?$/i.test(wholeText))
     return [{ kind: 'fixedTargets', action: 'exileStack', zone: 'stack', types: ['spell'], min: 0, max: Number.MAX_SAFE_INTEGER, raw: wholeText }];
@@ -9620,6 +9642,8 @@ const classifyClause = (clause, card, index) => {
         labels:[`Bargain — sacrifice an artifact, enchantment, or token${less?` (costs {${less}} less)`:''}`,"Don't bargain"]}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
   }
   if(BARGAIN_REDUCTION_RE.test(clause)&&/^bargain\b/im.test(card?.rulesText||''))return {...base,kind:'property',property:'bargainReduction',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 238 — the collect branch's discount (read with the choice above).
+  if(/^this spell costs \{\d+\} less to cast if evidence was collected\.?$/i.test(clause.trim())&&/you may collect evidence \d+/i.test(card?.rulesText||''))return {...base,kind:'property',property:'evidenceReduction',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 222 — "Disturb {cost}": a way to cast the back face from
   // the graveyard (graveyardCastOptions), not an ability of the front face.
   if(/^disturb\s*[—-]?\s*(?:\{[^}]+\}\s*)+\.?$/i.test(clause))return {...base,kind:'property',property:'disturb',costs:[],effects:[],confidence:'exact'};
@@ -9854,6 +9878,17 @@ const classifyClause = (clause, card, index) => {
       effects:[],timing:null,targetSpec:null,confidence:'exact'
     };
     const text = additional[1].trim().replace(/\.$/, '');
+    // EDHREC cluster 238 — "you may collect evidence N": a choice like
+    // bargain's (engine/evidence.js); "This spell costs {N} less to cast if
+    // evidence was collected" rides the collect branch.
+    const evidence = text.match(/^you may collect evidence (\d+)(?:\.\s*This spell costs \{\d+\} less to cast if evidence was collected)?$/i);
+    if (evidence) {
+      const less = Number(String(card?.rulesText || '').match(EVIDENCE_REDUCTION_RE)?.[1]) || 0;
+      return { ...base, kind: 'additionalCost', keyword: 'collectEvidence',
+        costs: [{ kind: 'choice', evidence: true, declined: 1, options: [[{ kind: 'collectEvidence', amount: Number(evidence[1]) }, ...(less ? [{ kind: 'costReduction', amount: less }] : [])], []],
+          labels: [`Collect evidence ${evidence[1]}${less ? ` (costs {${less}} less)` : ''}`, "Don't collect evidence"] }],
+        effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+    }
     // Alternative additional costs choose one complete branch. An "or"
     // within a type filter ("artifact or creature") is not a cost choice.
     if (/\bor\s+(?:sacrifice|discard|pay|reveal|exile|tap|untap|remove|return)\b/i.test(text)) {
@@ -10041,10 +10076,12 @@ const classifyClause = (clause, card, index) => {
     // (High Fae Negotiator), read off the entering object's cast stamp.
     const bargainEntry = /^when (.+?) enters(?: the battlefield)?$/i.exec(split?.trigger || '');
     const bargainedIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if it was bargained,\s*(.+)$/i) : null;
+    // EDHREC cluster 238 — "When this creature enters, if evidence was collected, …" (Vitu-Ghazi Inspector).
+    const evidenceIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if evidence was collected,\s*(.+)$/i) : null;
     // EDHREC cluster 237 — Rubblebelt Braggart: "Whenever this creature
     // attacks, if it's not suspected, you may suspect it."
     const notSuspected = /^whenever this creature attacks$/i.test(split?.trigger || '') ? effectText.match(/^if it['’]s not suspected,\s*(.+)$/i) : null;
-    let triggeredEffects = parseEffectAtoms(bargainedIf ? bargainedIf[1] : notSuspected ? notSuspected[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
+    let triggeredEffects = parseEffectAtoms(bargainedIf ? bargainedIf[1] : evidenceIf ? evidenceIf[1] : notSuspected ? notSuspected[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
@@ -10198,6 +10235,7 @@ const classifyClause = (clause, card, index) => {
       ...(subjectIf ? { interveningIf: subjectIf } : {}),
       ...(bargainedIf ? { interveningIf: { kind: 'subjectBargained' } } : {}),
       ...(notSuspected ? { interveningIf: { kind: 'selfNotSuspected' } } : {}),
+      ...(evidenceIf ? { interveningIf: { kind: 'subjectEvidenceCollected' } } : {}),
       ...(manaAbove ? { interveningIf: { kind: 'manaSpentAbovePower' } } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
       // list (not card types, so subjectTypeOf cannot see them) and Ledger
@@ -11863,8 +11901,16 @@ export const pitchAvailable = (card, state, controller) => {
 
 /** Validate non-mana casting costs before any resource is spent. */
 const validateCastCostAtoms = (card, state, controller, costs, selection = {}, payment = null) => {
-  const fail = reason => ({ ok: false, reason, costs, discardIds: [], sacrificeIds: [], tapIds: [], pitchIds: [], lifeCost: 0 });
+  const fail = reason => ({ ok: false, reason, costs, discardIds: [], sacrificeIds: [], tapIds: [], pitchIds: [], evidenceIds: [], lifeCost: 0 });
   if (costs.some(atom => atom.kind === 'choice')) return fail('Choose one additional cost before casting.');
+  // EDHREC cluster 238 — collect evidence (engine/evidence.js): the graveyard
+  // cards exiled, by total mana value, never the spell itself; a seat that
+  // names none pays with the fewest that reach it.
+  const evidenceAmount = costs.filter(atom => atom.kind === 'collectEvidence').reduce((n, atom) => n + atom.amount, 0);
+  const evidencePool = evidenceAmount ? evidenceCandidates(state, controller, card?.instanceId) : [];
+  const evidenceIds = evidenceAmount ? selection.evidenceIds ?? autoEvidence(evidencePool, evidenceAmount) ?? [] : [];
+  if (evidenceAmount && !evidencePays(evidencePool, evidenceAmount, evidenceIds))
+    return fail(`Collect evidence ${evidenceAmount}: exile cards with total mana value ${evidenceAmount} or more from your graveyard.`);
   // EDHREC cluster 120 — the cards a pitch exiles from the hand.
   const pitch = pitchPick(card, state, controller, costs.filter(atom => atom.kind === 'pitchExile'), selection.pitchIds);
   if (!pitch.ok) return fail(`Exile ${pitch.count} ${costs.find(atom => atom.kind === 'pitchExile')?.color || ''} card(s) from your hand other than this spell to pay its alternative cost.`);
@@ -11929,7 +11975,7 @@ const validateCastCostAtoms = (card, state, controller, costs, selection = {}, p
     return fail('A creature cannot be tapped both for mana and for the additional cost.');
   // A card pitched cannot also be discarded for the same cast.
   if (pitch.ids.some(id => discardIds.includes(id))) return fail('A card cannot be both exiled and discarded to pay for one cast.');
-  return { ok: true, reason: null, costs, discardIds, sacrificeIds, tapIds, pitchIds: pitch.ids, lifeCost,
+  return { ok: true, reason: null, costs, discardIds, sacrificeIds, tapIds, pitchIds: pitch.ids, evidenceIds, lifeCost,
     remainingLife: (Number(state?.[zoneKey(controller, 'Life')]) || 0) - lifeCost - manaLife - manaPain };
 };
 
@@ -11986,6 +12032,8 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
  */
 const RUNG_ONLY_EFFECT_KINDS = [
   'enchantedAttackReward',
+  // EDHREC cluster 238 — the collect-evidence gate (engine/evidenceGate.js).
+  'evidenceGate',
   // EDHREC cluster 223 — soulbond's pairing (engine/soulbond.js).
   'soulbondPair',
   // EDHREC cluster 210 — manifest dread's look-and-choose (engine/manifest.js).
@@ -12285,7 +12333,7 @@ export const compiledSpellEffects = (card) => {
   // EDHREC — the edict SPELL (Blasphemous Edict): the keep-sacrifice shape
   // escapes for its own rung, which walks every printed seat through the
   // same request the trigger printing has always used.
-  if (abilities.length === 1 && soleKeepSacrifice(abilities[0])) return abilities;
+  if (abilities.length === 1 && (soleKeepSacrifice(abilities[0]) || castBranchEdict(abilities[0]))) return abilities;
   // EDHREC cluster 155 — and after an untargeted effect (Crackling Doom);
   // the survivor wipes (Single Combat) escape for their rung.
   if (abilities.length === 1 && (edictAfterEffectsShape(abilities[0]) || survivorWipeShape(abilities[0]))) return abilities;
@@ -12927,6 +12975,19 @@ export const soleKeepSacrifice = (ability) => {
   const effects = ability?.effects || [];
   if (effects.length !== 1 || effects[0].kind !== 'keepSacrifice') return null;
   return effects[0];
+};
+
+// EDHREC cluster 238 — a cast-origin branch between two edicts (Extract a
+// Confession: "If evidence was collected, instead each opponent sacrifices a
+// creature with the greatest power"): the edict the spell's own stamp picks,
+// or null. With no card, the printed (otherwise) arm.
+const CAST_STAMP_CONDITIONS = { kicked: 'isKicked', bargained: 'bargained', foretold: 'foretold', castFromExile: 'castFromExile', evidenceCollected: 'evidenceCollected' };
+export const castBranchEdict = (ability, card = null) => {
+  const effects = ability?.effects || [];
+  const branch = effects.length === 1 && effects[0].kind === 'conditional' ? effects[0] : null;
+  const stamp = branch && CAST_STAMP_CONDITIONS[branch.condition?.kind];
+  if (!stamp || ![branch.then, branch.otherwise].every(arm => arm?.length === 1 && arm[0].kind === 'keepSacrifice')) return null;
+  return (card?.[stamp] ? branch.then : branch.otherwise)[0];
 };
 
 // EDHREC cluster 155 — an edict SPELL after an effect every opponent takes
@@ -13707,6 +13768,7 @@ export const soleDefenderExile = (ability) => {
 };
 
 export const decisionServedActivated = (ability) => {
+  if (['activated', 'loyalty'].includes(ability?.kind) && soleEvidenceGate(ability)) return true;
   // EDHREC cluster 155 — the survivor wipes (The Eternal Wanderer, Liliana, Mount Doom).
   if (['activated', 'loyalty'].includes(ability?.kind) && survivorWipeShape(ability)) return true;
   // EDHREC cluster 153 — Magus of the Wheel: the hand renewal resolves through its rung.
@@ -14211,6 +14273,8 @@ export const enchantedAttackReward = ability => ability?.kind === 'triggered' &&
 
 export const decisionServedTrigger = (ability) => {
   if (enchantedAttackReward(ability)) return true;
+  // EDHREC cluster 238 — "you may collect evidence N. If you do, …".
+  if (soleEvidenceGate(ability)) return true;
   // EDHREC cluster 210 — manifest dread (engine/manifest.js).
   if (ability?.effects?.length === 1 && ability.effects[0].kind === 'manifestDread') return true;
   // EDHREC cluster 223 — soulbond's pairing.
@@ -14535,7 +14599,7 @@ const spellTargetSpecOf = (card) => {
     // EDHREC cluster 227 — a cast-origin branch ("If this spell was bargained,
     // … instead") aims where its printed arm aims (Candy Grapple): the other
     // arm names "that creature".
-    const arms = (ability.effects || []).flatMap(atom => atom.kind === 'conditional' && ['bargained', 'castFromExile', 'foretold'].includes(atom.condition?.kind)
+    const arms = (ability.effects || []).flatMap(atom => atom.kind === 'conditional' && ['bargained', 'castFromExile', 'foretold', 'evidenceCollected'].includes(atom.condition?.kind)
       && Array.isArray(atom.otherwise) ? atom.otherwise : [atom]);
     for (const atom of arms) {
       // EDHREC cluster 105 — a kicked cast aims at the wider target its
@@ -14967,6 +15031,7 @@ export const describeCost = (ability) =>
       // EDHREC cluster 229 — "−X" / "+X".
       case 'loyalty': return c.x ? (c.x < 0 ? '−X' : '+X') : c.amount >= 0 ? `+${c.amount}` : String(c.amount);
       case 'crew': return c.saddle ? `Saddle ${c.power}` : `Crew ${c.power}`;
+      case 'collectEvidence': return `Collect evidence ${c.amount}`;
       case 'energy': return '{E}';
       default: return c.kind;
     }
