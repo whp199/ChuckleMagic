@@ -540,8 +540,8 @@ describe('6A — one commit for a round of passes: the fold keeps the capture, t
   it('a pod lane off focus and off the pointer draws LiteCards; the column layout (the duel) never does (§10.6 item 5)', () => {
     const lane = LANE.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
     expect(lane).toContain("const lite = layout === 'lane' && !focused && !hovered;");
-    expect(lane).toContain('{lite ? <LiteCard key={card.instanceId} card={card} onHover={handlers.hover} /> : (');
-    expect(lane).toContain('function LiteCard({ card, onHover }) {');
+    expect(lane).toContain('{lite ? <LiteCard key={card.instanceId} card={card} live={live} onHover={handlers.hover} /> : (');
+    expect(lane).toContain('function LiteCard({ card, live, onHover }) {');
     expect(lane).toContain('data-cm-card-lite="1"');
     expect(lane).toMatch(/className="card-art-img" draggable=\{false\} loading="lazy"/);
     expect(lane).toContain('onMouseEnter: () => { setHovered(true); handlers.hoverSeat?.(seatId); },');

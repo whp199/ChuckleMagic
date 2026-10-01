@@ -7,6 +7,7 @@ import {modalLandFaces} from '../engine/modalFaces';
 import CardActionMenu from './CardActionMenu';
 import { cardMenuModel } from './cardMenuModel';
 import { isRingBearer } from '../engine/theRing';
+import KeywordBadges from './KeywordBadges';
 
 // 0.28.0 — the one open card menu: opening another closes this one.
 let closeOpenMenu = null;
@@ -37,7 +38,11 @@ export default function CardWidget({
   seat = 'player',
   menuContext = null,
   ghostZone = null,
-  sandbox = false
+  sandbox = false,
+  // 0.51.0 — the live keyword/status/P-T view of a battlefield creature
+  // (keywordBadges.js), from SeatLane; absent everywhere else (the hand, the
+  // stack, modals, a revealed hand, the attachment fan), which draws nothing new.
+  live = null
 }) {
   const { name = 'Unknown Card', imageUrl = '', backImageUrl = '', rulesText = '', backRulesText = '', typeLine = 'Unknown', manaCost = '', power = null, toughness = null, tapped = false, instanceId } = card || {};
   const counterMap = normalizeCounters(card);
@@ -248,7 +253,8 @@ export default function CardWidget({
             <div style={{ flex: 1, fontSize: '0.54rem', color: 'var(--text-soft)', overflow: 'hidden', lineHeight: '1.2' }}>
               {activeRules}
             </div>
-            {power !== null && toughness !== null && (
+            {/* 0.51.0 — the live P/T chip replaces the printed box on a battlefield creature. */}
+            {power !== null && toughness !== null && !(zone === 'battlefield' && live?.pt) && (
               <div style={{ alignSelf: 'flex-end', background: 'rgba(0,0,0,0.5)', padding: '1px 4px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.1)', fontWeight: 'bold', fontSize: '0.62rem', marginTop: '4px' }}>
                 {power}/{toughness}
               </div>
@@ -497,6 +503,9 @@ export default function CardWidget({
             })}
           </div>
         )}
+
+        {/* 0.51.0 — the keyword/status strip and the live P/T chip (KeywordBadges.jsx). */}
+        {zone === 'battlefield' && live && <KeywordBadges view={live} tapped={tapped} walker={isPlaneswalker(card)} />}
       </div>
 
       {/* 0.28.0 — the card menu: labelled, drawn full size beside the card,

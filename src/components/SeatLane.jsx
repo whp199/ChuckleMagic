@@ -3,6 +3,7 @@ import CommandZoneView from './CommandZoneView';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, RefreshCw, Shuffle, Pin } from 'lucide-react';
 import CardWidget from './CardWidget';
+import KeywordBadges from './KeywordBadges';
 import AttachmentFan from './AttachmentFan';
 import PlayerNameplate from './PlayerNameplate';
 import { MANA_COLORS, normalizeCounters, counterTypeMeta } from '../services/rules';
@@ -79,6 +80,12 @@ import { labelFor } from '../engine/seats';
 // on this lane; a lane that holds NONE dims to 0.5 in every layout (§10.3,
 // §0.4 P5 — fix round 2, problem 1), so the eye goes to the lanes that can
 // answer the spell. Null when there is no crosshair or the count is unknown.
+// `liveViews` (0.51.0) is the seat's creature views — instance id → the
+// keyword/status strip and live P/T (components/keywordBadges.js) — built by
+// Tabletop once per game state and handed over as the SAME Map while nothing
+// drawn changed, so it never defeats the memo. A permanent with no entry (a
+// land, an artifact, a phased-out card) draws nothing new; the rail's
+// thumbnails draw none.
 
 // Tiny top-card preview for graveyard/exile piles; falls back to a name label
 // when the card has no image (tokens, offline-database cards).
@@ -144,7 +151,9 @@ const filterBattlefield = (cards, landsOnly) => {
 // the `[data-cm-card]` wrapper with its `onClickCapture` (targeting, block
 // lines) is the lane's and stays. The card preview on hover stays too. A
 // two-seat table has no 'lane' layout, so its DOM never sees this.
-function LiteCard({ card, onHover }) {
+// 0.51.0 — `live` is the card's keyword/status/P-T view (KeywordBadges is
+// hook-free and pure, so the lite path still compiles no ability).
+function LiteCard({ card, live, onHover }) {
   const counters = Object.entries(normalizeCounters(card));
   const walker = isPlaneswalker(card);
   return (
@@ -172,7 +181,7 @@ function LiteCard({ card, onHover }) {
           <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', padding: '6px', boxSizing: 'border-box', fontSize: '0.7rem', background: 'linear-gradient(160deg, #1e1b2e, #0f0b14)', color: 'var(--text-primary)' }}>
             <div style={{ fontWeight: 'bold', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '3px', marginBottom: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{card.name || 'Unknown Card'}</div>
             <div style={{ fontSize: '0.58rem', color: 'var(--text-secondary)', fontStyle: 'italic', flex: 1 }}>{card.typeLine || ''}</div>
-            {card.power != null && card.toughness != null && (
+            {card.power != null && card.toughness != null && !live?.pt && (
               <div style={{ alignSelf: 'flex-end', background: 'rgba(0,0,0,0.5)', padding: '1px 4px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.1)', fontWeight: 'bold', fontSize: '0.62rem' }}>{card.power}/{card.toughness}</div>
             )}
           </div>
@@ -201,6 +210,7 @@ function LiteCard({ card, onHover }) {
             })}
           </div>
         )}
+        {live && <KeywordBadges view={live} tapped={card.tapped} walker={walker} />}
       </div>
     </div>
   );
@@ -297,7 +307,8 @@ function SeatLane({
   cmdRows = null,          // the commander-damage popover rows (a pod)
   prompt = null,           // { hotkey, onPick, label } while a choose-player prompt names this seat
   dropSeat = false,        // a pod: the lane is a drop target for "attack this player"
-  sandbox = false          // 0.28.0 — sandbox mode: the card menu's manual tools
+  sandbox = false,         // 0.28.0 — sandbox mode: the card menu's manual tools
+  liveViews = null         // 0.51.0 — instance id → creature view (see the header), identity-stable
 }) {
   const mine = variant === 'mine';
   const theme = THEMES[variant];
@@ -374,6 +385,7 @@ function SeatLane({
       ? (targeting || (blockable && activeBlockingCreatureId)) ? 'crosshair' : 'default'
       : (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default';
     const scaled = podLane ? podScale(lands) : null;
+    const live = liveViews?.get(card.instanceId) || null;
     return (
       <div key={card.instanceId} className={isNew ? 'cm-new-ring' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center',
         ...(lands&&groupCount>1&&fannedStackId!==rep.instanceId?{paddingRight:8,paddingBottom:5}:{}) }}>
@@ -417,7 +429,7 @@ function SeatLane({
             boxShadow:'2px 2px 4px rgba(0,0,0,0.45)',zIndex:-index-1
           }} />
         ))}
-        {lite ? <LiteCard key={card.instanceId} card={card} onHover={handlers.hover} /> : (
+        {lite ? <LiteCard key={card.instanceId} card={card} live={live} onHover={handlers.hover} /> : (
         <CardWidget
           key={card.instanceId}
           card={card}
@@ -435,6 +447,7 @@ function SeatLane({
           seat={seatId}
           menuContext={handlers.menuContext}
           sandbox={sandbox}
+          live={live}
         />
         )}
         {attached.length > 0 && (

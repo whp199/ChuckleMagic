@@ -201,6 +201,7 @@ import BrainstormModal from './BrainstormModal';
 import ModalChoiceModal from './ModalChoiceModal';
 import ZoneBrowserModal from './ZoneBrowserModal';
 import SeatLane from './SeatLane';
+import { liveViewsForSeat, createLiveViewMemo } from './keywordBadges';
 import { getOpponent, DEFAULT_OPPONENT_ID } from '../services/opponents';
 import { portraitFor } from '../services/portraits';
 import ScenarioPanel from './ScenarioPanel';
@@ -382,7 +383,7 @@ const laneViewCache = new WeakMap();
 const laneViewsFor = (state) => {
   let views = laneViewCache.get(state);
   if (!views) {
-    views = { cmdRows: new Map(), eliminated: new Map(), prompt: new Map() };
+    views = { cmdRows: new Map(), eliminated: new Map(), prompt: new Map(), live: new Map(), revealed: new Map() };
     laneViewCache.set(state, views);
   }
   return views;
@@ -393,6 +394,14 @@ const cachedView = (map, key, build) => {
   map.set(key, value);
   return value;
 };
+// 0.51.0 — the creature views a lane draws its keyword strip and live P/T
+// from (keywordBadges.js). Two layers keep `React.memo(SeatLane)` skipping:
+// the per-state cache above builds a seat's Map once per state object (a
+// hover re-render is a lookup), and this content signature hands a lane the
+// SAME Map across states whose badges did not change (a priority pass, a
+// log line), since statics are derived from the whole state and would
+// otherwise be a fresh prop on every commit.
+const stableLiveViews = createLiveViewMemo();
 // The empty slices a lane falls back to when a seat's zone is absent, ONE
 // instance each: a `|| []` written inline is a new array per render.
 const EMPTY_LIST = Object.freeze([]);
@@ -9805,6 +9814,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       .map(([id, n]) => ({ commanderId: id, name: commanderNameOf(id), ownerShort: ownerOfCommanderId(id) ? seatShortIn(gameState, ownerOfCommanderId(id)) : null, amount: n }));
     return rows.length > 0 ? rows : EMPTY_LIST;
   });
+  // 0.51.0 — the seat's creature views (keyword strip, live P/T): built once
+  // per state against its statics (memoised per state too), then stabilised
+  // by content, so a lane whose badges did not change keeps its Map.
+  const liveViewsOf = (seatId) => cachedView(laneViews.live, seatId, () => stableLiveViews(seatId, liveViewsForSeat(gameState, computeStatics(gameState), seatId)));
+  // 0.51.0 — the draw-revealed cards in a seat's hand, by id. Built inline
+  // with `.filter().map()` it was a fresh array on every Tabletop render, a
+  // hover included, so every opponent lane's memo met a changed prop and
+  // never skipped; cached per state, and the one empty list when none is.
+  const revealedIdsOf = (seatId) => cachedView(laneViews.revealed, seatId, () => {
+    const ids = (gameState[zoneKey(seatId, 'Hand')] || []).filter(c => isDrawRevealed(gameState, c)).map(c => c.instanceId);
+    return ids.length ? ids : EMPTY_LIST;
+  });
   const seatViewOf = (seatId) => {
     const human = seatIsHuman(gameState, seatId);
     const mine = isCameraSeat(seatId);
@@ -10012,10 +10033,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       graveyard: gameState[zoneKey(seatId, 'Graveyard')] || EMPTY_LIST,
       exile: gameState[zoneKey(seatId, 'Exile')] || EMPTY_LIST,
       hand: gameState[zoneKey(seatId, 'Hand')] || EMPTY_LIST,
-      revealedHandIds:(gameState[zoneKey(seatId,'Hand')] || []).filter(c=>isDrawRevealed(gameState,c)).map(c=>c.instanceId),
+      revealedHandIds: revealedIdsOf(seatId),
       handRevealed: seatId === 'ai' ? aiHandRevealed : isAiHandRevealed({ playerBattlefield: fieldsOfOthers(seatId), aiHand: gameState[zoneKey(seatId, 'Hand')] || [] }),
       field: gameState[zoneKey(seatId, 'Battlefield')] || EMPTY_LIST,
       fields: laneFields,
+      liveViews: liveViewsOf(seatId),
       targeting,
       activeBlockingCreatureId,
       fannedStackId,
@@ -11061,9 +11083,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             exile={aiExile}
             hand={aiHand}
             handRevealed={aiHandRevealed}
-            revealedHandIds={(gameState.aiHand || []).filter(c=>isDrawRevealed(gameState,c)).map(c=>c.instanceId)}
+            revealedHandIds={revealedIdsOf('ai')}
             field={aiBattlefield}
             fields={laneFields}
+            liveViews={liveViewsOf('ai')}
             targeting={targeting}
             activeBlockingCreatureId={activeBlockingCreatureId}
             fannedStackId={fannedStackId}
@@ -11807,6 +11830,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             exile={playerExile}
             field={playerBattlefield}
             fields={laneFields}
+            liveViews={liveViewsOf('player')}
             targeting={targeting}
             activeBlockingCreatureId={activeBlockingCreatureId}
             fannedStackId={fannedStackId}
