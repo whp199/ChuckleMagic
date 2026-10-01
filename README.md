@@ -10,10 +10,14 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.49.0 — Roles and Raceways** adds a planeswalker's −X abilities,
-Role tokens, exhaust, speed, ravenous and training. It also fixes exhaust
-abilities that could be used every turn, "Max speed" abilities that worked at
-any speed, and ravenous creatures that died as they entered
+Version **0.50.0 — Emblems and Evidence** adds planeswalker emblems'
+triggers and statics, saddle, suspect and collect evidence. It also fixes
+Wrenn and Seven lifting the hand limit before her ultimate, a mass return to
+hand that returned only one card, and the practice AI growing its opponents'
+creatures ([release notes](docs/milestones/emblems-and-evidence-0500.md)).
+
+Version 0.49.0 — Roles and Raceways brought a planeswalker's −X abilities,
+Role tokens, exhaust, speed, ravenous and training
 ([release notes](docs/milestones/roles-and-raceways-0490.md)).
 
 Version 0.48.0 — Levels and Bargains brought job select, backup, level up,
@@ -25,15 +29,11 @@ devour, disturb and soulbond, and made your own attached Equipment's
 abilities usable from the table
 ([release notes](docs/milestones/bonds-and-bites-0470.md)).
 
-Version 0.46.0 — Elements and Encores brought buyback, monstrosity, the
-Avatar bending actions, blitz and encore
-([release notes](docs/milestones/elements-and-encores-0460.md)).
-
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.49.0 includes Commander rules clusters 109–233, the card menu, the
+Version 0.50.0 includes Commander rules clusters 109–238, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/roles-and-raceways-0490.md).
+in-app updater. See the [release notes](docs/milestones/emblems-and-evidence-0500.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
