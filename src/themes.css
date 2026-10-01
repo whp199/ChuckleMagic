@@ -85,6 +85,8 @@
 :root[data-theme="high-contrast"] :is(button, input, select, textarea) { border-color: var(--ui-border-strong) !important; }
 :root[data-theme="high-contrast"] :is(.glass-panel, .glass-panel-purple, .glass-card, .btn-premium, .btn-secondary) { box-shadow: none; backdrop-filter: none; }
 :root[data-theme="high-contrast"] .btn-secondary { background: #080808; }
+:root[data-theme="high-contrast"] .combat-bar { box-shadow: none; backdrop-filter: none; background: var(--panel-bg); }
+:root[data-theme="high-contrast"] .combat-bar__btn--primary { background: var(--button-fill); color: var(--button-text); box-shadow: none; }
 :root[data-theme="high-contrast"] :is(button, input, select, textarea):disabled { opacity: .65; border-style: dashed !important; }
 :root[data-theme="high-contrast"] ::-webkit-scrollbar { width: 10px; height: 10px; }
 :root[data-theme="high-contrast"] ::-webkit-scrollbar-thumb { background: #cccccc; border: 2px solid #000; }

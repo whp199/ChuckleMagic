@@ -223,9 +223,9 @@ export const turnSeatOf = (state) => {
  * or more attackers aimed at it) in APNAP order; `pendingSeat` is the first
  * not yet in `blocksDeclaredBy` (null once `blocksDeclared`, the aggregate,
  * is set); `humanInvolved` says a live human is the attacker or an attacked
- * seat, in which case the damage waits for the "Resolve Damage & Clash"
- * button instead of the timer. At two seats: the one other seat when the
- * active seat's creatures attack, as before.
+ * seat, in which case the damage waits for the human's own pass (the combat
+ * bar's "Pass to Damage") instead of the timer. At two seats: the one other
+ * seat when the active seat's creatures attack, as before.
  */
 const attackedSeatsOf = (state) => {
   const attackerSeat = state?.activePlayer || null;

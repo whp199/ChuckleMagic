@@ -89,6 +89,11 @@ describe('a permanent', () => {
     expect(item(cardMenuModel(s, { card: sick }), 'attack').reason).toMatch(/summoning sickness/);
     expect(item(cardMenuModel(s, { card: marked }), 'attack').label).toBe('Remove from attack');
     expect(keys(cardMenuModel({ ...s, attackersDeclared: true }, { card: bear }))).not.toContain('attack');
+    // 0.51.0 — a double-click marks (or unmarks) the attacker; the
+    // summoning-sick one has nothing enabled to run.
+    expect(cardMenuModel(s, { card: bear }).primary).toBe('attack');
+    expect(cardMenuModel(s, { card: marked }).primary).toBe('attack');
+    expect(cardMenuModel(s, { card: sick }).primary).toBeNull();
   });
   it('when the human is attacked, in the declare blockers step: Block…, or why not, or Cancel block', () => {
     const attacker = bears('ai', 'attacker', { attacking: true, tapped: true });
@@ -101,6 +106,19 @@ describe('a permanent', () => {
     expect(item(cardMenuModel(s, { card: tired }), 'block').reason).toMatch(/tapped/);
     expect(item(cardMenuModel(s, { card: blocking }), 'block').label).toBe('Cancel block');
     expect(keys(cardMenuModel({ ...s, currentPhase: 'combatDamage' }, { card: mine }))).not.toContain('block');
+    // 0.51.0 — a double-click arms (or cancels) the block; a tapped creature
+    // has nothing enabled to run.
+    expect(cardMenuModel(s, { card: mine }).primary).toBe('block');
+    expect(cardMenuModel(s, { card: blocking }).primary).toBe('block');
+    expect(cardMenuModel(s, { card: tired }).primary).toBeNull();
+  });
+  it('a mana creature: the combat shortcut in its windows, its tap everywhere else and in sandbox', () => {
+    const elves = perm('player', 'elves', 'Llanowar Elves', 'Creature — Elf Druid', { power: '1', toughness: '1', manaCost: '{G}', rulesText: '{T}: Add {G}.' });
+    expect(cardMenuModel(myMain({ playerBattlefield: [elves] }), { card: elves }).primary).toBe('tap');
+    expect(cardMenuModel(myMain({ playerBattlefield: [elves] }), { card: elves, sandbox: true }).primary).toBe('tap');
+    const declaring = myMain({ currentPhase: 'declareAttackers', playerBattlefield: [elves] });
+    expect(cardMenuModel(declaring, { card: elves }).primary).toBe('attack');
+    expect(cardMenuModel(declaring, { card: elves, sandbox: true }).primary).toBe('tap');
   });
   it('a pod seat blocks in its turn of the APNAP order', () => {
     const attackerA = bears('ai', 'a', { attacking: true, attackingPlayer: 'player' });

@@ -192,6 +192,20 @@ export const attackersAimedAt = (state, defenderSeat) =>
 export const proposedAttackers = (state, side) =>
   (state?.[fieldKeyFor(side)] || []).filter(c => c.proposedAttack && !c.attacking);
 
+/**
+ * 0.51.0 — the marked set as `declareAttackers` entries: what each mark is
+ * attacking (the walker, CR 508.1c, and from three seats up the seat) and the
+ * band it was put in (EDHREC cluster 121). One builder for every confirm
+ * path: "Next Step" built its own copy without `band`, so a banded mark lost
+ * its band when the declaration went through the ribbon instead of the
+ * Confirm button — the engine reads bands only from the entries.
+ */
+export const proposedDeclarationEntries = (state, side) =>
+  proposedAttackers(state, side).map(c => ({
+    cardId: c.instanceId, walkerId: c.proposedWalkerId, defender: c.proposedDefender,
+    ...(c.proposedBandId ? { band: c.proposedBandId } : {})
+  }));
+
 /** A planeswalker `walkerId` names on one of `seats`' battlefields, as `{ card, seat }`, or null. */
 const walkerOn = (state, walkerId, seats) => {
   if (!walkerId) return null;

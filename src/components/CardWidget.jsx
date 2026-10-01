@@ -185,8 +185,9 @@ export default function CardWidget({
             if (onClick) onClick(card, landPlayOnly && backLand ? 'play_land_back' : (typeLine || '').toLowerCase().includes('land') ? 'play_land' : 'cast');
           } else if (zone === 'battlefield') {
             // 0.28.0 — the menu's own tap: a mana source's (or its untap,
-            // taking back what it floated), anything in sandbox mode; a
-            // double-click on a creature with the rules on does nothing.
+            // taking back what it floated), anything in sandbox mode.
+            // 0.51.0 — in your declaration or your blocks window, the
+            // creature's Attack / Block instead (cardMenuModel's `primary`).
             const model = menuContext ? buildMenu() : null;
             const primary = model?.sections.flatMap(section => section.items).find(item => item.key === model.primary);
             if (primary) runItem(primary);
@@ -420,15 +421,33 @@ export default function CardWidget({
           </div>
         )}
 
+        {/* 0.51.0 — a MARKED attacker reads at a glance: a dashed red ring
+            round the whole card (inside the frame, under the badges), on top
+            of the hollow badge below. A declared attacker keeps its solid
+            frame and glow (the frame style above) and the filled badge. */}
+        {card?.proposedAttack && !card?.attacking && (
+          <div data-cm-marked-attack="1" aria-hidden="true" style={{
+            position: 'absolute',
+            inset: 0,
+            borderRadius: '8px',
+            border: '3px dashed rgba(248, 113, 113, 0.95)',
+            boxShadow: 'inset 0 0 14px rgba(239, 68, 68, 0.55)',
+            pointerEvents: 'none',
+            zIndex: 9
+          }} />
+        )}
+
         {/* Attacking Swords Badge Overlay */}
         {(card?.attacking || card?.proposedAttack) && (
           <div style={{
             position: 'absolute',
-            top: '4px',
-            left: '4px',
+            // 0.51.0 — below the name bar, at the art's top-left corner: at
+            // top 4px the badge sat on the first letters of the card's name.
+            top: '24px',
+            left: '6px',
             // 0.7.20 ZC — a MARKED attacker (not yet declared) wears the badge
             // hollow: it has not tapped and nothing has triggered.
-            backgroundColor: card?.attacking ? 'rgba(239, 68, 68, 0.95)' : 'rgba(239, 68, 68, 0.25)',
+            backgroundColor: card?.attacking ? 'rgba(239, 68, 68, 0.95)' : 'rgba(127, 29, 29, 0.7)',
             border: card?.attacking ? '1.5px solid #ef4444' : '1.5px dashed #fca5a5',
             borderRadius: '50%',
             width: '20px',
@@ -437,9 +456,9 @@ export default function CardWidget({
             alignItems: 'center',
             justifyContent: 'center',
             color: 'white',
-            boxShadow: card?.attacking ? '0 0 8px #ef4444' : 'none',
+            boxShadow: card?.attacking ? '0 0 8px #ef4444' : '0 1px 3px rgba(0, 0, 0, 0.7)',
             zIndex: 10
-          }} title={card?.attacking ? 'Attacking' : 'Marked to attack — confirm attackers to declare'}>
+          }} title={card?.attacking ? 'Attacking' : 'Marked to attack — it taps and attacks when you confirm the attack'}>
             <Swords size={11} />
           </div>
         )}
@@ -448,8 +467,9 @@ export default function CardWidget({
         {card?.blocking && (
           <div style={{
             position: 'absolute',
-            top: '4px',
-            left: '4px',
+            // 0.51.0 — clear of the name, like the attack badge.
+            top: '24px',
+            left: '6px',
             backgroundColor: 'rgba(59, 130, 246, 0.95)',
             border: '1.5px solid #3b82f6',
             borderRadius: '50%',

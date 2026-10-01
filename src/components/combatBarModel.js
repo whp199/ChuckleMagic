@@ -1,0 +1,233 @@
+// The combat bar (0.51.0): the one row between the lanes in every combat
+// step — whose attack it is, what is happening, and ONE primary action.
+//
+// Reported: the attack phase needed streamlining. It was a two-column
+// dashboard about 120px tall ("Active Combat Arena" / "Combat Operations")
+// that pushed the lanes down at every combat and offered every control in
+// every step: "AI Declare Blockers" on the human's turn in all five steps
+// (pressed before the declaration it stamped the AI's blocks as declared for
+// the whole combat, so the AI never blocked), "Pass to Damage" while the
+// human's marked attackers were still undeclared (a pass, so the marks were
+// dropped and nobody attacked), and the sandbox's "AI Attack All" / "Clear AI
+// Attackers" on every AI turn of a rules-enforced game, both hard-coded to
+// the `ai` seat.
+//
+// The model answers one question per step: what can the human usefully do
+// right now? With the rules on that is at most a handful of buttons, the
+// primary one last (Space presses it — TableHotkeys.jsx). A control that
+// would only be refused is not drawn. Sandbox keeps the whole toolbox.
+//
+// Pure: the state and a few presentation facts in, a description out.
+// CombatBar.jsx draws it; Tabletop maps an action's `key` to its handler.
+// The labels and ids the headless drivers press are kept exactly: 'Confirm
+// Blocks', 'Pass to Damage', 'Resolve Damage & Clash', 'AI Declare
+// Blockers', 'Band (n)', and the ids btn-confirm-attackers, btn-attack-all,
+// btn-band-attackers and btn-attack-retarget.
+
+import { zoneKey, seatIsHuman, seatIsAi, humanSeat, liveSeats, labelFor } from '../engine/seats';
+import { normalizeStep, declarationPending, COMBAT_STEPS } from '../engine/phases';
+import { viableAttackers, proposedAttackers, proposedBandCandidates, attackersAimedAt } from '../engine/attackers';
+import { blockWindowOf } from '../services/tableSeats';
+import { blockChooserFor } from '../engine/blockingControl';
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const BAND_TITLE = 'Any creatures with banding, and up to one without, attack as a band: blocked as a group, and you divide the blockers\' damage among them.';
+
+/**
+ * The bar for `state`, seen from `viewer` (the human's chair; null when
+ * nobody human is playing — an AI in the chair, or the human eliminated).
+ *
+ * Options: `sandbox` (rules off), `armedBlockerId` (the creature waiting for
+ * its attacker to be clicked), `retarget` ({ seat } while a pod declaration
+ * is sending every mark at one remembered seat), `thinkingSeat` (the seat the
+ * table is waiting on, for the hint), and `shortOf` / `possessiveOf` (how a
+ * seat is named: Tabletop passes the persona names and "you" / "Your").
+ *
+ * Returns `{ step, stepKey, tone, title, hint, actions, primaryKey,
+ * waitSeat, slim }`:
+ *   tone      'attack' (the viewer's attack), 'defend' (aimed at the
+ *             viewer), 'watch' (somebody else's fight) or 'sandbox'
+ *   actions   [{ key, id?, label, kind: 'primary'|'secondary'|'quiet',
+ *             seat?, title?, stallOnly? }] — `stallOnly` actions are drawn
+ *             only once the automatic step they stand in for looks stuck
+ *   primaryKey  the action Space presses, or null
+ *   waitSeat  the AI seat whose blockers the table is waiting for
+ *   stepKey   names this step of this combat (turn, combat number, step),
+ *             so a stall timer restarts when any of them changes
+ *   slim      nothing to press (styling only — the bar keeps its height)
+ */
+export const combatBarModel = (state, {
+  sandbox = false, viewer = humanSeat(state), armedBlockerId = null, retarget = null,
+  thinkingSeat = null, shortOf = labelFor, possessiveOf = (seat) => `${shortOf(seat)}'s`
+} = {}) => {
+  const step = normalizeStep(state?.currentPhase);
+  if (!state || !COMBAT_STEPS.includes(step)) {
+    return { step, stepKey: null, tone: 'watch', title: '', hint: '', actions: [], primaryKey: null, waitSeat: null, slim: true };
+  }
+  const active = state.activePlayer;
+  const pod = liveSeats(state).length > 2;
+  const win = blockWindowOf(state);
+  const field = (seat) => state[zoneKey(seat, 'Battlefield')] || [];
+  const attackers = field(active).filter(c => c.attacking);
+  const stepKey = `${state.turnNumber}:${state.combatOrdinal || 0}:${step}`;
+  // §0.4 M21 — the defenders are named only when a third seat makes "who is
+  // being attacked" a question.
+  const arrow = pod && win.attacked.length ? ` → ${win.attacked.map(shortOf).join(', ')}` : '';
+  const title = `${active === viewer ? 'Your attack' : `${possessiveOf(active)} attack`}${arrow}`;
+  const iHold = !!viewer && state.priorityPlayer === viewer;
+  const actions = [];
+  const push = (action) => actions.push(action);
+  let hint;   // every branch below says something
+  let tone = 'watch';
+  let primaryKey = null;
+  let waitSeat = null;
+
+  if (sandbox) {
+    // Sandbox: the whole toolbox, in any step and in any order — the
+    // handlers skip their step checks there.
+    tone = 'sandbox';
+    hint = 'Sandbox — declare, block and resolve in any order.';
+    if (viewer && active === viewer) {
+      const marked = proposedAttackers(state, viewer).length;
+      push({ key: 'confirmAttackers', id: 'btn-confirm-attackers', label: marked ? `Attack (${marked})` : 'No attacks', seat: viewer, kind: 'secondary',
+        title: marked ? `Declare the ${plural(marked, 'marked creature')} as attackers.` : 'Declare no attackers.' });
+      const band = proposedBandCandidates(state, viewer);
+      if (band.ids.length > 1 && !band.problem) push({ key: 'band', id: 'btn-band-attackers', label: `Band (${band.ids.length})`, seat: viewer, kind: 'secondary', title: BAND_TITLE });
+      push({ key: 'attackAll', id: 'btn-attack-all', label: 'Attack with all', seat: viewer, kind: 'secondary', title: 'Declare every creature that can attack, now.' });
+      if (field(viewer).some(c => c.proposedAttack || c.attacking)) push({ key: 'clearMarks', label: 'Clear attackers', seat: viewer, kind: 'quiet', title: 'Unmark every marked creature, and take back any declared attacker (sandbox).' });
+      if (retarget) push({ key: 'retarget', id: 'btn-attack-retarget', label: 'Change target', kind: 'quiet', title: `Marks are going at ${shortOf(retarget.seat)} — ask again for the next one.` });
+      if (marked && step === 'declareAttackers') primaryKey = 'confirmAttackers';
+    } else if (seatIsAi(state, active)) {
+      // The ACTIVE seat — at a pod `ai2` or `ai3` just as well as `ai`.
+      push({ key: 'aiAttackAll', label: 'AI Attack All', seat: active, kind: 'secondary', title: `Declare every creature ${shortOf(active)} can attack with (sandbox).` });
+      push({ key: 'aiClearAttackers', label: 'Clear AI Attackers', seat: active, kind: 'quiet', title: `Take back ${possessiveOf(active)} attackers (sandbox).` });
+    }
+    if (active === viewer || (win.pendingSeat && seatIsAi(state, win.pendingSeat))) {
+      push({ key: 'aiBlocks', label: 'AI Declare Blockers', kind: 'secondary', title: 'Let the defending AI declare its blockers now.' });
+    }
+    push({ key: 'resolveDamage', label: 'Resolve Damage & Clash', kind: 'secondary', title: 'Deal combat damage now (sandbox).' });
+    // Space resolves damage only when there is a fight to resolve; in an
+    // empty combat it moves the step on like the ribbon does.
+    const anyAttacking = liveSeats(state).some(seat => field(seat).some(c => c.attacking));
+    if (!primaryKey && anyAttacking) primaryKey = 'resolveDamage';
+    if (primaryKey) actions.find(a => a.key === primaryKey).kind = 'primary';
+    return { step, stepKey, tone, title, hint, actions, primaryKey, waitSeat: null, slim: false };
+  }
+
+  const pending = win.pendingSeat;
+  // CR 509.1a — the defenders declare in APNAP order; while an AI seat's turn
+  // to declare is open, the automatic declaration owns it and the human waits.
+  if (step === 'declareBlockers' && pending && !seatIsHuman(state, pending)) waitSeat = pending;
+  const pass = (label, title) => {
+    if (!iHold) return;
+    push({ key: 'pass', label, kind: 'primary', title: title || 'Pass priority — the step ends when everyone passes in succession.' });
+    primaryKey = 'pass';
+  };
+  const passToDamage = () => {
+    if (!iHold) return;
+    push({ key: 'passToDamage', label: 'Pass to Damage', kind: 'primary', title: 'Pass priority — when everyone passes, combat damage is dealt.' });
+    primaryKey = 'passToDamage';
+  };
+  const holderHint = () => (state.priorityPlayer && !iHold
+    ? `${shortOf(state.priorityPlayer)} ${thinkingSeat === state.priorityPlayer ? 'is considering a response…' : 'has priority.'}`
+    : '');
+  // The hint stays put (rather than naming the priority holder) while it is
+  // about the viewer's own decision, or says more than "X has priority".
+  let keepHint = false;
+
+  if (!viewer) {
+    hint = attackers.length ? `${possessiveOf(active)} attack is under way.` : 'Combat.';
+  } else if (active === viewer) {
+    tone = 'attack';
+    if (step === 'beginCombat') {
+      hint = 'Beginning of combat — the last moment to crew or animate before attackers are declared.';
+      pass('To attackers', 'Move on to the declare attackers step.');
+    } else if (step === 'declareAttackers' && declarationPending(state, viewer)) {
+      // CR 508.1 — the declaration is ONE action: the marked set, confirmed.
+      // With nothing marked it is "no attackers", which is also a declaration.
+      keepHint = true;
+      const marked = proposedAttackers(state, viewer).length;
+      const viable = viableAttackers(state, viewer);
+      hint = marked
+        ? `${plural(marked, 'attacker')} marked — double-click a creature to add or remove it. Nothing taps until you attack.`
+        : 'Double-click a creature (or click it → Attack) to mark it. Nothing taps until you attack.';
+      push({ key: 'confirmAttackers', id: 'btn-confirm-attackers', label: marked ? `Attack (${marked})` : 'No attacks', seat: viewer, kind: 'primary',
+        title: marked ? `Declare the ${plural(marked, 'marked creature')} as attackers — they tap and attack triggers fire.` : 'Declare no attackers this combat.' });
+      primaryKey = 'confirmAttackers';
+      // Declares at once (and asks one bulk target question at a pod).
+      if (viable.some(c => !c.proposedAttack)) push({ key: 'attackAll', id: 'btn-attack-all', label: `Attack with all (${viable.length})`, seat: viewer, kind: 'secondary', title: 'Declare every creature that can attack, now.' });
+      const band = proposedBandCandidates(state, viewer);
+      if (band.ids.length > 1 && !band.problem) push({ key: 'band', id: 'btn-band-attackers', label: `Band (${band.ids.length})`, seat: viewer, kind: 'secondary', title: BAND_TITLE });
+      // One mark is undone on the card itself; Clear is for many.
+      if (marked >= 2) push({ key: 'clearMarks', label: `Clear (${marked})`, seat: viewer, kind: 'quiet', title: 'Unmark every marked creature.' });
+      if (retarget) push({ key: 'retarget', id: 'btn-attack-retarget', label: 'Change target', kind: 'quiet', title: `Marks are going at ${shortOf(retarget.seat)} — ask again for the next one.` });
+    } else if (step === 'declareAttackers') {
+      hint = attackers.length
+        ? `${plural(attackers.length, 'attacker')} declared — cast instants now, or move on to blocks.`
+        : 'No attackers this combat.';
+      pass(attackers.length ? 'To blocks' : 'End combat');
+    } else if (step === 'declareBlockers') {
+      if (waitSeat) hint = `Waiting for ${shortOf(waitSeat)} to declare blockers…`;
+      else {
+        const blocked = attackers.filter(c => (c.blockedBy || []).length).length;
+        hint = `${blocked} of ${plural(attackers.length, 'attacker')} blocked — last chance for tricks before damage.`;
+        passToDamage();
+      }
+    } else if (step === 'combatDamage') {
+      if (state.pendingCombatDamage) { hint = 'First-strike damage dealt — regular damage next.'; passToDamage(); }
+      else { hint = 'Combat damage dealt.'; pass('End combat'); }
+    } else {
+      hint = 'End of combat.';
+      pass('To Main 2', 'Move on to your second main phase.');
+    }
+  } else {
+    const aimedAtMe = attackersAimedAt(state, viewer);
+    tone = aimedAtMe.length ? 'defend' : 'watch';
+    if (!state.attackersDeclared && !attackers.length) {
+      hint = `${shortOf(active)} is choosing attackers…`;
+      keepHint = true;
+      pass('Pass');
+    } else if (step === 'declareBlockers' && pending === viewer) {
+      // Your window: Confirm Blocks whoever chooses — when another player
+      // chooses your blockers (Master Warcraft) the press hands them the pick.
+      keepHint = true;
+      const chooser = blockChooserFor(state, viewer);
+      const assigned = field(viewer).filter(c => c.blocking).length;
+      const armed = armedBlockerId ? field(viewer).find(c => c.instanceId === armedBlockerId) : null;
+      hint = chooser !== viewer ? `${shortOf(chooser)} chooses your blockers.`
+        : armed ? `"${armed.name}" is ready — click the attacker it blocks (Esc cancels).`
+          : `Double-click a creature (or click it → Block…), then click the attacker. ${plural(assigned, 'blocker')} assigned.`;
+      push({ key: 'confirmBlocks', label: 'Confirm Blocks', seat: viewer, kind: 'primary', title: 'Lock in your blocks so the rest of the table can declare.' });
+      primaryKey = 'confirmBlocks';
+    } else if (waitSeat) {
+      hint = `Waiting for ${shortOf(waitSeat)} to declare blockers…`;
+    } else if (!aimedAtMe.length) {
+      // §6.3 — at a pod the attack may be aimed at somebody else entirely,
+      // and telling you to block it would be telling you to break CR 509.1a.
+      hint = win.attacked.length
+        ? `${shortOf(active)} attacks ${win.attacked.map(shortOf).join(', ')} — nothing is aimed at you.`
+        : `${shortOf(active)} attacks with nothing.`;
+      keepHint = true;
+      if (step === 'declareBlockers') passToDamage(); else pass('Pass');
+    } else if (step === 'declareBlockers') {
+      const blocked = aimedAtMe.filter(c => (c.blockedBy || []).length).length;
+      hint = `You block ${blocked} of ${plural(aimedAtMe.length, 'attacker')} — last chance for tricks before damage.`;
+      passToDamage();
+    } else if (step === 'combatDamage' && state.pendingCombatDamage) {
+      hint = 'First-strike damage dealt — regular damage next.';
+      passToDamage();
+    } else {
+      hint = `${shortOf(active)} attacks you with ${plural(aimedAtMe.length, 'creature')}.`;
+      pass('Pass');
+    }
+  }
+  if (viewer && !iHold && !keepHint && !waitSeat) hint = holderHint() || hint;
+  if (waitSeat) {
+    // The automatic declaration's escape hatch: drawn only after a stall
+    // (CombatBar's timer), never on screen in every step as it used to be.
+    push({ key: 'aiBlocks', label: 'AI Declare Blockers', seat: waitSeat, kind: 'quiet', stallOnly: true,
+      title: `Declare ${possessiveOf(waitSeat)} blockers now — only if the table looks stuck.` });
+  }
+  return { step, stepKey, tone, title, hint, actions, primaryKey, waitSeat, slim: !actions.some(a => !a.stallOnly) && !waitSeat };
+};

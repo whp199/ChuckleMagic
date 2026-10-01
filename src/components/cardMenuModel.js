@@ -387,7 +387,8 @@ const statusOf = (card, zone, statics) => {
  * `{ key, label?, items }` with at least one item; an item is `{ key, domId,
  * icon, label, detail?, title?, tone?, reason?, action }`, disabled when it
  * has a `reason`. `primary` is the key a double-click on a battlefield card
- * runs (its tap), or null.
+ * runs (its Attack or Block in the combat windows, otherwise its tap), or
+ * null.
  */
 export const cardMenuModel = (state, {
   card, zone = 'battlefield', seat = 'player', viewer = 'player', sandbox = false,
@@ -400,12 +401,19 @@ export const cardMenuModel = (state, {
   const statics = zone === 'battlefield' ? computeStatics(state) : null;
   const raw = zone === 'hand' ? handSections(state, card, ctx) : battlefieldSections(state, card, ctx);
   const sections = raw.filter(s => s.items.length > 0);
-  const tap = sections.flatMap(s => s.items).find(i => i.action.type === 'tap' && !i.reason);
+  const enabled = sections.flatMap(s => s.items).filter(i => !i.reason);
+  const tap = enabled.find(i => i.action.type === 'tap');
+  // 0.51.0 — in your own declaration and your own blocks window a
+  // double-click is the combat shortcut: it marks or unmarks an attacker, and
+  // arms or cancels a block. Those items exist only in those windows, so
+  // everywhere else (and in sandbox, where the tools never close) the tap
+  // stays the double-click.
+  const combat = zone === 'battlefield' && !sandbox ? enabled.find(i => i.key === 'attack' || i.key === 'block') : null;
   return {
     title: card.name || 'Unknown Card',
     subtitle: card.typeLine || '',
     status: statusOf(card, zone, statics),
     sections,
-    primary: zone === 'battlefield' && tap ? tap.key : null
+    primary: combat ? combat.key : (zone === 'battlefield' && tap ? tap.key : null)
   };
 };

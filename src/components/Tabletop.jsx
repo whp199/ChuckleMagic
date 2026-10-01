@@ -43,6 +43,12 @@ import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import CardWidget from './CardWidget';
 import PhaseTracker from './PhaseTracker';
+// 0.51.0 — the combat bar (one row, one primary action per combat step) and
+// the table's keyboard (Space / Escape), both child components so the new
+// hooks live there.
+import CombatBar from './CombatBar';
+import { combatBarModel } from './combatBarModel';
+import TableHotkeys from './TableHotkeys';
 import TableTalkPanel from './TableTalkPanel';
 import PodScoreboard from './PodScoreboard';
 import GameLog from './GameLog';
@@ -153,7 +159,7 @@ import {
   tagQueue, untagAction, queueSeatOf, queueSeatsOf, queueForSeat, adoptUntagged, parkedQueue, runOwnsQueued,
   flushDepartedSeats, defaultQueueSeat, noteSpellStopSeen
 } from '../services/tableSeats';
-import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, proposedBandCandidates, bandProposedAttackers, attackersAimedAt, defenderOf, attackOptionsFor, DECLARE_FIRST_RULE } from '../engine/attackers';
+import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viableAttackers, proposedAttackers, proposedDeclarationEntries, proposedBandCandidates, bandProposedAttackers, attackersAimedAt, defenderOf, attackOptionsFor, DECLARE_FIRST_RULE } from '../engine/attackers';
 import { maxHandSizeFor } from '../engine/handSize';
 import {runCleanupStep} from '../engine/cleanupStep';
 import { passPriority, foldPasses, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
@@ -3645,8 +3651,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // them (the funnel refuses to leave with a non-empty stack) and the loop
     // takes over; otherwise the pass goes through as it always did.
     if (!sandboxMode && live.priorityPlayer === 'player' && declarationPending(live, 'player')) {
-      const result = commitAttackers('player', proposedAttackers(live, 'player')
-        .map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId, defender: c.proposedDefender })));
+      // 0.51.0 — the shared entries builder, so a banded mark keeps its band
+      // here too (this path used to drop `proposedBandId`).
+      const result = commitAttackers('player', proposedDeclarationEntries(live, 'player'));
       if ((result?.state?.stack || []).length > 0) return;
     }
     passPriorityFor('player', { manual: true });
@@ -4106,9 +4113,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           const real = gameStateRef.current;
           const attacked = liveSeats(real).filter(s => s !== seat && attackersAimedAt(real, s).length > 0);
           const humanAttacked = attacked.some(s => seatIsHuman(real, s));
+          // 0.51.0 — the control's real name: "Resolve Damage & Clash" is
+          // the sandbox's; with the rules on the human confirms blocks.
           const note = !humanAttacked
             ? `System: ${labelFor(seat)} attackers are declared! The defending AI declares blockers.`
-            : 'System: AI attackers are declared! Declare your blockers (click a creature, then Block…), then press "Resolve Damage & Clash".';
+            : sandboxMode
+              ? 'System: AI attackers are declared! Declare your blockers (click a creature, then Block…), then press "Resolve Damage & Clash".'
+              : 'System: AI attackers are declared! Declare your blockers (double-click a creature, or click it → Block…, then click the attacker), then press "Confirm Blocks".';
           setGameState(prev => ({
             ...(normalizeStep(prev.currentPhase) === 'declareAttackers' ? progressPhase(prev) : prev),
             logHistory: [...prev.logHistory, note]
@@ -9102,11 +9113,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
     // 4A — the mark carries BOTH halves of "what is it attacking": the walker
-    // (0.3.0 R5) and, from three seats up, the seat (§6.4's modal answer).
-    commitAttackers(side, proposedAttackers(live, side)
-      .map(c => ({ cardId: c.instanceId, walkerId: c.proposedWalkerId, defender: c.proposedDefender,
-        // EDHREC cluster 121 — the band the marked creature was put in.
-        ...(c.proposedBandId ? { band: c.proposedBandId } : {}) })));
+    // (0.3.0 R5) and, from three seats up, the seat (§6.4's modal answer);
+    // EDHREC cluster 121 — and the band the marked creature was put in.
+    // 0.51.0 — built by engine/attackers.js, the one builder "Next Step"
+    // shares.
+    commitAttackers(side, proposedDeclarationEntries(live, side));
   };
 
   // EDHREC cluster 121 — "Band" bands the marked attackers not yet in a band.
@@ -9382,9 +9393,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setActiveBlockingCreatureId(null);
   };
 
+  // 0.51.0 — returns false when refused, true when the seat's declaration was
+  // made (or handed to whoever chooses its blockers).
   const handleAiDeclareBlockers = ({ seat = 'ai' } = {}) => {
     const live=gameStateRef.current||gameState;
-    if(blockTaxFor(live)>0||blockChooserFor(live,seat)!==seat){setGameState(prev=>beginChosenBlocks(prev,seat,{tokensData}));return;}
+    // 0.51.0 — CR 509.1a: a seat declares blockers in the declare blockers
+    // step, in its turn of the APNAP order, and at no other moment. The old
+    // dashboard offered "AI Declare Blockers" in every combat step of the
+    // human's turn, and a press before the declaration stamped the seat's
+    // blocks as declared with nothing to block (`recordBlocksDeclared` over
+    // no attackers), so when the attack came its window never opened and the
+    // AI never blocked. The automatic declaration already asks exactly this,
+    // so its path is unchanged; sandbox keeps the any-time tool.
+    if (!sandboxMode && (normalizeStep(live?.currentPhase) !== 'declareBlockers' || blockWindowOf(live).pendingSeat !== seat)) return false;
+    if(blockTaxFor(live)>0||blockChooserFor(live,seat)!==seat){setGameState(prev=>beginChosenBlocks(prev,seat,{tokensData}));return true;}
     recordHistory();
     // 0.8.0 S2 — on the mirror when the defending AI sits in the player's
     // seat; the assignment below then reads its creatures as the "ai" side.
@@ -9491,6 +9513,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         logHistory: logs
       };
     });
+    return true;
   };
 
   // Four-seat series 3A (§9.3) — the answer to a `choosePlayer` request (a
@@ -9675,7 +9698,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // Sandbox: declared attackers come back too, untapping the non-vigilant
       // (0.6.3 — vigilance through statics, the same answer the declare path
       // uses).
-      const fieldKey = side === 'player' ? 'playerBattlefield' : 'aiBattlefield';
+      // 0.51.0 — the seat's own field: the bar's "Clear AI Attackers" now
+      // acts for whichever AI seat is attacking, and at a pod that is not
+      // always `ai`.
+      const fieldKey = zoneKey(side, 'Battlefield');
       if (!(next[fieldKey] || []).some(c => c.attacking)) return next;
       const clearStatics = computeStatics(next);
       return {
@@ -9751,7 +9777,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // Confirm owed blocks, then pass through the ordinary response round.
   const podBlockWindow = !sandboxMode && !!combatWindow.pendingSeat ? combatWindow.pendingSeat : null;
   const blockConfirmSeat = podBlockWindow && seatIsHuman(gameState, podBlockWindow) ? podBlockWindow : null;
-  const blockWaitSeat = podBlockWindow && !blockConfirmSeat ? podBlockWindow : null;
   // Round 3 of the fix pass (verifier problem 2) — "AI Declare Blockers"
   // falls back to `'ai'` only at the CLASSIC two-seat table, and the test for
   // that is the table's SIZE, not its live-seat count: `classicBlockerSeat`
@@ -9759,17 +9784,75 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // At two seats it is `'ai'`, as it has always been — nothing in the
   // two-player render or click changes.
   const classicAiBlockerSeat = classicBlockerSeat(gameState);
-  // §0.4 M21 — TODAY'S TEXT AT TWO SEATS, to the character; the defenders are
-  // named only when a third seat makes "who is being attacked" a question.
-  const combatBannerText = (() => {
-    const base = activePlayer === 'player' ? "Player's Attack" : "AI's Attack";
-    if (!podTable) return base;
-    // 5A — read off the RENDERED state: the ref lags a commit, and the first
-    // render after a scenario load named every pod seat by the old board.
-    const attacker = seatPossessiveIn(gameState, activePlayer);
-    const at = combatWindow.attacked.map(seat => seatShortIn(gameState, seat));
-    return at.length === 0 ? `${attacker} Attack` : `${attacker} Attack → ${at.join(', ')}`;
-  })();
+  // 0.51.0 — the combat bar (combatBarModel.js): whose attack, what is
+  // happening, and one primary action per step. It names the defenders only
+  // when a third seat makes "who is being attacked" a question (§0.4 M21) —
+  // the old banner's rule — and reads the RENDERED state for the names (5A:
+  // the ref lags a commit). Null outside combat.
+  const combatBar = isCombatStep(currentPhase) ? combatBarModel(gameState, {
+    sandbox: sandboxMode,
+    viewer: humanSeat(gameState),
+    armedBlockerId: activeBlockingCreatureId,
+    retarget: podTable && attackDefault?.sticky ? { seat: attackDefault.defender } : null,
+    thinkingSeat: (isAiThinking || isAiExecuting) ? thinkingSeat : null,
+    shortOf: seat => seatShortIn(gameState, seat),
+    possessiveOf: seat => seatPossessiveIn(gameState, seat)
+  }) : null;
+  // The press behind the bar's "AI Declare Blockers" — in sandbox at any
+  // time, with the rules on only as the stalled automatic declaration's
+  // escape hatch. 4A (§6.3, CR 509.1a): the AI seat whose blocks window is
+  // open, in APNAP order (`blockWindowOf`); away from the classic two-seat
+  // table the fallback is a no-op rather than a hard-coded `ai`
+  // (`classicAiBlockerSeat`, whose round-3 correction is written out above).
+  const handleAiBlockersPress = () => {
+    const seat = combatWindow.pendingSeat && seatIsAi(gameState, combatWindow.pendingSeat)
+      ? combatWindow.pendingSeat
+      : classicAiBlockerSeat;
+    if (!seat) { toast('No AI seat has blockers to declare right now.', 'info'); return; }
+    if (handleAiDeclareBlockers({ seat }) === false) {
+      notifyRule(`${seatShortIn(gameState, seat)} declares blockers in the declare blockers step, in its turn.`);
+    }
+  };
+  // One action of the bar, by key. With the rules on every pass is
+  // `handleProgressPhase` — exactly the ribbon's Next Step / Pass Priority.
+  const handleCombatBarAction = (action) => {
+    switch (action?.key) {
+      case 'confirmAttackers': return handleConfirmAttackers(action.seat);
+      case 'attackAll': case 'aiAttackAll': return handleDeclareAllAttackers(action.seat);
+      case 'band': return handleBandAttackers(action.seat);
+      case 'clearMarks': case 'aiClearAttackers': return handleClearAttackers(action.seat);
+      case 'retarget': return setAttackDefault(prev => (prev ? { ...prev, sticky: false } : prev));
+      // A blocker still waiting for its attacker is not a block: confirming
+      // drops the pick, so the crosshair does not outlive the window.
+      case 'confirmBlocks': setActiveBlockingCreatureId(null); return handleConfirmBlocks(action.seat);
+      case 'pass': case 'passToDamage': return handleProgressPhase();
+      case 'resolveDamage': return handleResolveCombatDamage();
+      case 'aiBlocks': return handleAiBlockersPress();
+      default: return undefined;
+    }
+  };
+  // 0.51.0 — the table's keys (TableHotkeys.jsx). Space presses the combat
+  // bar's primary while the bar is on screen (the stack panel replaces it),
+  // else does what the ribbon's main button does whenever that button is
+  // live — your turn, or you hold priority. Nothing while a prompt, a
+  // decision, the mulligan or the end of the game owns the table, or while a
+  // blocker waits for its attacker (Escape cancels that first).
+  const combatPrimary = combatBar && !(gameState.stack || []).length
+    ? combatBar.actions.find(a => a.key === combatBar.primaryKey) || null
+    : null;
+  const tableKeysBlocked = anyComponentPrompt() || isJudgeModalOpen || tokenCreatorOpen ||
+    !!gameState.mulliganPhase || !!gameState.gameOver || !!pendingDecisionOf(gameState) ||
+    !!gameState.isSearchingLibrary || !!gameState.isBrainstorming;
+  const handleTableSpace = (judgePanelOpen || zoneBrowser || activeBlockingCreatureId) ? null
+    : combatPrimary ? () => handleCombatBarAction(combatPrimary)
+      : (activePlayer === 'player' || gameState.priorityPlayer === 'player') ? handleProgressPhase
+        : null;
+  const handleTableEscape = () => {
+    if (activeBlockingCreatureId) { setActiveBlockingCreatureId(null); return true; }
+    if (zoneBrowser) { setZoneBrowser(null); return true; }
+    if (judgePanelOpen) { setJudgePanelOpen(false); return true; }
+    return false;
+  };
   // The overlay's lines: every declared attacker, and every marked one, from
   // any seat. Empty at two seats — see AttackLines.jsx for why.
   const attackLineList = (() => {
@@ -10498,6 +10581,22 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           defender === undefined ? undefined : null, defender),
       confirmAttackers: () => handleConfirmAttackers('player'),
       band: () => handleBandAttackers('player'),
+      // 0.51.0 — the combat bar's presses, so a driver never matches button
+      // text: `confirmBlocks` is "Confirm Blocks" for the human's seat;
+      // `aiBlocks` is the AI seat's declaration (the open window's seat by
+      // default; false when refused); `combat` presses whatever the bar's
+      // primary is right now — what Space does — and returns its key.
+      confirmBlocks: () => handleCombatBarAction({ key: 'confirmBlocks', seat: humanSeat(live()) || 'player' }),
+      aiBlocks: (seat) => handleAiDeclareBlockers({ seat: seat || blockWindowOf(live()).pendingSeat || undefined }),
+      combat: () => {
+        const s = live();
+        const m = combatBarModel(s, { sandbox: sandboxMode, viewer: humanSeat(s), armedBlockerId: activeBlockingCreatureId,
+          shortOf: seat => seatShortIn(s, seat), possessiveOf: seat => seatPossessiveIn(s, seat) });
+        const action = m.actions.find(a => a.key === m.primaryKey);
+        if (!action) throw new Error(`No combat action right now (${m.step}): ${m.hint || 'not in combat'}`);
+        handleCombatBarAction(action);
+        return action.key;
+      },
       // The blocker is YOURS and the attacker is somebody else's — the
       // two-seat meaning this verb has always had, and the only reading that
       // makes sense at a pod either. So the two halves are searched
@@ -11006,7 +11105,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       
       {/* Visual Arena Board */}
       <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', padding: '12px' }}>
-        
+
+        {/* 0.51.0 — Space and Escape for the whole table (renders nothing) */}
+        <TableHotkeys blocked={tableKeysBlocked} onSpace={handleTableSpace} onEscape={handleTableEscape} />
+
         {/* Floating steps bar */}
         <PhaseTracker
           currentPhase={currentPhase}
@@ -11472,327 +11574,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               </div>
             </div>
           ) : isCombatStep(currentPhase) ? (
-            /* SLEEK GLASSMORPHIC COMBAT CONTROL DASHBOARD */
-            <div style={{
-              margin: '6px 0',
-              padding: '12px 16px',
-              border: '1.5px solid rgba(239, 68, 68, 0.4)',
-              borderRadius: '16px',
-              background: 'rgba(20, 10, 10, 0.82)',
-              backdropFilter: 'blur(16px)',
-              boxShadow: '0 0 30px rgba(239, 68, 68, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
-              display: 'grid',
-              gridTemplateColumns: '1fr 280px',
-              gap: '16px',
-              alignItems: 'center',
-              fontFamily: 'Outfit'
-            }}>
-              {/* Left side: Combat Phase status & actions */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Swords size={18} style={{ color: '#ef4444' }} />
-                  <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#fca5a5', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                    Active Combat Arena
-                  </span>
-                  <span style={{ fontSize: '0.68rem', backgroundColor: 'rgba(239, 68, 68, 0.2)', color: '#fca5a5', border: '1px solid rgba(239, 68, 68, 0.4)', padding: '1px 6px', borderRadius: '4px' }}>
-                    Turn {turnNumber} • {combatBannerText}
-                  </span>
-                  {/* 0.4.0 W1: which of combat's five steps we're actually in */}
-                  <span style={{ fontSize: '0.68rem', backgroundColor: 'rgba(56, 189, 248, 0.15)', color: '#7dd3fc', border: '1px solid rgba(56, 189, 248, 0.35)', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
-                    {labelOf(currentPhase)}
-                  </span>
-                </div>
-                <p style={{ fontSize: '0.72rem', color: 'var(--text-soft)', margin: 0, lineHeight: '1.4' }}>
-                  {activePlayer === 'player'
-                    ? (gameState?.attackersDeclared && !sandboxMode
-                      ? "Attackers are declared. Cast an instant now if you want to, then let the AI block and resolve damage."
-                      : normalizeStep(currentPhase) === 'beginCombat' && !sandboxMode
-                        ? "Beginning of combat — the last moment to crew a Vehicle or animate a land before attackers are declared. Next Step opens the declaration."
-                        : "Choose your attackers: click a creature and choose Attack to mark it, then Confirm. Nothing taps and no attack trigger fires until you confirm (CR 508.1).")
-                    /* 4A (§6.3) — at two seats every attacker is aimed at you
-                       and this is the only thing to say. At a pod it may be
-                       aimed at somebody else entirely, and telling you to
-                       block it would be telling you to break CR 509.1a. */
-                    : (!podTable || combatWindow.attacked.includes('player'))
-                      ? "The AI is attacking! Click one of your creatures, choose Block…, then click the attacker it blocks."
-                      : combatWindow.attacked.length === 0
-                        ? `${getOpponent(personaFor(activePlayer)).short} is in combat.`
-                        : `${getOpponent(personaFor(activePlayer)).short} is attacking ${combatWindow.attacked.map(seat => seatShortIn(gameState, seat)).join(', ')} — nothing is aimed at you, so there is nothing for you to block.`}
-                </p>
-                
-                {/* Action buttons list */}
-                <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
-                  {activePlayer === 'player' ? (
-                    gameState?.attackersDeclared && !sandboxMode ? (
-                      <span style={{
-                        fontSize: '0.68rem', fontWeight: 700, color: '#fca5a5',
-                        border: '1px solid rgba(239, 68, 68, 0.35)', borderRadius: '8px', padding: '5px 10px'
-                      }}>
-                        Attackers declared — {(gameState?.playerBattlefield || []).filter(c => c.attacking).length} attacking
-                      </span>
-                    ) : normalizeStep(currentPhase) !== 'declareAttackers' && !sandboxMode ? (
-                      // beginCombat: the buttons would only be refused here
-                      // (0.7.15 ZK's step gate); say what the step is for instead.
-                      <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-secondary)', padding: '5px 0' }}>
-                        Attackers are declared in the next step.
-                      </span>
-                    ) : (
-                      <>
-                        {/* 0.7.20 ZC — the declaration is one action: the marked
-                            set, confirmed. With nothing marked this is "no
-                            attackers", which is also a declaration (CR 508.1). */}
-                        <button
-                          onClick={() => handleConfirmAttackers('player')}
-                          id="btn-confirm-attackers"
-                          style={{
-                            background: 'linear-gradient(135deg, #ef4444, #dc2626)',
-                            border: 'none',
-                            color: 'white',
-                            borderRadius: '8px',
-                            padding: '6px 12px',
-                            fontSize: '0.7rem',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            boxShadow: '0 0 10px rgba(239, 68, 68, 0.3)'
-                          }}
-                        >
-                          <Swords size={12} />
-                          {(() => {
-                            const n = (gameState?.playerBattlefield || []).filter(c => c.proposedAttack && !c.attacking).length;
-                            return n > 0 ? `Confirm Attackers (${n})` : 'No Attackers';
-                          })()}
-                        </button>
-
-                        {(() => {
-                          // EDHREC cluster 121 — offered while the marked,
-                          // unbanded attackers could be a band.
-                          const { ids, problem } = proposedBandCandidates(gameState, 'player');
-                          return ids.length > 1 && !problem ? (
-                            <button onClick={() => handleBandAttackers('player')} id="btn-band-attackers"
-                              title="Any creatures with banding, and up to one without, attack as a band: blocked as a group, and you divide the blockers' damage among them."
-                              style={{ background: 'rgba(167, 139, 250, 0.14)', border: '1px solid rgba(167, 139, 250, 0.5)', color: '#ddd6fe',
-                                borderRadius: '8px', padding: '6px 12px', fontSize: '0.7rem', fontWeight: 700, cursor: 'pointer' }}>
-                              Band ({ids.length})
-                            </button>
-                          ) : null;
-                        })()}
-                        <button
-                          onClick={() => handleDeclareAllAttackers('player')}
-                          id="btn-attack-all"
-                          style={{
-                            background: 'rgba(239, 68, 68, 0.12)',
-                            border: '1px solid rgba(239, 68, 68, 0.4)',
-                            color: '#fca5a5',
-                            borderRadius: '8px',
-                            padding: '6px 12px',
-                            fontSize: '0.7rem',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px'
-                          }}
-                        >
-                          <Swords size={12} />
-                          Attack with Everything
-                        </button>
-
-                        <button
-                          onClick={() => handleClearAttackers('player')}
-                          style={{
-                            background: 'rgba(255, 255, 255, 0.05)',
-                            border: '1px solid rgba(255, 255, 255, 0.1)',
-                            color: 'var(--text-primary)',
-                            borderRadius: '8px',
-                            padding: '6px 12px',
-                            fontSize: '0.7rem',
-                            fontWeight: 700,
-                            cursor: 'pointer'
-                          }}
-                        >
-                          Clear Marks
-                        </button>
-
-                        {/* §6.4, corrected in the wave-4 fix pass — the way
-                            OUT of "same target for the rest of this
-                            declaration". The modal's tick makes later Swords
-                            clicks take the remembered seat silently; the
-                            comment that promised a per-card chevron to
-                            re-open the modal described a control that was
-                            never built (the card art is 5A's file). This is
-                            the control: it drops the tick, so the next mark
-                            asks again, and it keeps the remembered defender
-                            for the compelled creatures CR 508.1d hands the
-                            declaration. Pod-only — at two seats the tick is
-                            never offered, so it never renders. */}
-                        {podTable && attackDefault?.sticky && (
-                          <button
-                            id="btn-attack-retarget"
-                            onClick={() => setAttackDefault(prev => (prev ? { ...prev, sticky: false } : prev))}
-                            title={`Marks are going at ${seatShortIn(gameState, attackDefault.defender)} — ask again for the next one.`}
-                            style={{
-                              background: 'rgba(255, 255, 255, 0.05)',
-                              border: '1px solid rgba(255, 255, 255, 0.1)',
-                              color: 'var(--text-primary)',
-                              borderRadius: '8px',
-                              padding: '6px 12px',
-                              fontSize: '0.7rem',
-                              fontWeight: 700,
-                              cursor: 'pointer'
-                            }}
-                          >
-                            Change Target
-                          </button>
-                        )}
-                      </>
-                    )
-                  ) : (
-                    <>
-                      <button
-                        onClick={() => handleDeclareAllAttackers('ai')}
-                        style={{
-                          background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                          border: 'none',
-                          color: 'white',
-                          borderRadius: '8px',
-                          padding: '6px 12px',
-                          fontSize: '0.7rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px'
-                        }}
-                      >
-                        <Swords size={12} />
-                        AI Attack All
-                      </button>
-
-                      <button
-                        onClick={() => handleClearAttackers('ai')}
-                        style={{
-                          background: 'rgba(255, 255, 255, 0.05)',
-                          border: '1px solid rgba(255, 255, 255, 0.1)',
-                          color: 'var(--text-primary)',
-                          borderRadius: '8px',
-                          padding: '6px 12px',
-                          fontSize: '0.7rem',
-                          fontWeight: 700,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Clear AI Attackers
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Right side: Combat engine & AI blocker resolution */}
-              <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-                borderLeft: '1px solid rgba(255, 255, 255, 0.08)',
-                paddingLeft: '16px',
-                height: '100%'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Shield size={12} style={{ color: '#3b82f6' }} />
-                  <span style={{ fontSize: '0.65rem', fontWeight: 800, color: 'white', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                    Combat Operations
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {(activePlayer === 'player' || !!blockWaitSeat) && (
-                    <button
-                      // 4A (§6.3, CR 509.1a) — the AI seat whose blocks
-                      // window is open, in APNAP order (`blockWindowOf`);
-                      // at two seats that is always `ai`, as before.
-                      //
-                      // Wave-4 fix pass — two corrections. (1) Away from the
-                      // classic two-seat table the fallback is a NO-OP rather
-                      // than a hard-coded `ai` (`classicAiBlockerSeat`, whose
-                      // round-3 correction is written out beside it):
-                      // pressing it once every attacked seat had declared
-                      // re-ran `ai`'s assignment outside its own window, and
-                      // at a pod worn down to two survivors it re-ran a seat
-                      // that had left the game.
-                      // (2) It is also offered while an AI seat's window is
-                      // open on somebody ELSE's turn, so a human who is one
-                      // of the attacked seats has a manual way past a seat
-                      // whose automatic declaration has not fired. Neither
-                      // is visible at two seats: there the render condition
-                      // is `activePlayer === 'player'` exactly as before
-                      // (`blockWaitSeat` is null) and the seat is `ai`.
-                      onClick={() => {
-                        const seat = combatWindow.pendingSeat && seatIsAi(gameState, combatWindow.pendingSeat)
-                          ? combatWindow.pendingSeat
-                          : classicAiBlockerSeat;
-                        if (seat) handleAiDeclareBlockers({ seat });
-                        else toast('No AI seat has blockers to declare right now.', 'info');
-                      }}
-                      style={{
-                        background: 'linear-gradient(135deg, #2563eb, #1d4ed8)',
-                        border: 'none',
-                        color: 'white',
-                        borderRadius: '6px',
-                        padding: '5px 10px',
-                        fontSize: '0.68rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '4px',
-                        boxShadow: '0 0 8px rgba(37, 99, 235, 0.25)'
-                      }}
-                    >
-                      <Shield size={11} />
-                      AI Declare Blockers
-                    </button>
-                  )}
-
-                  <button
-                    onClick={() => (blockConfirmSeat
-                      ? handleConfirmBlocks(blockConfirmSeat)
-                      : handleResolveCombatDamage())}
-                    disabled={!!blockWaitSeat || (!sandboxMode && !blockConfirmSeat && (gameState.priorityPlayer !== 'player' || !!gameState.stack?.length))}
-                    title={blockWaitSeat
-                      ? `Waiting on ${seatShortIn(gameState, blockWaitSeat)} to declare blockers.`
-                      : blockConfirmSeat
-                        ? 'Lock in your blocks so the rest of the table can declare.'
-                        : undefined}
-                    style={{
-                      background: 'linear-gradient(135deg, #10b981, #059669)',
-                      border: 'none',
-                      color: 'white',
-                      borderRadius: '6px',
-                      padding: '5px 10px',
-                      fontSize: '0.68rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '4px',
-                      boxShadow: '0 0 8px rgba(16, 185, 129, 0.25)'
-                    }}
-                  >
-                    <Sparkles size={11} />
-                    {blockConfirmSeat ? 'Confirm Blocks' : sandboxMode ? 'Resolve Damage & Clash' : 'Pass to Damage'}
-                  </button>
-                </div>
-
-                <div style={{ fontSize: '0.52rem', color: 'var(--text-muted)', fontStyle: 'italic', textAlign: 'center', lineHeight: '1.2' }}>
-                  ⚔️ Damage reduces life & sends dead cards to the Graveyard!
-                </div>
-              </div>
-            </div>
+            /* 0.51.0 — the combat bar: one 40px row in every combat step
+               (combatBarModel.js / CombatBar.jsx). It replaced the two-column
+               combat dashboard, whose height made the lanes jump at every
+               combat and which offered every control in every step. */
+            <CombatBar model={combatBar} onAction={handleCombatBarAction} />
           ) : (
             /* Standard Battlefield Holographic Divider */
             <div style={{

@@ -362,6 +362,93 @@ h1, h2, h3, h4, h5, h6 {
   cursor: not-allowed;
 }
 
+/* 0.51.0 — the combat bar (CombatBar.jsx): ONE 40px row in every combat
+   step and tone, so the lanes never jump between steps and the attack and
+   block arrows stay where the cards are. `--slim` (nothing to press) changes
+   colours only, never the height. */
+.combat-bar {
+  --combat-accent: var(--ui-border-strong);
+  --combat-title: var(--text-heading);
+  --combat-fill: var(--button-fill);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  box-sizing: border-box;
+  margin: 6px 0;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--ui-border);
+  border-left: 3px solid var(--combat-accent);
+  border-radius: 12px;
+  background: var(--panel-bg);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+  overflow: hidden;
+  font-family: 'Outfit', sans-serif;
+}
+.combat-bar--attack { --combat-accent: #ef4444; --combat-title: #fca5a5; --combat-fill: linear-gradient(135deg, #ef4444, #dc2626); border-color: rgba(239, 68, 68, 0.45); }
+.combat-bar--defend { --combat-accent: #3b82f6; --combat-title: #93c5fd; --combat-fill: linear-gradient(135deg, #3b82f6, #2563eb); border-color: rgba(59, 130, 246, 0.5); }
+.combat-bar--watch { --combat-accent: var(--ui-border-strong); }
+.combat-bar--sandbox { --combat-accent: #f59e0b; --combat-title: #fcd34d; --combat-fill: linear-gradient(135deg, #f59e0b, #d97706); border-color: rgba(245, 158, 11, 0.45); }
+.combat-bar--slim { background: transparent; box-shadow: none; border-color: var(--ui-border); }
+.combat-bar__icon { flex-shrink: 0; color: var(--combat-accent); }
+.combat-bar__title {
+  flex: 0 1 auto;
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--combat-title);
+}
+.combat-bar__hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.74rem;
+  color: var(--text-soft);
+}
+.combat-bar__actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.combat-bar__btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, filter 0.15s ease;
+}
+.combat-bar__btn:hover { background: rgba(255, 255, 255, 0.1); border-color: var(--ui-border-strong); }
+.combat-bar__btn--primary {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: var(--combat-fill);
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.combat-bar__btn--primary:hover { background: var(--combat-fill); filter: brightness(1.1); border-color: rgba(255, 255, 255, 0.35); }
+.combat-bar__btn--quiet { background: transparent; border-color: transparent; color: var(--text-secondary); font-weight: 600; }
+.combat-bar__btn--quiet:hover { background: rgba(255, 255, 255, 0.06); color: var(--text-primary); }
+.combat-bar__btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.combat-bar__kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--ui-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.58rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.04);
+}
+
 /* Grid & Tabletop Arena Layout Helpers */
 .tabletop-grid {
   display: grid;
