@@ -31,7 +31,9 @@
 // 0.51.0 — fix pass 2 (the final review's tells and races):
 //
 //   B3 an empty hand and NO permanent passes with no thinking state and no
-//      line; B3b an empty hand and a TAPPED Mountain is shown deciding — a
+//      line; B2b the same not-asked window before any real decision this
+//      match draws from the model's latencies remembered across matches
+//      (ai_model_latency_v1); B3b an empty hand and a TAPPED Mountain is shown deciding — a
 //      tapped-out board can hide a face-down card or a library-top play;
 //   P  the latencies POOL: an own turn asked once (STUB_MS), then the
 //      human's turn, where a response window the seat is not asked in is
@@ -161,7 +163,12 @@ const allLogs = [];
  * nothing moving with an AI seat holding priority. Returns the board's log, the
  * thinking spans, the poker-face capture entries and the time taken.
  */
-const runBoard = async (label, spec, { done, acts = [], timeout = 90000, stallMs = 8000 } = {}) => {
+const runBoard = async (label, spec, { done, acts = [], timeout = 90000, stallMs = 8000, bank = null } = {}) => {
+  // 0.51.0 — every board is a fresh table: no model latencies remembered from
+  // an earlier board or run (`ai_model_latency_v1`), unless the leg seeds
+  // some (`bank`: ms for the AI seat's provider|model|endpoint).
+  await cdp.evaluate(`localStorage.removeItem('ai_model_latency_v1');const bank=${JSON.stringify(bank)};
+    if(bank){const c=JSON.parse(localStorage.getItem('ai_config')||'{}');localStorage.setItem('ai_model_latency_v1',JSON.stringify({[[c.provider||'',c.model||'',c.baseUrl||''].join('|')]:bank}));}return true;`);
   const cap0 = await captureNow();
   await startSampler();
   // Loaded with decisions live: the seat decides as soon as the board lands
@@ -347,6 +354,19 @@ try {
   await shot('03-not-asked-considering-log');
   console.log(`PASS B2: nothing castable, cards in hand — not asked, considered ${span.ms} ms (drawn ${faceB2.ms}), "AI passes priority." logged.`);
 
+  // B2b — 0.51.0: the same board on a table that has seen no real decision
+  // yet, but whose model's latencies were remembered from earlier matches:
+  // the first pause draws from them, not from the 1.5–4.5 s guess.
+  stub.requests.length = 0;
+  const remembered = [7000, 7400, 7800];
+  r = await runBoard('B2b', humanTurn('poker-face-b2b', { hand: ['Meteor Golem'], battlefield: ['Mountain', 'Mountain'] }), { done: bearsDone(), acts: [castBears], bank: remembered, stallMs: 15000 });
+  span = responseSpans(r)[0];
+  const faceB2b = r.faces.find(e => e.window === 'response');
+  assert.equal(stub.requests.length, 0, `B2b: the model is not asked (${JSON.stringify(stub.requests)})`);
+  assert.ok(faceB2b && inRange(faceB2b.ms, remembered, [0, 0]), `B2b: the pause draws from the remembered latencies (${JSON.stringify(r.faces)})`);
+  assert.ok(span?.considering && near(span.ms, faceB2b.ms), `B2b: considered for the drawn pause (${JSON.stringify(r.spans)})`);
+  console.log(`PASS B2b: no real decision yet this match — the pause drew ${faceB2b.ms} ms from the model's remembered latencies.`);
+
   // B3 — an empty hand and no permanent at all: visibly nothing, so nothing to hide.
   r = await runBoard('B3', humanTurn('poker-face-b3', { hand: [], battlefield: [] }), { done: bearsDone(), acts: [castBears] });
   assert.equal(responseSpans(r).length, 0, `B3: no thinking state (${JSON.stringify(r.spans)})`);
@@ -485,6 +505,10 @@ try {
     player: { library: lib('Forest'), battlefield: ['Forest'] },
     ai: { library: lib('Forest'), hand: ['Grizzly Bears'], battlefield: ['Forest', 'Forest'] },
     ai2: { library: lib('Mountain'), hand: ['Meteor Golem'], battlefield: ['Mountain', 'Mountain'] } };
+  // 0.51.0 — the model's remembered latencies are set to a few seconds, so
+  // AI2's first pause (no real decision on this board) outlasts the wake-up's
+  // beat whatever the earlier legs left behind.
+  await cdp.evaluate(`const c=JSON.parse(localStorage.getItem('ai_config')||'{}');localStorage.setItem('ai_model_latency_v1',JSON.stringify({[[c.provider||'',c.model||'',c.baseUrl||''].join('|')]:[3000,3400,3800]}));return true;`);
   const cap0 = await captureNow();
   await cdp.evaluate('window.__chuckle.do.holdAi(true);');
   await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(pod)});`);
