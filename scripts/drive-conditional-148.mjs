@@ -37,7 +37,7 @@ const shown=async name=>{
  await cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:5,y:5});
  return read;
 };
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve|cannot read/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve|cannot read/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 try{
  await cdp.send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');

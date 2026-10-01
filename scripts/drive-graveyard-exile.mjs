@@ -114,6 +114,6 @@ try {
   assert.ok(turnLog.some(l => /AI activates "Deathrite Shaman"/.test(l)), 'the AI activated the Shaman:\n' + turnLog.join('\n'));
   assert.ok(turnLog.some(l => /\[Resolve\] "Deathrite Shaman": AI exiles "(Grizzly Bears|Lightning Bolt)" from (?:the player|PLAYER)'s graveyard/.test(l)), 'from the human\'s graveyard:\n' + turnLog.join('\n'));
   assert.ok(s.playerExile.length === 1 && (s.aiLife === 42 || s.playerLife === 38), 'the rider landed');
-  assert.ok(!turnLog.some(l => /\[Enactor\]|\[Validator\]/.test(l)), 'no fallback, no refusal:\n' + turnLog.filter(l => /\[Enactor\]|\[Validator\]/.test(l)).join('\n'));
+  assert.ok(!turnLog.some(l => /\[Enactor\]|\[Validator\]/.test(l)) && !(s.devRefusals||[]).length, 'no fallback, no refusal:\n' + [...turnLog.filter(l => /\[Enactor\]|\[Validator\]/.test(l)), ...(s.devRefusals||[])].join('\n'));
   console.log("PASS: the practice seat's Deathrite Shaman aims at the human's graveyard on its own turn and the rider lands.");
 } finally { cdp.close(); }

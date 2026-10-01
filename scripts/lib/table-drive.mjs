@@ -39,7 +39,7 @@ export const openTable = async ({ scenario, fixtures }) => {
     else if (p?.kind === 'zoneTarget') await act(`zoneTarget(${JSON.stringify(name)})`);
     else await act(`target(${JSON.stringify(name)},${JSON.stringify(side)})`);
   };
-  const noFallback = s => assert.ok(!s.logHistory.some(l => /\[Enactor\]|\[Validator\]|Could not resolve/.test(l)), 'no fallback, no refusal');
+  const noFallback = s => assert.ok(!s.logHistory.some(l => /\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length, 'no fallback, no refusal');
   const close = async () => { await cdp.evaluate('window.__chuckle?.do?.holdAi(false);').catch(() => {}); cdp.close(); await sleep(10); };
   return { base, cdp, raw, act, load, progress, prompt, aimAt, noFallback, close, sleep };
 };

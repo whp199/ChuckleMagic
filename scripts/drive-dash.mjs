@@ -105,6 +105,6 @@ try {
   assert.ok(turnLog.some(l => /\[Trigger\] "Ragavan, Nimble Pilferer": AI exiles the top card of .*'s library/.test(l)), 'it connected and the trigger resolved at the rung:\n' + turnLog.join('\n'));
   assert.ok(turnLog.some(l => /\[Dash\] "Ragavan, Nimble Pilferer" returns to its owner's hand/.test(l)), 'and it returned at the end step');
   assert.ok(!ragavan(s, 'ai') && s.aiHand.some(c => c.name === RAGAVAN));
-  assert.ok(!turnLog.some(l => /\[Enactor\]|\[Validator\]/.test(l)), 'no fallback, no refusal:\n' + turnLog.filter(l => /\[Enactor\]|\[Validator\]/.test(l)).join('\n'));
+  assert.ok(!turnLog.some(l => /\[Enactor\]|\[Validator\]/.test(l)) && !(s.devRefusals||[]).length, 'no fallback, no refusal:\n' + [...turnLog.filter(l => /\[Enactor\]|\[Validator\]/.test(l)), ...(s.devRefusals||[])].join('\n'));
   console.log('PASS: the practice seat dashes Ragavan on its own turn, attacks, exiles the damaged player\'s top card, and takes Ragavan back at its end step.');
 } finally { cdp.close(); }

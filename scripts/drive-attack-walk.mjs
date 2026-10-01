@@ -54,10 +54,10 @@ try {
   const since = before.since;
   let s;
   await cdp.until(`return window.__chuckle.state.logHistory.some(l => /^AI moves to combat to attack\\.$/.test(l));`, 15000, 'the walk to combat');
-  await cdp.until(`const s=window.__chuckle.state;return s.ai2Life < 40 || s.logHistory.some(l=>/\\[Validator\\]/.test(l));`, 60000, 'combat damage to Liliana');
+  await cdp.until(`const s=window.__chuckle.state;return s.ai2Life < 40 || (s.devRefusals||[]).length>0;`, 60000, 'combat damage to Liliana');
   s = await state();
   const turnLog = await lines(since);
-  assert.ok(!turnLog.some(l => /\[Validator\]/.test(l)), 'no refusal:\n' + turnLog.filter(l => /\[Validator\]/.test(l)).join('\n'));
+  assert.ok(!(s.devRefusals||[]).length, 'no refusal:\n' + (s.devRefusals||[]).join('\n'));
   assert.ok(turnLog.some(l => /AI entering BEGINCOMBAT Phase/.test(l)) && turnLog.some(l => /AI entering DECLAREATTACKERS Phase/i.test(l) || /declares attackers/.test(l)), 'the table walked through combat:\n' + turnLog.join('\n'));
   assert.ok(turnLog.some(l => /Combat: AI declares attackers: "Grizzly Bears" → attacking AI2/.test(l)), 'the Bears attacked Liliana:\n' + turnLog.join('\n'));
   assert.equal(s.ai2Life, 38, 'Liliana took 2');
@@ -68,7 +68,7 @@ try {
   const before2 = await loadAndDeclare({ phase: 'main2' });
   assert.equal(before2.phase, 'main2');
   const since2 = before2.since;
-  await cdp.until(`return window.__chuckle.state.logHistory.some(l => /\\[Validator\\] Rejected AI action: DECLARE_ATTACK/.test(l));`, 30000, 'the main-2 refusal');
+  await cdp.until(`return (window.__chuckle.state.devRefusals||[]).some(l => /\\[Validator\\] Rejected AI action: DECLARE_ATTACK/.test(l));`, 30000, 'the main-2 refusal');
   const log2 = await lines(since2);
   assert.ok(!log2.some(l => /moves to combat/.test(l)), 'no walk from main 2');
   console.log('PASS: a declaration from the second main phase is refused, not walked.');

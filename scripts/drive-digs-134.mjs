@@ -22,7 +22,7 @@ const load=(player,extra={})=>cdp.evaluate(`return await window.__chuckle.do.loa
 const progress=(condition,label,timeout=25000)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.priorityPlayer==='player'&&!p&&!s.pendingZoneTarget&&s.stack.length)window.__chuckle.do.pass();return false;`,timeout,label);
 const many=(name,n)=>Array(n).fill(name);
 const names=cards=>(cards||[]).map(c=>c.name);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const digOpen=(label,stage='slot0')=>progress(`s.pendingResolutionChoice?.resumeKey==='libraryDig'&&s.pendingResolutionChoice.payload.stage===${JSON.stringify(stage)}&&document.getElementById('btn-cost-confirm')`,label);
 // Click cards in the open choice modal by name, then Confirm.
 const pick=async (...cardNames)=>{

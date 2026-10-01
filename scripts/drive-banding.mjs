@@ -28,7 +28,7 @@ const divide=async(pairs)=>{
  await cdp.until("return !document.getElementById('btn-damage-confirm')?.disabled;",5000,'a valid division');
  await cdp.evaluate("document.getElementById('btn-damage-confirm').click();");
 };
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 try{
  let s;
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');

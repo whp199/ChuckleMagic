@@ -207,7 +207,9 @@ describe('a pause can never hold the table', () => {
     const note = between('const noteThinkTime = (seat, kind, ms) => {', '\n  };\n');
     expect(note).toContain('[kind]: withThinkTime(bySeat[kind], ms)');
     // 0.51.0 fix pass 2 — the fixed wait plus a latency from the pooled history
-    expect(CODE).toContain('Math.max(0, realWait) + pokerFaceDelay(pokerFaceHistory(aiSkipRef.current.thinkTimes, seat, kind, modelPeersOf(seat)), pokerFaceFallback({ model }));');
+    // ...and, before any real decision this match, the model's remembered latencies.
+    expect(CODE).toContain('const seen = pokerFaceHistory(aiSkipRef.current.thinkTimes, seat, kind, modelPeersOf(seat));');
+    expect(CODE).toContain('return Math.max(0, realWait) + pokerFaceDelay(history, pokerFaceFallback({ model }));');
     expect(CODE).toContain("return Object.keys(aiSkipRef.current.thinkTimes || {}).filter(s => s !== seat && modelKeyOf(s) === key);");
     expect(CODE).toContain('const aiSkipRef = useRef({ passThrough: {}, counts: {}, noted: null, thinkTimes: {}, faceWaits: {}, refusals: {}, refusalLog: [], thinker: null, health: [] });');
   });

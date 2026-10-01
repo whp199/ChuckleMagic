@@ -20,7 +20,7 @@ const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat
 for(const c of [...await fixture('included-precons'),...await fixture('edhrec-instead-of-graveyard')])storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
 const cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;');
 const load=(extra)=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,...extra})});`);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const settle=(label)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p)return true;if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`,20000,label);
 const bolt=async(name,side)=>{
  await cdp.evaluate("window.__chuckle.do.cast('Lightning Bolt');");

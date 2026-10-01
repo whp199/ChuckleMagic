@@ -23,7 +23,7 @@ const confirmBlocks=async()=>{
  await cdp.until("return [...document.querySelectorAll('button')].some(b=>b.innerText==='Confirm Blocks'&&!b.disabled);",5000,'Confirm Blocks');
  await cdp.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText==='Confirm Blocks').click();");
 };
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 try{
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
 

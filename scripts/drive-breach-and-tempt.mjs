@@ -24,7 +24,7 @@ const onField=(s,name,side='player')=>(s[side+'Battlefield']||[]).find(c=>c.name
 const lands=(s,side)=>(s[side+'Battlefield']||[]).filter(c=>/\bland\b/i.test(c.typeLine)).length;
 const many=(name,n)=>Array(n).fill(name);
 const pick=async ids=>{for(const id of ids)await cdp.evaluate(`document.getElementById(${JSON.stringify('cost-pick-'+id)}).click();`);await cdp.evaluate("document.getElementById('btn-cost-confirm').click();");};
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const offered=()=>cdp.evaluate("return [...document.querySelectorAll('[id^=\"cost-pick-\"]')].map(el=>el.id.replace('cost-pick-',''));");
 try{
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');

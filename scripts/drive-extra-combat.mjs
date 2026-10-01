@@ -30,11 +30,11 @@ try {
   const since = loaded.since;
 
   // The whole turn: two declarations, the additional combat between them, then the next seat's turn.
-  await cdp.until(`const l=window.__chuckle.state.logHistory.slice(${since});return l.some(x=>/^--- Turn \\d+: AI2's Turn ---$/.test(x)) || l.some(x=>/\\[Validator\\]/.test(x));`, 120000, "the turn passing to Liliana");
+  await cdp.until(`const l=window.__chuckle.state.logHistory.slice(${since});return l.some(x=>/^--- Turn \\d+: AI2's Turn ---$/.test(x)) || (window.__chuckle.state.devRefusals||[]).length>0;`, 120000, "the turn passing to Liliana");
   const s = await state();
   const turnLog = s.logHistory.slice(since);
   const show = () => turnLog.join('\n');
-  assert.ok(!turnLog.some(l => /\[Validator\]/.test(l)), 'no refusal:\n' + turnLog.filter(l => /\[Validator\]/.test(l)).join('\n'));
+  assert.ok(!(s.devRefusals||[]).length, 'no refusal:\n' + (s.devRefusals||[]).join('\n'));
   assert.ok(turnLog.some(l => /AI activates "Aggravated Assault"|activates .*Aggravated Assault/i.test(l)), 'the practice seat activated Aggravated Assault:\n' + show());
   assert.ok(turnLog.some(l => /\[Turn\] An additional combat phase followed by an additional main phase is created after this main phase \("Aggravated Assault"\)\./.test(l)), 'the grant is logged:\n' + show());
   assert.ok(turnLog.some(l => /^--- Additional combat phase and main phase \("Aggravated Assault"\) ---$/.test(l)), 'the additional combat began:\n' + show());

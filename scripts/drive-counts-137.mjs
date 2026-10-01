@@ -34,7 +34,7 @@ const onField=(s,name,seat='player')=>(s[seat+'Battlefield']||[]).find(c=>c.name
 const tokens=(s,name,seat='player')=>(s[seat+'Battlefield']||[]).filter(c=>c.isToken&&c.name===name);
 const stats=name=>cdp.evaluate(`const {effectiveStats}=await import('/src/engine/statics.js');const s=window.__chuckle.state;const c=s.playerBattlefield.find(c=>c.name===${JSON.stringify(name)});return c?effectiveStats(s,c):null;`);
 const keyword=(name,kw)=>cdp.evaluate(`const {computeStatics}=await import('/src/engine/statics.js');const {hasKeywordWithStatics}=await import('/src/services/rules.js');const s=window.__chuckle.state;const c=s.playerBattlefield.find(c=>c.name===${JSON.stringify(name)});return !!c&&hasKeywordWithStatics(c,${JSON.stringify(kw)},computeStatics(s));`);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 // A trigger's target is asked as it resolves when it was not announced, so
 // the wait passes priority until the prompt comes.
 const target=async(name,side='player')=>{

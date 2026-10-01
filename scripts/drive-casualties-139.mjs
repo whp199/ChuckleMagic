@@ -34,7 +34,7 @@ const onStack=spell=>cdp.until(`const s=window.__chuckle.state;return s.stack.so
 const field=(s,seat='player')=>s[seat+'Battlefield']||[];
 const named=(s,name,seat='player')=>field(s,seat).filter(c=>c.name===name);
 const tokens=(s,re,seat='player')=>field(s,seat).filter(c=>c.isToken&&re.test(c.name));
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const many=(name,n)=>Array(n).fill(name);
 const clickButton=re=>cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>${re}.test(b.textContent.trim())&&!b.disabled);if(!b)return false;b.click();return true;`,8000,'button '+re);
 try{

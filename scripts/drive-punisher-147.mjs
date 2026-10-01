@@ -33,7 +33,7 @@ const answer=async(note,label)=>{
  await new Promise(r=>setTimeout(r,300));
  return picked&&await cdp.evaluate(`${inModal}const b=bs.find(b=>/^Resolve \\(/.test(b.textContent.trim())&&!b.disabled);if(b)b.click();return !!b;`);
 };
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve|cannot read/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve|cannot read/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const asked="s.pendingResolutionChoice?.resumeKey==='punisher'";
 try{
  await cdp.send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});

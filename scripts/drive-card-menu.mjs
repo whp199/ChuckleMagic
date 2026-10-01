@@ -51,7 +51,7 @@ const noMenu=async(zone,name,seat='player')=>{await clickCard(zone,name,seat);aw
 const closeMenu=async()=>{await cdp.evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));");await cdp.until("return !document.querySelector('[data-cm-card-menu]');",3000,'menu closed');};
 const press=async id=>{await cdp.evaluate(`const b=document.getElementById(${JSON.stringify(id)});if(!b)throw Error('no item '+${JSON.stringify(id)});if(b.disabled)throw Error('item disabled: '+${JSON.stringify(id)});b.click();`);};
 const item=(m,prefix)=>m.items.find(i=>i.id.startsWith(prefix));
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 try{
  await cdp.send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});
  await openApp(cdp,withCards(storageFor(false)));await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');

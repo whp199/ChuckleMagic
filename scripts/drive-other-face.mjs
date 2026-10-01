@@ -24,7 +24,7 @@ const progress=(condition,label,timeout=25000)=>cdp.until(`const s=window.__chuc
 const finish=()=>progress('!s.stack.length&&!p&&!s.pendingZoneTarget','resolved stack');
 const names=cards=>(cards||[]).map(c=>c.name).sort();
 const many=(name,n)=>Array(n).fill(name);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const faceButtons=()=>cdp.evaluate("return [...document.querySelectorAll('[id^=\"btn-split-face-\"]')].map(b=>[b.id,b.textContent.trim().slice(0,70)]);");
 const RIDER='Murderous Rider // Swift End',BIRGI='Birgi, God of Storytelling // Harnfel, Horn of Bounty',MIDGAR='Midgar, City of Mako // Reactor Raid',BORROWER='Brazen Borrower // Petty Theft';
 try{

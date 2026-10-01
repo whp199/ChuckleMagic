@@ -294,6 +294,26 @@ export const pokerFaceHistory = (thinkTimes, seat, kind, peers = []) => {
 };
 
 /**
+ * 0.51.0 — the model latencies a seat's first pauses of a match draw from.
+ * Within a match the table's own real decisions are the history; before the
+ * first of them, a guessed range would stand out against the model's real
+ * pace, so the real latencies are also kept across matches, per provider,
+ * model and endpoint, in this browser's storage (nothing leaves the machine).
+ */
+export const LATENCY_BANK_KEY = 'ai_model_latency_v1';
+export const LATENCY_BANK_SIZE = 24;
+const bankOf = (storage) => {
+  try { const all = JSON.parse(storage?.getItem?.(LATENCY_BANK_KEY) || '{}'); return all && typeof all === 'object' && !Array.isArray(all) ? all : {}; } catch { return {}; }
+};
+export const readLatencyBank = (storage, modelKey) => durationsOf(bankOf(storage)[modelKey]);
+export const writeLatencyBank = (storage, modelKey, ms) => {
+  if (!modelKey || !Number.isFinite(ms) || ms < 0) return;
+  const all = bankOf(storage);
+  all[modelKey] = [...durationsOf(all[modelKey]), Math.round(ms)].slice(-LATENCY_BANK_SIZE);
+  try { storage?.setItem?.(LATENCY_BANK_KEY, JSON.stringify(all)); } catch { /* storage blocked: the match's own history still serves */ }
+};
+
+/**
  * The pause when no real decision has been seen yet: what the seat's real
  * path waits with the thinking state up (`realWait` — the decision stagger
  * on its own turn; nothing in a response window, whose pre-delay the caller

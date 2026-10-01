@@ -22,7 +22,7 @@ const progress=(condition,label,timeout=25000)=>cdp.until(`const s=window.__chuc
 const finish=()=>progress('!s.stack.length&&!p&&!s.pendingZoneTarget&&!s.pendingKeepSacrifice&&!s.pendingResolutionChoice','resolved stack');
 const onField=(s,name,side='player')=>(s[side+'Battlefield']||[]).find(c=>c.name===name);
 const pick=async ids=>{for(const id of ids)await cdp.evaluate(`document.getElementById(${JSON.stringify('cost-pick-'+id)}).click();`);await cdp.evaluate("document.getElementById('btn-cost-confirm').click();");};
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const ai={battlefield:['Llanowar Elves','Serra Angel',{name:'Jace Beleren',counters:{loyalty:3}}],library:base.ai.library};
 try{
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');

@@ -24,7 +24,7 @@ const progress=(condition,label,timeout=25000)=>cdp.until(`const s=window.__chuc
 const finish=()=>progress('!s.stack.length&&!p&&!s.pendingZoneTarget','resolved stack');
 const many=(name,n)=>Array(n).fill(name);
 const onField=(s,name)=>['player','ai','ai2','ai3'].flatMap(p=>s[p+'Battlefield']||[]).find(c=>c.name===name);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const KEEPER='Bloodline Keeper // Lord of Lineage';
 // Activate the named permanent's ability whose text matches; the picker opens when it has several.
 const activate=async (name,textRe)=>{

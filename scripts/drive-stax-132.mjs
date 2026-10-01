@@ -28,7 +28,7 @@ const cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;')
 const load=(player,extra={})=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,...extra,player:{...base.player,...player}})});`);
 const progress=(condition,label,timeout=25000)=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(s.priorityPlayer==='player'&&!p&&!s.pendingZoneTarget&&s.stack.length)window.__chuckle.do.pass();return false;`,timeout,label);
 const many=(name,n)=>Array(n).fill(name);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const bodyText=()=>cdp.evaluate('return document.body.innerText;');
 // The card menu (lib from drive-card-menu.mjs).
 const idOf=(name,seat='player')=>cdp.evaluate(`return window.__chuckle.state[${JSON.stringify(seat+'Battlefield')}].find(c=>c.name===${JSON.stringify(name)})?.instanceId;`);

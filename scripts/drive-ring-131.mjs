@@ -30,7 +30,7 @@ const ring=(seat='player')=>cdp.evaluate(`return window.__chuckle.do.ring(${JSON
 const emblem=(controller,tempted)=>({id:'ring_'+controller,controller,kind:'theRing',name:'The Ring',tempted});
 const onField=(s,seat,name)=>s[(seat==='player'?'player':seat)+'Battlefield'].find(c=>c.name===name);
 const many=(name,n)=>Array(n).fill(name);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const pickInModal=async name=>{
  await cdp.until(`return !!document.querySelector('[role=button][aria-label=${JSON.stringify(name)}]');`,5000,'the '+name+' choice');
  await cdp.evaluate(`document.querySelector('[role=button][aria-label=${JSON.stringify(name)}]').click();`);

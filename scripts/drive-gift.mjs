@@ -142,6 +142,6 @@ try {
   const aiGift = turnLog.find(l => /\[Gift\] "Into the Flood Maw": AI promised (PLAYER|AI3) a gift/.test(l));
   assert.ok(aiGift, 'the practice seat promised its gift to a seat that does not control the Study:\n' + turnLog.join('\n'));
   assert.deepEqual(s.ai2Battlefield.map(c => c.name), [], 'the Study was bounced');
-  assert.ok(!turnLog.some(l => /\[Enactor\]|\[Validator\]/.test(l)), 'no fallback, no refusal:\n' + turnLog.filter(l => /\[Enactor\]|\[Validator\]/.test(l)).join('\n'));
+  assert.ok(!turnLog.some(l => /\[Enactor\]|\[Validator\]/.test(l)) && !(s.devRefusals||[]).length, 'no fallback, no refusal:\n' + [...turnLog.filter(l => /\[Enactor\]|\[Validator\]/.test(l)), ...(s.devRefusals||[])].join('\n'));
   console.log(`PASS: the practice seat casts Into the Flood Maw with its own promise (${aiGift.match(/promised (\w+)/)[1]}) and bounces the Sol Ring.`);
 } finally { cdp.close(); }

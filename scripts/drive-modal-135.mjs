@@ -26,7 +26,7 @@ const finish=()=>progress('!s.stack.length&&!p&&!s.pendingZoneTarget','resolved 
 const prompt=()=>cdp.evaluate('return window.__chuckle.do.prompt();');
 const many=(name,n)=>Array(n).fill(name);
 const names=cards=>(cards||[]).map(c=>c.name);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const castWithModes=async (name,modes,targets=[])=>{
  await cdp.evaluate(`window.__chuckle.do.cast(${JSON.stringify(name)});`);
  await cdp.until("return window.__chuckle.do.prompt()?.kind==='castModalChoice';",5000,'the mode chooser');

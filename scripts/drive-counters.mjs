@@ -23,7 +23,7 @@ const finish=()=>progress('!s.stack.length&&!p','resolved stack');
 const pickAbility=async(name,re)=>{await cdp.evaluate(`window.__chuckle.do.activate(${JSON.stringify(name)});`);
  await cdp.until(`const p=window.__chuckle.do.prompt();if(p?.kind==='abilityPicker'){const b=[...document.querySelectorAll('[id^="btn-ability-"]')].find(b=>${re}.test(b.textContent));if(!b)throw Error('ability button missing');b.click();return true;}return window.__chuckle.state.stack.length>0||(p&&p.kind!=='abilityPicker');`,10000,'the ability picker');};
 const onField=(s,name)=>s.playerBattlefield.find(c=>c.name===name);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 try{
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
 

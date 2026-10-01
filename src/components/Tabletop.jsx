@@ -158,7 +158,7 @@ import { publiclyCouldAct, pokerFaceDelay, pokerFaceFallback, withThinkTime } fr
 // other kind, then the seats running the same model); the window as the
 // table sees it; when the queue's wake-up must wait; and refusals kept
 // private (the seat's next prompt and the capture, never the public log).
-import { pokerFaceHistory } from '../services/aiTurnSkip';
+import { pokerFaceHistory, readLatencyBank, writeLatencyBank } from '../services/aiTurnSkip';
 import { publicResponseWindow, queueResumeWaits } from '../services/tableSeats';
 import { responseDryRun, refusedOnly, refusalNote, droppedTapsNote } from '../engine/tapPlan';
 import { readPokerFace, writePokerFace } from './pokerFaceStore';
@@ -1586,7 +1586,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // from production builds by the DEV guard.
     // Merged, not replaced — `__chuckle.do` (the 0.4.2 Y2b action API) is
     // installed by its own effect and must survive every state tick.
-    if (import.meta.env.DEV) window.__chuckle = { ...(window.__chuckle || {}), state: gameState };
+    // 0.51.0 — refusals left the public log (they named hidden cards); the
+    // drivers' "no refusal" checks read this board's private refusal lines
+    // off the mirror instead (`devRefusals`, a copy only while there are any,
+    // so the mirror keeps the state's identity in the usual case).
+    if (import.meta.env.DEV) {
+      const refused = aiSkipRef.current?.refusalLog || [];
+      window.__chuckle = { ...(window.__chuckle || {}), state: refused.length ? { ...gameState, devRefusals: [...refused] } : gameState };
+    }
     // Debug capture: one entry per state transition, plus whatever new game-log
     // lines came with it. Enough to replay a stuck game without the player
     // having to read their own console.
@@ -1997,6 +2004,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const noteThinkTime = (seat, kind, ms) => {
     const bySeat = aiSkipRef.current.thinkTimes[seat] || {};
     aiSkipRef.current.thinkTimes = { ...aiSkipRef.current.thinkTimes, [seat]: { ...bySeat, [kind]: withThinkTime(bySeat[kind], ms) } };
+    // 0.51.0 — remembered across matches too, for the next match's first pauses.
+    if (seatHasModel(seat)) writeLatencyBank(localStorage, modelKeyOf(seat), ms);
   };
   // How long a skipped window of `kind` holds the thinking state for `seat`:
   // one of its own real durations, else what its real path would wait.
@@ -2013,8 +2022,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const key = modelKeyOf(seat);
     return Object.keys(aiSkipRef.current.thinkTimes || {}).filter(s => s !== seat && modelKeyOf(s) === key);
   };
-  const pokerFaceMs = (seat, kind, { model = seatHasModel(seat), realWait = 0 } = {}) =>
-    Math.max(0, realWait) + pokerFaceDelay(pokerFaceHistory(aiSkipRef.current.thinkTimes, seat, kind, modelPeersOf(seat)), pokerFaceFallback({ model }));
+  // 0.51.0 — before any real decision this match, the model's remembered
+  // latencies (`readLatencyBank`), and only then a guess.
+  const pokerFaceMs = (seat, kind, { model = seatHasModel(seat), realWait = 0 } = {}) => {
+    const seen = pokerFaceHistory(aiSkipRef.current.thinkTimes, seat, kind, modelPeersOf(seat));
+    const history = seen.length || !model ? seen : readLatencyBank(localStorage, modelKeyOf(seat));
+    return Math.max(0, realWait) + pokerFaceDelay(history, pokerFaceFallback({ model }));
+  };
   // 0.51.0 — fix pass 2: THE THINKING FLAG HAS AN OWNER. Every decision that
   // raises it (a response run, a poker-face pause, an own-turn decision)
   // holds the token `raiseThinking` returns, and its stand-down lowers the

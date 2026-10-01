@@ -22,7 +22,7 @@ const clickButton=async(re,label)=>{
  await cdp.until(`return [...document.querySelectorAll('button')].some(b=>${re}.test(b.innerText.trim()));`,8000,label);
  await cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>${re}.test(b.innerText.trim())).click();`);
 };
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 try{
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
 

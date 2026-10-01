@@ -24,7 +24,7 @@ const walk=(condition,label,timeout=60000)=>cdp.until(`const s=window.__chuckle.
 const many=(name,n)=>Array(n).fill(name);
 const names=cards=>(cards||[]).map(c=>c.name).sort();
 const tokens=(s,side)=>(s[side+'Battlefield']||[]).filter(c=>c.isToken);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 try{
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
  await cdp.evaluate('window.__chuckle.do.holdAi(true);');

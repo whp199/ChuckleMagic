@@ -24,7 +24,7 @@ const aimAtAi=async()=>{
  if(p?.kind==='castModalChoice')await cdp.evaluate('window.__chuckle.do.chooseModes(1);');
  else if(p?.kind==='zoneTarget')await cdp.evaluate("window.__chuckle.do.zoneTarget('AI');");else await cdp.evaluate("window.__chuckle.do.target('AI','ai');");
 };
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 try{
  await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckleBoot(${JSON.stringify(base)});`);await cdp.until('return !!window.__chuckle?.do;',10000,'boot');
  await cdp.evaluate('window.__chuckle.do.holdAi(true);');

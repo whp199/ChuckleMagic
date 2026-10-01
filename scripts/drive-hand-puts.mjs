@@ -111,6 +111,6 @@ try {
   assert.ok(turnLog.some(l => /\[Put\] "Colossal Dreadmaw" was put onto the battlefield by "Sneak Attack" — it has haste/.test(l)), 'with haste');
   assert.ok(turnLog.some(l => /Colossal Dreadmaw.*attack|attacks with.*Colossal Dreadmaw|declares.*Colossal Dreadmaw/i.test(l)), 'it attacked:\n' + turnLog.join('\n'));
   assert.ok(turnLog.some(l => /\[Put\] "Colossal Dreadmaw" is sacrificed at the beginning of the end step/.test(l)) && !maw(s, 'ai') && s.aiGraveyard.some(c => c.name === MAW), 'and it was sacrificed at the end step');
-  assert.ok(!turnLog.some(l => /\[Enactor\]|\[Validator\]/.test(l)), 'no fallback, no refusal:\n' + turnLog.filter(l => /\[Enactor\]|\[Validator\]/.test(l)).join('\n'));
+  assert.ok(!turnLog.some(l => /\[Enactor\]|\[Validator\]/.test(l)) && !(s.devRefusals||[]).length, 'no fallback, no refusal:\n' + [...turnLog.filter(l => /\[Enactor\]|\[Validator\]/.test(l)), ...(s.devRefusals||[])].join('\n'));
   console.log('PASS: the practice seat activates Sneak Attack on its own turn, attacks with the hasty Dreadmaw, and sacrifices it at its end step.');
 } finally { cdp.close(); }

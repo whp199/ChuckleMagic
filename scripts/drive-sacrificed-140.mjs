@@ -41,7 +41,7 @@ const confirmSearch=async name=>{
 };
 const field=(s,seat='player')=>s[seat+'Battlefield']||[];
 const named=(s,name,seat='player')=>field(s,seat).filter(c=>c.name===name);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const many=(name,n)=>Array(n).fill(name);
 try{
  await cdp.send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});

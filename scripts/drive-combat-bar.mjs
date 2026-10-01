@@ -109,7 +109,7 @@ const mouse = async (id, clicks) => {
 };
 const press = (text) => cdp.evaluate(`const b=[...document.querySelectorAll('[data-cm-combat-bar] button')].find(b=>b.innerText===${JSON.stringify(text)});
   if(!b)throw Error('no bar button '+${JSON.stringify(text)});if(b.disabled)throw Error('disabled: '+${JSON.stringify(text)});b.click();return true;`);
-const noFallback = s => assert.ok(!s.logHistory.some(l => /\[Enactor\]|\[Validator\]|Could not resolve/.test(l)), 'no fallback, no refusal');
+const noFallback = s => assert.ok(!s.logHistory.some(l => /\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length, 'no fallback, no refusal');
 const OLD_CONTROLS = /AI Attack All|Clear AI Attackers|AI Declare Blockers|Attack with Everything|Clear Marks|Resolve Damage/;
 
 try {

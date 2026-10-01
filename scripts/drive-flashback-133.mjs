@@ -24,7 +24,7 @@ const progress=(condition,label,timeout=25000)=>cdp.until(`const s=window.__chuc
 const many=(name,n)=>Array(n).fill(name);
 const names=cards=>(cards||[]).map(c=>c.name);
 const prompt=()=>cdp.evaluate('return window.__chuckle.do.prompt();');
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const aimAt=async (name,spell='Lightning Bolt')=>{
  await progress(`['targeting','zoneTarget'].includes(window.__chuckle.do.prompt()?.kind)||s.stack.some(i=>i.card?.name===${JSON.stringify(spell)})`,'announced');
  const k=(await prompt())?.kind;

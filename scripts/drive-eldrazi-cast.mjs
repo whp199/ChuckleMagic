@@ -18,7 +18,7 @@ const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),ai_seat
 for(const c of [...await fixture('included-precons'),...await fixture('edhrec-eldrazi-cast')])storage['scryfall_card_v3_'+c.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...c,imageUrl:null});
 const cdp=await connect(),raw=()=>cdp.evaluate('return window.__chuckle.state;');
 const load=(extra)=>cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,...extra})});`);
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const settle=(label,until='true')=>cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.stack.length&&!p&&(${until}))return true;if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`,25000,label);
 const prompt=()=>cdp.evaluate('return window.__chuckle.do.prompt();');
 const lib=n=>Array(n).fill('Island');

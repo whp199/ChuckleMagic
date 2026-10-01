@@ -28,7 +28,7 @@ const walk=(until,label,aim='Scythecat Cub',ms=60000)=>cdp.until(`const s=window
  if(p?.kind==='resolutionChoice'){d.resolutionChoice([]);return false;}
  if(s.priorityPlayer==='player'&&!p&&!s.pendingDiscardRequest)d.pass();return false;`,ms,label);
 const field=(s,seat='player')=>s[seat+'Battlefield']||[];
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve|cannot read/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve|cannot read/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const settled="!s.stack.length&&!window.__chuckle.do.prompt()&&!s.pendingDiscardRequest";
 const lives=s=>[s.aiLife,s.ai2Life,s.ai3Life];
 try{

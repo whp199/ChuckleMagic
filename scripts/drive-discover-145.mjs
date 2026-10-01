@@ -25,7 +25,7 @@ const walk=(until,label,pick)=>cdp.until(`const s=window.__chuckle.state,p=windo
  if(p?.kind==='resolutionChoice'){d.resolutionChoice([]);return false;}
  if(s.priorityPlayer==='player'&&!p)d.pass();return false;`,60000,label);
 const field=(s,seat='player')=>s[seat+'Battlefield']||[];
-const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l)),'no fallback, no refusal');
+const noFallback=s=>assert.ok(!s.logHistory.some(l=>/\[Enactor\]|\[Validator\]|Could not resolve/.test(l))&&!(s.devRefusals||[]).length,'no fallback, no refusal');
 const mountains=n=>Array.from({length:n},()=>'Mountain');
 try{
  await cdp.send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});

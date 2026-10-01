@@ -54,7 +54,7 @@ try {
   assert.equal(onField(s, WALL).summoningSickness, true, 'the Wall is a new object');
   assert.equal(s.playerHand.length, 3, 'the Wall drew again (3 in hand: two spells and the draw)');
   assert.ok(s.logHistory.some(l => /"Ghostly Flicker" blinks "Wall of Omens", "Sol Ring" — they leave and return\./.test(l)), 'the blink is logged');
-  assert.ok(!s.logHistory.some(l => /\[Enactor\]|\[Validator\]/.test(l)), 'no fallback, no refusal');
+  assert.ok(!s.logHistory.some(l => /\[Enactor\]|\[Validator\]/.test(l)) && !(s.devRefusals||[]).length, 'no fallback, no refusal');
   console.log('PASS: the human casts Ghostly Flicker at two permanents in the fixed-target session; both return and the entry trigger fires again.');
 
   // 2. Eerie Interlude: the one creature is exiled and returns at the beginning of the end step.
