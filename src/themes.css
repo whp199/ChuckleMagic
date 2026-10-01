@@ -87,6 +87,8 @@
 :root[data-theme="high-contrast"] .btn-secondary { background: #080808; }
 :root[data-theme="high-contrast"] .combat-bar { box-shadow: none; backdrop-filter: none; background: var(--panel-bg); }
 :root[data-theme="high-contrast"] .combat-bar__btn--primary { background: var(--button-fill); color: var(--button-text); box-shadow: none; }
+/* 0.51.0 — the rule above every button border gives a Stops-panel cell ONE grey border whether it is on or off; an ON cell is filled instead. */
+:root[data-theme="high-contrast"] .pt-stop-cell.is-on { background: var(--button-fill); color: var(--button-text); border-color: var(--button-fill) !important; font-weight: 800; }
 :root[data-theme="high-contrast"] :is(button, input, select, textarea):disabled { opacity: .65; border-style: dashed !important; }
 :root[data-theme="high-contrast"] ::-webkit-scrollbar { width: 10px; height: 10px; }
 :root[data-theme="high-contrast"] ::-webkit-scrollbar-thumb { background: #cccccc; border: 2px solid #000; }

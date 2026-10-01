@@ -11841,7 +11841,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           position: 'absolute',
                           bottom: targetName ? '18px' : '3px',
                           right: '3px',
-                          background: isTop ? 'linear-gradient(135deg, #06b6d4, #8b5cf6)' : 'rgba(0,0,0,0.75)',
+                          // 0.51.0 — a shade deeper: white on the brighter
+                          // cyan-to-violet read at about 3.7:1
+                          background: isTop ? 'linear-gradient(135deg, #0e7490, #6d28d9)' : 'rgba(0,0,0,0.75)',
                           color: 'white',
                           fontSize: '0.56rem',
                           fontWeight: 800,
@@ -11951,6 +11953,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       width: '100%',
                       justifyContent: 'center',
                       background: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'rgba(255, 255, 255, 0.05)' : 'linear-gradient(135deg, #06b6d4, #0891b2)',
+                      // 0.51.0 — dark text on the cyan (white read at 2.4:1)
+                      color: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'var(--text-secondary)' : '#04161c',
+                      fontWeight: 700,
                       border: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? '1px solid rgba(255, 255, 255, 0.1)' : 'none',
                       boxShadow: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'none' : '0 0 8px rgba(6, 182, 212, 0.25)',
                       height: '24px',
@@ -12360,6 +12365,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <button
           data-cm-open-settings=""
           onClick={() => setJudgePanelOpen(true)}
+          // 0.51.0 — the drivers' handle on it: the label and title are copy.
+          data-cm-settings-button="1"
           className="glass-panel"
           style={{
             padding: '8px 12px', border: '1px solid rgba(245, 158, 11, 0.25)',

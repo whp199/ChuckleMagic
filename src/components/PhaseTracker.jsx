@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronRight, Swords, Sparkles, AlertCircle, FastForward, Flag, CirclePause, MoreHorizontal, Settings, Palette, LogOut } from 'lucide-react';
 import playerAvatar from '../assets/khan_chuckling.jpg';
 import OpponentPortrait from './OpponentPortrait';
+import { subscribeBoardPeek, boardPeekSnapshot } from './boardPeekStore';
 
 import { RIBBON_GROUPS, groupOf, labelOf, isCombatStep, STOP_STEPS, stepGrantsPriority, normalizeStep } from '../engine/phases';
 
@@ -32,10 +33,17 @@ const STOP_SHORT = {
   declareBlockers: 'Blk', combatDamage: 'Dmg', endCombat: 'EoC', main2: 'M2', end: 'End'
 };
 
+// 0.51.0 — anything that answers its own Escape and sits above the header.
+const DIALOG_OPEN = '[role="dialog"], [aria-modal="true"], dialog[open], [data-cm-choice-overlay]';
+// Whether a choice overlay (ChoiceOverlay.jsx) is open — a boolean, so the
+// header re-renders only when one opens or the last one closes.
+const choiceOverlayOpen = () => boardPeekSnapshot().open;
+
 // 0.51.0 — a popover that closes on a mousedown outside `ref` or on Escape.
 // The listener is on `document` in the capture phase so Escape closes the
 // popover and goes no further: a table-wide Escape (the zone browser, the
-// settings pop-out) must not fire underneath an open menu as well.
+// settings pop-out) must not fire underneath an open menu as well — unless a
+// dialog is open, whose Escape it is: the popover closes and the key goes on.
 // `setOpen` is a state setter, so the effect re-arms only when `open` moves.
 function useDismiss(open, ref, setOpen) {
   useEffect(() => {
@@ -43,7 +51,7 @@ function useDismiss(open, ref, setOpen) {
     const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
-      e.stopPropagation();
+      if (!document.querySelector(DIALOG_OPEN)) e.stopPropagation();
       setOpen(false);
     };
     document.addEventListener('mousedown', onDown, true);
@@ -147,16 +155,30 @@ export default function PhaseTracker({
   const currentGroup = groupOf(currentPhase);
   const currentIndex = PHASES.findIndex(p => p.key === currentGroup);
 
-  // 0.51.0 — the two popovers; at most one is open.
+  // 0.51.0 — the two popovers; at most one is open, and neither while a
+  // choice overlay is: the question comes first. A choice that opens (an
+  // AI's edict, a may-trigger, a mana payment) CLOSES them — left open, a
+  // popover drew over the low dialogs, could not be dismissed during a board
+  // peek (the click shield and the peek's Escape come first) and ate the
+  // dialog's first Escape afterwards — and none opens while one is up.
   const [menuOpen, setMenuOpen] = useState(false);
   const [stopsOpen, setStopsOpen] = useState(false);
+  const choiceOpen = useSyncExternalStore(subscribeBoardPeek, choiceOverlayOpen, choiceOverlayOpen);
+  const showMenu = menuOpen && !choiceOpen;
+  const showStops = stopsOpen && !choiceOpen;
+  useEffect(() => subscribeBoardPeek(() => {
+    if (choiceOverlayOpen()) { setMenuOpen(false); setStopsOpen(false); }
+  }), []);
   const menuRef = useRef(null);
   const rootRef = useRef(null);
-  useDismiss(menuOpen, menuRef, setMenuOpen);
+  useDismiss(showMenu, menuRef, setMenuOpen);
   // The Stops panel closes only on a click outside the WHOLE strip, so the
   // chips stay clickable beside it.
-  useDismiss(stopsOpen, rootRef, setStopsOpen);
-  const openStops = () => { setMenuOpen(false); setStopsOpen(true); };
+  useDismiss(showStops, rootRef, setStopsOpen);
+  // Opened only while no choice is open, so one never pops up after it.
+  const toggleMenu = () => { if (choiceOpen) return; setStopsOpen(false); setMenuOpen(v => !v); };
+  const toggleStops = () => { if (choiceOpen) return; setMenuOpen(false); setStopsOpen(v => !v); };
+  const openStops = () => { if (choiceOpen) return; setMenuOpen(false); setStopsOpen(true); };
 
   // Per-side accent, injected into the ribbon's CSS custom properties
   const ribbonVars = isAI
@@ -179,7 +201,7 @@ export default function PhaseTracker({
   const stopRow = isAI ? 'theirs' : 'mine';
   const theirStopsSet = !!stopRows && STOP_STEPS.some(s => stopRows.theirs?.[s]);
   const stopsOffLine = stopMode === 'full'
-    ? 'Full control is on — every window stops. Switch it off in Settings & rules to pick steps.'
+    ? 'Full control is on — every window stops. Switch it off in Settings & Judge to pick steps.'
     : 'Auto-pass everything is on — no step stops.';
   const nowStep = normalizeStep(currentPhase);
 
@@ -209,10 +231,11 @@ export default function PhaseTracker({
       margin: '0 0 12px 0',
       border: '1px solid rgba(255, 255, 255, 0.05)',
       // 0.51.0 — never wider than the board column; an open popover lifts
-      // the strip above the lanes it drops over (still below every modal).
+      // the strip above the lanes it drops over. Never while a choice is
+      // open (no popover is then), so it never sits over a low dialog.
       minWidth: 0,
       position: 'relative',
-      zIndex: menuOpen || stopsOpen ? 1500 : 'auto'
+      zIndex: showMenu || showStops ? 1500 : 'auto'
     }}>
       {/* Active player identity */}
       <div className="pt-identity" style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: '150px', flexShrink: 0 }}>
@@ -233,26 +256,33 @@ export default function PhaseTracker({
             {isAI ? <Sparkles size={14} /> : <Swords size={14} />}
             {isAI ? `${opponent.short}'s Turn` : 'Your Turn'}
           </div>
-          <span style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
-            Turn {turnNumber}{extraTurn ? ' · Extra turn' : ''}
-          </span>
-          {/* 0.51.0 — the "Your stop" pill: the table is waiting on an
-              opponent's turn because one of YOUR stops fired, and here is
-              what you could do. Without it a stop looked like the AI
-              thinking; the reason reached only the trace. */}
-          {stoppedAt && (
-            <div>
+          {/* 0.51.0 — the turn line also carries the stopped pill, so the
+              header never changes height: the pill had a row of its own and
+              grew the header by 20px each time priority reached you on an
+              opponent's turn (every step under Full control), re-fitting
+              every lane under the pointer. */}
+          <div data-cm-turn-line="1" style={{ whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
+              Turn {turnNumber}{extraTurn ? ' · Extra turn' : ''}
+            </span>
+            {/* 0.51.0 — the "Your stop" pill: the table is waiting on an
+                opponent's turn because one of YOUR stops fired, and here is
+                what you could do. Without it a stop looked like the AI
+                thinking; the reason reached only the trace. The step's name
+                is the optional part (the stopped chip is ringed anyway): a
+                narrow header drops it rather than squeeze the chips. */}
+            {stoppedAt && (
               <span
                 data-cm-stopped-at={stoppedAt.step}
                 className="stopped-pill"
-                title={`${stoppedAt.reason}${stoppedAt.hint ? ` — you can ${stoppedAt.hint.kind === 'spell' ? 'cast' : 'activate'} ${stoppedAt.hint.name}` : ''}. Pass Priority to continue.`}
+                title={`${labelOf(stoppedAt.step)}: ${stoppedAt.reason}${stoppedAt.hint ? ` — you can ${stoppedAt.hint.kind === 'spell' ? 'cast' : 'activate'} ${stoppedAt.hint.name}` : ''}. Pass Priority to continue.`}
               >
                 {/* Full control and a held priority wait everywhere by the
                     player's own choice; the pill names which, not a stop. */}
-                ⏸ {stoppedAt.reason === 'full control' ? 'Full control' : stoppedAt.reason === 'holding priority' ? 'Holding' : 'Your stop'} · {labelOf(stoppedAt.step)}
+                ⏸ {stoppedAt.reason === 'full control' ? 'Full control' : stoppedAt.reason === 'holding priority' ? 'Holding' : 'Your stop'}<span className="pt-optional-label"> · {labelOf(stoppedAt.step)}</span>
               </span>
-            </div>
-          )}
+            )}
+          </div>
           {/* 5A — the PASS-ORDER strip (§10.2): who has passed, who holds
               priority, who is thinking. Under the turn counter, where it
               takes no room from the ribbon. Pod-only: at two seats the answer
@@ -361,14 +391,14 @@ export default function PhaseTracker({
             data-cm-table-menu-button="1"
             aria-label="Table menu"
             aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => { setStopsOpen(false); setMenuOpen(v => !v); }}
+            aria-expanded={showMenu}
+            onClick={toggleMenu}
             title="Table menu — speed, settings, appearance, leave or concede"
-            style={iconButton(menuOpen)}
+            style={iconButton(showMenu)}
           >
             <MoreHorizontal size={16} />
           </button>
-          {menuOpen && (
+          {showMenu && (
             <div data-cm-table-menu="1" role="menu" aria-label="Table menu" className="pt-popover" style={{
               position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 20,
               width: '232px', padding: '6px', display: 'flex', flexDirection: 'column', gap: '2px'
@@ -417,7 +447,7 @@ export default function PhaseTracker({
                   onClick={() => { setMenuOpen(false); onOpenSettings(); }}
                   title="Stops, full control, table speed, response windows, undo and the judge">
                   <Settings size={13} />
-                  Settings &amp; rules…
+                  Settings &amp; Judge…
                 </button>
               )}
               {onOpenPreferences && (
@@ -457,10 +487,10 @@ export default function PhaseTracker({
             type="button"
             data-cm-stops-button="1"
             aria-label="Stops"
-            aria-expanded={stopsOpen}
-            onClick={() => { setMenuOpen(false); setStopsOpen(v => !v); }}
+            aria-expanded={showStops}
+            onClick={toggleStops}
             title="Stops — the steps the game waits for you at"
-            style={{ ...iconButton(stopsOpen), ...(theirStopsSet && !stopsOpen ? { color: '#fbbf24', borderColor: 'rgba(251, 191, 36, 0.4)' } : {}) }}
+            style={{ ...iconButton(showStops), ...(theirStopsSet && !showStops ? { color: '#fbbf24', borderColor: 'rgba(251, 191, 36, 0.4)' } : {}) }}
           >
             <CirclePause size={15} />
           </button>
@@ -501,9 +531,16 @@ export default function PhaseTracker({
             : undefined}
           style={{
             padding: '8px 16px', fontSize: '0.82rem', whiteSpace: 'nowrap',
+            // 0.51.0 — the theme's own button fill (Obsidian's is the same
+            // violet): the inline violet overrode Midnight's sky and High
+            // Contrast's yellow but not their dark button text, so "Next
+            // Step" read dark on violet. The waiting state keeps its dark
+            // violet in every theme, with light text at full strength — it
+            // says who the table is waiting for.
             background: (isAI && !playerHasPriority)
               ? 'linear-gradient(135deg, #4c1d95 0%, #1e1b4b 100%)'
-              : 'linear-gradient(135deg, var(--accent-purple) 0%, #7c3aed 100%)',
+              : 'var(--button-fill)',
+            ...((isAI && !playerHasPriority) ? { color: '#ddd6fe', opacity: 1 } : {}),
             boxShadow: (isAI && !playerHasPriority) ? 'none' : '0 4px 12px rgba(139, 92, 246, 0.3)',
             gap: '8px'
           }}
@@ -531,7 +568,7 @@ export default function PhaseTracker({
           waits only when you could act there (engine/stops.js gates every
           step stop on a legal play), so a mark never produces an empty
           prompt. Disabled outside AUTO, where the rows are not consulted. */}
-      {stopsOpen && onToggleStop && (
+      {showStops && onToggleStop && (
         <div data-cm-stops-panel="1" role="group" aria-label="Stops" className="pt-popover pt-stops-panel" style={{
           ...ribbonVars,
           position: 'absolute', top: 'calc(100% + 6px)', left: '50%', transform: 'translateX(-50%)', zIndex: 20,

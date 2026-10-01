@@ -376,11 +376,18 @@ h1, h2, h3, h4, h5, h6 {
 /* 0.51.0 — the combat bar (CombatBar.jsx): ONE 40px row in every combat
    step and tone, so the lanes never jump between steps and the attack and
    block arrows stay where the cards are. `--slim` (nothing to press) changes
-   colours only, never the height. */
+   colours only, never the height.
+   The primary's fill and text come as a PAIR (--combat-fill /
+   --combat-fill-text): the watch tone borrows the theme's own button fill,
+   so it takes the theme's button text too — Midnight's sky fill takes dark
+   text, and the hard-coded white read at 2.1:1 there. The tones' fills are
+   one shade deeper than the 500s they were (white on #ef4444 / #3b82f6 was
+   under 4:1), and the sandbox amber takes dark text. */
 .combat-bar {
   --combat-accent: var(--ui-border-strong);
   --combat-title: var(--text-heading);
   --combat-fill: var(--button-fill);
+  --combat-fill-text: var(--button-text);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -397,10 +404,10 @@ h1, h2, h3, h4, h5, h6 {
   overflow: hidden;
   font-family: 'Outfit', sans-serif;
 }
-.combat-bar--attack { --combat-accent: #ef4444; --combat-title: #fca5a5; --combat-fill: linear-gradient(135deg, #ef4444, #dc2626); border-color: rgba(239, 68, 68, 0.45); }
-.combat-bar--defend { --combat-accent: #3b82f6; --combat-title: #93c5fd; --combat-fill: linear-gradient(135deg, #3b82f6, #2563eb); border-color: rgba(59, 130, 246, 0.5); }
+.combat-bar--attack { --combat-accent: #ef4444; --combat-title: #fca5a5; --combat-fill: linear-gradient(135deg, #dc2626, #b91c1c); --combat-fill-text: #ffffff; border-color: rgba(239, 68, 68, 0.45); }
+.combat-bar--defend { --combat-accent: #3b82f6; --combat-title: #93c5fd; --combat-fill: linear-gradient(135deg, #2563eb, #1d4ed8); --combat-fill-text: #ffffff; border-color: rgba(59, 130, 246, 0.5); }
 .combat-bar--watch { --combat-accent: var(--ui-border-strong); }
-.combat-bar--sandbox { --combat-accent: #f59e0b; --combat-title: #fcd34d; --combat-fill: linear-gradient(135deg, #f59e0b, #d97706); border-color: rgba(245, 158, 11, 0.45); }
+.combat-bar--sandbox { --combat-accent: #f59e0b; --combat-title: #fcd34d; --combat-fill: linear-gradient(135deg, #f59e0b, #d97706); --combat-fill-text: #1c1204; border-color: rgba(245, 158, 11, 0.45); }
 .combat-bar--slim { background: transparent; box-shadow: none; border-color: var(--ui-border); }
 .combat-bar__icon { flex-shrink: 0; color: var(--combat-accent); }
 .combat-bar__title {
@@ -440,7 +447,7 @@ h1, h2, h3, h4, h5, h6 {
 .combat-bar__btn--primary {
   border-color: rgba(255, 255, 255, 0.18);
   background: var(--combat-fill);
-  color: #ffffff;
+  color: var(--combat-fill-text);
   font-weight: 800;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
 }
@@ -782,10 +789,15 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 0 0 1px #fbbf24, 0 0 14px rgba(251, 191, 36, 0.45);
 }
 
+/* 0.51.0 — the stopped pill rides the header's "Turn N" line (PhaseTracker),
+   centred in that line's box, so the header keeps its height when it comes
+   and goes. A row of its own grew the header by 20px and shifted the board. */
 .stopped-pill {
   display: inline-flex;
   align-items: center;
-  margin-top: 3px;
+  margin-left: 6px;
+  vertical-align: middle;
+  line-height: 1.25;
   padding: 1px 7px;
   border-radius: 999px;
   border: 1px solid rgba(251, 191, 36, 0.55);

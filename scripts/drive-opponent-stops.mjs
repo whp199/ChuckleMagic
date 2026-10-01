@@ -26,6 +26,18 @@
 //       overflows, Next Step / Pass Priority is never clipped, and the ⋯
 //       table menu opens with the speed control, settings, appearance, leave
 //       and concede, and closes on Escape.
+//   (7) The header keeps ONE height while the stopped pill comes and goes
+//       (Full control: it shows whenever priority reaches the human on an
+//       opponent's turn) — sampled every frame through a pass, at all three
+//       sizes. The pill used to add a 20px row and re-fit every lane.
+//   (8) A choice overlay that opens (an opponent's Annihilator trigger
+//       resolving) CLOSES an open Stops panel — it drew over the low dialogs,
+//       could not be dismissed during a board peek and ate the dialog's
+//       first Escape — the header drops back to its own layer, the ⋯ menu
+//       will not open while the choice is up, and an Escape reaches the
+//       dialog. Peeking, the "Viewing the battlefield" bar covers neither the
+//       turn controls nor a scoreboard name, stays over the sidebar, and the
+//       ring around a TAPPED permanent is landscape, around the turned card.
 // Runs at table speed 'instant' (the worst timer race) and the two-seat legs
 // again at 'normal'. Screenshots go to output/opponent-stops/.
 //
@@ -42,17 +54,22 @@ const TWO = {
   player: { library: ['Swamp', 'Swamp', 'Swamp', 'Swamp', 'Swamp', 'Swamp'] },
   ai: { library: ['Mountain', 'Mountain', 'Mountain', 'Mountain', 'Mountain', 'Mountain'] }
 };
+// (8) A card with Annihilator: its attack trigger asks the human which
+// permanents to sacrifice, through a choice overlay.
+const ELDRAZI = { name: 'It That Betrays', typeLine: 'Creature — Eldrazi', manaCost: '{12}', cmc: 12, power: '11', toughness: '11',
+  rulesText: 'Annihilator 2 (Whenever this creature attacks, defending player sacrifices two permanents.)' };
 const storageFor = speed => {
   const storage = {
     ai_config: JSON.stringify({ provider: 'practice', apiKey: '' }), ai_seat_configs_v1: '{}', player_seat_ai: '0',
     table_speed: speed, taunts_enabled: 'false', priority_stops: JSON.stringify({ mode: 'auto' }), sandbox_mode: 'false'
   };
-  for (const c of cards) storage['scryfall_card_v3_' + c.name.toLowerCase().replace(/[^a-z0-9]/g, '')] = JSON.stringify({ ...c, imageUrl: null });
+  for (const c of [...cards, ELDRAZI]) storage['scryfall_card_v3_' + c.name.toLowerCase().replace(/[^a-z0-9]/g, '')] = JSON.stringify({ ...c, imageUrl: null });
   return storage;
 };
 const OUT = 'output/opponent-stops';
 const BULLIES = 'The Beamtown Bullies', REAPER = 'Ebonblade Reaper';
 const BOARD = { battlefield: [BULLIES, 'Swamp', 'Swamp'], graveyard: [REAPER] };
+const rectsMeet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 const cdp = await connect();
 const raw = () => cdp.evaluate('return window.__chuckle.state;');
@@ -151,7 +168,7 @@ const play = async ({ seats, speed, legs }) => {
       await click('[data-cm-table-menu-button]');
       await sleep(200);
       const items = await cdp.evaluate("return [...document.querySelectorAll('[data-cm-table-menu] button')].map(b=>b.textContent.trim());");
-      for (const want of ['Settings & rules…', 'Appearance & profile', 'Leave table (progress is saved)', 'Concede (Scoop)'])
+      for (const want of ['Settings & Judge…', 'Appearance & profile', 'Leave table (progress is saved)', 'Concede (Scoop)'])
         assert.ok(items.includes(want), `the table menu offers "${want}" (${items.join(' | ')})`);
       assert.ok(await exists('[data-cm-table-menu] [data-cm-speed] [data-cm-speed-option=instant]'), 'the speed control lives in the menu');
       if (seats === 4 && speed === 'instant') shots.push(await shot(`table-menu-${w}`));
@@ -160,13 +177,16 @@ const play = async ({ seats, speed, legs }) => {
       assert.ok(!(await exists('[data-cm-table-menu]')), 'Escape closes the table menu');
     }
     await viewport(1600, 1000);
-    // "Settings & rules…" opens the settings pop-out, whose two stop rows
-    // show the same choices; a cell there toggles the same row.
+    // "Settings & Judge…" opens the settings pop-out — the panel the sidebar
+    // button of the same name opens — whose two stop rows show the same
+    // choices; a cell there toggles the same row.
+    assert.match(await cdp.evaluate("return document.querySelector('[data-cm-settings-button]')?.textContent.trim()||'';"), /^Settings & Judge/, 'the sidebar button has the menu item\'s name');
     await click('[data-cm-table-menu-button]');
     await sleep(150);
-    await cdp.evaluate("[...document.querySelectorAll('[data-cm-table-menu] button')].find(b=>b.textContent.trim()==='Settings & rules…').click();return true;");
+    await cdp.evaluate("[...document.querySelectorAll('[data-cm-table-menu] button')].find(b=>b.textContent.trim()==='Settings & Judge…').click();return true;");
     await sleep(300);
     assert.ok(!(await exists('[data-cm-table-menu]')), 'the menu closes on a choice');
+    assert.ok(await cdp.evaluate("return [...document.querySelectorAll('div')].some(d=>d.textContent.trim().startsWith('Settings & Judge')&&d.querySelector('button[title=\"Close (or click outside)\"]'));"), 'the panel it opens is headed "Settings & Judge"');
     assert.ok(await exists("[data-cm-stop-settings] [data-cm-stop-row=theirs] [data-cm-stop-step=beginCombat][aria-pressed=true]"), 'the settings show the opponents\' Begin Combat stop');
     assert.ok(await exists("[data-cm-stop-settings] [data-cm-stop-row=mine] [data-cm-stop-step=upkeep][aria-pressed=false]"), 'your own row offers Upkeep, unmarked');
     await click("[data-cm-stop-settings] [data-cm-stop-row=theirs] [data-cm-stop-step=draw]");
@@ -197,7 +217,41 @@ const play = async ({ seats, speed, legs }) => {
       await assertFits(`${tag} your declare attackers ${w}`);
       if (seats === 4 && speed === 'instant' && w === 1280) shots.push(await shot('header-declare-attackers-1280'));
     }
+    // (7) One header height while the stopped pill comes and goes. Full
+    // control shows it whenever priority reaches the human on an opponent's
+    // turn; a pass hands priority on (and the table may give it straight
+    // back, pill and all). Every frame of that is sampled.
+    await act("setStops({ mode: 'full' })");
+    const heights = [];
+    for (const [w, h] of [[1600, 1000], [1366, 768], [1280, 800]]) {
+      await viewport(w, h);
+      await load(BOARD, { phase: 'main1', activePlayer: opp, priority: opp });
+      await wait(`s.activePlayer===${JSON.stringify(opp)}&&s.currentPhase==='main1'&&s.priorityPlayer===${JSON.stringify(opp)}`, 'the opponent holding priority');
+      await sleep(300);
+      const quiet = await cdp.evaluate("const pt=document.querySelector('.phase-tracker'),lane=pt.nextElementSibling;return {h:Math.round(pt.getBoundingClientRect().height),lane:Math.round(lane.getBoundingClientRect().top),pill:!!document.querySelector('[data-cm-stopped-at]')};");
+      assert.equal(quiet.pill, false, `${tag} ${w}: no pill while the opponent holds priority`);
+      await load(BOARD, { phase: 'main1', activePlayer: opp, priority: 'player' });
+      await cdp.until("return !!document.querySelector('[data-cm-stopped-at]');", 8000, 'the stopped pill');
+      await assertFits(`${tag} the stopped pill ${w}`);
+      const track = await cdp.evaluate(`const pt=document.querySelector('.phase-tracker'),lane=pt.nextElementSibling;
+        const hs=new Set(),lanes=new Set(),pills=new Set(),t0=performance.now();let pressed=false;
+        await new Promise(res=>{const f=()=>{hs.add(Math.round(pt.getBoundingClientRect().height));lanes.add(Math.round(lane.getBoundingClientRect().top));pills.add(!!document.querySelector('[data-cm-stopped-at]'));
+          if(!pressed&&performance.now()-t0>120){pressed=true;document.querySelector('.phase-tracker .pt-controls button.btn-premium').click();}
+          if(performance.now()-t0<1500)requestAnimationFrame(f);else res();};requestAnimationFrame(f);});
+        return {heights:[...hs],lanes:[...lanes],pills:[...pills]};`);
+      assert.ok(track.pills.includes(true), `${tag} ${w}: the pill was sampled`);
+      assert.deepEqual(track.heights, [quiet.h], `${tag} ${w}: the header keeps one height with and without the pill (${track.heights} vs ${quiet.h})`);
+      assert.deepEqual(track.lanes, [quiet.lane], `${tag} ${w}: the lanes never move (${track.lanes} vs ${quiet.lane})`);
+      heights.push(`${w}: ${quiet.h}px${track.pills.includes(false) ? ', the pill came and went' : ''}`);
+      if (seats === 2 && speed === 'instant' && w === 1366) {
+        await load(BOARD, { phase: 'main1', activePlayer: opp, priority: 'player' });
+        await cdp.until("return !!document.querySelector('[data-cm-stopped-at]');", 8000, 'the stopped pill');
+        shots.push(await shot('header-stopped-pill-1366'));
+      }
+    }
+    await act("setStops({ mode: 'auto' })");
     await viewport(1600, 1000);
+    console.log(`PASS [${tag}]: the header keeps one height through the stopped pill — ${heights.join('; ')}.`);
     console.log(`PASS [${tag}]: the stops were set through the ribbon and the Stops panel, persisted; the settings rows match; the header fits at 1600, 1366 and 1280 and the ⋯ menu opens and closes.`);
   } else {
     await act("setStops({ opponentSteps: { upkeep: true, beginCombat: true } })");
@@ -309,12 +363,83 @@ const play = async ({ seats, speed, legs }) => {
     console.log(`PASS [${tag}]: stops set but no legal play — no stop.`);
     await act('holdAi(true)');
   }
+
+  if (legs.includes('overlay')) {
+    // (8) The Stops panel is open when an opponent's Annihilator trigger
+    // resolves into a choice. The passes go through the dev API, so nothing
+    // clicks outside the panel first; the Reaper in the graveyard gives the
+    // Bullies a legal activation, so the human holds priority until then.
+    const headerZ = () => cdp.evaluate("return getComputedStyle(document.querySelector('.phase-tracker')).zIndex;");
+    await act('holdAi(true)');
+    await load({ battlefield: [BULLIES, { name: 'Fiend of the Shadows', tapped: true }, 'Swamp', 'Swamp'], graveyard: [REAPER] },
+      { phase: 'declareAttackers', activePlayer: opp, priority: 'player', [opp]: { ...base[opp], battlefield: [ELDRAZI.name] },
+        stack: [{ card: ELDRAZI.name, controller: opp, triggerEvent: 'attack', defender: 'player' }] });
+    await wait("s.stack.length>0&&s.priorityPlayer==='player'", 'the trigger on the stack, the human holding priority');
+    await sleep(300);
+    await click('[data-cm-stops-button]');
+    await sleep(200);
+    assert.ok(await exists('[data-cm-stops-panel]'), 'the Stops panel is open');
+    assert.equal(await headerZ(), '1500', 'an open popover lifts the header over the lanes');
+    await cdp.evaluate("window.__escSeen=0;if(!window.__escProbe){window.__escProbe=true;document.body.addEventListener('keydown',e=>{if(e.key==='Escape')window.__escSeen+=1;},true);}return true;");
+    await cdp.until("const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.pendingResolutionChoice?.resumeKey==='annihilator')return true;if(s.priorityPlayer==='player'&&!p&&!s.pendingResolutionChoice)window.__chuckle.do.pass();return false;", 25000, 'the annihilator choice');
+    await cdp.until("return !!document.querySelector('[data-cm-choice-overlay]')&&!!document.getElementById('btn-board-peek');", 5000, 'the choice overlay and its peek handle');
+    await sleep(200);
+    assert.ok(!(await exists('[data-cm-stops-panel]')), 'the choice overlay CLOSED the Stops panel');
+    assert.equal(await headerZ(), 'auto', '…and the header is back on its own layer, under every dialog');
+    assert.ok(await exists('[data-cm-stops-button][aria-expanded=false]'), 'the Stops button says closed');
+    await click('[data-cm-table-menu-button]');
+    await sleep(200);
+    assert.ok(!(await exists('[data-cm-table-menu]')), 'the ⋯ menu does not open while a choice is up');
+    // Peeking: the bar hides nothing that matters; the ring follows the
+    // tapped Fiend as drawn.
+    const fiend = (await raw()).playerBattlefield.find(c => c.name === 'Fiend of the Shadows')?.instanceId;
+    assert.ok(fiend, 'the tapped Fiend is on the battlefield');
+    await click('#btn-board-peek');
+    await cdp.until("return !!document.querySelector('[data-cm-board-peek=bar]');", 3000, 'the peek bar');
+    const peeks = [];
+    for (const [w, h] of [[1600, 1000], [1366, 768], [1280, 800]]) {
+      await viewport(w, h);
+      await sleep(350);
+      const g = await cdp.evaluate(`const r=e=>{const b=e.getBoundingClientRect();return {left:b.left,top:b.top,right:b.right,bottom:b.bottom,width:b.width,height:b.height};};
+        const bar=document.querySelector('[data-cm-board-peek=bar]'),pt=document.querySelector('.phase-tracker');
+        const card=document.querySelector('[data-cm-card=${JSON.stringify(fiend)}]'),ring=document.querySelector('[data-cm-peek-ring=${JSON.stringify(fiend)}]');
+        return {bar:r(bar),controls:[...pt.querySelectorAll('.pt-controls button')].map(r),names:[...document.querySelectorAll('[data-cm-score-name],[data-cm-score-row]')].map(r),
+          column:r(pt.parentElement),vw:innerWidth,vh:innerHeight,ring:ring?r(ring):null,drawn:card?r(card.querySelector('.mtg-card')||card):null,tapped:!!card?.querySelector('.mtg-card.tapped')};`);
+      assert.ok(g.bar.left >= g.column.right && g.bar.right <= g.vw && g.bar.bottom <= g.vh && g.bar.top >= 0, `${tag} ${w}: the peek bar sits over the sidebar, on screen (${JSON.stringify(g.bar)})`);
+      for (const c of g.controls) assert.ok(!rectsMeet(g.bar, c), `${tag} ${w}: the peek bar covers no turn control`);
+      assert.ok(g.names.length >= 2, `${tag} ${w}: the scoreboard names are measured`);
+      for (const n of g.names) assert.ok(!rectsMeet(g.bar, n), `${tag} ${w}: the peek bar covers no scoreboard name`);
+      assert.ok(g.tapped && g.drawn, `${tag} ${w}: the Fiend is drawn tapped`);
+      // A pod at 1366x768 with a stack pushes the human's lane under the
+      // hand (a lane-layout matter): a card nobody can see gets no ring.
+      if (g.ring) {
+        assert.ok(g.ring.width > g.ring.height, `${tag} ${w}: the tapped Fiend's ring is landscape (${Math.round(g.ring.width)}x${Math.round(g.ring.height)})`);
+        assert.ok(Math.abs(g.ring.width - 6 - g.drawn.width) <= 2 && Math.abs(g.ring.height - 6 - g.drawn.height) <= 2,
+          `${tag} ${w}: the ring hugs the card as drawn (ring ${Math.round(g.ring.width)}x${Math.round(g.ring.height)}, card ${Math.round(g.drawn.width)}x${Math.round(g.drawn.height)})`);
+      }
+      peeks.push(`${w}: ${g.ring ? `ring ${Math.round(g.ring.width)}x${Math.round(g.ring.height)}` : 'the lane is off screen, no ring'}`);
+      if (speed === 'instant' && w === 1366) shots.push(await shot(`peek-${tag}-1366`));
+    }
+    assert.ok(peeks.some(p => p.includes('ring ')), `${tag}: the tapped Fiend's ring was measured at some size (${peeks.join('; ')})`);
+    await viewport(1600, 1000);
+    await key('Escape', 'Escape', 27);
+    await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='open';", 3000, 'back from the peek');
+    // An Escape now belongs to the dialog: nothing above it swallows it.
+    await cdp.evaluate('window.__escSeen=0;return true;');
+    await key('Escape', 'Escape', 27);
+    await sleep(150);
+    assert.equal(await cdp.evaluate('return window.__escSeen;'), 1, 'the Escape reached the dialog (no hidden popover ate it)');
+    console.log(`PASS [${tag}]: a choice overlay closed the open Stops panel (header back to its layer, ⋯ held shut, Escape reaches the dialog); peeking, the bar covers no turn control or score name, and the tapped Fiend's ring is landscape — ${peeks.join('; ')}.`);
+  }
 };
 
+// LEGS=overlay,setup runs only those legs (a run for one fix); the default is all.
+const ONLY = (process.env.LEGS || '').split(',').filter(Boolean);
+const legsOf = legs => (ONLY.length ? legs.filter(l => ONLY.includes(l)) : legs);
 try {
-  await play({ seats: 2, speed: 'instant', legs: ['setup', 'turn', 'end', 'negative'] });
-  await play({ seats: 4, speed: 'instant', legs: ['setup', 'turn', 'end', 'negative'] });
-  await play({ seats: 2, speed: 'normal', legs: ['turn', 'end'] });
+  await play({ seats: 2, speed: 'instant', legs: legsOf(['setup', 'turn', 'end', 'negative', 'overlay']) });
+  await play({ seats: 4, speed: 'instant', legs: legsOf(['setup', 'turn', 'end', 'negative', 'overlay']) });
+  if (legsOf(['turn', 'end']).length) await play({ seats: 2, speed: 'normal', legs: legsOf(['turn', 'end']) });
   await writeFile(`${OUT}/result.json`, JSON.stringify({ ok: true, screenshots: shots }, null, 2));
   console.log('PASS: opponent-turn stops and the header — all legs.');
   console.log(shots.join('\n'));

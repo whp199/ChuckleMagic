@@ -199,7 +199,8 @@ The log can.
 
 To make one:
 
-1. Open **Judge & Rules Office** (the scales button in the sidebar).
+1. Open **Settings & Judge** (the gear button at the top of the sidebar, or
+   **⋯ → Settings & Judge…** in the header).
 2. Turn on **Debug capture**.
 3. **Reproduce the problem** — capture records from the moment you switch it on,
    so this step has to come after it.

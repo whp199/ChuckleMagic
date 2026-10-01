@@ -114,7 +114,9 @@ describe('0.51.0 — the ribbon shows and toggles the stops', () => {
   });
   it('the "Your stop" pill says why the table waits', () => {
     expect(RIBBON).toContain('data-cm-stopped-at={stoppedAt.step}');
-    expect(RIBBON).toContain(": 'Your stop'} · {labelOf(stoppedAt.step)}");
+    // the step's name is the optional half (header-peek-theme.test.js has
+    // the pill on the turn line, so the header keeps its height)
+    expect(RIBBON).toContain(": 'Your stop'}<span className=\"pt-optional-label\"> · {labelOf(stoppedAt.step)}</span>");
     expect(RIBBON).toContain("stoppedAt.reason === 'full control' ? 'Full control'");
   });
   it('the 0.4.0 deadlock guard is intact: whoever holds priority can always pass it', () => {
@@ -124,7 +126,9 @@ describe('0.51.0 — the ribbon shows and toggles the stops', () => {
     expect(RIBBON).toContain('Next Step');
   });
   it('no popover is a dialog (drivers and the hotkeys read [role=dialog] as an open prompt)', () => {
-    expect(RIBBON_RAW).not.toMatch(/role="dialog"/);
+    // (an attribute; the selector a popover's Escape checks for names one)
+    expect(RIBBON_RAW).not.toMatch(/\srole="dialog"/);
+    expect(RIBBON_RAW).toContain('role="menu"');
   });
 });
 
@@ -152,7 +156,8 @@ describe('0.51.0 — the header always fits', () => {
     expect(menu).toContain('data-cm-speed={tableSpeed || \'normal\'}');
     expect(menu).toContain('data-cm-speed-option={speed}');
     expect(menu).toContain('onOpenSettings();');
-    expect(menu).toContain('Settings &amp; rules…');
+    // the sidebar button and the panel are "Settings & Judge" too
+    expect(menu).toContain('Settings &amp; Judge…');
     // the exact text scripts/drive-orb-profile-themes.mjs clicks
     expect(menu).toContain('Appearance &amp; profile');
     expect(menu).toContain('onOpenPreferences();');

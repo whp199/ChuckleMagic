@@ -15,8 +15,9 @@ import { useHoverPreview } from './hoverPreview';
 //     the top centre, one layer above the top overlay.
 //   - Peeking: every overlay is hidden (still mounted); a thin frame says
 //     "look only"; the permanents the question offers are ringed (dashed
-//     cyan, picked ones solid rose); a bar at the top right names the choice
-//     and holds "Back to choice". Hovering any card zooms it as usual.
+//     cyan, picked ones solid rose); a bar at the bottom right, over the
+//     sidebar's game log, names the choice and holds "Back to choice".
+//     Hovering any card zooms it as usual.
 //   - The board cannot be clicked while you look: every press, click and
 //     context menu outside the bar is swallowed at the window's capture
 //     phase, before React's root listener — targeting, blocks, drags, card
@@ -36,6 +37,11 @@ const HANDLE_Z_CAP = 5900;   // below CardPreview's layer (6000): a hovered card
 // 1388–1400; the card menu, 1500), which the low dialogs — mana payment at
 // 300, commander recovery at 350, squad at 470 — sit beneath.
 const HANDLE_Z_FLOOR = 1501;
+// 0.51.0 — the peek bar sits in the sidebar's bottom corner: as wide as the
+// narrowest sidebar (Tabletop's SIDEBAR_W, 320px at 1366) less its gutters,
+// so it never reaches over the board column or the hand.
+const BAR_INSET = 12;
+const BAR_W = 296;
 const SWALLOWED = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'dragstart'];
 
 const isSpace = (e) => e.key === ' ' || e.code === 'Space';
@@ -221,7 +227,7 @@ export default function BoardPeek() {
     if (!ids.length) return undefined;
     const picked = new Set(marks?.picked || []);
     const clippers = new Map();   // element → the ancestors that clip its overflow
-    const visibleBox = (el) => {
+    const visibleBox = (el, drawn = el) => {
       if (!clippers.has(el)) {
         const list = [];
         for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
@@ -230,7 +236,7 @@ export default function BoardPeek() {
         }
         clippers.set(el, list);
       }
-      let { left, top, right, bottom } = el.getBoundingClientRect();
+      let { left, top, right, bottom } = drawn.getBoundingClientRect();
       for (const p of clippers.get(el)) {
         const b = p.getBoundingClientRect();
         left = Math.max(left, b.left); top = Math.max(top, b.top); right = Math.min(right, b.right); bottom = Math.min(bottom, b.bottom);
@@ -244,7 +250,11 @@ export default function BoardPeek() {
       const list = [];
       for (const id of ids) {
         const el = document.querySelector(`[data-cm-card="${cssEscape(id)}"]`);
-        const b = el ? visibleBox(el) : null;
+        // 0.51.0 — the ring follows the card as DRAWN: a tapped card turns
+        // only its inner `.mtg-card` (rotate 90°), so the lane wrapper's
+        // portrait box drew a tall ring over a landscape card. What clips
+        // it is still found from the wrapper.
+        const b = el ? visibleBox(el, el.querySelector('.mtg-card') || el) : null;
         if (!b) continue;
         list.push({ id, picked: picked.has(id), left: Math.round(b.left), top: Math.round(b.top), width: Math.round(b.width), height: Math.round(b.height) });
       }
@@ -305,8 +315,11 @@ export default function BoardPeek() {
           boxShadow: r.picked ? '0 0 16px rgba(251, 113, 133, 0.55)' : '0 0 12px rgba(34, 211, 238, 0.35)'
         }} />
       ))}
+      {/* 0.51.0 — docked bottom-right, over the sidebar's game log: at the
+          top right it covered the header's Next Step and the scoreboard's
+          first rows — the life totals a peek is often for. */}
       <div data-cm-board-peek="bar" role="region" aria-label="Viewing the battlefield" style={{
-        position: 'fixed', top: 12, right: 12, width: 'min(396px, 36vw)', zIndex: 4900,
+        position: 'fixed', bottom: BAR_INSET, right: BAR_INSET, width: BAR_W, maxWidth: `calc(100vw - ${2 * BAR_INSET}px)`, zIndex: 4900,
         boxSizing: 'border-box', padding: '12px 14px', borderRadius: '12px',
         background: 'rgba(10, 6, 18, 0.95)', backdropFilter: 'blur(10px)',
         border: `1.5px solid ${nudge ? 'rgba(103, 232, 249, 0.95)' : 'rgba(34, 211, 238, 0.55)'}`,
@@ -318,7 +331,10 @@ export default function BoardPeek() {
           <Eye size={14} /> Viewing the battlefield
         </div>
         {peek.label && (
-          <div title={peek.label} style={{ marginTop: '6px', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-heading)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div title={peek.label} style={{
+            marginTop: '6px', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-heading)', lineHeight: 1.3,
+            display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden'
+          }}>
             Your choice: {peek.label}
           </div>
         )}

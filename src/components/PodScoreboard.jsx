@@ -29,10 +29,18 @@ import CardHover from './CardHover';
 export default function PodScoreboard({ rows = [], pod = false, matrix = null, prompt = null }) {
   if (!pod) {
     return (
+      // 0.51.0 — a long persona name ("Elara the Artificer") is cut to one
+      // line with its full text on hover; it wrapped onto three lines in the
+      // 320px sidebar at 1366. A GRID, not a flex row: each side's track is
+      // `minmax(0, max-content)`, so the room is shared out evenly up to
+      // what each side needs — a short name ("Jace") keeps all of its width
+      // and only the long one is cut. A flex row shrank both in proportion
+      // and squeezed "Jace" to nothing.
       <div className="glass-panel" style={{
         padding: '10px 18px',
         flexShrink: 0,
-        display: 'flex',
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, max-content) auto minmax(0, max-content)',
         alignItems: 'center',
         justifyContent: 'space-around',
         gap: '10px',
@@ -46,14 +54,14 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
             {i === 1 && (
               <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#334155', fontFamily: 'Outfit' }}>VS</span>
             )}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
               <span style={{
                 width: '9px', height: '9px', borderRadius: '50%', flexShrink: 0,
                 backgroundColor: row.color,
                 boxShadow: row.active ? `0 0 10px ${row.color}` : 'none',
                 opacity: row.active ? 1 : 0.5
               }} />
-              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-soft)', fontFamily: 'Outfit' }}>
+              <span data-cm-score-name={row.id} title={row.label} style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-soft)', fontFamily: 'Outfit', minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {row.label}
               </span>
               {row.cityBlessing && <span data-city-blessing-seat={row.id} style={{ color: '#c4b5fd', fontSize: '0.65rem' }}>City's blessing</span>}
@@ -134,7 +142,7 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
             <span style={{ width: '10px', fontSize: '0.6rem', color: row.color, flexShrink: 0 }}>
               {row.hasPriority && !out ? '▶' : ''}
             </span>
-            <span style={{ fontSize: '0.78rem', fontWeight: 800, color: out ? 'var(--text-muted)' : 'var(--text-soft)', fontFamily: 'Outfit', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+            <span data-cm-score-name={row.id} title={choosable || out ? undefined : row.label} style={{ fontSize: '0.78rem', fontWeight: 800, color: out ? 'var(--text-muted)' : 'var(--text-soft)', fontFamily: 'Outfit', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
               {row.label}
               {row.model && <small data-cm-score-model={row.id} title={row.model} style={{display:'block',fontSize:'.59rem',fontWeight:500,color:'var(--text-secondary)',overflow:'hidden',textOverflow:'ellipsis'}}>{row.model}</small>}
             </span>

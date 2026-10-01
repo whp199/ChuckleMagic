@@ -24,10 +24,18 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 // table's buttons take no focus on mousedown, and anything else that did is
 // blurred, so a later Space is never a second click on it.
 //
-// The listener is on the window's BUBBLE phase, registered once; the card
-// menu's and the targeting Escape, and the choice overlays' capture-phase
-// keys, all run first and win. The latest props are read through a ref that
-// is written only in an effect (never during render).
+// The listener is on the window's BUBBLE phase, registered once, at mount.
+// What runs before it and wins: the capture-phase keys — the card menu's
+// (window capture), the header popovers' Escape (document capture) and the
+// choice overlays' board-peek keys (window capture). What does NOT: the
+// targeting Escape (Tabletop) is a window bubble listener too, added only
+// once targeting starts — AFTER this one — so this one runs FIRST. It is
+// kept out by `blocked` (targeting is a component prompt in Tabletop's
+// tableKeysBlocked), not by listener order: narrow `blocked` and one Escape
+// would both close the zone browser or settings and cancel the targeting.
+// 0.51.0 — the comment said the targeting Escape ran first; it does not.
+// The latest props are read through a ref that is written only in an effect
+// (never during render).
 const TYPING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 const CLAIMED = '[role="dialog"], [aria-modal="true"], [data-cm-choice-overlay], [data-cm-card-menu]';
 const ACTIVATABLE = 'button, [role="button"], a[href], summary, [tabindex]';
