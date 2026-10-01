@@ -14,7 +14,8 @@ export default function CommandZoneView({zone,mine=false,compact=false,recoverab
      <CardWidget card={commander} onHover={handlers.hover} canInteract={mine} showActionsMenu={false}/>
     </div>:<span style={{fontSize:compact?'0.48rem':'0.55rem',lineHeight:1.3}}>Outside<br/>zone</span>}
    </button>
-   <span style={{fontSize:'0.6rem',color:'#c4b5fd',whiteSpace:'nowrap'}}>Cmd +{taxCount*2}</span>
+   {/* 0.51.0 — the commander tax, said as such (it read "Cmd +2"). */}
+   <span style={{fontSize:'0.6rem',color:'#c4b5fd',whiteSpace:'nowrap'}}>Tax +{taxCount*2}</span>
   </div>)}
   {!entries.length&&<span style={{fontSize:'0.62rem',color:'var(--text-muted)'}}>No commander</span>}
   {mine&&recoverable&&<button type="button" onClick={handlers.recoverCommander} style={{fontSize:'0.62rem',color:'#c4b5fd',background:'#21142f',border:'1px dashed #8860aa',borderRadius:6,padding:6}}>Recover<br/>commander</button>}

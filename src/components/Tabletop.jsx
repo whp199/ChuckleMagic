@@ -204,7 +204,7 @@ import { VERSION_LABEL } from '../services/appInfo';
 import { queryGeminiAi, queryAiResponse, queryAiEnactor, queryAiChat, practiceTaunt, seatShortOf } from '../services/gemini';
 import { getAiConfig, getSeatAiOverrides, aiModelLabel, enableSessionPracticeMode, clearSessionProvider, isSessionPracticeMode } from '../services/aiConfig';
 import { failureLogLine, describeAiFailure, resetAiHealth } from '../services/aiHealth';
-import { Eye, Flame, Sparkles, Swords, Shield, Scale, RotateCcw } from 'lucide-react';
+import { Eye, Flame, Sparkles, Swords, Shield, Scale, RotateCcw, Settings } from 'lucide-react';
 import { fetchCardDetails, fetchTokenDetails } from '../services/scryfall';
 import JudgeModal from './JudgeModal';
 import LibrarySearchModal from './LibrarySearchModal';
@@ -1521,10 +1521,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // 0.9.0 W1 1G — one adjuster for every seat: the lane's nameplate calls it
   // with its own seat id (it was `handlePlayerLifeChange` and
   // `handleAiLifeChange`, the same two lines each).
+  // 0.51.0 — and it is LOGGED: a manual change used to leave no trace, so a
+  // life total could move with nothing in the log (or in the AI's reading of
+  // it) to say why. A run of clicks on one seat's plate is one line, its
+  // start and end ("40 → 35"), not five; a run that nets out removes it.
   const handleLifeChange = (seat, amt) => {
     recordHistory();
     const key = zoneKey(seat, 'Life');
-    setGameState(prev => ({ ...prev, [key]: Math.max(0, prev[key] + amt) }));
+    setGameState(prev => {
+      const before = prev[key];
+      const next = Math.max(0, before + amt);
+      if (next === before) return prev;
+      const who = seat === 'player' ? 'their' : `${labelFor(seat)}'s`;
+      const last = prev.logHistory[prev.logHistory.length - 1] || '';
+      const run = /^PLAYER manually changes (.+) life: (\d+) → (\d+)\.$/.exec(last);
+      const continues = !!run && run[1] === who && Number(run[3]) === before;
+      const from = continues ? Number(run[2]) : before;
+      const kept = continues ? prev.logHistory.slice(0, -1) : prev.logHistory;
+      return {
+        ...prev,
+        [key]: next,
+        logHistory: from === next ? kept : [...kept, `PLAYER manually changes ${who} life: ${from} → ${next}.`]
+      };
+    });
   };
 
   // Ref to always track the latest game state and prevent stale closures in async callbacks
@@ -10302,6 +10321,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   const logAccents = podSized
     ? Object.fromEntries(seatsOf(gameState).filter(seat => /^ai\d+$/.test(seat)).map(seat => [labelFor(seat), seatViewOf(seat).accent]))
     : null;
+  // 0.51.0 — the names the log DRAWS a seat label as (GameLog / logFormat.js:
+  // "Chandra · Declare Attackers" for "AI entering DECLAREATTACKERS Phase.").
+  // Display only; the log's lines, which the AI prompts read, are untouched.
+  const logNames = Object.fromEntries(seatsOf(gameState).map(seat => [labelFor(seat),
+    seatIsHuman(gameState, seat) ? 'You' : seatShortIn(gameState, seat)]));
   const seatSides = podSized
     ? seatsOf(gameState).filter(seat => !isEliminated(gameState, seat)).map(seat => ({ id: seat, label: isCameraSeat(seat) ? 'For You' : `For ${seatShortIn(gameState, seat)}`, accent: seatViewOf(seat).accent }))
     : null;
@@ -11361,6 +11385,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     ? targets.map(t => t.kind === 'seat' ? seatShortIn(gameState, t.id) : (t.name || 'a target that left')).join(', ')
                     : null;
                   const targetKind = targets[0]?.verb ?? null;
+                  // 0.51.0 — a trigger or an ability is not a card and has no
+                  // art of its own; it shows its SOURCE's (the wrapper carries
+                  // it as `originalCard`), with a chip saying what it is.
+                  const art = card.imageUrl || card.originalCard?.imageUrl;
+                  const kindChip = (item.isTrigger || card.isTrigger) ? 'Trigger' : (item.isAbility || card.isAbility) ? 'Ability' : null;
 
                   return (
                     <div
@@ -11387,7 +11416,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         borderRadius: '8px',
                         position: 'relative',
                         flexShrink: 0,
-                        marginLeft: index === 0 ? 0 : '-24px',
+                        // 0.51.0 — the tiles overlap only on a tall stack; a
+                        // short one spaces them (the fixed -24px truncated
+                        // names on a nearly empty panel).
+                        marginLeft: index === 0 ? 0 : (gameState.stack.length > 6 ? '-24px' : '8px'),
                         zIndex: index,
                         backgroundColor: '#110d18',
                         border: isPlayer ? '1.5px solid #06b6d4' : `1.5px solid ${seatTint || '#8b5cf6'}`,
@@ -11430,28 +11462,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           }} />
                         )}
                         <span style={{
-                          fontSize: '0.48rem', fontWeight: 800,
-                          textTransform: 'uppercase', letterSpacing: '0.05em'
+                          fontSize: '0.56rem', fontWeight: 800,
+                          textTransform: 'uppercase', letterSpacing: '0.05em',
+                          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
                         }}>
                           {isPlayer ? (playerPersona?.short || 'You') : ctl.short}
                         </span>
                       </div>
 
-                      {/* Position / Resolves Badge */}
-                      <div style={{
-                        position: 'absolute',
-                        top: '15px',
-                        left: '4px',
-                        background: isTop ? 'linear-gradient(135deg, #06b6d4, #8b5cf6)' : 'rgba(0,0,0,0.65)',
-                        color: 'white',
-                        fontSize: '0.45rem',
-                        fontWeight: 800,
-                        padding: '1px 3px',
-                        borderRadius: '3px',
-                        zIndex: 2
-                      }}>
-                        {isTop ? 'TOP' : `#${index + 1}`}
-                      </div>
                       {/* 0.8.4 S16 — a copy of a spell (Dualcaster Mage,
                           Reflections of Littjara) is a stack object that is
                           not a card; say so where the player is deciding
@@ -11460,26 +11478,61 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                         <div style={{
                           position: 'absolute', top: '15px', right: '4px',
                           background: 'rgba(250, 204, 21, 0.85)', color: '#1a1400',
-                          fontSize: '0.45rem', fontWeight: 800, padding: '1px 3px',
+                          fontSize: '0.56rem', fontWeight: 800, padding: '1px 3px',
                           borderRadius: '3px', zIndex: 2
                         }}>
                           COPY
                         </div>
                       )}
 
-                      {/* Card Visual Body */}
-                      <div style={{ flex: 1, position: 'relative', display: 'flex', flexDirection: 'column' }}>
-                        {card.imageUrl ? (
+                      {/* Card Visual Body — 0.51.0: `minHeight: 0`, so the art
+                          is cut to the tile instead of growing the body past
+                          it (which hid everything pinned to the body's
+                          bottom: the target strip, the chips); the art keeps
+                          its top, the card's name and picture. */}
+                      <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative', display: 'flex', flexDirection: 'column' }}>
+                        {art ? (
                           <img 
-                            src={card.imageUrl} 
-                            style={{ width: '100%', height: '100%', objectFit: 'fill' }} 
+                            src={art} 
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top' }} 
                             alt={card.name} 
                           />
                         ) : (
-                          <div style={{ padding: '6px', fontSize: '0.55rem', color: 'var(--text-soft)', fontWeight: 600, textAlign: 'center' }}>
+                          <div style={{ padding: '6px', fontSize: '0.58rem', color: 'var(--text-soft)', fontWeight: 600, textAlign: 'center' }}>
                             {card.name}
                           </div>
                         )}
+
+                        {kindChip && (
+                          <div data-cm-stack-kind={kindChip.toLowerCase()} title={card.name} style={{
+                            position: 'absolute', left: '3px', bottom: targetName ? '18px' : '3px',
+                            background: 'rgba(15, 10, 25, 0.9)', color: '#fcd34d',
+                            border: '1px solid rgba(252, 211, 77, 0.5)', borderRadius: '4px',
+                            fontSize: '0.56rem', fontWeight: 800, padding: '0 4px', lineHeight: 1.5,
+                            textTransform: 'uppercase', letterSpacing: '0.05em', pointerEvents: 'none'
+                          }}>
+                            {kindChip}
+                          </div>
+                        )}
+
+                        {/* Position / Resolves Badge — 0.51.0: bottom-right,
+                            beside the kind chip (at the top-left it covered
+                            the card's name). */}
+                        <div style={{
+                          position: 'absolute',
+                          bottom: targetName ? '18px' : '3px',
+                          right: '3px',
+                          background: isTop ? 'linear-gradient(135deg, #06b6d4, #8b5cf6)' : 'rgba(0,0,0,0.75)',
+                          color: 'white',
+                          fontSize: '0.56rem',
+                          fontWeight: 800,
+                          padding: '0 4px',
+                          lineHeight: 1.5,
+                          borderRadius: '4px',
+                          zIndex: 2
+                        }}>
+                          {isTop ? 'TOP' : `#${index + 1}`}
+                        </div>
 
                         {/* Target line overlay */}
                         {targetName && (
@@ -11490,7 +11543,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                             right: '0',
                             background: 'rgba(0, 0, 0, 0.85)',
                             color: '#f59e0b',
-                            fontSize: '0.5rem',
+                            fontSize: '0.56rem',
                             fontWeight: 700,
                             padding: '2px 3px',
                             textAlign: 'center',
@@ -11520,7 +11573,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                           <span style={{
                             color: 'white',
                             fontWeight: 900,
-                            fontSize: '0.52rem',
+                            fontSize: '0.56rem',
                             textTransform: 'uppercase',
                             letterSpacing: '0.05em',
                             transform: 'rotate(-25deg)',
@@ -11591,23 +11644,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     {gameState?.priorityPlayer === 'player' ? 'Pass Priority' : 'AI has priority'}
                   </button>
                   
-                  {/* 0.4.4 A4 — the escape hatch. Applies the default
-                      placement only; the effects are yours to apply. */}
-                  <button
-                    onClick={handleResolveManually}
-                    disabled={gameState?.isSearchingLibrary || gameState?.isBrainstorming}
-                    title={`Take "${gameState.stack[gameState.stack.length - 1]?.card?.name || 'the top object'}" off the stack and apply its effects yourself with the board controls. For anything the engine reads wrongly, or cannot read at all.`}
-                    className="btn-secondary"
-                    style={{
-                      fontSize: '0.62rem', padding: '4px 10px', width: '100%',
-                      justifyContent: 'center', border: '1px solid rgba(251, 191, 36, 0.4)',
-                      color: '#fbbf24', height: '24px', display: 'flex', alignItems: 'center',
-                      opacity: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 0.5 : 1
-                    }}
-                  >
-                    Resolve It Myself
-                  </button>
-
                   <button
                     onClick={passUntilResolved}
                     disabled={gameState?.isSearchingLibrary || gameState?.isBrainstorming || gameState?.priorityPlayer !== 'player'}
@@ -11630,6 +11666,31 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                     Pass Until Resolved
                   </button>
 
+                  {/* 0.4.4 A4 — the escape hatch. Applies the default
+                      placement only; the effects are yours to apply.
+                      0.51.0 — demoted to a quiet text button under the
+                      passes (it sat between them, a full-weight peer of Pass
+                      Priority), and with the rules on it asks first. */}
+                  <button
+                    data-cm-resolve-manually="1"
+                    onClick={() => {
+                      const top = gameState.stack[gameState.stack.length - 1]?.card?.name || 'the top object';
+                      if (!sandboxMode && !window.confirm(`Take "${top}" off the stack and apply its effects yourself?`)) return;
+                      handleResolveManually();
+                    }}
+                    disabled={gameState?.isSearchingLibrary || gameState?.isBrainstorming}
+                    title={`Take "${gameState.stack[gameState.stack.length - 1]?.card?.name || 'the top object'}" off the stack and apply its effects yourself with the board controls. For anything the engine reads wrongly, or cannot read at all.`}
+                    style={{
+                      background: 'none', border: 'none', padding: '2px 0', alignSelf: 'center',
+                      color: '#fbbf24', fontSize: '0.6rem', fontWeight: 700, fontFamily: 'Outfit',
+                      textDecoration: 'underline', textUnderlineOffset: '2px', textDecorationColor: 'rgba(251, 191, 36, 0.4)',
+                      cursor: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 'not-allowed' : 'pointer',
+                      opacity: (gameState?.isSearchingLibrary || gameState?.isBrainstorming) ? 0.5 : 0.85
+                    }}
+                  >
+                    Resolve manually…
+                  </button>
+
                   {/* 0.4.0 W4: "Ask AI to Respond" is gone. The AI is asked
                       because it holds priority, not because the human
                       volunteered to be blown out. This is what it looks like
@@ -11648,24 +11709,23 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
                 </div>
 
-                <div 
-                  className={gameState.stack.length > 0 ? "pulse-glowing" : ""}
+                {/* 0.51.0 — a calm line saying who is deciding (it was a
+                    pulsing, glowing call to cast instants, at 0.52rem). */}
+                <div
+                  data-cm-stack-hint="1"
                   style={{
                     marginTop: '6px',
-                    fontSize: '0.52rem',
-                    color: gameState.stack.length > 0 ? '#fbbf24' : 'var(--text-muted)',
-                    fontWeight: gameState.stack.length > 0 ? 600 : 400,
-                    textShadow: gameState.stack.length > 0 ? '0 0 6px rgba(251, 191, 36, 0.4)' : 'none',
-                    fontStyle: 'italic',
+                    fontSize: '0.62rem',
+                    color: 'var(--text-secondary)',
                     textAlign: 'center',
-                    lineHeight: '1.2',
-                    transition: 'all 0.3s ease'
+                    lineHeight: '1.3'
                   }}
                 >
-                  {gameState.stack.length > 0 
-                    ? "⚡ Priority open! Cast Instants in hand to respond before resolving!"
-                    : "⚡ Cast Instants in hand to respond to the Stack!"
-                  }
+                  {gameState.priorityPlayer === 'player'
+                    ? 'Your priority: respond with an instant or ability, or pass.'
+                    : gameState.priorityPlayer
+                      ? `${seatShortIn(gameState, gameState.priorityPlayer)} is deciding…`
+                      : 'Resolving…'}
                 </div>
               </div>
             </div>
@@ -11983,10 +12043,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             color: '#fbbf24', fontSize: '0.68rem', fontWeight: 800,
             textTransform: 'uppercase', letterSpacing: '0.06em', fontFamily: 'Outfit'
           }}
-          title="Undo, judge rulings, manual overrides and settings"
+          title="Table settings, undo, the judge and manual tools"
         >
-          <Scale size={12} style={{ color: '#fbbf24', filter: 'drop-shadow(0 0 4px rgba(245, 158, 11, 0.4))' }} />
-          Judge &amp; Rules Office
+          {/* 0.51.0 — named for what most people open it for: the table's
+              settings (it read "Judge & Rules Office"). */}
+          <Settings size={12} style={{ color: '#fbbf24', filter: 'drop-shadow(0 0 4px rgba(245, 158, 11, 0.4))' }} />
+          Settings &amp; Judge
           <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontWeight: 700 }}>&#8599;</span>
         </button>
 
@@ -12027,8 +12089,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               borderRadius: '20px',
               border: '1px solid rgba(245, 158, 11, 0.15)'
             }}>
-              <Scale size={12} style={{ color: '#fbbf24', filter: 'drop-shadow(0 0 4px rgba(245, 158, 11, 0.4))' }} />
-              Judge & Rules Office
+              <Settings size={12} style={{ color: '#fbbf24', filter: 'drop-shadow(0 0 4px rgba(245, 158, 11, 0.4))' }} />
+              Settings &amp; Judge
               <button
                 onClick={() => setJudgePanelOpen(false)}
                 style={{
@@ -12041,7 +12103,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               </button>
             </div>
             <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 500, paddingLeft: '2px' }}>
-              Rollback rule infractions or run manual tabletop overrides.
+              Undo, call a judge, table settings and manual tools.
             </span>
           </div>
           
@@ -12119,9 +12181,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </button>
           </div>
 
-          {/* Sandbox mode toggle: relaxes mana payment / timing / win-loss enforcement */}
+          {/* Sandbox mode toggle: relaxes mana payment / timing / win-loss enforcement.
+              0.51.0 — turning the rules OFF asks first (it flipped on one
+              click, mid-game); turning them back on needs no confirm. */}
           <button
-            onClick={onToggleSandbox}
+            onClick={() => {
+              if (!sandboxMode && !window.confirm('Turn rules enforcement off for this game? Sandbox mode lets you move anything anywhere, skips mana and timing checks, and disables game over.')) return;
+              onToggleSandbox();
+            }}
             title={sandboxMode
               ? 'Sandbox mode: rules are NOT enforced (free casting, no game over). Click to enforce rules.'
               : 'Rules enforced: mana costs, timing and win/loss are checked. Click for free-form sandbox.'}
@@ -12399,7 +12466,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             only, zero rules authority. It inherits the space the "strategist
             core" panel used to take: everything the planeswalker says, whether
             it came with a play or with a message from the player, lands here. */}
-        <div style={{ flex: '1.35 1 0', minHeight: '220px', overflow: 'hidden' }}>
+        {/* 0.51.0 — an empty table talk (a practice game, a quiet table)
+            gives the game log the room: it took 1.35 of the column to the
+            log's 1 whatever it held. */}
+        <div style={{ flex: chatHistory.length ? '1.35 1 0' : '0.6 1 0', minHeight: chatHistory.length ? '220px' : '150px', overflow: 'hidden' }}>
           <TableTalkPanel
             history={chatHistory}
             opponent={opponent}
@@ -12421,7 +12491,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
         {/* GAME LOG */}
         <div style={{ flex: '1 1 0', minHeight: '150px' }}>
-          <GameLog logHistory={logHistory} accents={logAccents} />
+          <GameLog logHistory={logHistory} accents={logAccents} names={logNames} />
         </div>
 
         {/* Build info footer */}
@@ -12627,13 +12697,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         );
       })()}
 
-      {/* 0.6.0 E8 — the controller pay-gate. Two options, the same modal. */}
+      {/* 0.6.0 E8 — the controller pay-gate. Two options, the same modal.
+          0.51.0 — the cost label is already a verb phrase ("pay {W/B}",
+          "discard 1 card(s)"), so the option is that phrase capitalised (it
+          read "Pay: pay {W/B}"), and the prompt says "option", not "mode". */}
       {payGatePrompt && (
         <ModalChoiceModal
           isOpen
           sourceCardName={payGatePrompt.sourceCardName}
+          choiceLabel="option"
           modes={[
-            `Pay: ${payGatePrompt.costLabel}`,
+            `${payGatePrompt.costLabel.charAt(0).toUpperCase()}${payGatePrompt.costLabel.slice(1)}`,
             payGatePrompt.declineLabel || 'Decline'
           ]}
           min={1}
@@ -12669,6 +12743,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <ModalChoiceModal
           isOpen
           sourceCardName={mayGatePrompt.sourceCardName}
+          choiceLabel="option"
           modes={[
             mayGatePrompt.effectText,
             'Decline'
@@ -13801,7 +13876,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 Mulligan Decisions
               </h2>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0, maxWidth: '600px', marginLeft: 'auto', marginRight: 'auto' }}>
-                Commander/London Rules: Your first mulligan is completely free (keep 7). Subsequent mulligans draw 7, but you must place one card on the bottom of your library for each mulligan taken beyond the first.
+                {/* 0.51.0 — the rule in one sentence. */}
+                First mulligan is free; after that, draw seven and put one card on the bottom for each extra mulligan.
               </p>
             </div>
 
@@ -13816,6 +13892,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       ? `Select cards to put on the bottom (${selectedMulliganCards.length} of ${mulliganBottomCount(gameState, gameState.playerMulliganCount)} selected)`
                       : "Your Starting Hand"}
                   </h3>
+                  {/* 0.51.0 — the count a keep decision starts from. */}
+                  {gameState.playerMulliganState !== 'putting_back' && (() => {
+                    const lands = gameState.playerHand.filter(c => /\bland\b/i.test(c.typeLine || '')).length;
+                    const spells = gameState.playerHand.length - lands;
+                    return (
+                      <span data-cm-mulligan-count="1" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600, marginLeft: '12px' }}>
+                        {lands} land{lands === 1 ? '' : 's'} · {spells} spell{spells === 1 ? '' : 's'}
+                      </span>
+                    );
+                  })()}
                   {gameState.playerMulliganState === 'putting_back' && (
                     <span style={{ fontSize: '0.75rem', color: '#c084fc', fontWeight: 600, animation: 'pulse 1.5s infinite' }}>
                       Click on cards to select/deselect them
@@ -13983,9 +14069,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                   {gameState.playerMulliganState === 'deciding' && (
                     <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.82rem', lineHeight: '1.5' }}>
-                      <p>Analyze your hand above. Do you have a good balance of lands and playable early spells?</p>
+                      {/* 0.51.0 — what keeping costs NOW. It read "This
+                          mulligan is free (1st mulligan)" after every
+                          mulligan, the second and third included. */}
                       <p style={{ color: '#c084fc', fontWeight: 600 }}>
-                        {gameState.playerMulliganCount === 0 ? "This starting hand draw is completely free." : "This mulligan is free (1st mulligan)."}
+                        {(() => {
+                          const bottom = mulliganBottomCount(gameState, gameState.playerMulliganCount);
+                          if (gameState.playerMulliganCount === 0) return 'Keep these seven, or mulligan once for free.';
+                          if (bottom === 0) return 'Your mulligan was free: keeping keeps all seven.';
+                          return `Keeping puts ${bottom} card${bottom === 1 ? '' : 's'} on the bottom.`;
+                        })()}
                       </p>
                     </div>
                   )}

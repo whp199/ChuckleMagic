@@ -128,7 +128,7 @@ try{
  await cdp.evaluate("window.__chuckle.do.cast('Birthday Escape');");
  await progress("window.__chuckle.do.prompt()?.kind==='payGate'",'the Call of the Ring pay-gate');
  assert.equal((await cdp.evaluate('return window.__chuckle.do.prompt();')).cost,'pay 2 life');
- await cdp.evaluate(`const d=document.querySelector('[role=dialog][aria-label="Call of the Ring"]');[...d.querySelectorAll('button[aria-pressed]')].find(b=>/Pay: pay 2 life/.test(b.textContent)).click();`);
+ await cdp.evaluate(`const d=document.querySelector('[role=dialog][aria-label="Call of the Ring"]');[...d.querySelectorAll('button[aria-pressed]')].find(b=>/Pay 2 life/.test(b.textContent)).click();`);
  await cdp.until(`const d=document.querySelector('[role=dialog][aria-label="Call of the Ring"]');const b=[...d.querySelectorAll('button')].filter(b=>!b.hasAttribute('aria-pressed')).pop();if(!b||b.disabled)return false;b.click();return true;`,3000,'confirm the payment');
  await progress("!s.stack.length&&!p",'Call of the Ring resolves');
  s=await raw();

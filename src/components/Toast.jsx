@@ -34,10 +34,13 @@ export function ToastHost() {
 
   if (toasts.length === 0) return null;
 
+  // 0.51.0 — above the modals (2350–2450, and the mulligan's 4000), below
+  // the card preview (6000): at 600 a toast raised while a dialog was open,
+  // which is when most rules notices fire, was drawn behind it.
   return (
     <div style={{
       position: 'fixed', bottom: '24px', left: '50%', transform: 'translateX(-50%)',
-      zIndex: 600, display: 'flex', flexDirection: 'column', gap: '8px',
+      zIndex: 5000, display: 'flex', flexDirection: 'column', gap: '8px',
       pointerEvents: 'none', alignItems: 'center'
     }}>
       {toasts.map(entry => {

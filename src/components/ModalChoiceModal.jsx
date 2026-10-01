@@ -108,6 +108,9 @@ export default function ModalChoiceModal({
                 key={i}
                 aria-pressed={on}
                 onClick={() => toggle(i)}
+                // 0.51.0 — a single-choice option confirms on a double-click
+                // (a pay or may gate was two clicks each: pick, then Resolve).
+                onDoubleClick={() => { if (hi === 1) onComplete({ selectedIndices: [i] }); }}
                 style={{
                   textAlign: 'left', padding: '12px 14px', borderRadius: '10px',
                   border: on ? '1px solid rgba(168, 85, 247, 0.75)' : '1px solid rgba(255,255,255,0.09)',

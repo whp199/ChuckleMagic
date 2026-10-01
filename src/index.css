@@ -1011,6 +1011,20 @@ h1, h2, h3, h4, h5, h6 {
   background: rgba(255, 255, 255, 0.1);
 }
 
+/* 0.51.0 — the manual life ± buttons show on the nameplate's hover or a
+   keyboard focus, not all the time: they are a manual override, one stray
+   click from changing a life total. They keep their space while hidden, so
+   the plate never shifts under the pointer. */
+.player-nameplate .life-step-btn {
+  opacity: 0;
+  transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.player-nameplate:hover .life-step-btn,
+.player-nameplate .life-step-btn:focus-visible {
+  opacity: 1;
+}
+
 /* Player hand fan — gentle arc + per-card lift on hover */
 .hand-fan {
   display: flex;

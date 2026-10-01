@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Terminal } from 'lucide-react';
+import { formatLogLine } from './logFormat';
 
 // 5A (the four-seat series, plan §10.2) — the SEAT LABEL a log line opens
 // with, when it opens with one: `PLAYER`, `AI`, `AI2`, `AI3`. A line is
@@ -10,16 +11,50 @@ import { Terminal } from 'lucide-react';
 // "AI2 casts" is AI2's line, not AI's.
 const SEAT_LABEL_RE = /^(PLAYER|AI\d*)\b/;
 
-export default function GameLog({ logHistory, accents = null }) {
+// 0.51.0 — `names` (Tabletop's `logNames`, `{ PLAYER: 'You', AI: 'Chandra',
+// … }`) is how a seat label is DRAWN: step changes become quiet dividers
+// ("Chandra · Declare Attackers") and an AI seat's lines open with its
+// persona (logFormat.js). The tint is still read off the stored line.
+export default function GameLog({ logHistory, accents = null, names = null }) {
   const containerRef = useRef(null);
+  // 0.51.0 — the log follows the newest line only while you are AT the
+  // bottom. Scrolled up to read back (during an AI turn, say), it stays
+  // where you are and counts what arrived below: the "↓ N new" pill.
+  const stuckRef = useRef(true);
+  const seenRef = useRef(logHistory.length);
+  const [unseen, setUnseen] = useState(0);
 
   // Auto-scroll the log's own container to the newest entry. scrollTop (not
   // scrollIntoView) so the scroll never propagates to the sidebar column and
   // yanks the whole right-hand panel to the bottom.
   useEffect(() => {
     const el = containerRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    const grew = logHistory.length - seenRef.current;
+    seenRef.current = logHistory.length;
+    if (!el) return;
+    if (stuckRef.current || grew < 0) {
+      // at the bottom, or the log was rewound (an undo, a new game)
+      el.scrollTop = el.scrollHeight;
+      stuckRef.current = true;
+      setUnseen(0);
+    } else if (grew > 0) {
+      setUnseen(n => n + grew);
+    }
   }, [logHistory]);
+
+  const onScroll = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    stuckRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    if (stuckRef.current) setUnseen(0);
+  };
+  const jumpToNewest = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    stuckRef.current = true;
+    setUnseen(0);
+  };
 
   const getLogStyle = (text) => {
     if (text.startsWith('---')) {
@@ -88,8 +123,10 @@ export default function GameLog({ logHistory, accents = null }) {
       </div>
 
       {/* Terminal scrolling container */}
-      <div ref={containerRef} style={{
+      <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+      <div ref={containerRef} data-cm-game-log="1" onScroll={onScroll} style={{
         flex: 1,
+        minHeight: 0,
         backgroundColor: 'rgba(5, 3, 10, 0.65)',
         border: '1px solid rgba(255,255,255,0.03)',
         borderRadius: '8px',
@@ -102,11 +139,45 @@ export default function GameLog({ logHistory, accents = null }) {
         flexDirection: 'column',
         gap: '6px'
       }}>
-        {logHistory.map((log, index) => (
-          <div key={index} style={getLogStyle(log)}>
-            {log.startsWith('---') ? log : `> ${log}`}
-          </div>
-        ))}
+        {logHistory.map((log, index) => {
+          const { kind, text } = formatLogLine(log, names);
+          if (kind === 'divider') {
+            return (
+              <div key={index} data-cm-log-divider="1" style={{
+                display: 'flex', alignItems: 'center', gap: '8px',
+                color: 'var(--text-muted)', fontSize: '0.62rem', fontFamily: 'Outfit',
+                fontWeight: 600, letterSpacing: '0.04em'
+              }}>
+                <span style={{ flex: '0 0 10px', height: '1px', background: 'rgba(148, 163, 184, 0.18)' }} />
+                <span style={{ whiteSpace: 'nowrap' }}>{text}</span>
+                <span style={{ flex: 1, height: '1px', background: 'rgba(148, 163, 184, 0.18)' }} />
+              </div>
+            );
+          }
+          return (
+            <div key={index} style={getLogStyle(log)}>
+              {kind === 'turn' ? text : `> ${text}`}
+            </div>
+          );
+        })}
+      </div>
+      {unseen > 0 && (
+        <button
+          type="button"
+          data-cm-log-new={unseen}
+          onClick={jumpToNewest}
+          title="Jump to the newest line"
+          style={{
+            position: 'absolute', bottom: '8px', left: '50%', transform: 'translateX(-50%)',
+            background: 'rgba(14, 116, 144, 0.92)', color: '#ecfeff',
+            border: '1px solid rgba(103, 232, 249, 0.55)', borderRadius: '999px',
+            padding: '3px 12px', fontSize: '0.66rem', fontWeight: 800, fontFamily: 'Outfit',
+            cursor: 'pointer', boxShadow: '0 4px 14px rgba(0,0,0,0.5)', whiteSpace: 'nowrap'
+          }}
+        >
+          ↓ {unseen} new
+        </button>
+      )}
       </div>
     </div>
   );

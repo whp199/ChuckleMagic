@@ -287,7 +287,7 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
   });
   it('the mulligan modal asks mulliganBottomCount for every "how many go to the bottom" (problem 9)', () => {
     expect(code).not.toMatch(/MulliganCount - 1/);
-    expect((code.match(/mulliganBottomCount\(/g) || []).length).toBe(11);   // 3 commit paths + 8 display/enable sites
+    expect((code.match(/mulliganBottomCount\(/g) || []).length).toBe(12);   // 3 commit paths + 9 display/enable sites (0.51.0: + what keeping costs)
   });
   it('every query site notes a model call at request time — actor, response, enactor and the three chat sites (6B’s four kinds)', () => {
     const sites = ['queryGeminiAi(', 'queryAiResponse(', 'queryAiEnactor(', 'queryAiChat('];

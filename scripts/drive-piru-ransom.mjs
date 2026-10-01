@@ -52,12 +52,12 @@ try {
   await ransomPrompt();
   let s = await state();
   assert.equal(s.stack.length, 0, 'the pay-gate pops the trigger before asking');
-  const labels = await cdp.evaluate(`return [...document.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(t=>/^Pay: |^Sacrifice /.test(t));`);
-  assert.deepEqual(labels, ['Pay: pay {R}{W}{B}', `Sacrifice ${PIRU}`]);
-  console.log('PASS: The upkeep ransom opens the pay-gate on the human\'s upkeep with "Pay: pay {R}{W}{B}" and "Sacrifice Piru, the Volatile".');
+  const labels = await cdp.evaluate(`return [...document.querySelectorAll('button')].map(b=>b.textContent.trim()).filter(t=>/^Pay [{]|^Sacrifice /.test(t));`);
+  assert.deepEqual(labels, ['Pay {R}{W}{B}', `Sacrifice ${PIRU}`]);
+  console.log('PASS: The upkeep ransom opens the pay-gate on the human\'s upkeep with "Pay {R}{W}{B}" and "Sacrifice Piru, the Volatile".');
 
   // 2. Paying keeps Piru and taps exactly the three lands.
-  assert.equal(await clickOption('/^Pay: /'), 'Pay: pay {R}{W}{B}');
+  assert.equal(await clickOption('/^Pay [{]/'), 'Pay {R}{W}{B}');
   await settled();
   s = await state();
   assert.ok(names(s, 'playerBattlefield').includes(PIRU));

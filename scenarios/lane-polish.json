@@ -1,0 +1,37 @@
+{
+ "name": "lane-polish",
+ "note": "0.51.0 — the lane and board polish (scripts/drive-lane-polish.mjs): a two-seat board with seven non-land permanents and five lands a side, some tapped and a tapped land stack, that must fit each lane without scrolling at 1366x768, 1600x1000 and 1920x1080, tapped cards clear of their neighbours; a stack holding a trigger and a spell; the game log through an AI turn; the library tools; the mulligan screen.",
+ "turn": 7,
+ "phase": "main1",
+ "activePlayer": "player",
+ "priority": "player",
+ "player": {
+  "life": 33,
+  "commander": "Prosper, Tome-Bound",
+  "commanderTax": 1,
+  "battlefield": [
+   { "name": "Swamp", "tapped": true }, { "name": "Swamp", "tapped": true },
+   "Mountain", "Mountain", "Command Tower", "Rakdos Carnarium",
+   "Sol Ring", "Gonti, Lord of Luxury", "Dire Fleet Daredevil",
+   { "name": "Izzet Chemister", "summoningSickness": true },
+   { "name": "Fiend of the Shadows", "tapped": true },
+   "Pontiff of Blight", "Marionette Master"
+  ],
+  "hand": ["Faithless Looting", "Rampant Growth", "Mountain", "Chaos Dragon", "Shivan Hellkite"],
+  "graveyard": ["Ogre Slumlord", "Chittering Witch"],
+  "library": ["Forest", "Forest", "Mountain", "Swamp", "Forest", "Mountain", "Swamp", "Forest"]
+ },
+ "ai": {
+  "life": 29,
+  "commander": "Vrondiss, Rage of Ancients",
+  "battlefield": [
+   "Forest", "Forest", "Mountain", { "name": "Mountain", "tapped": true }, "Cinder Glade",
+   { "name": "Atarka, World Render", "tapped": true }, "Terror of Mount Velus", "Anger",
+   "Druid of Purification", { "name": "Neverwinter Hydra", "counters": { "+1/+1": 4 } },
+   { "name": "Skyship Stalker", "tapped": true }, "Sol Ring"
+  ],
+  "hand": ["Forest", "Mountain", "Rampant Growth"],
+  "graveyard": ["Shivan Hellkite"],
+  "library": ["Forest", "Forest", "Mountain", "Mountain", "Forest", "Mountain"]
+ }
+}

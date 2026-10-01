@@ -383,7 +383,10 @@ export default function LibrarySearchModal({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             style={{
+              // 0.51.0 — border-box: width 100% plus the padding ran the
+              // box under the "valid targets only" checkbox beside it.
               width: '100%',
+              boxSizing: 'border-box',
               backgroundColor: 'rgba(15, 23, 42, 0.5)',
               border: '1px solid rgba(139, 92, 246, 0.2)',
               borderRadius: '8px',
@@ -473,8 +476,11 @@ export default function LibrarySearchModal({
                   zone="library"
                 />
                 
-                {/* Visual hover layer or selectable target label */}
-                {selectable && (
+                {/* Visual hover layer or selectable target label.
+                    0.51.0 — only while the list also shows cards you CANNOT
+                    take: with "valid targets only" on, every card is one, and
+                    the badge just covered every name. */}
+                {selectable && !validOnly && (
                   <div style={{
                     position: 'absolute',
                     top: '6px',
