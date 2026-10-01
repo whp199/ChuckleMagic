@@ -15,9 +15,10 @@
 //   B. a cycler with the mana up (Forgotten Cave): main 2 IS asked;
 //   C. a flashback card in the graveyard (Faithless Looting): main 2 IS
 //      asked, and the practice actor casts it;
-//   D. the pass-through from main 1 with a creature able to attack: the log
-//      says "(done for this turn)", declare attackers and main 2 are
-//      'passThrough' skips, no attack is declared;
+//   D. the pass-through from main 1 with a creature able to attack:
+//      declare attackers and main 2 are 'passThrough' skips, no attack is
+//      declared, and the log says only "passes priority" (0.51.0, the AI
+//      poker face: the choice is the capture's, not the table's);
 //   E. the pass-through chosen in the upkeep, then a land drawn: main 1 IS
 //      asked again (a new card reached the hand) and the land is played;
 //   F. a response window (the AI attacked, Terminate in hand): asked once,
@@ -44,6 +45,11 @@
 // flag sampler. A screenshot of the settings row for response windows goes
 // to output/ai-pass-through/.
 //
+// 0.51.0 — the AI POKER FACE is OFF here (`ai_poker_face: 'false'`): this
+// drive measures the pass-through itself — A's "no thinking beat" is the
+// fast path — and scripts/drive-poker-face.mjs drives the poker face on.
+// The log lines are the poker face's in either setting: no suffix.
+//
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT (lib/cdp.mjs).
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -55,7 +61,8 @@ const STUB_PORT = Number(process.env.STUB_PORT || 8794);
 const fixture = async name => JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/' + name + '.json', import.meta.url), 'utf8')).cards;
 const base = JSON.parse(await readFile(new URL('../scenarios/ai-pass-through.json', import.meta.url), 'utf8'));
 const storage = { ai_config: JSON.stringify({ provider: 'practice', apiKey: '' }), ai_seat_configs_v1: '{}', player_seat_ai: '0',
-  table_speed: 'normal', taunts_enabled: 'false', priority_stops: JSON.stringify({ mode: 'full' }), sandbox_mode: 'false', debug_capture: 'true' };
+  table_speed: 'normal', taunts_enabled: 'false', priority_stops: JSON.stringify({ mode: 'full' }), sandbox_mode: 'false', debug_capture: 'true',
+  ai_poker_face: 'false' };
 for (const c of await fixture('included-precons')) storage['scryfall_card_v3_' + c.name.toLowerCase().replace(/[^a-z0-9]/g, '')] = JSON.stringify({ ...c, imageUrl: null });
 // H and I's cards, from the fixtures that carry them.
 for (const [file, name] of [['edhrec-conditional-148', 'Divination'], ['edhrec-bending-216', 'Counterspell'], ['edhrec-combat-evasion', 'Giant Growth']]) {
@@ -168,13 +175,15 @@ try {
   // D. The pass-through from main 1, with a creature that could attack.
   const ready = { ...base, ai: { ...base.ai, battlefield: ['Mountain', 'Mountain', 'Dragonspeaker Shaman'] } };
   r = await aiTurn('D', ready, () => cdp.evaluate(`return window.__chuckle.do.aiActions('ai', [{ type: 'PASS_PHASE', until: 'endOfTurn' }]).then(() => true);`));
-  assert.ok(r.log.some(l => /^AI passes priority(?: \/ phase)? \(done for this turn\)\.$/.test(l)), `D: the pass says so (${r.log.slice(-6).join(' | ')})`);
+  // 0.51.0 — the poker face: the pass is an ordinary one in the log
+  assert.ok(r.log.some(l => /^AI passes priority(?: \/ phase)?\.$/.test(l)), `D: the pass is logged (${r.log.slice(-6).join(' | ')})`);
+  assert.ok(!r.log.some(l => /done for this turn/.test(l)), `D: …without saying it is done for the turn (${r.log.slice(-6).join(' | ')})`);
   assert.equal(delta(r.skips, r.skips0, 'passThrough'), 2, `D: declareAttackers and main2 are sat out (${JSON.stringify(r.entries)})`);
   assert.deepEqual(r.entries.filter(e => e.skip === 'passThrough').map(e => e.step), ['declareAttackers', 'main2']);
   assert.ok(r.entries.some(e => e.skip === 'passThroughSet' && e.from === 'turn'), 'D: the capture records the pass-through');
   assert.equal(thoughtIn(r.samples, ['declareAttackers', 'main2']), false, 'D: the AI is not asked again this turn');
   assert.ok(!r.state.aiBattlefield.some(c => c.attacking) && !r.log.some(l => /Dragonspeaker Shaman/.test(l) && /attack/i.test(l)), 'D: no attack');
-  console.log(`PASS D: pass-through from main1 — "(done for this turn)" logged; declareAttackers and main2 sat out; no attack; the turn took ${r.ms} ms.`);
+  console.log(`PASS D: pass-through from main1 — an ordinary pass in the log, recorded in the capture; declareAttackers and main2 sat out; no attack; the turn took ${r.ms} ms.`);
 
   // E. The pass-through chosen in the upkeep, then a land drawn: asked again.
   const upkeep = { ...base, phase: 'upkeep', hasPlayedLandThisTurn: false, landsPlayedThisTurn: 0,
@@ -237,10 +246,11 @@ try {
   assert.equal(r.log.filter(l => /^AI responds!/.test(l)).length, 1, `G: one response (${r.log.slice(-12).join(' | ')})`);
   assert.deepEqual(asked.length, 2, `G: two model requests — the response window and the end step — and no second ask (${JSON.stringify(asked)})`);
   assert.equal(asked[1], 'END', `G: the second request is the end step before the AI's turn (${JSON.stringify(asked)})`);
-  assert.ok(r.log.some(l => l === 'AI passes priority (sitting out the rest of this turn).'), 'G: the response pass-through is logged');
+  // 0.51.0 — the poker face: the sit-out is an ordinary pass in the log, recorded in the capture
+  assert.ok(r.log.includes('AI passes priority.') && !r.log.some(l => /sitting out/.test(l)), `G: the response pass-through passes without saying so (${r.log.slice(-12).join(' | ')})`);
   assert.ok(r.entries.some(e => e.skip === 'passThroughSet' && e.from === 'response'), 'G: and recorded');
   assert.equal(r.state.aiHand.filter(c => c.name === 'Terminate').length, 1, 'G: one Terminate cast, one kept');
-  console.log(`PASS G: against a model with 400 ms latency — requests at ${asked.join(', ')}: one for the attack (Terminate cast once), one at the end step, whose PASS_PHASE until endOfTurn is logged and recorded; no second ask.`);
+  console.log(`PASS G: against a model with 400 ms latency — requests at ${asked.join(', ')}: one for the attack (Terminate cast once), one at the end step, whose PASS_PHASE until endOfTurn is recorded (an ordinary pass in the log); no second ask.`);
 
   // H. 0.51.0 fix pass — the pass-through stands against the hand the seat
   // DECIDED with. Main 1: Divination, then the sit-out, in one list; the two
@@ -295,7 +305,7 @@ try {
   const askedI = stub.requests.map(q => q.step);
   assert.ok(grown, `I: the human's Giant Growth is cast at the AI's beginning of combat (${r.log.slice(-14).join(' | ')})`);
   assert.ok(askedI.includes('BEGINCOMBAT'), `I: the AI is asked in that window (${JSON.stringify(askedI)})`);
-  assert.ok(!r.log.includes('AI passes priority (sitting out the rest of this turn).'), 'I: the own-turn sit-out is not logged as one');
+  assert.ok(!r.log.some(l => /sitting out/.test(l)), 'I: the own-turn sit-out is not logged as one');
   assert.ok(!r.entries.some(e => e.skip === 'passThroughSet'), `I: and not recorded (${JSON.stringify(r.entries)})`);
   assert.ok(askedI.includes('DECLAREATTACKERS'), `I: the declare-attackers decision is still asked (${JSON.stringify(askedI)})`);
   assert.ok(askedI.indexOf('BEGINCOMBAT') < askedI.indexOf('DECLAREATTACKERS'), `I: …after that window (${JSON.stringify(askedI)})`);

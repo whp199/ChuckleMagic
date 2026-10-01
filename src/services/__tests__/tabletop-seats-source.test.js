@@ -91,7 +91,7 @@ describe('3A — the transposition serves every seat; the rule-11 guards are wir
     expect(SRC).toMatch(/\bchairUpdate\(prev, seat, 'player', next\)/);   // the auto-answer's lens
   });
   it('a pass is re-checked against the committed table in every branch; a step timer applies only to its step', () => {
-    const pass = between('const passPriorityFor = (side, { manual = false } = {}) =>', 'const noteStalePass = ');
+    const pass = between('const passPriorityFor = (side, { manual = false, noteHolder = false } = {}) =>', 'const noteStalePass = ');
     // Wave-4 fix pass (problem 1) — three branches still consult `dropped`,
     // but RESOLVE is no longer a bare ternary: it must also GATE the
     // resolution it schedules, which used to run whether the pass applied or
@@ -478,7 +478,7 @@ describe('6A — one commit for a round of passes: the fold keeps the capture, t
   const LANE = readFileSync(fileURLToPath(new URL('../../components/SeatLane.jsx', import.meta.url)), 'utf8');
   const RIBBON = readFileSync(fileURLToPath(new URL('../../components/PhaseTracker.jsx', import.meta.url)), 'utf8');
   it('passPriorityFor applies the round through foldPasses with the table\'s canPass, and nothing else in the component calls passPriority for the loop', () => {
-    const pass = between('const passPriorityFor = (side, { manual = false } = {}) =>', 'const noteStalePass = ');
+    const pass = between('const passPriorityFor = (side, { manual = false, noteHolder = false } = {}) =>', 'const noteStalePass = ');
     expect(pass).toContain('const { state, action, folded } = foldPasses(');
     expect(pass).toContain('{ canPass: foldablePass });');
     expect(pass).toContain('noteFoldedPasses(live, folded);');
@@ -497,7 +497,11 @@ describe('6A — one commit for a round of passes: the fold keeps the capture, t
     expect(fn).toContain("if (aiHasResponseWindow(view) && canRespond(view, 'ai')) return false;");
     expect(fn).not.toMatch(/gameState\b|Ref\.current/);
   });
-  it('every folded seat gets its two trace lines and two capture entries, in order, in the loop\'s vocabulary — and NO log line (§0.4 M25; the deterministic log is the gate)', () => {
+  // 0.51.0 — the AI poker face's LOG PARITY gave the loop's auto-pass a
+  // line in a window a model could be asked in; the fold writes the same
+  // lines from `passPriorityFor` (pinned in ai-poker-face-source.test.js),
+  // so this helper still writes none and folded and unfolded logs agree.
+  it('every folded seat gets its two trace lines and two capture entries, in order, in the loop\'s vocabulary — and NO log line of its own (§0.4 M25; the deterministic log is the gate)', () => {
     const fn = between('const noteFoldedPasses = (live, folded) => {', '\n  };\n');
     expect(fn).toContain('folded.slice(1).forEach((seat) => {');
     expect(fn).toContain('passes += 1;');

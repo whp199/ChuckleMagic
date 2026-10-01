@@ -28,16 +28,27 @@
 // Nothing here reads a ref, a timer or the DOM; the component keeps the
 // records (keyed by REAL seat, so no game-state field is added and the
 // transposition never sees them) and passes in what it knows.
+//
+// 0.51.0 — the POKER FACE. A window answered here must not be told apart
+// from one the model answered: not by the game log (a skipped pass and a
+// model's pass write the same line), and — with the 'ai_poker_face' setting
+// on, the default — not by how long the seat takes or whether it shows the
+// thinking state. `publiclyCouldAct` says when there is anything to hide
+// (a seat with no card in hand, nothing untapped and nothing it may cast
+// elsewhere passes instantly in front of everyone, as a person would), and
+// `pokerFaceDelay` draws the pause from the seat's own real decisions.
 
 import { isSpellObject } from '../engine/stops';
 import { stackTargetsOf } from '../engine/stackTargets';
 import { attackersAimedAt } from '../engine/attackers';
 import { normalizeStep, nextTurnOf, extraTurnTag, COMBAT_STEPS } from '../engine/phases';
 import { respondableOptions } from '../engine/priority';
-import { fixedSpellTargetSpec, triggerTargetSpec } from '../engine/abilities';
-import { zoneKey } from '../engine/seats';
+import { fixedSpellTargetSpec, triggerTargetSpec, graveyardCastOption } from '../engine/abilities';
+import { zoneKey, allOf } from '../engine/seats';
+import { commandersInZone } from '../engine/commandZone';
 import { seatPlayAvailable } from '../engine/turnIdle';
 import { generateDummyActions, sweepTakes } from './dummyAi';
+import { MANA_COLORS } from './rules';
 
 /** The seat's own turn-based windows — the three the phase automation asks the model in. */
 const IDLE_STEPS = ['main1', 'declareAttackers', 'main2'];
@@ -189,3 +200,68 @@ export const passThroughRecord = (state, seat, gen) => ({
 export const passThroughHonoured = (record, state, seat, gen) =>
   !!record && record.gen === gen && record.turnKey === turnKeyOf(state) &&
   (state?.[zoneKey(seat, 'Hand')] || []).every(c => record.handIds.includes(c.instanceId));
+
+/** 0.51.0 — the poker face setting's localStorage key ('false' turns it off; anything else, or nothing, is on). */
+export const POKER_FACE_KEY = 'ai_poker_face';
+
+/** The stored setting, read: ON by default — only the string 'false' turns it off. */
+export const pokerFaceFrom = (stored) => stored !== 'false';
+
+/** How many real decision durations a seat keeps per kind, and the longest pause ever drawn. */
+export const POKER_FACE_HISTORY = 12;
+export const POKER_FACE_CAP_MS = 8000;
+
+/**
+ * 0.51.0 — could `seat` act in a priority window, as far as ANYONE at the
+ * table can tell? True with a card in hand, a commander in the command zone,
+ * an untapped permanent, mana floating, or a card it may cast from a
+ * graveyard or from exile (a graveyard route — flashback, escape, retrace,
+ * disturb, aftermath, its own permission — or a cast permission stamped for
+ * the seat, a foretold card included). Every read is public: hand SIZE, not
+ * contents; the face-down card is counted by its stamp, never by its name.
+ * A seat this calls false has visibly nothing, so its instant pass hides
+ * nothing; anything this misses only costs the pause (the safe direction).
+ * The REAL state and seat (no view needed: nothing here is the seat's own).
+ */
+export const publiclyCouldAct = (state, seat) => {
+  if (!state || !seat) return false;
+  if ((state[zoneKey(seat, 'Hand')] || []).length > 0) return true;
+  if (commandersInZone(state[zoneKey(seat, 'CommandZone')]).length > 0) return true;
+  if ((state[zoneKey(seat, 'Battlefield')] || []).some(c => c && !c.tapped)) return true;
+  const pool = state[zoneKey(seat, 'ManaPool')] || {};
+  if (MANA_COLORS.some(color => Number(pool[color]) > 0)) return true;
+  const permitted = (c) => !!c?.castPermission && (c.castPermission.by === seat || !!c.castPermission.sharedSource);
+  if (allOf(state, 'Exile').some(permitted)) return true;
+  return (state[zoneKey(seat, 'Graveyard')] || []).some(c => {
+    if (permitted(c)) return true;
+    try { return !!graveyardCastOption(c, state, seat); } catch { return true; }   // unreadable: assume it could
+  });
+};
+
+/** A seat's history of real decision durations for one kind, with `ms` added (the last POKER_FACE_HISTORY kept). */
+export const withThinkTime = (history, ms) => (Number.isFinite(ms) && ms >= 0
+  ? [...(history || []), Math.round(ms)].slice(-POKER_FACE_HISTORY)
+  : (history || []));
+
+/**
+ * The pause when no real decision has been seen yet: what the seat's real
+ * path waits with the thinking state up (`realWait` — the decision stagger
+ * on its own turn; nothing in a response window, whose pre-delay the caller
+ * already waits as an asked window does), plus, for a seat whose decisions a
+ * MODEL makes, a model's latency drawn uniformly from 1.5–4.5 s.
+ */
+export const pokerFaceFallback = ({ model = false, realWait = 0 } = {}, rand = Math.random) =>
+  Math.max(0, realWait) + (model ? 1500 + rand() * 3000 : 0);
+
+/**
+ * How long a skipped window holds the thinking state: a random entry of the
+ * seat's real decision durations for that kind, jittered ±15%, or `fallback`
+ * with none yet; never over POKER_FACE_CAP_MS. `rand` is injected for tests.
+ */
+export const pokerFaceDelay = (history, fallback, rand = Math.random) => {
+  const real = (history || []).filter(ms => Number.isFinite(ms) && ms >= 0);
+  const ms = real.length === 0
+    ? Number(fallback) || 0
+    : real[Math.min(real.length - 1, Math.floor(rand() * real.length))] * (0.85 + rand() * 0.3);
+  return Math.round(Math.min(POKER_FACE_CAP_MS, Math.max(0, ms)));
+};

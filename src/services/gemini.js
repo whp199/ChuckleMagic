@@ -439,6 +439,16 @@ export const PASS_THROUGH_WINDOW_NOTE = 'With nothing worth doing, return "actio
 // `runAiResponse`).
 export const OWN_TURN_WINDOW_NOTE = 'With nothing worth doing, return "actions": [].';
 
+// 0.51.0 — the AI poker face: every AI seat that could act passes with the
+// same public line, whether its model was asked or the table answered for
+// it, so the log grew a "passes priority." line per seat per window. Those
+// lines say nothing a seat needs, and five of them would push every real
+// move out of the RECENT MOVES slice: pure pass lines are dropped first,
+// then the last five kept. (The human's "passes until the stack resolves"
+// line is a System line, not a pass line, and stays.)
+export const PASS_LINE_RE = /^\S+ passes priority( \/ phase)?\.$/;
+export const recentMovesOf = (logHistory, n = 5) => (logHistory || []).filter(line => !PASS_LINE_RE.test(line)).slice(-n);
+
 export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'chatty' } = {}) => {
   const {
     aiHand,
@@ -895,7 +905,7 @@ Your Exile: ${aiExile.map(c => publicExileName(c)).join(', ') || 'Empty'}
 ${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Exile: ${zoneOf(s, 'Exile').map(c => publicExileName(c)).join(', ') || 'Empty'}`).join('\n')}
 
 -- RECENT MOVES LOG --
-${logHistory.slice(-5).join('\n') || 'No actions recorded yet.'}
+${recentMovesOf(logHistory).join('\n') || 'No actions recorded yet.'}
 
 =========================
 LEGAL ACTIONS & INSTRUCTIONS
@@ -2091,7 +2101,7 @@ ${shown.map(s => `${seatLabel(s)} Graveyard: ${zone(s, 'Graveyard').map(c => `[I
 ${shown.map(s => `${seatLabel(s)} Exile: ${zone(s, 'Exile').map(c => `[ID: ${c.instanceId}] "${publicExileName(c)}"`).join(', ') || 'Empty'}`).join('\n')}
 
 -- RECENT MOVES LOG --
-${logHistory.slice(-5).join('\n') || 'None'}
+${recentMovesOf(logHistory).join('\n') || 'None'}
 ${librarySection}
 
 =========================

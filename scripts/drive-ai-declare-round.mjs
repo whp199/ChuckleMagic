@@ -16,8 +16,9 @@
 //   A. the opponents' Declare Attackers stop ON: the human gets priority in
 //      the AI's declare attackers step with the Shaman attacking, Bolts it
 //      there, and the game goes on — no combat damage, the AI not asked to
-//      declare again (no thinking beat in the step), the turn reaches the
-//      human;
+//      declare again (no thinking beat in the step but the AI poker face's
+//      own pause — 0.51.0: a window the table answers looks like a decision
+//      — each one a 'pokerFace' capture entry), the turn reaches the human;
 //   B. the stop OFF: the human is never stopped there (the round passes
 //      itself), the table walks into declare blockers on its own, the human
 //      confirms no blocks and takes the Shaman's damage.
@@ -76,6 +77,7 @@ try {
   await cdp.until('return !!window.__chuckle?.do;', 10000, 'boot');
 
   // A. The stop on: the human's window in declare attackers, with the attack.
+  const fromA = await cdp.evaluate('return Date.now();');
   await declare(true);
   await cdp.until(`const s=window.__chuckle.state;return s.currentPhase==='declareAttackers'&&s.priorityPlayer==='player'&&s.aiBattlefield.some(c=>c.attacking);`,
     15000, 'A: the human holds priority in the AI\'s declare attackers step with the Shaman attacking');
@@ -91,8 +93,14 @@ try {
   let s = await raw();
   assert.ok(s.aiGraveyard.some(c => c.name === 'Dragonspeaker Shaman'), 'A: the Bolt killed the attacker before blocks');
   assert.equal(s.playerLife, 40, 'A: no combat damage');
-  assert.ok(!rows.some(([phase, , thinking]) => phase === 'declareAttackers' && thinking), `A: the AI is not asked to declare again (${JSON.stringify(rows)})`);
-  const skipped = (await cdp.evaluate('return window.__chuckle.debug.snapshot().entries.filter(e=>e.kind===\'ai-skip\');')).map(e => e.reason).filter(Boolean);
+  // 0.51.0 — the AI poker face: a thinking beat in the step is the pause the
+  // table holds for a window it answered (one 'pokerFace' entry per beat),
+  // never a decision — the AI is not asked to declare again.
+  const skipEntries = await cdp.evaluate(`return window.__chuckle.debug.snapshot().entries.filter(e=>e.t>=${fromA}&&e.kind==='ai-skip');`);
+  const beats = rows.filter(([phase, prio, thinking], i) => phase === 'declareAttackers' && prio === 'ai' && thinking && !(rows[i - 1]?.[0] === phase && rows[i - 1]?.[2])).length;
+  const faces = skipEntries.filter(e => e.skip === 'pokerFace' && e.step === 'declareAttackers').length;
+  assert.ok(beats <= faces, `A: the AI is not asked to declare again — ${beats} thinking beat(s) in the step, ${faces} poker-face pause(s) (${JSON.stringify(rows)})`);
+  const skipped = skipEntries.map(e => e.reason).filter(Boolean);
   console.log(`PASS A: the opponents' Declare Attackers stop holds the AI's declare attackers step with its Shaman attacking; the Bolt kills it before blocks, no damage, the AI is not asked again${skipped.includes('attackers already declared') ? ' (its decision there answered "attackers already declared")' : ''}.`);
 
   // B. The stop off: the round passes itself; the human's first window is the blocks.

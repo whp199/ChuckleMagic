@@ -24,17 +24,28 @@ const between = (from, to) => {
 };
 const codeOf = (text) => text.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 
-describe('the own-turn skip: no thinking flag, no stagger, no model call', () => {
+// 0.51.0 — the AI poker face: the skip still asks no model and takes no
+// stagger of its own, but with the setting on (and a human seated) a seat
+// that publicly could act shows the thinking state for a drawn pause first
+// (pinned in full in ai-poker-face-source.test.js).
+describe('the own-turn skip: no model call; the thinking flag only as the poker face', () => {
   const fn = codeOf(between('const triggerAiDecision = async', '  const handleCompleteLibrarySearch'));
   it('asks aiDecisionSkipOf before anything else, and passes through the ordinary PASS_PHASE path', () => {
     const skipAt = fn.indexOf('const skip = aiDecisionSkipOf(currentState, seat);');
+    const realAt = fn.indexOf('const gen = tableGenRef.current;');
     expect(skipAt).toBeGreaterThan(-1);
-    expect(skipAt).toBeLessThan(fn.indexOf('setThinkingSeat(seat);'));
+    expect(skipAt).toBeLessThan(realAt);
     expect(skipAt).toBeLessThan(fn.indexOf("noteLlmCall(seat, 'actor');"));
-    const branch = fn.slice(skipAt, fn.indexOf('setThinkingSeat(seat);'));
+    const branch = fn.slice(skipAt, realAt);
     expect(branch).toContain("executeAiActionList([{ type: 'PASS_PHASE' }], { seat });");
     expect(branch).toContain('noteAiSkip(seat, skip.kind,');
-    expect(branch).not.toMatch(/noteLlmCall|setIsAiThinking|setTimeout/);
+    expect(branch).not.toMatch(/noteLlmCall|setTimeout/);
+    // the thinking flag is raised only under the poker face's own condition,
+    // and the pass waits for the pause
+    const face = branch.indexOf('if (pokerFaceTiming(real) && publiclyCouldAct(real, seat)) {');
+    expect(face).toBeGreaterThan(-1);
+    expect(branch.indexOf('setIsAiThinking(true);')).toBeGreaterThan(face);
+    expect(branch.indexOf('executeAiActionList(')).toBeGreaterThan(branch.indexOf('const held = await pokerFaceWait('));
   });
   it('the skip is a standing pass-through first, then the idle window; a gap is recorded and asked', () => {
     const skip = codeOf(between('const aiDecisionSkipOf = (view, seat) => {', '\n  };\n'));
@@ -56,7 +67,9 @@ describe('the model-chosen pass-through', () => {
     expect(note).toBeGreaterThan(at);
     expect(note).toBeLessThan(run.indexOf('const liveState = liveFor(seat);', at));
     expect(run).toContain("const doneForTurn = action.until === 'endOfTurn';");
-    expect(run).toContain("const doneNote = doneForTurn ? ' (done for this turn)' : '';");
+    // 0.51.0 — the poker face: the pass line no longer says so (the capture does)
+    expect(run).not.toContain('done for this turn');
+    expect(run).toContain('logHistory: [...state.logHistory, `${labelFor(seat)} passes priority.`]');
   });
   // 0.51.0 fix pass — the hand the record stands against is the one the
   // seat DECIDED with: taken before the model is asked, stamped on the
@@ -73,12 +86,14 @@ describe('the model-chosen pass-through', () => {
   });
   // 0.51.0 fix pass — and a response's sit-out only on another seat's turn:
   // on its own turn it would have skipped the seat's attack and main 2.
-  it('the response path honours a model\'s pass-through on another seat\'s turn only, and says so', () => {
+  // 0.51.0 — the poker face: …and records it without saying so.
+  it('the response path honours a model\'s pass-through on another seat\'s turn only, and records it without announcing it', () => {
     const resp = codeOf(between('const runAiResponse = async', '  // Phase controller.'));
     expect(resp).toContain("const sitsOut = res.passThrough === 'endOfTurn' && real?.activePlayer !== seat;");
     expect(resp).toContain("if (sitsOut) notePassThrough(seat, 'response');");
     expect(resp).not.toContain("if (res.passThrough === 'endOfTurn') notePassThrough(");
-    expect(resp).toContain('passes priority (sitting out the rest of this turn).');
+    expect(resp).not.toContain('sitting out');
+    expect(resp).toContain('addLog(`${labelFor(seat)} passes priority.`);');
   });
   it('the priority loop sits the seat out unless the window threatens it, and counts each window once', () => {
     const loop = codeOf(between('// 0.4.0 W3 — THE PRIORITY LOOP.', '// 3A (§0.4 M11) — `spellStopsThisTurn`'));
@@ -90,8 +105,9 @@ describe('the model-chosen pass-through', () => {
   it('undo, the judge\'s rewind and a dev load clear it; nothing persists it', () => {
     expect(codeOf(between('const handleUndoLastAction = () => {', '\n  };\n'))).toContain('aiSkipRef.current.passThrough = {};');
     expect(codeOf(between('const handleApplyJudgeCorrection = (steps) => {', '\n  };\n'))).toContain('aiSkipRef.current.passThrough = {};');
-    expect(SRC).toContain('aiSkipRef.current = { passThrough: {}, counts: {}, noted: null };');
-    expect((SRC.match(/useRef\(\{ passThrough: \{\}, counts: \{\}, noted: null \}\)/g) || []).length).toBe(1);
+    // 0.51.0 — the poker face's durations and pauses ride in the same ref, and reset with it
+    expect(SRC).toContain('aiSkipRef.current = { passThrough: {}, counts: {}, noted: null, thinkTimes: {}, faceWaits: {} };');
+    expect((SRC.match(/useRef\(\{ passThrough: \{\}, counts: \{\}, noted: null, thinkTimes: \{\}, faceWaits: \{\} \}\)/g) || []).length).toBe(1);
   });
 });
 
@@ -144,7 +160,9 @@ describe('the response double-ask', () => {
     expect(resp).toContain('const windowKey = responseWindowKey(real, seat);');
     expect(resp).toContain('const refused = practiceResponseAsksRef.current[windowKey] || 0;');
     expect(resp).toContain('if (refused >= (byPolicy ? 3 : 2)) {');
-    expect(resp).toContain('was refused ${refused} times');
+    // 0.51.0 — the poker face: the capped pass is an ordinary pass in the log; the cap is the capture's
+    expect(resp).not.toContain('was refused');
+    expect(resp).toContain("record('ai-skip', { seat, skip: 'refusalCap', refused, by: byPolicy ? 'practice' : 'model',");
     expect(resp).not.toMatch(/practiceResponseAsksRef\.current\[windowKey\] =/);
     const settle = codeOf(between('const settleResponseRun = (seat, run) => {', '\n  };\n'));
     const count = settle.indexOf('practiceResponseAsksRef.current[run.windowKey] = (practiceResponseAsksRef.current[run.windowKey] || 0) + 1;');
