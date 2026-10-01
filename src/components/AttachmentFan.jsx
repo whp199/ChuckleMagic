@@ -1,5 +1,6 @@
 import CardWidget from './CardWidget';
 import { hoverSourceProps } from './hoverGuard';
+import { tuckBox } from './laneDensity';
 
 // 0.7.21 ZI — what is attached to a permanent, shown ON the permanent.
 //
@@ -15,12 +16,33 @@ import { hoverSourceProps } from './hoverGuard';
 // with its name, so a voltron pile can be read at a glance. Purely
 // presentational — every card object, hover and targeting click is the same
 // one the lane used before.
+//
+// 0.51.0 (fix pass) — THE TUCK FOLLOWS THE HOST. The collapsed stack was a
+// fixed 0.42 scale with margins tuned for a 0.85 host; once the lanes fit
+// their boxes (laneDensity.js) a host drew at 0.44 and the thumbnail —
+// nearly as big as the card and painted over it — hid the creature: the lane
+// read "Lightning Greaves" where Aesi stood. Now `hostFit` (the host's drawn
+// scale and vertical margin) places each thumbnail INSIDE the host's drawn
+// card, always at the same spot of it: the band under the art (card y
+// 100–146 of 182, the type line and the top of the rules text), centred,
+// half the card wide, cut to that band so it shows the attachment's name
+// bar and art. The host's name, art, keyword strip (y 80–100) and its
+// bottom corners (counters, live P/T) stay clear at every scale. A second
+// attachment steps up and right of the first. The thumbnails hang from a
+// zero-size anchor at the host's layout bottom, so the tuck adds no width
+// and no height to the host's slot — what laneDensity models (`tuckBox`
+// there is the geometry).
+
 export default function AttachmentFan({
   host, attached, fanned, onToggle, onHover, targeting, onTarget, sideOf,
   // EDHREC cluster 219 — the viewer's own attachments, fanned out, keep their
   // card menu: an attached Equipment's abilities (reconfigure's unattach,
   // Umezawa's Jitte, Lion Sash) are activated from here.
-  ownSeat = null, cardProps = null
+  ownSeat = null, cardProps = null,
+  // 0.51.0 (fix pass) — the host's drawn scale and vertical margin (the
+  // lane's DENSITY level, or a pod lane's scale); the default is the old
+  // fixed 0.85 host.
+  hostFit = { s: 0.85, my: -10 }
 }) {
   if (!attached || attached.length === 0) return null;
   const hostSide = sideOf(host);
@@ -30,12 +52,14 @@ export default function AttachmentFan({
     return (
       <div
         role="button"
+        data-cm-tuck={host.instanceId}
         title={`${attached.map(a => a.name).join(', ')} — click to fan out`}
         onClick={(e) => { e.stopPropagation(); onToggle(); }}
-        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', cursor: 'pointer' }}
+        style={{ position: 'relative', width: 0, height: 0, cursor: 'pointer' }}
       >
-        {attached.map((aura, i) => (
+        {attached.map((aura, i) => { const box = tuckBox(hostFit, i); return (
           <div key={aura.instanceId}
+            data-cm-tuck-card={aura.instanceId}
             onClickCapture={(e) => {
               if (targeting) {
                 e.stopPropagation();
@@ -46,15 +70,17 @@ export default function AttachmentFan({
             onMouseEnter={() => onHover(aura)}
             onMouseLeave={() => onHover(null)}
             style={{
-              transform: 'scale(0.42)', transformOrigin: 'top center',
-              marginTop: i === 0 ? '-96px' : '-118px', marginBottom: '-78px', zIndex: 2 + i,
-              borderRadius: '6px',
+              position: 'absolute', left: box.left, top: box.top,
+              width: box.width, height: box.height, overflow: 'hidden', zIndex: 2 + i,
+              borderRadius: `${Math.max(2, 8 * box.k)}px ${Math.max(2, 8 * box.k)}px 2px 2px`,
               boxShadow: sideOf(aura) === hostSide ? '0 2px 8px rgba(139,92,246,0.45)' : '0 2px 8px rgba(239,68,68,0.55)',
               cursor: targeting ? 'crosshair' : 'pointer'
             }}>
-            <CardWidget card={aura} onHover={onHover} canInteract={false} showActionsMenu={false} zone="battlefield" />
+            <div style={{ width: 130, height: 182, transform: `scale(${box.k})`, transformOrigin: 'top left' }}>
+              <CardWidget card={aura} onHover={onHover} canInteract={false} showActionsMenu={false} zone="battlefield" />
+            </div>
           </div>
-        ))}
+        ); })}
       </div>
     );
   }

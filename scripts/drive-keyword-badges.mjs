@@ -22,6 +22,13 @@
 // full widgets (at 1920×1080, where four seats get lanes rather than rails).
 // Screenshots at 1600×1000 and 1366×768 (and the pod at 1920×1080) go to
 // output/keyword-badges/, with zoomed crops of the strip at the lane scales.
+// 0.51.0 (fix pass): a battlefield card no longer lifts under the pointer, so
+// the hovered chip stays where it was (asserted); at 1366×768 a chip draws at
+// 13px or more on screen (the lane's --cm-chip-k); a fresh face-down creature's
+// sick chip clears its "Face down" label. (A tapped SUSPECTED / PAIRED
+// creature's labels clearing its P/T chip is pinned in
+// lane-fit-render.test.js: the scenario loader cannot mark a creature
+// suspected.)
 //
 // Card art: the fixtures carry none, so a card the local Scryfall cache
 // (.scryfall-cache, written by scripts/lib/deck-source.mjs) knows is drawn
@@ -196,11 +203,17 @@ try {
   await cdp.evaluate(`document.querySelector('[data-cm-card=${JSON.stringify(ids.aesi)}]').scrollIntoView({ block: 'nearest' });`);
   await sleep(400);
   const fly = (await read(ids.angel)).chips.flying;
+  const angelBox = () => rectOf(`[data-cm-card=${JSON.stringify(ids.angel)}] .mtg-card`);
+  const angelBefore = await angelBox();
   await mouse('mouseMoved', fly.x, fly.y, { button: 'none' });
-  await sleep(300);
+  await sleep(500);   // past the card's 0.4s hover transition
   const hover = await cdp.evaluate(`const el = document.elementFromPoint(${fly.x}, ${fly.y});
     return { hit: el?.closest('[data-cm-kw]')?.dataset.cmKw || null, title: el?.closest('[data-cm-kw]')?.title || null,
       preview: [...document.querySelectorAll('div')].some(d => d.style.zIndex === '6000' && d.style.position === 'fixed') };`);
+  // 0.51.0 (fix pass) — the card does not lift under the pointer, so the chip stays put.
+  const angelAfter = await angelBox();
+  assert.ok(Math.abs(angelAfter.x - angelBefore.x) < 0.5 && Math.abs(angelAfter.y - angelBefore.y) < 0.5 && Math.abs(angelAfter.width - angelBefore.width) < 0.5,
+    `a hovered battlefield card keeps still (${JSON.stringify(angelBefore)} → ${JSON.stringify(angelAfter)})`);
   assert.equal(hover.hit, 'flying', 'the pointer lands on the chip');
   assert.equal(hover.title, 'Flying — can be blocked only by creatures with flying or reach.');
   assert.ok(hover.preview, 'hovering the chip shows the card preview');
@@ -307,7 +320,31 @@ try {
   await shot('08-duel-1366');
   const small = await read(await idOf('player', 'Angel of Destiny'));
   assert.equal(small.keywords, 'flying double-strike');
-  console.log(`PASS: 1366×768 — the strip still draws (a chip is ${small.chips.flying.w.toFixed(1)}px on screen).`);
+  // 0.51.0 (fix pass) — it drew at ~9px; the lane's chip factor keeps it legible.
+  assert.ok(small.chips.flying.w >= 13 - 0.3, `a chip is at least 13px on screen at 1366×768 (${small.chips.flying.w.toFixed(1)})`);
+  const ptBox = await cdp.evaluate(`const e = document.querySelector('[data-cm-card=${JSON.stringify(await idOf('player', 'Angel of Destiny'))}] [data-cm-live-pt]').getBoundingClientRect(); return { w: e.width, h: e.height };`);
+  assert.ok(ptBox.h >= 13 - 0.3, `the live P/T chip is at least 13px tall on screen (${ptBox.h.toFixed(1)})`);
+  await shot('08b-duel-1366-player-zoom', { ...pad(await rectOf(`[data-cm-card=${JSON.stringify(await idOf('player', 'Angel of Destiny'))}]`), 90), scale: 3 });
+  console.log(`PASS: 1366×768 — the strip draws legibly (a chip is ${small.chips.flying.w.toFixed(1)}px on screen, the P/T chip ${ptBox.h.toFixed(1)}px tall).`);
+
+  // 7b. (0.51.0 fix pass) A fresh face-down (manifested) creature: its sick
+  //     chip hangs below the "Face down" label instead of sitting on it.
+  await viewport(1600, 1000);
+  await load({ ...DUEL, phase: 'main1', player: { ...DUEL.player, battlefield: [
+    ...DUEL.player.battlefield.slice(0, 4), { name: 'Grizzly Bears', faceDown: 'manifest', summoningSickness: true }, 'Forest'
+  ] } });
+  await sleep(800);
+  const labels = await cdp.evaluate(`const r = e => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+    const fd = document.querySelector('[data-cm-battlefield="player"] [data-face-down]');
+    const strip = fd && fd.closest('.mtg-card').querySelector('[data-cm-keywords]');
+    if (!fd || !strip) return { faceDown: !!fd, strip: null };
+    const a = r(fd), b = r(strip);
+    return { faceDown: true, strip: strip.dataset.cmKeywords, clear: !(a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) };`);
+  assert.ok(labels.faceDown, 'the manifested creature wears its "Face down" label');
+  assert.match(labels.strip || '', /sick/, 'the face-down creature shows its sick chip');
+  assert.ok(labels.clear, 'the sick chip clears the "Face down" label');
+  await shot('08c-face-down-clear', { ...pad(await rectOf('[data-cm-battlefield="player"] [data-face-down]'), 60), scale: 2 });
+  console.log('PASS: a fresh face-down creature\'s sick chip hangs clear of its "Face down" label.');
 
   // 8. A pod: lite cards off focus, full widgets on focus. Four seats draw
   //    unfocused lanes (not rails) only on a board column of 1280px or more,

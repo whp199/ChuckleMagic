@@ -32,6 +32,11 @@
 import { hasKeywordWithStatics, getStats, toNumber } from '../services/rules';
 import { effectiveTypeLine } from '../engine/replacements';
 import { zoneKey } from '../engine/seats';
+import { isClass } from '../engine/classLevels';
+
+// 0.51.0 (fix pass) — the lane's on-screen chip factor (`--cm-chip-k`) is
+// laneDensity.js's `chipScale`, beside the scales it answers to.
+export { chipScale, CHIP_MIN_PX, CHIP_MAX_K } from './laneDensity';
 
 // The keyword chips, in display order. `key` is the engine's keyword name,
 // `slug` the DOM/CSS id (`data-cm-kw`). Another keyword is one row here and
@@ -60,7 +65,7 @@ const tone = (now, ref) => (now > ref ? 'up' : now < ref ? 'down' : 'same');
  * controller's own turn, so on every other turn the chip is drawn dimmed
  * (it still stops {T} and {Q} costs).
  *
- * Returns `{ status, keywords, pt, sig }`:
+ * Returns `{ status, keywords, pt, faceDown, classLevel, sig }`:
  *   status    the one status chip — `sick`, or `haste` while haste is what
  *             lets a fresh creature attack — or null
  *   keywords  BADGE_KEYWORDS rows the creature has now (double strike hides
@@ -69,6 +74,10 @@ const tone = (now, ref) => (now > ref ? 'up' : now < ref ? 'down' : 'same');
  *             toughnessTone, tone, title } — tones against the printed P/T,
  *             or against the CDA/animation base when nothing numeric is
  *             printed; marked damage shows as reduced toughness (Arena)
+ *   faceDown  0.51.0 (fix pass) — the card wears the "Face down" label
+ *             across its art, so the strip hangs below it instead
+ *   classLevel  the card wears the Class "Level N" badge bottom-right, so
+ *             the P/T chip stands above it
  *   sig       a string of everything drawn, for the lane memo
  */
 export const badgesFor = (card, statics, { active = false } = {}) => {
@@ -113,8 +122,10 @@ export const badgesFor = (card, statics, { active = false } = {}) => {
     powerTone, toughnessTone, tone: overall, title
   };
 
-  const sig = JSON.stringify([status && [status.slug, status.dim, status.title], keywords.map(k => k.slug), pt]);
-  return { status, keywords, pt, sig };
+  const faceDown = !!card.faceDown;
+  const classLevel = isClass(card);
+  const sig = JSON.stringify([status && [status.slug, status.dim, status.title], keywords.map(k => k.slug), pt, faceDown, classLevel]);
+  return { status, keywords, pt, faceDown, classLevel, sig };
 };
 
 /**

@@ -8,6 +8,15 @@
 //      battlefield (no scrolling: laneDensity.js picks the scale), no two
 //      cards overlap (a tapped card gets `tapPad` more room), and the
 //      nameplate covers none of the zone piles; my own lane in a pod fits too;
+//      1b. (0.51.0 fix pass) a BUSY board — ten non-lands with an equipped and
+//      an enchanted creature, seven lands with a tapped stack — in a duel and
+//      in a pod at the same three sizes: every permanent of EVERY lane (mine
+//      and each opponent's, pod lanes included; a pod's 64px rails scroll by
+//      design and are skipped) is inside its lane's visible box, no nameplate
+//      covers a card or a pile, each tucked attachment sits inside its host's
+//      drawn card below its art, and the keyword chips draw at 13px or more;
+//      1c. the block arrow follows its cards through a re-level with no window
+//      resize (an attachment fanned out) and through window resizes;
 //   2. my lane outside sandbox: two columns (no Untap all, no Exit, no
 //      Appearance), the library pile opens the library tools instead of
 //      drawing, and the tools' "Draw 1 (manual)" draws one card;
@@ -33,6 +42,10 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { connect, openApp, sleep, REPO_ROOT } from './lib/cdp.mjs';
 
 const fixture = async name => JSON.parse(await readFile(new URL(`../src/engine/__tests__/fixtures/${name}.json`, import.meta.url), 'utf8')).cards;
+// 0.51.0 (fix pass) — the busy board's cards, from the fixtures that carry them.
+const BUSY_FIXTURES = ['edhrec-trigger-doublers-191', 'edhrec-cast-conditions', 'edhrec-arrivals-167', 'edhrec-conditions-144', 'edhrec-banding',
+  'cleanup-priority', 'edhrec-bending-217', 'edhrec-conditional-148', 'edhrec-attached-damage', 'edhrec-casualties-139', 'edhrec-attacks-166',
+  'edhrec-lands-170', 'edhrec-activations-186'];
 const scenario = async name => JSON.parse(await readFile(new URL(`../scenarios/${name}.json`, import.meta.url), 'utf8'));
 const base = await scenario('lane-polish');
 const piru = await scenario('piru-ransom');
@@ -62,10 +75,37 @@ const collect = spec => {
   }
 };
 collect(base);
+// 0.51.0 (fix pass) — the BUSY board (1b, 1c): ten non-lands, Aesi wearing
+// Lightning Greaves and a Fecund Greenshell under Darksteel Mutation among
+// them, and seven lands — a tapped stack of two Swamps among them.
+const lib = l => ({ library: Array(30).fill(l) });
+const BUSY_MINE = [{ name: 'Aesi, Tyrant of Gyre Strait', isCommander: true }, { name: 'Lightning Greaves', attachedToName: 'Aesi, Tyrant of Gyre Strait' },
+  { name: 'Llanowar Elves', summoningSickness: true }, { name: 'Archfiend of Despair', tapped: true }, 'Angel of Destiny', 'Typhoid Rats',
+  { name: 'Colossal Dreadmaw', damageMarked: 2 }, { name: 'Grizzly Bears', counters: { '+1/+1': 2 } }, 'Zuko, Firebending Master', 'Sol Ring',
+  'Fecund Greenshell', { name: 'Darksteel Mutation', attachedToName: 'Fecund Greenshell' },
+  'Forest', 'Forest', { name: 'Swamp', tapped: true }, { name: 'Swamp', tapped: true }, 'Island', 'Island', 'Command Tower'];
+const BUSY_THEIRS = ['Glorious Anthem', 'Fecund Greenshell', { name: 'Grizzly Bears', summoningSickness: true }, 'Archfiend of Despair',
+  { name: 'Darksteel Mutation', attachedToName: 'Archfiend of Despair' }, 'Serra Angel', 'Shivan Dragon',
+  'Forest', 'Forest', 'Swamp', { name: 'Swamp', tapped: true }, 'Mountain', 'Plains'];
+const HAND = ['Faithless Looting', 'Rampant Growth', 'Mountain', 'Chaos Dragon', 'Shivan Hellkite', 'Sol Ring', 'Forest'];
+const busyDuel = { name: 'lane-polish-busy', turn: 7, phase: 'main1', activePlayer: 'player', priority: 'player',
+  player: { ...lib('Forest'), hand: HAND, battlefield: BUSY_MINE }, ai: { ...lib('Swamp'), hand: ['Swamp', 'Swamp', 'Swamp'], battlefield: BUSY_THEIRS } };
+const busyPod = { ...busyDuel, seats: [{ id: 'player', kind: 'human' }, { id: 'ai', kind: 'ai', personaId: 'chandra' }, { id: 'ai2', kind: 'ai', personaId: 'jace' }, { id: 'ai3', kind: 'ai', personaId: 'liliana' }],
+  ai: { ...lib('Swamp'), hand: ['Swamp'], battlefield: BUSY_THEIRS },
+  ai2: { ...lib('Swamp'), battlefield: ['Typhoid Rats', { name: 'Grizzly Bears', tapped: true }, 'Llanowar Elves', 'Colossal Dreadmaw', 'Swamp', 'Swamp', 'Mountain', 'Plains'] },
+  ai3: { ...lib('Island'), battlefield: ['Zuko, Firebending Master', 'Angel of Destiny', { name: 'Colossal Dreadmaw', counters: { '+1/+1': 1 } }, 'Sol Ring', 'Island', 'Island', 'Forest'] } };
+collect({ a: busyDuel.player, b: busyDuel.ai, c: busyPod.ai2, d: busyPod.ai3 });
 const storage = { ai_config: JSON.stringify({ provider: 'practice', apiKey: '' }), ai_seat_configs_v1: '{}', player_seat_ai: '0',
   table_speed: 'instant', taunts_enabled: 'false', priority_stops: JSON.stringify({ mode: 'full' }), sandbox_mode: 'false' };
-for (const c of [...await fixture('included-precons'), ...await fixture('deck-d-ransom')])
-  storage['scryfall_card_v3_' + c.name.toLowerCase().replace(/[^a-z0-9]/g, '')] = JSON.stringify({ ...c, imageUrl: named.has(c.name) ? face(c) : null });
+// 0.51.0 (fix pass) — a long name and title on my plate, which must shorten to its column rather than cover a card.
+storage.chucklemagic_preferences_v1 = JSON.stringify({ theme: 'obsidian', playerProfile: { name: 'Planeswalker Extraordinaire', title: 'Keeper of Questionable Combos' } });
+const stored = new Set();
+for (const c of [...await fixture('included-precons'), ...await fixture('deck-d-ransom'), ...(await Promise.all(BUSY_FIXTURES.map(fixture))).flat()]) {
+  const key = 'scryfall_card_v3_' + c.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (stored.has(key)) continue;
+  stored.add(key);
+  storage[key] = JSON.stringify({ ...c, imageUrl: named.has(c.name) ? face(c) : null });
+}
 
 const cdp = await connect();
 const raw = () => cdp.evaluate('return window.__chuckle.state;');
@@ -89,37 +129,76 @@ const mouse = (x, y, type = 'mouseMoved', extra = {}) => cdp.send('Input.dispatc
 const click = text => cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith(${JSON.stringify(text)}));if(!b)throw Error('no button '+${JSON.stringify(text)});b.click();`);
 const intersects = (a, b, slack = 1) => a.l < b.r - slack && b.l < a.r - slack && a.t < b.b - slack && b.t < a.b - slack;
 
-// Every permanent's DRAWN box (the rotated `.mtg-card`), the lane's visible
-// battlefield, how far it would scroll, and the drawn scale.
+// Every permanent's DRAWN box (the rotated `.mtg-card`), the lane's VISIBLE
+// box (its battlefield cut by every ancestor that clips — the lane itself, a
+// pod row — and by the window), how far it would scroll, the drawn scale;
+// for a column lane, its nameplate and zone piles; each tucked attachment
+// with its host's drawn box; each keyword chip's on-screen size.
+// 0.51.0 (fix pass) — every lane, pod lanes included (they carry
+// `data-cm-battlefield` now); the plate is in the lane's side column.
 const measure = seat => cdp.evaluate(`
   const rect = e => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
   const field = document.querySelector('[data-cm-battlefield="${seat}"]');
   if (!field) return null;
+  let vis = { l: 0, t: 0, r: innerWidth, b: innerHeight };
+  for (let p = field; p && p !== document.body; p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    if (p === field || cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+      const b = rect(p); vis = { l: Math.max(vis.l, b.l), t: Math.max(vis.t, b.t), r: Math.min(vis.r, b.r), b: Math.min(vis.b, b.b) };
+    }
+  }
+  const nameOf = w => w.querySelector('img')?.alt || w.textContent.slice(0, 24);
   const cards = [...field.querySelectorAll('[data-cm-card]')].map(w => {
     const card = w.querySelector('.mtg-card');
-    return { id: w.dataset.cmCard, name: w.querySelector('img')?.alt || w.textContent.slice(0, 24), tapped: card.classList.contains('tapped'), transform: w.style.transform, ...rect(card) };
+    return { id: w.dataset.cmCard, name: nameOf(w), tapped: card.classList.contains('tapped'), transform: w.style.transform, ...rect(card) };
   });
-  const lane = field.parentElement;
-  const plate = lane.querySelector(':scope > [data-cm-seat]');
-  const piles = [...lane.querySelectorAll('[data-cm-zone-piles] > *')].map(rect);
-  return { box: rect(field), scroll: field.scrollHeight - field.clientHeight, cards, columns: getComputedStyle(lane).gridTemplateColumns.split(' ').length,
-    plate: plate ? rect(plate.firstElementChild || plate) : null, piles };`);
+  const tucks = [...field.querySelectorAll('[data-cm-tuck-card]')].map(t => {
+    const host = field.querySelector('[data-cm-card="' + t.closest('[data-cm-tuck]').dataset.cmTuck + '"] .mtg-card');
+    return { name: t.querySelector('img')?.alt || '?', host: host ? { name: nameOf(host.closest('[data-cm-card]')), ...rect(host) } : null, ...rect(t) };
+  });
+  // (a tapped card is drawn at 0.92 — .mtg-card.tapped — so its chips are measured against that)
+  const chips = [...field.querySelectorAll('[data-cm-kw]')].map(e => { const b = e.getBoundingClientRect();
+    return Math.min(b.width, b.height) / (e.closest('.mtg-card')?.classList.contains('tapped') ? 0.92 : 1); });
+  const lane = field.closest('[data-cm-seat-lane]') || field.parentElement;
+  const side = lane.querySelector('[data-cm-lane-side]');
+  const plate = side ? side.querySelector('.player-nameplate') : null;
+  const piles = side ? [...side.querySelectorAll('[data-cm-zone-piles] > *')].map(rect) : [];
+  return { box: rect(field), vis, scroll: field.scrollHeight - field.clientHeight, cards, tucks, chips,
+    columns: getComputedStyle(lane).gridTemplateColumns.split(' ').length, plate: plate ? rect(plate) : null, piles };`);
 
-const checkLane = async (seat, label) => {
+const checkLane = async (seat, label, { overlap = true } = {}) => {
   const m = await measure(seat);
-  assert.ok(m, `${label}: ${seat}'s column battlefield is drawn`);
+  assert.ok(m, `${label}: ${seat}'s battlefield is drawn`);
   assert.ok(m.cards.length > 0, `${label}: ${seat}'s lane has permanents`);
   assert.ok(m.scroll <= 1, `${label}: ${seat}'s battlefield does not scroll (overflow ${m.scroll}px)`);
+  const v = m.vis;
   for (const c of m.cards) {
-    assert.ok(c.l >= m.box.l - 1 && c.r <= m.box.r + 1 && c.t >= m.box.t - 1 && c.b <= m.box.b + 1,
-      `${label}: ${seat}'s ${c.name} (${Math.round(c.l)},${Math.round(c.t)})–(${Math.round(c.r)},${Math.round(c.b)}) is inside the lane (${Math.round(m.box.l)},${Math.round(m.box.t)})–(${Math.round(m.box.r)},${Math.round(m.box.b)})`);
+    assert.ok(c.l >= v.l - 1 && c.r <= v.r + 1 && c.t >= v.t - 1 && c.b <= v.b + 1,
+      `${label}: ${seat}'s ${c.name} (${Math.round(c.l)},${Math.round(c.t)})–(${Math.round(c.r)},${Math.round(c.b)}) is inside the lane's visible box (${Math.round(v.l)},${Math.round(v.t)})–(${Math.round(v.r)},${Math.round(v.b)})`);
   }
-  for (let i = 0; i < m.cards.length; i += 1) for (let j = i + 1; j < m.cards.length; j += 1) {
+  if (overlap) for (let i = 0; i < m.cards.length; i += 1) for (let j = i + 1; j < m.cards.length; j += 1) {
     const a = m.cards[i], b = m.cards[j];
     assert.ok(!intersects(a, b), `${label}: ${seat}'s ${a.name}${a.tapped ? ' (tapped)' : ''} and ${b.name}${b.tapped ? ' (tapped)' : ''} do not overlap`);
   }
-  if (m.plate) for (const p of m.piles) assert.ok(!intersects(m.plate, p), `${label}: ${seat}'s nameplate covers none of the zone piles`);
+  if (m.plate) {
+    for (const p of m.piles) assert.ok(!intersects(m.plate, p), `${label}: ${seat}'s nameplate covers none of the zone piles`);
+    for (const c of m.cards) assert.ok(!intersects(m.plate, c), `${label}: ${seat}'s nameplate covers none of the cards (${c.name})`);
+  }
+  for (const t of m.tucks) {
+    assert.ok(t.host, `${label}: ${seat}'s tucked ${t.name} has its host`);
+    const h = t.host, hh = h.b - h.t;
+    assert.ok(t.l >= h.l - 1 && t.r <= h.r + 1 && t.b <= h.b + 1, `${label}: ${seat}'s tucked ${t.name} stays inside ${h.name}'s card`);
+    assert.ok(t.t >= h.t + hh * 0.45, `${label}: ${seat}'s tucked ${t.name} leaves ${h.name}'s name and art clear (top ${Math.round(t.t - h.t)} of ${Math.round(hh)})`);
+  }
   return m;
+};
+// Every lane on the table: the column lanes and a pod's lanes (its rails
+// scroll their thumbnails by design).
+const checkAllLanes = async (label, opts) => {
+  const seats = await cdp.evaluate(`return [...document.querySelectorAll('[data-cm-battlefield]')].map(e => e.dataset.cmBattlefield);`);
+  const out = {};
+  for (const seat of seats) out[seat] = await checkLane(seat, label, opts);
+  return out;
 };
 
 try {
@@ -136,8 +215,7 @@ try {
     await mouse(4, 4);
     await sleep(300);
     await shot(`01-board-${w}x${h}`);
-    const mine = await checkLane('player', `${w}x${h}`);
-    const theirs = await checkLane('ai', `${w}x${h}`);
+    const { player: mine, ai: theirs } = await checkAllLanes(`${w}x${h}`);
     const tappedCount = [...mine.cards, ...theirs.cards].filter(c => c.tapped).length;
     assert.ok(tappedCount >= 5, `${w}x${h}: the tapped cards are drawn tapped (${tappedCount})`);
     console.log(`PASS ${w}x${h}: both lanes fit without scrolling (mine ${mine.cards[0].transform}, theirs ${theirs.cards[0].transform}); ${mine.cards.length + theirs.cards.length} permanents, ${tappedCount} tapped, none overlapping; the nameplates clear the piles.`);
@@ -149,8 +227,70 @@ try {
   await mouse(4, 4);
   await sleep(300);
   await shot('02-pod-1600x1000');
-  await checkLane('player', 'pod 1600x1000');
-  console.log('PASS pod: my column lane fits beside three opponent lanes.');
+  const podLanes = await checkAllLanes('pod 1600x1000');
+  console.log(`PASS pod: every lane fits (${Object.keys(podLanes).join(', ')}).`);
+
+  // 1b. (0.51.0 fix pass) The busy board, in a duel and in a pod, at three sizes.
+  for (const [mode, spec] of [['duel', busyDuel], ['pod', busyPod]]) {
+    for (const [w, h] of [[1366, 768], [1600, 1000], [1920, 1080]]) {
+      await viewport(w, h);
+      await load(spec);
+      await mouse(4, 4);
+      await sleep(500);
+      await shot(`01b-busy-${mode}-${w}x${h}`);
+      const lanes = await checkAllLanes(`busy ${mode} ${w}x${h}`);
+      const all = Object.values(lanes);
+      const tucks = all.reduce((n, m) => n + m.tucks.length, 0);
+      const chips = all.flatMap(m => m.chips);
+      assert.ok(tucks >= 3, `busy ${mode} ${w}x${h}: the tucked attachments are drawn (${tucks})`);
+      assert.ok(Math.min(...chips) >= 13 - 0.3, `busy ${mode} ${w}x${h}: every keyword chip is at least 13px on screen (smallest ${Math.min(...chips).toFixed(1)})`);
+      console.log(`PASS busy ${mode} ${w}x${h}: ${all.reduce((n, m) => n + m.cards.length, 0)} permanents in ${all.length} lanes all visible (${Object.entries(lanes).map(([seat, m]) => `${seat} ${m.cards[0].transform}`).join(', ')}); ${tucks} tucks inside their hosts; chips ≥ ${Math.min(...chips).toFixed(1)}px; no plate over a card or pile.`);
+    }
+  }
+
+  // …and with the combat bar up (my declare attackers) at 1366x768: the
+  // mutated Archfiend's top edge was cut by its lane's border there.
+  await viewport(1366, 768);
+  await load({ ...busyDuel, phase: 'declareAttackers' });
+  await mouse(4, 4);
+  await sleep(500);
+  assert.ok(await cdp.evaluate(`return !!document.querySelector('[data-cm-combat-bar]');`), 'the combat bar is up');
+  await shot('01b-busy-declare-attackers-1366x768');
+  await checkAllLanes('busy declare attackers 1366x768');
+  console.log('PASS busy declare attackers 1366x768: with the combat bar up, every permanent of both lanes is visible — the mutated Archfiend included.');
+
+  // 1c. The block arrow follows its cards: a re-level with no window resize
+  //     (an attachment fanned out under my lane's Aesi), then window resizes.
+  await viewport(1600, 1000);
+  await load({ ...busyDuel, phase: 'declareBlockers', activePlayer: 'ai', priority: 'player', attackersDeclared: true,
+    ai: { ...busyDuel.ai, battlefield: [...BUSY_THEIRS.filter(c => (c.name || c) !== 'Serra Angel'), { name: 'Serra Angel', attacking: true, tapped: true, blockedBy: ['Angel of Destiny'] }] } });
+  await mouse(4, 4);
+  await sleep(600);
+  const ids = await cdp.evaluate(`const s=window.__chuckle.state;return {blocker:s.playerBattlefield.find(c=>c.name==='Angel of Destiny').instanceId,attacker:s.aiBattlefield.find(c=>c.name==='Serra Angel').instanceId,aesi:s.playerBattlefield.find(c=>c.name==='Aesi, Tyrant of Gyre Strait').instanceId};`);
+  const arrowOff = () => cdp.evaluate(`const l=document.querySelector('svg line[marker-end="url(#cm-block-arrow)"]');if(!l)return null;
+    const c=id=>{const b=document.querySelector('[data-cm-card="'+id+'"]').getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2};};
+    const a=c(${JSON.stringify(ids.attacker)}),f=c(${JSON.stringify(ids.blocker)});
+    return {head:Math.round(Math.hypot(+l.getAttribute('x2')-a.x,+l.getAttribute('y2')-a.y)),tail:Math.round(Math.hypot(+l.getAttribute('x1')-f.x,+l.getAttribute('y1')-f.y)),scale:document.querySelector('[data-cm-card="'+${JSON.stringify(ids.blocker)}+'"]').style.transform};`);
+  const arrowFollows = async label => {
+    await sleep(700);
+    const off = await arrowOff();
+    assert.ok(off, `${label}: the block arrow is drawn`);
+    assert.ok(off.head <= 3 && off.tail <= 3, `${label}: the block arrow ends on its cards (head ${off.head}px, tail ${off.tail}px off at ${off.scale})`);
+    return off;
+  };
+  const first = await arrowFollows('1600x1000');
+  await cdp.evaluate(`[...document.querySelector('[data-cm-card=${JSON.stringify(ids.aesi)}]').querySelectorAll('span')].find(e=>/✦/.test(e.textContent)).click();`);
+  const fanned = await arrowFollows('an attachment fanned out (no window resize)');
+  assert.notEqual(fanned.scale, first.scale, `fanning the attachment out re-levelled my lane (${first.scale} → ${fanned.scale})`);
+  await shot('01c-block-arrow-fanned');
+  await cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.title==='Collapse').click();`);
+  await arrowFollows('the attachment collapsed');
+  await viewport(1366, 768);
+  await arrowFollows('resized to 1366x768');
+  await shot('01c-block-arrow-1366x768');
+  await viewport(1600, 1000);
+  await arrowFollows('back to 1600x1000');
+  console.log(`PASS arrows: the block arrow stays on Angel of Destiny → Serra Angel through a re-level with no window resize (${first.scale} → ${fanned.scale}) and two window resizes.`);
 
   // 2. My lane with the rules on: two columns, the library opens its tools.
   await load(base);

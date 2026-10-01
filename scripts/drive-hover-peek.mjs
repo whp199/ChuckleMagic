@@ -204,8 +204,15 @@ try{
  await sleep(300);
  // A ring is cut to what its card shows, so a lane squeezed off a short
  // window rings only what is on screen.
- const rings1366=await cdp.evaluate("return [...document.querySelectorAll('[data-cm-peek-ring]')].map(r=>{const b=r.getBoundingClientRect();return b.bottom<=innerHeight+3&&b.right<=innerWidth+3;});");
- assert.ok(rings1366.every(Boolean),'every ring at 1366×768 is on screen');
+ // 0.51.0 (fix pass) — and NOT vacuously: with the stack panel up, my lane
+ // was squeezed off this window and the check passed on zero rings. The hand
+ // tray folds while peeking (body[data-cm-peeking]), so all three candidates
+ // are on screen and ringed.
+ await cdp.until("return document.querySelectorAll('[data-cm-peek-ring]').length===3;",3000,'a ring on each candidate at 1366×768');
+ const fold=await cdp.evaluate("const t=document.querySelector('.cm-hand-tray');return {peeking:document.body.hasAttribute('data-cm-peeking'),tray:Math.round(t.getBoundingClientRect().height),lane:Math.round(document.querySelector('[data-cm-battlefield=\"player\"]').getBoundingClientRect().height)};");
+ assert.ok(fold.peeking&&fold.tray<=44,`the hand tray folds while peeking (${JSON.stringify(fold)})`);
+ const rings1366=await cdp.evaluate("return [...document.querySelectorAll('[data-cm-peek-ring]')].map(r=>{const b=r.getBoundingClientRect();return b.top>=-3&&b.bottom<=innerHeight+3&&b.right<=innerWidth+3&&b.height>=20;});");
+ assert.ok(rings1366.length===3&&rings1366.every(Boolean),`every ring at 1366×768 is on screen and whole (${JSON.stringify(rings1366)})`);
  await shot('10-peeking-1366');
  await key(' ','Space',32);
  await cdp.until("return document.querySelector('[data-cm-choice-overlay]')?.dataset.cmChoiceOverlay==='open';",3000,'back at 1366×768');

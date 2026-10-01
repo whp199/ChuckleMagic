@@ -18,6 +18,15 @@ import { Feather, ArrowUpToLine, Sword, Skull, Footprints, Zap, Hourglass } from
 // footprint. The P/T chip pivots on its bottom-left corner and slides one
 // width right, which stands it up inside the card's bottom-right corner, so
 // an attacker's P/T reads the right way up in the combat it tapped for.
+// (0.51.0 fix pass: standing, it runs up the right edge, so CardWidget lifts
+// the SUSPECTED and PAIRED labels above it on a tapped creature.)
+//
+// 0.51.0 (fix pass) — SIZE. The strip and the P/T chip are scaled by the
+// lane's `--cm-chip-k` (keywordBadges.js `chipScale`, set per permanent by
+// SeatLane), so they keep a legible size on a lane fitted down to 0.44; the
+// strip wraps sooner as its chips grow. Off a lane the factor is 1. A
+// face-down card's strip hangs below its "Face down" label instead of over
+// it, and a Class's P/T chip stands above its "Level N" badge.
 //
 // The chips keep pointer events, unlike the status banners, so the native
 // `title` explains each glyph; a click or a pointerdown bubbles to the card
@@ -61,6 +70,9 @@ const COLOR = {
 const PT_BORDER = { up: '#34d399', down: '#f87171', mixed: '#fbbf24', same: 'rgba(226, 232, 240, 0.7)' };
 const PT_NUMBER = { up: '#6ee7b7', down: '#fca5a5', same: '#f8fafc' };
 
+// The lane's on-screen chip factor (1 off a lane).
+const K = 'var(--cm-chip-k, 1)';
+
 export default function KeywordBadges({ view, tapped = false, walker = false }) {
   if (!view) return null;
   const chips = [...(view.status ? [view.status] : []), ...view.keywords];
@@ -73,8 +85,11 @@ export default function KeywordBadges({ view, tapped = false, walker = false }) 
           role="group"
           aria-label={`Keywords and status: ${chips.map(c => c.label).join(', ')}`}
           style={{
-            position: 'absolute', left: 4, bottom: 82, maxWidth: 86,
-            display: 'flex', flexWrap: 'wrap-reverse', gap: 2, zIndex: 7
+            position: 'absolute', left: 4,
+            ...(view.faceDown ? { top: 90 } : { bottom: 82 }),
+            maxWidth: `min(86px, calc(122px / ${K}))`,
+            display: 'flex', flexWrap: view.faceDown ? 'wrap' : 'wrap-reverse', gap: 2, zIndex: 7,
+            transform: `scale(${K})`, transformOrigin: view.faceDown ? '0 0' : '0 100%'
           }}
         >
           {chips.map(chip => {
@@ -112,13 +127,17 @@ export default function KeywordBadges({ view, tapped = false, walker = false }) 
           aria-label={pt.title}
           title={pt.title}
           style={{
-            position: 'absolute', right: walker ? 34 : 4, bottom: 4,
+            position: 'absolute', right: walker ? 34 : 4, bottom: view.classLevel ? 26 : 4,
             minWidth: 34, height: 20, boxSizing: 'border-box', padding: '0 5px', borderRadius: 6,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'rgba(10, 12, 20, 0.92)', border: `1.5px solid ${PT_BORDER[pt.tone]}`,
             fontFamily: 'Outfit', fontWeight: 900, fontSize: 13, lineHeight: 1, color: '#f8fafc',
             whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(0, 0, 0, 0.75)', zIndex: 9,
-            ...(tapped ? { transformOrigin: '0% 100%', transform: 'translateX(100%) rotate(-90deg)' } : {})
+            // Scaled about the corner it stands in; tapped, scaled first and
+            // then stood up, so it keeps to that corner at every size.
+            ...(tapped
+              ? { transformOrigin: '0% 100%', transform: `translateX(100%) rotate(-90deg) scale(${K})` }
+              : { transformOrigin: '100% 100%', transform: `scale(${K})` })
           }}
         >
           <span style={{ color: PT_NUMBER[pt.powerTone] }}>{pt.power}</span>

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { BOARD_LAYOUT_EVENT } from './laneDensity';
 
 /**
  * Arena-style block assignment lines (0.4.3).
@@ -68,10 +69,14 @@ export default function BlockAssignmentLines({ pairs = [], activeBlockerId = nul
     measure();
     window.addEventListener('scroll', schedule, true);
     window.addEventListener('resize', schedule);
+    // 0.51.0 (fix pass) — a lane re-levelled or resized (SeatLane.jsx): the
+    // cards moved with no window resize, so measure again.
+    window.addEventListener(BOARD_LAYOUT_EVENT, schedule);
     return () => {
       cancelAnimationFrame(frame.current);
       window.removeEventListener('scroll', schedule, true);
       window.removeEventListener('resize', schedule);
+      window.removeEventListener(BOARD_LAYOUT_EVENT, schedule);
     };
   }, [pairKey, activeBlockerId]);  // eslint-disable-line react-hooks/exhaustive-deps
 

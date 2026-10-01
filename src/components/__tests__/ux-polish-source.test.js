@@ -13,24 +13,46 @@ const STACK = TABLETOP.slice(TABLETOP.indexOf('Interactive Stack Visualizer'), T
 
 describe('the column lane — the board fits, tapped cards get room, manual tools are guarded', () => {
   it('measures its battlefield and draws the DENSITY level that fits, above the early returns', () => {
-    expect(LANE).toContain("import { DENSITY, laneDensity, tapPad } from './laneDensity';");
+    expect(LANE).toContain("import { DENSITY, POD_DENSITY, POD_METRICS, BOARD_LAYOUT_EVENT, chipScale, laneDensity, tapPad } from './laneDensity';");
     expect(LANE).toContain('const ro = new ResizeObserver(measure);');
-    expect(LANE).toContain('return DENSITY[laneDensity({ width: fieldBox.w, height: fieldBox.h, nonland: items(nonlandGroups), lands: items(landGroups) })];');
+    // 0.51.0 (fix pass) — a pod lane ('lane') is measured and fitted too, on its own ladder and metrics
+    expect(LANE).toContain("if ((layout !== 'column' && layout !== 'lane') || !fieldRef.current) return undefined;");
+    expect(LANE).toContain("const ladder = layout === 'lane' ? POD_DENSITY[focused ? 'focused' : 'unfocused'] : DENSITY;");
+    expect(LANE).toContain("ladder, metrics: layout === 'lane' ? POD_METRICS : undefined })];");
     expect(LANE).toContain('<div ref={fieldRef} data-cm-battlefield={seatId} style={{');
     expect(LANE).toContain("scrollbarGutter: 'stable',");
+    expect(LANE).toMatch(/<div ref=\{fieldRef\} data-cm-battlefield=\{seatId\} style=\{\{ flex: 1, minHeight: 0, padding: '8px 10px'.*scrollbarGutter: 'stable'/);
     // the hooks sit before the first layout's early return
     expect(LANE.indexOf('const [fieldBox, setFieldBox] = useState(null);')).toBeLessThan(LANE.indexOf("if (layout === 'out') {"));
-    // the column scales come from the level; the pod lanes keep podScale
+    expect(LANE.indexOf('window.dispatchEvent(new Event(BOARD_LAYOUT_EVENT));')).toBeLessThan(LANE.indexOf("if (layout === 'out') {"));
+    // every lane's scales come from its level; no fixed podScale is left
     expect(LANE).toContain("const fit = lands ? density.land : density.nonland;");
-    expect(LANE).toContain('const scaled = podLane ? podScale(lands) : null;');
+    expect(LANE).not.toContain('podScale(');
     expect(LANE).not.toMatch(/transform: 'scale\(0\.(85|68)\)'/);
   });
 
   it('a tapped card gets tapPad more margin in every layout, and a tapped land stack turns its backs', () => {
-    expect(LANE).toContain('const tp = card.tapped ? tapPad(scaled ? scaled.s : fit.s) : 0;');
-    expect(LANE).toContain('margin: `${scaled.my}px ${scaled.mx + tp}px`');
-    expect((LANE.match(/margin: `\$\{fit\.my\}px \$\{fit\.mx \+ tp\}px`/g) || []).length).toBe(2);
+    expect(LANE).toContain('const tp = card.tapped ? tapPad(fit.s) : 0;');
+    expect((LANE.match(/margin: `\$\{fit\.my\}px \$\{fit\.mx \+ tp\}px`/g) || []).length).toBe(1);
     expect(LANE).toContain("${rep.tapped?' rotate(90deg) scale(0.92)':''}");
+  });
+
+  it('0.51.0 fix pass — each permanent carries its chip factor, and a tuck is placed on its host by the host\'s scale', () => {
+    expect(LANE).toContain("'--cm-chip-k': chipScale(fit.s)");
+    expect(LANE).toContain('hostFit={fit}');
+    // the land group's count sits on the card, not under it
+    expect(LANE).toContain("style={{position:'absolute',zIndex:4,left:'calc(50% - 4px)',bottom:0,transform:'translateX(-50%)'");
+  });
+
+  it('0.51.0 fix pass — the lane\'s row is clamped, and the nameplate is in the side column\'s flow', () => {
+    expect(LANE).toContain("gridTemplateRows: 'minmax(0, 1fr)',");
+    expect(LANE).toContain('<div data-cm-lane-side={seatId} style={{');
+    expect(LANE).toContain("order: mine ? 1 : 0, flex: 'none', position: 'relative', zIndex: 30,");
+    expect(LANE).not.toContain("position: 'absolute', bottom: '8px', left: '10px', zIndex: 30");
+    expect(LANE).toContain("flexWrap: 'wrap', alignContent: 'safe center',");
+    expect(LANE).toContain('<CommandZoneView zone={commandZone} mine={mine} compact={compactPiles} recoverable={commanderRecoverable} handlers={handlers} />');
+    const css = readFileSync(fileURLToPath(new URL('../../index.css', import.meta.url)), 'utf8');
+    expect(css).toMatch(/\.player-nameplate \{[^}]*min-width: 0;\s*max-width: 100%;/);
   });
 
   it('my lane: two columns outside sandbox, Untap all only in sandbox, no Exit / Appearance buttons', () => {
@@ -51,8 +73,9 @@ describe('the column lane — the board fits, tapped cards get room, manual tool
   });
 
   it('the zone piles keep clear of the nameplate band, and the empty rows say plain words', () => {
-    expect(LANE).toContain("paddingBottom: mine ? '76px' : '10px',");
-    expect(LANE).toContain("paddingTop: mine ? '10px' : '76px',");
+    // 0.51.0 (fix pass) — no 76px band padding (it overflowed a short lane): the plate has its own band
+    expect(LANE).not.toContain("'76px' : '10px'");
+    expect(LANE).toContain("const compactPiles = roomH < (mine ? 290 : 200);");
     expect(LANE).toContain('>No lands</div>');
     expect(LANE).toContain('>No permanents</div>');
     expect(LANE).not.toMatch(/No resource zones deployed|No active permanents/);

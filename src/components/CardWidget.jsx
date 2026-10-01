@@ -68,6 +68,14 @@ export default function CardWidget({
   const hoverFromContext = useHoverPreview();
   const hover = onHover === undefined ? hoverFromContext : (onHover || null);
 
+  // 0.51.0 (fix pass) — a bottom-right label's offset on a TAPPED creature
+  // with a live P/T chip: the chip stands up the card's right edge there
+  // (up to ~44 card px, times the lane's chip factor), so the label sits
+  // above it. Untapped, the offset is the label's own.
+  const liftOverPt = (bottom) => (tapped && zone === 'battlefield' && live?.pt
+    ? `calc(${bottom - 18}px + 44px * var(--cm-chip-k, 1))`
+    : bottom);
+
   const activeImage = flipped && backImageUrl ? backImageUrl : imageUrl;
   // 0.7.12 — `rulesText` is the FRONT face only now (services/scryfall.js), so
   // the text frame follows the flip the way the art already does. Without this
@@ -350,10 +358,13 @@ export default function CardWidget({
             SADDLED
           </div>
         )}
-        {/* EDHREC cluster 237 — a suspected creature: menace, and it can't block. */}
+        {/* EDHREC cluster 237 — a suspected creature: menace, and it can't block.
+            0.51.0 (fix pass) — on a tapped creature the live P/T chip stands up
+            the right edge (KeywordBadges.jsx), so this label and PAIRED sit
+            above it (`liftOverPt`). */}
         {zone==='battlefield'&&card.suspected&&(
           <div data-suspected="1" title="Suspected: it has menace and can't block."
-            style={{position:'absolute',right:4,bottom:card.pairedWith?40:24,padding:'1px 5px',borderRadius:6,background:'rgba(50,10,20,.95)',
+            style={{position:'absolute',right:4,bottom:liftOverPt(card.pairedWith?40:24),padding:'1px 5px',borderRadius:6,background:'rgba(50,10,20,.95)',
               border:'1px solid #f43f5e',color:'#fecdd3',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
             SUSPECTED
           </div>
@@ -361,7 +372,7 @@ export default function CardWidget({
         {/* EDHREC cluster 223 — a soulbond pair. */}
         {zone==='battlefield'&&card.pairedWith&&(
           <div data-paired={card.pairedWith.id} title="Paired (soulbond): the pair's grants apply to both creatures while you control both."
-            style={{position:'absolute',right:4,bottom:24,padding:'1px 5px',borderRadius:6,background:'rgba(8,30,40,.95)',
+            style={{position:'absolute',right:4,bottom:liftOverPt(24),padding:'1px 5px',borderRadius:6,background:'rgba(8,30,40,.95)',
               border:'1px solid #22d3ee',color:'#cffafe',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
             PAIRED
           </div>

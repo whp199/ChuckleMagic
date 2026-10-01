@@ -545,7 +545,8 @@ describe('6A — one commit for a round of passes: the fold keeps the capture, t
     expect(RIBBON).toContain('waitingLabel = null');
   });
   it('a pod on a short window gives the top row the larger share; the duel keeps the even split (§3 item 24)', () => {
-    expect(code).toContain("gridTemplateRows: podLanes && viewportHeight <= 900 ? 'minmax(300px, 1.5fr) auto 1fr' : '1fr auto 1fr',");
+    // 0.51.0 (fix pass) — no 300px floor (the pod lanes fit themselves), and my lane keeps 150px
+    expect(code).toContain("gridTemplateRows: podLanes && viewportHeight <= 900 ? 'minmax(0, 1.5fr) auto minmax(150px, 1fr)' : '1fr auto 1fr',");
     expect(code).toContain('const onResize = () => { setViewportWidth(window.innerWidth); setViewportHeight(window.innerHeight); };');
   });
   it('a pod lane off focus and off the pointer draws LiteCards; the column layout (the duel) never does (§10.6 item 5)', () => {

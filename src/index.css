@@ -168,6 +168,17 @@ h1, h2, h3, h4, h5, h6 {
   border-color: rgba(139, 92, 246, 0.4);
 }
 
+/* 0.51.0 (fix pass) — a permanent on the battlefield (a lane's
+   `[data-cm-card]` wrapper, a host's tucked attachment) keeps still under
+   the pointer: the lift slid the card — and the keyword chip being pointed
+   at, whose tooltip then never held — out from under it, and pushed a top
+   row's card past its lane's top edge. The glow stays; the hand, the stack
+   and the dialogs keep the lift. */
+[data-cm-card] .mtg-card:hover:not(.tapped),
+[data-cm-tuck] .mtg-card:hover:not(.tapped) {
+  transform: none;
+}
+
 /* Custom Card Layout Overlay */
 .card-art-frame {
   width: 100%;
@@ -849,10 +860,16 @@ h1, h2, h3, h4, h5, h6 {
 
 /* Player nameplate — avatar + life orb + status chips, pinned to a
    battlefield row corner (Arena-style). */
+/* 0.51.0 (fix pass) — `min-width: 0` / `max-width: 100%`: the column lane
+   puts the plate in its 300px side column (SeatLane.jsx), and the plate
+   shrinks its text to fit instead of spilling over the battlefield. */
 .player-nameplate {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 6px 12px 6px 6px;
   border-radius: 999px;
   background: rgba(8, 5, 14, 0.82);
@@ -1025,6 +1042,60 @@ h1, h2, h3, h4, h5, h6 {
   opacity: 1;
 }
 
+/* 0.51.0 (fix pass) — THE HAND TRAY gives a short window's board room. It
+   was 180px at every height, and at 1366x768 with a spell on the stack the
+   lanes above it were squeezed to ~150px (a board peek then found my lane
+   off screen). The tray and its cards step down with the window's height
+   (`--hand-scale`), and while a board peek is up (BoardPeek.jsx marks the
+   body `data-cm-peeking`) it folds to a one-line strip, so the board gets
+   the room it is being looked at for. */
+.cm-hand-tray {
+  height: 180px;
+  --hand-scale: 0.85;
+  --hand-hover-scale: 0.98;
+  --hand-hover-lift: -24px;
+}
+
+@media (max-height: 880px) {
+  .cm-hand-tray {
+    height: 150px;
+    --hand-scale: 0.7;
+    --hand-hover-scale: 0.76;
+    --hand-hover-lift: -8px;
+  }
+}
+
+@media (max-height: 800px) {
+  .cm-hand-tray {
+    height: 128px;
+    --hand-scale: 0.6;
+    --hand-hover-scale: 0.64;
+    --hand-hover-lift: -4px;
+  }
+}
+
+.cm-hand-tray__peek {
+  display: none;
+}
+
+body[data-cm-peeking] .cm-hand-tray {
+  height: 30px;
+}
+
+body[data-cm-peeking] .cm-hand-tray > :not(.cm-hand-tray__peek) {
+  display: none;
+}
+
+body[data-cm-peeking] .cm-hand-tray__peek {
+  display: block;
+  margin: auto;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
 /* Player hand fan — gentle arc + per-card lift on hover */
 .hand-fan {
   display: flex;
@@ -1035,20 +1106,29 @@ h1, h2, h3, h4, h5, h6 {
   height: 100%;
   padding: 0 12px;
   overflow-x: auto;
-  overflow-y: visible;
+  /* 0.51.0 (fix pass) — hidden, not visible: with overflow-x auto a visible
+     overflow-y computes to auto, and the edge cards' settle (`--lift`) drew
+     a vertical scrollbar down the tray's right side. */
+  overflow-y: hidden;
 }
 
+/* 0.51.0 (fix pass) — the card's box is pulled in to its drawn height
+   (`--hand-scale`), so a smaller tray never cuts the card's top; sideways it
+   keeps the 0.85 fan's spacing at every scale. */
 .hand-fan-card {
   flex: 0 0 auto;
+  margin-top: calc(-182px * (1 - var(--hand-scale, 0.85)));
+  margin-left: calc(10px - 65px * (1 - var(--hand-scale, 0.85)));
+  margin-right: calc(10px - 65px * (1 - var(--hand-scale, 0.85)));
   transform-origin: bottom center;
-  transform: rotate(var(--rot, 0deg)) translateY(var(--lift, 0px)) scale(0.85);
+  transform: rotate(var(--rot, 0deg)) translateY(var(--lift, 0px)) scale(var(--hand-scale, 0.85));
   transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
               filter 0.22s ease;
   will-change: transform;
 }
 
 .hand-fan-card:hover {
-  transform: rotate(0deg) translateY(-24px) scale(0.98);
+  transform: rotate(0deg) translateY(var(--hand-hover-lift, -24px)) scale(var(--hand-hover-scale, 0.98));
   filter: drop-shadow(0 16px 28px rgba(6, 182, 212, 0.35));
   z-index: 20;
 }

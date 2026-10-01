@@ -129,15 +129,18 @@ export default function PlayerNameplate({
         </div>
       )}
 
+      {/* 0.51.0 (fix pass) — the column lane holds the plate to its 300px
+          side column, so a long name or title shortens with an ellipsis; the
+          tooltip keeps the whole of it. */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, maxWidth: '230px' }}>
-        <span style={{
+        <span title={name} style={{
           fontSize: isAI ? '0.86rem' : '0.74rem', fontWeight: 900, fontFamily: 'Outfit', color: tint,
           letterSpacing: '0.01em', lineHeight: 1, whiteSpace: 'nowrap', overflow:'hidden', textOverflow:'ellipsis'
         }}>
           {name}
         </span>
         {subtitle && (
-          <span style={{
+          <span title={thinking ? undefined : subtitle} style={{
             fontSize: '0.58rem', fontWeight: 700, color: 'var(--text-muted)',
             textTransform: 'uppercase', letterSpacing: '0.07em', lineHeight: 1.2, whiteSpace: 'nowrap', overflow:'hidden', textOverflow:'ellipsis'
           }}>

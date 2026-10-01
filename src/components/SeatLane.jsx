@@ -14,7 +14,7 @@ import { isEquipment } from '../engine/equipment';
 import { labelFor } from '../engine/seats';
 import { hoverSourceProps } from './hoverGuard';
 import CardHover from './CardHover';
-import { DENSITY, laneDensity, tapPad } from './laneDensity';
+import { DENSITY, POD_DENSITY, POD_METRICS, BOARD_LAYOUT_EVENT, chipScale, laneDensity, tapPad } from './laneDensity';
 
 // 0.9.0 W1 1G — ONE lane for every seat at the table (the four-seat plan,
 // §10.1 and §10.6 item 1).
@@ -70,7 +70,9 @@ import { DENSITY, laneDensity, tapPad } from './laneDensity';
 //              in crosshair mode, the stack badge, the pin) over the
 //              BATTLEFIELD lane (non-lands never-shrink, lands pinned at the
 //              bottom, the persona watermark at the right edge). Scales
-//              0.72/0.36 focused, 0.56/0.30 unfocused (`focused`).
+//              0.72/0.36 focused, 0.56/0.30 unfocused (`focused`) — 0.51.0
+//              (fix pass): the top of its own ladder, POD_DENSITY; a busy
+//              lane steps down it to fit, like a column lane.
 //   'rail'   — the same seat collapsed to 64px below a 1280px board column:
 //              portrait, life, hand count, a thumbnail column that keeps the
 //              `[data-cm-card]` wrappers and `onClickCapture`, so targeting
@@ -378,12 +380,16 @@ function SeatLane({
   // container, which the lane's grid sizes, never its cards, so a scale
   // change cannot feed back into the measurement — and the first DENSITY
   // level whose rows fit it is drawn. Level 0 is the 0.85 / 0.68 the lane
-  // always used, so a small board's DOM is unchanged. The pod layouts keep
-  // their `podScale`. Above the early returns: they are hooks.
+  // always used, so a small board's DOM is unchanged. Above the early
+  // returns: they are hooks.
+  // 0.51.0 (fix pass) — a pod lane fits too: its ladder is POD_DENSITY,
+  // whose level 0 is the old focused / unfocused `podScale` (a busy
+  // opponent clipped its creatures and hid its lands). The rail keeps its
+  // thumbnail column.
   const fieldRef = useRef(null);
   const [fieldBox, setFieldBox] = useState(null);
   useLayoutEffect(() => {
-    if (layout !== 'column' || !fieldRef.current) return undefined;
+    if ((layout !== 'column' && layout !== 'lane') || !fieldRef.current) return undefined;
     const el = fieldRef.current;
     const measure = () => setFieldBox(prev => (prev && prev.w === el.clientWidth && prev.h === el.clientHeight)
       ? prev : { w: el.clientWidth, h: el.clientHeight });
@@ -394,18 +400,32 @@ function SeatLane({
     return () => ro.disconnect();
   }, [layout]);
   const density = useMemo(() => {
-    if (layout !== 'column' || !fieldBox) return DENSITY[0];
+    const ladder = layout === 'lane' ? POD_DENSITY[focused ? 'focused' : 'unfocused'] : DENSITY;
+    if ((layout !== 'column' && layout !== 'lane') || !fieldBox) return ladder[0];
     // What the rows will really hold: a fanned stack's members one by one,
     // otherwise one slot per group; a tapped card's wider slot; a grouped
-    // land's offset backs and ×N button; a host's tucked attachments (8px).
+    // land's offset backs and ×N button; a fanned-out host's open panel (a
+    // collapsed tuck sits inside its host's card and costs nothing).
     const items = (groups) => groups.flatMap(g => (fannedStackId === g.rep.instanceId ? g.members : [g.rep])
       .map(card => ({
         tapped: !!card.tapped,
         grouped: fannedStackId !== g.rep.instanceId && g.count > 1,
-        extraH: attachedTo(card.instanceId).length ? 8 : 0
+        fan: fannedHostId === card.instanceId ? attachedTo(card.instanceId).length : 0
       })));
-    return DENSITY[laneDensity({ width: fieldBox.w, height: fieldBox.h, nonland: items(nonlandGroups), lands: items(landGroups) })];
-  }, [layout, fieldBox, nonlandGroups, landGroups, fannedStackId, attachedTo]);
+    return ladder[laneDensity({ width: fieldBox.w, height: fieldBox.h, nonland: items(nonlandGroups), lands: items(landGroups),
+      ladder, metrics: layout === 'lane' ? POD_METRICS : undefined })];
+  }, [layout, focused, fieldBox, nonlandGroups, landGroups, fannedStackId, fannedHostId, attachedTo]);
+  // 0.51.0 (fix pass) — a re-level, a lane that changed size (the stack
+  // panel, the combat bar, a window resize) or a board that changed moves
+  // cards without the window resizing — and the block, attack and
+  // stack-target lines measured them before the move, so they pointed at
+  // where the cards used to be. After the commit that moved them, the board
+  // overlays are told to re-measure (BlockAssignmentLines, AttackLines,
+  // StackTargetLines listen for BOARD_LAYOUT_EVENT).
+  useLayoutEffect(() => {
+    if (layout !== 'column' && layout !== 'lane') return;
+    window.dispatchEvent(new Event(BOARD_LAYOUT_EVENT));
+  }, [layout, density, fieldBox, nonlandGroups, landGroups, fannedHostId, fannedStackId]);
 
   const floating = MANA_COLORS.filter(c => (manaPool?.[c] || 0) > 0).map(c => ({ color: c, count: manaPool[c] }));
 
@@ -419,13 +439,9 @@ function SeatLane({
   // being a creature; the attackers I block are always on an opponent's
   // lane, so my own land row never needed the branch and keeps its plain
   // cursor).
-  // 5A — the pod lane's card scale: focused 0.72/0.36, unfocused 0.56/0.30
-  // (§10.1), with the negative margins that pull a 130×182 CardWidget's box
-  // in to its scaled size, the way the column layout's literal margins do.
-  const podScale = (lands) => {
-    const s = focused ? (lands ? 0.36 : 0.72) : (lands ? 0.30 : 0.56);
-    return { s, my: -Math.round(182 * (1 - s) / 2), mx: -Math.round(130 * (1 - s) / 2) };
-  };
+  // 5A — the pod lane's card scale was focused 0.72/0.36, unfocused
+  // 0.56/0.30 (§10.1); 0.51.0 (fix pass) — that is POD_DENSITY's level 0
+  // now, and a busy pod lane steps down its ladder like a column lane.
 
   const renderPermanent = (lands, { rep, count: groupCount, members: stackMembers }, card, fanIndex) => {
     const attached = attachedTo(card.instanceId);
@@ -434,17 +450,18 @@ function SeatLane({
     const crosshair = lands
       ? (targeting || (blockable && activeBlockingCreatureId)) ? 'crosshair' : 'default'
       : (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default';
-    const scaled = podLane ? podScale(lands) : null;
     const live = liveViews?.get(card.instanceId) || null;
-    // 0.51.0 — the column layout's scale comes from the lane's DENSITY
-    // level; a tapped card gets `tapPad` more margin on each side in every
-    // layout, the room its 90° rotation overhangs (it used to cover its
-    // neighbours: the AI's attackers in your block step, lands after paying).
+    // 0.51.0 — the scale comes from the lane's density level (DENSITY in a
+    // column lane, POD_DENSITY in a pod lane); a tapped card gets `tapPad`
+    // more margin on each side, the room its 90° rotation overhangs (it used
+    // to cover its neighbours: the AI's attackers in your block step, lands
+    // after paying). 0.51.0 (fix pass) — and `--cm-chip-k`, the factor that
+    // keeps its keyword chips and live P/T legible at that scale.
     const fit = lands ? density.land : density.nonland;
-    const tp = card.tapped ? tapPad(scaled ? scaled.s : fit.s) : 0;
+    const tp = card.tapped ? tapPad(fit.s) : 0;
     return (
       <div key={card.instanceId} className={isNew ? 'cm-new-ring' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center',
-        ...(lands&&groupCount>1&&fannedStackId!==rep.instanceId?{paddingRight:8,paddingBottom:5}:{}) }}>
+        ...(lands&&groupCount>1&&fannedStackId!==rep.instanceId?{position:'relative',paddingRight:8,paddingBottom:5}:{}) }}>
       <div
         data-cm-card={card.instanceId}
         onPointerDown={mine
@@ -466,17 +483,14 @@ function SeatLane({
             handlers.blockTargetSelected(card.instanceId);
           }
         }}
-        style={scaled
-          ? { transform: `scale(${scaled.s})`, transformOrigin: 'center center', margin: `${scaled.my}px ${scaled.mx + tp}px`, cursor: crosshair, position: 'relative' }
-          : lands
-          ? { transform: `scale(${fit.s})`, transformOrigin: 'center center', margin: `${fit.my}px ${fit.mx + tp}px`, cursor: (targeting || (blockable && activeBlockingCreatureId)) ? 'crosshair' : 'default', position: 'relative' }
-          : {
-            transform: `scale(${fit.s})`,
-            transformOrigin: 'center center',
-            margin: `${fit.my}px ${fit.mx + tp}px`,
-            cursor: (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default',
-            position: 'relative'
-          }}
+        style={{
+          transform: `scale(${fit.s})`,
+          transformOrigin: 'center center',
+          margin: `${fit.my}px ${fit.mx + tp}px`,
+          cursor: crosshair,
+          position: 'relative',
+          '--cm-chip-k': chipScale(fit.s)
+        }}
       >
         {/* 0.51.0 — a tapped group's offset backs turn with its card. */}
         {lands&&groupCount>1&&fannedStackId!==rep.instanceId&&Array.from({length:Math.min(groupCount-1,2)},(_,index)=>(
@@ -546,13 +560,16 @@ function SeatLane({
           </span>
         )}
       </div>
-      {/* Attached auras nested beneath the host */}
+      {/* The land group's count. 0.51.0 (fix pass) — on the card's bottom
+          edge, over its offset backs, not under the card: a row of 26px
+          more for every lane holding a group was what pushed a short lane's
+          lands past its edge (laneDensity's GROUP_H). */}
       {lands&&groupCount>1&&fannedStackId!==rep.instanceId&&(
         <button type="button" data-cm-land-count={groupCount}
           aria-label={`Expand ${groupCount} ${card.name} lands`}
           title={`${groupCount} lands in this group — click to show each card`}
           onClick={e=>{e.stopPropagation();handlers.setFannedStack(rep.instanceId);}}
-          style={{position:'relative',zIndex:4,marginTop:2,padding:'2px 7px',borderRadius:8,
+          style={{position:'absolute',zIndex:4,left:'calc(50% - 4px)',bottom:0,transform:'translateX(-50%)',padding:'2px 7px',borderRadius:8,boxShadow:'0 1px 4px rgba(0,0,0,0.7)',
             background:'#172335',border:'1px solid #64748b',color:'var(--text-heading)',fontSize:'0.7rem',fontWeight:800,cursor:'pointer'}}>
           ×{groupCount}
         </button>
@@ -560,6 +577,7 @@ function SeatLane({
       <AttachmentFan
         host={card}
         attached={attached}
+        hostFit={fit}
         fanned={fannedHostId === card.instanceId}
         onToggle={() => handlers.setFannedHost(prev => (prev === card.instanceId ? null : card.instanceId))}
         onHover={handlers.hover}
@@ -852,9 +870,15 @@ function SeatLane({
             the scroll container (what is scrolled out of view is neither
             laid out nor painted); the CardWidgets' art is already
             `loading="lazy"` and their action menus already wait for a hover
-            (CardWidget.jsx: `canInteract && showMenu && showActionsMenu`). */}
-        <div style={{ flex: 1, minHeight: 0, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', background: theme.laneGlow, position: 'relative', zIndex: 1, contentVisibility: 'auto' }}>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: '1 0 auto', alignContent: 'flex-start', minHeight: '60px' }}>
+            (CardWidget.jsx: `canInteract && showMenu && showActionsMenu`).
+            0.51.0 (fix pass) — the box POD_DENSITY is fitted to (`fieldRef`),
+            with the column lane's stable gutter, so a level never flips on the
+            scrollbar it caused. */}
+        <div ref={fieldRef} data-cm-battlefield={seatId} style={{ flex: 1, minHeight: 0, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '6px', overflowY: 'auto', scrollbarGutter: 'stable', background: theme.laneGlow, position: 'relative', zIndex: 1, contentVisibility: 'auto' }}>
+          {/* 0.51.0 (fix pass) — 40px, not 60: the row grows to fill anyway,
+              and a floor taller than a fitted card row only pushed a short
+              lane's lands out (laneDensity's POD_METRICS.nonlandMin). */}
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: '1 0 auto', alignContent: 'flex-start', minHeight: '40px' }}>
             {renderRow(false)}
           </div>
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', borderTop: theme.landRule, paddingTop: '6px', minHeight: '30px' }}>
@@ -865,16 +889,33 @@ function SeatLane({
     );
   }
 
+  // 0.51.0 (fix pass) — the side column holds the plate's band (70px for
+  // me, 84px for an opponent's bigger badge, measured) and the piles: two
+  // rows of 54x76 piles on my lane (the library's tools make it wide), one
+  // on an opponent's. A shorter lane draws them in one row at 40x56
+  // (`compactPiles`), and a lane a stack panel squeezes at 34x48 (`tight`).
+  const roomH = fieldBox ? fieldBox.h : Infinity;
+  const compactPiles = roomH < (mine ? 290 : 200);
+  const tightPiles = roomH < (mine ? 158 : 172);
+  const pileW = tightPiles ? '34px' : compactPiles ? '40px' : '54px';
+  const pileH = tightPiles ? '48px' : compactPiles ? '56px' : '76px';
+
   return (
     // 0.51.0 — my lane's third column is the sandbox's Untap all, and only
     // in sandbox: Exit and Appearance & profile moved to the header's table
     // menu, so with the rules on the battlefield gets the 120px back. An
     // inactive lane dims to 0.9, not 0.65 — your own board stayed hard to
     // read for the whole of an opponent's turn.
+    // 0.51.0 (fix pass) — the lane's one row is clamped to the lane
+    // (`minmax(0, 1fr)`): as an implicit `auto` row it grew to the side
+    // column's content, so on a short lane the battlefield box ran past the
+    // lane's bottom edge — its land row cut off where it could not be
+    // scrolled to, and laneDensity fitting cards to a height nobody saw.
     <div className={mine ? 'glass-panel' : undefined} data-cm-seat-lane={dropSeat ? seatId : undefined} style={{
       position: 'relative',
       display: 'grid',
       gridTemplateColumns: mine && !sandbox ? '300px 1fr' : '300px 1fr 120px',
+      gridTemplateRows: 'minmax(0, 1fr)',
       overflow: 'hidden',
       border: isActive ? theme.activeBorder : theme.idleBorder,
       boxShadow: isActive ? theme.activeShadow : theme.idleShadow,
@@ -951,6 +992,21 @@ function SeatLane({
         </div>
       )}
 
+      {/* 0.51.0 (fix pass) — THE SIDE COLUMN: the nameplate and the zone
+          piles, in flow. The plate was absolutely placed over the corner,
+          about 350px wide in a 300px column, so it covered the first card of
+          my lane's bottom row at every window size (and, in a pod at 1366,
+          the piles and a card); the piles were padded 76px to clear it, which
+          made a short lane overflow. Now the plate takes its own band (the
+          bottom of my column, the top of an opponent's) and is held to the
+          column's width — its name and title shorten with an ellipsis and
+          keep a tooltip — and the piles get what is left, drawn smaller on a
+          short lane (`compactPiles`), so neither covers the other or a card. */}
+      <div data-cm-lane-side={seatId} style={{
+        display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0,
+        borderRight: '1px solid rgba(255,255,255,0.05)',
+        backgroundColor: 'rgba(0, 0, 0, 0.15)'
+      }}>
       {/* Nameplate HUD — avatar, life orb, status chips. Top-left for an
           opponent, bottom-left for me: the plates face the table's middle. */}
       {/* 4A — `data-cm-seat` is the seat's ANCHOR POINT: the one element
@@ -959,9 +1015,10 @@ function SeatLane({
           the walker cards it also measures already carry `data-cm-card`. */}
       <div
         data-cm-seat={seatId}
-        style={mine
-          ? { position: 'absolute', bottom: '8px', left: '10px', zIndex: 30 }
-          : { position: 'absolute', top: '8px', left: '10px', zIndex: 30 }}>
+        style={{
+          order: mine ? 1 : 0, flex: 'none', position: 'relative', zIndex: 30,
+          display: 'flex', minWidth: 0, padding: mine ? '0 8px 6px' : '8px 8px 0'
+        }}>
         <PlayerNameplate
           modelLabel={modelLabel}
           side={seatId}
@@ -987,21 +1044,17 @@ function SeatLane({
           prompt={prompt}
         />
       </div>
-      {/* Zone decks — 0.51.0: padded clear of the nameplate's band (the
-          plate is absolutely positioned over this column: at the bottom of
-          my lane, the top of an opponent's), so on a short lane it no
-          longer covers the library and the commander. */}
+      {/* Zone decks — 0.51.0 (fix pass): beside the plate's band, never
+          under it; centred while they fit, from the top (`safe`) when a
+          very short lane cannot hold them. */}
       <div data-cm-zone-piles={seatId} style={{
-        borderRight: '1px solid rgba(255,255,255,0.05)',
-        padding: '10px',
-        paddingBottom: mine ? '76px' : '10px',
-        paddingTop: mine ? '10px' : '76px',
+        flex: '1 1 auto', minHeight: 0,
+        padding: tightPiles ? '3px 6px' : compactPiles ? '6px' : '10px',
         display: 'flex',
-        flexWrap: 'wrap', alignContent: 'center',
-        gap: '12px',
+        flexWrap: 'wrap', alignContent: 'safe center',
+        gap: compactPiles ? '8px' : '12px',
         alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'rgba(0, 0, 0, 0.15)'
+        justifyContent: 'center'
       }}>
 
         {/* Library — a count for an opponent; for me a pile with the
@@ -1016,8 +1069,8 @@ function SeatLane({
               title={sandbox ? 'Draw a card' : 'Library tools'}
               className="card-back"
               style={{
-                width: '54px',
-                height: '76px',
+                width: pileW,
+                height: pileH,
                 borderRadius: '6px',
                 cursor: libraryLocked ? 'not-allowed' : 'pointer',
                 opacity: libraryLocked ? 0.55 : 1,
@@ -1140,7 +1193,7 @@ function SeatLane({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-            <div className="card-back" style={{ width: '54px', height: '76px', borderRadius: '6px' }}>
+            <div className="card-back" style={{ width: pileW, height: pileH, borderRadius: '6px' }}>
               <div className="card-back-pattern" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)' }}>
                 {library.length}
               </div>
@@ -1149,7 +1202,7 @@ function SeatLane({
           </div>
         )}
 
-        <CommandZoneView zone={commandZone} mine={mine} recoverable={commanderRecoverable} handlers={handlers} />
+        <CommandZoneView zone={commandZone} mine={mine} compact={compactPiles} recoverable={commanderRecoverable} handlers={handlers} />
 
         {/* Graveyard */}
         <div
@@ -1159,8 +1212,8 @@ function SeatLane({
         >
           {graveyard.length > 0 ? (
             <div className="zone-pile-clickable" style={{
-              width: '54px',
-              height: '76px',
+              width: pileW,
+              height: pileH,
               overflow: 'hidden',
               borderRadius: '6px',
               position: 'relative',
@@ -1173,7 +1226,7 @@ function SeatLane({
               </span>
             </div>
           ) : (
-            <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px solid rgba(255,255,255,0.04)', borderRadius: '6px', backgroundColor: 'rgba(0,0,0,0.3)', transition: 'box-shadow 0.15s ease' }} />
+            <div className="zone-pile-clickable" style={{ width: pileW, height: pileH, border: '1px solid rgba(255,255,255,0.04)', borderRadius: '6px', backgroundColor: 'rgba(0,0,0,0.3)', transition: 'box-shadow 0.15s ease' }} />
           )}
           <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', fontWeight: 600 }}>Grave ({graveyard.length})</span>
         </div>
@@ -1186,8 +1239,8 @@ function SeatLane({
         >
           {exile.length > 0 ? (
             <div className="zone-pile-clickable" style={{
-              width: '54px',
-              height: '76px',
+              width: pileW,
+              height: pileH,
               overflow: 'hidden',
               borderRadius: '6px',
               position: 'relative',
@@ -1200,12 +1253,13 @@ function SeatLane({
               </span>
             </div>
           ) : (
-            <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px dashed rgba(244, 63, 94, 0.15)', borderRadius: '6px', backgroundColor: 'rgba(244, 63, 94, 0.02)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(244, 63, 94, 0.3)', fontSize: '0.56rem', fontWeight: 700, transition: 'box-shadow 0.15s ease' }}>
+            <div className="zone-pile-clickable" style={{ width: pileW, height: pileH, border: '1px dashed rgba(244, 63, 94, 0.15)', borderRadius: '6px', backgroundColor: 'rgba(244, 63, 94, 0.02)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(244, 63, 94, 0.3)', fontSize: '0.56rem', fontWeight: 700, transition: 'box-shadow 0.15s ease' }}>
               EXILE
             </div>
           )}
           <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', fontWeight: 600 }}>Exile ({exile.length})</span>
         </div>
+      </div>
       </div>
 
       {/* Battlefield lane — 0.51.0: the box the DENSITY level is fitted
@@ -1247,7 +1301,11 @@ function SeatLane({
              alignContent, their overflow goes downward only, and they
              already scroll — changing them is the second failure
              direction. */
-            display: 'flex', gap: '12px', flexWrap: 'wrap', flex: '1 0 auto', alignContent: 'center', minHeight: '80px',
+            /* 0.51.0 (fix pass) — minHeight 40px, not 80: the row grows to
+               fill anyway, and a floor taller than a row of 0.32 cards (62px)
+               only pushed a squeezed lane's lands out of sight
+               (laneDensity's COLUMN_METRICS.nonlandMin). */
+            display: 'flex', gap: '12px', flexWrap: 'wrap', flex: '1 0 auto', alignContent: 'center', minHeight: '40px',
             ...(mine && dragUi && (dragUi.from === 'hand' || dragUi.from === 'nonland') ? DRAG_HIGHLIGHT : {})
           }}>
           {renderRow(false)}

@@ -93,6 +93,7 @@ export default function BoardPeek() {
   // Each transition: the card under the pointer just vanished or reappeared,
   // so the preview is cleared; focus goes to Back, then home again.
   useEffect(() => {
+    document.body.toggleAttribute('data-cm-peeking', !!peek.peeking);   // 0.51.0 (fix pass) — folds the hand tray (index.css)
     if (peek.peeking === shown.current) return;
     shown.current = peek.peeking;
     setHovered?.(null);

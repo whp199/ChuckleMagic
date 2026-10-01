@@ -11524,8 +11524,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       overflow: 'hidden'
     }}>
       
-      {/* Visual Arena Board */}
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden', padding: '12px' }}>
+      {/* Visual Arena Board — 0.51.0 (fix pass): border-box, so the 100vh
+          column's padding is inside the window (it ran 24px past the bottom
+          edge and cut the hand tray's cards off). */}
+      <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', boxSizing: 'border-box', overflow: 'hidden', padding: '12px' }}>
 
         {/* 0.51.0 — Space and Escape for the whole table (renders nothing) */}
         <TableHotkeys blocked={tableKeysBlocked} onSpace={handleTableSpace} onEscape={handleTableEscape} spaceKey={tableSpaceKey} />
@@ -11585,7 +11587,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           // card row and its lands without scrolling, and at 900px tall an
           // even split left it ~230px. The duel keeps the even split — its
           // DOM is the gate — and so does a tall window.
-          gridTemplateRows: podLanes && viewportHeight <= 900 ? 'minmax(300px, 1.5fr) auto 1fr' : '1fr auto 1fr',
+          // 0.51.0 (fix pass) — the pod lanes fit their boards now
+          // (laneDensity.js POD_DENSITY), so the top row needs no 300px
+          // floor; that floor, with a spell on the stack at 1366x768, left MY
+          // lane 12px tall. Mine keeps 150px: its plate and its piles.
+          gridTemplateRows: podLanes && viewportHeight <= 900 ? 'minmax(0, 1.5fr) auto minmax(150px, 1fr)' : '1fr auto 1fr',
           gap: '8px',
           overflow: 'hidden',
           marginBottom: '8px'
@@ -12152,9 +12158,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           </div>
         )}
 
-        {/* PLAYER HAND AREA (Vibrant, hovering tray at bottom) */}
-        <div className="glass-panel" style={{
-          height: '180px',
+        {/* PLAYER HAND AREA (Vibrant, hovering tray at bottom)
+            0.51.0 (fix pass) — its height and card scale step down on a short
+            window, and it folds to a strip while a board peek is up
+            (`.cm-hand-tray`, index.css). */}
+        <div className="glass-panel cm-hand-tray" style={{
           display: 'flex',
           alignItems: 'stretch',
           overflow: 'hidden',
@@ -12165,6 +12173,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           borderRadius: '16px',
           position: 'relative'
         }}>
+          <span className="cm-hand-tray__peek" data-cm-hand-peek-note="1">
+            Your hand · {playerHand.length} — folded while you view the battlefield
+          </span>
           {playerHandRevealed && (
             <div style={{
               position: 'absolute', top: '4px', right: '10px', zIndex: 5,
