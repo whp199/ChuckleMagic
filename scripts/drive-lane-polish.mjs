@@ -17,6 +17,11 @@
 //      drawn card below its art, and the keyword chips draw at 13px or more;
 //      1c. the block arrow follows its cards through a re-level with no window
 //      resize (an attachment fanned out) and through window resizes;
+//      1d. (0.51.0, final review) my piles two rows of two at 1600 and 1920,
+//      one row at 1366; the battlefield boxes keep their size and level when
+//      the turn passes; a pod focus change re-renders each lane a few times
+//      and re-levels it once; four seats at 1366x768 keep a table-talk
+//      message area; the table speed reads the same in the menu and settings;
 //   2. my lane outside sandbox: two columns (no Untap all, no Exit, no
 //      Appearance), the library pile opens the library tools instead of
 //      drawing, and the tools' "Draw 1 (manual)" draws one card;
@@ -291,6 +296,86 @@ try {
   await viewport(1600, 1000);
   await arrowFollows('back to 1600x1000');
   console.log(`PASS arrows: the block arrow stays on Angel of Destiny → Serra Angel through a re-level with no window resize (${first.scale} → ${fanned.scale}) and two window resizes.`);
+
+  // 1d. (0.51.0, the final review)
+  //   - my full-size piles are two rows of two at 1600 and 1920 (Exile
+  //     dropped alone onto a second row), one row on the short 1366 lane;
+  //   - a lane's battlefield box keeps its size when the turn passes (the
+  //     active border went 1px → 2px, so a board at a level boundary
+  //     re-levelled every turn);
+  //   - a pod focus change re-levels each lane ONCE, to its settled box (the
+  //     observer fired on every frame of the 0.4 s column slide: ~12 renders
+  //     a lane and two or three sizes on the way);
+  //   - four seats at 1366x768: the table talk keeps a message area (the
+  //     seat chips wrapped and squeezed it to ~20px);
+  //   - the table speed reads the same in the ⋯ menu and in the settings.
+  // (rows by the items' vertical centres: they are centred in their row)
+  const pileRows = () => cdp.evaluate(`const mids=[...document.querySelectorAll('[data-cm-zone-piles="player"] > *')].map(e=>{const b=e.getBoundingClientRect();return b.top+b.height/2;}).sort((a,b)=>a-b);
+    const rows=[];let last=-Infinity;for(const m of mids){if(m-last>8)rows.push(0);rows[rows.length-1]+=1;last=m;}return rows;`);
+  for (const [w, h, want] of [[1600, 1000, [2, 2]], [1920, 1080, [2, 2]], [1366, 768, [4]]]) {
+    await viewport(w, h);
+    await load(busyDuel);
+    await mouse(4, 4);
+    await sleep(300);
+    assert.deepEqual(await pileRows(), want, `${w}x${h}: my piles sit ${want.length === 1 ? 'in one row' : 'two rows of two'}`);
+  }
+  await viewport(1600, 1000);
+  const fieldBoxes = () => cdp.evaluate(`return Object.fromEntries([...document.querySelectorAll('[data-cm-battlefield]')].map(e=>[e.dataset.cmBattlefield, e.clientWidth+'x'+e.clientHeight+' '+e.querySelector('[data-cm-card]')?.style.transform]));`);
+  await load(busyDuel);
+  await mouse(4, 4);
+  await sleep(500);
+  const myTurn = await fieldBoxes();
+  await load({ ...busyDuel, activePlayer: 'ai', priority: 'ai' });
+  await mouse(4, 4);
+  await sleep(500);
+  const theirTurn = await fieldBoxes();
+  assert.deepEqual(theirTurn, myTurn, `the battlefield boxes keep their size and level when the turn passes (${JSON.stringify(myTurn)} vs ${JSON.stringify(theirTurn)})`);
+  // the focus change, on a pod whose three opponents are all busy
+  const HEAVY = [...BUSY_THEIRS, 'Typhoid Rats', 'Llanowar Elves', 'Angel of Destiny', 'Island'];
+  await viewport(1920, 1080);
+  await load({ ...busyPod, ai: { ...busyPod.ai, battlefield: HEAVY }, ai2: { ...busyPod.ai2, battlefield: HEAVY }, ai3: { ...busyPod.ai3, battlefield: HEAVY } });
+  const laneMid = seat => cdp.evaluate(`const b=document.querySelector('[data-cm-battlefield=${JSON.stringify(seat)}]').getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2};`);
+  const fromLane = await laneMid('ai');
+  await mouse(fromLane.x, fromLane.y);
+  await sleep(1200);
+  await cdp.evaluate(`window.__lp={on:true,scales:{ai:[],ai2:[]}};const tick=()=>{for(const s of ['ai','ai2']){const t=document.querySelector('[data-cm-battlefield='+JSON.stringify(s)+'] [data-cm-card]')?.style.transform;const a=window.__lp.scales[s];if(a[a.length-1]!==t)a.push(t);}if(window.__lp.on)requestAnimationFrame(tick);};tick();
+    window.__lpBefore={...window.__chuckle.perf.rendersByLane};`);
+  const toLane = await laneMid('ai2');
+  await mouse(toLane.x, toLane.y);
+  await sleep(1500);
+  const focusRun = await cdp.evaluate(`window.__lp.on=false;const a=window.__chuckle.perf.rendersByLane,b=window.__lpBefore;return {renders:Object.fromEntries(Object.keys(a).map(k=>[k,a[k]-(b[k]||0)])),scales:window.__lp.scales,focus:document.querySelector('[data-cm-seat-lane="ai2"]').dataset.cmSeatFocus};`);
+  assert.equal(focusRun.focus, '1', 'the hovered lane took the focus');
+  for (const seat of ['ai', 'ai2']) {
+    assert.ok(focusRun.renders[seat] <= 4, `a focus change re-renders ${seat}'s lane a few times, not once a frame (${focusRun.renders[seat]})`);
+    assert.ok(focusRun.scales[seat].length <= 2, `${seat}'s cards change size once, to the settled box (${focusRun.scales[seat].join(' → ')})`);
+  }
+  await shot('01d-pod-focus-settled-1920');
+  console.log(`PASS 1d: my piles two rows of two at 1600/1920 and one row at 1366; the boxes keep their size when the turn passes; a pod focus change re-rendered ai ${focusRun.renders.ai}× / ai2 ${focusRun.renders.ai2}× and re-levelled once (${focusRun.scales.ai.join(' → ')} | ${focusRun.scales.ai2.join(' → ')}).`);
+  // four seats at 1366x768: the table talk's message area
+  await viewport(1366, 768);
+  await load(busyPod);
+  await mouse(4, 4);
+  await sleep(400);
+  const talk = await cdp.evaluate(`const p=document.querySelector('[data-cm-table-talk]');const msgs=p.children[1].getBoundingClientRect().height;
+    const tops=new Set([...p.querySelectorAll('[data-cm-talk-seat]')].map(e=>Math.round(e.getBoundingClientRect().top)));return {msgs,rows:tops.size};`);
+  assert.equal(talk.rows, 1, 'the three seats keep one row');
+  assert.ok(talk.msgs >= 40, `the message area keeps its room (${Math.round(talk.msgs)}px; it was ~20)`);
+  await shot('01d-pod-talk-1366x768');
+  // the table speed, in the ⋯ menu and in Settings & Judge
+  await viewport(1600, 1000);
+  await load(busyDuel);
+  await cdp.evaluate(`document.querySelector('[data-cm-table-menu-button]').click();`);
+  await cdp.until(`return !!document.querySelector('[data-cm-table-menu] [data-cm-speed]');`, 3000, 'the table menu');
+  const menuSpeeds = await cdp.evaluate(`return [...document.querySelectorAll('[data-cm-speed-option]')].map(b=>b.textContent.trim());`);
+  await shot('01d-table-menu-speed');
+  await cdp.evaluate(`document.querySelector('[data-cm-table-menu-button]').click();`);
+  await click('Settings & Judge');
+  await cdp.until(`return !!document.querySelector('[data-cm-setting="tableSpeed"]');`, 3000, 'the settings panel');
+  const settingSpeeds = await cdp.evaluate(`return [...document.querySelectorAll('[data-cm-setting="tableSpeed"] button')].map(b=>b.textContent.trim());`);
+  await cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.title==='Close (or click outside)').click();`);
+  assert.deepEqual(menuSpeeds, ['1× normal', '3× brisk', '⚡ instant'], 'the menu says the multiplier and the word');
+  assert.deepEqual(settingSpeeds, menuSpeeds, 'the settings say the same');
+  console.log(`PASS 1d: the table talk keeps a ${Math.round(talk.msgs)}px message area with the seats on one row at 1366x768; the table speed reads "${menuSpeeds.join(' / ')}" in the menu and the settings.`);
 
   // 2. My lane with the rules on: two columns, the library opens its tools.
   await load(base);

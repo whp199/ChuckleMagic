@@ -13,11 +13,14 @@ const STACK = TABLETOP.slice(TABLETOP.indexOf('Interactive Stack Visualizer'), T
 
 describe('the column lane — the board fits, tapped cards get room, manual tools are guarded', () => {
   it('measures its battlefield and draws the DENSITY level that fits, above the early returns', () => {
-    expect(LANE).toContain("import { DENSITY, POD_DENSITY, POD_METRICS, BOARD_LAYOUT_EVENT, chipScale, laneDensity, tapPad } from './laneDensity';");
-    expect(LANE).toContain('const ro = new ResizeObserver(measure);');
+    expect(LANE).toContain("import { DENSITY, POD_DENSITY, POD_METRICS, BOARD_LAYOUT_EVENT, LANE_SETTLE_MS, chipScale, laneDensity, sameFieldBox, settler, tapPad } from './laneDensity';");
+    // 0.51.0 — a column lane re-measures at once; a pod lane once its box has settled
+    expect(LANE).toContain('const ro = new ResizeObserver(settle || measure);');
+    expect(LANE).toContain("const settle = layout === 'lane' ? settler(measure, LANE_SETTLE_MS) : null;");
     // 0.51.0 (fix pass) — a pod lane ('lane') is measured and fitted too, on its own ladder and metrics
     expect(LANE).toContain("if ((layout !== 'column' && layout !== 'lane') || !fieldRef.current) return undefined;");
-    expect(LANE).toContain("const ladder = layout === 'lane' ? POD_DENSITY[focused ? 'focused' : 'unfocused'] : DENSITY;");
+    // 0.51.0 — the ladder follows the focus the settled box was measured for
+    expect(LANE).toContain("const ladder = layout === 'lane' ? POD_DENSITY[(fieldBox ? fieldBox.focused : focused) ? 'focused' : 'unfocused'] : DENSITY;");
     expect(LANE).toContain("ladder, metrics: layout === 'lane' ? POD_METRICS : undefined })];");
     expect(LANE).toContain('<div ref={fieldRef} data-cm-battlefield={seatId} style={{');
     expect(LANE).toContain("scrollbarGutter: 'stable',");
@@ -49,7 +52,9 @@ describe('the column lane — the board fits, tapped cards get room, manual tool
     expect(LANE).toContain('<div data-cm-lane-side={seatId} style={{');
     expect(LANE).toContain("order: mine ? 1 : 0, flex: 'none', position: 'relative', zIndex: 30,");
     expect(LANE).not.toContain("position: 'absolute', bottom: '8px', left: '10px', zIndex: 30");
-    expect(LANE).toContain("flexWrap: 'wrap', alignContent: 'safe center',");
+    // 0.51.0 — my full-size piles are two rows of two; a compact lane and an opponent's wrap in one row
+    expect(LANE).toContain("? { display: 'grid', gridTemplateColumns: 'repeat(2, auto)', alignContent: 'safe center', justifyItems: 'center', gap: '12px 20px' }");
+    expect(LANE).toContain(": { display: 'flex', flexWrap: 'wrap', alignContent: 'safe center', gap: compactPiles ? '8px' : '12px' }),");
     expect(LANE).toContain('<CommandZoneView zone={commandZone} mine={mine} compact={compactPiles} recoverable={commanderRecoverable} handlers={handlers} />');
     const css = readFileSync(fileURLToPath(new URL('../../index.css', import.meta.url)), 'utf8');
     expect(css).toMatch(/\.player-nameplate \{[^}]*min-width: 0;\s*max-width: 100%;/);

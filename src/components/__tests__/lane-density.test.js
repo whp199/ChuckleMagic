@@ -1,8 +1,9 @@
 // 0.51.0 — the column lane's board auto-fit (laneDensity.js): the first scale
 // whose layout fits the measured battlefield box, level 0 being the two
 // literals the lane always drew with.
-import { describe, it, expect } from 'vitest';
-import { DENSITY, POD_DENSITY, POD_METRICS, COLUMN_METRICS, FAN_W, FAN_H, tuckBox, chipScale, tapPad, laneDensity, boardHeight } from '../laneDensity';
+import { describe, it, expect, vi } from 'vitest';
+import { DENSITY, POD_DENSITY, POD_METRICS, COLUMN_METRICS, FAN_W, FAN_H, LANE_SETTLE_MS, tuckBox, chipScale, tapPad, laneDensity, boardHeight,
+  sameFieldBox, settler } from '../laneDensity';
 
 const items = (n, extra = {}) => Array.from({ length: n }, () => ({ tapped: false, grouped: false, ...extra }));
 
@@ -149,10 +150,118 @@ describe('laneDensity — the fix pass: pod lanes, land groups, attachment hosts
       // horizontal: centred, half the drawn card wide
       expect(box.left).toBeCloseTo(-box.width / 2, 6);
       expect(box.width).toBeCloseTo(130 * fit.s / 2, 6);
-      // a second attachment steps up and right, still inside the card
-      const next = tuckBox(fit, 1);
-      expect(next.top).toBeLessThan(box.top);
+      // (0.51.0) a second attachment steps right and DOWN, still inside the card
+      const next = tuckBox(fit, 1, { n: 2 });
+      expect(next.top).toBeGreaterThan(tuckBox(fit, 0, { n: 2 }).top);
+      expect(next.left).toBeGreaterThan(tuckBox(fit, 0, { n: 2 }).left);
       expect(next.left + next.width).toBeLessThanOrEqual(130 * fit.s / 2);
     }
+  });
+});
+
+// 0.51.0 — the final review: the tucks covered the keyword strip (a second
+// and third attachment stepped up into it; a tapped host's band sat in the
+// unrotated frame while its chips turned; a face-down host's strip hangs
+// below its label, into the band), and a focus change re-levelled a pod lane
+// on every frame of the column slide.
+describe('laneDensity — 0.51.0: tucks clear of the strip and the live P/T; a pod lane fits its settled box', () => {
+  const FITS = [...DENSITY.map(d => d.nonland), ...POD_DENSITY.focused.map(d => d.nonland), ...POD_DENSITY.unfocused.map(d => d.nonland)];
+  // A box in the host's card px (0..130 x 0..182), from tuckBox's layout px.
+  const cardBox = (fit, box) => {
+    const slotH = 182 + 2 * fit.my;
+    const drawnTop = -slotH + (slotH - 182 * fit.s) / 2;
+    const l = box.left / fit.s + 65, t = (box.top - drawnTop) / fit.s;
+    return { l, t, r: l + box.width / fit.s, b: t + box.height / fit.s };
+  };
+  const overlaps = (a, b) => a.l < b.r - 1e-6 && b.l < a.r - 1e-6 && a.t < b.b - 1e-6 && b.t < a.b - 1e-6;
+  // The strip's chips (KeywordBadges.jsx: left 4, first row bottom at y 100,
+  // 20 px chips 2 apart, scaled by the chip factor about the strip's corner;
+  // a face-down strip hangs from y 90 downward) and the live P/T (right 4,
+  // bottom 4; standing up the right edge on a tapped card), in card px.
+  const chips = (K, faceDown, count = 4) => Array.from({ length: count }, (_, n) => {
+    const l = 4 + 22 * K * n;
+    return faceDown ? { l, r: l + 20 * K, t: 90, b: 90 + 20 * K } : { l, r: l + 20 * K, t: 100 - 20 * K, b: 100 };
+  }).filter(c => c.r <= 4 + Math.min(86, 122 / K) * K + 1e-6);
+  const pt = (K, tapped, w = 34) => (tapped ? { l: 126 - 20 * K, r: 126, t: 178 - w * K, b: 178 } : { l: 126 - w * K, r: 126, t: 178 - 20 * K, b: 178 });
+
+  it('every attachment of a host, up to four, stays below the strip, above the live P/T and inside the card — untapped', () => {
+    for (const fit of FITS) {
+      const K = chipScale(fit.s);
+      for (const n of [1, 2, 3, 4]) {
+        let lastTop = -Infinity;
+        for (let i = 0; i < n; i += 1) {
+          const c = cardBox(fit, tuckBox(fit, i, { n }));
+          expect(c.t).toBeGreaterThanOrEqual(100 - 1e-6);          // never up into the strip's row
+          expect(c.b).toBeLessThanOrEqual(178 - 20 * K - 2 + 1e-6);  // above the P/T chip as it grows
+          expect(c.l).toBeGreaterThanOrEqual(4 - 1e-6);
+          expect(c.r).toBeLessThanOrEqual(126 + 1e-6);
+          expect(c.b - c.t).toBeGreaterThan(10);
+          for (const chip of chips(K, false)) expect(overlaps(c, chip)).toBe(false);
+          expect(overlaps(c, pt(K, false))).toBe(false);
+          expect(c.t).toBeGreaterThan(lastTop);                      // each earlier name bar shows above the next
+          lastTop = c.t;
+        }
+      }
+    }
+  });
+
+  it('a TAPPED host: the band is the same card-local band (AttachmentFan turns it with the card), left of the standing P/T', () => {
+    for (const fit of FITS) {
+      const K = chipScale(fit.s);
+      for (const n of [1, 2, 3]) for (let i = 0; i < n; i += 1) {
+        const c = cardBox(fit, tuckBox(fit, i, { n, tapped: true }));
+        expect(c.t).toBeGreaterThanOrEqual(100 - 1e-6);
+        expect(c.b).toBeLessThanOrEqual(146 + 1e-6);
+        expect(c.l).toBeGreaterThanOrEqual(4 - 1e-6);
+        expect(c.r).toBeLessThanOrEqual(126 - 20 * K - 2 + 1e-6);
+        for (const chip of chips(K, false)) expect(overlaps(c, chip)).toBe(false);
+        // a double-digit P/T stands taller; the band still clears it sideways
+        expect(overlaps(c, pt(K, true, 52))).toBe(false);
+      }
+    }
+    // the turn's pivot is the host's drawn centre
+    const fit = DENSITY[3].nonland;
+    expect(tuckBox(fit).centreY).toBe(-(182 + 2 * fit.my) / 2);
+  });
+
+  it('a FACE-DOWN host: the band sits above the "Face down" label (y 69–86), clear of the strip that hangs below it', () => {
+    for (const fit of FITS) {
+      const K = chipScale(fit.s);
+      for (const n of [1, 2]) for (let i = 0; i < n; i += 1) {
+        const c = cardBox(fit, tuckBox(fit, i, { n, faceDown: true }));
+        expect(c.t).toBeGreaterThanOrEqual(24 - 1e-6);   // under the corner badges
+        expect(c.b).toBeLessThanOrEqual(69 - 1e-6);      // above the label
+        for (const chip of chips(K, true)) expect(overlaps(c, chip)).toBe(false);
+      }
+    }
+  });
+
+  it('settler: a burst of calls commits once, LANE_SETTLE_MS after the last; cancel drops it', () => {
+    vi.useFakeTimers();
+    try {
+      let commits = 0;
+      const nudge = settler(() => { commits += 1; });
+      // the 0.4 s column slide: one observer callback per frame
+      for (let frame = 0; frame < 25; frame += 1) { vi.advanceTimersByTime(16); nudge(); }
+      expect(commits).toBe(0);
+      vi.advanceTimersByTime(LANE_SETTLE_MS - 1);
+      expect(commits).toBe(0);
+      vi.advanceTimersByTime(1);
+      expect(commits).toBe(1);
+      nudge();
+      nudge.cancel();
+      vi.advanceTimersByTime(LANE_SETTLE_MS * 2);
+      expect(commits).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sameFieldBox: a box is the same fit only with the same size AND the same focus', () => {
+    const box = { w: 620, h: 290, focused: true };
+    expect(sameFieldBox(box, { ...box })).toBe(true);
+    expect(sameFieldBox(box, { ...box, w: 621 })).toBe(false);
+    expect(sameFieldBox(box, { ...box, focused: false })).toBe(false);
+    expect(sameFieldBox(null, box)).toBe(false);
   });
 });

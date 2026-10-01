@@ -1,4 +1,4 @@
-import CardWidget from './CardWidget';
+import DialogCard from './DialogCard';
 import { X } from 'lucide-react';
 import ChoiceOverlay from './ChoiceOverlay';
 
@@ -109,7 +109,8 @@ export default function LandChoiceModal({
                   }}
                     onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.borderColor = '#34d399'; }}
                     onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.borderColor = 'rgba(52, 211, 153, 0.4)'; }}>
-                    <CardWidget card={land} onHover={onHover} canInteract={false} showActionsMenu={false} />
+                    {/* 0.51.0 — a tapped land drawn upright, with a TAPPED chip (DialogCard.jsx). */}
+                    <DialogCard card={land} onHover={onHover} canInteract={false} showActionsMenu={false} />
                   </div>
                   <div style={{ textAlign: 'center', fontSize: '0.6rem', color: '#34d399', fontWeight: 700, marginTop: '4px', textTransform: 'uppercase' }}>
                     Return to hand

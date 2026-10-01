@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BOARD_LAYOUT_EVENT } from './laneDensity';
+import { combatBarHole } from './combatBarModel';
+import { BarHoleMask } from './BlockAssignmentLines';
 
 /**
  * Attacker → defender lines (four-seat series, step 4A; plan §6.4).
@@ -31,9 +33,14 @@ import { BOARD_LAYOUT_EVENT } from './laneDensity';
  * is the gate for this step. Tabletop passes an empty list while
  * `liveSeats <= 2`; the component also refuses one itself (`enabled`), so a
  * future caller cannot reintroduce the delta by accident.
+ *
+ * 0.51.0 — like its sibling, it cuts the combat bar's box out of itself
+ * (`combatBarHole`, `BarHoleMask`): a line from a lane above the bar to a
+ * seat below it struck through the bar's text.
  */
 export default function AttackLines({ lines = [], enabled = true }) {
   const [segments, setSegments] = useState([]);
+  const [hole, setHole] = useState(null);
   const frame = useRef(0);
 
   // The effects depend on this STRING, not on `lines`: the caller derives the
@@ -73,6 +80,7 @@ export default function AttackLines({ lines = [], enabled = true }) {
         if (from && to) next.push({ key: `${attackerId}->${walkerId || defenderSeat}`, from, to, label, proposed });
       });
       setSegments(next);
+      setHole(combatBarHole());
     };
 
     const schedule = () => {
@@ -117,6 +125,7 @@ export default function AttackLines({ lines = [], enabled = true }) {
           orient="auto" markerUnits="strokeWidth">
           <path d="M0,0 L0,7 L8,3.5 z" fill="#f43f5e" />
         </marker>
+        {hole && <BarHoleMask id="cm-attack-hole" hole={hole} />}
       </defs>
       {segments.map(seg => {
         // The badge sits just short of the defender end, where the eye lands
@@ -126,17 +135,20 @@ export default function AttackLines({ lines = [], enabled = true }) {
         const width = Math.max(38, 7.4 * (seg.label || '').length + 16);
         return (
           <g key={seg.key} opacity={seg.proposed ? 0.75 : 1}>
-            <line
-              x1={seg.from.x} y1={seg.from.y} x2={seg.to.x} y2={seg.to.y}
-              stroke="rgba(2, 6, 23, 0.85)" strokeWidth="6" strokeLinecap="round"
-            />
-            <line
-              x1={seg.from.x} y1={seg.from.y} x2={seg.to.x} y2={seg.to.y}
-              stroke="#f43f5e" strokeWidth="2.5" strokeLinecap="round"
-              strokeDasharray={seg.proposed ? '7 5' : undefined}
-              markerEnd="url(#cm-attack-arrow)"
-            />
-            <circle cx={seg.from.x} cy={seg.from.y} r="5" fill="#f43f5e" stroke="rgba(2,6,23,0.85)" strokeWidth="2" />
+            {/* 0.51.0 — the line passes under the combat bar; its label stays readable wherever it lands. */}
+            <g mask={hole ? 'url(#cm-attack-hole)' : undefined}>
+              <line
+                x1={seg.from.x} y1={seg.from.y} x2={seg.to.x} y2={seg.to.y}
+                stroke="rgba(2, 6, 23, 0.85)" strokeWidth="6" strokeLinecap="round"
+              />
+              <line
+                x1={seg.from.x} y1={seg.from.y} x2={seg.to.x} y2={seg.to.y}
+                stroke="#f43f5e" strokeWidth="2.5" strokeLinecap="round"
+                strokeDasharray={seg.proposed ? '7 5' : undefined}
+                markerEnd="url(#cm-attack-arrow)"
+              />
+              <circle cx={seg.from.x} cy={seg.from.y} r="5" fill="#f43f5e" stroke="rgba(2,6,23,0.85)" strokeWidth="2" />
+            </g>
             {seg.label && (
               <g>
                 <rect

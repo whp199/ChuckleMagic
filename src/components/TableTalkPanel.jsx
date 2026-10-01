@@ -75,7 +75,7 @@ export default function TableTalkPanel({
     : [];
 
   return (
-    <div className="glass-panel" data-cm-table-talk={pod ? 'pod' : undefined} style={{
+    <div className="glass-panel cm-table-talk" data-cm-table-talk={pod ? 'pod' : undefined} style={{
       display: 'flex', flexDirection: 'column', height: '100%', boxSizing: 'border-box',
       background: 'rgba(10, 7, 17, 0.72)', borderRadius: '14px',
       border: `1px solid ${accent}33`, overflow: 'hidden'
@@ -90,7 +90,14 @@ export default function TableTalkPanel({
           // 0.51.0 — the sidebar narrows to 320px below a 1440px window, where
           // three seats and the talk-level button no longer fit on one line:
           // the seats wrap rather than run under the button.
-          <div data-cm-talk-seats="1" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+          // 0.51.0 — …and wrapped onto a second row, three seats squeezed the
+          // message area of a four-seat table to about 10px at 1366x768 (20
+          // measured; 'Say something…' hidden). Three or more seats in a
+          // narrow panel (index.css, the `cm-talk` container query) draw as
+          // portraits with their mute — the name stays in the title, the
+          // scoreboard above and the address chip — so they keep one row.
+          <div data-cm-talk-seats={table.length} className={`cm-talk-seats${table.length >= 3 ? ' cm-talk-seats--crowded' : ''}`}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
             {table.map(seat => (
               <div
                 key={seat.id}
@@ -106,7 +113,7 @@ export default function TableTalkPanel({
                 }}
               >
                 <OpponentPortrait opponent={seat.persona} size={24} shape="circle" />
-                <span style={{ fontSize: '0.6rem', fontWeight: 800, color: seat.accent, fontFamily: 'Outfit', whiteSpace: 'nowrap' }}>
+                <span className="cm-talk-seat__name" style={{ fontSize: '0.6rem', fontWeight: 800, color: seat.accent, fontFamily: 'Outfit', whiteSpace: 'nowrap' }}>
                   {seat.short}
                 </span>
                 {onToggleMute && !seat.eliminated && (

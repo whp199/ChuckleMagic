@@ -1447,3 +1447,22 @@ body[data-cm-peeking] .cm-hand-tray__peek {
   line-height: 1;
   vertical-align: -2px;
 }
+
+/* 0.51.0 — the table talk keeps its message area. Three or more seats with
+   their names, beside the talk-level button, need about 360px; below that
+   (the 320px and 360px sidebars) they wrapped onto a second row, which
+   squeezed a four-seat table's message area to about 10px at 1366x768. In
+   a narrow panel a crowded seat row draws portraits and mutes only, on one
+   row (TableTalkPanel.jsx); each name stays in its title. */
+.cm-table-talk {
+  container: cm-talk / inline-size;
+}
+
+@container cm-talk (max-width: 359px) {
+  .cm-talk-seats--crowded {
+    flex-wrap: nowrap;
+  }
+  .cm-talk-seats--crowded .cm-talk-seat__name {
+    display: none;
+  }
+}

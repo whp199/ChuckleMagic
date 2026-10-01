@@ -1,5 +1,5 @@
 import { publicExileCard } from '../engine/concealedCard';
-import CardWidget from './CardWidget';
+import DialogCard from './DialogCard';
 import { permissionManaLabel, permissionManaNote } from './cardPermissionText';
 import { X, Hand, ArrowDownToLine, Sparkles } from 'lucide-react';
 import ChoiceOverlay from './ChoiceOverlay';
@@ -137,7 +137,8 @@ export default function ZoneBrowserModal({
                 onMouseEnter={pickMode ? (e) => { e.currentTarget.style.transform = 'translateY(-4px)'; } : undefined}
                 onMouseLeave={pickMode ? (e) => { e.currentTarget.style.transform = 'none'; } : undefined}
               >
-                <CardWidget
+                {/* 0.51.0 — upright and centred in its 150px tile (DialogCard.jsx). */}
+                <DialogCard
                   card={publicExileCard(card, 'player')}
                   onHover={onHover}
                   canInteract={false}

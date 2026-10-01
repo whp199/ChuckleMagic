@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Check } from 'lucide-react';
-import CardWidget from './CardWidget';
 import CardHover from './CardHover';
+import DialogCard from './DialogCard';
 import ChoiceOverlay from './ChoiceOverlay';
 
 const VERB = {
@@ -149,9 +149,13 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
 
       {need.description && <p style={{ color: 'var(--text-soft)', lineHeight: 1.5, margin: '0 0 16px' }}>{need.description}</p>}
 
+      {/* 0.51.0 — 8px of padding, so the scroll box no longer clips the
+          focused tile's ring (3px out, 3px offset) or a picked tile's lift
+          along its top and left edges: the first tile's ring showed on two
+          sides only. */}
       <div style={{
         flex: 1, overflowY: 'auto', display: 'flex', flexWrap: 'wrap', gap: '16px',
-        alignContent: 'flex-start'
+        alignContent: 'flex-start', padding: '8px'
       }}>
         {candidates.length === 0 ? (
           <div style={{ color: 'var(--text-subtle)', fontSize: '0.85rem', fontStyle: 'italic' }}>
@@ -180,11 +184,13 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
               {/* 0.51.0 — hover zoom on every tile: a trigger shows its
                   source card (the wrapper's originalCard); a card tile's
                   CardWidget takes the table's hover from context. A mode is
-                  words, not a card, so it opts out. */}
+                  words, not a card, so it opts out. 0.51.0 — the card is
+                  drawn upright and centred, a tapped one with a TAPPED chip
+                  (DialogCard.jsx). */}
               {showAbilityText ? <CardHover as="div" card={card.originalCard || card}>
                 <div style={{fontSize:'1rem',fontWeight:700,lineHeight:1.4,marginBottom:12}}>{card.name}</div>
                 <div style={{fontSize:'0.9rem',lineHeight:1.6,color:'var(--text-primary)',whiteSpace:'pre-line'}}>{card.rulesText}</div>
-              </CardHover> : card.isPlayerTarget ? <div style={{padding:'24px 8px',textAlign:'center',fontWeight:700}}>{card.name}</div> : <CardWidget card={card} onHover={need.atom.kind === 'mode' ? null : undefined} canInteract={false} showActionsMenu={false} />}
+              </CardHover> : card.isPlayerTarget ? <div style={{padding:'24px 8px',textAlign:'center',fontWeight:700}}>{card.name}</div> : <DialogCard card={card} onHover={need.atom.kind === 'mode' ? null : undefined} canInteract={false} showActionsMenu={false} />}
               {disabled&&<div style={{padding:6,fontSize:12,textAlign:'center',color:'var(--text-secondary)'}}>Cannot choose this card</div>}
               {card.targetZoneLabel && <div style={{padding:'6px',fontSize:'0.75rem',textAlign:'center'}}>{card.targetZoneLabel}</div>}
             </div>

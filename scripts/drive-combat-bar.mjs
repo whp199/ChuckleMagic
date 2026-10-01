@@ -30,6 +30,9 @@
 //      just after "No attacks" appears is held, a later one declares.
 //   8. An AI in the player's chair: Space neither passes for it nor declares
 //      "no attackers" for it.
+// And, from the final review (in 3): the armed blocker's ring frames the
+// card's drawn box; the block arrow passes under the combat bar (the layer's
+// mask cuts the bar's box out).
 // Screenshots go to output/combat-bar/ at 1600x1000 and 1366x768.
 //
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT (lib/cdp.mjs).
@@ -191,6 +194,15 @@ try {
   await cdp.until(`return window.__chuckleFlags?.activeBlockingCreatureId===${JSON.stringify(mine)};`, 5000, 'a double-click arms the blocker');
   assert.match((await bar()).hint, /"Grizzly Bears" is ready — click the attacker it blocks/);
   await shot('07-blocker-armed');
+  // 0.51.0 (final review) — the armed ring frames the card's drawn box at
+  // any lane scale (a fixed 30–38px circle ran over the name at 1366 and cut
+  // through the chips at 1920).
+  await sleep(200);
+  const ring = await cdp.evaluate(`const r=document.querySelector('[data-cm-armed-ring]'),c=document.querySelector('[data-cm-card=${JSON.stringify(mine)}] .mtg-card').getBoundingClientRect();
+    return r?{x:+r.getAttribute('x'),y:+r.getAttribute('y'),w:+r.getAttribute('width'),h:+r.getAttribute('height'),c:{l:c.left,t:c.top,w:c.width,h:c.height}}:null;`);
+  assert.ok(ring, 'the armed blocker wears its ring');
+  assert.ok(Math.abs(ring.x - (ring.c.l - 5)) <= 1.5 && Math.abs(ring.y - (ring.c.t - 5)) <= 1.5 && Math.abs(ring.w - (ring.c.w + 10)) <= 1.5 && Math.abs(ring.h - (ring.c.h + 10)) <= 1.5,
+    `the ring frames the card 5px out (${JSON.stringify(ring)})`);
   await key('Escape');
   await cdp.until('return !window.__chuckleFlags?.activeBlockingCreatureId;', 5000, 'Escape cancels the armed blocker');
   await mouse(mine, 2);
@@ -199,6 +211,17 @@ try {
   await cdp.until(`return window.__chuckle.state.playerBattlefield.find(c=>c.instanceId===${JSON.stringify(mine)}).blocking===${JSON.stringify(theirs)};`, 5000, 'the block is assigned');
   assert.match((await bar()).hint, /1 blocker assigned/);
   await shot('08-block-assigned');
+  // 0.51.0 (final review) — the block arrow crosses the bar (the attacker's
+  // lane is above it, mine below) and passes UNDER it: the layer cuts the
+  // bar's box out of its lines.
+  await sleep(250);
+  const hole = await cdp.evaluate(`const h=document.querySelector('[data-cm-bar-hole]'),b=document.querySelector('[data-cm-combat-bar]').getBoundingClientRect(),
+    l=document.querySelector('svg g[mask="url(#cm-block-hole)"] line[marker-end="url(#cm-block-arrow)"]');
+    return {hole:h?{x:+h.getAttribute('x'),y:+h.getAttribute('y'),w:+h.getAttribute('width'),h:+h.getAttribute('height')}:null,bar:{x:b.left,y:b.top,w:b.width,h:b.height},
+      line:l?{y1:+l.getAttribute('y1'),y2:+l.getAttribute('y2')}:null};`);
+  assert.ok(hole.line, 'the block arrow is drawn inside the masked group');
+  assert.ok(Math.min(hole.line.y1, hole.line.y2) < hole.bar.y && Math.max(hole.line.y1, hole.line.y2) > hole.bar.y + hole.bar.h, 'the arrow runs across the bar');
+  assert.ok(hole.hole && ['x', 'y', 'w', 'h'].every(k => Math.abs(hole.hole[k] - hole.bar[k]) <= 1), `the mask's hole is the bar's box (${JSON.stringify(hole)})`);
   await zoom('08z-blocker-badge', mine);
   await key('Space');
   await cdp.until('return !!window.__chuckle.state.blocksDeclaredBy?.player||!!window.__chuckle.state.blocksDeclared;', 8000, 'Space confirms the blocks');

@@ -5,6 +5,7 @@ import OpponentPortrait from './OpponentPortrait';
 import { subscribeBoardPeek, boardPeekSnapshot } from './boardPeekStore';
 
 import { RIBBON_GROUPS, groupOf, labelOf, isCombatStep, STOP_STEPS, stepGrantsPriority, normalizeStep } from '../engine/phases';
+import { SPEED_LABELS } from '../services/pacing';
 
 // 0.4.0 W1: combat is five steps now, but the ribbon stays SEVEN chips — the
 // combat chip names whichever sub-step is current instead of splitting into
@@ -19,7 +20,10 @@ const PHASES = RIBBON_GROUPS;
 // and this control sits beside HOLD on every game: `1×` normal, `3×` brisk
 // (a third of the wait), `⚡` instant. The titles say the words.
 // 0.51.0 — the control lives in the ⋯ table menu now, unchanged.
-const SPEED_LABELS = { normal: '1×', brisk: '3×', instant: '⚡' };
+// 0.51.0 — …and it says the multiplier AND the word (`1× normal`), the same
+// labels Settings & Judge uses (services/pacing.js SPEED_LABELS): the menu
+// read `1× / 3× / ⚡` where the settings read `normal / brisk / instant`. In
+// the menu's room that means the buttons get their own row under the label.
 const SPEED_TITLES = {
   normal: 'Table speed: normal — every AI transition at the pace a two-player game has always had.',
   brisk: 'Table speed: brisk — about a third of the wait between AI transitions (a round of three AI turns in 20–30 s).',
@@ -409,7 +413,7 @@ export default function PhaseTracker({
                   this is the human's own pace — normal by default, as it has
                   always been. */}
               {onTableSpeed && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '6px 10px 8px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '6px', padding: '6px 10px 8px' }}>
                   <span style={{ fontSize: '0.62rem', fontWeight: 800, color: 'var(--text-secondary)', fontFamily: 'Outfit', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
                     Table speed
                   </span>
@@ -428,8 +432,9 @@ export default function PhaseTracker({
                           title={SPEED_TITLES[speed] || speed}
                           aria-pressed={on}
                           style={{
-                            padding: '4px 8px', fontSize: '0.62rem', fontWeight: 800, fontFamily: 'Outfit',
-                            borderRadius: '6px', cursor: 'pointer', letterSpacing: '0.03em', textTransform: 'uppercase',
+                            flex: '1 1 0', whiteSpace: 'nowrap',
+                            padding: '4px 6px', fontSize: '0.62rem', fontWeight: 800, fontFamily: 'Outfit',
+                            borderRadius: '6px', cursor: 'pointer', letterSpacing: '0.02em',
                             background: on ? 'rgba(167, 139, 250, 0.22)' : 'transparent',
                             border: on ? '1px solid rgba(167, 139, 250, 0.55)' : '1px solid transparent',
                             color: on ? '#c4b5fd' : 'var(--text-muted)'

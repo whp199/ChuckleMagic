@@ -293,6 +293,26 @@ describe('what Space does (tableSpaceOf)', () => {
     expect(space.action).toBeNull();
     expect(space.key).not.toBe(tableSpaceOf(myDeclare(), bar(myDeclare())).key);
   });
+  // 0.51.0 — the final review: the pass's key ignored the stack and who held
+  // priority, so an opponent's response landing (or priority coming back to
+  // you over it) never armed TableHotkeys' SETTLE_MS hold.
+  it('an opponent\'s response landing, and priority coming back over it, each give the pass a new name', () => {
+    const blocks = myDeclare({ currentPhase: 'declareBlockers', activePlayer: 'player' });
+    const waiting = tableSpaceOf({ ...blocks, priorityPlayer: 'ai' }, null);
+    const growth = { instanceId: 'gg1', name: 'Giant Growth', controller: 'ai' };
+    const theirsHeld = tableSpaceOf({ ...blocks, priorityPlayer: 'ai', stack: [growth] }, null);
+    const mine = tableSpaceOf({ ...blocks, priorityPlayer: 'player', stack: [growth] }, null);
+    expect(new Set([waiting.key, theirsHeld.key, mine.key]).size).toBe(3);
+    expect(mine).toEqual({ key: 'next:gg1:1', action: null });
+    // a second response on top is a new name again
+    const counter = { instanceId: 'cs1', name: 'Counterspell', controller: 'ai' };
+    expect(tableSpaceOf({ ...blocks, priorityPlayer: 'player', stack: [growth, counter] }, null).key).toBe('next:cs1:1');
+    // an opponent's turn: their spell comes to you under its own name
+    const theirTurn = twoSeatState({ activePlayer: 'ai', priorityPlayer: 'player', currentPhase: 'main1', stack: [growth] });
+    expect(tableSpaceOf(theirTurn, null).key).toBe('next:gg1:1');
+    // an empty stack keeps the plain pass, so walking your own steps is as quick as before
+    expect(tableSpaceOf({ ...blocks, currentPhase: 'main2', priorityPlayer: 'ai' }, null).key).toBe('next');
+  });
   it('the walked beginning of combat and the declaration that follows have different names (the press is held between them)', () => {
     const begin = myDeclare({ currentPhase: 'beginCombat' });
     const walk = tableSpaceOf(begin, bar(begin, { walking: true }));

@@ -43,6 +43,34 @@ export const CARD_H = 182;
 // lines) to measure again.
 export const BOARD_LAYOUT_EVENT = 'cm-board-layout';
 
+// 0.51.0 — how long a pod lane's battlefield must hold still before it is
+// measured again (SeatLane.jsx). A hover-focus change slides the pod row's
+// columns for 0.4 s, and the observer fires on every frame of the slide; each
+// frame pushes the commit back, so the lane is fitted once, to the box it
+// settles in.
+export const LANE_SETTLE_MS = 120;
+
+/**
+ * 0.51.0 — a debounced `commit`: every call (re)starts a `ms` timer, and
+ * `commit` runs once the calls have stopped for that long. `.cancel()` drops
+ * a pending commit (the observer's cleanup).
+ */
+export function settler(commit, ms = LANE_SETTLE_MS) {
+  let timer = null;
+  const nudge = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; commit(); }, ms);
+  };
+  nudge.cancel = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  return nudge;
+}
+
+/** 0.51.0 — two measured battlefield boxes (`{ w, h, focused }`) are the same fit. */
+export const sameFieldBox = (a, b) => !!a && !!b && a.w === b.w && a.h === b.h && a.focused === b.focused;
+
 // The fitted levels pull the box in to the drawn card plus a 2px band top
 // and bottom, and a little PAST it sideways (1px each side), so the visual
 // gap between two cards shrinks with the scale (12px of CSS gap less 2px)
@@ -114,22 +142,55 @@ export const FAN_H = 151;
 // host (AttachmentFan.jsx), relative to a zero-size anchor at the host's
 // slot bottom: always the same band of the host's DRAWN card — card y
 // 100–146 of 182, under the art and the keyword strip, above the counters
-// and the live P/T — centred, half the card wide, each further attachment
-// 7 card px up and right. `hostFit` is the host's `{ s, my }`; returns the
-// box in layout px and the thumbnail's scale `k`.
-export const TUCK = Object.freeze({ top: 100, height: 46, width: 0.5, step: 7 });
-export const tuckBox = ({ s, my }, i = 0) => {
+// and the live P/T — centred, half the card wide. `hostFit` is the host's
+// `{ s, my }`; returns the box in layout px, the thumbnail's scale `k`, and
+// `centreY`, the host's drawn centre from the anchor (a tapped host's tucks
+// turn about it).
+//
+// 0.51.0 — THE BAND NEVER RUNS INTO THE STRIP OR THE P/T. A second and third
+// attachment stepped 7 card px UP each, into the keyword strip's row (y
+// 80–100), and painted over its chips; a tapped host's band sat in the
+// unrotated frame while its chips turned with the card, so it covered the
+// fourth chip and the end of the standing P/T; a face-down host's strip
+// hangs below its label, from y 90, into the band. Now, with `opts`
+// (`{ n, tapped, faceDown }`: how many attachments the host shows, and the
+// host's state):
+//   - each further attachment (up to TUCK.max of them) steps right and DOWN
+//     inside the band, so the earlier one's name bar shows above it, and the
+//     stack is centred in the room the band has;
+//   - a TAPPED host's band is the same card-local band — AttachmentFan turns
+//     the tucks with the card — and it stops left of the standing P/T chip,
+//     which runs up the card's right edge (20 card px wide, times the chip
+//     factor) instead of lying along the bottom;
+//   - a FACE-DOWN host (no name, no art: a card back) has its band above the
+//     "Face down" label (y 69–86), under the corner badges — turned with the
+//     card too when it is tapped, and far from the standing P/T.
+export const TUCK = Object.freeze({ top: 100, height: 46, width: 0.5, step: 7, max: 4, faceDownTop: 24, faceDownBottom: 66 });
+export const tuckBox = ({ s, my }, i = 0, { n = 1, tapped = false, faceDown = false } = {}) => {
   const slotH = CARD_H + 2 * my;
   const drawnTop = -slotH + (slotH - CARD_H * s) / 2;
   const k = TUCK.width * s;
-  const width = CARD_W * k;
-  // The live P/T chip grows up from card y 178 with the chip factor; the
-  // band ends 2 card px above it.
-  const bottom = Math.min(TUCK.top + TUCK.height, CARD_H - 4 - 20 * chipScale(s) - 2);
+  const chip = 20 * chipScale(s);
+  // The band, in host card px. Untapped, the live P/T chip grows up from
+  // card y 178 with the chip factor, and the band ends 2 card px above it.
+  const top = faceDown ? TUCK.faceDownTop : TUCK.top;
+  const bottom = faceDown ? TUCK.faceDownBottom
+    : tapped ? TUCK.top + TUCK.height
+    : Math.min(TUCK.top + TUCK.height, CARD_H - 4 - chip - 2);
+  const left = 4;
+  const right = tapped && !faceDown ? CARD_W - 4 - chip - 2 : CARD_W - 4;
+  const thumb = CARD_W * TUCK.width;
+  const shown = Math.max(1, Math.min(n, TUCK.max));
+  const j = Math.min(Math.max(0, i), shown - 1);
+  const stepY = shown > 1 ? Math.min(TUCK.step, (bottom - top) / (2 * (shown - 1))) : 0;
+  const total = thumb + (shown - 1) * TUCK.step;
+  const x = (total <= right - left ? left + (right - left - total) / 2 : left) + j * TUCK.step;
+  const y = top + j * stepY;
   return {
-    k, width, height: (bottom - TUCK.top) * s,
-    left: -width / 2 + i * TUCK.step * s,
-    top: drawnTop + (TUCK.top - i * TUCK.step) * s
+    k, width: Math.min(thumb, right - x) * s, height: (bottom - y) * s,
+    left: (x - CARD_W / 2) * s,
+    top: drawnTop + y * s,
+    centreY: -slotH / 2
   };
 };
 

@@ -27,11 +27,17 @@ import { tuckBox } from './laneDensity';
 // 100–146 of 182, the type line and the top of the rules text), centred,
 // half the card wide, cut to that band so it shows the attachment's name
 // bar and art. The host's name, art, keyword strip (y 80–100) and its
-// bottom corners (counters, live P/T) stay clear at every scale. A second
-// attachment steps up and right of the first. The thumbnails hang from a
-// zero-size anchor at the host's layout bottom, so the tuck adds no width
-// and no height to the host's slot — what laneDensity models (`tuckBox`
-// there is the geometry).
+// bottom corners (counters, live P/T) stay clear at every scale. The
+// thumbnails hang from a zero-size anchor at the host's layout bottom, so
+// the tuck adds no width and no height to the host's slot — what
+// laneDensity models (`tuckBox` there is the geometry).
+//
+// 0.51.0 — a second attachment steps right and DOWN (it stepped up, over
+// the strip's chips); a TAPPED host's tucks turn with it (the same
+// rotate(90deg) scale(0.92) as `.mtg-card.tapped`, about the host's drawn
+// centre), so they land on the same band of the card as on an untapped one,
+// left of the standing P/T; a FACE-DOWN host's band is above its label,
+// clear of the strip that hangs below it.
 
 export default function AttachmentFan({
   host, attached, fanned, onToggle, onHover, targeting, onTarget, sideOf,
@@ -49,6 +55,8 @@ export default function AttachmentFan({
   const foreign = attached.some(a => sideOf(a) !== hostSide);
 
   if (!fanned) {
+    const opts = { n: attached.length, tapped: !!host.tapped, faceDown: !!host.faceDown };
+    const turned = opts.tapped;
     return (
       <div
         role="button"
@@ -57,7 +65,13 @@ export default function AttachmentFan({
         onClick={(e) => { e.stopPropagation(); onToggle(); }}
         style={{ position: 'relative', width: 0, height: 0, cursor: 'pointer' }}
       >
-        {attached.map((aura, i) => { const box = tuckBox(hostFit, i); return (
+        <div data-cm-tuck-turn={turned ? '1' : '0'} style={{
+          position: 'absolute', left: 0, top: 0, width: 0, height: 0,
+          transform: turned ? 'rotate(90deg) scale(0.92)' : 'none',
+          transformOrigin: `0px ${tuckBox(hostFit).centreY}px`,
+          transition: 'transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+        }}>
+        {attached.map((aura, i) => { const box = tuckBox(hostFit, i, opts); return (
           <div key={aura.instanceId}
             data-cm-tuck-card={aura.instanceId}
             onClickCapture={(e) => {
@@ -81,6 +95,7 @@ export default function AttachmentFan({
             </div>
           </div>
         ); })}
+        </div>
       </div>
     );
   }

@@ -25,6 +25,9 @@
 // clicked or restored focus still peeks; and (3c) a choice that opens during
 // a peek ends it with focus inside that choice, not in the older dialog it
 // covers.
+// And, from the final review: (5) a sacrifice dialog draws a tapped
+// candidate upright and centred in its tile with a TAPPED chip, and the
+// focused first tile's ring is not clipped by the scroll box.
 // Screenshots go to output/hover-peek/ (09/10 at 1366x768).
 //
 // Needs the dev server on APP_URL and headless Chrome on CDP_PORT (lib/cdp.mjs).
@@ -311,6 +314,35 @@ try{
  await cdp.until("return !document.querySelector('[data-cm-choice-overlay]');",3000,'the overload choice closes');
  assert.ok((await raw()).playerHand.some(card=>card.name==='Damn'),'Damn stays in hand');
  console.log('PASS: the overload prompt\'s Cancel Cast closes it and casts nothing.');
+
+ // 5. (0.51.0, the final review) A sacrifice dialog with TAPPED candidates:
+ //    each card upright and centred in its tile, a tapped one with a TAPPED
+ //    chip (a tapped permanent was drawn landscape and clipped, its P/T cut
+ //    off, every card at the left of its tile), and the focused first tile's
+ //    ring not clipped by the scroll box — at 1600x1000 and 1366x768.
+ for(const [w,h] of [[W,H],[1366,768]]){
+  await cdp.send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});
+  await load({battlefield:[{name:'Grizzly Bears',tapped:true},{name:'Sol Ring',tapped:true},'Island',{name:'Forest',tapped:true}]},{ai2:{...empty,battlefield:[ELDRAZI.name]},stack:[{card:ELDRAZI.name,controller:'ai2',triggerEvent:'attack',defender:'player'}]});
+  await progress("s.pendingResolutionChoice?.resumeKey==='annihilator'",'the annihilator sacrifice (5)');
+  await cdp.until("return document.querySelectorAll('[id^=\"cost-pick-\"]').length===4;",3000,'four tiles');
+  const tiles=await cdp.evaluate(`const scroll=document.querySelector('[id^="cost-pick-"]').parentElement.getBoundingClientRect();
+   return [...document.querySelectorAll('[id^="cost-pick-"]')].map(t=>{const b=t.getBoundingClientRect(),c=t.querySelector('.mtg-card').getBoundingClientRect();
+    return {name:t.getAttribute('aria-label'),turned:!!t.querySelector('.mtg-card.tapped'),chip:!!t.querySelector('[data-cm-dialog-tapped]'),
+     left:c.left-b.left,right:b.right-c.right,inset:{l:b.left-scroll.left,t:b.top-scroll.top},w:c.width,h:c.height};});`);
+  for(const t of tiles){
+   assert.equal(t.turned,false,`${w}x${h}: ${t.name} is drawn upright in its tile`);
+   assert.ok(t.h>t.w,`${w}x${h}: ${t.name}'s card is portrait (${Math.round(t.w)}x${Math.round(t.h)})`);
+   assert.ok(Math.abs(t.left-t.right)<=1.5,`${w}x${h}: ${t.name} is centred in its tile (${t.left.toFixed(1)} | ${t.right.toFixed(1)})`);
+   assert.equal(t.chip,['Grizzly Bears','Sol Ring','Forest'].includes(t.name),`${w}x${h}: ${t.name} ${t.chip?'wears':'has no'} TAPPED chip`);
+   assert.ok(t.inset.l>=6&&t.inset.t>=6,`${w}x${h}: ${t.name}'s tile sits clear of the scroll box's edge, so its focus ring shows whole (${JSON.stringify(t.inset)})`);
+  }
+  await shot(`13-sacrifice-tapped-tiles-${w}`);
+  for(const name of ['Island','Forest']){const id=(await raw()).playerBattlefield.find(card=>card.name===name).instanceId;c=await center(`#cost-pick-${id}`);await move(c.x,c.y);await press();}
+  c=await center('#btn-cost-confirm');await move(c.x,c.y);await press();
+  await cdp.until("return !window.__chuckle.state.pendingResolutionChoice;",5000,'the sacrifice is answered (5)');
+  await progress('!s.stack.length','the stack resolves (5)');
+ }
+ console.log('PASS: a sacrifice dialog draws its tapped candidates upright and centred with a TAPPED chip, its first tile\'s ring unclipped, at 1600x1000 and 1366x768.');
 
  console.log('ALL PASS');
 }finally{cdp.close();}

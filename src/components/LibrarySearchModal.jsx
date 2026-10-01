@@ -436,7 +436,10 @@ export default function LibrarySearchModal({
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
         gap: '20px',
-        alignContent: 'start'
+        alignContent: 'start',
+        // 0.51.0 — each 130px card centred in its (wider) cell: they sat at
+        // the cells' left.
+        justifyItems: 'center'
       }}>
         {filteredLibrary.length === 0 ? (
           <div style={{ gridColumn: '1 / -1', textAlign: 'center', color: 'var(--text-muted)', padding: '40px', fontSize: '0.88rem' }}>

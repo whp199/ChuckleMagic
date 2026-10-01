@@ -193,7 +193,10 @@ export default function BrainstormModal({
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))',
         gap: '24px',
-        alignContent: 'start'
+        alignContent: 'start',
+        // 0.51.0 — each 130px card centred in its (wider) cell, its selection
+        // frame round the card, not the cell: they sat at the cells' left.
+        justifyItems: 'center'
       }}>
         {hand.map((card) => {
           const selectIndex = selectedIds.indexOf(card.instanceId);

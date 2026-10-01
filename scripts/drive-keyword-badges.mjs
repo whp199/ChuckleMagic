@@ -29,6 +29,10 @@
 // creature's labels clearing its P/T chip is pinned in
 // lane-fit-render.test.js: the scenario loader cannot mark a creature
 // suspected.)
+// 0.51.0 (final review): no collapsed attachment covers a keyword chip or the
+// live P/T — three attachments on one host, a tapped equipped attacker with
+// an 11/7, a face-down host — at 1600×1000 and 1366×768, and in a focused pod
+// lane at 1920×1080.
 //
 // Card art: the fixtures carry none, so a card the local Scryfall cache
 // (.scryfall-cache, written by scripts/lib/deck-source.mjs) knows is drawn
@@ -346,6 +350,56 @@ try {
   await shot('08c-face-down-clear', { ...pad(await rectOf('[data-cm-battlefield="player"] [data-face-down]'), 60), scale: 2 });
   console.log('PASS: a fresh face-down creature\'s sick chip hangs clear of its "Face down" label.');
 
+  // 7c. (0.51.0, the final review) The tucks leave every chip and the live
+  //     P/T in sight: an untapped host wearing THREE attachments (the second
+  //     and third stepped up into the strip), a TAPPED equipped attacker with
+  //     a double-digit P/T (its band sat in the unrotated frame while its
+  //     chips turned), and a FACE-DOWN host (its strip hangs below its label,
+  //     into the band) — at 1600×1000, 1366×768 and in a pod lane at 1920×1080.
+  const VOLTRON = { ...DUEL, phase: 'main1', player: { ...DUEL.player, battlefield: [
+    'Angel of Destiny', { name: 'Lightning Greaves', attachedToName: 'Angel of Destiny' }, { name: 'Fiendlash', attachedToName: 'Angel of Destiny' },
+    { name: 'Heirloom Blade', attachedToName: 'Angel of Destiny' },
+    { name: 'Archfiend of Despair', tapped: true }, { name: 'Heirloom Blade', attachedToName: 'Archfiend of Despair' },
+    { name: 'Fiendlash', attachedToName: 'Archfiend of Despair' }, { name: "Battlemage's Bracers", attachedToName: 'Archfiend of Despair' },
+    // (a face-down permanent is named 'Face-down creature', engine/faceDown.js)
+    { name: 'Grizzly Bears', faceDown: 'manifest' }, { name: 'Lightning Greaves', attachedToName: 'Face-down creature' },
+    { name: 'Fiendlash', attachedToName: 'Face-down creature' },
+    'Typhoid Rats', 'Forest', 'Island', { name: 'Swamp', tapped: true }] } };
+  const tuckClear = async (seat, label) => {
+    const m = await cdp.evaluate(`const r = e => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+      return [...document.querySelectorAll('[data-cm-battlefield=${JSON.stringify(seat)}] [data-cm-tuck]')].map(t => {
+        const w = document.querySelector('[data-cm-card="' + t.dataset.cmTuck + '"]'), card = w.querySelector('.mtg-card');
+        return { host: w.querySelector('img')?.alt || card.textContent.slice(0, 20), tapped: card.classList.contains('tapped'),
+          faceDown: !!card.querySelector('[data-face-down]'), card: r(card),
+          tucks: [...t.querySelectorAll('[data-cm-tuck-card]')].map(r),
+          chips: [...card.querySelectorAll('[data-cm-kw]')].map(e => ({ kw: e.dataset.cmKw, ...r(e) })),
+          pt: card.querySelector('[data-cm-live-pt]') ? { kw: 'P/T ' + card.querySelector('[data-cm-live-pt]').dataset.cmLivePt, ...r(card.querySelector('[data-cm-live-pt]')) } : null };
+      });`);
+    const hit = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
+    assert.ok(m.length >= 3, `${label}: the three hosts wear their tucks (${m.length})`);
+    for (const host of m) {
+      assert.ok(host.tucks.length >= 2, `${label}: ${host.host} shows its attachments (${host.tucks.length})`);
+      assert.ok(host.chips.length >= 1, `${label}: ${host.host} draws its keyword chips`);
+      for (const [i, t] of host.tucks.entries()) {
+        assert.ok(t.l >= host.card.l - 1 && t.r <= host.card.r + 1 && t.t >= host.card.t - 1 && t.b <= host.card.b + 1, `${label}: ${host.host}'s tuck ${i + 1} stays on the card`);
+        for (const c of [...host.chips, ...(host.pt ? [host.pt] : [])])
+          assert.ok(!hit(t, c), `${label}: ${host.host}${host.tapped ? ' (tapped)' : ''}${host.faceDown ? ' (face down)' : ''} — tuck ${i + 1} covers none of ${c.kw}`);
+      }
+    }
+    return m;
+  };
+  for (const [w, hgt] of [[1600, 1000], [1366, 768]]) {
+    await viewport(w, hgt);
+    await load(VOLTRON);
+    await sleep(900);
+    const m = await tuckClear('player', `${w}x${hgt}`);
+    const tapped = m.find(x => x.tapped), faceDown = m.find(x => x.faceDown);
+    assert.ok(tapped && faceDown, `${w}x${hgt}: a tapped host and a face-down host are on the board`);
+    assert.equal(await cdp.evaluate(`return document.querySelector('[data-cm-card=${JSON.stringify(await idOf('player', 'Archfiend of Despair'))}]').parentElement.querySelector('[data-cm-tuck-turn]').dataset.cmTuckTurn;`), '1', 'the tapped host\'s tucks turn with it');
+    for (const host of m) await shot(`08d-tucks-${w}-${host.tapped ? 'tapped' : host.faceDown ? 'face-down' : 'three'}`, { ...pad({ x: host.card.l, y: host.card.t, width: host.card.r - host.card.l, height: host.card.b - host.card.t }, 10), scale: 3 });
+    console.log(`PASS ${w}x${hgt}: no tuck covers a chip or the live P/T — three attachments on ${m.find(x => !x.tapped && !x.faceDown)?.host}, the tapped ${tapped.host} (${tapped.pt?.kw}), the face-down host.`);
+  }
+
   // 8. A pod: lite cards off focus, full widgets on focus. Four seats draw
   //    unfocused lanes (not rails) only on a board column of 1280px or more,
   //    so this runs at 1920×1080; 1600 and 1366 are shot with their rails.
@@ -383,6 +437,14 @@ try {
   await shot('11-pod-ai2-focused');
   await shot('12-pod-ai2-focused-zoom', { ...pad(await rectOf('[data-cm-seat-lane="ai2"]'), 0), scale: 2 });
   console.log(`PASS: the pod — the unfocused lane's lite cards carry the strip (a chip ${liteChip.toFixed(1)}px on screen), the focused lane's widgets too (${pod.chips.flying.w.toFixed(1)}px).`);
+  // 7c in a pod lane (0.51.0): the voltron board on ai2, focused.
+  await load({ ...POD, ai2: { ...POD.ai2, battlefield: VOLTRON.player.battlefield } });
+  const ai2Voltron = await rectOf('[data-cm-seat-lane="ai2"]');
+  await mouse('mouseMoved', ai2Voltron.x + ai2Voltron.width / 2, ai2Voltron.y + 30, { button: 'none' });
+  await sleep(1200);   // the column slide, then the lane's settled re-level
+  const podTucks = await tuckClear('ai2', 'pod 1920x1080 ai2 focused');
+  await shot('12b-pod-ai2-tucks-zoom', { ...pad(await rectOf('[data-cm-battlefield="ai2"]'), 0), scale: 2 });
+  console.log(`PASS pod: in the focused pod lane no tuck covers a chip or the live P/T (${podTucks.length} hosts).`);
   await viewport(1600, 1000);
   await load(POD);
   await sleep(1200);

@@ -14,7 +14,7 @@ import { isEquipment } from '../engine/equipment';
 import { labelFor } from '../engine/seats';
 import { hoverSourceProps } from './hoverGuard';
 import CardHover from './CardHover';
-import { DENSITY, POD_DENSITY, POD_METRICS, BOARD_LAYOUT_EVENT, chipScale, laneDensity, tapPad } from './laneDensity';
+import { DENSITY, POD_DENSITY, POD_METRICS, BOARD_LAYOUT_EVENT, LANE_SETTLE_MS, chipScale, laneDensity, sameFieldBox, settler, tapPad } from './laneDensity';
 
 // 0.9.0 W1 1G — ONE lane for every seat at the table (the four-seat plan,
 // §10.1 and §10.6 item 1).
@@ -236,9 +236,15 @@ function LiteCard({ card, live, onHover }) {
 
 // The two tints, exactly as the two rows had them: the opponent's row is the
 // arena purple, mine is cyan. Nothing else about the frame differs.
+// 0.51.0 — the active frame's second pixel is a 1px box-shadow ring
+// (`activeRing`), not a 2px border: the border went 1px → 2px whenever the
+// turn passed, which shrank the battlefield box by 2px, so a board fitted
+// within 2px of a level boundary re-levelled — every card jumping a size —
+// at every turn change. The ring draws outside the box and moves nothing.
 const THEMES = {
   opponent: {
-    activeBorder: '2px solid rgba(192, 132, 252, 0.7)',
+    activeBorder: '1px solid rgba(192, 132, 252, 0.7)',
+    activeRing: '0 0 0 1px rgba(192, 132, 252, 0.7)',
     idleBorder: '1px solid rgba(139, 92, 246, 0.25)',
     activeShadow: 'inset 0 0 30px rgba(192, 132, 252, 0.15), 0 0 25px rgba(192, 132, 252, 0.25), 0 8px 32px rgba(0, 0, 0, 0.4)',
     idleShadow: 'inset 0 0 30px rgba(139, 92, 246, 0.06), 0 8px 32px rgba(0, 0, 0, 0.4)',
@@ -246,7 +252,8 @@ const THEMES = {
     landRule: '1px solid rgba(139, 92, 246, 0.12)'
   },
   mine: {
-    activeBorder: '2px solid rgba(6, 182, 212, 0.7)',
+    activeBorder: '1px solid rgba(6, 182, 212, 0.7)',
+    activeRing: '0 0 0 1px rgba(6, 182, 212, 0.7)',
     idleBorder: '1px solid rgba(6, 182, 212, 0.25)',
     activeShadow: 'inset 0 0 30px rgba(6, 182, 212, 0.15), 0 0 25px rgba(6, 182, 212, 0.25), 0 8px 32px rgba(0, 0, 0, 0.4)',
     idleShadow: 'inset 0 0 30px rgba(6, 182, 212, 0.04), 0 8px 32px rgba(0, 0, 0, 0.4)',
@@ -386,21 +393,44 @@ function SeatLane({
   // whose level 0 is the old focused / unfocused `podScale` (a busy
   // opponent clipped its creatures and hid its lands). The rail keeps its
   // thumbnail column.
+  // 0.51.0 — A POD LANE IS FITTED TO THE BOX IT SETTLES IN. A hover moves the
+  // focus, and the pod row slides its columns to the new widths over 0.4 s
+  // (Tabletop's grid-template-columns transition): the observer fired on every
+  // frame of the slide, so every pod lane re-rendered — every CardWidget — and
+  // re-levelled about a dozen times per focus change, the cards pumping
+  // through two to four sizes on the way. A pod lane's measurements now wait
+  // until its box has held still for LANE_SETTLE_MS (each frame of the slide
+  // pushes the commit back), and the box carries the focus it was measured
+  // for (`fieldBox.focused`): the ladder flips with the settled box, not the
+  // moment the pointer arrives, so a focus change costs ONE re-level. The
+  // column lane keeps its immediate fit. `focusRef` and `settleRef` are only
+  // read and written in effects and in the observer, never during render.
   const fieldRef = useRef(null);
   const [fieldBox, setFieldBox] = useState(null);
+  const focusRef = useRef(focused);
+  const settleRef = useRef(null);
+  useLayoutEffect(() => {
+    focusRef.current = focused;
+    if (layout !== 'lane') return;
+    settleRef.current?.();
+  }, [focused, layout]);
   useLayoutEffect(() => {
     if ((layout !== 'column' && layout !== 'lane') || !fieldRef.current) return undefined;
     const el = fieldRef.current;
-    const measure = () => setFieldBox(prev => (prev && prev.w === el.clientWidth && prev.h === el.clientHeight)
-      ? prev : { w: el.clientWidth, h: el.clientHeight });
+    const measure = () => {
+      const next = { w: el.clientWidth, h: el.clientHeight, focused: focusRef.current };
+      setFieldBox(prev => (sameFieldBox(prev, next) ? prev : next));
+    };
     measure();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(measure);
+    const settle = layout === 'lane' ? settler(measure, LANE_SETTLE_MS) : null;
+    settleRef.current = settle || measure;
+    if (typeof ResizeObserver === 'undefined') return () => { settle?.cancel(); settleRef.current = null; };
+    const ro = new ResizeObserver(settle || measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); settle?.cancel(); settleRef.current = null; };
   }, [layout]);
   const density = useMemo(() => {
-    const ladder = layout === 'lane' ? POD_DENSITY[focused ? 'focused' : 'unfocused'] : DENSITY;
+    const ladder = layout === 'lane' ? POD_DENSITY[(fieldBox ? fieldBox.focused : focused) ? 'focused' : 'unfocused'] : DENSITY;
     if ((layout !== 'column' && layout !== 'lane') || !fieldBox) return ladder[0];
     // What the rows will really hold: a fanned stack's members one by one,
     // otherwise one slot per group; a tapped card's wider slot; a grouped
@@ -670,8 +700,8 @@ function SeatLane({
         style={{
           position: 'relative', width: '64px', minWidth: '64px', overflow: 'hidden', cursor: 'pointer',
           display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', padding: '8px 0',
-          border: isActive ? `2px solid ${accent}b3` : `1px solid ${accent}40`,
-          boxShadow: isActive ? `0 0 18px ${accent}40` : 'none',
+          border: isActive ? `1px solid ${accent}b3` : `1px solid ${accent}40`,
+          boxShadow: isActive ? `0 0 0 1px ${accent}b3, 0 0 18px ${accent}40` : 'none',
           borderRadius: '14px', background: 'rgba(0, 0, 0, 0.22)',
           opacity: targetCount === 0 ? 0.5 : (isActive ? 1 : 0.8)
         }}
@@ -764,9 +794,10 @@ function SeatLane({
           flexDirection: 'column',
           overflow: 'hidden',
           minWidth: 0,
-          border: isActive ? `2px solid ${accent}b3` : `1px solid ${accent}40`,
+          // 0.51.0 — one border width active or not; the ring is the second pixel (see THEMES).
+          border: isActive ? `1px solid ${accent}b3` : `1px solid ${accent}40`,
           boxShadow: isActive
-            ? `inset 0 0 30px ${accent}26, 0 0 25px ${accent}40, 0 8px 32px rgba(0, 0, 0, 0.4)`
+            ? `0 0 0 1px ${accent}b3, inset 0 0 30px ${accent}26, 0 0 25px ${accent}40, 0 8px 32px rgba(0, 0, 0, 0.4)`
             : `inset 0 0 30px ${accent}0f, 0 8px 32px rgba(0, 0, 0, 0.4)`,
           borderRadius: '16px',
           opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : (focused ? 0.9 : 0.7)),
@@ -918,7 +949,7 @@ function SeatLane({
       gridTemplateRows: 'minmax(0, 1fr)',
       overflow: 'hidden',
       border: isActive ? theme.activeBorder : theme.idleBorder,
-      boxShadow: isActive ? theme.activeShadow : theme.idleShadow,
+      boxShadow: isActive ? `${theme.activeRing}, ${theme.activeShadow}` : theme.idleShadow,
       borderRadius: '16px',
       opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : 0.9),
       transition: 'all 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
@@ -1047,12 +1078,17 @@ function SeatLane({
       {/* Zone decks — 0.51.0 (fix pass): beside the plate's band, never
           under it; centred while they fit, from the top (`safe`) when a
           very short lane cannot hold them. */}
-      <div data-cm-zone-piles={seatId} style={{
+      {/* 0.51.0 — my lane's full-size piles are TWO ROWS OF TWO (Library |
+          Command, Grave | Exile), the two rows the side column is sized for:
+          wrapped, the library's tools made the first row three wide and
+          Exile dropped alone onto a second at 1600 and 1920. A shorter lane
+          (`compactPiles`) and an opponent's draw one row, as before. */}
+      <div data-cm-zone-piles={seatId} data-cm-pile-grid={mine && !compactPiles ? '2x2' : undefined} style={{
         flex: '1 1 auto', minHeight: 0,
         padding: tightPiles ? '3px 6px' : compactPiles ? '6px' : '10px',
-        display: 'flex',
-        flexWrap: 'wrap', alignContent: 'safe center',
-        gap: compactPiles ? '8px' : '12px',
+        ...(mine && !compactPiles
+          ? { display: 'grid', gridTemplateColumns: 'repeat(2, auto)', alignContent: 'safe center', justifyItems: 'center', gap: '12px 20px' }
+          : { display: 'flex', flexWrap: 'wrap', alignContent: 'safe center', gap: compactPiles ? '8px' : '12px' }),
         alignItems: 'center',
         justifyContent: 'center'
       }}>

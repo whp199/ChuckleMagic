@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BOARD_LAYOUT_EVENT } from './laneDensity';
+import { combatBarHole } from './combatBarModel';
 
 /**
  * Arena-style block assignment lines (0.4.3).
@@ -21,9 +22,19 @@ import { BOARD_LAYOUT_EVENT } from './laneDensity';
  * Positions come from `[data-cm-card="<instanceId>"]` on the battlefield card
  * wrappers, measured with getBoundingClientRect and refreshed on scroll,
  * resize, and whenever the assignments change.
+ *
+ * 0.51.0 — the armed blocker's ring is a dashed frame round the card's DRAWN
+ * box (it was a circle of fixed radius, 30–38px: wider than the card on a
+ * lane fitted down at 1366, over its name and P/T, and smaller than it at
+ * 1920, through its keyword chips). And no line strikes through the combat
+ * bar: the layer sits above the board (zIndex 1400), so an arrow from an
+ * opponent's attacker to my blocker crossed the bar's hint text; the bar's
+ * box is cut out of the layer (`combatBarHole`, a mask), so the arrow passes
+ * under it.
  */
 export default function BlockAssignmentLines({ pairs = [], activeBlockerId = null }) {
   const [segments, setSegments] = useState([]);
+  const [hole, setHole] = useState(null);
   const frame = useRef(0);
 
   // The effects depend on this string, NOT on `pairs`. The caller derives the
@@ -40,7 +51,9 @@ export default function BlockAssignmentLines({ pairs = [], activeBlockerId = nul
         if (!el) return null;
         const r = el.getBoundingClientRect();
         if (r.width === 0 && r.height === 0) return null;
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        // 0.51.0 — and the card's drawn box, for the armed ring.
+        const d = (el.querySelector('.mtg-card') || el).getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, box: { l: d.left, t: d.top, w: d.width, h: d.height } };
       };
 
       const next = [];
@@ -54,6 +67,7 @@ export default function BlockAssignmentLines({ pairs = [], activeBlockerId = nul
       setSegments(next.map(s => ({ ...s, active: false })).concat(
         active ? [{ key: `active:${activeBlockerId}`, from: active, to: active, active: true }] : []
       ));
+      setHole(combatBarHole());
     };
 
     // rAF-coalesced, because scroll fires far more often than the layout
@@ -102,18 +116,26 @@ export default function BlockAssignmentLines({ pairs = [], activeBlockerId = nul
           orient="auto" markerUnits="strokeWidth">
           <path d="M0,0 L0,6 L7,3 z" fill="#38bdf8" />
         </marker>
+        {hole && <BarHoleMask id="cm-block-hole" hole={hole} />}
       </defs>
+      <g mask={hole ? 'url(#cm-block-hole)' : undefined}>
       {segments.map(seg => (
         seg.active
           ? (
-            // The blocker waiting for an attacker: a pulsing ring, not a line.
-            <circle
+            // The blocker waiting for an attacker: a pulsing ring, not a
+            // line — 0.51.0: a dashed frame 5px out from the card's drawn
+            // box, marching and pulsing, whatever the lane's scale.
+            <rect
               key={seg.key}
-              cx={seg.from.x} cy={seg.from.y} r="34"
+              data-cm-armed-ring="1"
+              x={seg.from.box.l - 5} y={seg.from.box.t - 5}
+              width={seg.from.box.w + 10} height={seg.from.box.h + 10}
+              rx={Math.max(6, Math.round(seg.from.box.w * 0.09))}
               fill="none" stroke="#facc15" strokeWidth="3" strokeDasharray="6 5" opacity="0.95"
             >
-              <animate attributeName="r" values="30;38;30" dur="1.4s" repeatCount="indefinite" />
-            </circle>
+              <animate attributeName="stroke-dashoffset" values="0;-22" dur="1.4s" repeatCount="indefinite" />
+              <animate attributeName="opacity" values="0.95;0.55;0.95" dur="1.4s" repeatCount="indefinite" />
+            </rect>
           )
           : (
             <g key={seg.key}>
@@ -131,7 +153,18 @@ export default function BlockAssignmentLines({ pairs = [], activeBlockerId = nul
             </g>
           )
       ))}
+      </g>
     </svg>
+  );
+}
+
+/** 0.51.0 — an SVG mask: everything, less the combat bar's box (`combatBarHole`, rounded like the bar). */
+export function BarHoleMask({ id, hole }) {
+  return (
+    <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%">
+      <rect x="0" y="0" width="100%" height="100%" fill="white" />
+      <rect data-cm-bar-hole="1" x={hole.x} y={hole.y} width={hole.w} height={hole.h} rx="12" fill="black" />
+    </mask>
   );
 }
 

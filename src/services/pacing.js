@@ -51,6 +51,14 @@ export const BRISK_FACTOR = 0.35;
 /** The three table speeds, slowest first — the order the settings control offers them in. */
 export const SPEEDS = Object.freeze(['normal', 'brisk', 'instant']);
 
+/**
+ * 0.51.0 — what each speed is CALLED, in both places the control appears:
+ * the ⋯ table menu read `1× / 3× / ⚡` and Settings & Judge read `normal /
+ * brisk / instant` — two vocabularies for one setting. Both now say the
+ * multiplier and the word.
+ */
+export const SPEED_LABELS = Object.freeze({ normal: '1× normal', brisk: '3× brisk', instant: '⚡ instant' });
+
 const SPEED_RANK = Object.freeze({ normal: 0, brisk: 1, instant: 2 });
 
 /**

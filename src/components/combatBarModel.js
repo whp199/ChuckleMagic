@@ -267,13 +267,41 @@ export const attackAllEntries = (state, side, viable = viableAttackers(state, si
  * step and the action), so the keyboard holds a press that lands just after
  * it changed, and the press checks that the live state still agrees with
  * what was drawn.
+ *
+ * 0.51.0 — with a stack, the pass's key also names the TOP OF THE STACK and
+ * whether the human holds priority (`next:<top id>:1`). It was the bare
+ * `next` whatever had just landed, so an opponent's Giant Growth or
+ * counterspell arriving — or priority coming back to you over it after the
+ * AI's think — never armed the hold, and a Space pressed that instant passed
+ * on a spell nobody had seen, while a stack arriving in combat did arm it
+ * ('pass' → 'next'). Now each of those is a new key, held for SETTLE_MS like
+ * any other change. An empty stack keeps the plain `next`, so walking your
+ * own turn's steps with Space is as quick as it was.
  */
 export const tableSpaceOf = (state, bar = null) => {
   const human = humanSeat(state);
   if (!state || !human) return null;
   const where = bar?.stepKey ? `${bar.stepKey}:` : '';
-  const primary = bar && !(state.stack || []).length ? bar.actions.find(a => a.key === bar.primaryKey) || null : null;
+  const stack = state.stack || [];
+  const primary = bar && !stack.length ? bar.actions.find(a => a.key === bar.primaryKey) || null : null;
   if (primary) return { key: `${where}${primary.key}`, action: primary };
-  if (human === 'player' && (state.activePlayer === 'player' || state.priorityPlayer === 'player')) return { key: `${where}next`, action: null };
+  if (human === 'player' && (state.activePlayer === 'player' || state.priorityPlayer === 'player')) {
+    const top = stack.length ? `:${stack[stack.length - 1]?.instanceId ?? stack.length}:${state.priorityPlayer === 'player' ? 1 : 0}` : '';
+    return { key: `${where}next${top}`, action: null };
+  }
   return null;
+};
+
+/**
+ * 0.51.0 — the combat bar's box (CombatBar.jsx, `[data-cm-combat-bar]`) in
+ * viewport px, or null when no bar is up. The board's line layers
+ * (BlockAssignmentLines, AttackLines) sit above the board and cut it out of
+ * themselves (`BarHoleMask`), so no arrow strikes through the bar's text.
+ * Reads the DOM: call it from a measurement, never during render.
+ */
+export const combatBarHole = () => {
+  const bar = typeof document === 'undefined' ? null : document.querySelector('[data-cm-combat-bar]');
+  if (!bar) return null;
+  const r = bar.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
 };

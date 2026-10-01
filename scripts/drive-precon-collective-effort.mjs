@@ -3,7 +3,9 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {connect,openApp} from './lib/cdp.mjs';
 const corpus=JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/included-precons.json',import.meta.url),'utf8'));
 const base=JSON.parse(await readFile(new URL('../scenarios/vrondiss-pod.json',import.meta.url),'utf8'));
-const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),player_seat_ai:'0',table_speed:'instant',priority_stops:JSON.stringify({mode:'full'})};
+// 0.51.0 — the rules ON, said outright: a sandbox_mode another drive left in a
+// shared profile turned them off, and the spell went on the stack unpaid.
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),player_seat_ai:'0',table_speed:'instant',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'false'};
 for(const card of corpus.cards)storage['scryfall_card_v3_'+card.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...card,imageUrl:null});
 // A local fixture isolates competition between a mana tap and an Escalate tap.
 const manaCreature='Escalate Mana Creature Fixture';
@@ -19,11 +21,16 @@ const begin=async modes=>{
  for(const index of modes)await cdp.evaluate(`document.querySelector('[role="dialog"][aria-label="Collective Effort"]').querySelectorAll('button[aria-pressed]')[${index}].click();`);
  await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('Continue ('));if(!b||b.disabled)throw Error('mode confirmation unavailable');b.click();`);
 };
+// 0.51.0 — the targeting hint toast is up while a target is being chosen
+// and goes when the targeting does (it outlived it by up to four seconds).
+const hint=()=>cdp.evaluate(`return document.querySelector('[data-cm-toast-tag="targeting"]')?.textContent||null;`);
 const targets=async(modes,side='player')=>{
  for(const mode of modes){
   if(mode===2){await prompt('zoneTarget');await cdp.evaluate(`const {labelFor}=await import('/src/engine/seats.js');window.__chuckle.do.zoneTargets(labelFor(${JSON.stringify(side)}));`);}
-  else {await prompt('targeting');await cdp.evaluate(`window.__chuckle.do.target(${JSON.stringify(mode===0?'Bosh, Iron Golem':'Warlock Class')},${JSON.stringify(mode===0?'ai3':'ai2')});`);}
+  else {await prompt('targeting');assert.match(await hint()||'',/choose a target/,'the targeting hint is up while choosing');await cdp.evaluate(`window.__chuckle.do.target(${JSON.stringify(mode===0?'Bosh, Iron Golem':'Warlock Class')},${JSON.stringify(mode===0?'ai3':'ai2')});`);}
  }
+ await cdp.until(`return window.__chuckle.do.prompt()?.kind!=='targeting';`,5000,'targeting done');
+ await cdp.until(`return !document.querySelector('[data-cm-toast-tag="targeting"]');`,1000,'the targeting hint goes with the targeting');
 };
 const pay=async count=>{
  if(!count)return;
@@ -44,7 +51,12 @@ try{
   assert.equal(result.creature,!modes.includes(0));assert.equal(result.enchantment,!modes.includes(1));assert.deepEqual(result.counters,[modes.includes(2)?1:0,modes.includes(2)?1:0]);
   console.log('PASS: Human modes '+modes.join('/')+' announce targets, pay exactly '+(modes.length-1)+' taps, and resolve the selected effects.');
  }
- await load();const modeCancel=await resources();await cdp.evaluate(`window.__chuckle.do.cast(${JSON.stringify(name)});`);await prompt('castModalChoice');await key('Escape');
+ await load();const modeCancel=await resources();await cdp.evaluate(`window.__chuckle.do.cast(${JSON.stringify(name)});`);await prompt('castModalChoice');
+ // 0.51.0 — Escape goes to the dialog only once it is in the DOM and holds the
+ // focus: sent the instant the prompt existed, it could land before the
+ // dialog's key handler (a flake: 'timed out … waiting for mode cancellation').
+ await cdp.until(`const d=document.querySelector('[role="dialog"][aria-label="Collective Effort"]');return !!d&&d.contains(document.activeElement);`,5000,'the mode dialog holds the focus');
+ await key('Escape');
  await cdp.until(`return !window.__chuckle.do.prompt();`,5000,'mode cancellation');assert.deepEqual(await resources(),modeCancel);
  console.log('PASS: Escape cancels mode selection without spending resources.');
 

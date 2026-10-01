@@ -184,7 +184,7 @@ import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES, END_STEP_ST
 // 5A (plan §10.7) — the pacing table itself: every fixed AI delay in this
 // file is `delayFor(kind, involvesHuman)` below, which reads the human's
 // chosen Table Speed and the live seat count and asks `pacing.delayFor`.
-import { delayFor as pacedDelay, normalizeSpeed, SPEEDS } from '../services/pacing';
+import { delayFor as pacedDelay, normalizeSpeed, SPEEDS, SPEED_LABELS } from '../services/pacing';
 // 5A (plan §10.4) — one table, four voices: the addressee resolver, the
 // per-turn caps and the cooldown, the witness rule for taunts, the reply
 // delay. Pure; this file holds the transcripts and the timers.
@@ -216,7 +216,7 @@ import { hoverKeyOf, hoverSourceProps } from './hoverGuard';
 import CardHover from './CardHover';
 import ChoiceOverlay from './ChoiceOverlay';
 import BoardPeek from './BoardPeek';
-import { toast } from './Toast';
+import { toast, ToastScope } from './Toast';
 import { VERSION_LABEL } from '../services/appInfo';
 import { queryGeminiAi, queryAiResponse, queryAiEnactor, queryAiChat, practiceTaunt, seatShortOf } from '../services/gemini';
 import { getAiConfig, getSeatAiOverrides, aiModelLabel, enableSessionPracticeMode, clearSessionProvider, isSessionPracticeMode } from '../services/aiConfig';
@@ -3427,7 +3427,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         if (collected.length < t.seq.specs.length) {
           const next = t.seq.specs[collected.length];
           setTargeting({ ...t, spec: next, seq: { ...t.seq, collected } });
-          toast(`${t.card.name}: choose a target — ${next.label} (${collected.length + 1}/${t.seq.specs.length}).`, 'info');
+          toast(`${t.card.name}: choose a target — ${next.label} (${collected.length + 1}/${t.seq.specs.length}).`, 'info', { tag: 'targeting' });
           return;
         }
         finalizeAbilityActivation(t.card, t.ability, {
@@ -3487,7 +3487,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         setTargeting(null); setZoneTargetChoice({card:t.card,spec:{...nextSpec,sourceCard:t.card},modalSession:{...t,modal:{...m,collected,queueIndex:nextIndex}}}); return;
       }
       setTargeting({ ...t, modal: { ...m, collected, queueIndex:nextIndex } });
-      toast(`${t.card.name}: choose a target — ${nextSpec.hint} (${nextIndex + 1}/${m.queue.length}).`, 'info');
+      toast(`${t.card.name}: choose a target — ${nextSpec.hint} (${nextIndex + 1}/${m.queue.length}).`, 'info', { tag: 'targeting' });
       return;
     }
     setTargeting(null);
@@ -5752,7 +5752,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       card: pending.card, isKicked: pending.isKicked,
       modal: { chosenModes, queue, specs, collected: [] }
     });
-    toast(`${pending.card.name}: choose a target — ${specs[queue[0]].hint} (1/${queue.length}). Esc to cancel.`, 'info');
+    toast(`${pending.card.name}: choose a target — ${specs[queue[0]].hint} (1/${queue.length}). Esc to cancel.`, 'info', { tag: 'targeting' });
   };
 
   // 0.7.3 S7 — the player answered a may. Option 0 = take it. The subject
@@ -7200,7 +7200,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (short) { notifyRule(`${card.name}: there is no legal target — it needs ${short.label}.`); return; }
       setTargeting({card,isKicked,multi:{count:seqSpell.length,min:required,collected:[],spec:seqSpell[0],specs:seqSpell,
         pendingExecute:{isKicked,addlChoice}}});
-      toast(`${card.name}: choose a target — ${seqSpell[0].label} (1/${seqSpell.length}).`, 'info');
+      toast(`${card.name}: choose a target — ${seqSpell[0].label} (1/${seqSpell.length}).`, 'info', { tag: 'targeting' });
       return;
     }
     const fixedTargets = fixedSpellTargetSpec(card, castState, 'player');
@@ -7212,7 +7212,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const count = Math.min(fixedTargets.max,available.length);
       setTargeting({card,isKicked,...(fixedTargets.zone ? {zone:fixedTargets.zone} : {}),multi:{count,min:fixedTargets.min,collected:[],spec,
         pendingExecute:{isKicked,addlChoice}}});
-      toast(`${card.name}: choose ${fixedTargets.min === count ? fixedTargets.min : `${fixedTargets.min}–${count}`} targets.`, 'info');
+      toast(`${card.name}: choose ${fixedTargets.min === count ? fixedTargets.min : `${fixedTargets.min}–${count}`} targets.`, 'info', { tag: 'targeting' });
       return;
     }
 
@@ -7284,7 +7284,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // Targeted removal without a chosen target: enter click-to-target mode.
     if (castSpec) {
       setTargeting({ card, isKicked });
-      toast(`Choose a target for ${card.name} — click a permanent (Esc to cancel).`, 'info');
+      toast(`Choose a target for ${card.name} — click a permanent (Esc to cancel).`, 'info', { tag: 'targeting' });
       return;
     }
 
@@ -7292,7 +7292,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // on resolution, so they skip targeting)
     if (!explicitTargetId && isAura(card) && enchantScope(card) !== 'player' && enchantScope(card) !== 'graveyard') {
       setTargeting({ card, isKicked });
-      toast(`${card.name}: choose what to enchant — click a ${enchantScope(card)} (Esc to cancel).`, 'info');
+      toast(`${card.name}: choose what to enchant — click a ${enchantScope(card)} (Esc to cancel).`, 'info', { tag: 'targeting' });
       return;
     }
 
@@ -7906,7 +7906,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           return;
         }
         setTargeting({ card, ability, abilityActivation: { payment: null, cost, chosen, xFromTarget: true }, spec });
-        toast(`${card.name}: choose a target — ${spec.hint} (X will be its mana value).`, 'info');
+        toast(`${card.name}: choose a target — ${spec.hint} (X will be its mana value).`, 'info', { tag: 'targeting' });
         return;
       }
       const bound = findPermanent(state, targetCardId)?.card;
@@ -7997,7 +7997,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
       setTargeting({ card, ability, abilityActivation: { payment, cost, chosen, xValue }, spec: seqSpecs[0], seq: { specs: seqSpecs, collected: [] } });
-      toast(`${card.name}: choose a target — ${seqSpecs[0].label} (1/${seqSpecs.length}).`, 'info');
+      toast(`${card.name}: choose a target — ${seqSpecs[0].label} (1/${seqSpecs.length}).`, 'info', { tag: 'targeting' });
       return;
     }
 
@@ -8032,7 +8032,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       } else {
         if(['graveyard','players','stack'].includes(abilitySpec.zone)){setZoneTargetChoice({card,ability,spec:abilitySpec,payment,cost,chosen,xValue});return;}
         setTargeting({ card, ability, abilityActivation: { payment, cost, chosen, xValue }, spec: abilitySpec });
-        toast(`${card.name}: choose a target — ${abilitySpec.hint}.`, 'info');
+        toast(`${card.name}: choose a target — ${abilitySpec.hint}.`, 'info', { tag: 'targeting' });
         return;
       }
     }
@@ -8985,7 +8985,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (!skipTargeting && !seatAuto && probeRetarget && itemToResolve.controller === 'player') {
       const rt = probeRetarget;
       setTargeting({ resolveItem: itemToResolve, zone: 'battlefield', copyRetarget: rt });
-      toast(`Copy of ${rt.spellName}: choose a new target — click a ${rt.hint} (Esc keeps ${rt.originalTargetName ? `"${rt.originalTargetName}"` : 'the original target'}).`, 'info');
+      toast(`Copy of ${rt.spellName}: choose a new target — click a ${rt.hint} (Esc keeps ${rt.originalTargetName ? `"${rt.originalTargetName}"` : 'the original target'}).`, 'info', { tag: 'targeting' });
       return;
     }
 
@@ -13113,7 +13113,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 {
                   key: 'tableSpeed', label: 'Table speed',
                   title: 'How long the table waits between AI transitions. In a pod, transitions between two AI seats already run brisk on their own.',
-                  value: tableSpeed, options: SPEEDS.map(v => ({ value: v, label: v })),
+                  // 0.51.0 — the ⋯ menu's labels too (`1× normal`): one vocabulary for one setting.
+                  value: tableSpeed, options: SPEEDS.map(v => ({ value: v, label: SPEED_LABELS[v] || v })),
                   onPick: setTableSpeed
                 },
                 {
@@ -14239,6 +14240,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         />
       )}
 
+      {/* 0.51.0 — the targeting hint toast ("choose a target — …") goes
+          when the targeting does — chosen or cancelled (Toast.jsx). */}
+      <ToastScope tag="targeting" active={!!targeting} />
       {/* Targeting mode banner */}
       {targeting && (
         <div style={{
