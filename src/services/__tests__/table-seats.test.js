@@ -274,11 +274,15 @@ describe('3A — rule 11 for a pass and a step timer', () => {
 });
 
 describe('3A — the response policy (§8.5) and the turn seat (§8.3)', () => {
-  it("'llm' at two live seats, 'practice-for-responses' at more, the stored setting first", () => {
-    expect(responsePolicyFor(twoSeats(), null)).toBe('llm');
+  // 0.51.0 — the model default is 'llm-relevant' (the model only in windows
+  // that concern the seat); a stored 'llm' still asks in every window.
+  it("'llm-relevant' at two live seats, 'practice-for-responses' at more, the stored setting first", () => {
+    expect(responsePolicyFor(twoSeats(), null)).toBe('llm-relevant');
     expect(responsePolicyFor(fourSeats(), null)).toBe('practice-for-responses');
-    expect(responsePolicyFor(eliminated(eliminated(fourSeats(), 'ai2'), 'ai3'), null)).toBe('llm');
+    expect(responsePolicyFor(eliminated(eliminated(fourSeats(), 'ai2'), 'ai3'), null)).toBe('llm-relevant');
     expect(responsePolicyFor(fourSeats(), { responsePolicy: 'llm' })).toBe('llm');
+    expect(responsePolicyFor(twoSeats(), { responsePolicy: 'llm' })).toBe('llm');
+    expect(responsePolicyFor(fourSeats(), { responsePolicy: 'llm-relevant' })).toBe('llm-relevant');
     expect(responsePolicyFor(twoSeats(), { responsePolicy: 'practice-for-responses' })).toBe('practice-for-responses');
   });
   it('the turn seat is the active AI still in the game; a departed active seat owes nothing; a human owns nothing here', () => {

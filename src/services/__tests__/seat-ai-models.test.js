@@ -120,7 +120,8 @@ describe('real request routing', () => {
     for (const [url] of fetch.mock.calls) expect(url).toBe('http://localhost:1234/v1/chat/completions');
   });
   it('auto response policy respects model matchups; an explicit Practice response setting still wins', () => {
-    expect(responsePolicyFor(podState(), {}, { seatModel: true })).toBe('llm');
+    expect(responsePolicyFor(podState(), {}, { seatModel: true })).toBe('llm-relevant');   // 0.51.0 — the model, in the windows that concern the seat
+    expect(responsePolicyFor(podState(), { responsePolicy: 'llm' }, { seatModel: true })).toBe('llm');
     expect(responsePolicyFor(podState(), {})).toBe('practice-for-responses');
     expect(responsePolicyFor(podState(), { responsePolicy: 'practice-for-responses' }, { seatModel: true })).toBe('practice-for-responses');
   });

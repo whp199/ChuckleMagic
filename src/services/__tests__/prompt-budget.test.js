@@ -474,10 +474,39 @@ describe('4C — the response window a pod answers itself (§8.5, §0.4 P6)', ()
     expect(requests()[0]).toMatchObject({ seat: null, persona: 'jace' });
   });
 
+  // 0.51.0 — 'llm-relevant': the model only in a window that concerns the
+  // seat (services/aiTurnSkip.js); the practice actor in the rest.
+  it("'llm-relevant' answers a window that does not concern the seat from the practice actor, with no network", async () => {
+    const fetch = installFetch();
+    const view = viewFor(fourSeatState({ activePlayer: 'ai', priorityPlayer: 'ai3', passedInSuccession: 1,
+      stack: [{ instanceId: 'stack_x', controller: 'ai', card: card('ai_s1', 'ai', 'Grizzly Bears', 'Creature — Bear', { manaCost: '{1}{G}', cmc: 2 }) }],
+      ai3Battlefield: [forest('ai3_l1', 'ai3')] }), 'ai3');
+    const res = await queryAiResponse('k', view, 'chandra', { seat: 'ai3', persona: 'chandra', responsePolicy: 'llm-relevant' });
+    expect(Array.isArray(res.actions)).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("'llm-relevant' asks the model when the window threatens the seat", async () => {
+    const fetch = installFetch();
+    const view = viewFor(fourSeatState({ activePlayer: 'ai', priorityPlayer: 'ai3', passedInSuccession: 1,
+      stack: [{ instanceId: 'stack_x', controller: 'ai', targetCardId: 'ai3', card: card('ai_s1', 'ai', 'Lightning Bolt', 'Instant', { manaCost: '{R}', cmc: 1, rulesText: 'Lightning Bolt deals 3 damage to any target.' }) }],
+      ai3Battlefield: [forest('ai3_l1', 'ai3')] }), 'ai3');
+    await queryAiResponse('k', view, 'chandra', { seat: 'ai3', persona: 'chandra', responsePolicy: 'llm-relevant' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('a reply that sits the seat out comes back as passThrough, its pass filtered like any other', async () => {
+    installFetch({ thoughtProcess: 'ok', dialogue: '', actions: [{ type: 'PASS_PHASE', until: 'endOfTurn' }] });
+    const res = await queryAiResponse('k', nonActiveView(), 'chandra', { seat: 'ai3', persona: 'chandra', responsePolicy: 'llm' });
+    expect(res.actions).toEqual([]);
+    expect(res.passThrough).toBe('endOfTurn');
+    installFetch({ thoughtProcess: 'ok', dialogue: '', actions: [{ type: 'PASS_PHASE' }] });
+    const plain = await queryAiResponse('k', nonActiveView(), 'chandra', { seat: 'ai3', persona: 'chandra', responsePolicy: 'llm' });
+    expect(plain.passThrough).toBeUndefined();
+  });
+
   it('practice mode answers every window whatever the policy says', async () => {
     getAiConfig.mockImplementation(() => ({ provider: 'practice' }));
     const fetch = installFetch();
-    for (const responsePolicy of ['llm', 'practice-for-responses', undefined]) {
+    for (const responsePolicy of ['llm', 'llm-relevant', 'practice-for-responses', undefined]) {
       const res = await queryAiResponse('k', activeView(), 'chandra', { responsePolicy });
       expect(Array.isArray(res.actions)).toBe(true);
     }

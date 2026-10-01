@@ -138,6 +138,23 @@ describe('what the prompt says is legal right now', () => {
     expect(await promptFor({ activePlayer: 'ai', currentPhase: 'upkeep' })).toMatch(/PRIORITY WINDOW in your .* step/);
     expect(await promptFor({ activePlayer: 'ai', currentPhase: 'main1', stack: [{ instanceId: 's', card: { name: 'X', typeLine: 'Instant', rulesText: '' }, controller: 'player' }] })).toMatch(/PRIORITY WINDOW .* with something on the stack/);
   });
+  // 0.51.0 — the pass-through, said where the step's rules are, and only there:
+  // the OUTPUT FORMAT example keeps a plain pass (models copy the example).
+  it('offers PASS_PHASE until endOfTurn in the own main phases, the attack step and the priority window — never in the example', async () => {
+    const legalNow = (prompt) => /-- WHAT YOU MAY DO RIGHT NOW --\n([^\n]*)/.exec(prompt)[1];
+    for (const over of [{ activePlayer: 'ai', currentPhase: 'main1' }, { activePlayer: 'ai', currentPhase: 'main2' }, { activePlayer: 'ai', currentPhase: 'declareAttackers' }]) {
+      const line = legalNow(await promptFor(over));
+      expect(line).toContain('{"type": "PASS_PHASE", "until": "endOfTurn"}');
+      expect(line).toContain('unless a new card reaches your hand');
+    }
+    const window = legalNow(await promptFor({ activePlayer: 'player', currentPhase: 'main1' }));
+    expect(window).toContain('return "actions": [] — or [{"type": "PASS_PHASE", "until": "endOfTurn"}] to sit out the rest of this turn');
+    const prompt = await promptFor({ activePlayer: 'ai', currentPhase: 'main1' });
+    expect(prompt).toMatch(/7\. \*\*Passing\*\*:[^\n]*Add "until": "endOfTurn" to it only when you are finished for the whole turn/);
+    const format = prompt.slice(prompt.indexOf('OUTPUT FORMAT (STRICT JSON)'));
+    expect(format).toMatch(/\{\n\s*"type": "PASS_PHASE"\n\s*\}/);
+    expect(format).not.toContain('until');
+  });
   it('marks a summoning-sick creature on the battlefield line', async () => {
     const prompt = await promptFor({ activePlayer: 'ai', currentPhase: 'main1', aiBattlefield: [sick, { ...sick, instanceId: 'ai_old', name: 'Old Bear', summoningSickness: false }] });
     expect(prompt).toMatch(/"Grizzly Bears"[^\n]*SUMMONING SICK: cannot attack/);

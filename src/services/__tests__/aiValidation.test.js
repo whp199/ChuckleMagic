@@ -27,6 +27,15 @@ describe('validateAiAction', () => {
     expect(validateAiAction(state(), { type: 'PASS_PHASE' }).ok).toBe(true);
   });
 
+  // 0.51.0 — the pass-through: `until: 'endOfTurn'` is the one field a pass keeps.
+  it('keeps PASS_PHASE until endOfTurn and drops any other until or extra field', () => {
+    expect(validateAiAction(state(), { type: 'PASS_PHASE', until: 'endOfTurn' })).toEqual({ ok: true, action: { type: 'PASS_PHASE', until: 'endOfTurn' } });
+    expect(validateAiAction(state(), { type: 'PASS_PHASE', until: 'endOfTurn', cardId: 'ai_b2' }).action).toEqual({ type: 'PASS_PHASE', until: 'endOfTurn' });
+    expect(validateAiAction(state(), { type: 'PASS_PHASE', until: 'forever' })).toEqual({ ok: true, action: { type: 'PASS_PHASE' } });
+    expect(validateAiAction(state(), { type: 'PASS_PHASE', until: 'nextTurn', junk: { a: 1 } }).action).toEqual({ type: 'PASS_PHASE' });
+    expect(validateAiAction(state(), { type: 'PASS_PHASE' }).action).toEqual({ type: 'PASS_PHASE' });
+  });
+
   it('rejects malformed and unknown actions', () => {
     expect(validateAiAction(state(), null).ok).toBe(false);
     expect(validateAiAction(state(), { type: 'HACK_STATE' }).ok).toBe(false);

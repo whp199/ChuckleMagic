@@ -479,6 +479,7 @@ const main = async () => {
   let rejections = null;
   let rejectionLines = [];
   let fullLog = [];
+  let aiSkips;
   let chatAudit = null;
   let chatOrder = null;
   // The §11.4 ledger, filled while polling (a pod) — see the header.
@@ -627,10 +628,19 @@ const main = async () => {
       rejectionLines = log.filter(l => /refused|rejected|\[Validator\]\s*Blocked\b/i.test(l));
       rejections = rejectionLines.length;
     }
+    // 0.51.0 — the decision windows the table answered WITHOUT a model call
+    // (Tabletop's `noteAiSkip`, through the DEV perf mirror), beside the model
+    // calls per seat. Printed for the reader; no criterion reads it.
+    aiSkips = await cdp.evaluate(`const p = window.__chuckle?.perf || {};
+      return JSON.parse(JSON.stringify({ byKind: p.aiSkipsByKind || {}, bySeat: p.aiSkipsBySeat || {}, llmBySeat: p.llmCallsBySeat || {} }));`).catch(() => null);
     cdp.close();
   }
 
   const secs = Math.round((Date.now() - t0) / 1000);
+  if (aiSkips) {
+    const skipped = Object.entries(aiSkips.byKind).filter(([k]) => k !== 'gap').reduce((n, [, v]) => n + v, 0);
+    console.log(`ai skips: ${skipped} decision window(s) answered without a model call ${JSON.stringify(aiSkips.byKind)} · by seat ${JSON.stringify(aiSkips.bySeat)} · model calls by seat ${JSON.stringify(aiSkips.llmBySeat)}`);
+  }
   if (rejectionLines.length) {
     const counts = new Map();
     rejectionLines.forEach(l => counts.set(l, (counts.get(l) || 0) + 1));

@@ -260,8 +260,12 @@ export const validateAiAction = (state, action) => {
   }
 
   switch (action.type) {
+    // 0.51.0 — the pass-through: `"until": "endOfTurn"` sits the seat out for
+    // the rest of the turn (services/aiTurnSkip.js). It is the ONE extra
+    // field kept; any other `until`, and anything else a model attaches to a
+    // pass, is dropped here rather than carried into the executor.
     case 'PASS_PHASE':
-      return { ok: true, action };
+      return { ok: true, action: action.until === 'endOfTurn' ? { type: 'PASS_PHASE', until: 'endOfTurn' } : { type: 'PASS_PHASE' } };
 
     case 'TAP_CARD': {
       const found = findOnBattlefield(state, action.cardId);

@@ -204,7 +204,9 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // SECOND fix pass (problem 5) — the run token is set once at the entry
     // and dropped in `parkQueueFor`, so "a run is in flight" cannot disagree
     // with "the run has left the queue".
-    expect(run).toContain('aiRunRef.current = { gen, owned };');
+    // 0.51.0 — the token also names a RESPONSE run's seat, which the loop
+    // reads to neither re-ask nor pass for that seat mid-response.
+    expect(run).toContain('aiRunRef.current = { gen, owned, responseSeat: isResponse ? seat : null };');
     expect((code.match(/aiRunRef\.current = null;/g) || []).length).toBe(1);
     expect(between('const parkQueueFor = (seat, rest, owned) => {', "  // Wave-5 fix pass (problem 1) — a RUN'S EXIT"))
       .toContain('aiRunRef.current = null;');
@@ -500,7 +502,9 @@ describe('6A — one commit for a round of passes: the fold keeps the capture, t
     expect(fn).not.toMatch(/addLog|logHistory|passes priority/);
     // the loop writes the same vocabulary through the same helper
     expect(code).toContain('const traceTagOf = (seat) =>');
-    expect((code.match(/traceTagOf\((holder|seat)\)/g) || []).length).toBe(2);
+    // 0.51.0 — a third reader: a response run that settles its own window
+    // traces `<tag> response done — auto-pass` through the same helper.
+    expect((code.match(/traceTagOf\((holder|seat)\)/g) || []).length).toBe(3);
     expect(code).toContain('trace(`${tag} auto-pass armed`);');
     expect(code).toContain('trace(`loop for ${holder}`);');
     // …and the pass counters the probe reads

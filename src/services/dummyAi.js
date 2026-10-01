@@ -1656,6 +1656,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     }
   }
 
+  // 0.51.0 — set when the seat holds back and its second main phase would
+  // only pass too: the closing pass then sits out the rest of the turn.
+  let passThrough = false;
+
   // 0.4.0 W1: attacks are declared in the declare-attackers step. `combat` is
   // the pre-0.4.0 name for it and normalizes here, so a legacy state still
   // gets an attack out of the practice opponent.
@@ -1761,10 +1765,16 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       }
     } else {
       thoughts.push('Holding my creatures back this turn.');
+      // 0.51.0 — the pass-through (services/aiTurnSkip.js): no attack, no
+      // further combat queued, and the second main phase's decision on this
+      // same board would be the same pass — so say so now, and the table
+      // does not ask again this turn (it re-asks if a card reaches the hand).
+      passThrough = !resolutionCardId && !(gameState.extraCombats || []).length &&
+        (generateDummyActions({ ...gameState, currentPhase: 'main2' }).actions || []).every(a => a.type === 'PASS_PHASE');
     }
   }
 
-  actions.push({ type: 'PASS_PHASE' });
+  actions.push(passThrough ? { type: 'PASS_PHASE', until: 'endOfTurn' } : { type: 'PASS_PHASE' });
 
   const mood = actions.some(a => a.type === 'DECLARE_ATTACK') ? 'attack'
     : actions.some(a => a.type === 'CAST_SPELL') ? 'cast'

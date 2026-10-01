@@ -196,14 +196,22 @@ export const stepArmedOn = (state) => (state
 
 /**
  * 3A (§8.5, §0.4 P6) — how a NON-ACTIVE AI seat's response window is
- * answered: 'llm' asks the model (the two-seat default — today's game);
+ * answered: 'llm' asks the model (the two-seat default until 0.51.0);
  * 'practice-for-responses' lets the practice actor answer on the view, so a
  * pod costs one model call per decision cycle. Read from the stop settings
  * when a stored blob carries it (5A adds the control), else by seat count.
  * A seat with its own model selection asks that model by default.
+ *
+ * 0.51.0 — and "asks the model" by default means 'llm-relevant': only in the
+ * windows that concern the seat (it is attacked or targeted, a sweeper is
+ * coming, it holds an answer to the stack, or it is the end step before its
+ * turn — services/aiTurnSkip.js `responseWindowRelevant`); the practice
+ * actor answers the rest. Every captured game showed the model passing in
+ * nearly all of the others. A stored 'llm' still asks in EVERY window, and a
+ * stored 'practice-for-responses' still never does.
  */
 export const responsePolicyFor = (state, settings, { seatModel = false } = {}) =>
-  settings?.responsePolicy || (!seatModel && liveSeats(state).length > 2 ? 'practice-for-responses' : 'llm');
+  settings?.responsePolicy || (!seatModel && liveSeats(state).length > 2 ? 'practice-for-responses' : 'llm-relevant');
 
 // ─── Phase automation (§8.3) ────────────────────────────────────────────────
 

@@ -43,6 +43,8 @@ const extraTurnNote = (gameState) => {
 import { getAiConfig, OPENROUTER_BASE_URL, DEFAULT_OPENROUTER_MODEL, DEFAULT_GEMINI_MODEL } from './aiConfig';
 import { noteAiFailure, noteAiSuccess } from './aiHealth';
 import { generateDummyActions, generateDummyResponse } from './dummyAi';
+// 0.51.0 — the 'llm-relevant' response policy's question (`queryAiResponse`).
+import { responseWindowRelevant } from './aiTurnSkip';
 import {allocatedManaShape} from '../engine/allocatedMana';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { speedOf } from '../engine/speed';
@@ -425,6 +427,13 @@ const combatLimitNote = (gameState) => {
   return rows.length ? '\nATTACK AND BLOCK LIMITS:' + rows.join('') : '';
 };
 
+// 0.51.0 — the pass-through (services/aiTurnSkip.js), said where the model
+// reads what this step allows. Deliberately NOT in the OUTPUT FORMAT
+// example: models copy the example, and an unconditional `until` in the
+// first main phase would throw away the seat's attack.
+export const PASS_THROUGH_TURN_NOTE = ' Finished for the WHOLE turn? End with {"type": "PASS_PHASE", "until": "endOfTurn"}: you are not asked again this turn (no attack, no later main phase) unless a new card reaches your hand. A plain PASS_PHASE keeps your later steps.';
+export const PASS_THROUGH_WINDOW_NOTE = 'With nothing worth doing, return "actions": [] — or [{"type": "PASS_PHASE", "until": "endOfTurn"}] to sit out the rest of this turn: you are then asked again only if something targets you or your permanents or spells, a spell would destroy your permanents, or creatures attack you.';
+
 export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'chatty' } = {}) => {
   const {
     aiHand,
@@ -454,10 +463,10 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
   const stackEmpty = (stack || []).length === 0;
   const legalNow = '-- WHAT YOU MAY DO RIGHT NOW --\n' + (
     ownTurn && stackEmpty && (stepNow === 'main1' || stepNow === 'main2')
-      ? `Your ${stepNow === 'main1' ? 'FIRST' : 'SECOND'} MAIN PHASE with an empty stack: PLAY_LAND (once per turn), CAST_SPELL of any type, ACTIVATE_ABILITY, and TAP_CARD for the mana to pay for them.${stepNow === 'main1' ? ' To attack, include DECLARE_ATTACK actions — the game moves to combat for you.' : (gameState.extraCombats || []).some(g => g.after === 'main2') ? ' An ADDITIONAL COMBAT PHASE follows this main phase: include DECLARE_ATTACK actions to attack again — the game moves to that combat for you.' : ' Combat is OVER this turn: DECLARE_ATTACK will be refused.'}`
+      ? `Your ${stepNow === 'main1' ? 'FIRST' : 'SECOND'} MAIN PHASE with an empty stack: PLAY_LAND (once per turn), CAST_SPELL of any type, ACTIVATE_ABILITY, and TAP_CARD for the mana to pay for them.${stepNow === 'main1' ? ' To attack, include DECLARE_ATTACK actions — the game moves to combat for you.' : (gameState.extraCombats || []).some(g => g.after === 'main2') ? ' An ADDITIONAL COMBAT PHASE follows this main phase: include DECLARE_ATTACK actions to attack again — the game moves to that combat for you.' : ' Combat is OVER this turn: DECLARE_ATTACK will be refused.'}${PASS_THROUGH_TURN_NOTE}`
       : ownTurn && stepNow === 'declareAttackers'
-        ? 'Your DECLARE ATTACKERS step: DECLARE_ATTACK with each untapped creature that is not summoning sick, or PASS_PHASE to attack with nothing. No lands and no sorcery-speed spells now.'
-        : `A PRIORITY WINDOW${ownTurn ? ` in your ${stepLabelOf(stepNow) || currentPhase} step` : ` on ${labelFor(activePlayer)}'s turn`}${stackEmpty ? '' : ' with something on the stack'}: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. With nothing worth doing, return "actions": [].`)
+        ? `Your DECLARE ATTACKERS step: DECLARE_ATTACK with each untapped creature that is not summoning sick, or PASS_PHASE to attack with nothing. No lands and no sorcery-speed spells now.${PASS_THROUGH_TURN_NOTE}`
+        : `A PRIORITY WINDOW${ownTurn ? ` in your ${stepLabelOf(stepNow) || currentPhase} step` : ` on ${labelFor(activePlayer)}'s turn`}${stackEmpty ? '' : ' with something on the stack'}: you may TAP_CARD for mana, CAST_SPELL only an INSTANT or a spell with flash, or ACTIVATE_ABILITY at instant speed. PLAY_LAND, DECLARE_ATTACK and sorcery-speed spells (creatures, sorceries, artifacts, enchantments and planeswalkers without flash) are ILLEGAL now and will be refused. ${PASS_THROUGH_WINDOW_NOTE}`)
     // EDHREC cluster 132 — the printed cast limits that bind this seat, and
     // the attack and block caps in force.
     + castLimitNote(gameState)
@@ -920,7 +929,7 @@ ${legacy
    - Like spells, an activated ability goes on the Stack and pauses your action queue — plan only one per decision cycle.
 6. **Hand activations**: Some cards in your hand have cycling, typecycling, channel, or transmute abilities. The section "CARDS YOU CAN CYCLE" above lists every one. Use \`CYCLE_CARD\` with that card's \`cardId\`: it pays the listed ability costs and resolves that ability, without casting the card. Cycling draws a card, typecycling searches for the stated land type, and channel uses its printed effect. Transmute searches for a card with exactly the same mana value and is sorcery-speed; cycling and channel are instant-speed.
    - Like an activated ability, cycling goes on the Stack and pauses your action queue — plan only one per decision cycle.
-7. **Passing**: When you have completed all actions for the current phase, you must include a 'PASS_PHASE' action as your final action.
+7. **Passing**: When you have completed all actions for the current phase, you must include a 'PASS_PHASE' action as your final action. Add "until": "endOfTurn" to it only when you are finished for the whole turn (see WHAT YOU MAY DO RIGHT NOW).
 
 =========================
 OUTPUT FORMAT (STRICT JSON)
@@ -1604,16 +1613,28 @@ export const RESPONSE_ACTION_TYPES = new Set([
 // rather than a formality — so passing the policy in from a seat's own turn
 // (3A does, at the one site where its own guard has already said no) can
 // never silently downgrade it.
+//
+// 0.51.0 — and `'llm-relevant'` (the default for a seat with a model): the
+// model only in a window that concerns the seat (services/aiTurnSkip.js
+// `responseWindowRelevant` — it is attacked or targeted, a sweeper is
+// coming, it holds an answer to the stack, the end step before its turn);
+// the practice actor everywhere else. Enforced here as well, for the same
+// reason as above. A reply that sits the seat out for the rest of the turn
+// (`{"type": "PASS_PHASE", "until": "endOfTurn"}`) is not a response action
+// and is filtered like any pass; it comes back as `passThrough` so the table
+// can honour it.
 export const queryAiResponse = async (apiKey, gameState, personality, options = {}) => {
-  const practiceAnswers = options.responsePolicy === 'practice-for-responses' &&
-    gameState?.activePlayer !== 'ai';
-  if (getAiConfig(options.seat ?? 'ai')?.provider === 'practice' || practiceAnswers) {
-    return generateDummyResponse(gameState);
-  }
+  if (getAiConfig(options.seat ?? 'ai')?.provider === 'practice') return generateDummyResponse(gameState);
+  const practiceAnswers = (options.responsePolicy === 'practice-for-responses' &&
+    gameState?.activePlayer !== 'ai') ||
+    (options.responsePolicy === 'llm-relevant' && !responseWindowRelevant(gameState));
+  if (practiceAnswers) return generateDummyResponse(gameState);
   const res = await queryGeminiAi(apiKey, gameState, personality, options);
+  const passThrough = (res.actions || []).some(a => a?.type === 'PASS_PHASE' && a.until === 'endOfTurn') ? 'endOfTurn' : null;
   return {
     ...res,
-    actions: (res.actions || []).filter(a => a && RESPONSE_ACTION_TYPES.has(a.type))
+    actions: (res.actions || []).filter(a => a && RESPONSE_ACTION_TYPES.has(a.type)),
+    ...(passThrough ? { passThrough } : {})
   };
 };
 

@@ -1,0 +1,23 @@
+{
+ "name": "ai-pass-through",
+ "note": "0.51.0 — the AI's own turn with nothing to do: the seat holds a seven-mana Meteor Golem with two Mountains up, no land to play, and a summoning-sick Dragonspeaker Shaman. Its first main phase, its declare-attackers step and its second main phase are answered by the table (an 'ai-skip' of kind 'idle' each) with no thinking beat and no decision asked. scripts/drive-ai-pass-through.mjs loads this board and its variations: a cycler and a flashback card that ARE asked, and a model-style pass-through that sits the rest of the turn out.",
+ "turn": 4,
+ "phase": "main1",
+ "activePlayer": "ai",
+ "priority": "ai",
+ "passedInSuccession": 0,
+ "hasPlayedLandThisTurn": true,
+ "landsPlayedThisTurn": 1,
+ "player": {
+  "life": 40,
+  "battlefield": ["Bastion Protector", "Plains", "Plains"],
+  "hand": [],
+  "library": ["Plains", "Plains", "Plains", "Plains"]
+ },
+ "ai": {
+  "life": 40,
+  "battlefield": ["Mountain", "Mountain", { "name": "Dragonspeaker Shaman", "summoningSickness": true }],
+  "hand": ["Meteor Golem"],
+  "library": ["Meteor Golem", "Meteor Golem", "Meteor Golem", "Meteor Golem"]
+ }
+}

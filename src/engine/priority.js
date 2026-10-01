@@ -286,6 +286,21 @@ const canPay = (state, side, cost, sources, spell = null, ability = null, source
 };
 
 /**
+ * 0.51.0 — `canPay` for a caller outside this module: `side`'s pool plus its
+ * untapped permanents (and a tapped one whose mana was pre-floated, the same
+ * list `respondableOptions` builds), narrowed for an ability that taps its
+ * own source. Still the ONE affordability path (architecture rule 2) — the
+ * solver reads convoke, delve and improvise when it is handed the spell.
+ * engine/turnIdle.js prices the plays `respondableOptions` does not walk
+ * (an exile or graveyard cast, a cycling cost, an evoke cost) through it.
+ */
+export const seatCanPay = (state, side, cost, spell = null, ability = null, source = null) => {
+  const field = state?.[zoneKey(asSeat(side, 'ai'), 'Battlefield')] || [];
+  const untapped = field.filter(c => !c.tapped || Object.values(c.floatingFrom || {}).some(v => v > 0));
+  return canPay(state, side, cost, ability ? manaSourcesFor(untapped, ability, source) : untapped, spell, ability, source);
+};
+
+/**
  * 0.4.1 X3 — does this card have a KNOWN targeting spec that rules out every
  * legal target right now? Only the shapes `getEffectTargetSpec` can read
  * (chiefly "destroy/exile target <type>") get a spec at all; anything the
