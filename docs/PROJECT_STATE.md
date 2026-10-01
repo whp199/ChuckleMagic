@@ -1,5 +1,25 @@
 # ChuckleMagic — Project State
 
+**Release 0.51.0 — Peeks and Pauses (2026-10-01).** [The release
+notes](milestones/peeks-and-pauses-0510.md): a UI/UX and QOL release with
+no new rules clusters — a one-row combat bar with one primary action per
+step and Space/Escape shortcuts; a View battlefield peek from every choice
+dialog; the hover zoom in every dialog, and a guard so it never sticks;
+stops on any step of an opponent's turn; AI seats that pass windows they
+have nothing to do in without a model call, behind a poker face that keeps
+their timing and log identical to a real decision; keyword, summoning
+sickness and live P/T indicators on battlefield creatures; lanes that fit
+their board; and a header that fits. Validation: 14,018 passing tests
+plus one expected failure across 795 files. Every new browser flow
+passes, and the four-seat Practice games passed with zero stalls or
+validator refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. All four coverage comparisons are unchanged:
+the fixed top 1,000 has 988/1,000 executable buckets and
+1,808/1,822 served rows; the top 3,000 has 2,663/3,000 and
+5,259/5,911; the presets 546/553 and 986/993; the supplied corpus
+298/310 and 547/584. Publication status is in
+release/STATUS-0.51.0.md. Next: clusters 239–243 toward 0.52.0.
+
 **Release 0.50.0 — Emblems and Evidence (2026-10-01).** [The release
 notes](milestones/emblems-and-evidence-0500.md): clusters 234 (emblem
 triggers), 235 (emblem statics), 236 (saddle), 237 (suspect) and 238
@@ -4789,8 +4809,11 @@ Fireshrieker (in deck A) does not reproduce it today.
 COMBAT IS DRIVEN BY CONTROLS, NOT BY PASSING PRIORITY.** Declare-blockers
 does not auto-advance while attackers exist — the defender must get the
 window — so a drive that only calls `nextStep`/`pass` sits there and
-looks like an engine hang. The controls are **AI Declare Blockers** then
-**Resolve Damage & Clash**. Driven properly, Kotis' whole chain runs in
+looks like an engine hang. The controls were **AI Declare Blockers** then
+**Resolve Damage & Clash**; since 0.51.0 AI seats declare blockers on their
+own and the combat bar's primary action (`__chuckle.do.combat()`, or
+`confirmBlocks()` / `aiBlocks(seat)`) moves combat on — read
+`[data-cm-combat-primary]` rather than button text. Driven properly, Kotis' whole chain runs in
 the UI: attack → 2 damage → trigger → two cards exiled and stamped →
 CAST FREE out of the AI's exile onto the player's battlefield.
 

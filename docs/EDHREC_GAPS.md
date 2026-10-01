@@ -1,6 +1,8 @@
 # EDHREC gap audit
 
-The latest [0.50.0 audit](milestones/emblems-and-evidence-0500.md) covers
+0.51.0 ([Peeks and Pauses](milestones/peeks-and-pauses-0510.md)) is a
+table and interface release with no new clusters; the coverage numbers
+below are unchanged by it. The latest [0.50.0 audit](milestones/emblems-and-evidence-0500.md) covers
 clusters 234–238: planeswalker emblems' triggers and statics, saddle, suspect
 and collect evidence. The fixed top 1,000 is unchanged at 1,808/1,822 served
 rows and 988/1,000 executable buckets; twelve cards still have unserved rows.

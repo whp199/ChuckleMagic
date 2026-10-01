@@ -10,11 +10,18 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.50.0 — Emblems and Evidence** adds planeswalker emblems'
-triggers and statics, saddle, suspect and collect evidence. It also fixes
-Wrenn and Seven lifting the hand limit before her ultimate, a mass return to
-hand that returned only one card, and the practice AI growing its opponents'
-creatures ([release notes](docs/milestones/emblems-and-evidence-0500.md)).
+Version **0.51.0 — Peeks and Pauses** is about the table itself: combat in
+one row with one obvious next step, a **View battlefield** peek from every
+choice, the hover zoom in every dialog (and never stuck), stops on any step
+of an opponent's turn, keyword and summoning-sickness icons with live power
+and toughness on the battlefield, boards that fit their lanes, and AI seats
+that skip the model call when they have nothing to do — with a poker face,
+so how fast they pass never gives their hand away
+([release notes](docs/milestones/peeks-and-pauses-0510.md)).
+
+Version 0.50.0 — Emblems and Evidence brought planeswalker emblems'
+triggers and statics, saddle, suspect and collect evidence
+([release notes](docs/milestones/emblems-and-evidence-0500.md)).
 
 Version 0.49.0 — Roles and Raceways brought a planeswalker's −X abilities,
 Role tokens, exhaust, speed, ravenous and training
@@ -24,16 +31,11 @@ Version 0.48.0 — Levels and Bargains brought job select, backup, level up,
 bargain, and the removal that exiles a creature if it would die this turn
 ([release notes](docs/milestones/levels-and-bargains-0480.md)).
 
-Version 0.47.0 — Bonds and Bites brought reconfigure, modular's counters,
-devour, disturb and soulbond, and made your own attached Equipment's
-abilities usable from the table
-([release notes](docs/milestones/bonds-and-bites-0470.md)).
-
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.50.0 includes Commander rules clusters 109–238, the card menu, the
-table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports and the
-in-app updater. See the [release notes](docs/milestones/emblems-and-evidence-0500.md).
+Version 0.51.0 includes Commander rules clusters 109–238, the card menu, the
+table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/peeks-and-pauses-0510.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
@@ -71,6 +73,17 @@ On first launch a setup wizard walks you through it. Your options:
   LM Studio (enable CORS in its server settings).
 
 Your key is stored only on your computer and is sent only to the provider you chose.
+
+**Fewer requests (0.51.0).** An AI seat no longer asks its model when it
+has nothing it could do — no land, no castable spell, no usable ability,
+nothing able to attack — and by default it is asked in response windows only
+when they concern it (it is targeted or attacked, a sweeper is coming, it
+holds a counter, or it is the end step before its turn). A model can also
+say it is done for the turn. **Settings & Judge → Response windows → every
+window** restores the old behaviour. The **AI poker face** setting (on by
+default) makes a seat that passes without asking its model pause and show
+"thinking" just as long as a real decision would, so its speed never reveals
+whether it holds an answer; turn it off for faster AI turns.
 
 ### 3. Set up the match
 
@@ -115,6 +128,29 @@ on the right.
 
 - Double-click cards in hand to play them; mana is auto-tapped when you cast —
   including Signets, karoo lands, and other multi-color sources.
+- **Combat is one bar** (0.51.0) between the lanes: it says whose combat it
+  is and offers one main action for the step — **Attack (n)** / **No
+  attacks**, **Confirm Blocks**, **Pass to Damage**. In your declaration or
+  block window, double-click a creature to mark it as an attacker or arm it
+  as a blocker, then click the attacker it blocks.
+- **Keyboard**: **Space** presses the combat bar's main action, or Next Step
+  / Pass Priority; **Escape** cancels an armed blocker or closes a browser or
+  panel.
+- **View battlefield**: every choice — a sacrifice, a discard, a search, a
+  payment — has a **View battlefield** handle (or press **Space**). The
+  dialog steps aside with your picks kept, the candidates are ringed on the
+  board, and Space, Escape or **Back to choice** returns.
+- **Stops**: the pause button beside the phase ribbon sets where the game
+  waits for you, on your turn and on opponents' turns — say at an opponent's
+  upkeep or beginning of combat, to use a commander's {T} ability right
+  then. During an opponent's turn you can also click a step on the ribbon.
+  A stop pauses only when you could act there.
+- **Battlefield icons**: creatures show flying, reach, double strike, first
+  strike, deathtouch and trample, summoning sickness (or haste while it
+  matters), and their live power and toughness — green when raised, red when
+  lowered or damaged.
+- **Hover any card** — on the board, in a dialog, on the stack — for a large,
+  readable copy beside the pointer.
 - **Click a card** for what it can do right now (0.28.0): Play land, Cast,
   Cycling, Tap for mana, Attack in your declare attackers step, Block when
   you are attacked, and each activated ability with its cost. What it can't
@@ -127,7 +163,9 @@ on the right.
   in **Table Talk**. It is flavor only and has zero rules authority.
 - On a big monitor? **Ctrl+= / Ctrl+-** zoom the whole app; **F11** goes fullscreen.
 - The **phase ribbon** at the top shows every step — click a later step to skip
-  ahead, or hit **End Step** to fast-forward your turn.
+  ahead, or hit **End Step** to fast-forward your turn. Table speed,
+  Settings & Judge, Appearance & profile, Leave table and Concede are in the
+  **⋯** menu beside it.
 - Special lands do their thing: shock lands ask about the 2 life, Temples let
   you scry, surveil lands surveil, karoos bounce, check lands check.
 - A unified trigger bus fires ETB, landfall, upkeep, end-step, combat-damage,
