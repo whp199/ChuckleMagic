@@ -54,7 +54,7 @@ try{await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckle
       await cdp.evaluate(`window.__chuckle.do.choose(0);`);
       await cdp.until(`return !window.__chuckle.do.prompt()&&!window.__chuckle.state.stack.length;`,5000,'exile choice resolves');
       assert.deepEqual(await cdp.evaluate(`return window.__chuckle.state.playerExile.map(c=>!!c.castPermission);`),[true,false]);
-      await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='main2')return true;const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash'));if(s.currentPhase==='declareBlockers'&&b&&!b.disabled)b.click();else if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,30000,'Tectonic second main');
+      await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='main2')return true;const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(s.currentPhase==='declareBlockers'&&b&&!b.disabled)b.click();else if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,30000,'Tectonic second main');
       await cdp.evaluate(`window.__chuckle.do.playLand('Forest');`);
       await cdp.until(`return window.__chuckle.state.playerBattlefield.some(c=>c.name==='Forest');`,5000,'play exiled Forest');
       console.log('PASS: Tectonic attack announces exile mode, exiles two before choosing, permits exactly one, and plays the chosen land in main two.');

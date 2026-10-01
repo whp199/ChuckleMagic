@@ -19,7 +19,7 @@ try{
   await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(scenario)});`);
   await cdp.evaluate(`window.__chuckle.do.cast('Indomitable Might');`);await cdp.until(`return window.__chuckle.do.prompt()?.kind==='targeting';`,5000,'Aura target');
   await cdp.evaluate(`window.__chuckle.do.target('Opportunistic Dragon','player');`);await cdp.until(`return window.__chuckle.state.stack.length===1;`,5000,'flash Aura cast');await resolveStack();
-  await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage'));if(!b)throw new Error('Missing combat button');b.click();`);
+  await cdp.evaluate(`const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(!b)throw new Error('Missing combat button');b.click();`);
   await cdp.until(`return !!window.__chuckle.state.pendingResolutionChoice;`,5000,'assignment prompt');
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.ai3Life;`),40);await choice(index);
   await cdp.until(`return window.__chuckle.state.combatDamageComplete;`,5000,'combat completes');
@@ -28,7 +28,7 @@ try{
   console.log('PASS: Human casts Indomitable Might with flash after blocks, '+(index===0?'assigns seven damage to AI3':'assigns damage normally and kills the blocker')+', and still receives five blocker damage.');
  }
  await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify({...base,name:'might-double-strike',phase:'declareBlockers',blocksDeclared:true,blockTriggersFired:true,blocksDeclaredBy:{ai3:true},player:{...opp,battlefield:[{name:'Opportunistic Dragon',attacking:'ai3',blockedBy:['Steel Hellkite'],permanentKeywords:['Double strike']},{name,attachedToName:'Opportunistic Dragon',attachedToSeat:'player'}]},ai:opp,ai2:opp,ai3:{...opp,battlefield:['Steel Hellkite']}})});`);
- await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage'));b.click();`);await choice(0);
+ await cdp.evaluate(`const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');b.click();`);await choice(0);
  await cdp.until(`return !!window.__chuckle.state.pendingCombatDamage;`,5000,'first strike completed');
  assert.equal(await cdp.evaluate(`return window.__chuckle.state.ai3Life;`),33);
  await cdp.until(`const s=window.__chuckle.state;if(s.pendingResolutionChoice)return true;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`,15000,'second damage choice');

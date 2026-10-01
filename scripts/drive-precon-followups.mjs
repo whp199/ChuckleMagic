@@ -24,7 +24,7 @@ try{await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckle
   assert.deepEqual(await cdp.evaluate(`const s=window.__chuckle.state,c=s.playerBattlefield[0];return {colors:c.tempColors,power:c.power,toughness:c.toughness,mana:s.playerManaPool.U+s.playerManaPool.B,unblockable:c.unblockable};`),{colors:['U','B'],power:2,toughness:2,mana:0,unblockable:true});
   await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='declareAttackers')return true;if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,20000,'Keyrune attack phase');
   await cdp.evaluate(`window.__chuckle.do.attack('Dimir Keyrune','ai3');`);
-  await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='main2')return true;const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash'));if(s.currentPhase==='declareBlockers'&&b&&!b.disabled)b.click();else if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,30000,'Keyrune unblocked combat');
+  await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='main2')return true;const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(s.currentPhase==='declareBlockers'&&b&&!b.disabled)b.click();else if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,30000,'Keyrune unblocked combat');
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.ai3Life;`),38);
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.ai3Battlefield[0].name;`),'Bogardan Hellkite');
   console.log('PASS: Keyrune UI pays UB, resolves as blue/black Horror, and attacks through an opposing blocker for two.');
@@ -62,7 +62,7 @@ try{await openApp(cdp,storage);await cdp.evaluate(`return await window.__chuckle
   await cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.originalCard?.name==='Thunderhawk Gunship');`,5000,'flight trigger');
   assert.equal(await cdp.evaluate(`return !!window.__chuckle.state.playerBattlefield.find(c=>c.name==='Anger').flying;`),false);
   await cdp.until(`const s=window.__chuckle.state;if(s.playerBattlefield.find(c=>c.name==='Anger').flying)return true;if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,20000,'flight resolves');
-  await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='main2')return true;const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash'));if(s.currentPhase==='declareBlockers'&&b&&!b.disabled)b.click();else if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,30000,'flying attack combat');
+  await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='main2')return true;const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(s.currentPhase==='declareBlockers'&&b&&!b.disabled)b.click();else if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,30000,'flying attack combat');
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.ai3Life;`),32);
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.ai3Battlefield[0].name;`),'Earth-Cult Elemental');
   console.log('PASS: Gunship crews with a chosen creature, stacks its flying grant, and lets both attackers fly over a ground blocker.');

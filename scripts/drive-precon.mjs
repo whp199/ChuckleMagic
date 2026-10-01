@@ -70,9 +70,9 @@ try {
   await cdp.evaluate(`window.__chuckle.do.attack('Atarka, World Render', 'ai3');`);
   await cdp.until(`const s=window.__chuckle.state; if(s.currentPhase==='declareBlockers') return true; if(s.priorityPlayer==='player') window.__chuckle.do.pass(); return false;`, 20000, 'declare blockers');
   await cdp.until(`return window.__chuckle.state.blocksDeclared;`, 10000, 'AI blocks declared');
-  const damageButton = await cdp.evaluate(`return [...document.querySelectorAll('button')].some(b => b.innerText.includes('Resolve Damage & Clash'));`);
+  const damageButton = await cdp.evaluate(`return !!document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');`);
   assert.ok(damageButton);
-  await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash')); b.click();`);
+  await cdp.evaluate(`const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary'); b.click();`);
   await cdp.until(`return !!window.__chuckle.state.pendingCombatDamage;`, 10000, 'first-strike priority window');
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.ai3Life;`), 34);
   await cdp.evaluate(`window.__chuckle.do.passUntilResolved();`);
@@ -320,7 +320,7 @@ try {
   await cdp.evaluate(`window.__chuckle.do.passUntilResolved();`);
   await cdp.until(`return window.__chuckle.state.ai3Life===37;`, 20000, 'Guiltfeeder drain');
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.currentPhase;`), 'declareBlockers');
-  await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash')); b.click();`);
+  await cdp.evaluate(`const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary'); b.click();`);
   await cdp.until(`return window.__chuckle.state.combatDamageComplete;`, 10000, 'Guiltfeeder zero-power combat damage');
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.ai3Life;`), 37);
   console.log('PASS: Guiltfeeder UI stacks and resolves its unblocked trigger during declare blockers, before its zero combat damage.');
@@ -1002,7 +1002,7 @@ try {
   await cdp.until(`return window.__chuckle.state.playerBattlefield.some(c=>c.name==='Savage Ventmaw');`,10000,'Ventmaw scenario');
   await cdp.evaluate(`window.__chuckle.do.attack('Savage Ventmaw','ai3');`);
   await cdp.until(`const s=window.__chuckle.state;if(s.playerManaPool.R===3&&s.playerManaPool.G===3)return true;if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,20000,'Ventmaw attack mana');
-  await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='main2')return true;const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash'));if(s.currentPhase==='declareBlockers'&&b&&!b.disabled)b.click();else if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,30000,'Ventmaw second main phase');
+  await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='main2')return true;const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(s.currentPhase==='declareBlockers'&&b&&!b.disabled)b.click();else if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,30000,'Ventmaw second main phase');
   assert.equal(await cdp.evaluate(`const p=window.__chuckle.state.playerManaPool;return p.R+p.G;`),6);
   const ventmawSaved=await cdp.evaluate(`return window.__chuckle.do.save();`);
   await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(ventmawSaved)});`);
@@ -1044,7 +1044,7 @@ try {
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.stack.length;`),0);
   await cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Cancel').click();`);
   await cdp.until(`return window.__chuckle.do.prompt()?.kind!=='manaPayment';`,5000,'Close unpayable activation');
-  await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='main2')return true;const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash'));if(s.currentPhase==='declareBlockers'&&b&&!b.disabled)b.click();else if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,30000,'Klauth second main');
+  await cdp.until(`const s=window.__chuckle.state;if(s.currentPhase==='main2')return true;const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(s.currentPhase==='declareBlockers'&&b&&!b.disabled)b.click();else if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,30000,'Klauth second main');
   await cdp.evaluate(`window.__chuckle.do.cast('Explore');`);
   await cdp.until(`const s=window.__chuckle.state;return s.stack.some(i=>i.card.name==='Explore')||s.playerGraveyard.some(c=>c.name==='Explore');`,5000,'Klauth pays spell');
   await cdp.evaluate(`window.__chuckle.do.passUntilResolved();`);
@@ -1125,7 +1125,7 @@ try {
   const wharfScenario={...vrondiss,name:'wharf-optional-loot',phase:'declareBlockers',player:{battlefield:[{name:'Wharf Infiltrator',attacking:'ai3'}],hand:['Forest'],library:['Phyrexian Rager','Swamp'],mana:{C:2}},ai:wharfOpp,ai2:wharfOpp,ai3:wharfOpp};
   await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(wharfScenario)});`);
   await cdp.until(`return window.__chuckle.state.playerBattlefield.some(c=>c.name==='Wharf Infiltrator');`,10000,'Wharf scenario');
-  await cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash'));if(b&&!b.disabled){b.click();return true;}return false;`,5000,'Wharf combat damage');
+  await cdp.until(`const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(b&&!b.disabled){b.click();return true;}return false;`,5000,'Wharf combat damage');
   await cdp.until(`const s=window.__chuckle.state;if(window.__chuckle.do.prompt()?.kind==='chooseOne')return true;if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,20000,'Wharf optional draw');
   await cdp.evaluate(`window.__chuckle.do.choose(0);`);
   await cdp.until(`return !!window.__chuckle.state.pendingDiscardRequest;`,5000,'Wharf discard after draw');
@@ -1138,7 +1138,7 @@ try {
   const wharfEmptyScenario={...wharfScenario,name:'wharf-discard-before-deck-loss',player:{battlefield:[{name:'Wharf Infiltrator',attacking:'ai3'},'The Golden Throne'],hand:['Forest','Swamp'],library:[]}};
   await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(wharfEmptyScenario)});`);
   await cdp.until(`return window.__chuckle.state.playerBattlefield.some(c=>c.name==='The Golden Throne');`,10000,'Wharf failed draw scenario');
-  await cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash'));if(b&&!b.disabled){b.click();return true;}return false;`,5000,'Wharf second combat damage');
+  await cdp.until(`const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(b&&!b.disabled){b.click();return true;}return false;`,5000,'Wharf second combat damage');
   await cdp.until(`const s=window.__chuckle.state;if(window.__chuckle.do.prompt()?.kind==='chooseOne')return true;if(s.priorityPlayer==='player')window.__chuckle.do.pass();return false;`,20000,'Wharf empty-library choice');
   await cdp.evaluate(`window.__chuckle.do.choose(0);`);
   await cdp.until(`return !!window.__chuckle.state.pendingDiscardRequest;`,5000,'Wharf still must discard');
@@ -1252,7 +1252,7 @@ try {
     const graziScenario={...vrondiss,name:'grazilaxx-bounce-'+bounce,phase:'declareBlockers',player:{battlefield:['Grazilaxx, Illithid Scholar',{name:'Anger',attacking:'ai3',blockedBy:['Bogardan Hellkite']}],library:['Forest','Swamp']},ai:graziOpp,ai2:graziOpp,ai3:{...graziOpp,battlefield:['Bogardan Hellkite']}};
     await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(graziScenario)});`);
     await cdp.until(`return window.__chuckle.state.playerBattlefield.some(c=>c.name==='Grazilaxx, Illithid Scholar');`,10000,'Grazilaxx scenario');
-    await cdp.until(`const s=window.__chuckle.state;if(window.__chuckle.do.prompt()?.kind==='mayGate')return true;const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash'));if(b&&!b.disabled)b.click();else if(s.priorityPlayer==='player'&&s.stack.length)window.__chuckle.do.pass();return false;`,20000,'Grazilaxx blocked-creature choice');
+    await cdp.until(`const s=window.__chuckle.state;if(window.__chuckle.do.prompt()?.kind==='mayGate')return true;const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(b&&!b.disabled)b.click();else if(s.priorityPlayer==='player'&&s.stack.length)window.__chuckle.do.pass();return false;`,20000,'Grazilaxx blocked-creature choice');
     assert.equal(await cdp.evaluate(`return window.__chuckle.state.ai3Life;`),40);
     await cdp.evaluate(`window.__chuckle.do.chooseModes(${bounce?0:1});`);
     await cdp.until(`return window.__chuckle.do.prompt()?.kind!=='mayGate';`,5000,'Grazilaxx bounce answered');
@@ -1262,7 +1262,7 @@ try {
   const graziDrawScenario={...vrondiss,name:'grazilaxx-draw-batch',phase:'declareBlockers',player:{battlefield:['Grazilaxx, Illithid Scholar',{name:'Anger',attacking:'ai3'},{name:'Phyrexian Rager',attacking:'ai3'}],library:['Forest','Swamp']},ai:graziOpp,ai2:graziOpp,ai3:graziOpp};
   await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(graziDrawScenario)});`);
   await cdp.until(`return window.__chuckle.state.playerBattlefield.some(c=>c.name==='Phyrexian Rager');`,10000,'Grazilaxx damage scenario');
-  await cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash'));if(b&&!b.disabled){b.click();return true;}return false;`,5000,'Grazilaxx combat damage');
+  await cdp.until(`const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(b&&!b.disabled){b.click();return true;}return false;`,5000,'Grazilaxx combat damage');
   await cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.originalCard?.name==='Grazilaxx, Illithid Scholar');`,10000,'Grazilaxx counterable draw');
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.playerHand.length;`),0);
   assert.equal(await cdp.evaluate(`return window.__chuckle.state.stack.length;`),1);

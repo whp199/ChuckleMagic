@@ -75,7 +75,7 @@ try{
  await cdp.evaluate('window.__chuckle.do.holdAi(false);');
  await walk("s.currentPhase==='declareBlockers'&&s.ai2Battlefield.some(c=>c.attacking)",'the Dragon attacks',60000);
  // The human has no creatures: confirm no blocks.
- await cdp.until("const b=[...document.querySelectorAll('button')].find(b=>/Confirm Blocks|No Blocks|Declare Blockers|Resolve Damage/i.test(b.textContent)&&!b.disabled);if(!b)return false;b.click();return true;",10000,'the no-blocks button');
+ await cdp.until("if(document.querySelector('[data-cm-combat-bar]')?.dataset.cmCombatPrimary!=='confirmBlocks')return false;window.__chuckle.do.confirmBlocks();return true;",10000,'the no-blocks button');
  await walk("(s.ai2Battlefield||[]).filter(c=>c.name==='Treasure Token').length>=2&&!s.stack.length",'the Treasures',90000);
  await cdp.evaluate('window.__chuckle.do.holdAi(true);');
  s=await raw();

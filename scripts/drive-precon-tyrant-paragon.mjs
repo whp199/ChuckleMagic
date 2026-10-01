@@ -13,7 +13,7 @@ try {
   {
     const scenario={...base,name:'tyrant-steal',phase:'declareBlockers',player:{...opp,battlefield:[{name:'Hellkite Tyrant',attacking:'ai3'}]},ai:{...opp,battlefield:['Sol Ring']},ai2:opp,ai3:{...opp,battlefield:['Sol Ring','Arcane Signet','Black Market']}};
     await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(scenario)});`);
-    await cdp.until(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage & Clash'));if(b&&!b.disabled){b.click();return true;}return false;`,5000,'combat damage');
+    await cdp.until(`const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(b&&!b.disabled){b.click();return true;}return false;`,5000,'combat damage');
     await cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.ability?.effects?.[0]?.kind==='gainDamagedPlayerArtifacts');`,5000,'Tyrant trigger');
     assert.equal(await cdp.evaluate(`return window.__chuckle.state.ai3Battlefield.length;`),3);
     await cdp.until(`const s=window.__chuckle.state;if(s.playerBattlefield.length===3)return true;if(s.priorityPlayer==='player'&&s.stack.length)window.__chuckle.do.pass();return false;`,20000,'artifact theft');

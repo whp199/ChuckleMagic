@@ -9,7 +9,7 @@ const cdp=await connect(),opp={library:['Forest','Swamp','Island']};
 const scenario=(attacker,blockers,extra={})=>({...base,name:'combat-distribution',phase:'declareBlockers',blocksDeclared:true,blockTriggersFired:true,
  player:{...opp,battlefield:[{name:attacker,attacking:'ai3',blockedBy:blockers,...extra}]},ai:opp,ai2:opp,ai3:{...opp,battlefield:blockers}});
 const openDamage=async()=>{
- await cdp.evaluate(`const b=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Resolve Damage & Clash'));if(!b)throw new Error('No damage button');b.click();`);
+ await cdp.evaluate(`const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(!b)throw new Error('No damage button');b.click();`);
  await cdp.until(`return window.__chuckle.state.pendingResolutionChoice?.kind==='damage';`,10000,'damage allocation picker');
 };
 const setAmount=async(name,amount)=>{

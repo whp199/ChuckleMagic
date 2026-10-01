@@ -153,7 +153,7 @@ try {
   assert.equal(s.playerBattlefield.find(c => c.name === 'Mask of Memory').attachedToName, 'Valley Floodcaller');
   assert.equal(s.playerBattlefield.find(c => c.name === 'Valley Floodcaller').attacking, true);
   // The attacking human's own control for the damage step.
-  await clickButton('/^Resolve Damage & Clash/');
+  await cdp.evaluate('window.__chuckle.do.combat();');
   await cdp.until(`const p=window.__chuckle.do.prompt();return !!p&&p.kind==='chooseOne'&&p.source==='Mask of Memory';`, 30000, 'the loot dialog');
   s = await state();
   assert.equal(s.aiLife, 38, 'the host connected for 2');

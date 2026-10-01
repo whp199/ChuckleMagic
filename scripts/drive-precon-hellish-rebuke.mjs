@@ -13,7 +13,7 @@ const cast=async spell=>{
  await cdp.evaluate(`window.__chuckle.do.cast(${JSON.stringify(spell)});`);await cdp.until(`return window.__chuckle.state.stack.some(i=>i.card.name===${JSON.stringify(spell)});`,5000,'instant cast');await resolveAll();
 };
 const combat=async()=>{
- await cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.innerText.includes('Resolve Damage'));if(!b||b.disabled)throw new Error('Combat button unavailable');b.click();`);
+ await cdp.evaluate(`const b=document.querySelector('[data-cm-combat-primary=passToDamage] .combat-bar__btn--primary,[data-cm-combat-primary=resolveDamage] .combat-bar__btn--primary');if(!b||b.disabled)throw new Error('Combat button unavailable');b.click();`);
  await cdp.until(`return window.__chuckle.state.combatDamageComplete;`,5000,'combat damage');
 };
 try{

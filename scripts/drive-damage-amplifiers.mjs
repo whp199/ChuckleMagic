@@ -3,7 +3,7 @@
 // opponent through the resolution decision, hits for 5 under Torbran, for 6
 // under Solphim and for 8 under both; under Bloodletter of Aclazotz on the
 // human's turn a 3-damage Bolt costs the opponent 6 life and, at two seats, an
-// unblocked Grizzly Bears costs it 4 through "Resolve Damage & Clash"; a Bolt
+// unblocked Grizzly Bears costs it 4 through the combat bar's damage pass; a Bolt
 // cast on the opponent's own turn (with its creature spell on the stack)
 // costs it 3, the doubling being the human's turn only.
 //
@@ -90,7 +90,7 @@ try {
   await load({ ...twoSeats, phase: 'declareBlockers', blocksDeclared: true,
     ...player({ battlefield: [...base.player.battlefield, 'Bloodletter of Aclazotz', { name: 'Grizzly Bears', attacking: true, tapped: true }] }),
     ...ai({ battlefield: [] }) });
-  await clickButton('/^Resolve Damage & Clash/');
+  await cdp.evaluate('window.__chuckle.do.combat();');
   await progress(`s.aiLife<40&&!s.stack.length`, 'the combat damage', 30000);
   s = await state();
   assert.equal(s.aiLife, 36, 'the 2-power attacker cost 4 life');
