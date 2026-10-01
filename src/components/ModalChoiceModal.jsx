@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Layers, Check } from 'lucide-react';
+import CardHover from './CardHover';
 
 /**
  * Pick the mode(s) of a modal spell — "Choose one —" and its bullets.
@@ -12,10 +13,16 @@ import { Layers, Check } from 'lucide-react';
  * more" is a minimum of one, not "choose all of them", and Akroma's Will's
  * "you may choose both instead" is permission rather than obligation — taking
  * either as an exact count locks the player out of resolving at all.
+ *
+ * 0.51.0 — `modeCards`, when given, is the card behind each mode (index for
+ * index, null for a mode that is only words): a cascade or discover hit, a
+ * Leyline in the opening hand, a creature to devour. Its row drives the hover
+ * preview, so the card can be read before it is chosen.
  */
 export default function ModalChoiceModal({
   isOpen, sourceCardName = '', modes = [], min = 1, max = 1, onComplete,
-  searchable = false, choiceLabel = 'mode', onCancel = null, confirmLabel = 'Resolve', choiceNote = null
+  searchable = false, choiceLabel = 'mode', onCancel = null, confirmLabel = 'Resolve', choiceNote = null,
+  modeCards = null
 }) {
   const [selected, setSelected] = useState([]);
   const [query, setQuery] = useState('');
@@ -94,7 +101,9 @@ export default function ModalChoiceModal({
             if (searchable && !String(text).toLowerCase().includes(query.trim().toLowerCase())) return null;
             const on = selected.includes(i);
             return (
-              <button
+              <CardHover
+                as="button"
+                card={modeCards?.[i] || null}
                 key={i}
                 aria-pressed={on}
                 onClick={() => toggle(i)}
@@ -116,7 +125,7 @@ export default function ModalChoiceModal({
                   {on && <Check size={12} />}
                 </span>
                 {text}
-              </button>
+              </CardHover>
             );
           })}
         </div>

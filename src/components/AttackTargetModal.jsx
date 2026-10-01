@@ -1,5 +1,6 @@
 import { Swords, User, X } from 'lucide-react';
 import { loyaltyOf } from '../engine/planeswalkers';
+import CardHover from './CardHover';
 
 /**
  * Whom does this creature attack? (CR 508.1b, 903.2 — Commander's default is
@@ -102,7 +103,7 @@ export default function AttackTargetModal({
               {r.canAttackPlayer !== false && row(r.seat, r.name, r.sub, <User size={16} style={{ color: '#fb7185' }} />,
                 () => onChoose({ defender: r.seat, walkerId: null }))}
               {(r.walkers || []).map(w =>
-                row(w.instanceId, w.name, `Planeswalker · ${loyaltyOf(w)} loyalty${r.walkerTax > 0 ? ` · attacking costs {${r.walkerTax}}` : ''}`,
+                row(w.instanceId, <CardHover card={w} className="cm-hover-name" />, `Planeswalker · ${loyaltyOf(w)} loyalty${r.walkerTax > 0 ? ` · attacking costs {${r.walkerTax}}` : ''}`,
                   <Swords size={16} style={{ color: '#fb7185' }} />,
                   () => onChoose({ defender: r.seat, walkerId: w.instanceId }),
                   rows.length > 1))}

@@ -2,6 +2,7 @@ import { RING_ABILITY_TEXT } from '../engine/theRing';
 // EDHREC cluster 131 — the Ring's level and the abilities its Ring-bearer has.
 const ringTitle = e => `The Ring tempted this seat ${e.tempted || 0} time(s). ${[1,2,3,4].filter(n => n <= (e.tempted || 0)).map(n => RING_ABILITY_TEXT[n]).join(' ')}`;
 import React from 'react';
+import CardHover from './CardHover';
 
 // 5A (the four-seat series, plan §10.2) — THE SCOREBOARD, one row per seat.
 //
@@ -176,11 +177,11 @@ export default function PodScoreboard({ rows = [], pod = false, matrix = null, p
           <div style={{ display: 'grid', gridTemplateColumns: `minmax(64px, 1fr) repeat(${columns.length}, 28px)`, gap: '2px 4px', alignItems: 'center' }}>
             <span />
             {columns.map(col => (
-              <span key={col.commanderId} title={`${col.name || 'commander'} (${col.short})`} style={{ display: 'flex', justifyContent: 'center' }}>
+              <CardHover as="span" card={col.card || null} key={col.commanderId} title={`${col.name || 'commander'} (${col.short})`} style={{ display: 'flex', justifyContent: 'center' }}>
                 {col.imageUrl
                   ? <img src={col.imageUrl} alt={col.name || ''} style={{ width: '18px', height: '18px', borderRadius: '4px', objectFit: 'cover', objectPosition: 'center 20%', border: `1px solid ${col.color}88` }} />
                   : <span style={{ width: '18px', height: '18px', borderRadius: '4px', background: `${col.color}44`, border: `1px solid ${col.color}88`, fontSize: '0.5rem', color: col.color, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900 }}>{(col.short || '?').slice(0, 1)}</span>}
-              </span>
+              </CardHover>
             ))}
             {liveRows.map(row => (
               <React.Fragment key={row.id}>

@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {defaultDamageDivision,validDamageDivision} from '../engine/damageDivision';
+import CardHover from './CardHover';
 
 // EDHREC cluster 110 — `noun` names the currency ("damage", "+1/+1 counter")
 // and `atMost` lets the total fall short of `amount` ("any number of
@@ -14,7 +15,7 @@ export default function DamageDivisionModal({sourceName,targets,amount,onComplet
    <h2 id="damage-division-title">{sourceName} — {counters?`move ${atMost?'up to ':''}${amount} ${noun}${amount===1?'':'s'}`:`divide ${amount} damage`}</h2>
    <p>{counters?`Give at least 1 ${noun} to each chosen creature${atMost?'; the rest stay where they are':''}.`:'Assign at least 1 damage to each chosen target.'} These amounts are fixed before players respond.</p>
    {targets.map(target=><label key={target.targetId} style={{display:'flex',justifyContent:'space-between',gap:16,alignItems:'center',padding:'12px 0',borderTop:'1px solid #334155'}}>
-    <span>{target.name}</span>
+    <span><CardHover card={target.card || null} className={target.card ? 'cm-hover-name' : undefined}>{target.name}</CardHover></span>
     <input type="number" min={1} max={amount} step={1} aria-label={`${counters?'Counters':'Damage'} to ${target.name}`} data-divide-target={target.targetId}
      value={answers.find(a=>a.targetId===target.targetId).amount}
      onChange={e=>setAnswers(prev=>prev.map(a=>a.targetId===target.targetId?{...a,amount:Number(e.target.value)}:a))}

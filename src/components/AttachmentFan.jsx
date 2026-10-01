@@ -1,4 +1,5 @@
 import CardWidget from './CardWidget';
+import { hoverSourceProps } from './hoverGuard';
 
 // 0.7.21 ZI — what is attached to a permanent, shown ON the permanent.
 //
@@ -41,6 +42,7 @@ export default function AttachmentFan({
                 onTarget(aura, sideOf(aura));
               }
             }}
+            {...hoverSourceProps(aura)}
             onMouseEnter={() => onHover(aura)}
             onMouseLeave={() => onHover(null)}
             style={{
@@ -76,6 +78,7 @@ export default function AttachmentFan({
                 onTarget(aura, sideOf(aura));
               }
             }}
+            {...hoverSourceProps(aura)}
             onMouseEnter={() => onHover(aura)}
             onMouseLeave={() => onHover(null)}
             title={`${aura.name} (attached to ${host.name})`}

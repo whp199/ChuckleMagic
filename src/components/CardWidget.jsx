@@ -8,6 +8,8 @@ import CardActionMenu from './CardActionMenu';
 import { cardMenuModel } from './cardMenuModel';
 import { isRingBearer } from '../engine/theRing';
 import KeywordBadges from './KeywordBadges';
+import { useHoverPreview } from './hoverPreview';
+import { hoverSourceProps } from './hoverGuard';
 
 // 0.28.0 — the one open card menu: opening another closes this one.
 let closeOpenMenu = null;
@@ -59,6 +61,12 @@ export default function CardWidget({
   // click of the very gesture that opened it (see the menu's onClickCapture).
   const menuOpenedAtRef = useRef(0);
   const containerRef = useRef(null);
+  // 0.51.0 — the hover zoom works wherever the card is drawn: no `onHover`
+  // (undefined) means the table's own setter, from HoverPreviewContext, so a
+  // dialog that renders a CardWidget gets the preview without threading a
+  // prop (the cleanup discard had none). An explicit null or false opts out.
+  const hoverFromContext = useHoverPreview();
+  const hover = onHover === undefined ? hoverFromContext : (onHover || null);
 
   const activeImage = flipped && backImageUrl ? backImageUrl : imageUrl;
   // 0.7.12 — `rulesText` is the FRONT face only now (services/scryfall.js), so
@@ -154,13 +162,16 @@ export default function CardWidget({
   return (
     <div 
       className="mtg-card-container" 
+      // 0.51.0 — the hover source's tag (hoverGuard.js): the preview clears
+      // itself once no tagged element for this card is under the pointer.
+      {...(hover ? hoverSourceProps(card) : null)}
       // 0.7.6 V0 — nothing inside a card may start a NATIVE drag; the S8
       // pointer drag owns the gesture. draggable={false} on the art covers
       // the common case, this covers anything else the frame ever holds.
       onDragStart={(e) => e.preventDefault()}
       style={{ width: '130px', height: '182px', position: 'relative' }}
-      onMouseEnter={() => onHover && onHover({ ...card, activeFaceFlipped: flipped })}
-      onMouseLeave={() => onHover && onHover(null)}
+      onMouseEnter={() => hover && hover({ ...card, activeFaceFlipped: flipped })}
+      onMouseLeave={() => hover && hover(null)}
       ref={containerRef}
       onClick={() => {
         if (!canInteract || !showActionsMenu) return;
@@ -518,7 +529,7 @@ export default function CardWidget({
           zone={zone}
           onRun={runItem}
           onClose={closeMenu}
-          onPointerEnter={() => onHover && onHover(null)}
+          onPointerEnter={() => hover && hover(null)}
           openedAtRef={menuOpenedAtRef}
         />
       )}

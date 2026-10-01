@@ -188,6 +188,9 @@ import AttackLines from './AttackLines';
 import StackTargetLines from './StackTargetLines';
 import { stackTargetsOf } from '../engine/stackTargets';
 import CardPreview from './CardPreview';
+import { HoverPreviewContext } from './hoverPreview';
+import { hoverKeyOf, hoverSourceProps } from './hoverGuard';
+import CardHover from './CardHover';
 import { toast } from './Toast';
 import { VERSION_LABEL } from '../services/appInfo';
 import { queryGeminiAi, queryAiResponse, queryAiEnactor, queryAiChat, practiceTaunt, seatShortOf } from '../services/gemini';
@@ -454,6 +457,15 @@ const CLOSED_BRAINSTORM = Object.freeze({
   isOpen: false, card: null, controller: 'player', resolveItem: null, newStack: null
 });
 const CLOSED_KICKER = Object.freeze({ isOpen: false, card: null, onConfirm: null });
+// 0.51.0 — the permanents behind an as-enters choice's options, so its rows
+// drive the hover preview (ModalChoiceModal's `modeCards`): devour offers the
+// candidates' instanceIds, a token entering attacking offers planeswalkers and
+// battles beside the players. Anything else is words, not cards.
+const asEntersModeCards = (req, state) => req?.kind === 'devour'
+  ? (req.options || []).map(id => findPermanent(state, id)?.card || null)
+  : req?.kind === 'attackingDefender'
+    ? (req.defenderOptions || []).map(d => (d.cardId ? findPermanent(state, d.cardId)?.card || null : null))
+    : null;
 const COMPONENT_PROMPTS = Object.freeze([
   { state: 'castCostChoice', closed: null, answerable: true },
   { state: 'abilityCostChoice', closed: null, answerable: true },
@@ -10110,7 +10122,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       columns: liveSeats(gameState).flatMap(seat => {
         const zone = gameState[zoneKey(seat, 'CommandZone')];
         const v = seatViewOf(seat);
-        return commanderEntries(zone).map(({commander:card})=>({ commanderId: card.instanceId, seat, name: card.name, imageUrl: card.imageUrl, color: v.accent, short: v.short }));
+        return commanderEntries(zone).map(({commander:card})=>({ commanderId: card.instanceId, seat, name: card.name, imageUrl: card.imageUrl, color: v.accent, short: v.short, card }));
       }).filter(Boolean),
       cells: gameState.commanderDamage || {}
     }
@@ -10981,6 +10993,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
 
   return (
+    <HoverPreviewContext value={setHoveredCard}>
     <div style={{
       display: 'grid',
       gridTemplateColumns: '1fr 420px',
@@ -11154,7 +11167,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                       key={item.instanceId}
                       className="stack-cascade-item"
                       data-cm-stack-item={item.instanceId}
+                      // 0.51.0 — the stack item had an enter and no leave, so
+                      // its preview stayed up until another card was hovered
+                      // and left. Tagged (hoverGuard.js) so the preview also
+                      // clears when the item resolves under the pointer.
+                      {...hoverSourceProps(card)}
                       onMouseEnter={() => setHoveredCard(card)}
+                      onMouseLeave={() => setHoveredCard(null)}
                       onClick={() => {
                         // 0.6.2 G4 — targeting a SPELL. Only live while the
                         // ask-flow is pointed at the stack, so an ordinary
@@ -12620,7 +12639,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           search modal, which is the case the sidebar version could not serve. */}
       {/* EDHREC cluster 209 — the human may look at their own face-down permanents (CR 708.5). */}
       <CardPreview card={hoveredCard?.faceDown && hoveredCard.faceDownFront && (gameState.playerBattlefield || []).some(c => c.instanceId === hoveredCard.instanceId)
-        ? { ...hoveredCard, ...hoveredCard.faceDownFront, power: hoveredCard.power, toughness: hoveredCard.toughness, faceDownPeek: true } : hoveredCard} statics={hoveredCard ? computeStatics(gameState) : null} />
+        ? { ...hoveredCard, ...hoveredCard.faceDownFront, power: hoveredCard.power, toughness: hoveredCard.toughness, faceDownPeek: true } : hoveredCard} statics={hoveredCard ? computeStatics(gameState) : null}
+        sourceKey={hoverKeyOf(hoveredCard)} setHovered={setHoveredCard} />
 
       {gameState.pendingResolutionChoice && <ResolutionChoiceModal
         key={[tableGenRef.current,gameState.pendingResolutionChoice.payload.item?.instanceId||gameState.pendingResolutionChoice.resumeKey,gameState.pendingResolutionChoice.payload.stage,
@@ -12736,6 +12756,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             req.multiple ? 'Finish casting' : req.discover?.candidateName ? `Put ${req.discover.candidateName} into your hand`
               // EDHREC cluster 211 — madness: the card not cast goes to the graveyard.
               : req.cleanup === 'madness' ? 'Put it into your graveyard' : 'Decline']}
+          modeCards={[...candidates, null]}
           min={1} max={1}
           onComplete={handleResolutionCastChoice}
         />;
@@ -12760,6 +12781,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           isOpen sourceCardName={openingHandExile(gameState) || 'Before the first turn'} choiceLabel="action"
           modes={openingHandExile(gameState) ? openingHandCards(gameState).map(c => `Exile ${c.name} from your hand`) :
             [...openingHandCards(gameState).map(c => `Begin with ${c.name} on the battlefield`), 'Keep the remaining cards in hand']}
+          modeCards={openingHandExile(gameState) ? openingHandCards(gameState) : [...openingHandCards(gameState), null]}
           min={1} max={1}
           onComplete={({ selectedIndices }) => setGameState(prev =>
             chooseOpeningHandAction(prev, openingHandCards(prev)[selectedIndices[0]]?.instanceId ?? null))}
@@ -12799,6 +12821,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           modes={gameState.pendingAsEntersChoice.optionLabels || (gameState.pendingAsEntersChoice.kind==='chapter'?gameState.pendingAsEntersChoice.options.map(n=>chapterLabel(gameState.pendingAsEntersChoice.choiceCard,n)):
             gameState.pendingAsEntersChoice.kind==='attackingDefender'?gameState.pendingAsEntersChoice.defenderOptions.map(d=>d.cardId?`${d.name} (${seatShortIn(gameState,d.controller)})`:seatShortIn(gameState,d.controller)):
             gameState.pendingAsEntersChoice.kind==='player'?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options)}
+          modeCards={asEntersModeCards(gameState.pendingAsEntersChoice, gameState)}
           searchable={gameState.pendingAsEntersChoice.kind === 'creatureType'}
           choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : gameState.pendingAsEntersChoice.kind === 'devour' ? 'permanent' : 'option'}
           // EDHREC cluster 221 — devour picks any number, none included.
@@ -12900,7 +12923,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }}>
           <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', border: '1px solid rgba(244,63,94,0.3)' }}>
             <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '4px' }}>
-              {xLifeChoice.card.name}
+              <CardHover card={xLifeChoice.card} className="cm-hover-name" />
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '16px' }}>
               {xLifeChoice.mode === 'loyalty'
@@ -12955,7 +12978,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }}>
           <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', maxWidth: '420px', border: '1px solid rgba(56,189,248,0.3)' }}>
             <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
-              {overloadChoice.card.name}
+              <CardHover card={overloadChoice.card} className="cm-hover-name" />
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               Cast it normally for {formatManaCost(parseManaCost(overloadChoice.card.manaCost))},
@@ -13003,7 +13026,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }}>
           <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', maxWidth: '440px', border: '1px solid rgba(56,189,248,0.3)' }}>
             <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
-              {giftChoice.card.name}
+              <CardHover card={giftChoice.card} className="cm-hover-name" />
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               <strong style={{ color: '#38bdf8' }}>Gift {giftChoice.gift.label}</strong> — you may promise an opponent a gift as you cast this.
@@ -13045,7 +13068,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         <div style={{ position: 'fixed', inset: 0, zIndex: 2500, background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit' }}>
           <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', maxWidth: '420px', border: '1px solid rgba(56,189,248,0.3)' }}>
-            <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>{evokeChoice.card.name}</div>
+            <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}><CardHover card={evokeChoice.card} className="cm-hover-name" /></div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               Pay <strong style={{ color: '#38bdf8' }}>buyback {formatManaCost(evokeChoice.cost)}</strong> as well? If you do, it returns to your hand as it resolves.
             </div>
@@ -13070,7 +13093,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }}>
           <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', maxWidth: '420px', border: '1px solid rgba(56,189,248,0.3)' }}>
             <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
-              {evokeChoice.card.name}
+              <CardHover card={evokeChoice.card} className="cm-hover-name" />
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               Cast it normally for {formatManaCost(parseManaCost(evokeChoice.card.manaCost))},
@@ -13122,7 +13145,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }}>
           <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', border: '1px solid rgba(139,92,246,0.3)' }}>
             <div style={{ fontSize: '0.95rem', fontWeight: 800, color: 'white', marginBottom: '4px' }}>
-              {manaColorChoice.card.name}
+              <CardHover card={manaColorChoice.card} className="cm-hover-name" />
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', maxWidth: '310px' }}>
               {manaColorChoice.note || 'Choose mana to add'}
@@ -13264,7 +13287,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
       {zoneTargetPrompt()?.spec.zone==='damageDivision' && <DamageDivisionModal
         key={`${tableGenRef.current}:${zoneTargetPrompt().stackItemId}`} sourceName={zoneTargetPrompt().card.name}
-        targets={zoneTargetPrompt().spec.targets.map(t=>({...t,name:t.isPlayerTarget?seatShortIn(gameState,t.controller):`${t.name} (${seatShortIn(gameState,t.controller)})`}))}
+        targets={zoneTargetPrompt().spec.targets.map(t=>({...t,name:t.isPlayerTarget?seatShortIn(gameState,t.controller):`${t.name} (${seatShortIn(gameState,t.controller)})`,
+          card:t.isPlayerTarget?null:findPermanent(gameState,t.targetId)?.card||null}))}
         amount={zoneTargetPrompt().spec.amount} noun={zoneTargetPrompt().spec.noun||'damage'} atMost={!!zoneTargetPrompt().spec.atMost}
         onComplete={answers=>setGameState(prev=>chooseDamageDivision(prev,answers))} />}
       {zoneTargetPrompt() && zoneTargetPrompt().spec.zone!=='damageDivision' && <CostChoiceModal
@@ -13608,7 +13632,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               Squad {squadPrompt.costLabel}
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 20px 0', lineHeight: 1.55 }}>
-              Casting <strong style={{ color: 'var(--text-primary)' }}>{squadPrompt.card?.name}</strong>. Pay{' '}
+              Casting <strong style={{ color: 'var(--text-primary)' }}><CardHover card={squadPrompt.card} className="cm-hover-name" /></strong>. Pay{' '}
               {squadPrompt.costLabel} any number of times — each payment makes one token copy
               when it enters.
             </p>
@@ -13656,7 +13680,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               Multikicker {multikickerPrompt.costLabel}
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 20px 0', lineHeight: 1.55 }}>
-              Casting <strong style={{ color: 'var(--text-primary)' }}>{multikickerPrompt.card?.name}</strong>. Pay{' '}
+              Casting <strong style={{ color: 'var(--text-primary)' }}><CardHover card={multikickerPrompt.card} className="cm-hover-name" /></strong>. Pay{' '}
               {multikickerPrompt.costLabel} any number of times — it enters with one counter
               for each time it was kicked.
             </p>
@@ -13747,7 +13771,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </h3>
             
             <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', margin: '0 0 24px 0', lineHeight: '1.5' }}>
-              You are casting <strong style={{ color: 'var(--text-primary)' }}>{kickerPrompt.card?.name}</strong>.<br />
+              You are casting <strong style={{ color: 'var(--text-primary)' }}><CardHover card={kickerPrompt.card} className="cm-hover-name" /></strong>.<br />
               Pay the kicker cost of <strong style={{ color: '#c084fc' }}>{formatManaCost(getKickerCost(kickerPrompt.card) || parseManaCost(''))}</strong> on top of its mana cost?
               {/* EDHREC cluster 105 — the card's own kicked sentence, so the
                   question says what kicking buys (Tear Asunder: "exile target
@@ -14293,11 +14317,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 transform: 'scale(1.05)',
                 boxShadow: '0 20px 50px rgba(0,0,0,0.6)'
               }}>
-                <CardWidget 
-                  card={resolvingCard} 
-                  hideActions={true} 
-                  interactive={false} 
-                />
+                {/* 0.51.0 — canInteract/showActionsMenu: the hideActions and
+                    interactive props this passed never existed on CardWidget,
+                    so the card was clickable with a live menu. Hover comes
+                    from the table's context. */}
+                <CardWidget card={resolvingCard} canInteract={false} showActionsMenu={false} />
               </div>
             </div>
 
@@ -14351,5 +14375,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       )}
 
     </div>
+    </HoverPreviewContext>
   );
 }

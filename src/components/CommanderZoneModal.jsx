@@ -1,4 +1,5 @@
 import { Crown, Layers } from 'lucide-react';
+import CardHover from './CardHover';
 
 /**
  * State-based choice when the player's commander hits the graveyard or
@@ -29,7 +30,7 @@ export default function CommanderZoneModal({ card, fromZone, onReturn, onLeave }
           Commander in the {fromZone === 'exile' ? 'Exile Zone' : 'Graveyard'}
         </h2>
         <p style={{ color: 'var(--text-soft)', fontSize: '0.88rem', lineHeight: 1.55, margin: '0 0 24px 0' }}>
-          <strong>{card.name}</strong> {fromZone === 'exile' ? 'was exiled' : 'was put into your graveyard'}. You may return it
+          <strong><CardHover card={card} className="cm-hover-name" /></strong> {fromZone === 'exile' ? 'was exiled' : 'was put into your graveyard'}. You may return it
           to the command zone. Its commander tax applies when you cast it from there again.
         </p>
 

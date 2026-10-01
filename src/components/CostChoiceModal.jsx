@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Check } from 'lucide-react';
 import CardWidget from './CardWidget';
+import CardHover from './CardHover';
 
 const VERB = {
   mode: 'Choose mode',
@@ -173,10 +174,14 @@ export default function CostChoiceModal({ need, candidates = [], sourceName, onC
                 transition: 'transform 0.15s ease, box-shadow 0.15s ease'
               }}
             >
-              {showAbilityText ? <>
+              {/* 0.51.0 — hover zoom on every tile: a trigger shows its
+                  source card (the wrapper's originalCard); a card tile's
+                  CardWidget takes the table's hover from context. A mode is
+                  words, not a card, so it opts out. */}
+              {showAbilityText ? <CardHover as="div" card={card.originalCard || card}>
                 <div style={{fontSize:'1rem',fontWeight:700,lineHeight:1.4,marginBottom:12}}>{card.name}</div>
                 <div style={{fontSize:'0.9rem',lineHeight:1.6,color:'var(--text-primary)',whiteSpace:'pre-line'}}>{card.rulesText}</div>
-              </> : card.isPlayerTarget ? <div style={{padding:'24px 8px',textAlign:'center',fontWeight:700}}>{card.name}</div> : <CardWidget card={card} canInteract={false} showActionsMenu={false} />}
+              </CardHover> : card.isPlayerTarget ? <div style={{padding:'24px 8px',textAlign:'center',fontWeight:700}}>{card.name}</div> : <CardWidget card={card} onHover={need.atom.kind === 'mode' ? null : undefined} canInteract={false} showActionsMenu={false} />}
               {disabled&&<div style={{padding:6,fontSize:12,textAlign:'center',color:'var(--text-secondary)'}}>Cannot choose this card</div>}
               {card.targetZoneLabel && <div style={{padding:'6px',fontSize:'0.75rem',textAlign:'center'}}>{card.targetZoneLabel}</div>}
             </div>

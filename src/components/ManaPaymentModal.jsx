@@ -4,6 +4,7 @@ import {hasImprovise,improviseCandidates} from '../engine/improvise';
 import { useEffect, useRef, useState } from 'react';
 import { X, Check, Zap } from 'lucide-react';
 import { formatManaCost, solveManaPayment, getManaProduction, isUsableManaSource, MANA_COLORS } from '../services/rules';
+import CardHover from './CardHover';
 
 const COLOR_STYLES = {
   W: { bg: '#f8f6d8', fg: '#111' },
@@ -125,7 +126,7 @@ export default function ManaPaymentModal({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
           <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: 'white', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Zap size={18} style={{ color: '#c084fc' }} />
-            Pay for {card?.name}
+            Pay for <CardHover card={card} className="cm-hover-name" />
           </h2>
           <button onClick={onCancel} aria-label="Cancel payment" style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
             <X size={18} />
@@ -203,8 +204,12 @@ export default function ManaPaymentModal({
               // Render each alternative bundle as its pips; alternatives are
               // separated by "/" ("{B}{G}" = both; "{B} / {G}" = a choice)
               const shownOptions = production.options.slice(0, 5);
+              // 0.51.0 — each source button is a hover source: which Forest,
+              // which Treasure, read before tapping it.
               return (
-                <button
+                <CardHover
+                  as="button"
+                  card={source}
                   key={source.instanceId}
                   aria-pressed={selected}
                   onClick={() => toggleSource(source.instanceId)}
@@ -234,7 +239,7 @@ export default function ManaPaymentModal({
                     ))}
                     {production.options.length > 5 && <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>…</span>}
                   </span>
-                </button>
+                </CardHover>
               );
             })}
           </div>
@@ -246,9 +251,9 @@ export default function ManaPaymentModal({
             :'Tap an artifact to pay one generic mana. Colored and colorless mana symbols still require mana. Artifact creatures can improvise the turn they enter.'}</p>
           <button type="button" className="btn-secondary" onClick={suggestPayment}>Suggest payment</button>
           <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}>{helperCandidates.map(c=>
-            <button key={c.instanceId} type="button" className="btn-secondary" data-improvise-card={c.instanceId} aria-pressed={improviseIds.includes(c.instanceId)}
+            <CardHover as="button" card={c} key={c.instanceId} type="button" className="btn-secondary" data-improvise-card={c.instanceId} aria-pressed={improviseIds.includes(c.instanceId)}
               onClick={()=>{setSelectedIds(old=>old.filter(id=>id!==c.instanceId));setConvokeIds(old=>old.filter(id=>id!==c.instanceId));setImproviseIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId]);}}
-              style={{padding:'8px 12px',border:improviseIds.includes(c.instanceId)?'2px solid var(--focus-ring)':'1px solid var(--ui-border-strong)'}}>{improviseIds.includes(c.instanceId)?'✓ ':''}{c.name}</button>)}</div>
+              style={{padding:'8px 12px',border:improviseIds.includes(c.instanceId)?'2px solid var(--focus-ring)':'1px solid var(--ui-border-strong)'}}>{improviseIds.includes(c.instanceId)?'✓ ':''}{c.name}</CardHover>)}</div>
           <p aria-live="polite">{improviseIds.length} {waterbending?'permanent':'artifact'}{improviseIds.length===1?'':'s'} selected.</p>
           {!attempt.ok&&<p role="status" style={{color:'var(--status-danger)'}}>{attempt.reason}</p>}
         </fieldset>}
@@ -258,9 +263,9 @@ export default function ManaPaymentModal({
           <p style={{fontSize:'.85rem'}}>Exile a card from your graveyard for each generic mana you want to pay. Colored mana still needs a mana source.</p>
           <button type="button" className="btn-secondary" onClick={suggestPayment}>Suggest payment</button>
           <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:12}}>{delveCandidates({...solveCtx,spell:card}).map(c=>
-            <button key={c.instanceId} type="button" className="btn-secondary" data-delve-card={c.instanceId} aria-pressed={delveIds.includes(c.instanceId)}
+            <CardHover as="button" card={c} key={c.instanceId} type="button" className="btn-secondary" data-delve-card={c.instanceId} aria-pressed={delveIds.includes(c.instanceId)}
               onClick={()=>setDelveIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId])}
-              style={{padding:'8px 12px',border:delveIds.includes(c.instanceId)?'2px solid var(--focus-ring)':'1px solid var(--ui-border-strong)',background:'var(--input-bg)'}}>{delveIds.includes(c.instanceId)?'✓ ':''}{c.name}</button>)}</div>
+              style={{padding:'8px 12px',border:delveIds.includes(c.instanceId)?'2px solid var(--focus-ring)':'1px solid var(--ui-border-strong)',background:'var(--input-bg)'}}>{delveIds.includes(c.instanceId)?'✓ ':''}{c.name}</CardHover>)}</div>
           <p aria-live="polite">{delveIds.length} card{delveIds.length===1?'':'s'} selected for exile.</p>
           {!attempt.ok&&<p role="status" style={{color:'var(--status-danger)'}}>{attempt.reason}</p>}
         </fieldset>}
@@ -271,9 +276,9 @@ export default function ManaPaymentModal({
           <button type="button" onClick={suggestPayment} style={{padding:'6px 10px',marginBottom:'10px',borderRadius:'6px',border:'1px solid #a78bfa',background:'#312e81',color:'white',cursor:'pointer'}}>Suggest payment</button>
           <div style={{display:'flex',flexWrap:'wrap',gap:'8px'}}>{creatures.map(c=>{
             const selected=convokeIds.includes(c.instanceId);
-            return <button key={c.instanceId} type="button" data-convoke-card={c.instanceId} aria-pressed={selected}
+            return <CardHover as="button" card={c} key={c.instanceId} type="button" data-convoke-card={c.instanceId} aria-pressed={selected}
               onClick={()=>{setImproviseIds(old=>old.filter(id=>id!==c.instanceId));setSelectedIds(old=>old.filter(id=>id!==c.instanceId));setConvokeIds(old=>old.includes(c.instanceId)?old.filter(id=>id!==c.instanceId):[...old,c.instanceId]);}}
-              style={{padding:'8px 12px',borderRadius:'8px',border:selected?'2px solid #a78bfa':'1px solid #64748b',background:selected?'#312e81':'var(--bg-card)',color:'white',cursor:'pointer'}}>{c.name}{' '}<span aria-label={convokeColors(c).join(' ')||'colorless'}>{convokeColors(c).map(color=><ManaPip key={color} symbol={color}/>)}{!convokeColors(c).length&&<small>colorless</small>}</span></button>;
+              style={{padding:'8px 12px',borderRadius:'8px',border:selected?'2px solid #a78bfa':'1px solid #64748b',background:selected?'#312e81':'var(--bg-card)',color:'white',cursor:'pointer'}}>{c.name}{' '}<span aria-label={convokeColors(c).join(' ')||'colorless'}>{convokeColors(c).map(color=><ManaPip key={color} symbol={color}/>)}{!convokeColors(c).length&&<small>colorless</small>}</span></CardHover>;
           })}</div>
           {!creatures.length&&<p style={{fontSize:'.8rem'}}>No untapped creatures are available.</p>}
           {attempt.ok&&attempt.convoke?.length>0&&<p style={{fontSize:'.8rem',marginBottom:0}}>{attempt.convoke.map(c=>`${c.name}: ${c.color==='generic'?'1 generic':`{${c.color}}`}`).join(' · ')}</p>}

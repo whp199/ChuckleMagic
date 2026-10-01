@@ -2,6 +2,7 @@ import {effectiveTypeLine} from '../engine/replacements';
 import { useEffect, useState } from 'react';
 import { normalizeCounters, getStats, grantedKeywordsNow } from '../services/rules';
 import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers';
+import { createHoverGuard } from './hoverGuard';
 
 /**
  * The hovered card, large, following the cursor. 0.4.4 A6.
@@ -21,6 +22,17 @@ import {activeAttackGrants, attackGrantAbility} from '../engine/grantedTriggers'
  * Its own hooks live here rather than in Tabletop: a mousemove listener that
  * re-rendered the whole table on every pixel would be a real cost, and
  * architecture rule 3 keeps that component's hook list alone.
+ *
+ * 0.51.0 — the stuck preview. The hover is set on mouseenter and cleared on
+ * mouseleave, and a card that unmounts under a still pointer (cast from hand,
+ * a picker closing on its answer, a stack item resolving) never gets its
+ * leave. So the preview checks for itself, through hoverGuard.js: on every
+ * pointer move (is the pointer still inside a source tagged with this card's
+ * key?), after every commit (is any source for it still mounted?), and when
+ * the window loses focus or the pointer leaves it. Each check clears only if
+ * the hover is still this card's, so it can never wipe a newer hover. DOM
+ * ancestry only — no `elementFromPoint`, which can catch a hand card's lift
+ * half-way and clear a card that is still under the pointer.
  */
 const CARD_W = 300;   // a Scryfall "normal" is 488×680; this is a readable half
 const CARD_H = 418;
@@ -33,7 +45,7 @@ const GAP = 18;
 // The ordering is pinned by card-preview-layer-source.test.js.
 const Z_INDEX = 6000;
 
-export default function CardPreview({ card, statics }) {
+export default function CardPreview({ card, statics, sourceKey = '', setHovered = null }) {
   const [pos, setPos] = useState(null);
 
   // Tracked unconditionally rather than only while a card is hovered. Two
@@ -46,6 +58,30 @@ export default function CardPreview({ card, statics }) {
     window.addEventListener('mousemove', onMove);
     return () => window.removeEventListener('mousemove', onMove);
   }, []);
+
+  // 0.51.0 — the guard (see the header). Capture phase, so nothing can
+  // stopPropagation a move away from it.
+  useEffect(() => {
+    if (!sourceKey || !setHovered) return undefined;
+    const guard = createHoverGuard({ key: sourceKey, setHovered, doc: document });
+    const onMove = (e) => guard.pointerAt(e.target);
+    const onGone = () => guard.release();
+    const root = document.documentElement;
+    window.addEventListener('mousemove', onMove, true);
+    window.addEventListener('blur', onGone);
+    root.addEventListener('mouseleave', onGone);
+    return () => {
+      window.removeEventListener('mousemove', onMove, true);
+      window.removeEventListener('blur', onGone);
+      root.removeEventListener('mouseleave', onGone);
+    };
+  }, [sourceKey, setHovered]);
+  // After EVERY render (no deps): this re-renders with every Tabletop render
+  // and every pointer move, so it runs after any commit that could have taken
+  // the hovered card's element away.
+  useEffect(() => {
+    if (sourceKey && setHovered) createHoverGuard({ key: sourceKey, setHovered, doc: document }).afterCommit();
+  });
 
   if (!card || !pos) return null;
 
@@ -68,6 +104,10 @@ export default function CardPreview({ card, statics }) {
   return (
     <div
       aria-hidden="true"
+      // 0.51.0 — handles for drivers and tests: what is shown, and the key
+      // of the hover source it belongs to.
+      data-cm-card-preview={card.name || ''}
+      data-cm-preview-key={sourceKey}
       style={{
         position: 'fixed', left, top, width: w, zIndex: Z_INDEX,
         pointerEvents: 'none',            // never eat a click meant for the board

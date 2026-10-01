@@ -880,6 +880,13 @@ h1, h2, h3, h4, h5, h6 {
   100% { outline-color: rgba(253, 230, 138, 0.35); }
 }
 
+/* 0.51.0 — a card's NAME in a dialog that drives the hover preview
+   (CardHover.jsx): a dotted underline says "hover me to read the card". */
+.cm-hover-name {
+  cursor: help;
+  text-decoration: underline dotted rgba(167, 139, 250, 0.55);
+  text-underline-offset: 3px;
+}
 
 /* 0.28.0 — the card menu (CardActionMenu.jsx): labelled, full size, beside
    the card instead of a row of icons inside it. Colours come from the theme

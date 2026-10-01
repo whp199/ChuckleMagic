@@ -12,6 +12,8 @@ import { stackPermanents } from '../services/stackPermanents';
 import { isAura } from '../engine/auras';
 import { isEquipment } from '../engine/equipment';
 import { labelFor } from '../engine/seats';
+import { hoverSourceProps } from './hoverGuard';
+import CardHover from './CardHover';
 
 // 0.9.0 W1 1G — ONE lane for every seat at the table (the four-seat plan,
 // §10.1 and §10.6 item 1).
@@ -118,6 +120,16 @@ function ZonePreview({ card, filter, lazy = false }) {
   );
 }
 
+// 0.51.0 — a graveyard or exile pile's top card drives the hover preview. The
+// MASKED card (publicExileCard), so a face-down exile is never revealed.
+function PileTop({ card, ...rest }) {
+  return (
+    <CardHover as="div" card={publicExileCard(card, 'player')} style={{ width: '100%', height: '100%' }}>
+      <ZonePreview card={card} {...rest} />
+    </CardHover>
+  );
+}
+
 // --- Aura grouping (0.2.1 P4) ---
 // Auras attached to a host permanent render nested beneath it, not as
 // standalone cards. Curses (attachedToPlayer) stay in the top-level list on
@@ -160,6 +172,7 @@ function LiteCard({ card, live, onHover }) {
     <div
       className="mtg-card-container"
       data-cm-card-lite="1"
+      {...(onHover ? hoverSourceProps(card) : null)}
       onDragStart={(e) => e.preventDefault()}
       style={{ width: '130px', height: '182px', position: 'relative' }}
       onMouseEnter={() => onHover && onHover(card)}
@@ -634,6 +647,7 @@ function SeatLane({
                 if (targeting) { e.stopPropagation(); handlers.targetSelected(card, seatId); return; }
                 if (activeBlockingCreatureId) { e.stopPropagation(); handlers.blockTargetSelected(card.instanceId); }
               }}
+              {...hoverSourceProps(card)}
               onMouseEnter={() => handlers.hover?.(card)}
               onMouseLeave={() => handlers.hover?.(null)}
               style={{
@@ -750,9 +764,9 @@ function SeatLane({
             {pile('Library', library.length, undefined, <div className="card-back" style={{ width: '100%', height: '100%' }} />)}
             <CommandZoneView zone={commandZone} compact handlers={handlers} />
             {pile('Grave', graveyard.length, () => handlers.openZoneBrowser(seatId, 'graveyard'),
-              graveyard.length > 0 ? <ZonePreview card={graveyard[graveyard.length - 1]} filter="grayscale(0.3)" lazy /> : null)}
+              graveyard.length > 0 ? <PileTop card={graveyard[graveyard.length - 1]} filter="grayscale(0.3)" lazy /> : null)}
             {pile('Exile', exile.length, () => handlers.openZoneBrowser(seatId, 'exile'),
-              exile.length > 0 ? <ZonePreview card={exile[exile.length - 1]} filter="sepia(0.4) saturate(1.2)" lazy /> : null,
+              exile.length > 0 ? <PileTop card={exile[exile.length - 1]} filter="sepia(0.4) saturate(1.2)" lazy /> : null,
               { border: '1px solid rgba(244, 63, 94, 0.35)' })}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginLeft: 'auto', alignItems: 'flex-end' }}>
@@ -1070,7 +1084,7 @@ function SeatLane({
               border: '1px solid rgba(255,255,255,0.1)',
               transition: 'box-shadow 0.15s ease, transform 0.15s ease'
             }}>
-              <ZonePreview card={graveyard[graveyard.length - 1]} filter="grayscale(0.3)" />
+              <PileTop card={graveyard[graveyard.length - 1]} filter="grayscale(0.3)" />
               <span style={{ position: 'absolute', bottom: '2px', right: '2px', background: 'rgba(0,0,0,0.85)', color: 'var(--text-primary)', fontSize: '0.5rem', fontWeight: 900, padding: '1px 3px', borderRadius: '3px' }}>
                 {graveyard.length}
               </span>
@@ -1097,7 +1111,7 @@ function SeatLane({
               border: '1px solid var(--accent-rose)',
               transition: 'box-shadow 0.15s ease, transform 0.15s ease'
             }}>
-              <ZonePreview card={exile[exile.length - 1]} filter="sepia(0.4) saturate(1.2)" />
+              <PileTop card={exile[exile.length - 1]} filter="sepia(0.4) saturate(1.2)" />
               <span style={{ position: 'absolute', bottom: '2px', right: '2px', background: 'rgba(0,0,0,0.85)', color: '#f43f5e', fontSize: '0.5rem', fontWeight: 900, padding: '1px 3px', borderRadius: '3px' }}>
                 {exile.length}
               </span>

@@ -1,5 +1,6 @@
 import { Zap, X } from 'lucide-react';
 import { describeCost } from '../engine/abilities';
+import CardHover from './CardHover';
 
 // Pick which of a permanent's activated abilities to use (0.3.0 R2). Cards
 // with a single ability skip this and activate directly; this only appears
@@ -28,7 +29,7 @@ export default function AbilityPickerModal({ card, abilities = [], onChoose, onC
             fontSize: '1rem', fontWeight: 800, letterSpacing: '0.05em',
             textTransform: 'uppercase', color: '#a78bfa'
           }}>
-            {card.name}
+            <CardHover card={card} className="cm-hover-name" />
           </span>
           <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>
             choose an ability
