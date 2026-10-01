@@ -12363,7 +12363,6 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             toggles, debug capture — which is exactly the profile that should
             not hold permanent board space. */}
         <button
-          data-cm-open-settings=""
           onClick={() => setJudgePanelOpen(true)}
           // 0.51.0 — the drivers' handle on it: the label and title are copy.
           data-cm-settings-button="1"

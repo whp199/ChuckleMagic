@@ -116,7 +116,7 @@ try {
 
   // The settings panel's button, by its data attribute (its title and label
   // have both been renamed since this was written).
-  await cdp.evaluate("document.querySelector('[data-cm-open-settings]').click();");
+  await cdp.evaluate("document.querySelector('[data-cm-settings-button]').click();");
   await click('Call Judge');
   await cdp.until("return [...document.querySelectorAll('h3')].some(n=>n.textContent.trim()==='AI COURT: L3 TOURNAMENT JUDGE');", 5000, 'Judge opens');
   await cdp.evaluate(`const t=document.querySelector('textarea[placeholder^="Ask the Judge"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'Draft from the previous board');t.dispatchEvent(new Event('input',{bubbles:true}));`);

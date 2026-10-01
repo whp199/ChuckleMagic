@@ -303,7 +303,7 @@ try {
 
   // The settings row (response windows), as the player sees it. The panel's
   // button is found by its data attribute: its label has been renamed twice.
-  await cdp.evaluate(`document.querySelector('[data-cm-open-settings]').click();return true;`);
+  await cdp.evaluate(`document.querySelector('[data-cm-settings-button]').click();return true;`);
   await cdp.until(`return !!document.querySelector('[data-cm-setting="responsePolicy"]');`, 5000, 'the settings row');
   await cdp.evaluate(`document.querySelector('[data-cm-setting="responsePolicy"]').scrollIntoView({block:'center'});return true;`);
   await sleep(300);
