@@ -33,6 +33,7 @@ const applyCast = (state, action = plannedCast(state)) => {
   expect(result.shouldPause).toBe(true);
   expect(result.state.stack.some(item => item.card.instanceId === action.cardId)).toBe(true);
   expect(result.state.logHistory.some(line => /\[Validator\]/.test(line))).toBe(false);
+  expect(result.notes).toEqual([]);   // 0.51.0 fix pass 2 — a refusal is a note now, not a log line
   return result.state;
 };
 const exile = (names, side = 'ai', owner = 'ai3', extra = {}) => applyMutations({

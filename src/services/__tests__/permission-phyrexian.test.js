@@ -152,6 +152,7 @@ describe('AI casting consumes the same permitted Phyrexian payment', () => {
     const result = applyAiAction(state, action);
     expect(result.state.stack.some(item => item.card.instanceId === action.cardId)).toBe(true);
     expect(result.state.logHistory.some(line => /\[Validator\].*Blocked/.test(line))).toBe(false);
+    expect(result.notes.some(line => /\[Validator\].*Blocked/.test(line))).toBe(false);   // 0.51.0 fix pass 2 — refusals are notes now
     return result.state;
   };
 

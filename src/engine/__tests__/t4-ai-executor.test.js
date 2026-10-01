@@ -126,7 +126,9 @@ describe('CAST_SPELL', () => {
 
     expect(res.state.stack).toHaveLength(0);
     expect(res.state.aiHand).toHaveLength(1);
-    expect(res.state.logHistory.some(l => /\[Validator\] Blocked AI casting/.test(l))).toBe(true);
+    // 0.51.0 fix pass 2 — the refusal is handed back as `notes`, not logged publicly.
+    expect(res.notes.some(l => /\[Validator\] Blocked AI casting/.test(l))).toBe(true);
+    expect(res.state.logHistory.some(l => /\[Validator\]/.test(l))).toBe(false);
     expect(res.shouldPause).toBe(false);
   });
 
@@ -179,7 +181,10 @@ describe('PLAY_LAND', () => {
 
     expect(res.state.aiBattlefield).toHaveLength(0);
     expect(res.state.aiHand).toHaveLength(1);
-    expect(res.state.logHistory.some(l => /Rule Violation Blocked/.test(l))).toBe(true);
+    // 0.51.0 fix pass 2 — the refusal is the seat's own business: handed back
+    // as `notes`, never written to the public log (it names a hand card).
+    expect(res.notes.some(l => /Rule Violation Blocked/.test(l) && /Forest/.test(l))).toBe(true);
+    expect(res.state.logHistory.some(l => /Rule Violation Blocked|Forest/.test(l))).toBe(false);
   });
 
   it('honours a special land\'s entry behavior — a tapped land enters tapped', () => {
@@ -246,7 +251,8 @@ describe('CAST_SPELL — the AI cannot spend the same mana twice', () => {
     const res = applyAiAction(state, { type: 'CAST_SPELL', cardId: 'ai_spiral' }, {});
     expect(res.state.stack).toHaveLength(1);            // still just Explore
     expect(res.state.aiHand.map(c => c.name)).toContain('Growth Spiral');
-    expect(res.state.logHistory.some(l => /\[Validator\] Blocked AI casting "Growth Spiral"/.test(l))).toBe(true);
+    expect(res.notes.some(l => /\[Validator\] Blocked AI casting "Growth Spiral"/.test(l))).toBe(true);   // 0.51.0 fix pass 2 — private
+    expect(res.state.logHistory.some(l => /Growth Spiral/.test(l))).toBe(false);
   });
 
   it('still pays correctly when the AI does NOT pre-tap', () => {

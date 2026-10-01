@@ -400,7 +400,7 @@ export const dialogueInstruction = (talkLevel) => {
   const level = talkLevelFrom(talkLevel);
   if (level === 'quiet') return 'Leave this empty (""). The table is quiet.';
   if (level === 'selective') return 'Usually empty (""). Speak only when this decision is worth a remark at the table: a spell or attack that matters, an answer to a threat, a big swing, a line someone said to you. Passing priority, moving to the next step, tapping mana or playing a land is not worth one. One short sentence when you do speak.';
-  return 'A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.';
+  return 'A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player. Leave it empty ("") when you only pass.';
 };
 
 // EDHREC cluster 132 — one line per printed cast limit on the AI seat (the
@@ -449,7 +449,20 @@ export const OWN_TURN_WINDOW_NOTE = 'With nothing worth doing, return "actions":
 export const PASS_LINE_RE = /^\S+ passes priority( \/ phase)?\.$/;
 export const recentMovesOf = (logHistory, n = 5) => (logHistory || []).filter(line => !PASS_LINE_RE.test(line)).slice(-n);
 
-export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'chatty' } = {}) => {
+// 0.51.0 — fix pass 2 (the AI poker face): the seat's OWN refused actions.
+// They used to reach its next prompt through the public log's RECENT MOVES,
+// which every other seat (and the human) read too — card names from its
+// hidden hand among them. The table now keeps them privately, per seat
+// (Tabletop's `noteRefusals`), and hands them to that seat's next actor or
+// response prompt alone; with none the prompt is byte-for-byte what it was.
+export const refusalsBlock = (refusals) => {
+  const lines = (Array.isArray(refusals) ? refusals : []).map(l => String(l || '').trim()).filter(Boolean);
+  return lines.length > 0
+    ? `\n-- YOUR REFUSED ACTIONS (only you see these: the rules validator dropped them, so they did nothing) --\n${lines.join('\n')}\n`
+    : '';
+};
+
+export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'chatty', refusals = [] } = {}) => {
   const {
     aiHand,
     aiBattlefield,
@@ -906,7 +919,7 @@ ${opponents.map(s => `${legacy ? 'Player' : seatTag(s)} Exile: ${zoneOf(s, 'Exil
 
 -- RECENT MOVES LOG --
 ${recentMovesOf(logHistory).join('\n') || 'No actions recorded yet.'}
-
+${refusalsBlock(refusals)}
 =========================
 LEGAL ACTIONS & INSTRUCTIONS
 =========================
@@ -1019,7 +1032,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
 
 Only return legal actions. Keep your mana math accurate. If you have no actions to take, simply return a single action of type "PASS_PHASE".
 
-IMPORTANT: A rules validator checks every action you output. Illegal actions (unaffordable spells, extra lands, tapped or summoning-sick attackers, invalid zones) are DROPPED and logged publicly as rule violations — attempting them only wastes your turn. When you cast a spell, the engine automatically taps your mana sources to pay for it; casting anything you cannot afford with your untapped sources plus floating pool will be rejected.
+IMPORTANT: A rules validator checks every action you output. Illegal actions (unaffordable spells, extra lands, tapped or summoning-sick attackers, invalid zones) are DROPPED, and only you are told why (YOUR REFUSED ACTIONS, in your next prompt) — attempting them only wastes your turn. When you cast a spell, the engine automatically taps your mana sources to pay for it; casting anything you cannot afford with your untapped sources plus floating pool will be rejected.
 `;
 
   // 4C — the budget, applied ONCE and measured on the rendered string. The
@@ -1665,7 +1678,7 @@ export const queryGeminiAi = async (apiKey, gameState, personality, options = {}
     return generateDummyActions(gameState);
   }
 
-  const prompt = compileGameStatePrompt(gameState, personality, { talkLevel: options.talkLevel });
+  const prompt = compileGameStatePrompt(gameState, personality, { talkLevel: options.talkLevel, refusals: options.refusals });
   try {
     const callOpts = {
       systemMessage: 'You are playing Magic: The Gathering Commander tabletop against a human player. Return strictly valid JSON conforming exactly to the requested MtG format instruction.',

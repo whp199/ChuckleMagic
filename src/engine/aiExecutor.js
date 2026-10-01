@@ -41,9 +41,10 @@ import { resolutionCastAllowed } from './resolutionCastPermission';
 //   - PASS_PHASE, which is control flow over the queue, not a mutation
 //   - validateAiAction, which runs against the live ref before this is called
 //
-// Returns { state, shouldPause, toasts }. `toasts` exists because two branches
-// need to surface fired trigger names to the UI; the executor stays pure by
-// reporting them rather than calling toast() itself.
+// Returns { state, shouldPause, toasts, notes }. `toasts` exists because two
+// branches need to surface fired trigger names to the UI; the executor stays
+// pure by reporting them rather than calling toast() itself. `notes` (0.51.0
+// fix pass 2) are the action's refusal lines, kept out of the public log.
 //
 // FOUR-SEAT SERIES, STEP 3B (plan §8.1). This module keeps thinking as `ai`.
 // Tabletop hands it `viewFor(state, seat)` — the transposition in which the
@@ -176,13 +177,24 @@ const attackEntryOf = (a) => ({
  *                function trusts `action.side`, `action.target` and friends to
  *                have been resolved already, exactly as the component did.
  * @param ctx     { tokensData, sandboxMode }
- * @returns { state, shouldPause, toasts: [{ kind, message }] }
+ * @returns { state, shouldPause, toasts: [{ kind, message }], notes: [string] }
  *
  * `shouldPause` means the action put something on the stack, so the queue has
  * to wait for it to resolve before the next action runs.
  */
+// 0.51.0 — fix pass 2 (the AI poker face): a REFUSAL is the acting seat's
+// business alone. Its lines named cards from the seat's hidden hand ("Blocked
+// AI casting \"Counterspell\": …") and appeared only in windows its model had
+// been asked in, so the public log told the table — and, through RECENT
+// MOVES, every other seat's model — both what it held and that it had tried.
+// They are no longer written to the state's log: `applyAiAction` hands them
+// back as `notes`, and the table keeps them for the debug capture and for the
+// seat's own next prompt (Tabletop's `noteRefusals`).
+export const PRIVATE_REFUSAL_RE = /^\[(?:Validator|Rule Violation Blocked)\]/;
+export const isPrivateRefusalLine = (line) => PRIVATE_REFUSAL_RE.test(String(line || ''));
+
 export const applyAiAction = (state, action, ctx = {}) => {
-  if(state.pendingZoneTarget||state.pendingManaAllocation)return {state,shouldPause:true,toasts:[]};
+  if(state.pendingZoneTarget||state.pendingManaAllocation)return {state,shouldPause:true,toasts:[],notes:[]};
   const { tokensData = {}, sandboxMode = false } = ctx;
   let updated = { ...state };
   const logs = [...updated.logHistory];
@@ -1338,9 +1350,15 @@ export const applyAiAction = (state, action, ctx = {}) => {
   // have had the same hole. Explicit branches still win: `||` only ever adds a
   // pause, never removes one.
   const stackGrew = (updated.stack || []).length > (state.stack || []).length;
+  // 0.51.0 — fix pass 2: this action's refusal lines leave the log for
+  // `notes` (above `PRIVATE_REFUSAL_RE`); every other line stays where it was.
+  const base = (state.logHistory || []).length;
+  const notes = logs.slice(base).filter(isPrivateRefusalLine);
+  const publicLogs = notes.length > 0 ? [...logs.slice(0, base), ...logs.slice(base).filter(l => !isPrivateRefusalLine(l))] : logs;
   return {
-    state: observeTargetEvents({ ...updated, logHistory: logs }),
+    state: observeTargetEvents({ ...updated, logHistory: publicLogs }),
     shouldPause: shouldPause || stackGrew,
-    toasts
+    toasts,
+    notes
   };
 };

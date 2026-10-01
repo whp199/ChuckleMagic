@@ -30,6 +30,13 @@ export const auditGameCapture = (capture) => {
         review.push({ entry: index, kind: 'Game log', message: line });
       }
     }
+    // 0.51.0 — fix pass 2: an AI seat's refused action is no longer a game
+    // log line (it named cards from the seat's hidden hand); the table records
+    // it in the capture as a `validator` entry instead (Tabletop's
+    // `noteRefusals`), and it is reviewed exactly as the log line was.
+    if (entry.kind === 'validator') {
+      review.push({ entry: index, kind: 'Validator', message: `${entry.seat ? `${entry.seat}: ` : ''}${String(entry.line || '')}` });
+    }
     if (entry.kind === 'ai-error' || entry.kind === 'error') {
       review.push({ entry: index, kind: 'Error', message: String(entry.message || entry.error || 'Error recorded; inspect this capture entry.') });
     }

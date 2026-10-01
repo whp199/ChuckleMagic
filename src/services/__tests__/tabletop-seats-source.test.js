@@ -18,6 +18,7 @@ import { DELAYS, TRANSITION_KINDS } from '../pacing';
 const TABLE_DELAYS = Object.fromEntries(TRANSITION_KINDS.map(kind => [kind, DELAYS[kind]]));
 
 const SRC = readFileSync(fileURLToPath(new URL('../../components/Tabletop.jsx', import.meta.url)), 'utf8');
+const TAPPLAN = readFileSync(fileURLToPath(new URL('../../engine/tapPlan.js', import.meta.url)), 'utf8');
 const between = (from, to) => {
   const a = SRC.indexOf(from);
   expect(a, `anchor "${from}"`).toBeGreaterThan(-1);
@@ -268,7 +269,7 @@ describe('3A (fix pass) — the queue resumes for its tagged seat; every model c
     // 0.51.0 fix pass — and the attackers hand-over's updater, another
     // nested pure function (the seat's pass in declare attackers, CR 508.2).
     expect(lines.filter(l => /^\s*return .+;\s*$/.test(l) && !/=>/.test(l)))
-      .toEqual(['            return noted(action === PASS_RESULT.ADVANCE_STEP ? progressPhase(state) : state);', '          return res.state;']);
+      .toEqual(['        return noted(action === PASS_RESULT.ADVANCE_STEP ? progressPhase(state) : state);', '          return res.state;']);
     expect(run).not.toMatch(/\bthrow\b/);
   });
   it('SECOND fix pass (problems 4 and 5): a swallowed wake-up is remembered, and one is refused while the run still owns the queue', () => {
@@ -339,13 +340,18 @@ describe('0.9.2 fix pass — the validator refusal names the acting seat, and th
   const DRIVER = readFileSync(fileURLToPath(new URL('../../../scripts/drive-aivai.mjs', import.meta.url)), 'utf8');
 
   it('the component writes the refusal through ONE seat-aware helper — no bare setGameState, no pasted label', () => {
-    // One writer, and it transposes into the ACTING seat's chair rather than
-    // whatever chair the auto-answer's lens happens to be holding.
-    expect(SRC).toContain("const noteRejection = (reason) => rawSetGameState(prev => chairUpdate(prev, seat, 'ai', s => ({");
-    // Two `[Validator] Rejected` strings in the file: this one and the
-    // enactor's mutation refusal, which is not a seat's action.
-    expect((SRC.match(/\[Validator\] Rejected/g) || []).length).toBe(2);
-    expect((SRC.match(/\[Validator\] Rejected AI action/g) || []).length).toBe(1);
+    // 0.51.0 fix pass 2 — and that helper no longer writes to the table at
+    // all: a refusal is the refused seat's alone (its next prompt and the
+    // capture — `noteRefusals`), relabelled there with the ACTING seat's own
+    // transposition, never through whatever chair a lens is holding.
+    expect(SRC).toContain('const noteRejection = (reason) => noteRefusals(seat, [refusalNote(reason)]);');
+    expect(TAPPLAN).toContain('export const refusalNote = (reason) => `[Validator] Rejected AI action: ${reason}`;');
+    expect(SRC).toContain("const real = fresh.map(line => (seat === 'ai' ? line : swapLogLine(line, seat, 'ai')));");
+    // One `[Validator] Rejected` string left in the file: the enactor's
+    // mutation refusal, which is not a seat's action (and names a card on
+    // the stack, which is public).
+    expect((SRC.match(/\[Validator\] Rejected/g) || []).length).toBe(1);
+    expect((SRC.match(/\[Validator\] Rejected AI action/g) || []).length).toBe(0);
     expect((SRC.match(/noteRejection\(/g) || []).length).toBe(2);   // the queue's two refusal sites, and no third writer
     // The line is written in the VIEW's vocabulary (`AI`), because the reason
     // beside it comes from `validateAiAction(liveFor(seat), …)` and is in the
@@ -356,6 +362,9 @@ describe('0.9.2 fix pass — the validator refusal names the acting seat, and th
   });
 
   it('the pod gate’s allowlist matches that line at EVERY seat, not only at AI', () => {
+    // 0.51.0 fix pass 2 — read from the dev `refusals` verb, not the game log
+    expect(DRIVER).toContain('window.__chuckle?.do?.refusals?.()');
+    expect(SRC).toContain('refusals: () => [...(aiSkipRef.current.refusalLog || [])],');
     const re = DRIVER.match(/^const KNOWN_REJECTION_RE = (\/.*\/);$/m);
     expect(re, 'KNOWN_REJECTION_RE is declared on one line').toBeTruthy();
     const known = new RegExp(re[1].slice(1, -1));

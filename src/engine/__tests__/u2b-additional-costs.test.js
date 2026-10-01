@@ -130,7 +130,9 @@ describe('the AI pays additional costs at cast time', () => {
     expect(res.state.stack).toHaveLength(0);
     expect(res.state.aiHand).toHaveLength(1);
     expect(res.state.aiGraveyard).toHaveLength(0);
-    expect(res.state.logHistory.some(l => /additional cost is to discard/.test(l))).toBe(true);
+    // 0.51.0 fix pass 2 — the refusal is handed back as `notes`, never written to the public log
+    expect(res.notes.some(l => /additional cost is to discard/.test(l))).toBe(true);
+    expect(res.state.logHistory.some(l => /additional cost is to discard/.test(l))).toBe(false);
   });
 
   it('SANDBOX MODE FORGIVES MANA, NOT THE PRINTED COST', () => {

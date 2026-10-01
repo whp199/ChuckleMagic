@@ -55,6 +55,7 @@ describe('a model’s action list reaches the shared queue with no falsy entry',
     rawAtTheCall.forEach(arg => expect(arg, arg).toMatch(/filter\(Boolean\)/));
     // …and the response path, which reads its list into a variable first,
     // filters it there. Both halves, so neither can be the one that forgets.
-    expect(CODE).toMatch(/const actions = \(res\.actions \|\| \[\]\)\.filter\(Boolean\)/);
+    // (0.51.0 fix pass 2 — `let`: a list that would come to nothing is emptied, `responseDryRun`)
+    expect(CODE).toMatch(/let actions = \(res\.actions \|\| \[\]\)\.filter\(Boolean\)/);
   });
 });

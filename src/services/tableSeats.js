@@ -100,6 +100,37 @@ export const aiHasResponseWindow = (view) => {
 };
 
 /**
+ * 0.51.0 — fix pass 2: the window as anyone at the table sees it — the one
+ * the AI poker face's pass line and pause key on (Tabletop's `passLineDue`).
+ * `aiHasResponseWindow`, except on the seat's OWN turn: its declare blockers
+ * step, once blocks are made, with an unblocked attacker of its own on the
+ * battlefield, whatever its hand holds. The hidden half — does it hold a
+ * ninjutsu it could activate? — still decides whether the model is ASKED
+ * (`aiHasResponseWindow` and `canRespond`), never whether the table shows a
+ * decision: keyed on the hand, the pass line and the "considering" pause
+ * appeared exactly when it held a usable ninjutsu and declined it.
+ */
+export const publicResponseWindow = (view) => {
+  if ((view?.stack || []).length > 0 || view?.activePlayer !== 'ai') return aiHasResponseWindow(view);
+  return normalizeStep(view?.currentPhase) === 'declareBlockers' && !!view?.blocksDeclared &&
+    (view?.aiBattlefield || []).some(c => c?.attacking && !c.phasedOut && !(c.blockedBy || []).length);
+};
+
+/**
+ * 0.51.0 — fix pass 2: may the parked queue's wake-up run now? Not while a
+ * DECISION holds the table — a response being asked (`responding`, the
+ * table's `aiRespondingRef`), the thinking flag up, or an AI poker-face pause
+ * in flight (`pauses`, the count of `faceWaits`): the resumed run would clear
+ * the thinking flag of a seat that is still deciding (or pretending to), and
+ * the priority loop then auto-passed that seat — and every other AI window —
+ * while the pause still held the responding flag. The timer re-arms instead;
+ * whatever it would have run is a remainder parked on a busy stack, which
+ * nothing loses by waiting the beat out.
+ */
+export const queueResumeWaits = ({ responding = false, thinking = false, pauses = 0 } = {}) =>
+  !!responding || !!thinking || pauses > 0;
+
+/**
  * An AI seat at its OWN declare-attackers step with the declaration already
  * made and nothing deciding, executing or parked for it holds an ORDINARY
  * priority window, not a turn-based one: `hasTurnBasedAction` keeps

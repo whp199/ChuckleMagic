@@ -37,7 +37,8 @@ const setup = (over = {}) => {
 };
 const action = (choices, over = {}) => ({ type: 'CAST_SPELL', cardId: REDIRECT, targetCardId: 'stack_player_murder',
   ...(choices ? { additionalCostChoices: choices } : {}), ...over });
-const cast = (s, a) => { const r = applyAiAction(s, a); return { state: r.state, logs: (r.logs || []).join('\n') + '\n' + logs(r.state) }; };
+// 0.51.0 fix pass 2 — a refusal comes back as the result's `notes` (never the public log).
+const cast = (s, a) => { const r = applyAiAction(s, a); return { state: r.state, logs: [...(r.logs || []), ...(r.notes || [])].join('\n') + '\n' + logs(r.state) }; };
 
 describe('the compiler', () => {
   it('reads "pay 5 life or pay {2}" as a two-branch cost choice whose second branch is mana', () => {

@@ -88,6 +88,8 @@ describe('ZD — the one-shot: "an additional land this turn"', () => {
     expect(second.state.aiBattlefield.map(c => c.instanceId)).toEqual(['ai_a']);
     const third = applyAiAction(second.state, { type: 'PLAY_LAND', cardId: 'ai_b' }, {});
     expect(third.state.aiBattlefield).toHaveLength(1);
-    expect(third.state.logHistory.join('\n')).toMatch(/illegal land/);
+    // 0.51.0 fix pass 2 — the refusal comes back as `notes`, never in the public log
+    expect(third.notes.join('\n')).toMatch(/illegal land/);
+    expect(third.state.logHistory.join('\n')).not.toMatch(/illegal land/);
   });
 });

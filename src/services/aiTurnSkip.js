@@ -34,9 +34,16 @@
 // model's pass write the same line), and — with the 'ai_poker_face' setting
 // on, the default — not by how long the seat takes or whether it shows the
 // thinking state. `publiclyCouldAct` says when there is anything to hide
-// (a seat with no card in hand, nothing untapped and nothing it may cast
+// (a seat with no card in hand, no permanent and nothing it may cast
 // elsewhere passes instantly in front of everyone, as a person would), and
 // `pokerFaceDelay` draws the pause from the seat's own real decisions.
+//
+// 0.51.0 — fix pass 2: what a pause is drawn from is a real decision's MODEL
+// part — the time the thinking state is up beyond the fixed beats both paths
+// wait alike (the response pre-delay before it, the own-turn stagger inside
+// it) — so a seat's own-turn and response decisions pool into one latency
+// (`pokerFaceHistory`: its own kind, its other kind, then the seats running
+// the same model), and no ceiling a real ask can exceed is put on a pause.
 
 import { isSpellObject } from '../engine/stops';
 import { stackTargetsOf } from '../engine/stackTargets';
@@ -207,27 +214,46 @@ export const POKER_FACE_KEY = 'ai_poker_face';
 /** The stored setting, read: ON by default — only the string 'false' turns it off. */
 export const pokerFaceFrom = (stored) => stored !== 'false';
 
-/** How many real decision durations a seat keeps per kind, and the longest pause ever drawn. */
+/** How many real decision durations a seat keeps per kind. */
 export const POKER_FACE_HISTORY = 12;
-export const POKER_FACE_CAP_MS = 8000;
+/**
+ * 0.51.0 — fix pass 2: the SANITY ceiling on a drawn pause, and nothing
+ * lower. The old 8 s cap was itself the tell: a reasoning or local model's
+ * real asks run 20–100 s (gemini.js: a 60 s first request, a 180 s roomy
+ * retry, and a custom backend's 180 s window), so any think over the cap
+ * could only have been a real one. A pause is drawn from the seat's real
+ * latencies and capped at 1.1× the longest of them (`pokerFaceDelay`); this
+ * is the longest a real ask can hold the table at all (the first request
+ * plus the roomy retry), so it can never bind on a value a real ask reached.
+ */
+export const POKER_FACE_SANITY_MS = 240_000;
+/** A drawn pause never exceeds the longest real latency it was drawn from by more than this. */
+export const POKER_FACE_STRETCH = 1.1;
 
 /**
  * 0.51.0 — could `seat` act in a priority window, as far as ANYONE at the
  * table can tell? True with a card in hand, a commander in the command zone,
- * an untapped permanent, mana floating, or a card it may cast from a
- * graveyard or from exile (a graveyard route — flashback, escape, retrace,
- * disturb, aftermath, its own permission — or a cast permission stamped for
- * the seat, a foretold card included). Every read is public: hand SIZE, not
- * contents; the face-down card is counted by its stamp, never by its name.
- * A seat this calls false has visibly nothing, so its instant pass hides
- * nothing; anything this misses only costs the pause (the safe direction).
+ * a permanent, mana floating, or a card it may cast from a graveyard or from
+ * exile (a graveyard route — flashback, escape, retrace, disturb, aftermath,
+ * its own permission — or a cast permission stamped for the seat, a
+ * foretold card included). Every read is public: hand SIZE, not contents;
+ * the face-down card is counted by its stamp, never by its name. A seat
+ * this calls false has visibly nothing, so its instant pass hides nothing;
+ * anything this misses only costs the pause (the safe direction).
  * The REAL state and seat (no view needed: nothing here is the seat's own).
+ *
+ * 0.51.0 — fix pass 2: ANY permanent, tapped or not. A tapped-out seat with
+ * an empty hand can still hold a play nobody else can see — a face-down
+ * manifested Ornithopter it may turn up for {0}, a library-top permission
+ * (Mystic Forge, Future Sight) over a top only it has looked at — so "every
+ * permanent tapped" was an answer that depended on the hidden card: the seat
+ * was asked (and paused) exactly when that card offered a play.
  */
 export const publiclyCouldAct = (state, seat) => {
   if (!state || !seat) return false;
   if ((state[zoneKey(seat, 'Hand')] || []).length > 0) return true;
   if (commandersInZone(state[zoneKey(seat, 'CommandZone')]).length > 0) return true;
-  if ((state[zoneKey(seat, 'Battlefield')] || []).some(c => c && !c.tapped)) return true;
+  if ((state[zoneKey(seat, 'Battlefield')] || []).some(Boolean)) return true;
   const pool = state[zoneKey(seat, 'ManaPool')] || {};
   if (MANA_COLORS.some(color => Number(pool[color]) > 0)) return true;
   const permitted = (c) => !!c?.castPermission && (c.castPermission.by === seat || !!c.castPermission.sharedSource);
@@ -243,6 +269,30 @@ export const withThinkTime = (history, ms) => (Number.isFinite(ms) && ms >= 0
   ? [...(history || []), Math.round(ms)].slice(-POKER_FACE_HISTORY)
   : (history || []));
 
+const durationsOf = (list) => (Array.isArray(list) ? list : []).filter(ms => Number.isFinite(ms) && ms >= 0);
+
+/**
+ * 0.51.0 — fix pass 2: the real latencies a pause of `kind` for `seat` is
+ * drawn from. `thinkTimes` is `{ [seat]: { turn: [ms…], response: [ms…] } }`,
+ * each entry a real decision's MODEL part (the fixed beats excluded — the
+ * caller adds them back), so the two kinds are one unit. The first that is
+ * not empty: the seat's own `kind`; its other kind; then every seat in
+ * `peers` (the seats running the same provider and model) for `kind`, then
+ * for the other kind. Empty when nothing real has been seen at the table:
+ * the caller then falls back (`pokerFaceFallback`). Before this a seat's
+ * first response windows drew 1.5–4.5 s while its own-turn asks already
+ * took twenty, and the first real response stood out at once.
+ */
+export const pokerFaceHistory = (thinkTimes, seat, kind, peers = []) => {
+  const other = kind === 'turn' ? 'response' : 'turn';
+  const of = (s, k) => durationsOf((thinkTimes || {})[s]?.[k]);
+  const others = (Array.isArray(peers) ? peers : []).filter(p => p && p !== seat);
+  for (const list of [of(seat, kind), of(seat, other), others.flatMap(p => of(p, kind)), others.flatMap(p => of(p, other))]) {
+    if (list.length > 0) return list;
+  }
+  return [];
+};
+
 /**
  * The pause when no real decision has been seen yet: what the seat's real
  * path waits with the thinking state up (`realWait` — the decision stagger
@@ -255,13 +305,19 @@ export const pokerFaceFallback = ({ model = false, realWait = 0 } = {}, rand = M
 
 /**
  * How long a skipped window holds the thinking state: a random entry of the
- * seat's real decision durations for that kind, jittered ±15%, or `fallback`
- * with none yet; never over POKER_FACE_CAP_MS. `rand` is injected for tests.
+ * real latencies (`pokerFaceHistory`), jittered ±15%, or `fallback` with
+ * none yet. `rand` is injected for tests.
+ *
+ * 0.51.0 — fix pass 2: no low ceiling. A draw is capped only at 1.1× the
+ * longest entry it was drawn from (a pause is never longer than anything the
+ * seat was seen to take, give or take its own jitter) and at the sanity
+ * ceiling (`POKER_FACE_SANITY_MS`), so the whole real distribution — its
+ * slow tail and its retries included — is what the fakes reproduce.
  */
 export const pokerFaceDelay = (history, fallback, rand = Math.random) => {
-  const real = (history || []).filter(ms => Number.isFinite(ms) && ms >= 0);
-  const ms = real.length === 0
-    ? Number(fallback) || 0
-    : real[Math.min(real.length - 1, Math.floor(rand() * real.length))] * (0.85 + rand() * 0.3);
-  return Math.round(Math.min(POKER_FACE_CAP_MS, Math.max(0, ms)));
+  const real = durationsOf(history);
+  if (real.length === 0) return Math.round(Math.min(POKER_FACE_SANITY_MS, Math.max(0, Number(fallback) || 0)));
+  const ms = real[Math.min(real.length - 1, Math.floor(rand() * real.length))] * (0.85 + rand() * 0.3);
+  const cap = Math.min(POKER_FACE_SANITY_MS, Math.max(...real) * POKER_FACE_STRETCH);
+  return Math.round(Math.min(cap, Math.max(0, ms)));
 };

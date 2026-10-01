@@ -22,6 +22,11 @@
 //   B. the stop OFF: the human is never stopped there (the round passes
 //      itself), the table walks into declare blockers on its own, the human
 //      confirms no blocks and takes the Shaman's damage.
+//   C. (0.51.0 fix pass 2) B with the declaration fed WITHOUT a trailing
+//      PASS_PHASE — the prompt allows a list of DECLARE_ATTACK actions alone.
+//      Its end is the declaration's end: the round is handed over as the
+//      PASS_PHASE would have, instead of the table freezing in declare
+//      attackers with priority on the attacker.
 //
 // Screenshots go to output/ai-declare-round/.
 //
@@ -53,7 +58,7 @@ const raw = () => cdp.evaluate('return window.__chuckle.state;');
  * (step, priority, thinking) change; returns the samples and the human's
  * first priority in declare attackers, if any.
  */
-const declare = async (stopOn) => {
+const declare = async (stopOn, { pass = true } = {}) => {
   await cdp.evaluate('window.__chuckle.do.holdAi(true);');
   await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(board)});`);
   await cdp.evaluate(`window.__chuckle.do.setStops({ mode: 'auto', opponentSteps: { ...window.__chuckle.do.stops().opponentSteps, declareAttackers: ${stopOn} } });return true;`);
@@ -63,7 +68,7 @@ const declare = async (stopOn) => {
       const row=[s.currentPhase,s.priorityPlayer,!!f.isAiThinking,(s.aiBattlefield||[]).some(c=>c.attacking)];const k=row.join('/');
       if(k!==last){last=k;window.__drSamples.push(row);}},5);return true;`);
   await cdp.evaluate(`const shaman=window.__chuckle.state.aiBattlefield.find(c=>c.name==='Dragonspeaker Shaman');
-    window.__chuckle.do.aiActions('ai',[{type:'DECLARE_ATTACK',cardId:shaman.instanceId,target:'player'},{type:'PASS_PHASE'}]);return true;`);
+    window.__chuckle.do.aiActions('ai',[{type:'DECLARE_ATTACK',cardId:shaman.instanceId,target:'player'}${pass ? ",{type:'PASS_PHASE'}" : ''}]);return true;`);
   await cdp.evaluate('window.__chuckle.do.holdAi(false);');
 };
 const samples = () => cdp.evaluate('clearInterval(window.__drTimer);return window.__drSamples;');
@@ -120,6 +125,21 @@ try {
   assert.equal(s.playerLife, 38, 'B: the Shaman\'s two damage lands');
   await shot('02-stop-off-turn-done');
   console.log('PASS B: with the stop off the round passes itself — the table walks into declare blockers on its own and the Shaman connects.');
+
+  // C. 0.51.0 fix pass 2 — no PASS_PHASE after the declaration.
+  const fromC = await cdp.evaluate('return Date.now();');
+  await declare(false, { pass: false });
+  await cdp.until(`const s=window.__chuckle.state;return s.currentPhase==='declareBlockers'&&s.aiBattlefield.some(c=>c.attacking);`, 15000, 'C: the round is handed over and the table walks into declare blockers (no PASS_PHASE in the list)');
+  await cdp.until("if(document.querySelector('[data-cm-combat-bar]')?.dataset.cmCombatPrimary!=='confirmBlocks')return false;window.__chuckle.do.confirmBlocks();return true;", 10000, 'C: the no-blocks button');
+  await cdp.until(`const s=window.__chuckle.state;if(s.activePlayer==='player')return true;
+    if(s.priorityPlayer==='player'&&!window.__chuckle.do.prompt())window.__chuckle.do.pass();return false;`, 60000, 'C: the turn to reach the human');
+  rows = await samples();
+  s = await raw();
+  assert.ok(humanHeldIn(rows, 'declareAttackers'), `C: the step had its round (${JSON.stringify(rows)})`);
+  assert.equal(s.playerLife, 38, 'C: the Shaman\'s two damage lands');
+  const handed = await cdp.evaluate(`return window.__chuckle.debug.snapshot().entries.filter(e=>e.t>=${fromC}&&e.kind==='queue').map(e=>e.note);`);
+  assert.ok(handed.some(n => /declaration ended its list/.test(n)), `C: the completion exit handed the round over (${JSON.stringify(handed)})`);
+  console.log('PASS C: a declaration with no PASS_PHASE after it — the run\'s end hands the round over, the table walks into blocks and the Shaman connects.');
   console.log('RESULT pass: drive-ai-declare-round');
 } finally {
   await cdp.evaluate('window.__chuckle?.do?.holdAi(false);').catch(() => {});

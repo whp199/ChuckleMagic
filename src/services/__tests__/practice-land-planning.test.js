@@ -35,9 +35,11 @@ const verifyCast = (afterLand, second) => {
   const cast = second.actions.find(a => a.type === 'CAST_SPELL');
   expect(cast).toMatchObject({ cardId: 'ai_Hellish Rebuke' });
   expect(validateAiAction(afterLand, cast).ok).toBe(true);
-  const done = applyAiAction(afterLand, cast).state;
+  const applied = applyAiAction(afterLand, cast);
+  const done = applied.state;
   expect(done.stack.some(item => item.card?.name === 'Hellish Rebuke')).toBe(true);
   expect(done.logHistory.some(line => /\[Validator\]/.test(line))).toBe(false);
+  expect(applied.notes).toEqual([]);   // 0.51.0 fix pass 2 — a refusal is a note now, not a log line
 };
 
 describe('Practice replans from the committed land entry', () => {

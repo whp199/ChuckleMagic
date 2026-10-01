@@ -491,13 +491,29 @@ const NOTEWORTHY_ACTIONS = new Set(['CAST_SPELL', 'ACTIVATE_ABILITY', 'DECLARE_A
 export const isNoteworthyDecision = (actions) => (Array.isArray(actions) ? actions : [])
   .some(action => action && NOTEWORTHY_ACTIONS.has(action.type));
 
+// 0.51.0 — fix pass 2: what a PASS is made of — nothing at all, a pass, or
+// mana taps (which pay for nothing on their own: the table drops them).
+const PASS_LIKE_ACTIONS = new Set(['PASS_PHASE', 'TAP_CARD']);
+
+/** 0.51.0 — fix pass 2: did this decision only pass (no action beyond a pass or a mana tap)? */
+export const passOnlyDecision = (actions) => !(Array.isArray(actions) ? actions : [])
+  .some(action => action && !PASS_LIKE_ACTIONS.has(action.type));
+
 /**
  * May a seat's remark that rode a decision be posted? `linesThisTurn` is how
  * many of that seat's play lines the table has already posted this turn.
+ *
+ * 0.51.0 — fix pass 2 (the AI poker face): a remark that rode a PASS is
+ * never posted, at any level. A window the table answers without asking the
+ * seat's model (a poker-face pause, an idle or sat-out own-turn window, the
+ * practice actor) passes in silence, so at 'chatty' a seat that spoke while
+ * passing told the table — and, through every other seat's transcript, every
+ * other model — that it had been asked, i.e. that it held a play.
  */
 export const playLineAllowed = (level, { actions = [], linesThisTurn = 0 } = {}) => {
   const current = talkLevelFrom(level);
-  if (current === 'chatty') return true;
   if (current === 'quiet') return false;
+  if (passOnlyDecision(actions)) return false;
+  if (current === 'chatty') return true;
   return isNoteworthyDecision(actions) && linesThisTurn < SELECTIVE_PLAY_LINES_PER_TURN;
 };

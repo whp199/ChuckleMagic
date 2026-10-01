@@ -94,7 +94,10 @@
 //   --capture            turn the debug capture on before the app boots and,
 //                        at GAME OVER, write window.__chuckle.debug.snapshot()
 //                        to tmp/drives/<stamp>/latest.json (git-ignored).
-//   --max-rejections N   fail when the log holds more than N validator refusals.
+//   --max-rejections N   fail when the board holds more than N validator refusals
+//                        (0.51.0 fix pass 2: an AI seat's refusals are private now —
+//                        read from window.__chuckle.do.refusals(), with the log's
+//                        own refusal lines, e.g. the enactor's, beside them).
 //   --chat-audit         at GAME OVER, read window.__chuckle.chatAudit and assert
 //                        the §10.4 caps (rows in the POD SUMMARY / a CHAT AUDIT block).
 //   --e2e-home           click through the real home screen (Seats 4, two persona
@@ -623,9 +626,14 @@ const main = async () => {
     // The whole log, read once at the end: the refusal count as before, and
     // the pod criteria that read log lines (turn starts, departures, attacks).
     const log = await cdp.evaluate(`return (window.__chuckle?.state?.logHistory) || null;`).catch(() => null);
-    if (Array.isArray(log)) {
-      fullLog = log;
-      rejectionLines = log.filter(l => /refused|rejected|\[Validator\]\s*Blocked\b/i.test(l));
+    // 0.51.0 fix pass 2 — an AI seat's refusals left the game log (they named
+    // cards from its hidden hand); the table keeps them privately and the dev
+    // verb hands over the board's list, relabelled for the real table.
+    const refused = await cdp.evaluate(`return window.__chuckle?.do?.refusals?.() || null;`).catch(() => null);
+    if (Array.isArray(log)) fullLog = log;
+    if (Array.isArray(log) || Array.isArray(refused)) {
+      rejectionLines = [...(Array.isArray(refused) ? refused : []), ...(Array.isArray(log) ? log : [])]
+        .filter(l => /refused|rejected|\[Validator\]\s*Blocked\b/i.test(l));
       rejections = rejectionLines.length;
     }
     // 0.51.0 — the decision windows the table answered WITHOUT a model call

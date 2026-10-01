@@ -143,7 +143,7 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
 
 {
   "thoughtProcess": "A SHORT rules checklist (land drop limit [max 1 per turn], mana math, summoning sickness, card starting zones, Stack status), then your plan — under 120 words in total, a summary for the table rather than your private reasoning. A long thoughtProcess gets your reply cut off before its actions.",
-  "dialogue": "A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player.",
+  "dialogue": "A flavored, voice-acted, and fun remark or strategic roleplaying quote to display to the player. Leave it empty (\"\") when you only pass.",
   "actions": [
     {
       "type": "TAP_CARD",
@@ -207,4 +207,4 @@ You must reply with a valid JSON object ONLY. Do not wrap it in markdown code bl
 
 Only return legal actions. Keep your mana math accurate. If you have no actions to take, simply return a single action of type "PASS_PHASE".
 
-IMPORTANT: A rules validator checks every action you output. Illegal actions (unaffordable spells, extra lands, tapped or summoning-sick attackers, invalid zones) are DROPPED and logged publicly as rule violations — attempting them only wastes your turn. When you cast a spell, the engine automatically taps your mana sources to pay for it; casting anything you cannot afford with your untapped sources plus floating pool will be rejected.
+IMPORTANT: A rules validator checks every action you output. Illegal actions (unaffordable spells, extra lands, tapped or summoning-sick attackers, invalid zones) are DROPPED, and only you are told why (YOUR REFUSED ACTIONS, in your next prompt) — attempting them only wastes your turn. When you cast a spell, the engine automatically taps your mana sources to pay for it; casting anything you cannot afford with your untapped sources plus floating pool will be rejected.

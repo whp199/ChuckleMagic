@@ -1,12 +1,15 @@
 // 0.51.0 — the AI POKER FACE's pure halves, on applied state:
 //
 //   publiclyCouldAct   — could the seat act, as far as anyone at the table
-//                        can tell (hand size, command zone, untapped
-//                        permanents, floating mana, a card it may cast from
-//                        a graveyard or exile — never a hidden card's name);
+//                        can tell (hand size, command zone, any permanent,
+//                        floating mana, a card it may cast from a graveyard
+//                        or exile — never a hidden card's name);
 //   pokerFaceDelay     — the pause a skipped window holds the thinking state
 //                        for, drawn from the seat's own real decisions
-//                        (`rand` injected);
+//                        (`rand` injected), with no ceiling below what a
+//                        real ask can take;
+//   pokerFaceHistory   — the real latencies it draws from: the seat's kind,
+//                        its other kind, then the seats on the same model;
 //   pokerFaceFallback  — the pause before any real decision has been seen;
 //   withThinkTime      — the rolling history it draws from;
 //   pokerFaceFrom      — the setting: ON unless 'false' is stored;
@@ -20,18 +23,18 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  publiclyCouldAct, pokerFaceDelay, pokerFaceFallback, withThinkTime, pokerFaceFrom,
-  POKER_FACE_KEY, POKER_FACE_HISTORY, POKER_FACE_CAP_MS
+  publiclyCouldAct, pokerFaceDelay, pokerFaceFallback, withThinkTime, pokerFaceFrom, pokerFaceHistory,
+  POKER_FACE_KEY, POKER_FACE_HISTORY, POKER_FACE_SANITY_MS, POKER_FACE_STRETCH
 } from '../aiTurnSkip';
 import { recentMovesOf, PASS_LINE_RE, compileGameStatePrompt } from '../gemini';
 import { realCard } from '../../engine/__tests__/real-cards';
 import { twoSeatState, fourSeatState, emptySeat, card, island, bears, counterspell, emptyPool } from './seats-prompts.fixture';
 
-/** A seat with visibly nothing: empty hand, no commander in the zone, everything tapped. */
+/** A seat with visibly nothing: empty hand, no commander in the zone, no permanent. */
 const bare = (over = {}) => ({
   ...emptySeat('player'), ...emptySeat('ai'),
   currentPhase: 'main1', activePlayer: 'player', priorityPlayer: 'ai', stack: [], turnNumber: 3,
-  aiBattlefield: [island('ai_l1', 'ai', true), bears('ai_b1', 'ai', { tapped: true })],
+  aiBattlefield: [],
   ...over
 });
 const commander = (over = {}) => ({ commander: card('ai_cmd', 'ai', 'Rhys the Redeemed', 'Legendary Creature — Elf Warrior'), taxCount: 0, inZone: true, ...over });
@@ -40,8 +43,18 @@ const commander = (over = {}) => ({ commander: card('ai_cmd', 'ai', 'Rhys the Re
 const seq = (...values) => { let i = 0; return () => values[Math.min(i++, values.length - 1)]; };
 
 describe('publiclyCouldAct — what anyone at the table can see', () => {
-  it('nothing in hand, nothing untapped, no commander in the zone: it visibly cannot act', () => {
+  it('nothing in hand, no permanent, no commander in the zone: it visibly cannot act', () => {
     expect(publiclyCouldAct(bare(), 'ai')).toBe(false);
+  });
+  it('0.51.0 fix pass 2 — a TAPPED-OUT board still could act: a face-down card or a library-top permission plays for nothing untapped, and only the seat knows', () => {
+    // every permanent tapped, the hand empty: the answer used to be false, and
+    // the seat was asked (and paused) exactly when its hidden card had a play
+    expect(publiclyCouldAct(bare({ aiBattlefield: [island('ai_l1', 'ai', true), bears('ai_b1', 'ai', { tapped: true })] }), 'ai')).toBe(true);
+    const manifested = card('ai_fd1', 'ai', 'Ornithopter', 'Artifact Creature — Thopter', { faceDown: true, tapped: true });
+    expect(publiclyCouldAct(bare({ aiBattlefield: [manifested] }), 'ai')).toBe(true);
+    // the same answer whatever the face-down card is: an Ornithopter and a land read alike
+    const land = card('ai_fd1', 'ai', 'Forest', 'Basic Land — Forest', { faceDown: true, tapped: true });
+    expect(publiclyCouldAct(bare({ aiBattlefield: [land] }), 'ai')).toBe(publiclyCouldAct(bare({ aiBattlefield: [manifested] }), 'ai'));
   });
   it('a single card in hand is enough — its SIZE is public, never its name', () => {
     expect(publiclyCouldAct(bare({ aiHand: [card('ai_h1', 'ai', 'Anything', 'Sorcery')] }), 'ai')).toBe(true);
@@ -53,7 +66,7 @@ describe('publiclyCouldAct — what anyone at the table can see', () => {
     expect(publiclyCouldAct(bare({ aiCommandZone: commander() }), 'ai')).toBe(true);
     expect(publiclyCouldAct(bare({ aiCommandZone: commander({ inZone: false }) }), 'ai')).toBe(false);
   });
-  it('any untapped permanent — a land, or a creature that may carry an ability', () => {
+  it('any permanent — a land, or a creature that may carry an ability', () => {
     expect(publiclyCouldAct(bare({ aiBattlefield: [island('ai_l1', 'ai', false)] }), 'ai')).toBe(true);
     expect(publiclyCouldAct(bare({ aiBattlefield: [bears('ai_b1', 'ai')] }), 'ai')).toBe(true);
   });
@@ -73,7 +86,7 @@ describe('publiclyCouldAct — what anyone at the table can see', () => {
     expect(publiclyCouldAct(bare({ playerExile: [bears('player_x1', 'player', { castPermission: { by: 'player', free: true } })] }), 'ai')).toBe(false);
   });
   it('a pod seat, by its REAL id', () => {
-    const s = fourSeatState({ ai2Hand: [], ai2Battlefield: [island('ai2_l1', 'ai2', true)], ai2CommandZone: { commander: null, taxCount: 0, inZone: false }, ai2Graveyard: [], ai2Exile: [], ai2ManaPool: emptyPool() });
+    const s = fourSeatState({ ai2Hand: [], ai2Battlefield: [], ai2CommandZone: { commander: null, taxCount: 0, inZone: false }, ai2Graveyard: [], ai2Exile: [], ai2ManaPool: emptyPool() });
     expect(publiclyCouldAct(s, 'ai2')).toBe(false);
     expect(publiclyCouldAct({ ...s, ai2Hand: [card('ai2_h1', 'ai2', 'X', 'Instant')] }, 'ai2')).toBe(true);
   });
@@ -87,10 +100,11 @@ describe('publiclyCouldAct — what anyone at the table can see', () => {
 });
 
 describe('pokerFaceDelay — a pause drawn from the seat\'s own decisions', () => {
-  it('with no history it is the fallback, rounded and capped', () => {
+  it('with no history it is the fallback, rounded (only the sanity ceiling binds)', () => {
     expect(pokerFaceDelay([], 1234.4, () => 0.5)).toBe(1234);
     expect(pokerFaceDelay(undefined, 900)).toBe(900);
-    expect(pokerFaceDelay([], 99999, () => 0.5)).toBe(POKER_FACE_CAP_MS);
+    expect(pokerFaceDelay([], 99999, () => 0.5)).toBe(99999);
+    expect(pokerFaceDelay([], 10 * POKER_FACE_SANITY_MS, () => 0.5)).toBe(POKER_FACE_SANITY_MS);
     expect(pokerFaceDelay([], undefined, () => 0.5)).toBe(0);
   });
   it('a random entry of the history: the first rand picks it, the second jitters it ±15%', () => {
@@ -104,10 +118,30 @@ describe('pokerFaceDelay — a pause drawn from the seat\'s own decisions', () =
   it('a rand of exactly 1 still lands on the last entry', () => {
     expect(pokerFaceDelay([500, 700], 0, seq(1, 0.5))).toBe(700);
   });
-  it('never more than the cap, never negative; a broken entry is ignored', () => {
-    expect(pokerFaceDelay([20000], 0, seq(0, 1))).toBe(POKER_FACE_CAP_MS);
+  it('0.51.0 fix pass 2 — NO LOW CEILING: a seat whose real decisions take 20 s fakes 20 s, never 8', () => {
+    // the old cap made any think over 8 s a certain real ask
+    expect(pokerFaceDelay([20000], 0, seq(0, 0.5))).toBe(20000);
+    expect(pokerFaceDelay([95000, 30000], 0, seq(0, 0.5))).toBe(95000);     // a roomy retry's ~100 s, reproduced
+    // the only ceiling over a draw: 1.1× the longest latency it was drawn from…
+    expect(POKER_FACE_STRETCH).toBe(1.1);
+    expect(pokerFaceDelay([20000], 0, seq(0, 1))).toBe(22000);             // +15% jitter, held to +10%
+    expect(pokerFaceDelay([20000, 10000], 0, seq(0.6, 1))).toBe(11500);    // a shorter entry keeps its whole jitter
+    // …and the sanity ceiling, the longest any real ask can hold the table (60 s + the 180 s roomy retry)
+    expect(POKER_FACE_SANITY_MS).toBe(240000);
+    expect(pokerFaceDelay([10 * POKER_FACE_SANITY_MS], 0, seq(0, 0.5))).toBe(POKER_FACE_SANITY_MS);
+  });
+  it('never negative; a broken entry is ignored', () => {
     expect(pokerFaceDelay([NaN, -5], 777, () => 0.5)).toBe(777);
     expect(pokerFaceDelay([NaN, 600], 0, seq(0, 0.5))).toBe(600);
+  });
+  it('the fakes reproduce the real distribution, slow tail included: every entry is drawn, none exceeded by more than the stretch', () => {
+    // a fast model's usual 2 s with one 40 s reasoning outlier
+    const history = [1800, 2100, 2500, 1900, 40000];
+    const draws = Array.from({ length: 2000 }, (_, i) => pokerFaceDelay(history, 0, (() => { let k = 0; const r = [(i % 5) / 5 + 0.01, (i % 7) / 7]; return () => r[k++]; })()));
+    expect(Math.max(...draws)).toBeGreaterThan(8000);                       // the outlier is faked too
+    expect(Math.max(...draws)).toBeLessThanOrEqual(40000 * POKER_FACE_STRETCH);
+    expect(Math.min(...draws)).toBeGreaterThanOrEqual(Math.floor(1800 * 0.85));
+    expect(draws.filter(ms => ms > 8000).length / draws.length).toBeCloseTo(1 / 5, 1);
   });
   it('every draw stays inside the history\'s jittered range', () => {
     const history = [800, 1200, 2500];
@@ -116,6 +150,34 @@ describe('pokerFaceDelay — a pause drawn from the seat\'s own decisions', () =
       expect(ms).toBeGreaterThanOrEqual(Math.floor(800 * 0.85));
       expect(ms).toBeLessThanOrEqual(Math.ceil(2500 * 1.15));
     }
+  });
+});
+
+describe('pokerFaceHistory — the real latencies a pause draws from (0.51.0 fix pass 2)', () => {
+  const times = {
+    ai: { turn: [21000, 19000], response: [] },
+    ai2: { turn: [], response: [] },
+    ai3: { turn: [], response: [4000] }
+  };
+  it('the seat\'s own kind first', () => {
+    expect(pokerFaceHistory(times, 'ai', 'turn', ['ai2', 'ai3'])).toEqual([21000, 19000]);
+    expect(pokerFaceHistory(times, 'ai3', 'response')).toEqual([4000]);
+  });
+  it('else its OTHER kind — a seat whose own-turn asks take 20 s does not fake 1.5–4.5 s responses', () => {
+    expect(pokerFaceHistory(times, 'ai', 'response', ['ai2', 'ai3'])).toEqual([21000, 19000]);
+    expect(pokerFaceHistory(times, 'ai3', 'turn')).toEqual([4000]);
+  });
+  it('else the seats running the same model — that kind, then the other — and never itself twice', () => {
+    expect(pokerFaceHistory(times, 'ai2', 'turn', ['ai', 'ai3'])).toEqual([21000, 19000]);
+    expect(pokerFaceHistory(times, 'ai2', 'response', ['ai', 'ai3'])).toEqual([4000]);
+    expect(pokerFaceHistory(times, 'ai2', 'response', ['ai'])).toEqual([21000, 19000]);
+    expect(pokerFaceHistory(times, 'ai2', 'turn', ['ai2'])).toEqual([]);
+  });
+  it('empty when nothing real has been seen: the caller falls back', () => {
+    expect(pokerFaceHistory(times, 'ai2', 'turn')).toEqual([]);
+    expect(pokerFaceHistory({}, 'ai', 'response', ['ai2'])).toEqual([]);
+    expect(pokerFaceHistory(undefined, 'ai', 'turn')).toEqual([]);
+    expect(pokerFaceHistory({ ai: { turn: [NaN, -1] } }, 'ai', 'turn')).toEqual([]);
   });
 });
 

@@ -58,7 +58,9 @@ describe('a target on a permanent spell that has none', () => {
     const item = r.state.stack.find(i => i.card.name === 'Angel of Finality');
     expect(item.targetCardId).toBeNull();
     expect(item.card.entryTargetHint).toBe('ai3');
-    expect(r.state.logHistory.some(l => /"Angel of Finality" is cast without a target — "ai3" is kept for its entry trigger/.test(l))).toBe(true);
+    // 0.51.0 fix pass 2 — the validator's note is the seat's own (`notes`), not a public log line
+    expect(r.notes.some(l => /"Angel of Finality" is cast without a target — "ai3" is kept for its entry trigger/.test(l))).toBe(true);
+    expect(r.state.logHistory.some(l => /kept for its entry trigger/.test(l))).toBe(false);
     const s = resolveTop(r.state);
     const onField = s.aiBattlefield.find(c => c.name === 'Angel of Finality');
     expect(onField).toBeTruthy();

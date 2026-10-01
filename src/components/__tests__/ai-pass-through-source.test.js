@@ -44,7 +44,8 @@ describe('the own-turn skip: no model call; the thinking flag only as the poker 
     // and the pass waits for the pause
     const face = branch.indexOf('if (pokerFaceTiming(real) && publiclyCouldAct(real, seat)) {');
     expect(face).toBeGreaterThan(-1);
-    expect(branch.indexOf('setIsAiThinking(true);')).toBeGreaterThan(face);
+    // 0.51.0 fix pass 2 — raised as the pause's own token (`raiseThinking`)
+    expect(branch.indexOf('const thinker = raiseThinking(seat);')).toBeGreaterThan(face);
     expect(branch.indexOf('executeAiActionList(')).toBeGreaterThan(branch.indexOf('const held = await pokerFaceWait('));
   });
   it('the skip is a standing pass-through first, then the idle window; a gap is recorded and asked', () => {
@@ -106,8 +107,9 @@ describe('the model-chosen pass-through', () => {
     expect(codeOf(between('const handleUndoLastAction = () => {', '\n  };\n'))).toContain('aiSkipRef.current.passThrough = {};');
     expect(codeOf(between('const handleApplyJudgeCorrection = (steps) => {', '\n  };\n'))).toContain('aiSkipRef.current.passThrough = {};');
     // 0.51.0 — the poker face's durations and pauses ride in the same ref, and reset with it
-    expect(SRC).toContain('aiSkipRef.current = { passThrough: {}, counts: {}, noted: null, thinkTimes: {}, faceWaits: {} };');
-    expect((SRC.match(/useRef\(\{ passThrough: \{\}, counts: \{\}, noted: null, thinkTimes: \{\}, faceWaits: \{\} \}\)/g) || []).length).toBe(1);
+    // 0.51.0 fix pass 2 — and the private refusals, the thinking flag's token and the held health announcements
+    expect(SRC).toContain('aiSkipRef.current = { passThrough: {}, counts: {}, noted: null, thinkTimes: {}, faceWaits: {}, refusals: {}, refusalLog: [], thinker: null, health: [] };');
+    expect((SRC.match(/useRef\(\{ passThrough: \{\}, counts: \{\}, noted: null, thinkTimes: \{\}, faceWaits: \{\}, refusals: \{\}, refusalLog: \[\], thinker: null, health: \[\] \}\)/g) || []).length).toBe(1);
   });
 });
 
@@ -141,7 +143,8 @@ describe('the response double-ask', () => {
     const settle = codeOf(between('const settleResponseRun = (seat, run) => {', '\n  };\n'));
     expect(settle).toContain('if (!live || live.gameOver || !responseRunHolds(run, live, seat, tableGenRef.current)) return;');
     expect(settle).toContain('if (live.priorityPlayer !== seat) return;');
-    expect(settle).toContain('passPriorityFor(seat);');
+    // 0.51.0 fix pass 2 — with the asked window's own pass line (`passLineDue`)
+    expect(settle).toContain('passPriorityFor(seat, { noteHolder: true });');
     expect(settle).toContain("record('priority', { at, decision: why, stack: (live.stack || []).length });");
   });
   it('a step that fails leaves through the ordinary exit — the token cleared, the flag following the queue', () => {
@@ -163,11 +166,17 @@ describe('the response double-ask', () => {
     // 0.51.0 — the poker face: the capped pass is an ordinary pass in the log; the cap is the capture's
     expect(resp).not.toContain('was refused');
     expect(resp).toContain("record('ai-skip', { seat, skip: 'refusalCap', refused, by: byPolicy ? 'practice' : 'model',");
-    expect(resp).not.toMatch(/practiceResponseAsksRef\.current\[windowKey\] =/);
+    // 0.51.0 fix pass 2 — one count in the ask itself: a list that would come
+    // to nothing (`responseDryRun`) is answered as a pass without a run, and
+    // is counted as the run that came to nothing it would have been
+    expect((resp.match(/practiceResponseAsksRef\.current\[windowKey\] =/g) || []).length).toBe(1);
+    const nothing = resp.slice(resp.indexOf('if (!dry.acts) {'));
+    expect(nothing.indexOf('practiceResponseAsksRef.current[windowKey] = (practiceResponseAsksRef.current[windowKey] || 0) + 1;')).toBeGreaterThan(-1);
+    expect(nothing.indexOf('practiceResponseAsksRef.current[windowKey] =')).toBeLessThan(nothing.indexOf('actions = [];'));
     const settle = codeOf(between('const settleResponseRun = (seat, run) => {', '\n  };\n'));
     const count = settle.indexOf('practiceResponseAsksRef.current[run.windowKey] = (practiceResponseAsksRef.current[run.windowKey] || 0) + 1;');
     expect(count).toBeGreaterThan(settle.indexOf('responseRunHolds('));
-    expect(count).toBeLessThan(settle.indexOf('passPriorityFor(seat);'));
+    expect(count).toBeLessThan(settle.indexOf('passPriorityFor(seat, { noteHolder: true });'));
   });
 });
 

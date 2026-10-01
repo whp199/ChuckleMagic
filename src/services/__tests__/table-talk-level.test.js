@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   TALK_LEVELS, DEFAULT_TALK_LEVEL, SELECTIVE_PLAY_LINES_PER_TURN, talkLevelFrom, nextTalkLevel,
-  isNoteworthyDecision, playLineAllowed
+  isNoteworthyDecision, playLineAllowed, passOnlyDecision
 } from '../tableTalk';
 import { dialogueInstruction, compileGameStatePrompt } from '../gemini';
 import { twoSeatState } from './seats-prompts.fixture';
@@ -45,9 +45,27 @@ describe('which remarks are posted', () => {
     expect(isNoteworthyDecision(attack)).toBe(true);
     expect(isNoteworthyDecision([{ type: 'ACTIVATE_ABILITY', cardId: 'q', abilityId: 'a' }])).toBe(true);
   });
-  it('chatty posts every remark, quiet none', () => {
-    expect(playLineAllowed('chatty', { actions: pass, linesThisTurn: 9 })).toBe(true);
+  it('chatty posts every remark that rode a play, quiet none', () => {
+    expect(playLineAllowed('chatty', { actions: land, linesThisTurn: 9 })).toBe(true);
+    expect(playLineAllowed('chatty', { actions: cast, linesThisTurn: 9 })).toBe(true);
     expect(playLineAllowed('quiet', { actions: cast, linesThisTurn: 0 })).toBe(false);
+  });
+  it('0.51.0 fix pass 2 (the AI poker face) — a remark that rode a PASS is never posted, at any level', () => {
+    // a window the table answers without asking the model passes in silence,
+    // so a chatty seat that spoke while passing told the table it was asked
+    for (const level of ['chatty', 'selective', 'quiet']) {
+      expect(playLineAllowed(level, { actions: pass, linesThisTurn: 0 }), level).toBe(false);
+      expect(playLineAllowed(level, { actions: [], linesThisTurn: 0 }), level).toBe(false);
+      expect(playLineAllowed(level, { actions: tap, linesThisTurn: 0 }), level).toBe(false);
+      expect(playLineAllowed(level, { linesThisTurn: 0 }), level).toBe(false);
+    }
+    expect(passOnlyDecision(pass)).toBe(true);
+    expect(passOnlyDecision([{ type: 'PASS_PHASE', until: 'endOfTurn' }])).toBe(true);
+    expect(passOnlyDecision([...tap, { type: 'PASS_PHASE' }])).toBe(true);
+    expect(passOnlyDecision(undefined)).toBe(true);
+    expect(passOnlyDecision(land)).toBe(false);
+    expect(passOnlyDecision(cast)).toBe(false);
+    expect(passOnlyDecision(attack)).toBe(false);
   });
   it('selective posts a remark only on a noteworthy decision, and at most two per seat per turn', () => {
     expect(SELECTIVE_PLAY_LINES_PER_TURN).toBe(2);
@@ -62,6 +80,7 @@ describe('which remarks are posted', () => {
 describe('what the model is asked for', () => {
   it('the dialogue field says what the level wants', () => {
     expect(dialogueInstruction('chatty')).toMatch(/fun remark/);
+    expect(dialogueInstruction('chatty')).toMatch(/empty \(""\) when you only pass/);
     expect(dialogueInstruction('selective')).toMatch(/^Usually empty/);
     expect(dialogueInstruction('selective')).toMatch(/Passing priority/);
     expect(dialogueInstruction('quiet')).toMatch(/Leave this empty/);

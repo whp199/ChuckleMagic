@@ -46,11 +46,68 @@ export const pruneUnspentTaps = (state, actions, ctx = {}) => {
     s = r?.state || s;
     if (SPENDERS.has(action.type)) {
       const added = (s.logHistory || []).slice((before.logHistory || []).length);
-      const blocked = added.some(l => /^\[Validator\]/.test(l));
+      // 0.51.0 — fix pass 2: a refusal comes back as the result's `notes`
+      // now (aiExecutor.js `PRIVATE_REFUSAL_RE`), no longer as a log line.
+      const blocked = (r?.notes || []).length > 0 || added.some(l => /^\[Validator\]/.test(l));
       if (!blocked && s !== before) { spent = true; break; }
     }
   }
   if (spent) return { actions: list, dropped: [] };
   const dropped = list.filter(isManaTap).map(a => (state.aiBattlefield || []).find(c => c.instanceId === a.cardId)?.name || a.cardId);
   return { actions: list.filter(a => !isManaTap(a)), dropped };
+};
+
+// ─── 0.51.0 — fix pass 2: refusals are private ──────────────────────────────
+//
+// A refused action is the acting seat's business alone (aiExecutor.js
+// `PRIVATE_REFUSAL_RE`): the table keeps the line for the debug capture and
+// the seat's own next prompt, never for the public log. These are the lines,
+// in the seat's VIEW vocabulary (it is `AI`; the table relabels them for the
+// capture), and the dry run that lets a RESPONSE which would come to nothing
+// read exactly as a pass.
+
+/** The private line a validator refusal is kept as. */
+export const refusalNote = (reason) => `[Validator] Rejected AI action: ${reason}`;
+/** …and the one a list's dropped mana taps are (`pruneUnspentTaps`). */
+export const droppedTapsNote = (dropped) => `[Validator] Dropped ${dropped.length} mana tap(s) by AI (${dropped.join(', ')}): nothing in the plan could be paid for.`;
+
+/**
+ * Did `r` — `applyAiAction(state, …)`'s result — only REFUSE the action? A
+ * refusal note, no public line written and nothing put on the stack. Such an
+ * action is skipped without the action beat (Tabletop's `runNext`), so a
+ * refused list takes no longer than a pass.
+ */
+export const refusedOnly = (state, r) => !!r && (r.notes || []).length > 0 &&
+  (r.state?.logHistory || []).length === (state?.logHistory || []).length &&
+  (r.state?.stack || []).length === (state?.stack || []).length;
+
+/**
+ * Would this RESPONSE list do anything? Dry-run on the seat's view through
+ * the real run's own steps — the tap pruning, the validator, the applier —
+ * until one action other than a mana tap goes through (`acts: true`, the run
+ * goes ahead as before). A list that comes to nothing — every action
+ * refused, or only taps that pay for nothing — is `acts: false` with the
+ * refusal `notes` the run would have produced: the table then answers it as
+ * the pass it is (the asked window's own pass line, no "responds!", no
+ * executing beat), and the notes go to the seat alone. A step the dry run
+ * cannot read proves nothing: `acts: true`, and the run decides.
+ */
+export const responseDryRun = (state, actions, ctx = {}) => {
+  const list = (Array.isArray(actions) ? actions : []).filter(Boolean);
+  let pruned;
+  try { pruned = pruneUnspentTaps(state, list, ctx); } catch { return { acts: list.length > 0, notes: [] }; }
+  const notes = pruned.dropped.length > 0 ? [droppedTapsNote(pruned.dropped)] : [];
+  let s = state;
+  for (const action of pruned.actions) {
+    if (!action || action.type === 'PASS_PHASE') continue;
+    let v;
+    try { v = validateAiAction(s, action); } catch { return { acts: true, notes: [] }; }
+    if (!v.ok) { notes.push(refusalNote(v.reason)); continue; }
+    let r;
+    try { r = applyAiAction(s, v.action, ctx); } catch { return { acts: true, notes: [] }; }
+    if (refusedOnly(s, r)) { notes.push(...r.notes); continue; }
+    if (v.action.type === 'TAP_CARD') { s = r?.state || s; continue; }
+    return { acts: true, notes: [] };
+  }
+  return { acts: false, notes };
 };

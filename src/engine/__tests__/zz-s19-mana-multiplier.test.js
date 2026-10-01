@@ -277,7 +277,9 @@ describe('S19 — the AI casts through its own multiplier', () => {
     expect(castState.aiBattlefield.find(c => c.instanceId === 'ai_f1').tapped).toBe(true);
     const blocked = applyAiAction(state(false), { type: 'CAST_SPELL', cardId: 'ai_spell' }, { tokensData: [] });
     const blockedState = blocked.state || blocked;
-    expect(blockedState.logHistory.join('\n')).toMatch(/Blocked AI casting/);
+    // 0.51.0 fix pass 2 — the refusal comes back as `notes`, never in the public log
+    expect(blocked.notes.join('\n')).toMatch(/Blocked AI casting/);
+    expect(blockedState.logHistory.join('\n')).not.toMatch(/Blocked AI casting/);
     expect(blockedState.aiHand.map(c => c.instanceId)).toContain('ai_spell');
   });
 

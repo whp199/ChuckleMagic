@@ -154,6 +154,13 @@ import { idleWindowSkip, passThroughRecord, passThroughHonoured, windowThreatens
 // thinking state, for a pause drawn from the seat's own real decisions,
 // whenever the seat publicly could have acted.
 import { publiclyCouldAct, pokerFaceDelay, pokerFaceFallback, withThinkTime } from '../services/aiTurnSkip';
+// 0.51.0 — fix pass 2: the latencies a pause draws from, pooled (the seat's
+// other kind, then the seats running the same model); the window as the
+// table sees it; when the queue's wake-up must wait; and refusals kept
+// private (the seat's next prompt and the capture, never the public log).
+import { pokerFaceHistory } from '../services/aiTurnSkip';
+import { publicResponseWindow, queueResumeWaits } from '../services/tableSeats';
+import { responseDryRun, refusedOnly, refusalNote, droppedTapsNote } from '../engine/tapPlan';
 import { readPokerFace, writePokerFace } from './pokerFaceStore';
 import PokerFaceSetting from './PokerFaceSetting';
 import { chooseOpponent } from '../engine/threat';
@@ -1799,7 +1806,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // up to decision applied (`noteThinkTime`); `faceWaits` — the stop of each
   // poker-face pause in flight, by seat, so undo, a judge rewind and a dev
   // load end it at once (`stopPokerFaces`).
-  const aiSkipRef = useRef({ passThrough: {}, counts: {}, noted: null, thinkTimes: {}, faceWaits: {} });
+  // 0.51.0 — fix pass 2: `refusals` — per seat, its refused actions in its
+  // own view's words, waiting for its next prompt (`noteRefusals`,
+  // `takeRefusals`); `refusalLog` — every refusal of this board, relabelled
+  // for the real table, for the dev `refusals` verb the pod gate reads;
+  // `thinker` — the token of the decision that raised the thinking flag
+  // (`raiseThinking` / `lowerThinking`); `health` — model-health
+  // announcements held for a neutral moment (`queueAiHealth`).
+  const aiSkipRef = useRef({ passThrough: {}, counts: {}, noted: null, thinkTimes: {}, faceWaits: {}, refusals: {}, refusalLog: [], thinker: null, health: [] });
   const tableLoadRequestRef = useRef(0);
   const scheduleStackResolution = React.useCallback((options, delay = 0, shouldResolve = () => true) => {
     const generation = tableGenRef.current;
@@ -1986,8 +2000,88 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   };
   // How long a skipped window of `kind` holds the thinking state for `seat`:
   // one of its own real durations, else what its real path would wait.
+  // 0.51.0 — fix pass 2: what its real path waits with the thinking state up
+  // beyond the model (`realWait`: the own-turn stagger; a response's
+  // pre-delay is waited before the flag, by the loop, for both paths alike),
+  // plus a latency drawn from the real ones — the seat's own kind, else its
+  // other kind, else the seats running the same model (`pokerFaceHistory`),
+  // else a model's guess. Recorded latencies exclude those fixed beats
+  // (`noteThinkTime`'s callers), so the fake holds exactly what a real ask's
+  // thinking state holds, and the two kinds pool.
+  const modelKeyOf = (seat) => { const c = getAiConfig(seat) || {}; return `${c.provider || ''}|${c.model || ''}|${c.baseUrl || ''}`; };
+  const modelPeersOf = (seat) => {
+    const key = modelKeyOf(seat);
+    return Object.keys(aiSkipRef.current.thinkTimes || {}).filter(s => s !== seat && modelKeyOf(s) === key);
+  };
   const pokerFaceMs = (seat, kind, { model = seatHasModel(seat), realWait = 0 } = {}) =>
-    pokerFaceDelay((aiSkipRef.current.thinkTimes[seat] || {})[kind], pokerFaceFallback({ model, realWait }));
+    Math.max(0, realWait) + pokerFaceDelay(pokerFaceHistory(aiSkipRef.current.thinkTimes, seat, kind, modelPeersOf(seat)), pokerFaceFallback({ model }));
+  // 0.51.0 — fix pass 2: THE THINKING FLAG HAS AN OWNER. Every decision that
+  // raises it (a response run, a poker-face pause, an own-turn decision)
+  // holds the token `raiseThinking` returns, and its stand-down lowers the
+  // flag only while that token is still the current one. A pause that ended
+  // after its window moved used to clear a flag another decision had raised
+  // since, and the phase automation then started a second decision for the
+  // same seat. A run (`executeAiActionList`) takes the flag over from the
+  // decision that handed it its list, so it drops the token as it starts.
+  const raiseThinking = (seat) => {
+    const token = { seat };
+    aiSkipRef.current.thinker = token;
+    setThinkingSeat(seat);
+    setIsAiThinking(true);
+    return token;
+  };
+  const lowerThinking = (token) => {
+    if (aiSkipRef.current.thinker !== token) return false;
+    aiSkipRef.current.thinker = null;
+    setIsAiThinking(false);
+    return true;
+  };
+  // 0.51.0 — fix pass 2: A REFUSAL IS PRIVATE. The lines the validator and
+  // the executor write when they refuse an AI seat's action (in the seat's
+  // VIEW vocabulary, `AI` being itself) never reach the public log: they
+  // named cards from its hidden hand, and only appeared in windows its model
+  // had been asked in. They are kept for that seat's next prompt alone (the
+  // last five; `takeRefusals` hands them over once), recorded in the debug
+  // capture as `validator` entries relabelled for the real table, and kept
+  // for the board in `refusalLog` (the dev `refusals` verb). Outside every
+  // updater.
+  const noteRefusals = (seat, lines) => {
+    const fresh = (lines || []).map(l => String(l || '')).filter(Boolean);
+    if (fresh.length === 0) return;
+    const bySeat = aiSkipRef.current.refusals || {};
+    aiSkipRef.current.refusals = { ...bySeat, [seat]: [...(bySeat[seat] || []), ...fresh].slice(-5) };
+    const real = fresh.map(line => (seat === 'ai' ? line : swapLogLine(line, seat, 'ai')));
+    aiSkipRef.current.refusalLog = [...(aiSkipRef.current.refusalLog || []), ...real].slice(-400);
+    real.forEach(line => record('validator', { seat, line }));
+  };
+  const takeRefusals = (seat) => {
+    const mine = (aiSkipRef.current.refusals || {})[seat] || [];
+    if (mine.length > 0) {
+      const rest = { ...aiSkipRef.current.refusals };
+      delete rest[seat];
+      aiSkipRef.current.refusals = rest;
+    }
+    return mine;
+  };
+  // 0.51.0 — fix pass 2: a model-health transition (a seat's provider
+  // failing, or answering again) is learnt only inside a REAL ask, so
+  // announcing it there marked the window as one the seat was asked in — on
+  // another seat's turn, that it held an answer. It is held instead and
+  // announced at the next turn change (`flushAiHealth`, from the phase
+  // automation), when every seat's windows have closed alike.
+  const queueAiHealth = (failure) => {
+    if (!failure?.announce) return;
+    aiSkipRef.current.health = [...(aiSkipRef.current.health || []), { failure, turn: turnKeyOf(gameStateRef.current || gameState) }];
+  };
+  const flushAiHealth = (s) => {
+    const held = aiSkipRef.current.health || [];
+    if (held.length === 0) return;
+    const now = turnKeyOf(s);
+    const due = held.filter(h => h.turn !== now);
+    if (due.length === 0) return;
+    aiSkipRef.current.health = held.filter(h => h.turn === now);
+    due.forEach(h => announceAiHealth(h.failure));
+  };
   // The pause: resolves true once `ms` has passed on the same board, in the
   // same window (`windowOf` the state, taken now and again at the end), with
   // no prompt open and the game not over; false when it was cut short (undo,
@@ -2025,7 +2119,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // the log never tells a seat holding an answer from one holding none. A
   // window it visibly cannot act in, or one no model is ever asked in, stays
   // silent as before. `s` is the state the pass was decided on.
-  const passLineDue = (s, seat) => seatIsAi(s, seat) && aiHasResponseWindow(viewFor(s, seat)) && publiclyCouldAct(s, seat);
+  // 0.51.0 — fix pass 2: the window as the TABLE sees it
+  // (`publicResponseWindow`): on its own declare blockers step the seat's
+  // window used to open only when its hidden hand held a ninjutsu it could
+  // activate, so the line (and the pause keyed on this) said it had one.
+  const passLineDue = (s, seat) => seatIsAi(s, seat) && publicResponseWindow(viewFor(s, seat)) && publiclyCouldAct(s, seat);
 
   // Initialize game on mount — either fresh from setupData, or resumed from
   // a saved match (0.4.1 X2). App.jsx passes exactly one of the two.
@@ -2194,6 +2292,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
   // Effect to automate passive phases and trigger AI decisions based on phase/active player
   useEffect(() => {
+    // 0.51.0 — fix pass 2: a model-health announcement held from a real ask
+    // (`queueAiHealth`) is made once the turn has changed — the one moment
+    // that says nothing about which window any seat was asked in.
+    if (gameState && !gameState.mulliganPhase) flushAiHealth(gameState);
     if (!gameState || gameState.isSearchingLibrary || gameState.isBrainstorming || gameState.mulliganPhase || pendingDecisionOf(gameState)) return;
 
     const { currentPhase } = gameState;
@@ -3749,7 +3851,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       (window.__chuckleTrace = window.__chuckleTrace || []).push(`${at} ${why}`);
       if (window.__chuckleTrace.length > 60) window.__chuckleTrace.shift();
     }
-    passPriorityFor(seat);
+    // 0.51.0 — fix pass 2: with the asked window's own pass line
+    // (`passLineDue`), as a pass decided any other way writes it: a run
+    // that came to nothing used to pass in silence, after a "responds!",
+    // which only a seat whose model had been asked could produce.
+    passPriorityFor(seat, { noteHolder: true });
   };
 
   const passPriorityFor = (side, { manual = false, noteHolder = false } = {}) => {
@@ -3932,12 +4038,29 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const real = gameStateRef.current || gameState;
     const live = liveFor(seat);
     if (live?.priorityPlayer !== 'ai') return;
-    aiRespondingRef.current = true;
-    setThinkingSeat(seat);
-    setIsAiThinking(true);
+    // 0.51.0 — fix pass 2: the flags this run raises are ITS OWN — the
+    // responding flag holds this run's token (still truthy for the loop's
+    // gates) and the thinking flag the token `raiseThinking` hands back — and
+    // every way out lowers only what it still owns (`standDown`), the
+    // responding flag FIRST: a render the thinking flag's fall triggers must
+    // never find the flag of a run that is over still held (the loop would
+    // auto-pass the window's next AI holder instead of asking it).
+    const owner = { seat, faceOnly };
+    aiRespondingRef.current = owner;
+    const thinker = raiseThinking(seat);
     const gen = tableGenRef.current;
     // 0.51.0 — the poker face's clock: thinking state up → decision applied.
     const thinkFrom = Date.now();
+    const standDown = () => {
+      if (aiRespondingRef.current === owner) aiRespondingRef.current = false;
+      lowerThinking(thinker);
+    };
+    // The asked window's pass: its line, the flags down, the pass.
+    const passAsAsked = () => {
+      addLog(`${labelFor(seat)} passes priority.`);
+      standDown();
+      passPriorityFor(seat);
+    };
     try {
       // 3A (§8.5, §0.4 M12) — a non-active seat's window under
       // 'practice-for-responses' is the practice actor's, on the view; every
@@ -3964,14 +4087,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         record('ai-skip', { seat, skip: 'pokerFace', window: 'response', ms, step: real?.currentPhase ?? null });
         const held = await pokerFaceWait(seat, ms, s => `${responseWindowKey(s, seat)}:${s?.priorityPlayer}`);
         if (tableGenRef.current !== gen) return false;   // the replacement board owns its own flags
-        if (!held) setIsAiThinking(false);                // the window moved: the loop reads it afresh
+        if (!held) standDown();                           // the window moved: the loop reads it afresh
         return held;
       };
       if (faceOnly) {
         if (!(await faceHold())) return;
-        addLog(`${labelFor(seat)} passes priority.`);
-        setIsAiThinking(false);
-        passPriorityFor(seat);
+        passAsAsked();
         return;
       }
       if (!byPolicy) noteLlmCall(seat, 'response');
@@ -3991,9 +4112,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const refused = practiceResponseAsksRef.current[windowKey] || 0;
       if (refused >= (byPolicy ? 3 : 2)) {
         record('ai-skip', { seat, skip: 'refusalCap', refused, by: byPolicy ? 'practice' : 'model', step: real?.currentPhase ?? null });
-        addLog(`${labelFor(seat)} passes priority.`);
-        setIsAiThinking(false);
-        passPriorityFor(seat);
+        // 0.51.0 — fix pass 2: held for the decider's pause first, like every
+        // pass the table answers: an instant pass here, on a window the seat
+        // had already been asked in twice, said exactly that.
+        if (!(await faceHold())) return;
+        passAsAsked();
         return;
       }
       // 0.51.0 — the poker face: a window its model WOULD be asked in had it
@@ -4003,11 +4126,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       if (byPolicy && modelDecides && !(await faceHold())) return;
       // A real decision, for the pauses: the model's, or a practice seat's own.
       const decided = !byPolicy || !seatHasModel(seat);
+      // 0.51.0 — fix pass 2: its own refused actions go to its model alone
+      // (`takeRefusals`), never through the public log.
       const res = byPolicy
         ? generateDummyResponse(liveFor(seat))
-        : await queryAiResponse(apiKey, promptViewOf(live, seat), persona, { seat, persona, responsePolicy, talkLevel: talkLevelRef.current, signal: matchAbortRef.current.signal });
+        : await queryAiResponse(apiKey, promptViewOf(live, seat), persona, { seat, persona, responsePolicy, talkLevel: talkLevelRef.current, signal: matchAbortRef.current.signal, refusals: seatHasModel(seat) ? takeRefusals(seat) : [] });
       if (tableGenRef.current !== gen) return;   // the replacement board owns its own flags
-      const actions = (res.actions || []).filter(Boolean);
+      let actions = (res.actions || []).filter(Boolean);
       // 0.51.0 — the seat sits out the rest of this turn (its model said so).
       // 0.51.0 fix pass — on ANOTHER seat's turn only. A sit-out recorded on
       // the seat's own turn was honoured by its own declare-attackers and
@@ -4017,28 +4142,47 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // it anyway has passed priority, nothing more.
       const sitsOut = res.passThrough === 'endOfTurn' && real?.activePlayer !== seat;
       if (sitsOut) notePassThrough(seat, 'response');
-      announceAiHealth(res.failure);
+      // 0.51.0 — fix pass 2: A LIST THAT WOULD COME TO NOTHING IS A PASS.
+      // Every action refused, or only mana taps that pay for nothing
+      // (`responseDryRun`, the run's own steps on the seat's view): run, it
+      // wrote "responds!", showed the seat executing and passed with no
+      // line — three things only an asked seat that held a castable card
+      // could produce. It is answered as the pass it is, its refusals go to
+      // the seat alone (`noteRefusals`), and the per-window cap counts it as
+      // the run that came to nothing it would have been.
+      if (actions.length > 0) {
+        const dry = responseDryRun(liveFor(seat), actions, { tokensData, sandboxMode });
+        if (!dry.acts) {
+          noteRefusals(seat, dry.notes);
+          practiceResponseAsksRef.current[windowKey] = (practiceResponseAsksRef.current[windowKey] || 0) + 1;
+          record('queue', { note: `${labelFor(seat)}'s response came to nothing — answered as a pass (${dry.notes.length} refusal(s), kept private)` });
+          actions = [];
+        }
+      }
+      // 0.51.0 — fix pass 2: a health transition is announced at the next
+      // turn change (`queueAiHealth`), never inside the window it was learnt in.
+      queueAiHealth(res.failure);
       sayPlayLine(res.dialogue, seat, actions);
       if (decided) noteThinkTime(seat, 'response', Date.now() - thinkFrom);
       if (actions.length > 0) {
         addLog(`${labelFor(seat)} responds!`);
-        aiRespondingRef.current = false;
-        executeAiActionList(actions, { isResponse: true, seat });   // clears isAiThinking itself
+        if (aiRespondingRef.current === owner) aiRespondingRef.current = false;
+        executeAiActionList(actions, { isResponse: true, seat });   // takes the thinking flag over
         return;
       }
       // 0.51.0 — the poker face: a sit-out passes with the ordinary line
       // (it is recorded — `passThroughSet` — not announced).
-      addLog(`${labelFor(seat)} passes priority.`);
-      setIsAiThinking(false);
-      passPriorityFor(seat);
+      passAsAsked();
     } catch (e) {
       if (tableGenRef.current !== gen) return;
       console.error(e);
-      addLog(`System: the ${seat === 'player' ? 'AI in your seat' : 'AI'} could not decide a response — passing priority.`);
-      setIsAiThinking(false);
-      passPriorityFor(seat);
+      // 0.51.0 — fix pass 2: the ordinary pass line ("could not decide a
+      // response" was written only after a real ask); the error is the
+      // capture's.
+      record('ai-error', { seat, purpose: 'response', message: String(e?.message || e) });
+      passAsAsked();
     } finally {
-      if (tableGenRef.current === gen) aiRespondingRef.current = false;
+      if (tableGenRef.current === gen && aiRespondingRef.current === owner) aiRespondingRef.current = false;
     }
   };
 
@@ -4224,6 +4368,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // (problem 5) The run owns these entries; its own exit arms the next
       // wake-up, and this one waits rather than executing them twice.
       if (aiRunOwnsQueued()) { armQueueResume(); return; }
+      // 0.51.0 — fix pass 2: …nor while a DECISION holds the table — a
+      // response being asked, the thinking flag up, a poker-face pause in
+      // flight (`queueResumeWaits`). The resumed run cleared that seat's
+      // thinking flag as it started (and re-parked on the busy stack), and
+      // the loop then auto-passed the seat — and every AI window after it —
+      // while the pause still held the responding flag. A parked remainder
+      // loses nothing by waiting the beat out.
+      if (queueResumeWaits({ responding: !!aiRespondingRef.current, thinking: isAiThinkingRef.current,
+        pauses: Object.keys(aiSkipRef.current.faceWaits || {}).length })) { armQueueResume(); return; }
       // (problem 4) This wake-up cannot run the queue — `runNext`'s
       // busy-stack guard would re-park it at once, arming nothing — and it
       // swallowed another one on the way in. Hand that arm on. Only when an
@@ -4337,8 +4490,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       try {
         const { actions: kept, dropped } = pruneUnspentTaps(liveFor(seat), actionsList, { tokensData, sandboxMode });
         if (dropped.length > 0) {
-          rawSetGameState(prev => chairUpdate(prev, seat, 'ai', s => ({ ...s,
-            logHistory: [...s.logHistory, `[Validator] Dropped ${dropped.length} mana tap(s) by AI (${dropped.join(', ')}): nothing in the plan could be paid for.`] })));
+          // 0.51.0 — fix pass 2: the seat's own business (`noteRefusals`).
+          noteRefusals(seat, [droppedTapsNote(dropped)]);
           actionsList = kept;
         }
       } catch (error) {
@@ -4377,6 +4530,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     aiRunRef.current = run;
     // One undo snapshot covers the whole AI action segment
     beginUndoGroup();
+    // 0.51.0 — fix pass 2: the run takes the thinking flag over from the
+    // decision that handed it this list, token and all (`raiseThinking`).
+    aiSkipRef.current.thinker = null;
     setIsAiThinking(false);
     setThinkingSeat(seat);
     setIsAiExecuting(true);
@@ -4399,20 +4555,84 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // `Chittering Witch` activation, a card only the `prosper` preset holds
     // and only seat ai2 was dealt, logged `Rejected PLAYER action`.
     //
-    // So the write goes through `rawSetGameState`: the queue is not a lensed
-    // handler, its writes belong to the real table, and the ONE transposition
-    // this line wants is its own seat's. `chairUpdate(prev, 'ai', 'ai', …)`
-    // is the identity, so the two-seat line is byte-for-byte what it was.
-    const noteRejection = (reason) => rawSetGameState(prev => chairUpdate(prev, seat, 'ai', s => ({
-      ...s,
-      logHistory: [...s.logHistory, `[Validator] Rejected AI action: ${reason}`]
-    })));
+    // So the write went through `rawSetGameState`: the queue is not a lensed
+    // handler, and the ONE transposition the line wants is its own seat's.
+    // 0.51.0 — fix pass 2: and now it is not written to the table at all —
+    // it is the REFUSED SEAT'S ALONE. The reason named cards from its hidden
+    // hand and appeared only in windows its model had been asked in, so it
+    // goes to that seat's next prompt and to the capture (`noteRefusals`:
+    // kept in the view's vocabulary for the prompt, relabelled there with
+    // the seat's own transposition for the capture and the dev verb, never
+    // by a lens), never to the public log.
+    const noteRejection = (reason) => noteRefusals(seat, [refusalNote(reason)]);
+
+    // The declaration is made: who blocks is told, and (CR 508.2) the seat
+    // passes priority in its declare attackers step. The PASS_PHASE that
+    // ends a declaring list takes it; so does a list that ends without one
+    // (below, at the completion exit).
+    const handOverAttack = () => {
+      // 0.8.0 S2 — who blocks. A human defender is told; an AI defender
+      // (the opponent, or the AI in the player's seat) is handled by the
+      // combat effect, which also resolves the damage when both chairs
+      // are automated.
+      // 3A — "who blocks" is every seat something is AIMED AT (CR 509.1a,
+      // the stored defender); the human is told only when one of them is
+      // the human.
+      const real = gameStateRef.current;
+      const attacked = liveSeats(real).filter(s => s !== seat && attackersAimedAt(real, s).length > 0);
+      const humanAttacked = attacked.some(s => seatIsHuman(real, s));
+      // 0.51.0 — the control's real name: "Resolve Damage & Clash" is
+      // the sandbox's; with the rules on the human confirms blocks.
+      const note = !humanAttacked
+        ? `System: ${labelFor(seat)} attackers are declared! The defending AI declares blockers.`
+        : sandboxMode
+          ? 'System: AI attackers are declared! Declare your blockers (click a creature, then Block…), then press "Resolve Damage & Clash".'
+          : 'System: AI attackers are declared! Declare your blockers (double-click a creature, or click it → Block…, then click the attacker), then press "Confirm Blocks".';
+      // 0.51.0 fix pass — CR 508.2: once attackers are declared the
+      // active player gets PRIORITY in the declare attackers step, and
+      // the round goes the whole way round the table. This used to call
+      // `progressPhase` straight into declare blockers, so after an AI
+      // attacked nobody ever held priority here: the human's opponents'
+      // Declare Attackers stop fired only after "no attackers" (where it
+      // is useless), and an attacked AI seat never had its removal-
+      // before-blocks window. The seat PASSES instead, and the round is
+      // the priority loop's like any other — the human's stop or pass,
+      // an attacked seat's response, and the ADVANCE_STEP into declare
+      // blockers once every seat has passed. The attacker is not asked
+      // again (`awaitingBlockers` in the phase automation; if priority
+      // comes back to it, `idleDeclarationWindow` lets the loop pass for
+      // it). Past the step, with a busy stack, or with priority already
+      // elsewhere, the round is under way as it stands: just the note.
+      setGameState(prev => {
+        const noted = (s) => ({ ...s, logHistory: [...s.logHistory, note] });
+        if (normalizeStep(prev.currentPhase) !== 'declareAttackers' ||
+            (prev.stack || []).length > 0 || prev.priorityPlayer !== seat) return noted(prev);
+        const { state, action } = passPriority(prev.holdingPriority ? { ...prev, holdingPriority: false } : prev);
+        return noted(action === PASS_RESULT.ADVANCE_STEP ? progressPhase(state) : state);
+      });
+    };
+    // 0.51.0 — fix pass 2: did this run declare attackers? A list that ends
+    // with its declaration — no PASS_PHASE after it, which the prompt
+    // allows — used to leave the table in declare attackers with priority on
+    // the attacker and nothing scheduled to move it.
+    let declaredThisRun = false;
 
     const runNext = async (index, currentQueue) => {
       // 3A — the board this queue was decided for is gone (the dev `load`
       // verb); the verb reset the flags, so this simply stops.
       if (tableGenRef.current !== gen) return;
       if (index >= currentQueue.length) {
+        // 0.51.0 — fix pass 2: the run declared attackers and ended there,
+        // still holding priority over an empty stack in its declare
+        // attackers step: the declaration is complete, and the hand-over a
+        // PASS_PHASE would have made is made here.
+        const ended = liveFor(seat);
+        if (!isResponse && declaredThisRun && normalizeStep(ended?.currentPhase) === 'declareAttackers' &&
+            ended?.activePlayer === 'ai' && ended?.priorityPlayer === 'ai' && (ended?.stack || []).length === 0 &&
+            (ended?.aiBattlefield || []).some(c => c.attacking)) {
+          record('queue', { note: `${labelFor(seat)}'s declaration ended its list — the declare attackers round is handed over` });
+          handOverAttack();
+        }
         // Wave-4 fix pass (problem 2) — `isAiExecuting` stays TRUE while
         // another seat's remainder is parked: that flag is what
         // `resumeAiQueueIfIdle` reads when the stack next clears, and a queue
@@ -4549,45 +4769,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const liveState = liveFor(seat);
         if (isCombatStep(liveState?.currentPhase) &&
             (liveState?.aiBattlefield || []).some(c => c.attacking)) {
-          // 0.8.0 S2 — who blocks. A human defender is told; an AI defender
-          // (the opponent, or the AI in the player's seat) is handled by the
-          // combat effect, which also resolves the damage when both chairs
-          // are automated.
-          // 3A — "who blocks" is every seat something is AIMED AT (CR 509.1a,
-          // the stored defender); the human is told only when one of them is
-          // the human.
-          const real = gameStateRef.current;
-          const attacked = liveSeats(real).filter(s => s !== seat && attackersAimedAt(real, s).length > 0);
-          const humanAttacked = attacked.some(s => seatIsHuman(real, s));
-          // 0.51.0 — the control's real name: "Resolve Damage & Clash" is
-          // the sandbox's; with the rules on the human confirms blocks.
-          const note = !humanAttacked
-            ? `System: ${labelFor(seat)} attackers are declared! The defending AI declares blockers.`
-            : sandboxMode
-              ? 'System: AI attackers are declared! Declare your blockers (click a creature, then Block…), then press "Resolve Damage & Clash".'
-              : 'System: AI attackers are declared! Declare your blockers (double-click a creature, or click it → Block…, then click the attacker), then press "Confirm Blocks".';
-          // 0.51.0 fix pass — CR 508.2: once attackers are declared the
-          // active player gets PRIORITY in the declare attackers step, and
-          // the round goes the whole way round the table. This used to call
-          // `progressPhase` straight into declare blockers, so after an AI
-          // attacked nobody ever held priority here: the human's opponents'
-          // Declare Attackers stop fired only after "no attackers" (where it
-          // is useless), and an attacked AI seat never had its removal-
-          // before-blocks window. The seat PASSES instead, and the round is
-          // the priority loop's like any other — the human's stop or pass,
-          // an attacked seat's response, and the ADVANCE_STEP into declare
-          // blockers once every seat has passed. The attacker is not asked
-          // again (`awaitingBlockers` in the phase automation; if priority
-          // comes back to it, `idleDeclarationWindow` lets the loop pass for
-          // it). Past the step, with a busy stack, or with priority already
-          // elsewhere, the round is under way as it stands: just the note.
-          setGameState(prev => {
-            const noted = (s) => ({ ...s, logHistory: [...s.logHistory, note] });
-            if (normalizeStep(prev.currentPhase) !== 'declareAttackers' ||
-                (prev.stack || []).length > 0 || prev.priorityPlayer !== seat) return noted(prev);
-            const { state, action } = passPriority(prev.holdingPriority ? { ...prev, holdingPriority: false } : prev);
-            return noted(action === PASS_RESULT.ADVANCE_STEP ? progressPhase(state) : state);
-          });
+          handOverAttack();
           parkRunExit(seat, owned);
           endUndoGroup();
           return;
@@ -4675,6 +4857,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         return;
       }
 
+      // 0.51.0 — fix pass 2: an action the executor would only REFUSE
+      // (`refusedOnly`: a refusal note, no public line, nothing stacked) is
+      // skipped without the action beat, as a validator refusal always was:
+      // a refused list then takes no longer than the pass it amounts to,
+      // and its refusals go to the seat alone.
+      const before = liveFor(seat);
+      let dry;
+      try { dry = applyAiAction(before, action, { tokensData, sandboxMode }); } catch { dry = null; }
+      if (refusedOnly(before, dry)) {
+        noteRefusals(seat, dry.notes);
+        await runNext(index + consumed, currentQueue);
+        return;
+      }
+
       await new Promise(resolve => setTimeout(resolve, delayFor('action', transitionInvolvesHuman(gameStateRef.current))));
       if (tableGenRef.current !== gen) return;
 
@@ -4711,6 +4907,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         });
       });
       res?.toasts.forEach(t => toast(seat === 'ai' ? t.message : swapLogLine(t.message, seat, 'ai'), t.kind));
+      // 0.51.0 — fix pass 2: what it refused is the seat's (`noteRefusals`).
+      if (res?.notes?.length) noteRefusals(seat, res.notes);
+      if (action.type === 'DECLARE_ATTACKERS') declaredThisRun = true;
 
       if (res?.shouldPause) {
         parkQueueFor(seat, currentQueue.slice(index + consumed), owned);
@@ -5078,28 +5277,34 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       noteAiSkip(seat, skip.kind, { step: currentState?.currentPhase ?? null, reason: skip.reason });
       const real = gameStateRef.current || gameState;
       if (pokerFaceTiming(real) && publiclyCouldAct(real, seat)) {
-        setThinkingSeat(seat);
-        setIsAiThinking(true);
+        // 0.51.0 — fix pass 2: the flag is this pause's own (`raiseThinking`),
+        // and its stand-down lowers it only while it still is. The pause is
+        // the stagger a real decision waits plus a latency drawn from the
+        // real ones (`pokerFaceMs`); `wait` is the stagger part, for the capture.
+        const thinker = raiseThinking(seat);
         const faceGen = tableGenRef.current;
-        const ms = pokerFaceMs(seat, 'turn', { realWait: delayFor('stagger', transitionInvolvesHuman(real)) });
-        record('ai-skip', { seat, skip: 'pokerFace', window: 'turn', ms, step: currentState?.currentPhase ?? null });
+        const wait = delayFor('stagger', transitionInvolvesHuman(real));
+        const ms = pokerFaceMs(seat, 'turn', { realWait: wait });
+        record('ai-skip', { seat, skip: 'pokerFace', window: 'turn', ms, wait, step: currentState?.currentPhase ?? null });
         const held = await pokerFaceWait(seat, ms, s => `${turnKeyOf(s)}:${s?.currentPhase}:${s?.priorityPlayer}:${(s?.stack || []).length}`);
         if (tableGenRef.current !== faceGen) return;   // a new board owns its own flags
-        if (!held) { setIsAiThinking(false); return; }   // the window moved: the phase automation asks again
+        if (!held) { lowerThinking(thinker); return; }   // the window moved: the phase automation asks again
       }
       executeAiActionList([{ type: 'PASS_PHASE' }], { seat });
       return;
     }
-    setThinkingSeat(seat);
-    setIsAiThinking(true);
+    const thinker = raiseThinking(seat);
     const gen = tableGenRef.current;
-    // 0.51.0 — a real decision: how long it held the thinking state is what
-    // the poker face draws its pauses from (`noteThinkTime`).
-    const thinkFrom = Date.now();
 
     // Stagger brief visual wait to make AI feel thoughtful
     await new Promise(resolve => setTimeout(resolve, delayFor('stagger', transitionInvolvesHuman(gameStateRef.current || currentState))));
     if (tableGenRef.current !== gen) return;
+    // 0.51.0 — a real decision: how long it held the thinking state is what
+    // the poker face draws its pauses from (`noteThinkTime`).
+    // 0.51.0 — fix pass 2: from the end of the stagger — the latency the
+    // model adds, the one unit both kinds share (`pokerFaceHistory`); a
+    // pause waits the stagger itself and then a drawn latency.
+    const askFrom = Date.now();
 
     try {
       // 0.8.0 S2 — `currentState` is already this seat's view; the prompt
@@ -5112,8 +5317,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // hand, not the one its PASS_PHASE finds after the list's own spells
       // have resolved (`notePassThrough`).
       const decided = passThroughRecord(gameStateRef.current || gameState, seat, gen);
+      // 0.51.0 — fix pass 2: its own refused actions, to it alone (`takeRefusals`).
       const response = await queryGeminiAi(apiKey, promptViewOf(currentState, seat), persona,
-        { seat, persona, responsePolicy: responsePolicyOf(gameStateRef.current || currentState, seat), talkLevel: talkLevelRef.current, signal: matchAbortRef.current.signal });
+        { seat, persona, responsePolicy: responsePolicyOf(gameStateRef.current || currentState, seat), talkLevel: talkLevelRef.current, signal: matchAbortRef.current.signal, refusals: takeRefusals(seat) });
       if (tableGenRef.current !== gen) return;
       // 0.7.16 — the outage reaches the GAME LOG, which is the surface a player
       // scrolls back through. The toast raised in gemini.js is gone in 4.2s and
@@ -5121,8 +5327,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // repeats for as long as the backend is down. Logged on the transition
       // only — `announce` is null for the second and later failures of one
       // outage, so nine failed calls put ONE line in the log, not nine.
-      announceAiHealth(response.failure);
-      sayPlayLine(response.dialogue, seat, response.actions);
+      // 0.51.0 — fix pass 2: held for the next turn change (`queueAiHealth`):
+      // an own-turn ask happens only in a window with a play in it.
+      queueAiHealth(response.failure);
+      // 0.51.0 — fix pass 2: a remark rides only a list that will DO
+      // something the table sees (a land, a spell, an attack — an attack
+      // declared from a main phase moves to combat whatever follows); a list
+      // that comes to nothing is a pass, and a remark on it said the seat
+      // had been asked, i.e. had a play (`playLineAllowed` drops a pass's).
+      const listed = (response.actions || []).filter(Boolean);
+      const remarkActs = listed.some(a => a.type === 'DECLARE_ATTACK') ||
+        responseDryRun(liveFor(seat), listed, { tokensData, sandboxMode }).acts;
+      sayPlayLine(response.dialogue, seat, remarkActs ? listed : []);
 
       // Execute response list sequentially.
       // Triage pass, 0.9.2 — `.filter(Boolean)`, the guard `runAiResponse`
@@ -5136,14 +5352,20 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // human's chair. One list, one owner: keep the nulls out.
       // 0.51.0 fix pass — every pass-through in it carries `decided`, set
       // here whatever the reply held (a model cannot supply its own).
-      noteThinkTime(seat, 'turn', Date.now() - thinkFrom);
+      noteThinkTime(seat, 'turn', Date.now() - askFrom);
       executeAiActionList((response.actions || [{ "type": "PASS_PHASE" }]).filter(Boolean)
         .map(a => (a?.type === 'PASS_PHASE' && a.until === 'endOfTurn' ? { ...a, passThroughAt: decided } : a)), { seat });
     } catch (e) {
       if (tableGenRef.current !== gen) return;
       console.error(e);
-      setIsAiThinking(false);
-      addLog("System Error: AI failed to parse strategic movements.");
+      // 0.51.0 — fix pass 2: the seat passes as a failed model's fallback
+      // does (and as an idle window does) — "System Error: AI failed to
+      // parse strategic movements." was written only after a real ask, in a
+      // window with a play in it, and left the window to be asked again.
+      // The error is the capture's.
+      record('ai-error', { seat, purpose: 'actor', message: String(e?.message || e) });
+      lowerThinking(thinker);
+      executeAiActionList([{ type: 'PASS_PHASE' }], { seat });
     }
   };
 
@@ -11133,6 +11355,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // generation retires it (the guard every decision and resume checks),
         // so the fed list is the only one that runs.
         tableGenRef.current += 1;
+        // 0.51.0 — fix pass 2: and the flags the retired decision held — the
+        // responding flag (a response run's `finally` skips a retired
+        // generation, so it was left up for good and every AI response
+        // window after it auto-passed) and the thinking flag's token.
+        aiRespondingRef.current = false;
+        aiSkipRef.current.thinker = null;
         setIsAiThinking(false);
         stopPokerFaces();   // 0.51.0 — a poker-face pause belongs to the retired generation too
         // 0.51.0 fix pass — settled as the run STARTS, as it always was: the
@@ -11224,6 +11452,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       pokerFace: (on) => (on === undefined ? readPokerFace() : writePokerFace(on)),
       // …and the real decision durations its pauses are drawn from, per seat and kind.
       thinkTimes: () => JSON.parse(JSON.stringify(aiSkipRef.current.thinkTimes || {})),
+      // 0.51.0 — fix pass 2: every AI refusal of this board, relabelled for
+      // the real table (they are no longer game-log lines — `noteRefusals`):
+      // what the pod gate and the "no refusal" checks read now.
+      refusals: () => [...(aiSkipRef.current.refusalLog || [])],
+      // …the refusals waiting for each seat's next prompt (`takeRefusals`), read without taking them.
+      pendingRefusals: () => JSON.parse(JSON.stringify(aiSkipRef.current.refusals || {})),
+      // …and the parked queue's wake-up, armed where a run's exit would arm
+      // it (`armQueueResume`), so a drive can put one inside a decision.
+      wakeQueue: () => { armQueueResume(); return true; },
       toggleStop: (step, row = 'theirs') => toggleStepStop(step, row),
       // — servicing whatever prompt is open —
       // 4A (§0.4 M27) — `side` defaults to 'ai' as it always has, and now
@@ -11565,7 +11802,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // 0.51.0 — and the pass-through bookkeeping: a new board, a new tally.
         // The poker face's pauses end first, and its durations start over.
         stopPokerFaces();
-        aiSkipRef.current = { passThrough: {}, counts: {}, noted: null, thinkTimes: {}, faceWaits: {} };
+        aiSkipRef.current = { passThrough: {}, counts: {}, noted: null, thinkTimes: {}, faceWaits: {}, refusals: {}, refusalLog: [], thinker: null, health: [] };
         setIsResolvingSpell(false); setResolvingCard(null); setPassUntilEmpty(false);
         undoGroupActive.current = false;
         setStateHistory([]);

@@ -26,6 +26,7 @@ const SRC = read('../Tabletop.jsx');
 const GEMINI = read('../../services/gemini.js');
 const SKIP = read('../../services/aiTurnSkip.js');
 const STORE = read('../pokerFaceStore.js');
+const SEATS = read('../../services/tableSeats.js');
 const ROW = read('../PokerFaceSetting.jsx');
 const codeOf = (text) => text.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l)).join('\n');
 const CODE = codeOf(SRC);
@@ -58,7 +59,11 @@ describe('L1 — the public log reads the same whoever decided', () => {
   });
   it('a seat that publicly could act writes the pass line in every window its model could be asked in, asked or not', () => {
     const due = between('const passLineDue = (s, seat) =>', '\n');
-    expect(due).toContain("seatIsAi(s, seat) && aiHasResponseWindow(viewFor(s, seat)) && publiclyCouldAct(s, seat);");
+    // 0.51.0 fix pass 2 — the window as the TABLE sees it: on the seat's own
+    // declare blockers step, an unblocked attacker of its own, never "does
+    // its hand hold a usable ninjutsu" (services/__tests__/poker-face-windows.test.js)
+    expect(due).toContain("seatIsAi(s, seat) && publicResponseWindow(viewFor(s, seat)) && publiclyCouldAct(s, seat);");
+    expect(due).not.toMatch(/aiHasResponseWindow/);
     const pass = between('const passPriorityFor = (side, { manual = false, noteHolder = false } = {}) =>', 'const noteStalePass = ');
     expect(pass).toContain('const passLines = folded.filter(seat => (seat !== side || noteHolder) && passLineDue(live, seat))');
     expect(pass).toContain('.map(seat => `${labelFor(seat)} passes priority.`);');
@@ -71,7 +76,11 @@ describe('L1 — the public log reads the same whoever decided', () => {
     // the loop's auto-pass asks for the holder's own line; a run that decided wrote its own
     const loop = between('// 0.4.0 W3 — THE PRIORITY LOOP.', '// 3A (§0.4 M11) — `spellStopsThisTurn`');
     expect(loop).toContain('const timer = setTimeout(() => passPriorityFor(holder, { noteHolder: true }), delay);');
-    expect((CODE.match(/noteHolder: true/g) || []).length).toBe(1);
+    // 0.51.0 fix pass 2 — and a response run that came to nothing settles its
+    // window with that same line (`settleResponseRun`): it used to pass in
+    // silence after a "responds!", which only an asked seat could produce
+    expect(codeOf(between('const settleResponseRun = (seat, run) => {', '\n  };\n'))).toContain('passPriorityFor(seat, { noteHolder: true });');
+    expect((CODE.match(/noteHolder: true/g) || []).length).toBe(2);
   });
   it('the model seats\' prompts drop bare pass lines from RECENT MOVES, then keep the last five', () => {
     expect(GEMINI).toContain("export const PASS_LINE_RE = /^\\S+ passes priority( \\/ phase)?\\.$/;");
@@ -108,21 +117,28 @@ describe('L2 — its own turn: a skipped window thinks like a decision', () => {
   const branch = fn.slice(fn.indexOf('const skip = aiDecisionSkipOf(currentState, seat);'), fn.indexOf('const gen = tableGenRef.current;'));
   it('only when the poker face is on and the seat publicly could act; then the thinking state, a drawn pause, the window re-checked', () => {
     expect(branch).toContain('if (pokerFaceTiming(real) && publiclyCouldAct(real, seat)) {');
-    expect(branch).toContain('setThinkingSeat(seat);');
-    expect(branch).toContain('setIsAiThinking(true);');
-    expect(branch).toContain("const ms = pokerFaceMs(seat, 'turn', { realWait: delayFor('stagger', transitionInvolvesHuman(real)) });");
+    // 0.51.0 fix pass 2 — the flag is the pause's own token, lowered only while it still is
+    expect(branch).toContain('const thinker = raiseThinking(seat);');
+    expect(branch).toContain("const wait = delayFor('stagger', transitionInvolvesHuman(real));");
+    expect(branch).toContain("const ms = pokerFaceMs(seat, 'turn', { realWait: wait });");
+    expect(branch).toContain("record('ai-skip', { seat, skip: 'pokerFace', window: 'turn', ms, wait,");
     expect(branch).toContain('const held = await pokerFaceWait(seat, ms, s => `${turnKeyOf(s)}:${s?.currentPhase}:${s?.priorityPlayer}:${(s?.stack || []).length}`);');
     expect(branch).toContain('if (tableGenRef.current !== faceGen) return;');
-    expect(branch).toContain('if (!held) { setIsAiThinking(false); return; }');
+    expect(branch).toContain('if (!held) { lowerThinking(thinker); return; }');
+    expect(branch).not.toMatch(/setIsAiThinking\(/);
     // …and then the SAME pass a model's pass takes
     expect(branch.indexOf("executeAiActionList([{ type: 'PASS_PHASE' }], { seat });")).toBeGreaterThan(branch.indexOf('if (!held)'));
   });
   it('every real decision\'s duration — thinking state up to the list applied — is what the pauses are drawn from', () => {
     const real = fn.slice(fn.indexOf('const gen = tableGenRef.current;'));
-    expect(real).toContain('const thinkFrom = Date.now();');
-    const noted = real.indexOf("noteThinkTime(seat, 'turn', Date.now() - thinkFrom);");
+    // 0.51.0 fix pass 2 — from the END of the stagger: the latency the model
+    // adds, one unit with a response's (a pause waits the stagger itself)
+    const askAt = real.indexOf('const askFrom = Date.now();');
+    expect(askAt).toBeGreaterThan(real.indexOf("await new Promise(resolve => setTimeout(resolve, delayFor('stagger',"));
+    const noted = real.indexOf("noteThinkTime(seat, 'turn', Date.now() - askFrom);");
     expect(noted).toBeGreaterThan(real.indexOf('await queryGeminiAi('));
     expect(noted).toBeLessThan(real.indexOf('executeAiActionList('));
+    expect(real).not.toMatch(/thinkFrom/);
   });
 });
 
@@ -154,11 +170,14 @@ describe('L3 — response windows: a window not asked is shown as an asked one',
     expect(hold).toContain("pokerFaceMs(seat, 'response', { model: modelDecides })");
     expect(hold).toContain('const held = await pokerFaceWait(seat, ms, s => `${responseWindowKey(s, seat)}:${s?.priorityPlayer}`);');
     expect(hold).toContain('if (tableGenRef.current !== gen) return false;');
-    expect(hold).toContain('if (!held) setIsAiThinking(false);');
+    expect(hold).toContain('if (!held) standDown();');
+    // the asked window's pass: its line, the flags down (what this run still owns), the pass
+    const asAsked = resp.slice(resp.indexOf('const passAsAsked = () => {'), resp.indexOf('try {'));
+    expect(asAsked).toContain('addLog(`${labelFor(seat)} passes priority.`);');
+    expect(asAsked.indexOf('standDown();')).toBeLessThan(asAsked.indexOf('passPriorityFor(seat);'));
     const only = resp.slice(resp.indexOf('if (faceOnly) {'), resp.indexOf("if (!byPolicy) noteLlmCall(seat, 'response');"));
     expect(only).toContain('if (!(await faceHold())) return;');
-    expect(only).toContain('addLog(`${labelFor(seat)} passes priority.`);');
-    expect(only).toContain('passPriorityFor(seat);');
+    expect(only).toContain('passAsAsked();');
     expect(only).not.toMatch(/noteLlmCall|noteThinkTime|queryAiResponse|generateDummyResponse/);
   });
   it('a window the practice actor answers for a model seat (not its concern) is held for a model\'s pause first; only real decisions are timed', () => {
@@ -182,16 +201,101 @@ describe('a pause can never hold the table', () => {
     expect(between('const handleUndoLastAction = () => {', '\n  };\n')).toContain('stopPokerFaces();');
     expect(between('const handleApplyJudgeCorrection = (steps) => {', '\n  };\n')).toContain('stopPokerFaces();');
     const load = CODE.slice(CODE.indexOf('stopPokerFaces();\n        aiSkipRef.current = {'));
-    expect(load).toMatch(/^stopPokerFaces\(\);\n {8}aiSkipRef\.current = \{ passThrough: \{\}, counts: \{\}, noted: null, thinkTimes: \{\}, faceWaits: \{\} \};/);
+    expect(load).toMatch(/^stopPokerFaces\(\);\n {8}aiSkipRef\.current = \{ passThrough: \{\}, counts: \{\}, noted: null, thinkTimes: \{\}, faceWaits: \{\}, refusals: \{\}, refusalLog: \[\], thinker: null, health: \[\] \};/);
   });
   it('the durations are kept in the existing pass-through ref, per seat and kind, and start over with a new board', () => {
     const note = between('const noteThinkTime = (seat, kind, ms) => {', '\n  };\n');
     expect(note).toContain('[kind]: withThinkTime(bySeat[kind], ms)');
-    expect(CODE).toContain('pokerFaceDelay((aiSkipRef.current.thinkTimes[seat] || {})[kind], pokerFaceFallback({ model, realWait }));');
-    expect(CODE).toContain('const aiSkipRef = useRef({ passThrough: {}, counts: {}, noted: null, thinkTimes: {}, faceWaits: {} });');
+    // 0.51.0 fix pass 2 — the fixed wait plus a latency from the pooled history
+    expect(CODE).toContain('Math.max(0, realWait) + pokerFaceDelay(pokerFaceHistory(aiSkipRef.current.thinkTimes, seat, kind, modelPeersOf(seat)), pokerFaceFallback({ model }));');
+    expect(CODE).toContain("return Object.keys(aiSkipRef.current.thinkTimes || {}).filter(s => s !== seat && modelKeyOf(s) === key);");
+    expect(CODE).toContain('const aiSkipRef = useRef({ passThrough: {}, counts: {}, noted: null, thinkTimes: {}, faceWaits: {}, refusals: {}, refusalLog: [], thinker: null, health: [] });');
   });
   it('the timing half needs a human seated; the log half does not', () => {
     expect(CODE).toContain('humanAtTable(s) && readPokerFace()');
     expect(between('const passLineDue = (s, seat) =>', '\n')).not.toMatch(/pokerFace/);
+  });
+});
+
+// 0.51.0 — fix pass 2: the final review's tells and races, pinned in the
+// text (what each pure rule decides is pinned on applied state in
+// services/__tests__/ai-poker-face.test.js, poker-face-windows.test.js and
+// ai-private-refusals.test.js; the live behaviour by drive-poker-face.mjs).
+describe('fix pass 2 — every flag has an owner, and the queue never resumes into a decision', () => {
+  const resp = between('const runAiResponse = async', '  // Phase controller.');
+  it('runAiResponse holds its own tokens and lowers only what it still owns — the responding flag first', () => {
+    expect(resp).toContain('const owner = { seat, faceOnly };');
+    expect(resp).toContain('aiRespondingRef.current = owner;');
+    expect(resp).toContain('const thinker = raiseThinking(seat);');
+    const down = resp.slice(resp.indexOf('const standDown = () => {'), resp.indexOf('const passAsAsked = () => {'));
+    expect(down).toContain('if (aiRespondingRef.current === owner) aiRespondingRef.current = false;');
+    expect(down.indexOf('aiRespondingRef.current = false')).toBeLessThan(down.indexOf('lowerThinking(thinker);'));
+    expect(resp).toContain('if (tableGenRef.current === gen && aiRespondingRef.current === owner) aiRespondingRef.current = false;');
+    expect(resp).not.toMatch(/aiRespondingRef\.current = true/);
+    expect(resp).not.toMatch(/setIsAiThinking\(/);
+  });
+  it('the thinking flag is raised and lowered through one owner token; a run takes it over', () => {
+    const lower = between('const lowerThinking = (token) => {', '\n  };\n');
+    expect(lower).toContain('if (aiSkipRef.current.thinker !== token) return false;');
+    expect(between('const raiseThinking = (seat) => {', '\n  };\n')).toContain('aiSkipRef.current.thinker = token;');
+    const run = between('const executeAiActionList = async (actionsList', '  // Anything the opponent says');
+    expect(run.indexOf('aiSkipRef.current.thinker = null;')).toBeLessThan(run.indexOf('setIsAiThinking(false);'));
+  });
+  it('the queue\'s wake-up re-arms while a response is asked, the thinking flag is up or a pause is in flight', () => {
+    const arm = between('const armQueueResume = () => {', '\n  };\n');
+    const guard = arm.indexOf('if (queueResumeWaits({ responding: !!aiRespondingRef.current, thinking: isAiThinkingRef.current,');
+    expect(guard).toBeGreaterThan(arm.indexOf('if (aiRunOwnsQueued()) { armQueueResume(); return; }'));
+    expect(guard).toBeLessThan(arm.indexOf('resumeAiQueue();'));
+    expect(arm).toContain("pauses: Object.keys(aiSkipRef.current.faceWaits || {}).length })) { armQueueResume(); return; }");
+    expect(SEATS).toContain('export const queueResumeWaits = ({ responding = false, thinking = false, pauses = 0 } = {}) =>');
+  });
+  it('a list fed through the dev aiActions verb takes the retired decision\'s flags down with it', () => {
+    const verb = between('aiActions: (seat, actions) => {', 'holdAi: (on) =>');
+    expect(verb).toContain('aiRespondingRef.current = false;');
+    expect(verb).toContain('aiSkipRef.current.thinker = null;');
+    expect(verb.indexOf('aiRespondingRef.current = false;')).toBeLessThan(verb.indexOf('executeAiActionList(actions, { seat });'));
+  });
+});
+
+describe('fix pass 2 — nothing the table shows depends on whether the model was asked', () => {
+  const resp = between('const runAiResponse = async', '  // Phase controller.');
+  const trig = between('const triggerAiDecision = async', '  const handleCompleteLibrarySearch');
+  it('the per-window cap\'s pass is held for the decider\'s pause, like every pass the table answers', () => {
+    const cap = resp.slice(resp.indexOf('if (refused >= (byPolicy ? 3 : 2)) {'), resp.indexOf('if (byPolicy && modelDecides && !(await faceHold())) return;'));
+    expect(cap.indexOf('if (!(await faceHold())) return;')).toBeLessThan(cap.indexOf('passAsAsked();'));
+  });
+  it('a response list that would come to nothing is answered as a pass — no "responds!", no run — its refusals the seat\'s alone', () => {
+    const dry = resp.slice(resp.indexOf('const dry = responseDryRun(liveFor(seat), actions, { tokensData, sandboxMode });'));
+    expect(dry).toContain('if (!dry.acts) {');
+    expect(dry).toContain('noteRefusals(seat, dry.notes);');
+    expect(dry.indexOf('actions = [];')).toBeLessThan(dry.indexOf('addLog(`${labelFor(seat)} responds!`);'));
+    expect(resp.indexOf('const dry = responseDryRun(')).toBeLessThan(resp.indexOf("if (decided) noteThinkTime(seat, 'response', Date.now() - thinkFrom);"));
+  });
+  it('refusals never reach the public log: the validator\'s, the dropped taps and the executor\'s go to `noteRefusals`', () => {
+    const run = between('const executeAiActionList = async (actionsList', '  // Anything the opponent says');
+    expect(run).toContain('noteRefusals(seat, [droppedTapsNote(dropped)]);');
+    expect(run).toContain('if (res?.notes?.length) noteRefusals(seat, res.notes);');
+    expect(run).toContain('if (refusedOnly(before, dry)) {');
+    expect(CODE).not.toMatch(/`\[Validator\] Dropped/);
+    expect(CODE).not.toMatch(/\[Validator\] Rejected AI action/);
+    // the seat's own model reads them, once, in its next prompt
+    expect(resp).toContain('refusals: seatHasModel(seat) ? takeRefusals(seat) : []');
+    expect(trig).toContain('refusals: takeRefusals(seat)');
+  });
+  it('a model-health transition is announced at the next turn change, never in the window it was learnt in', () => {
+    expect(resp).toContain('queueAiHealth(res.failure);');
+    expect(trig).toContain('queueAiHealth(response.failure);');
+    expect((CODE.match(/announceAiHealth\(/g) || []).length).toBe(1);   // only `flushAiHealth` calls it
+    expect(between('const flushAiHealth = (s) => {', '\n  };\n')).toContain('due.forEach(h => announceAiHealth(h.failure));');
+    expect(CODE).toContain('if (gameState && !gameState.mulliganPhase) flushAiHealth(gameState);');
+    // and the two catch paths pass with the ordinary line / the ordinary pass, the error the capture's
+    expect(CODE).not.toMatch(/could not decide a response/);
+    expect(CODE).not.toMatch(/failed to parse strategic movements/);
+    expect(resp).toContain("record('ai-error', { seat, purpose: 'response',");
+    expect(trig).toContain("record('ai-error', { seat, purpose: 'actor',");
+  });
+  it('an own-turn remark rides only a list that will do something the table sees', () => {
+    expect(trig).toContain("const remarkActs = listed.some(a => a.type === 'DECLARE_ATTACK') ||");
+    expect(trig).toContain('sayPlayLine(response.dialogue, seat, remarkActs ? listed : []);');
   });
 });

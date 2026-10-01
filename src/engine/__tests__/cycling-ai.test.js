@@ -107,11 +107,14 @@ describe('the executor pays for real', () => {
   });
 
   it('is BLOCKED when the mana cannot be solved — nothing is spent', () => {
-    const { state } = cycleCave(0);
+    const res = cycleCave(0);
+    const { state } = res;
     expect(state.aiHand.map(c => c.instanceId)).toContain('fc');
     expect(state.aiGraveyard).toHaveLength(0);
     expect(state.stack).toHaveLength(0);
-    expect(state.logHistory.some(l => /\[Validator\] Blocked AI cycling/.test(l))).toBe(true);
+    // 0.51.0 fix pass 2 — the refusal is the seat's own (`notes`), not a public log line.
+    expect(res.notes.some(l => /\[Validator\] Blocked AI cycling/.test(l))).toBe(true);
+    expect(state.logHistory.some(l => /\[Validator\]/.test(l))).toBe(false);
   });
 
   it('refuses a stale proposal — the card left the hand earlier in the queue', () => {

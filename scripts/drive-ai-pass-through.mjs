@@ -140,6 +140,10 @@ const aiTurn = async (label, spec, before = null, done = "s.activePlayer==='play
   const s = await raw();
   const log = s.logHistory;
   assert.ok(!log.some(l => /\[Enactor\]|\[Validator\]|Could not resolve/.test(l)), `${label}: no fallback, no refusal`);
+  // 0.51.0 fix pass 2 — an AI seat's refusals are private now (never game-log
+  // lines): the dev verb hands over the board's list.
+  const refused = await cdp.evaluate('return window.__chuckle.do.refusals();');
+  assert.deepEqual(refused, [], `${label}: no refusal`);
   return { ms, samples, skips0, skips, entries, log, state: s };
 };
 
