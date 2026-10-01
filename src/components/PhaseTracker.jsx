@@ -1,9 +1,9 @@
-import { Fragment } from 'react';
-import { ChevronRight, Swords, Sparkles, AlertCircle, FastForward, Flag } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { ChevronRight, Swords, Sparkles, AlertCircle, FastForward, Flag, CirclePause, MoreHorizontal, Settings, Palette, LogOut } from 'lucide-react';
 import playerAvatar from '../assets/khan_chuckling.jpg';
 import OpponentPortrait from './OpponentPortrait';
 
-import { RIBBON_GROUPS, groupOf, labelOf, isCombatStep } from '../engine/phases';
+import { RIBBON_GROUPS, groupOf, labelOf, isCombatStep, STOP_STEPS, stepGrantsPriority, normalizeStep } from '../engine/phases';
 
 // 0.4.0 W1: combat is five steps now, but the ribbon stays SEVEN chips — the
 // combat chip names whichever sub-step is current instead of splitting into
@@ -17,12 +17,43 @@ const PHASES = RIBBON_GROUPS;
 // Short labels, because the ribbon is already the widest strip on the screen
 // and this control sits beside HOLD on every game: `1×` normal, `3×` brisk
 // (a third of the wait), `⚡` instant. The titles say the words.
+// 0.51.0 — the control lives in the ⋯ table menu now, unchanged.
 const SPEED_LABELS = { normal: '1×', brisk: '3×', instant: '⚡' };
 const SPEED_TITLES = {
   normal: 'Table speed: normal — every AI transition at the pace a two-player game has always had.',
   brisk: 'Table speed: brisk — about a third of the wait between AI transitions (a round of three AI turns in 20–30 s).',
   instant: 'Table speed: instant — no waiting between AI transitions at all. The headless drivers run here.'
 };
+
+// 0.51.0 — the Stops panel's cell labels: ten steps in a row has to be
+// short. Each cell's title is the full step name.
+const STOP_SHORT = {
+  upkeep: 'Upk', draw: 'Draw', main1: 'M1', beginCombat: 'Begin', declareAttackers: 'Atk',
+  declareBlockers: 'Blk', combatDamage: 'Dmg', endCombat: 'EoC', main2: 'M2', end: 'End'
+};
+
+// 0.51.0 — a popover that closes on a mousedown outside `ref` or on Escape.
+// The listener is on `document` in the capture phase so Escape closes the
+// popover and goes no further: a table-wide Escape (the zone browser, the
+// settings pop-out) must not fire underneath an open menu as well.
+// `setOpen` is a state setter, so the effect re-arms only when `open` moves.
+function useDismiss(open, ref, setOpen) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open, ref, setOpen]);
+}
 
 // Arena-style phase ribbon: compact horizontal step strip with a glowing
 // current step, click-a-future-step to auto-pass to it, and a skip-to-end
@@ -34,10 +65,22 @@ const SPEED_TITLES = {
 // PASS-ORDER strip (one dot per live seat from the active seat, filled as each
 // passes in succession — CR 117.4 made visible — the priority holder ringed,
 // a thinking dot pulsing), `thinkingLine` the sentence under it, and
-// `tableSpeed`/`onTableSpeed` the TABLE SPEED control beside HOLD. The strip
-// and the sentence render only when the caller sends them (a pod); the speed
-// control renders for every game — it is the one new root a two-seat table
-// gains from this step, by design.
+// `tableSpeed`/`onTableSpeed` the TABLE SPEED control. The strip and the
+// sentence render only when the caller sends them (a pod).
+//
+// 0.51.0 — two additions, and one rule for the strip as a whole.
+//   STOPS (Arena's two rows): on an opponent's turn a chip toggles the stop
+//   for that step on every opponent's turn (the combat chip opens the Stops
+//   panel, which holds both rows and is how an opponent's upkeep stop is set
+//   during your own turn); an amber pip marks a step with a stop set, and the
+//   "Your stop" pill under the turn counter says why the table is waiting
+//   when one fires. The policy is engine/stops.js; the ribbon only shows it.
+//   IT ALWAYS FITS: the strip used to overflow the board column — at 1366px
+//   every turn control was off-screen, at 1600 "Next Step" was cut off under
+//   the sidebar. The identity block and the turn controls keep their size,
+//   the chips give way (container queries in index.css compact them), and the
+//   rarely used controls — table speed, settings, appearance, leaving and
+//   conceding — moved into the ⋯ table menu.
 export default function PhaseTracker({
   currentPhase,
   activePlayer,
@@ -65,7 +108,16 @@ export default function PhaseTracker({
   // 0.6.2 — conceding. It lived at the bottom of the settings pop-out, three
   // clicks deep, which is the wrong place for the one control a player reaches
   // for when they have decided the game is over.
+  // 0.51.0 — it is the last item of the ⋯ table menu: one click deeper than
+  // the strip, never three, and no longer beside the buttons pressed every
+  // turn. Tabletop's confirm still guards it.
   onScoop,
+  // 0.51.0 — the rest of the ⋯ table menu: the judge & settings pop-out,
+  // the appearance & profile dialog, and leaving the table (the match is
+  // autosaved and offered as "Resume match" on the home screen).
+  onOpenSettings = null,
+  onOpenPreferences = null,
+  onExitGame = null,
   // 5A — see the header.
   passOrder = null,
   thinkingLine = null,
@@ -77,7 +129,16 @@ export default function PhaseTracker({
   // 'Waiting for your blocks' while the human's blockers window is the open
   // one in a pod (`blockConfirmSeat`); null keeps 'AI Deciding...', the
   // duel's text, so the two-seat DOM is untouched.
-  waitingLabel = null
+  waitingLabel = null,
+  // 0.51.0 — the stop rows: `{ mine, theirs }` (engine/stops.js `steps` and
+  // `opponentSteps`), or null when they are not consulted (full control, or
+  // auto-pass everything — `stopMode` says which). `onToggleStop(step, row)`
+  // flips one, row 'mine' or 'theirs'. `stoppedAt` is `{ step, reason, hint }`
+  // while one of the human's stops holds the table on an opponent's turn.
+  stopRows = null,
+  stopMode = 'auto',
+  onToggleStop = null,
+  stoppedAt = null
 }) {
   // 5A — "the AI's turn" is any seat but the camera's: at two seats that is
   // exactly `activePlayer === 'ai'`, as it was; in a pod `ai2`/`ai3` used to
@@ -85,6 +146,17 @@ export default function PhaseTracker({
   const isAI = activePlayer !== 'player';
   const currentGroup = groupOf(currentPhase);
   const currentIndex = PHASES.findIndex(p => p.key === currentGroup);
+
+  // 0.51.0 — the two popovers; at most one is open.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [stopsOpen, setStopsOpen] = useState(false);
+  const menuRef = useRef(null);
+  const rootRef = useRef(null);
+  useDismiss(menuOpen, menuRef, setMenuOpen);
+  // The Stops panel closes only on a click outside the WHOLE strip, so the
+  // chips stay clickable beside it.
+  useDismiss(stopsOpen, rootRef, setStopsOpen);
+  const openStops = () => { setMenuOpen(false); setStopsOpen(true); };
 
   // Per-side accent, injected into the ribbon's CSS custom properties
   const ribbonVars = isAI
@@ -104,20 +176,46 @@ export default function PhaseTracker({
   const canControl = !isAI; // player only steers their own turn
   const atEnd = currentPhase === 'end' || currentPhase === 'cleanup';
   const showPassOrder = Array.isArray(passOrder) && passOrder.length > 2;
+  const stopRow = isAI ? 'theirs' : 'mine';
+  const theirStopsSet = !!stopRows && STOP_STEPS.some(s => stopRows.theirs?.[s]);
+  const stopsOffLine = stopMode === 'full'
+    ? 'Full control is on — every window stops. Switch it off in Settings & rules to pick steps.'
+    : 'Auto-pass everything is on — no step stops.';
+  const nowStep = normalizeStep(currentPhase);
+
+  // The turn controls' quiet icon buttons (⋯ and Stops).
+  const iconButton = (on) => ({
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    width: '30px', height: '30px', padding: 0, borderRadius: '8px', cursor: 'pointer', flexShrink: 0,
+    background: on ? 'rgba(167, 139, 250, 0.18)' : 'rgba(255,255,255,0.04)',
+    border: on ? '1px solid rgba(167, 139, 250, 0.5)' : '1px solid rgba(255,255,255,0.1)',
+    color: on ? '#c4b5fd' : 'var(--text-secondary)'
+  });
+  const menuItem = {
+    display: 'flex', alignItems: 'center', gap: '8px', width: '100%', textAlign: 'left',
+    padding: '7px 10px', borderRadius: '7px', cursor: 'pointer', background: 'transparent',
+    border: '1px solid transparent', color: 'var(--text-soft)',
+    fontSize: '0.72rem', fontWeight: 700, fontFamily: 'Outfit', whiteSpace: 'nowrap'
+  };
 
   return (
-    <div className="glass-panel" style={{
+    <div ref={rootRef} className="glass-panel phase-tracker" style={{
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: '16px',
+      gap: '12px',
       padding: '8px 16px',
       borderRadius: '14px',
       margin: '0 0 12px 0',
-      border: '1px solid rgba(255, 255, 255, 0.05)'
+      border: '1px solid rgba(255, 255, 255, 0.05)',
+      // 0.51.0 — never wider than the board column; an open popover lifts
+      // the strip above the lanes it drops over (still below every modal).
+      minWidth: 0,
+      position: 'relative',
+      zIndex: menuOpen || stopsOpen ? 1500 : 'auto'
     }}>
       {/* Active player identity */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: '190px' }}>
+      <div className="pt-identity" style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: '150px', flexShrink: 0 }}>
         {isAI ? (
           <OpponentPortrait opponent={opponent} size={34} shape="circle" preview />
         ) : (
@@ -129,14 +227,32 @@ export default function PhaseTracker({
         <div style={{ lineHeight: 1.25 }}>
           <div className={isAI ? 'glow-purple' : 'glow-blue'} style={{
             fontSize: '0.92rem', fontWeight: 800, fontFamily: 'Outfit',
-            color: isAI ? opponent.accent : '#38bdf8', display: 'flex', alignItems: 'center', gap: '5px'
+            color: isAI ? opponent.accent : '#38bdf8', display: 'flex', alignItems: 'center', gap: '5px',
+            whiteSpace: 'nowrap'
           }}>
             {isAI ? <Sparkles size={14} /> : <Swords size={14} />}
             {isAI ? `${opponent.short}'s Turn` : 'Your Turn'}
           </div>
-          <span style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+          <span style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
             Turn {turnNumber}{extraTurn ? ' · Extra turn' : ''}
           </span>
+          {/* 0.51.0 — the "Your stop" pill: the table is waiting on an
+              opponent's turn because one of YOUR stops fired, and here is
+              what you could do. Without it a stop looked like the AI
+              thinking; the reason reached only the trace. */}
+          {stoppedAt && (
+            <div>
+              <span
+                data-cm-stopped-at={stoppedAt.step}
+                className="stopped-pill"
+                title={`${stoppedAt.reason}${stoppedAt.hint ? ` — you can ${stoppedAt.hint.kind === 'spell' ? 'cast' : 'activate'} ${stoppedAt.hint.name}` : ''}. Pass Priority to continue.`}
+              >
+                {/* Full control and a held priority wait everywhere by the
+                    player's own choice; the pill names which, not a stop. */}
+                ⏸ {stoppedAt.reason === 'full control' ? 'Full control' : stoppedAt.reason === 'holding priority' ? 'Holding' : 'Your stop'} · {labelOf(stoppedAt.step)}
+              </span>
+            </div>
+          )}
           {/* 5A — the PASS-ORDER strip (§10.2): who has passed, who holds
               priority, who is thinking. Under the turn counter, where it
               takes no room from the ribbon. Pod-only: at two seats the answer
@@ -168,98 +284,185 @@ export default function PhaseTracker({
         </div>
       </div>
 
-      {/* Step strip */}
-      <div className="phase-ribbon" style={ribbonVars}>
-        {PHASES.map((p, idx) => {
-          const isActive = idx === currentIndex;
-          const isDone = idx < currentIndex;
-          const isFuture = idx > currentIndex;
-          const clickable = canControl && isFuture && onJumpToPhase;
-          const cls = ['phase-step', isActive && 'active', isDone && 'done', clickable && 'clickable']
-            .filter(Boolean).join(' ');
-          // The combat chip reports which of its five steps we're in, so the
-          // strip still says where you are without growing four more chips.
-          const label = isActive && (p.key === 'combat' && isCombatStep(currentPhase) || currentPhase === 'cleanup')
-            ? labelOf(currentPhase)
-            : p.label;
-          return (
-            <Fragment key={p.key}>
-              <button
-                type="button"
-                className={cls}
-                disabled={!clickable}
-                onClick={clickable ? () => onJumpToPhase(p.key) : undefined}
-                title={clickable ? `Pass priority to ${p.label}` : undefined}
-              >
-                {label}
-              </button>
-              {idx < PHASES.length - 1 && <ChevronRight size={11} className="phase-step-sep" />}
-            </Fragment>
-          );
-        })}
+      {/* Step strip — 0.51.0: the one part of the header that gives way. The
+          slot takes whatever the identity block and the turn controls leave
+          and is itself the size container the chips compact against, so they
+          answer to the room they actually have — a pod's longer names, the
+          End Step button coming and going, "Waiting for your blocks". */}
+      <div className="pt-ribbon-slot" style={{ flex: '1 1 0', minWidth: 0, display: 'flex', justifyContent: 'center' }}>
+        <div className="phase-ribbon" style={ribbonVars}>
+          {PHASES.map((p, idx) => {
+            const isActive = idx === currentIndex;
+            const isDone = idx < currentIndex;
+            const isFuture = idx > currentIndex;
+            const clickable = canControl && isFuture && onJumpToPhase;
+            // 0.51.0 — the steps under this chip a stop can be set on, and
+            // which of them are set in the row for THIS turn: yours on your
+            // turn (shown only — a click still jumps), the opponents' row on
+            // theirs, where a click toggles it.
+            const chipSteps = p.steps.filter(stepGrantsPriority);
+            const marked = stopRows ? chipSteps.filter(s => stopRows[stopRow]?.[s]) : [];
+            const toggleable = isAI && !!onToggleStop && !!stopRows && chipSteps.length > 0;
+            const onChip = clickable
+              ? () => onJumpToPhase(p.key)
+              : toggleable
+                ? (chipSteps.length > 1 ? openStops : () => onToggleStop(chipSteps[0], 'theirs'))
+                : undefined;
+            const isStopped = !!stoppedAt && groupOf(stoppedAt.step) === p.key;
+            const cls = ['phase-step', isActive && 'active', isDone && 'done', clickable && 'clickable',
+              !clickable && toggleable && 'stop-toggle', isStopped && 'is-stopped']
+              .filter(Boolean).join(' ');
+            // The combat chip reports which of its five steps we're in, so the
+            // strip still says where you are without growing four more chips.
+            const label = isActive && (p.key === 'combat' && isCombatStep(currentPhase) || currentPhase === 'cleanup')
+              ? labelOf(currentPhase)
+              : p.label;
+            const title = clickable
+              ? `Pass priority to ${p.label}${marked.length ? ' · a stop of yours is set here' : ''}`
+              : toggleable
+                ? (chipSteps.length > 1
+                  ? "Choose the combat steps to stop at on opponents' turns"
+                  : `${marked.length ? 'Stop set' : 'Stop'} at ${p.label} on opponents' turns (only when you could act) — click to ${marked.length ? 'remove' : 'set'}`)
+                : undefined;
+            return (
+              <Fragment key={p.key}>
+                <button
+                  type="button"
+                  className={cls}
+                  disabled={!onChip}
+                  data-cm-phase-chip={p.key}
+                  onClick={onChip}
+                  title={title}
+                >
+                  {label}
+                  {marked.length > 0 && (
+                    <span
+                      className={`phase-stop-pip${marked.length < chipSteps.length ? ' is-partial' : ''}${isAI ? '' : ' is-mine'}`}
+                      data-cm-stop-pip={p.key}
+                      data-cm-stop-on={marked.length < chipSteps.length ? 'some' : 'all'}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+                {idx < PHASES.length - 1 && <ChevronRight size={11} className="phase-step-sep" />}
+              </Fragment>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Turn controls */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        {/* 5A — TABLE SPEED (§10.7). Three speeds, one setting, every AI
-            delay in the game reads it; a transition between two AI seats in a
-            pod already runs brisk on its own (pacing.js), so this is the
-            human's own pace — normal by default, as it has always been. */}
-        {onTableSpeed && (
-          <div data-cm-speed={tableSpeed || 'normal'} title="Table speed — how long the table waits between AI transitions." style={{
-            display: 'flex', alignItems: 'center', gap: '2px', padding: '2px',
-            borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.03)'
-          }}>
-            {speeds.map(speed => {
-              const on = (tableSpeed || 'normal') === speed;
-              return (
-                <button
-                  key={speed}
-                  type="button"
-                  data-cm-speed-option={speed}
-                  onClick={() => onTableSpeed(speed)}
-                  title={SPEED_TITLES[speed] || speed}
-                  style={{
-                    padding: '4px 7px', fontSize: '0.6rem', fontWeight: 800, fontFamily: 'Outfit',
-                    borderRadius: '6px', cursor: 'pointer', letterSpacing: '0.03em', textTransform: 'uppercase',
-                    background: on ? 'rgba(167, 139, 250, 0.22)' : 'transparent',
-                    border: on ? '1px solid rgba(167, 139, 250, 0.55)' : '1px solid transparent',
-                    color: on ? '#c4b5fd' : 'var(--text-muted)'
-                  }}
-                >
-                  {SPEED_LABELS[speed] || speed}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {onScoop && (
+      {/* Turn controls — 0.51.0: never shrink, never wrap */}
+      <div className="pt-controls" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, whiteSpace: 'nowrap' }}>
+        {/* 0.51.0 — the ⋯ TABLE MENU: table speed, settings, appearance,
+            leaving and conceding. Every item closes the menu first. */}
+        <div ref={menuRef} style={{ position: 'relative' }}>
           <button
-            onClick={onScoop}
-            title="Scoop — concede this game"
-            style={{
-              display: 'flex', alignItems: 'center', gap: '5px',
-              padding: '7px 11px', fontSize: '0.72rem', fontWeight: 800, fontFamily: 'Outfit',
-              borderRadius: '8px', cursor: 'pointer', letterSpacing: '0.02em',
-              // Quiet until hovered: it sits beside the buttons a player presses
-              // every turn, and it is the one that cannot be taken back.
-              background: 'transparent',
-              border: '1px solid rgba(244, 63, 94, 0.22)',
-              color: 'var(--text-muted)'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.color = '#fb7185';
-              e.currentTarget.style.borderColor = 'rgba(244, 63, 94, 0.55)';
-              e.currentTarget.style.background = 'rgba(244, 63, 94, 0.08)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.color = '#64748b';
-              e.currentTarget.style.borderColor = 'rgba(244, 63, 94, 0.22)';
-              e.currentTarget.style.background = 'transparent';
-            }}
+            type="button"
+            data-cm-table-menu-button="1"
+            aria-label="Table menu"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => { setStopsOpen(false); setMenuOpen(v => !v); }}
+            title="Table menu — speed, settings, appearance, leave or concede"
+            style={iconButton(menuOpen)}
           >
-            <Flag size={12} />
-            Scoop
+            <MoreHorizontal size={16} />
+          </button>
+          {menuOpen && (
+            <div data-cm-table-menu="1" role="menu" aria-label="Table menu" className="pt-popover" style={{
+              position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 20,
+              width: '232px', padding: '6px', display: 'flex', flexDirection: 'column', gap: '2px'
+            }}>
+              {/* 5A — TABLE SPEED (§10.7). Three speeds, one setting, every
+                  AI delay in the game reads it; a transition between two AI
+                  seats in a pod already runs brisk on its own (pacing.js), so
+                  this is the human's own pace — normal by default, as it has
+                  always been. */}
+              {onTableSpeed && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '6px 10px 8px' }}>
+                  <span style={{ fontSize: '0.62rem', fontWeight: 800, color: 'var(--text-secondary)', fontFamily: 'Outfit', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+                    Table speed
+                  </span>
+                  <div data-cm-speed={tableSpeed || 'normal'} title="Table speed — how long the table waits between AI transitions." style={{
+                    display: 'flex', alignItems: 'center', gap: '2px', padding: '2px',
+                    borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.03)'
+                  }}>
+                    {speeds.map(speed => {
+                      const on = (tableSpeed || 'normal') === speed;
+                      return (
+                        <button
+                          key={speed}
+                          type="button"
+                          data-cm-speed-option={speed}
+                          onClick={() => onTableSpeed(speed)}
+                          title={SPEED_TITLES[speed] || speed}
+                          aria-pressed={on}
+                          style={{
+                            padding: '4px 8px', fontSize: '0.62rem', fontWeight: 800, fontFamily: 'Outfit',
+                            borderRadius: '6px', cursor: 'pointer', letterSpacing: '0.03em', textTransform: 'uppercase',
+                            background: on ? 'rgba(167, 139, 250, 0.22)' : 'transparent',
+                            border: on ? '1px solid rgba(167, 139, 250, 0.55)' : '1px solid transparent',
+                            color: on ? '#c4b5fd' : 'var(--text-muted)'
+                          }}
+                        >
+                          {SPEED_LABELS[speed] || speed}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {onOpenSettings && (
+                <button type="button" role="menuitem" className="pt-menu-item" style={menuItem}
+                  onClick={() => { setMenuOpen(false); onOpenSettings(); }}
+                  title="Stops, full control, table speed, response windows, undo and the judge">
+                  <Settings size={13} />
+                  Settings &amp; rules…
+                </button>
+              )}
+              {onOpenPreferences && (
+                <button type="button" role="menuitem" className="pt-menu-item" style={menuItem}
+                  onClick={() => { setMenuOpen(false); onOpenPreferences(); }}>
+                  <Palette size={13} />
+                  Appearance &amp; profile
+                </button>
+              )}
+              {onExitGame && (
+                <button type="button" role="menuitem" className="pt-menu-item" style={menuItem}
+                  onClick={() => { setMenuOpen(false); onExitGame(); }}
+                  title="Back to the home screen — the match is saved and offered as Resume match">
+                  <LogOut size={13} />
+                  Leave table (progress is saved)
+                </button>
+              )}
+              {onScoop && (
+                <>
+                  <div aria-hidden="true" style={{ height: '1px', background: 'rgba(255,255,255,0.08)', margin: '4px 6px' }} />
+                  <button type="button" role="menuitem" className="pt-menu-item is-danger" style={{ ...menuItem, color: '#fb7185' }}
+                    onClick={() => { setMenuOpen(false); onScoop(); }}
+                    title="Scoop — concede this game">
+                    <Flag size={13} />
+                    Concede (Scoop)
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+        {/* 0.51.0 — STOPS: both rows, every step. The one place to set a
+            stop for an opponent's upkeep during your own turn. Amber while
+            any opponents'-turn stop is set. */}
+        {onToggleStop && (
+          <button
+            type="button"
+            data-cm-stops-button="1"
+            aria-label="Stops"
+            aria-expanded={stopsOpen}
+            onClick={() => { setMenuOpen(false); setStopsOpen(v => !v); }}
+            title="Stops — the steps the game waits for you at"
+            style={{ ...iconButton(stopsOpen), ...(theirStopsSet && !stopsOpen ? { color: '#fbbf24', borderColor: 'rgba(251, 191, 36, 0.4)' } : {}) }}
+          >
+            <CirclePause size={15} />
           </button>
         )}
         {onToggleHoldPriority && (
@@ -270,7 +473,7 @@ export default function PhaseTracker({
               : 'Hold priority: keep the window open after your next spell so you can add another on top of it.'}
             style={{
               padding: '7px 11px', fontSize: '0.72rem', fontWeight: 800, fontFamily: 'Outfit',
-              borderRadius: '8px', cursor: 'pointer', letterSpacing: '0.02em',
+              borderRadius: '8px', cursor: 'pointer', letterSpacing: '0.02em', whiteSpace: 'nowrap',
               background: holdingPriority ? 'rgba(251, 191, 36, 0.16)' : 'rgba(255,255,255,0.04)',
               border: holdingPriority ? '1px solid rgba(251, 191, 36, 0.55)' : '1px solid rgba(255,255,255,0.1)',
               color: holdingPriority ? '#fbbf24' : 'var(--text-secondary)'
@@ -281,10 +484,10 @@ export default function PhaseTracker({
         )}
         {canControl && !atEnd && onSkipToEnd && (
           <button onClick={onSkipToEnd} className="btn-secondary" title="Skip ahead to your end step" style={{
-            padding: '7px 12px', fontSize: '0.74rem', gap: '6px'
+            padding: '7px 12px', fontSize: '0.74rem', gap: '6px', whiteSpace: 'nowrap'
           }}>
             <FastForward size={13} />
-            End Step
+            <span className="pt-optional-label">End Step</span>
           </button>
         )}
         <button
@@ -292,10 +495,12 @@ export default function PhaseTracker({
           className="btn-premium"
           disabled={isAI && !playerHasPriority}
           title={isAI && playerHasPriority
-            ? 'You hold priority during the AI\'s turn — pass it to let the game continue.'
+            ? (stoppedAt
+              ? `Your stop at ${labelOf(stoppedAt.step)} — pass priority to let the turn continue.`
+              : 'You hold priority during the AI\'s turn — pass it to let the game continue.')
             : undefined}
           style={{
-            padding: '8px 16px', fontSize: '0.82rem',
+            padding: '8px 16px', fontSize: '0.82rem', whiteSpace: 'nowrap',
             background: (isAI && !playerHasPriority)
               ? 'linear-gradient(135deg, #4c1d95 0%, #1e1b4b 100%)'
               : 'linear-gradient(135deg, var(--accent-purple) 0%, #7c3aed 100%)',
@@ -321,6 +526,51 @@ export default function PhaseTracker({
           )}
         </button>
       </div>
+
+      {/* 0.51.0 — the STOPS PANEL: both rows, all ten steps. A marked step
+          waits only when you could act there (engine/stops.js gates every
+          step stop on a legal play), so a mark never produces an empty
+          prompt. Disabled outside AUTO, where the rows are not consulted. */}
+      {stopsOpen && onToggleStop && (
+        <div data-cm-stops-panel="1" role="group" aria-label="Stops" className="pt-popover pt-stops-panel" style={{
+          ...ribbonVars,
+          position: 'absolute', top: 'calc(100% + 6px)', left: '50%', transform: 'translateX(-50%)', zIndex: 20,
+          padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '6px'
+        }}>
+          <div style={{ fontSize: '0.62rem', fontWeight: 800, color: 'var(--text-secondary)', fontFamily: 'Outfit', textTransform: 'uppercase', letterSpacing: '0.07em' }}>
+            Stops
+          </div>
+          {[
+            { row: 'mine', label: 'Your turn' },
+            { row: 'theirs', label: "Opponents' turns" }
+          ].map(({ row, label }) => (
+            <div key={row} data-cm-stop-row={row} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <span style={{ width: '104px', flexShrink: 0, fontSize: '0.64rem', fontWeight: 700, color: 'var(--text-soft)', fontFamily: 'Outfit' }}>{label}</span>
+              {STOP_STEPS.map(step => {
+                const on = !!stopRows?.[row]?.[step];
+                const now = row === stopRow && step === nowStep;
+                return (
+                  <button
+                    key={step}
+                    type="button"
+                    data-cm-stop-cell={`${row}:${step}`}
+                    aria-pressed={on}
+                    disabled={!stopRows}
+                    onClick={() => onToggleStop(step, row)}
+                    title={`${labelOf(step)} — ${row === 'mine' ? 'your turn' : "every opponent's turn"}${now ? ' (now)' : ''}`}
+                    className={`pt-stop-cell${on ? ' is-on' : ''}${now ? ' is-now' : ''}`}
+                  >
+                    {STOP_SHORT[step]}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+          <div style={{ fontSize: '0.6rem', color: 'var(--text-muted)', fontFamily: 'Outfit', maxWidth: '520px' }}>
+            {stopRows ? 'The game stops at a marked step only when you could act there.' : stopsOffLine}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

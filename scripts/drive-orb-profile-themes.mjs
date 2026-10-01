@@ -12,6 +12,8 @@ const base=JSON.parse(await readFile(new URL('../scenarios/x-sized.json',import.
 const cdp=await connect();
 const out=REPO_ROOT+'/tmp/orb-profile-themes';await mkdir(out,{recursive:true});
 const button=async text=>cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>b.textContent.trim()===${JSON.stringify(text)});if(!b)throw Error('Missing button: '+${JSON.stringify(text)});b.click();`);
+// 0.51.0 — in a game, Appearance & profile lives in the header's ⋯ table menu.
+const tableMenu=async()=>{await cdp.evaluate(`const b=document.querySelector('[data-cm-table-menu-button]');if(!b)throw Error('Missing the table menu button');if(!document.querySelector('[data-cm-table-menu]'))b.click();`);await cdp.until("return !!document.querySelector('[data-cm-table-menu]');",5000,'the table menu');};
 const input=async (name,value)=>cdp.evaluate(`const e=document.querySelector('[name=${name}]');const proto=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));`);
 const screenshot=async name=>{const r=await cdp.send('Page.captureScreenshot',{format:'png'});await writeFile(out+'/'+name+'.png',Buffer.from(r.result.data,'base64'));};
 const state=()=>cdp.evaluate('return window.__chuckle.state;');
@@ -86,13 +88,13 @@ try {
   assert.ok(!['player','ai','ai2','ai3'].some(side=>s[side+'Battlefield'].some(c=>c.isToken)));
   console.log('PASS: Meathook at X=2 kills five tokens; its controller gains three and all opponents lose two.');
 
-  await button('Appearance & profile');
+  await tableMenu();await button('Appearance & profile');
   await cdp.evaluate(`document.querySelector('input[value="midnight"]').click();`);
   await input('profileName','Elara the Artificer');await button('Save preferences');
   await cdp.until("return window.__chuckle.state.seats.player.profile.name==='Elara the Artificer';",5000,'in-match profile update');
   assert.equal(await cdp.evaluate('return document.documentElement.dataset.theme;'),'midnight');
   await screenshot('midnight-table');
-  await button('Appearance & profile');
+  await tableMenu();await button('Appearance & profile');
   await cdp.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
   const fits=await cdp.evaluate("const d=document.querySelector('dialog');return d.scrollWidth<=d.clientWidth&&d.getBoundingClientRect().width<=innerWidth;");assert.ok(fits);
   await screenshot('narrow-preferences');

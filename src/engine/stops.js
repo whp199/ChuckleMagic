@@ -10,12 +10,16 @@
 // decides what is WANTED. Keeping them apart is why the stop settings can be
 // as opinionated as we like without ever making an illegal game state.
 
-import { normalizeStep, nextTurnOf } from './phases';
+import { normalizeStep, nextTurnOf, STOP_STEPS } from './phases';
 import { canRespond, respondableOptions } from './priority';
 import { getExtraLandAllowance } from '../services/triggers';
 import { ghostHandEntries } from './abilities';
 import { viableAttackers, proposedAttackers, attackersAimedAt } from './attackers';
-import { isEliminated, seatIsAi, nextSeatAfter, liveSeats, zoneKey, labelFor } from './seats';
+import { isEliminated, seatIsAi, nextSeatAfter, liveSeats, zoneKey, labelFor, allOf } from './seats';
+
+// 0.51.0 — the ten steps a stop can be set on (engine/phases.js), re-exported
+// so a reader of the stop settings needs one import.
+export { STOP_STEPS };
 
 /**
  * Does `side` have a decision here that is NOT a spell?
@@ -113,6 +117,29 @@ export const DEFAULT_STOPS = {
     combatDamage: false,
     endCombat: false,
     main2: true,
+    end: true
+  },
+  /**
+   * 0.51.0 — the second row, Arena's: the steps of OPPONENTS' turns worth
+   * stopping at, one row for every opponent. AUTO only, and like `steps`
+   * gated on `canRespond` — a marked step waits only while you have an
+   * instant-speed play there (an instant, a flash card, an ability such as
+   * The Beamtown Bullies' {T}, which is ONLY legal on an opponent's turn).
+   * `end` is further filtered by `endStepStopPolicy` below: which opponents'
+   * end steps. Until this row existed `steps.end` governed the opponents' end
+   * step as well as your own, so the default keeps exactly that one stop and
+   * `normalizeStops` carries a stored `steps.end` over into it.
+   */
+  opponentSteps: {
+    upkeep: false,
+    draw: false,
+    main1: false,
+    beginCombat: false,
+    declareAttackers: false,
+    declareBlockers: false,
+    combatDamage: false,
+    endCombat: false,
+    main2: false,
     end: true
   },
   /** Stop whenever an object you do not control is on the stack. */
@@ -239,10 +266,21 @@ export const isSpellCapValue = (value) =>
 
 /** Fills in anything a stored settings blob is missing. */
 export const normalizeStops = (settings) => {
+  const stored = settings || {};
+  // 0.51.0 — a blob stored before the opponents' row existed inherits its
+  // End from `steps.end`, which is what that one flag used to mean on an
+  // opponent's turn. Once the row exists it is never re-derived; its values
+  // are coerced to booleans and its keys limited to the ten stop steps, so a
+  // hand-edited or future blob cannot smuggle a truthy string into the policy.
+  const theirs = stored.opponentSteps && typeof stored.opponentSteps === 'object'
+    ? stored.opponentSteps
+    : (typeof stored.steps?.end === 'boolean' ? { end: stored.steps.end } : {});
   const merged = {
     ...DEFAULT_STOPS,
-    ...(settings || {}),
-    steps: { ...DEFAULT_STOPS.steps, ...(settings?.steps || {}) }
+    ...stored,
+    steps: { ...DEFAULT_STOPS.steps, ...(stored.steps || {}) },
+    opponentSteps: Object.fromEntries(STOP_STEPS.map(step =>
+      [step, !!(step in theirs ? theirs[step] : DEFAULT_STOPS.opponentSteps[step])]))
   };
   // 4D — a `priority_stops` blob stored by any build before this one has
   // neither key, and the spread above has already filled both from the
@@ -587,10 +625,14 @@ export const shouldStop = (state, side, settings) => {
 
   // Empty stack — this is a step stop.
   //
-  // On the OPPONENT'S turn an empty-stack stop means almost nothing: there is
-  // nothing on the stack to respond to, so the only plays available are
-  // proactive ones. The one window players actually want is their opponent's
-  // end step, so that is the only one honoured; everything else auto-passes.
+  // On ANOTHER seat's turn the step is governed by the second row,
+  // `opponentSteps` (0.51.0). Before it, this branch honoured only the
+  // opponent's end step and auto-passed every other one with the reason
+  // "nothing to respond to" — which was false exactly when it was reached,
+  // because `canRespond` above had just said there WAS something. The
+  // Beamtown Bullies is the case that found it: its {T} targets "opponent
+  // whose turn it is", so it is legal only on an opponent's turn, and the
+  // game walked past every one of those steps without asking.
   //
   // 4D — with three opponents "their end step" is three windows a round, and
   // two of them are followed by another AI turn rather than by yours. The
@@ -598,24 +640,29 @@ export const shouldStop = (state, side, settings) => {
   // default, is the one immediately before your untap, and is the only end
   // step there is at two seats.
   //
-  // This shipped broken and deadlocked a real game. The defaults switch on
-  // main1/main2 — meaning YOUR main phases — but this branch never checked
+  // CR 508.8 — declare blockers and combat damage are skipped outright when
+  // nothing attacks (the engine walks them as ceremony, phases.js
+  // `isAutoAdvanceStep`), so a stop there never fires in an empty combat.
+  //
+  // This shipped broken once and deadlocked a real game. The defaults switch
+  // on main1/main2 — meaning YOUR main phases — but this branch never checked
   // whose turn it was, so holding any instant during the AI's main phase
-  // stopped the game there. On the opponent's turn the "Next Step" button is
-  // disabled and the "Pass Priority" button only renders with a non-empty
-  // stack, so the player held priority with no way to pass it. Practice-Mode
-  // decks never had anything castable on the AI's turn, so canRespond was
-  // false and the stop was never reached in testing.
+  // stopped the game there with no way to pass. The two rows can no longer
+  // be confused, and the pass control on an opponent's turn is the ribbon's
+  // "Pass Priority" (PhaseTracker `playerHasPriority`), which renders
+  // whenever the human holds priority, stack or no stack.
   if (state.activePlayer !== side) {
-    if (step !== 'end') {
-      return { stop: false, reason: `${step} on the opponent's turn — nothing to respond to` };
+    if (!stops.opponentSteps[step]) {
+      return { stop: false, reason: `no stop set for ${step} on an opponent's turn` };
     }
-    // 4D — and WHICH opponent's end step, once there is more than one. At
-    // two seats `endStepStopOwed` is true for the one opponent under the
-    // default, so this is the line above's `step !== 'end'` exactly.
-    if (!endStepOwed(state, side, stops)) {
+    // 4D — and WHICH opponent's end step, once there is more than one.
+    if (step === 'end' && !endStepOwed(state, side, stops)) {
       return { stop: false, reason: `${labelFor(state.activePlayer)}'s end step — not the end step you wait at` };
     }
+    if ((step === 'declareBlockers' || step === 'combatDamage') && !allOf(state, 'Battlefield').some(c => c.attacking)) {
+      return { stop: false, reason: `${step} — nothing is attacking, so the step is skipped (CR 508.8)` };
+    }
+    return { stop: true, reason: `stop set for ${step}` };
   }
 
   // 0.7.20 ZC — the one step whose default stop is off and whose window
@@ -715,5 +762,54 @@ export const turnActionAvailable = (state, side) => {
   if (!isActive && step === 'declareBlockers') {
     return hasTurnBasedAction(state, side) ? 'blockers to declare' : null;
   }
+  return null;
+};
+
+/**
+ * 0.51.0 — would `side` be STOPPED in this step if priority reached it now?
+ * This is the question every timer that ENDS a step must ask before it
+ * fires: the passive upkeep/draw walk, an AI seat's end-step walk and the
+ * empty-combat auto-advance (Tabletop.jsx). The first two used to advance on
+ * their own clock without asking, so a stop the priority loop had just
+ * announced lasted one beat — 800 ms at an upkeep, 1 s at an AI's end step,
+ * 50 ms at the 'instant' table speed — and the combat timer asked only once
+ * the human already held priority, so at 'instant' it walked begin combat
+ * before priority ever reached the human. Asked hypothetically
+ * (`priorityPlayer` swapped to `side`) so the timer is held while the stop
+ * is still AHEAD of the human in the round, not only once it has priority.
+ *
+ * Holding a step is always safe: the priority round ends it through
+ * `passPriorityFor`'s ADVANCE_STEP once every live seat has passed. A stop
+ * pending for a seat that has already passed this round therefore costs only
+ * the timer's shortcut, never a deadlock.
+ *
+ * AUTO only, plus an explicit hold: FULL and NEVER keep the walk they have
+ * always had — FULL is what most headless drivers run, and they rely on the
+ * passive walk through upkeep, draw and the AI's end step. Untap (nobody
+ * holds priority), a busy stack (the loop's business) and a seat that has
+ * left the game never hold.
+ */
+export const stepStopPending = (state, side, settings) => {
+  if (!state || !side || state.gameOver || state.mulliganPhase) return false;
+  if (!state.priorityPlayer || (state.stack || []).length > 0) return false;
+  if (isEliminated(state, side)) return false;
+  if (state.priorityPlayer === side && state.holdingPriority) return true;
+  const stops = normalizeStops(settings);
+  if (stops.mode !== STOP_MODES.AUTO) return false;
+  const asked = state.priorityPlayer === side ? state : { ...state, priorityPlayer: side, holdingPriority: false };
+  return shouldStop(asked, side, stops).stop;
+};
+
+/**
+ * 0.51.0 — the play that made an opponent's-turn stop fire, for the ribbon's
+ * "Your stop" pill: `{ kind: 'ability' | 'spell' | 'action', name }`, or
+ * null. Read off the same walk `canRespond` gates on, so the hint names
+ * something actually playable. Display only; nothing decides on it.
+ */
+export const stopPlayHint = (state, side) => {
+  const { spells, abilities, specialActions } = respondableOptions(state, side, { firstOnly: true });
+  if (abilities?.[0]?.card) return { kind: 'ability', name: abilities[0].card.name };
+  if (spells?.[0]?.card) return { kind: 'spell', name: spells[0].card.name };
+  if (specialActions?.[0]?.card) return { kind: 'action', name: specialActions[0].card.name };
   return null;
 };

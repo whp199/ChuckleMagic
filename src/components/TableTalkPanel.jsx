@@ -87,7 +87,10 @@ export default function TableTalkPanel({
         background: `linear-gradient(100deg, ${accent}14, transparent 75%)`
       }}>
         {pod ? (
-          <div data-cm-talk-seats="1" style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: 0 }}>
+          // 0.51.0 — the sidebar narrows to 320px below a 1440px window, where
+          // three seats and the talk-level button no longer fit on one line:
+          // the seats wrap rather than run under the button.
+          <div data-cm-talk-seats="1" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
             {table.map(seat => (
               <div
                 key={seat.id}
@@ -149,7 +152,7 @@ export default function TableTalkPanel({
               title={`Table talk: ${TALK_LEVEL_LABELS[level]} — ${now}. Click for ${TALK_LEVEL_LABELS[next]}.`}
               aria-label={`Table talk: ${TALK_LEVEL_LABELS[level]}`}
               style={{
-                background: 'none', border: 'none', cursor: 'pointer', padding: 0, gap: '3px',
+                background: 'none', border: 'none', cursor: 'pointer', padding: 0, gap: '3px', flexShrink: 0,
                 color: level === 'quiet' ? 'var(--text-subtle)' : accent, display: 'flex', alignItems: 'center',
                 fontSize: '0.55rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em'
               }}

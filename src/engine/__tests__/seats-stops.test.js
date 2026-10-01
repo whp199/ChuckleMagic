@@ -212,9 +212,10 @@ describe('4D — which opponent\'s end step the human waits at', () => {
       expect(res.reason, seat).toMatch(/not the end step you wait at/);
     });
     expect(shouldStop(twoSeat(), 'player', withPolicy('none')).stop).toBe(false);
-    // The other steps on another seat's turn keep their own older reason.
+    // The other steps on another seat's turn are the opponents' row's
+    // (0.51.0), and none of them is marked by default.
     expect(shouldStop(fourSeat({ activePlayer: 'ai2', currentPhase: 'main1' }), 'player', withPolicy('none')))
-      .toEqual({ stop: false, reason: "main1 on the opponent's turn — nothing to respond to" });
+      .toEqual({ stop: false, reason: "no stop set for main1 on an opponent's turn" });
   });
 
   it("the human's OWN end step is untouched by every policy", () => {
@@ -226,7 +227,12 @@ describe('4D — which opponent\'s end step the human waits at', () => {
     // ...and switching the end-step stop off still switches it off.
     const noEnd = { ...DEFAULT_STOPS, steps: { ...DEFAULT_STOPS.steps, end: false } };
     expect(shouldStop(fourSeat({ activePlayer: 'player' }), 'player', noEnd).stop).toBe(false);
-    expect(shouldStop(fourSeat({ activePlayer: 'ai3' }), 'player', noEnd).stop).toBe(false);
+    // 0.51.0 — your own End no longer silences the opponents' end step; that
+    // is the opponents' row's End, and the two rows never leak.
+    expect(shouldStop(fourSeat({ activePlayer: 'ai3' }), 'player', noEnd).stop).toBe(true);
+    const noTheirEnd = { ...DEFAULT_STOPS, opponentSteps: { ...DEFAULT_STOPS.opponentSteps, end: false } };
+    expect(shouldStop(fourSeat({ activePlayer: 'ai3' }), 'player', noTheirEnd).stop).toBe(false);
+    expect(shouldStop(fourSeat({ activePlayer: 'player' }), 'player', noTheirEnd)).toEqual(END_STEP_STOP);
   });
 
   it('an eliminated ai3 hands the wait to ai2 — the seat before you is a LIVE seat', () => {
@@ -875,7 +881,7 @@ describe('4D — "blockers to declare" is owed to the attacked seat only', () =>
     expect(hasTurnBasedAction(s, 'player')).toBe(false);
     // And through `shouldStop`: an un-attacked armed human passes the step.
     expect(shouldStop(s, 'player', DEFAULT_STOPS))
-      .toEqual({ stop: false, reason: "declareBlockers on the opponent's turn — nothing to respond to" });
+      .toEqual({ stop: false, reason: "no stop set for declareBlockers on an opponent's turn" });
   });
 
   it('four seats: the human being attacked gets the window, stop toggle or not', () => {
@@ -954,6 +960,9 @@ describe('4D — a stored settings blob from before the pod', () => {
     expect(merged.opponentSpellCapPerTurn).toBe(SPELL_CAP_AUTO);
     expect(merged.steps.main2).toBe(false);      // the user's own choice, kept
     expect(merged.opponentSpell).toBe(true);
+    // 0.51.0 — and the opponents' row, its End carried over from `steps.end`
+    expect(merged.opponentSteps).toEqual(DEFAULT_STOPS.opponentSteps);
+    expect(normalizeStops({ ...stored, steps: { ...stored.steps, end: false } }).opponentSteps.end).toBe(false);
     expect(normalizeStops(undefined)).toEqual(DEFAULT_STOPS);
     // The defaults ARE the two-player behaviour.
     expect(DEFAULT_STOPS.endStepStopPolicy).toBe('last');

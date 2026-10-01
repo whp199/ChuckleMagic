@@ -163,7 +163,7 @@ import { declareAttackers, toggleProposedAttacker, clearProposedAttackers, viabl
 import { maxHandSizeFor } from '../engine/handSize';
 import {runCleanupStep} from '../engine/cleanupStep';
 import { passPriority, foldPasses, PASS_RESULT, afterStackPush, canRespond } from '../engine/priority';
-import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES, END_STEP_STOP_POLICIES, SPELL_CAP_AUTO, SPELL_CAP_UNLIMITED } from '../engine/stops';
+import { shouldStop, normalizeStops, hasTurnBasedAction, STOP_MODES, END_STEP_STOP_POLICIES, SPELL_CAP_AUTO, SPELL_CAP_UNLIMITED, STOP_STEPS, stepStopPending, stopPlayHint } from '../engine/stops';
 // 5A (plan §10.7) — the pacing table itself: every fixed AI delay in this
 // file is `delayFor(kind, involvesHuman)` below, which reads the human's
 // chosen Table Speed and the live seat count and asks `pacing.delayFor`.
@@ -771,15 +771,34 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       : undefined);
   });
 
-  const updateStops = (patch) => {
-    setStopSettings(prev => {
-      const next = normalizeStops({ ...prev, ...patch, steps: { ...prev.steps, ...(patch.steps || {}) } });
-      localStorage.setItem('priority_stops', JSON.stringify(next));
-      return next;
-    });
+  // 0.51.0 — the write is guarded: a browser with storage blocked threw out
+  // of the updater and lost the click. It stays inside the updater because it
+  // is idempotent (the StrictMode double-run writes the same blob twice) and
+  // `prev` is the only value that is never stale.
+  const persistStops = (next) => {
+    try { localStorage.setItem('priority_stops', JSON.stringify(next)); } catch { /* storage blocked — the setting still holds for this session */ }
+    return next;
   };
 
-  const toggleStepStop = (step) => updateStops({ steps: { [step]: !stopSettings.steps[step] } });
+  // 0.51.0 — both rows merge: a patch to one nested row used to REPLACE the
+  // `opponentSteps` it did not name, and normalizeStops then refilled it from
+  // the defaults, losing the player's other choices.
+  const updateStops = (patch) => {
+    setStopSettings(prev => persistStops(normalizeStops({
+      ...prev,
+      ...patch,
+      steps: { ...prev.steps, ...(patch.steps || {}) },
+      opponentSteps: { ...prev.opponentSteps, ...(patch.opponentSteps || {}) }
+    })));
+  };
+
+  // `row` is 'mine' (your turn, `steps`) or 'theirs' (opponents' turns,
+  // `opponentSteps`). Toggled from `prev`, not the render's closure, so two
+  // clicks before a render cannot both read the same old value.
+  const toggleStepStop = (step, row = 'mine') => {
+    const key = row === 'theirs' ? 'opponentSteps' : 'steps';
+    setStopSettings(prev => persistStops(normalizeStops({ ...prev, [key]: { ...prev[key], [step]: !prev[key]?.[step] } })));
+  };
 
   // 0.4.0 W4 — a one-shot "stop asking me until this stack is gone".
   const [passUntilEmpty, setPassUntilEmpty] = useState(false);
@@ -1961,6 +1980,31 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     setGameState(prev => finishBlockDeclarations(beginPhaseTriggers(prev, { tokensData }), { tokensData }));
   }, [gameState, tokensData]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 0.51.0 — would the live HUMAN seat be stopped in this step once priority
+  // reaches it? Every timer that ENDS a step asks this first (engine/stops.js
+  // `stepStopPending`): the passive upkeep/draw walk and an AI seat's
+  // end-step walk below used to advance on their own clock, so a stop the
+  // priority loop announced was walked over a beat later — the 0.50 opponent
+  // end-step stop lasted one second (50 ms at 'instant'), and an upkeep stop
+  // could not exist at all. Holding the timer is always safe: the priority
+  // round ends the step through `passPriorityFor`'s ADVANCE_STEP. AUTO only
+  // (FULL keeps its walk — the headless drivers rely on it); null human seat
+  // (an AI in the chair, the scenario drives) never holds.
+  const humanStepStopPending = (s) => {
+    const human = humanSeat(s);
+    return !!human && stepStopPending(s, human, stopSettings);
+  };
+  // …and a held walk says so in the capture and the dev trace, in the
+  // priority loop's vocabulary, so a held step never reads as a hang.
+  const noteWalkHeld = (s) => {
+    const at = `${s.currentPhase}/${s.priorityPlayer}/${s.passedInSuccession || 0}`;
+    const why = 'step walk held — player stop pending';
+    record('priority', { at, decision: why, stack: 0 });
+    if (!import.meta.env.DEV) return;
+    (window.__chuckleTrace = window.__chuckleTrace || []).push(`${at} ${why}`);
+    if (window.__chuckleTrace.length > 60) window.__chuckleTrace.shift();
+  };
+
   // Effect to automate passive phases and trigger AI decisions based on phase/active player
   useEffect(() => {
     if (!gameState || gameState.isSearchingLibrary || gameState.isBrainstorming || gameState.mulliganPhase || pendingDecisionOf(gameState)) return;
@@ -1976,6 +2020,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // They fall through harmlessly — no combat step is a passive phase.
 
     if (passivePhases.includes(currentPhase)) {
+      // 0.51.0 — a human stop in this upkeep or draw step holds the walk;
+      // the priority round ends the step instead (see humanStepStopPending).
+      if (humanStepStopPending(gameState)) { noteWalkHeld(gameState); return; }
       // Auto-progress passive phases after a small visual delay so the player can see it tick
       // 3A (rule 11) — the advance is armed for THIS step and applied only
       // to it (`stepStillArmed`): a pass round that has already moved the
@@ -1995,6 +2042,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         // paths agree rather than adding a rule to one of them.
         const live = gameStateRef.current || gameState;
         if ((live?.stack || []).length > 0) return;
+        if (humanStepStopPending(live)) return;
         setGameState(prev => (stepStillArmed(prev, armed) ? advanceStepFrom(prev) : prev));
       }, delayFor('step', transitionInvolvesHuman(gameState)));
       return () => clearTimeout(timer);
@@ -2011,11 +2059,17 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const turnSeat = turnSeatOf(gameState);
 
     if (currentPhase === 'end' && turnSeat) {
+      // 0.51.0 — the human's opponents' End stop holds this walk. It used to
+      // close that stop a second after the loop announced it, with no pass
+      // from the human in between (a reported capture: «player stops: stop
+      // set for end», then «AI2 begins cleanup» 1025 ms later).
+      if (humanStepStopPending(gameState)) { noteWalkHeld(gameState); return; }
       // Auto-progress an AI seat's end phase to pass the turn along — armed
       // for this end step, applied only to it (rule 11, as above).
       const armed = stepArmedOn(gameState);
       const timer = setTimeout(() => {
         if (isAiThinkingRef.current || isAiExecutingRef.current) return;
+        if (humanStepStopPending(gameStateRef.current || gameState)) return;
 
         setGameState(prev => (stepStillArmed(prev, armed) ? advanceStepFrom(prev) : prev));
       }, delayFor('endStep', transitionInvolvesHuman(gameState)));
@@ -2053,7 +2107,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         triggerAiDecision(seatState, { seat: turnSeat });
       }
     }
-  }, [gameState?.currentPhase, gameState?.activePlayer, gameState?.priorityPlayer, gameState?.stack, isAiThinking, isAiExecuting, aiActionQueue.length, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.mulliganPhase, gameState?.aiBattlefield, gameState?.playerBattlefield, gameState?.seats, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick]);
+  }, [gameState?.currentPhase, gameState?.activePlayer, gameState?.priorityPlayer, gameState?.stack, isAiThinking, isAiExecuting, aiActionQueue.length, gameState?.isSearchingLibrary, gameState?.isBrainstorming, gameState?.mulliganPhase, gameState?.aiBattlefield, gameState?.playerBattlefield, gameState?.seats, gameState?.pendingDiscardRequest, gameState?.pendingLookRequest, gameState?.pendingKeepSacrifice, gameState?.pendingCardPick, stopSettings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 0.4.0 W1: combat steps with no decision in them tick past on their own —
   // begin-combat and end-of-combat always, declare-blockers and combat-damage
@@ -2089,7 +2143,13 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (gameState.isSearchingLibrary || gameState.isBrainstorming || pendingDecisionOf(gameState)) return;
     if ((gameState.stack || []).length > 0) return;
     if (!isAutoAdvanceStep(gameState.currentPhase, { hasAttackers: anyAttackers(gameState) })) return;
-    if (playerStoppedIn(gameState)) return;
+    // 0.51.0 — and a stop still AHEAD of the human in the round holds it as
+    // well (`humanStepStopPending`). Asked only once the human held priority,
+    // an opponent's beginning of combat — the Beamtown Bullies' window, goad
+    // before attackers — was walked before priority reached the human: at
+    // 'instant' this timer is registered ahead of the loop's and fires first.
+    // `playerStoppedIn` stays for FULL, which the pending check leaves alone.
+    if (playerStoppedIn(gameState) || humanStepStopPending(gameState)) return;
     // 3A (rule 11) — armed for this step, applied only to it (`stepStillArmed`).
     const armed = stepArmedOn(gameState);
     const timer = setTimeout(() => {
@@ -2097,7 +2157,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const live = gameStateRef.current || gameState;
       if ((live?.stack || []).length > 0) return;
       if (!isAutoAdvanceStep(live?.currentPhase, { hasAttackers: anyAttackers(live) })) return;
-      if (playerStoppedIn(live)) return;
+      if (playerStoppedIn(live) || humanStepStopPending(live)) return;
       setGameState(prev => (stepStillArmed(prev, armed) ? advanceStepFrom(prev) : prev));
     }, delayFor('autoStep', transitionInvolvesHuman(gameState)));
     return () => clearTimeout(timer);
@@ -10027,13 +10087,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         : (gameFocus || (liveTop.includes(lastFocusRef.current) ? lastFocusRef.current : (liveTop[0] || null))))
     : null;
   if (podLanes && (gameFocus || focusSeat)) lastFocusRef.current = gameFocus || focusSeat;
+  // 0.51.0 — the sidebar narrows with the window: a fixed 420px left the
+  // board column too narrow for the turn controls, and the header clipped
+  // "Next Step" / "Pass Priority" under the sidebar at 1600px and hid every
+  // turn control at 1366. 1760px and up is unchanged.
+  const SIDEBAR_W = viewportWidth >= 1760 ? 420 : viewportWidth >= 1440 ? 360 : 320;
   // The COLLAPSE (§10.1): below a 1280px board column the unfocused lanes
-  // are 64px rails. The board column is the window less the 420px sidebar
-  // and the 24px of padding. §10.1's 1280 is for THREE opponents; with two
-  // (a three-seat table) two lanes are readable down to 900px, so that is
-  // the threshold there — a deliberate reading of the number, not a change
-  // to the rail itself.
-  const boardNarrow = viewportWidth - 420 - 24 < (liveTop.length >= 3 ? 1280 : 900);
+  // are 64px rails. The board column is the window less the sidebar
+  // (SIDEBAR_W) and the 24px of padding. §10.1's 1280 is for THREE
+  // opponents; with two (a three-seat table) two lanes are readable down to
+  // 900px, so that is the threshold there — a deliberate reading of the
+  // number, not a change to the rail itself.
+  const boardNarrow = viewportWidth - SIDEBAR_W - 24 < (liveTop.length >= 3 ? 1280 : 900);
   const laneLayoutOf = (seatId) => {
     if (isEliminated(gameState, seatId)) return 'out';
     if (!podLanes) return 'column';
@@ -10184,6 +10249,19 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     if (thinkingSeat === activePlayer) return `${who} is taking ${isAiExecuting ? 'their turn' : 'a moment'}…`;
     return `${who} is considering a response…`;
   })();
+  // 0.51.0 — WHY the table is waiting on an opponent's turn: the human holds
+  // priority in another seat's empty-stack step because one of their stops
+  // fired. The ribbon shows it as the "Your stop" pill, with the play that
+  // made it worth stopping for; until now the reason reached only the trace,
+  // and a pause on an AI's turn looked like the AI thinking. Costs a
+  // `shouldStop` only while the human holds priority in such a step.
+  const humanNow = humanSeat(gameState);
+  const humanStop = humanNow && activePlayer !== humanNow && gameState.priorityPlayer === humanNow &&
+    !(gameState.stack || []).length && !passUntilEmpty
+    ? shouldStop(gameState, humanNow, stopSettings) : null;
+  const stoppedAt = humanStop?.stop
+    ? { step: normalizeStep(currentPhase), reason: humanStop.reason, hint: stopPlayHint(gameState, humanNow) }
+    : null;
   // The SCOREBOARD's rows (§10.2): the two-seat rows exactly as the sidebar
   // built them; a pod's in turn order with the curse search across every
   // other seat's field.
@@ -10625,6 +10703,12 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       pass: () => passPriorityFor('player', { manual: true }),
       passUntilResolved: () => passUntilResolved(),
       nextStep: () => handleProgressPhase(),
+      // 0.51.0 — the stop settings, read and written through the table's own
+      // setters (persisted as the panel persists them). `toggleStop` defaults
+      // to the opponents' row, the one a drive is usually about.
+      stops: () => stopSettings,
+      setStops: (patch) => updateStops(patch),
+      toggleStop: (step, row = 'theirs') => toggleStepStop(step, row),
       // — servicing whatever prompt is open —
       // 4A (§0.4 M27) — `side` defaults to 'ai' as it always has, and now
       // accepts ANY seat id; an unknown one still reads the player's board,
@@ -11097,7 +11181,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     <HoverPreviewContext value={setHoveredCard}>
     <div style={{
       display: 'grid',
-      gridTemplateColumns: '1fr 420px',
+      gridTemplateColumns: `minmax(0, 1fr) ${SIDEBAR_W}px`,
       height: '100vh',
       backgroundColor: 'var(--table-bg)',
       overflow: 'hidden'
@@ -11125,6 +11209,18 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           onTableSpeed={setTableSpeed}
           speeds={SPEEDS}
           onScoop={handleScoop}
+          // 0.51.0 — the ⋯ table menu: speed, settings, appearance, leave
+          // and concede, out of the strip so the turn controls always fit.
+          onOpenSettings={() => setJudgePanelOpen(true)}
+          onOpenPreferences={onOpenPreferences}
+          onExitGame={onExitGame}
+          // 0.51.0 — stops on opponents' turns: the chips' stop marks and
+          // toggles (AUTO only — FULL stops everywhere and the rows are
+          // ignored), the Stops panel, and the "Your stop" pill.
+          stopRows={stopSettings.mode === STOP_MODES.AUTO ? { mine: stopSettings.steps, theirs: stopSettings.opponentSteps } : null}
+          stopMode={stopSettings.mode}
+          onToggleStop={toggleStepStop}
+          stoppedAt={stoppedAt}
           turnNumber={turnNumber}
           extraTurn={!!gameState.currentExtraTurn}
           onNextPhase={handleProgressPhase}
@@ -12128,39 +12224,55 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
 
             {/* 0.4.0 W3 — per-step stops. Only consulted in AUTO mode, and
                 only once you actually have something to do at that step, so
-                switching one on never produces an empty prompt. Untap and
-                draw are absent on purpose: untap grants no priority at all
-                (CR 117.5) and the passive-phase automation owns the walk
-                through upkeep and draw. */}
+                switching one on never produces an empty prompt.
+                0.51.0 — two rows, Arena's: your turn (`steps`) and every
+                opponent's turn (`opponentSteps`), each over all ten steps
+                that grant priority (untap grants none, CR 117.5). Upkeep and
+                draw used to be absent because the passive-phase walk ended
+                those steps on a timer whatever the stop said; every
+                step-walking timer now asks the stop policy first, so a stop
+                there really waits. The ribbon's chips toggle the same rows. */}
             {stopSettings.mode !== STOP_MODES.FULL && (
-              <div style={{
+              <div data-cm-stop-settings="1" style={{
                 background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
-                borderRadius: '8px', padding: '8px 10px'
+                borderRadius: '8px', padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: '6px'
               }}>
                 <div style={{
                   fontSize: '0.6rem', fontWeight: 800, color: 'var(--text-secondary)', fontFamily: 'Outfit',
-                  textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: '6px'
+                  textTransform: 'uppercase', letterSpacing: '0.07em'
                 }}>
                   Stop at step
                 </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                  {['main1', 'beginCombat', 'declareAttackers', 'declareBlockers', 'combatDamage', 'main2', 'end'].map(step => (
-                    <button
-                      key={step}
-                      onClick={() => toggleStepStop(step)}
-                      title={`Pause at ${labelOf(step)} whenever you have a legal play. Off, your own turn still waits while you have a land to play, a spell you can cast or creatures that can attack — the toggle governs windows with nothing to do.`}
-                      style={{
-                        fontSize: '0.6rem', fontWeight: 700, fontFamily: 'Outfit',
-                        padding: '3px 7px', borderRadius: '6px', cursor: 'pointer',
-                        background: stopSettings.steps[step] ? 'rgba(167, 139, 250, 0.18)' : 'rgba(255,255,255,0.03)',
-                        border: stopSettings.steps[step] ? '1px solid rgba(167, 139, 250, 0.5)' : '1px solid rgba(255,255,255,0.08)',
-                        color: stopSettings.steps[step] ? '#c4b5fd' : 'var(--text-muted)'
-                      }}
-                    >
-                      {labelOf(step)}
-                    </button>
-                  ))}
-                </div>
+                {[
+                  { row: 'mine', label: 'Your turn', values: stopSettings.steps,
+                    titleOf: (step) => `Pause at ${labelOf(step)} whenever you have a legal play. Off, your own turn still waits while you have a land to play, a spell you can cast or creatures that can attack — the toggle governs windows with nothing to do.` },
+                  { row: 'theirs', label: "Opponents' turns", values: stopSettings.opponentSteps,
+                    titleOf: (step) => `Pause at ${labelOf(step)} on every opponent's turn whenever you have an instant-speed play — an instant, a flash card, or an ability such as a commander's {T}. Hand abilities like cycling do not count; full control stops everywhere.${step === 'end' ? " Which opponents' end steps: 'Wait at end step of'." : ''}` }
+                ].map(({ row, label, values, titleOf }) => (
+                  <div key={row} data-cm-stop-row={row} style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                    <span style={{ fontSize: '0.6rem', fontWeight: 700, color: 'var(--text-soft)', fontFamily: 'Outfit' }}>{label}</span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                      {STOP_STEPS.map(step => (
+                        <button
+                          key={step}
+                          data-cm-stop-step={step}
+                          aria-pressed={!!values[step]}
+                          onClick={() => toggleStepStop(step, row)}
+                          title={titleOf(step)}
+                          style={{
+                            fontSize: '0.6rem', fontWeight: 700, fontFamily: 'Outfit',
+                            padding: '3px 7px', borderRadius: '6px', cursor: 'pointer',
+                            background: values[step] ? 'rgba(167, 139, 250, 0.18)' : 'rgba(255,255,255,0.03)',
+                            border: values[step] ? '1px solid rgba(167, 139, 250, 0.5)' : '1px solid rgba(255,255,255,0.08)',
+                            color: values[step] ? '#c4b5fd' : 'var(--text-muted)'
+                          }}
+                        >
+                          {labelOf(step)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
 
@@ -12188,7 +12300,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 },
                 {
                   key: 'endStepStopPolicy', label: 'Wait at end step of',
-                  title: "Whose end steps the empty-stack stop is owed at: 'last' — the seat whose turn is followed by yours (one wait per round); 'every' — every opponent's, as a two-player game does; 'none' — only your own and the stack.",
+                  title: "Which opponents' end steps the Opponents' turns End stop waits at: 'last' — the seat whose turn is followed by yours (one wait per round); 'every' — every opponent's, as a two-player game does; 'none' — none of them (your own End and the stack are untouched).",
                   value: stopSettings.endStepStopPolicy, options: END_STEP_STOP_POLICIES.map(v => ({ value: v, label: v })),
                   onPick: (v) => updateStops({ endStepStopPolicy: v })
                 },

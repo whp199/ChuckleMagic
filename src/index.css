@@ -672,6 +672,181 @@ h1, h2, h3, h4, h5, h6 {
   flex-shrink: 0;
 }
 
+/* 0.51.0 — the header always fits. The identity block and the turn controls
+   keep their width; the chips get the rest. Two size containers: the header
+   (`pt`), which drops the optional button labels (End Step keeps its icon)
+   on a narrow board column, and the ribbon's slot (`ribbon`), the exact room
+   left for the chips, against which they compact in steps — smaller, then
+   without the separators, then tighter still. The thresholds are the strip's
+   measured widths with its widest label (Declare Attackers / Blockers):
+   about 643px in full, 548 compact, 450 without separators, 378 tightest.
+   Chromium 105+; an older engine simply keeps the uncompacted strip. */
+.phase-tracker {
+  container: pt / inline-size;
+}
+
+.pt-ribbon-slot {
+  container: ribbon / inline-size;
+}
+
+@container pt (max-width: 1040px) {
+  .pt-optional-label {
+    display: none;
+  }
+}
+
+@container ribbon (max-width: 652px) {
+  .phase-step {
+    padding: 4px 8px;
+    font-size: 0.64rem;
+    letter-spacing: 0.02em;
+  }
+}
+
+@container ribbon (max-width: 556px) {
+  .phase-step-sep {
+    display: none;
+  }
+  .phase-step {
+    padding: 4px 7px;
+  }
+}
+
+@container ribbon (max-width: 458px) {
+  .phase-step {
+    padding: 3px 5px;
+    font-size: 0.6rem;
+    letter-spacing: 0;
+  }
+  .phase-ribbon {
+    gap: 1px;
+    padding: 4px 4px;
+  }
+}
+
+@container ribbon (max-width: 386px) {
+  .phase-step {
+    padding: 3px 4px;
+    font-size: 0.56rem;
+  }
+}
+
+/* 0.51.0 — stops on the ribbon. On an opponent's turn a chip toggles the
+   stop for that step on every opponent's turn; the pip (top-right, clear of
+   the active chip's bottom dot) marks a step with a stop set — filled when
+   every step under the chip is marked, a ring when only some are (combat). */
+.phase-step.stop-toggle {
+  cursor: pointer;
+}
+
+.phase-step.stop-toggle:hover {
+  color: var(--text-soft);
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.phase-stop-pip {
+  position: absolute;
+  top: -3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fbbf24;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.7);
+  pointer-events: none;
+}
+
+.phase-stop-pip.is-partial {
+  background: transparent;
+  border: 1.5px solid #fbbf24;
+  box-sizing: border-box;
+}
+
+.phase-stop-pip.is-mine {
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+.phase-step.is-stopped {
+  box-shadow: 0 0 0 1px #fbbf24, 0 0 14px rgba(251, 191, 36, 0.45);
+}
+
+.stopped-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: help;
+}
+
+/* 0.51.0 — the header's popovers: the ⋯ table menu and the Stops panel. */
+.pt-popover {
+  background: rgba(14, 9, 22, 0.97);
+  border: 1px solid rgba(167, 139, 250, 0.25);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7);
+}
+
+.pt-menu-item:hover,
+.pt-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  color: white !important;
+}
+
+.pt-menu-item.is-danger:hover,
+.pt-menu-item.is-danger:focus-visible {
+  background: rgba(244, 63, 94, 0.12) !important;
+  border-color: rgba(244, 63, 94, 0.4) !important;
+  color: #fb7185 !important;
+}
+
+.pt-stop-cell {
+  min-width: 40px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-muted);
+  font-family: 'Outfit', sans-serif;
+  font-size: 0.62rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pt-stop-cell:hover:not(:disabled) {
+  border-color: rgba(251, 191, 36, 0.4);
+  color: var(--text-soft);
+}
+
+.pt-stop-cell.is-on {
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(251, 191, 36, 0.6);
+  color: #fbbf24;
+}
+
+.pt-stop-cell.is-now {
+  box-shadow: inset 0 -2px 0 var(--ribbon-accent, #38bdf8);
+}
+
+.pt-stop-cell:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Player nameplate — avatar + life orb + status chips, pinned to a
    battlefield row corner (Arena-style). */
 .player-nameplate {

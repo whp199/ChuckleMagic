@@ -69,6 +69,14 @@ export const isMainPhase = (step) => step === 'main1' || step === 'main2';
 export const stepGrantsPriority = (step) => normalizeStep(step) !== 'untap';
 
 /**
+ * 0.51.0 — the steps a stop can be set on: every step that grants priority,
+ * which is all of them but untap. One list for the engine's two stop rows
+ * (engine/stops.js `steps` / `opponentSteps`), the ribbon's stop chips, the
+ * settings panel and the tests, so the four can never offer different steps.
+ */
+export const STOP_STEPS = Object.freeze(STEPS.filter(s => stepGrantsPriority(s)));
+
+/**
  * 0.7.15 ZK / CR 508.1 — attackers are declared by the ACTIVE player, in the
  * DECLARE ATTACKERS step, and nowhere else.
  *
