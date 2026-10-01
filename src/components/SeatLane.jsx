@@ -1,6 +1,6 @@
 import { publicExileCard } from '../engine/concealedCard';
 import CommandZoneView from './CommandZoneView';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Eye, RefreshCw, Shuffle, Pin } from 'lucide-react';
 import CardWidget from './CardWidget';
 import KeywordBadges from './KeywordBadges';
@@ -14,6 +14,7 @@ import { isEquipment } from '../engine/equipment';
 import { labelFor } from '../engine/seats';
 import { hoverSourceProps } from './hoverGuard';
 import CardHover from './CardHover';
+import { DENSITY, laneDensity, tapPad } from './laneDensity';
 
 // 0.9.0 W1 1G — ONE lane for every seat at the table (the four-seat plan,
 // §10.1 and §10.6 item 1).
@@ -62,6 +63,8 @@ import CardHover from './CardHover';
 //   'column' — today's row (the 300px | 1fr | 120px grid): the seat the camera
 //              sits at always, and the ONE opponent of a two-seat table. Its
 //              JSX is untouched — the N=2 DOM dump is this step's gate.
+//              (0.51.0: my lane drops the third column outside sandbox, and
+//              the column battlefield's scales fit its box, laneDensity.js.)
 //   'lane'   — a pod opponent: a HEADER band (nameplate with the `hand N`
 //              chip, a mini zone strip of 36×50 piles, the legal-target count
 //              in crosshair mode, the stack badge, the pin) over the
@@ -370,6 +373,40 @@ function SeatLane({
   const nonlandGroups = useMemo(() => stackPermanents(filterBattlefield(topLevel(field), false), field), [field]);
   const landGroups = useMemo(() => stackPermanents(filterBattlefield(topLevel(field), true), field), [field]);
 
+  // 0.51.0 — the column layout's board FITS its lane (laneDensity.js). The
+  // battlefield's box is measured — a ResizeObserver on the scroll
+  // container, which the lane's grid sizes, never its cards, so a scale
+  // change cannot feed back into the measurement — and the first DENSITY
+  // level whose rows fit it is drawn. Level 0 is the 0.85 / 0.68 the lane
+  // always used, so a small board's DOM is unchanged. The pod layouts keep
+  // their `podScale`. Above the early returns: they are hooks.
+  const fieldRef = useRef(null);
+  const [fieldBox, setFieldBox] = useState(null);
+  useLayoutEffect(() => {
+    if (layout !== 'column' || !fieldRef.current) return undefined;
+    const el = fieldRef.current;
+    const measure = () => setFieldBox(prev => (prev && prev.w === el.clientWidth && prev.h === el.clientHeight)
+      ? prev : { w: el.clientWidth, h: el.clientHeight });
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [layout]);
+  const density = useMemo(() => {
+    if (layout !== 'column' || !fieldBox) return DENSITY[0];
+    // What the rows will really hold: a fanned stack's members one by one,
+    // otherwise one slot per group; a tapped card's wider slot; a grouped
+    // land's offset backs and ×N button; a host's tucked attachments (8px).
+    const items = (groups) => groups.flatMap(g => (fannedStackId === g.rep.instanceId ? g.members : [g.rep])
+      .map(card => ({
+        tapped: !!card.tapped,
+        grouped: fannedStackId !== g.rep.instanceId && g.count > 1,
+        extraH: attachedTo(card.instanceId).length ? 8 : 0
+      })));
+    return DENSITY[laneDensity({ width: fieldBox.w, height: fieldBox.h, nonland: items(nonlandGroups), lands: items(landGroups) })];
+  }, [layout, fieldBox, nonlandGroups, landGroups, fannedStackId, attachedTo]);
+
   const floating = MANA_COLORS.filter(c => (manaPool?.[c] || 0) > 0).map(c => ({ color: c, count: manaPool[c] }));
 
   // One permanent on the battlefield lane: the card, its badges, its
@@ -399,6 +436,12 @@ function SeatLane({
       : (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default';
     const scaled = podLane ? podScale(lands) : null;
     const live = liveViews?.get(card.instanceId) || null;
+    // 0.51.0 — the column layout's scale comes from the lane's DENSITY
+    // level; a tapped card gets `tapPad` more margin on each side in every
+    // layout, the room its 90° rotation overhangs (it used to cover its
+    // neighbours: the AI's attackers in your block step, lands after paying).
+    const fit = lands ? density.land : density.nonland;
+    const tp = card.tapped ? tapPad(scaled ? scaled.s : fit.s) : 0;
     return (
       <div key={card.instanceId} className={isNew ? 'cm-new-ring' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center',
         ...(lands&&groupCount>1&&fannedStackId!==rep.instanceId?{paddingRight:8,paddingBottom:5}:{}) }}>
@@ -424,20 +467,21 @@ function SeatLane({
           }
         }}
         style={scaled
-          ? { transform: `scale(${scaled.s})`, transformOrigin: 'center center', margin: `${scaled.my}px ${scaled.mx}px`, cursor: crosshair, position: 'relative' }
+          ? { transform: `scale(${scaled.s})`, transformOrigin: 'center center', margin: `${scaled.my}px ${scaled.mx + tp}px`, cursor: crosshair, position: 'relative' }
           : lands
-          ? { transform: 'scale(0.68)', transformOrigin: 'center center', margin: '-22px -16px', cursor: (targeting || (blockable && activeBlockingCreatureId)) ? 'crosshair' : 'default', position: 'relative' }
+          ? { transform: `scale(${fit.s})`, transformOrigin: 'center center', margin: `${fit.my}px ${fit.mx + tp}px`, cursor: (targeting || (blockable && activeBlockingCreatureId)) ? 'crosshair' : 'default', position: 'relative' }
           : {
-            transform: 'scale(0.85)',
+            transform: `scale(${fit.s})`,
             transformOrigin: 'center center',
-            margin: '-10px -8px',
+            margin: `${fit.my}px ${fit.mx + tp}px`,
             cursor: (targeting || activeBlockingCreatureId) ? 'crosshair' : 'default',
             position: 'relative'
           }}
       >
+        {/* 0.51.0 — a tapped group's offset backs turn with its card. */}
         {lands&&groupCount>1&&fannedStackId!==rep.instanceId&&Array.from({length:Math.min(groupCount-1,2)},(_,index)=>(
           <div key={`fan-${index}`} aria-hidden="true" data-cm-land-fan="1" style={{
-            position:'absolute',inset:0,transform:`translate(${(index+1)*8}px, ${(index+1)*5}px)`,
+            position:'absolute',inset:0,transform:`translate(${(index+1)*8}px, ${(index+1)*5}px)${rep.tapped?' rotate(90deg) scale(0.92)':''}`,
             border:'2px solid #64748b',borderRadius:10,background:'#172335',pointerEvents:'none',
             boxShadow:'2px 2px 4px rgba(0,0,0,0.45)',zIndex:-index-1
           }} />
@@ -470,7 +514,7 @@ function SeatLane({
             style={{
               position: 'absolute', top: '2px', right: '2px', zIndex: 3, cursor: 'pointer',
               background: attached.some(a => sideOf(a) !== sideOf(card)) ? 'rgba(239, 68, 68, 0.92)' : 'rgba(139, 92, 246, 0.9)',
-              color: 'white', fontSize: '0.5rem', fontWeight: 900, padding: '1px 5px',
+              color: 'white', fontSize: '0.56rem', fontWeight: 900, padding: '1px 5px',
               borderRadius: '8px', boxShadow: '0 1px 4px rgba(0,0,0,0.6)'
             }}>
             ✦{attached.length}
@@ -537,9 +581,11 @@ function SeatLane({
   const renderRow = (lands) => {
     const groups = lands ? landGroups : nonlandGroups;
     if (groups.length === 0) {
+      // 0.51.0 — plain words (they read "No resource zones deployed" and
+      // "No active permanents").
       return lands
-        ? <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontStyle: 'italic', paddingLeft: '8px' }}>No resource zones deployed</div>
-        : <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontStyle: 'italic', paddingLeft: '8px' }}>No active permanents</div>;
+        ? <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontStyle: 'italic', paddingLeft: '8px' }}>No lands</div>
+        : <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontStyle: 'italic', paddingLeft: '8px' }}>No permanents</div>;
     }
     return groups.flatMap((group) =>
       (fannedStackId === group.rep.instanceId ? group.members : [group.rep])
@@ -619,7 +665,7 @@ function SeatLane({
           <span style={{ fontSize: '0.9rem', fontWeight: 900, fontFamily: 'Outfit', color: life <= 10 ? '#fb7185' : accent, lineHeight: 1 }}>{life}</span>
           {poison > 0 && <span data-cm-poison={seatId} title="Ten or more poison counters causes a loss."
             style={{fontSize:'0.52rem',fontWeight:800,color:'#a3e635'}}>Poison {poison}/10</span>}
-          <span style={{ fontSize: '0.5rem', fontWeight: 700, color: 'var(--text-muted)' }}>hand {hand.length}</span>
+          <span style={{ fontSize: '0.56rem', fontWeight: 700, color: 'var(--text-muted)' }}>hand {hand.length}</span>
           {prompt && (
             <span className="nameplate-chip" data-cm-choose-seat={seatId}
               onClick={(e) => { e.stopPropagation(); prompt.onPick?.(); }}
@@ -629,10 +675,10 @@ function SeatLane({
           )}
         </div>
         {stackCount > 0 && (
-          <span title={`${stackCount} object${stackCount === 1 ? '' : 's'} on the stack`} style={{ fontSize: '0.5rem', fontWeight: 900, color: '#fbbf24', border: '1px solid rgba(251, 191, 36, 0.4)', borderRadius: '8px', padding: '0 5px' }}>⚡{stackCount}</span>
+          <span title={`${stackCount} object${stackCount === 1 ? '' : 's'} on the stack`} style={{ fontSize: '0.56rem', fontWeight: 900, color: '#fbbf24', border: '1px solid rgba(251, 191, 36, 0.4)', borderRadius: '8px', padding: '0 5px' }}>⚡{stackCount}</span>
         )}
         {targetCount !== null && (
-          <span data-cm-target-count={targetCount} style={{ fontSize: '0.5rem', fontWeight: 900, color: targetCount > 0 ? '#fde68a' : 'var(--text-subtle)', border: `1px solid ${targetCount > 0 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: '8px', padding: '0 5px' }}>{targetCount} tgt</span>
+          <span data-cm-target-count={targetCount} style={{ fontSize: '0.56rem', fontWeight: 900, color: targetCount > 0 ? '#fde68a' : 'var(--text-subtle)', border: `1px solid ${targetCount > 0 ? 'rgba(253, 230, 138, 0.5)' : 'rgba(255,255,255,0.08)'}`, borderRadius: '8px', padding: '0 5px' }}>{targetCount} tgt</span>
         )}
         {/* §10.6 item 5 — a scroll container that skips the layout and paint
             of what is scrolled out of view (`content-visibility: auto`), and
@@ -663,7 +709,7 @@ function SeatLane({
                 <span data-cm-stack-count={count} style={{
                   position: 'absolute', bottom: '1px', left: '1px', zIndex: 2,
                   background: 'rgba(15, 23, 42, 0.92)', color: 'var(--text-primary)',
-                  fontSize: '0.46rem', fontWeight: 900, padding: '0 3px', borderRadius: '3px',
+                  fontSize: '0.56rem', fontWeight: 900, padding: '0 3px', borderRadius: '3px',
                   border: '1px solid rgba(148, 163, 184, 0.5)', lineHeight: 1.4
                 }}>
                   x{count}
@@ -683,10 +729,10 @@ function SeatLane({
         <div className={onClick ? 'zone-pile-clickable' : undefined} style={{ width: '36px', height: '50px', borderRadius: '4px', overflow: 'hidden', position: 'relative', border: '1px solid rgba(255,255,255,0.1)', backgroundColor: 'rgba(0,0,0,0.3)', ...extraStyle }}>
           {child}
           {Number.isFinite(count) && (
-            <span style={{ position: 'absolute', bottom: '1px', right: '1px', background: 'rgba(0,0,0,0.85)', color: 'var(--text-primary)', fontSize: '0.46rem', fontWeight: 900, padding: '0 3px', borderRadius: '3px' }}>{count}</span>
+            <span style={{ position: 'absolute', bottom: '1px', right: '1px', background: 'rgba(0,0,0,0.85)', color: 'var(--text-primary)', fontSize: '0.56rem', fontWeight: 900, padding: '0 3px', borderRadius: '3px' }}>{count}</span>
           )}
         </div>
-        <span style={{ fontSize: '0.5rem', color: 'var(--text-muted)', fontWeight: 600 }}>{label}</span>
+        <span style={{ fontSize: '0.56rem', color: 'var(--text-muted)', fontWeight: 600 }}>{label}</span>
       </div>
     );
     return (
@@ -786,7 +832,7 @@ function SeatLane({
               </button>
             </div>
             {handRevealed && (
-              <span style={{ fontSize: '0.5rem', color: '#fbbf24', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>hand revealed</span>
+              <span style={{ fontSize: '0.56rem', color: '#fbbf24', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em' }}>hand revealed</span>
             )}
           </div>
         </div>
@@ -820,15 +866,20 @@ function SeatLane({
   }
 
   return (
+    // 0.51.0 — my lane's third column is the sandbox's Untap all, and only
+    // in sandbox: Exit and Appearance & profile moved to the header's table
+    // menu, so with the rules on the battlefield gets the 120px back. An
+    // inactive lane dims to 0.9, not 0.65 — your own board stayed hard to
+    // read for the whole of an opponent's turn.
     <div className={mine ? 'glass-panel' : undefined} data-cm-seat-lane={dropSeat ? seatId : undefined} style={{
       position: 'relative',
       display: 'grid',
-      gridTemplateColumns: '300px 1fr 120px',
+      gridTemplateColumns: mine && !sandbox ? '300px 1fr' : '300px 1fr 120px',
       overflow: 'hidden',
       border: isActive ? theme.activeBorder : theme.idleBorder,
       boxShadow: isActive ? theme.activeShadow : theme.idleShadow,
       borderRadius: '16px',
-      opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : 0.65),
+      opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : 0.9),
       transition: 'all 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
     }}>
       {/* The opponent's portrait, watermarked across their half of the
@@ -936,10 +987,15 @@ function SeatLane({
           prompt={prompt}
         />
       </div>
-      {/* Zone decks */}
+      {/* Zone decks — 0.51.0: padded clear of the nameplate's band (the
+          plate is absolutely positioned over this column: at the bottom of
+          my lane, the top of an opponent's), so on a short lane it no
+          longer covers the library and the commander. */}
       <div data-cm-zone-piles={seatId} style={{
         borderRight: '1px solid rgba(255,255,255,0.05)',
         padding: '10px',
+        paddingBottom: mine ? '76px' : '10px',
+        paddingTop: mine ? '10px' : '76px',
         display: 'flex',
         flexWrap: 'wrap', alignContent: 'center',
         gap: '12px',
@@ -948,12 +1004,16 @@ function SeatLane({
         backgroundColor: 'rgba(0, 0, 0, 0.15)'
       }}>
 
-        {/* Library — a count for an opponent; for me a pile that draws on
-            click, with the shuffle and the scry/surveil/mill tools beside it */}
+        {/* Library — a count for an opponent; for me a pile with the
+            shuffle and the scry/surveil/mill tools beside it. 0.51.0 — a
+            click on the pile draws in sandbox only; with the rules on it
+            opens the library tools (a stray click drew a card, and the
+            manual draw is the tools' first row now). */}
         {mine ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', position: 'relative' }}>
             <div
-              onClick={handlers.manualDraw}
+              onClick={sandbox ? handlers.manualDraw : handlers.toggleLibraryTools}
+              title={sandbox ? 'Draw a card' : 'Library tools'}
               className="card-back"
               style={{
                 width: '54px',
@@ -969,7 +1029,7 @@ function SeatLane({
               </div>
             </div>
             <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
-              <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', fontWeight: 600 }}>Draw</span>
+              <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', fontWeight: 600 }}>{sandbox ? 'Draw' : 'Library'}</span>
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1010,13 +1070,36 @@ function SeatLane({
               </button>
             </div>
 
+            {/* 0.51.0 — the popover opens BESIDE the pile (it hung below
+                it, and on my lane, whose piles sit above the nameplate, the
+                lane's overflow clipped its last rows), and its first row is
+                the manual draw the pile's click used to be. */}
             {libraryToolsOpen && (
-              <div style={{
-                position: 'absolute', zIndex: 60, marginTop: '104px',
+              <div data-cm-library-tools="1" style={{
+                position: 'absolute', zIndex: 60, top: 0, left: 'calc(100% + 8px)',
                 background: 'rgba(10, 8, 16, 0.97)', border: '1px solid rgba(56, 189, 248, 0.3)',
                 borderRadius: '10px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px',
                 boxShadow: '0 10px 30px rgba(0,0,0,0.6)'
               }}>
+                <button
+                  data-cm-library-draw="1"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlers.manualDraw();
+                    handlers.toggleLibraryTools();
+                  }}
+                  disabled={library.length === 0 || libraryLocked}
+                  title="Draw the top card by hand — for an effect the engine did not apply"
+                  style={{
+                    background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(226, 232, 240, 0.25)',
+                    borderRadius: '6px', padding: '3px 8px', color: 'var(--text-primary)',
+                    fontSize: '0.62rem', fontWeight: 800, whiteSpace: 'nowrap',
+                    cursor: library.length === 0 || libraryLocked ? 'not-allowed' : 'pointer',
+                    opacity: library.length === 0 || libraryLocked ? 0.4 : 1
+                  }}
+                >
+                  Draw 1 (manual)
+                </button>
                 {[
                   { key: 'scry', label: 'Scry', color: '#38bdf8' },
                   { key: 'surveil', label: 'Surveil', color: '#c084fc' },
@@ -1117,7 +1200,7 @@ function SeatLane({
               </span>
             </div>
           ) : (
-            <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px dashed rgba(244, 63, 94, 0.15)', borderRadius: '6px', backgroundColor: 'rgba(244, 63, 94, 0.02)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(244, 63, 94, 0.3)', fontSize: '0.5rem', fontWeight: 700, transition: 'box-shadow 0.15s ease' }}>
+            <div className="zone-pile-clickable" style={{ width: '54px', height: '76px', border: '1px dashed rgba(244, 63, 94, 0.15)', borderRadius: '6px', backgroundColor: 'rgba(244, 63, 94, 0.02)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(244, 63, 94, 0.3)', fontSize: '0.56rem', fontWeight: 700, transition: 'box-shadow 0.15s ease' }}>
               EXILE
             </div>
           )}
@@ -1125,13 +1208,17 @@ function SeatLane({
         </div>
       </div>
 
-      {/* Battlefield lane */}
-      <div style={{
+      {/* Battlefield lane — 0.51.0: the box the DENSITY level is fitted
+          to (`fieldRef`). The stable scrollbar gutter keeps its width the
+          same whether or not a scrollbar shows, so a level never flips on
+          the scrollbar it caused. */}
+      <div ref={fieldRef} data-cm-battlefield={seatId} style={{
         padding: '12px',
         display: 'flex',
         flexDirection: 'column',
         gap: '8px',
         overflowY: 'auto',
+        scrollbarGutter: 'stable',
         background: theme.laneGlow
       }}>
 
@@ -1183,39 +1270,36 @@ function SeatLane({
       </div>
 
       {mine ? (
-        /* Exit/Sandbox Reset actions bar */
-        <div style={{ borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '10px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '10px', backgroundColor: 'rgba(0, 0, 0, 0.1)' }}>
-
-          <button
-            onClick={handlers.untapAll}
-            disabled={libraryLocked}
-            className="btn-secondary"
-            style={{
-              fontSize: '0.65rem',
-              padding: '6px 8px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              border: '1px solid rgba(6, 182, 212, 0.2)',
-              width: '100%',
-              justifyContent: 'center',
-              opacity: libraryLocked ? 0.5 : 1,
-              cursor: libraryLocked ? 'not-allowed' : 'pointer'
-            }}
-          >
-            <RefreshCw size={10} style={{ color: '#06b6d4' }} />
-            Untap All
-          </button>
-
-          <button
-            onClick={handlers.exitGame}
-            className="btn-secondary"
-            style={{ fontSize: '0.65rem', padding: '6px 8px', borderColor: 'rgba(244,63,94,0.2)', color: '#fb7185', width: '100%', justifyContent: 'center' }}
-          >
-            Exit Arena
-          </button>
-          <button onClick={handlers.openPreferences} className="btn-secondary" style={{fontSize:'0.65rem',padding:'6px 8px',justifyContent:'center'}}>Appearance &amp; profile</button>
-        </div>
+        /* 0.51.0 — the sandbox's Untap all, in sandbox only (with the rules
+           on it untapped everything and emptied the pool on one stray
+           click). Exit and Appearance & profile live in the header's table
+           menu now; their names stay in the lane handler bag. */
+        sandbox ? (
+          <div style={{ borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '10px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '10px', backgroundColor: 'rgba(0, 0, 0, 0.1)' }}>
+            <button
+              onClick={handlers.untapAll}
+              disabled={libraryLocked}
+              className="btn-secondary"
+              title="Untap every permanent you control and empty your mana pool (sandbox)"
+              style={{
+                fontSize: '0.65rem',
+                padding: '6px 8px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                border: '1px solid rgba(6, 182, 212, 0.2)',
+                width: '100%',
+                justifyContent: 'center',
+                textAlign: 'center',
+                opacity: libraryLocked ? 0.5 : 1,
+                cursor: libraryLocked ? 'not-allowed' : 'pointer'
+              }}
+            >
+              <RefreshCw size={10} style={{ color: '#06b6d4', flexShrink: 0 }} />
+              Untap all (sandbox)
+            </button>
+          </div>
+        ) : null
       ) : (
         /* Hand — card backs, or face-up CardWidgets when revealed */
         <div style={{ borderLeft: '1px solid rgba(255,255,255,0.05)', padding: '10px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px', backgroundColor: 'rgba(0, 0, 0, 0.1)', minWidth: '70px', maxWidth: handRevealed ? '300px' : 'none' }}>

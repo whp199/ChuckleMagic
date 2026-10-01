@@ -3,7 +3,8 @@ import {readFile} from 'node:fs/promises';
 import {connect,openApp} from './lib/cdp.mjs';
 const corpus=JSON.parse(await readFile(new URL('../src/engine/__tests__/fixtures/included-precons.json',import.meta.url),'utf8'));
 const base=JSON.parse(await readFile(new URL('../scenarios/vrondiss-pod.json',import.meta.url),'utf8'));
-const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),player_seat_ai:'0',table_speed:'instant',priority_stops:JSON.stringify({mode:'full'})};
+// 0.51.0 — Untap all is a sandbox tool now (the lane offers it in sandbox only).
+const storage={ai_config:JSON.stringify({provider:'practice',apiKey:''}),player_seat_ai:'0',table_speed:'instant',priority_stops:JSON.stringify({mode:'full'}),sandbox_mode:'true'};
 for(const card of corpus.cards)storage['scryfall_card_v3_'+card.name.toLowerCase().replace(/[^a-z0-9]/g,'')]=JSON.stringify({...card,imageUrl:null});
 const cdp=await connect(),empty={library:['Forest','Swamp','Island']};
 try{
@@ -14,7 +15,7 @@ try{
   await cdp.evaluate(`return await window.__chuckle.do.load(${JSON.stringify(scenario)});`);
   const before=await cdp.evaluate(`return window.__chuckle.state.playerBattlefield.map(c=>c.instanceId).sort();`);
   assert.equal(before.length,3);
-  await cdp.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Untap All').click();`);
+  await cdp.evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Untap all (sandbox)').click();`);
   await cdp.until(`return !!document.querySelector('button[aria-label="Expand 2 Swamp lands"]');`,5000,'visible group count');
   assert.deepEqual(await cdp.evaluate(`return window.__chuckle.state.playerBattlefield.map(c=>c.instanceId).sort();`),before);
   assert.equal(await cdp.evaluate(`return document.querySelectorAll('[data-cm-land-fan]').length;`),1);

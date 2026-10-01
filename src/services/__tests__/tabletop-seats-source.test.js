@@ -450,7 +450,7 @@ describe('5A fix round 2 — what a lane\'s memo compares, and the pod rules tha
     const lane = LANE.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
     expect(lane).toContain('opacity: targetCount === 0 ? 0.5 : (isActive ? 1 : 0.8)');                       // the rail
     expect(lane).toContain('opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : (focused ? 0.9 : 0.7))');   // the lane
-    expect(lane).toContain('opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : 0.65)');                    // the column (mine, in a pod)
+    expect(lane).toContain('opacity: targetCount === 0 ? 0.5 : (isActive ? 1.0 : 0.9)');                     // the column (mine, in a pod; 0.51.0: 0.9, was 0.65)
     expect(lane).toContain('{groups.map(({ rep: card, count }) => (');
     expect(lane).toContain('<span data-cm-stack-count={count} style={{');
     // …and my own lane is handed the count in a pod only
