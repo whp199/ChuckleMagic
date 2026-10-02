@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.55.0: cluster 260 — More Than Meets the
+Eye, living metal and convert (2026-10-02).** [The
+milestone](milestones/edhrec-living-metal-260.md): the Transformers' "More
+Than Meets the Eye {cost}" casts the converted back face from the hand
+(`engine/convert.js`, disturb's pattern: the face with the front's mana
+value, stamped `castConverted`) — the cast dialog, model seats and the
+practice AI all offer it; "Living metal" makes the Vehicle a creature on its
+controller's turn only (statics.js); "convert" compiles to transform, with
+Flamewar's, Jetfire's and Optimus Prime's forms. Megatron, Tyrant's "Your
+opponents can't cast spells during combat" is a cast lock. The coverage
+report counts a converted cast as reaching the back face. 5 of 13 cards
+execute (3 before), 42 of 63 rows served. 14,257 passing tests plus one
+expected failure across 817 files; the browser drive and a four-seat
+Practice game (104 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 261.
+
 **Development checkpoint after 0.55.0: cluster 259 — assist and cipher
 (2026-10-02).** [The milestone](milestones/edhrec-assist-cipher-259.md):
 assist is read as a way to pay that no one is asked about (every other

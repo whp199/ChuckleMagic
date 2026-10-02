@@ -1,4 +1,5 @@
 import { isControlAuraLine } from './controlAuras';
+import { hasLivingMetal } from './convert';
 import { skipDrawStepClause } from './necropotenceShape';
 import { targetLifeClause } from './targetLifeShape';
 import { boastTwiceClause, boastDiscountClause } from './boastShape';
@@ -51,7 +52,7 @@ import {imprintCharacteristics,lastImprintedCreature} from './imprint';
 import {hasControlLock} from './linkedControl';
 import {abilityLossKey,hasHauntedOneGrant} from './grantedTriggers';
 import {effectTimestamp} from './effectTimestamps';
-import {turnOrdinal, normalizeStep, isMainPhase} from './phases';
+import {turnOrdinal, normalizeStep, isMainPhase, COMBAT_STEPS} from './phases';
 import { spellManaValue } from './delayedMana';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { castCountLimitOf, sorceryOnlyCastOf, evenManaValueCastLockOf, evenManaValueBlockLockOf, castLimitClause } from './castLimitShape';
@@ -830,6 +831,8 @@ export const cantCastDuringMyTurnOf = (sentence) => {
   if (/^as long as this equipment is attached to a creature, your opponents can'?t cast spells during your turn$/i.test(s)) return 'spellsWhileAttached';
   return null;
 };
+/** EDHREC cluster 260 — Megatron, Tyrant: "Your opponents can't cast spells during combat." Any turn's combat. */
+export const cantCastDuringCombatOf = (sentence) => /^your opponents can'?t cast spells during combat\.?$/i.test(String(sentence || '').trim());
 
 /**
  * EDHREC — Drannith Magistrate: "Your opponents can't cast spells from
@@ -962,6 +965,17 @@ export const castForbiddenBySource = (state, seat, card = null, castFrom = null)
       const locks = printedLines(source).map(cantCastDuringMyTurnOf).filter(Boolean);
       if (!locks.length || !live(source) || locks.every(k => k === 'spellsWhileAttached') && !source.attachedTo) continue;
       return { name: source.name, controller: active, why: 'turn' };
+    }
+  }
+  // EDHREC cluster 260 — "Your opponents can't cast spells during combat":
+  // an opponent's source, in any combat step of any turn.
+  if (COMBAT_STEPS.includes(normalizeStep(state.currentPhase))) {
+    for (const other of seatsOf(state)) {
+      if (other === seat) continue;
+      for (const source of state[zoneKey(other, 'Battlefield')] || []) {
+        if (!printedLines(source).some(cantCastDuringCombatOf) || !live(source)) continue;
+        return { name: source.name, controller: other, why: 'combat' };
+      }
     }
   }
   if (!card) return null;
@@ -1763,6 +1777,14 @@ const computeStaticsUncached = (state, typeBasis = state) => {
   // (no counters) and the card in any other zone are what they print.
   allPermanents.forEach(card => {
     if (!card || card.phasedOut || !stationIsCreature(card)) return;
+    const rec = ensure(card.instanceId);
+    if (!rec.addedTypes.includes('Creature')) rec.addedTypes.push('Creature');
+  });
+  // EDHREC cluster 260 — living metal (CR 702.161a): "During your turn,
+  // this Vehicle is also a creature." Its controller's turn only.
+  allPermanents.forEach(card => {
+    if (!card || card.phasedOut || !hasLivingMetal(card)) return;
+    if (!(state[zoneKey(state.activePlayer, 'Battlefield')] || []).includes(card)) return;
     const rec = ensure(card.instanceId);
     if (!rec.addedTypes.includes('Creature')) rec.addedTypes.push('Creature');
   });
@@ -4368,7 +4390,7 @@ export const ownsStaticGrant = (card) => {
   if (staticClauses(card).some(s => !!ownLandsEveryTypeOf(s))) return true;
   // EDHREC — the enters-tapped and casting-restriction statics, read by the
   // entry path and the cast-timing check.
-  if (printedLines(card).some(s => !!entersTappedTypesOf(s) || !!cantCastDuringMyTurnOf(s) || cantCastOutsideHandOf(s))) return true;
+  if (printedLines(card).some(s => !!entersTappedTypesOf(s) || !!cantCastDuringMyTurnOf(s) || cantCastDuringCombatOf(s) || cantCastOutsideHandOf(s))) return true;
   // EDHREC cluster 170 — Spelunking's untapped lands (the land entry reads
   // it) and Blood Moon's nonbasic lands (the scan above).
   if (printedLines(card).some(s => landsEnterUntappedServed(s) || !!nonbasicLandsAreOf(s))) return true;
@@ -4796,6 +4818,8 @@ export const staticClauseServed = (card, sentence) => {
   if (pair) return !/"\s*(?:whenever|when|at)\b/i.test(pair) && staticClauseServed({ ...card, typeLine: 'Artifact — Equipment', rulesText: pair }, pair);
   if (targetLifeClause(card, s) !== null || skipDrawStepClause(s)) return true;
   if(boastTwiceClause(s)||boastDiscountClause(s))return true;
+  // EDHREC cluster 260 — Megatron, Tyrant's combat lock (castForbiddenBySource).
+  if(cantCastDuringCombatOf(s))return true;
   if(equipGrantOf(s)||instantEquipOf(s)||riotGrantOf(s)||everyCreatureTypeGrantOf(s)||creatureLandGrantOf(s))return true;
   if(extraVillainousChoice(s))return true;
   // EDHREC cluster 231 — Elvish Refueler's exhaust permission (engine/exhaust.js, read by validateCosts).

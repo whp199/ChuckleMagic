@@ -23,6 +23,7 @@ import { cleaveCostOf, cleavedText } from '../engine/cleave';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { awakenOf, awakenLandCandidates } from '../engine/awaken';
+import { mtmteCostOf } from '../engine/convert';
 import { canTarget } from '../engine/targeting';
 import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, grantedKeywordsNow, canActivateSorcerySpeed, formatManaCost } from './rules';
 import { normalizeStep as stepOf, labelOf as stepLabelOf, extraTurnOf } from '../engine/phases';
@@ -315,6 +316,8 @@ const additionalCastPrompt = state => {
       if (freerunningAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": freerunning ${freerunningCostOf(card)} — available now (you dealt combat damage to a player this turn with an Assassin or a commander): add "freerunning": true to its CAST_SPELL to pay ${freerunningCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
       // EDHREC cluster 254 — surge and spectacle, named only while available.
       if (surgeAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": surge ${surgeCostOf(card)} — available now (you cast another spell this turn): add "surged": true to its CAST_SPELL to pay ${surgeCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
+      // EDHREC cluster 260 — More Than Meets the Eye.
+      if (mtmteCostOf(card)) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": More Than Meets the Eye ${mtmteCostOf(card)} — add "castConverted": true to its CAST_SPELL to cast its converted face (${card.cardFaces?.[1]?.name || 'the back face'}) for ${mtmteCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
       // EDHREC cluster 258 — awaken, with the lands it may target.
       const awaken = awakenOf(card), awakenStatics = awaken ? computeStatics(state) : null;
       const awakenLands = awaken ? awakenLandCandidates(state, 'ai', c => canTarget(card, 'ai', c, 'ai', awakenStatics)) : [];

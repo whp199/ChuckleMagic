@@ -1,0 +1,1021 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Slicer, Hired Muscle // Slicer, High-Speed Antagonist",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {2}{R} (You may cast this card converted for {2}{R}.)\nDouble strike, haste\nAt the beginning of each opponent's upkeep, you may have that player gain control of Slicer until end of turn. If you do, untap Slicer, goad it, and it can't be sacrificed this turn. If you don't, convert it.",
+      "manaCost": "{4}{R}",
+      "cmc": 5,
+      "power": "3",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Goad",
+        "Haste",
+        "Convert",
+        "More Than Meets the Eye",
+        "Double strike"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nFirst strike, haste\nWhenever Slicer deals combat damage to a player, convert it at end of combat.",
+      "cardFaces": [
+        {
+          "name": "Slicer, Hired Muscle",
+          "keywords": [
+            "Goad",
+            "Haste",
+            "Convert",
+            "More Than Meets the Eye",
+            "Double strike"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {2}{R} (You may cast this card converted for {2}{R}.)\nDouble strike, haste\nAt the beginning of each opponent's upkeep, you may have that player gain control of Slicer until end of turn. If you do, untap Slicer, goad it, and it can't be sacrificed this turn. If you don't, convert it.",
+          "manaCost": "{4}{R}",
+          "colors": [
+            "R"
+          ],
+          "power": "3",
+          "toughness": "4"
+        },
+        {
+          "name": "Slicer, High-Speed Antagonist",
+          "keywords": [
+            "Living metal",
+            "First strike",
+            "Haste",
+            "Convert"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nFirst strike, haste\nWhenever Slicer deals combat damage to a player, convert it at end of combat.",
+          "manaCost": "",
+          "colors": [
+            "R"
+          ],
+          "power": "3",
+          "toughness": "2"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Starscream, Power Hungry // Starscream, Seeker Leader",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {2}{B} (You may cast this card converted for {2}{B}.)\nFlying\nWhenever you draw a card, if you're the monarch, target opponent loses 2 life.\nWhenever one or more creatures deal combat damage to you, convert Starscream.",
+      "manaCost": "{3}{B}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Convert",
+        "More Than Meets the Eye"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nFlying, menace, haste\nWhenever Starscream deals combat damage to a player, if there is no monarch, that player becomes the monarch.\nWhenever you become the monarch, convert Starscream.",
+      "cardFaces": [
+        {
+          "name": "Starscream, Power Hungry",
+          "keywords": [
+            "Flying",
+            "Convert",
+            "More Than Meets the Eye"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {2}{B} (You may cast this card converted for {2}{B}.)\nFlying\nWhenever you draw a card, if you're the monarch, target opponent loses 2 life.\nWhenever one or more creatures deal combat damage to you, convert Starscream.",
+          "manaCost": "{3}{B}",
+          "colors": [
+            "B"
+          ],
+          "power": "2",
+          "toughness": "3"
+        },
+        {
+          "name": "Starscream, Seeker Leader",
+          "keywords": [
+            "Flying",
+            "Living metal",
+            "Haste",
+            "Convert",
+            "Menace"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nFlying, menace, haste\nWhenever Starscream deals combat damage to a player, if there is no monarch, that player becomes the monarch.\nWhenever you become the monarch, convert Starscream.",
+          "manaCost": "",
+          "colors": [
+            "B"
+          ],
+          "power": "2",
+          "toughness": "3"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Ratchet, Field Medic // Ratchet, Rescue Racer",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {1}{W} (You may cast this card converted for {1}{W}.)\nLifelink\nWhenever you gain life, you may convert Ratchet. When you do, return target artifact card with mana value less than or equal to the amount of life you gained this turn from your graveyard to the battlefield tapped.",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Lifelink",
+        "Convert",
+        "More Than Meets the Eye"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nLifelink\nWhenever one or more nontoken artifacts you control are put into a graveyard from the battlefield, convert Ratchet. This ability triggers only once each turn.",
+      "cardFaces": [
+        {
+          "name": "Ratchet, Field Medic",
+          "keywords": [
+            "Lifelink",
+            "Convert",
+            "More Than Meets the Eye"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {1}{W} (You may cast this card converted for {1}{W}.)\nLifelink\nWhenever you gain life, you may convert Ratchet. When you do, return target artifact card with mana value less than or equal to the amount of life you gained this turn from your graveyard to the battlefield tapped.",
+          "manaCost": "{2}{W}",
+          "colors": [
+            "W"
+          ],
+          "power": "2",
+          "toughness": "4"
+        },
+        {
+          "name": "Ratchet, Rescue Racer",
+          "keywords": [
+            "Lifelink",
+            "Living metal",
+            "Convert"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nLifelink\nWhenever one or more nontoken artifacts you control are put into a graveyard from the battlefield, convert Ratchet. This ability triggers only once each turn.",
+          "manaCost": "",
+          "colors": [
+            "W"
+          ],
+          "power": "1",
+          "toughness": "4"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Blitzwing, Cruel Tormentor // Blitzwing, Adaptive Assailant",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {3}{B} (You may cast this card converted for {3}{B}.)\nAt the beginning of your end step, target opponent loses life equal to the life that player lost this turn. If no life is lost this way, convert Blitzwing.",
+      "manaCost": "{5}{B}",
+      "cmc": 6,
+      "power": "6",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Convert",
+        "More Than Meets the Eye"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nAt the beginning of combat on your turn, choose flying or indestructible at random. Blitzwing gains that ability until end of turn.\nWhenever Blitzwing deals combat damage to a player, convert it.",
+      "cardFaces": [
+        {
+          "name": "Blitzwing, Cruel Tormentor",
+          "keywords": [
+            "Convert",
+            "More Than Meets the Eye"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {3}{B} (You may cast this card converted for {3}{B}.)\nAt the beginning of your end step, target opponent loses life equal to the life that player lost this turn. If no life is lost this way, convert Blitzwing.",
+          "manaCost": "{5}{B}",
+          "colors": [
+            "B"
+          ],
+          "power": "6",
+          "toughness": "5"
+        },
+        {
+          "name": "Blitzwing, Adaptive Assailant",
+          "keywords": [
+            "Living metal",
+            "Convert"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nAt the beginning of combat on your turn, choose flying or indestructible at random. Blitzwing gains that ability until end of turn.\nWhenever Blitzwing deals combat damage to a player, convert it.",
+          "manaCost": "",
+          "colors": [
+            "B"
+          ],
+          "power": "3",
+          "toughness": "5"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Optimus Prime, Hero // Optimus Prime, Autobot Leader",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {2}{U}{R}{W} (You may cast this card converted for {2}{U}{R}{W}.)\nAt the beginning of each end step, bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)\nWhen Optimus Prime dies, return it to the battlefield converted under its owner's control.",
+      "manaCost": "{3}{U}{R}{W}",
+      "cmc": 6,
+      "power": "4",
+      "toughness": "8",
+      "loyalty": null,
+      "keywords": [
+        "More Than Meets the Eye",
+        "Bolster"
+      ],
+      "colors": [
+        "R",
+        "U",
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nTrample\nWhenever you attack, bolster 2. The chosen creature gains trample until end of turn. When that creature deals combat damage to a player this turn, convert Optimus Prime.",
+      "cardFaces": [
+        {
+          "name": "Optimus Prime, Hero",
+          "keywords": [
+            "More Than Meets the Eye",
+            "Bolster"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {2}{U}{R}{W} (You may cast this card converted for {2}{U}{R}{W}.)\nAt the beginning of each end step, bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)\nWhen Optimus Prime dies, return it to the battlefield converted under its owner's control.",
+          "manaCost": "{3}{U}{R}{W}",
+          "colors": [
+            "R",
+            "U",
+            "W"
+          ],
+          "power": "4",
+          "toughness": "8"
+        },
+        {
+          "name": "Optimus Prime, Autobot Leader",
+          "keywords": [
+            "Living metal",
+            "Trample",
+            "Convert",
+            "Bolster"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nTrample\nWhenever you attack, bolster 2. The chosen creature gains trample until end of turn. When that creature deals combat damage to a player this turn, convert Optimus Prime.",
+          "manaCost": "",
+          "colors": [
+            "R",
+            "U",
+            "W"
+          ],
+          "power": "6",
+          "toughness": "8"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Prowl, Stoic Strategist // Prowl, Pursuit Vehicle",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {2}{W} (You may cast this card converted for {2}{W}.)\nWhenever Prowl attacks, exile up to one other target tapped creature or Vehicle. For as long as that card remains exiled, its owner may play it.\nWhenever a player plays a card exiled with Prowl, you draw a card and convert Prowl.",
+      "manaCost": "{3}{W}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Convert",
+        "More Than Meets the Eye"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nWhenever another creature or Vehicle you control enters, put a +1/+1 counter on Prowl. If this is the second time this ability has resolved this turn, convert Prowl.",
+      "cardFaces": [
+        {
+          "name": "Prowl, Stoic Strategist",
+          "keywords": [
+            "Convert",
+            "More Than Meets the Eye"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {2}{W} (You may cast this card converted for {2}{W}.)\nWhenever Prowl attacks, exile up to one other target tapped creature or Vehicle. For as long as that card remains exiled, its owner may play it.\nWhenever a player plays a card exiled with Prowl, you draw a card and convert Prowl.",
+          "manaCost": "{3}{W}",
+          "colors": [
+            "W"
+          ],
+          "power": "3",
+          "toughness": "3"
+        },
+        {
+          "name": "Prowl, Pursuit Vehicle",
+          "keywords": [
+            "Living metal",
+            "Convert"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nWhenever another creature or Vehicle you control enters, put a +1/+1 counter on Prowl. If this is the second time this ability has resolved this turn, convert Prowl.",
+          "manaCost": "",
+          "colors": [
+            "W"
+          ],
+          "power": "2",
+          "toughness": "3"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Megatron, Tyrant // Megatron, Destructive Force",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {1}{R}{W}{B} (You may cast this card converted for {1}{R}{W}{B}.)\nYour opponents can't cast spells during combat.\nAt the beginning of each of your postcombat main phases, you may convert Megatron. If you do, add {C} for each 1 life your opponents have lost this turn.",
+      "manaCost": "{3}{R}{W}{B}",
+      "cmc": 6,
+      "power": "7",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Convert",
+        "More Than Meets the Eye"
+      ],
+      "colors": [
+        "B",
+        "R",
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nWhenever Megatron attacks, you may sacrifice another artifact. When you do, Megatron deals damage equal to the sacrificed artifact's mana value to target creature. If excess damage would be dealt to that creature this way, instead that damage is dealt to that creature's controller and you convert Megatron.",
+      "cardFaces": [
+        {
+          "name": "Megatron, Tyrant",
+          "keywords": [
+            "Convert",
+            "More Than Meets the Eye"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {1}{R}{W}{B} (You may cast this card converted for {1}{R}{W}{B}.)\nYour opponents can't cast spells during combat.\nAt the beginning of each of your postcombat main phases, you may convert Megatron. If you do, add {C} for each 1 life your opponents have lost this turn.",
+          "manaCost": "{3}{R}{W}{B}",
+          "colors": [
+            "B",
+            "R",
+            "W"
+          ],
+          "power": "7",
+          "toughness": "5"
+        },
+        {
+          "name": "Megatron, Destructive Force",
+          "keywords": [
+            "Living metal",
+            "Convert"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nWhenever Megatron attacks, you may sacrifice another artifact. When you do, Megatron deals damage equal to the sacrificed artifact's mana value to target creature. If excess damage would be dealt to that creature this way, instead that damage is dealt to that creature's controller and you convert Megatron.",
+          "manaCost": "",
+          "colors": [
+            "B",
+            "R",
+            "W"
+          ],
+          "power": "4",
+          "toughness": "5"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Goldbug, Humanity's Ally // Goldbug, Scrappy Scout",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {W}{U} (You may cast this card converted for {W}{U}.)\nPrevent all combat damage that would be dealt to attacking Humans you control.\nWhenever you cast your second spell each turn, convert Goldbug.",
+      "manaCost": "{1}{W}{U}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Convert",
+        "More Than Meets the Eye"
+      ],
+      "colors": [
+        "U",
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nHuman spells you control can't be countered.\nWhenever Goldbug and at least one Human attack, draw a card and convert Goldbug.",
+      "cardFaces": [
+        {
+          "name": "Goldbug, Humanity's Ally",
+          "keywords": [
+            "Convert",
+            "More Than Meets the Eye"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {W}{U} (You may cast this card converted for {W}{U}.)\nPrevent all combat damage that would be dealt to attacking Humans you control.\nWhenever you cast your second spell each turn, convert Goldbug.",
+          "manaCost": "{1}{W}{U}",
+          "colors": [
+            "U",
+            "W"
+          ],
+          "power": "3",
+          "toughness": "3"
+        },
+        {
+          "name": "Goldbug, Scrappy Scout",
+          "keywords": [
+            "Living metal",
+            "Convert"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nHuman spells you control can't be countered.\nWhenever Goldbug and at least one Human attack, draw a card and convert Goldbug.",
+          "manaCost": "",
+          "colors": [
+            "U",
+            "W"
+          ],
+          "power": "1",
+          "toughness": "3"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Jetfire, Ingenious Scientist // Jetfire, Air Guardian",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {3}{U} (You may cast this card converted for {3}{U}.)\nFlying\nRemove one or more +1/+1 counters from among artifacts you control: Target player adds that much {C}. This mana can't be spent to cast nonartifact spells. Convert Jetfire.",
+      "manaCost": "{4}{U}",
+      "cmc": 5,
+      "power": "3",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Convert",
+        "More Than Meets the Eye"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nFlying\n{U}{U}{U}: Convert Jetfire, then adapt 3. (If it has no +1/+1 counters on it, put three +1/+1 counters on it.)",
+      "cardFaces": [
+        {
+          "name": "Jetfire, Ingenious Scientist",
+          "keywords": [
+            "Flying",
+            "Convert",
+            "More Than Meets the Eye"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {3}{U} (You may cast this card converted for {3}{U}.)\nFlying\nRemove one or more +1/+1 counters from among artifacts you control: Target player adds that much {C}. This mana can't be spent to cast nonartifact spells. Convert Jetfire.",
+          "manaCost": "{4}{U}",
+          "colors": [
+            "U"
+          ],
+          "power": "3",
+          "toughness": "4"
+        },
+        {
+          "name": "Jetfire, Air Guardian",
+          "keywords": [
+            "Flying",
+            "Adapt",
+            "Living metal",
+            "Convert"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nFlying\n{U}{U}{U}: Convert Jetfire, then adapt 3. (If it has no +1/+1 counters on it, put three +1/+1 counters on it.)",
+          "manaCost": "",
+          "colors": [
+            "U"
+          ],
+          "power": "3",
+          "toughness": "4"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Cyclonus, the Saboteur // Cyclonus, Cybertronian Fighter",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {5}{U}{B} (You may cast this card converted for {5}{U}{B}.)\nFlying\nWhenever Cyclonus deals combat damage to a player, it connives. Then if Cyclonus's power is 5 or greater, convert it. (To have a creature connive, draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on that creature.)",
+      "manaCost": "{2}{U}{B}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Convert",
+        "More Than Meets the Eye",
+        "Connive"
+      ],
+      "colors": [
+        "B",
+        "U"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nFlying\nWhenever Cyclonus deals combat damage to a player, convert it. If you do, there is an additional beginning phase after this phase. (The beginning phase includes the untap, upkeep, and draw steps.)",
+      "cardFaces": [
+        {
+          "name": "Cyclonus, the Saboteur",
+          "keywords": [
+            "Flying",
+            "Convert",
+            "More Than Meets the Eye",
+            "Connive"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {5}{U}{B} (You may cast this card converted for {5}{U}{B}.)\nFlying\nWhenever Cyclonus deals combat damage to a player, it connives. Then if Cyclonus's power is 5 or greater, convert it. (To have a creature connive, draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on that creature.)",
+          "manaCost": "{2}{U}{B}",
+          "colors": [
+            "B",
+            "U"
+          ],
+          "power": "2",
+          "toughness": "5"
+        },
+        {
+          "name": "Cyclonus, Cybertronian Fighter",
+          "keywords": [
+            "Flying",
+            "Living metal",
+            "Convert"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nFlying\nWhenever Cyclonus deals combat damage to a player, convert it. If you do, there is an additional beginning phase after this phase. (The beginning phase includes the untap, upkeep, and draw steps.)",
+          "manaCost": "",
+          "colors": [
+            "B",
+            "U"
+          ],
+          "power": "5",
+          "toughness": "5"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Flamewar, Brash Veteran // Flamewar, Streetwise Operative",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {B}{R} (You may cast this card converted for {B}{R}.)\nSacrifice another artifact: Put a +1/+1 counter on Flamewar and convert it. Activate only as a sorcery.\n{1}, Discard your hand: Put all exiled cards you own with intel counters on them into your hand.",
+      "manaCost": "{1}{B}{R}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Convert",
+        "More Than Meets the Eye"
+      ],
+      "colors": [
+        "B",
+        "R"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nMenace, deathtouch\nWhenever Flamewar deals combat damage to a player, exile that many cards from the top of your library face down. Put an intel counter on each of them. Convert Flamewar.",
+      "cardFaces": [
+        {
+          "name": "Flamewar, Brash Veteran",
+          "keywords": [
+            "Convert",
+            "More Than Meets the Eye"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {B}{R} (You may cast this card converted for {B}{R}.)\nSacrifice another artifact: Put a +1/+1 counter on Flamewar and convert it. Activate only as a sorcery.\n{1}, Discard your hand: Put all exiled cards you own with intel counters on them into your hand.",
+          "manaCost": "{1}{B}{R}",
+          "colors": [
+            "B",
+            "R"
+          ],
+          "power": "3",
+          "toughness": "2"
+        },
+        {
+          "name": "Flamewar, Streetwise Operative",
+          "keywords": [
+            "Living metal",
+            "Convert",
+            "Menace",
+            "Deathtouch"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nMenace, deathtouch\nWhenever Flamewar deals combat damage to a player, exile that many cards from the top of your library face down. Put an intel counter on each of them. Convert Flamewar.",
+          "manaCost": "",
+          "colors": [
+            "B",
+            "R"
+          ],
+          "power": "2",
+          "toughness": "1"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Arcee, Sharpshooter // Arcee, Acrobatic Coupe",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {R}{W} (You may cast this card converted for {R}{W}.)\nFirst strike\n{1}, Remove one or more +1/+1 counters from Arcee: It deals that much damage to target creature. Convert Arcee.",
+      "manaCost": "{1}{R}{W}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "First strike",
+        "Convert",
+        "More Than Meets the Eye"
+      ],
+      "colors": [
+        "R",
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nWhenever you cast a spell that targets one or more creatures or Vehicles you control, put that many +1/+1 counters on Arcee. Convert Arcee.",
+      "cardFaces": [
+        {
+          "name": "Arcee, Sharpshooter",
+          "keywords": [
+            "First strike",
+            "Convert",
+            "More Than Meets the Eye"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {R}{W} (You may cast this card converted for {R}{W}.)\nFirst strike\n{1}, Remove one or more +1/+1 counters from Arcee: It deals that much damage to target creature. Convert Arcee.",
+          "manaCost": "{1}{R}{W}",
+          "colors": [
+            "R",
+            "W"
+          ],
+          "power": "2",
+          "toughness": "2"
+        },
+        {
+          "name": "Arcee, Acrobatic Coupe",
+          "keywords": [
+            "Living metal",
+            "Convert"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nWhenever you cast a spell that targets one or more creatures or Vehicles you control, put that many +1/+1 counters on Arcee. Convert Arcee.",
+          "manaCost": "",
+          "colors": [
+            "R",
+            "W"
+          ],
+          "power": "2",
+          "toughness": "2"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Ultra Magnus, Tactician // Ultra Magnus, Armored Carrier",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {2}{R}{G}{W} (You may cast this card converted for {2}{R}{G}{W}.)\nWard {2}\nWhenever Ultra Magnus attacks, you may put an artifact creature card from your hand onto the battlefield tapped and attacking. If you do, convert Ultra Magnus at end of combat.",
+      "manaCost": "{4}{R}{G}{W}",
+      "cmc": 7,
+      "power": "7",
+      "toughness": "7",
+      "loyalty": null,
+      "keywords": [
+        "Convert",
+        "More Than Meets the Eye",
+        "Ward"
+      ],
+      "colors": [
+        "G",
+        "R",
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nHaste\nFormidable — Whenever Ultra Magnus attacks, attacking creatures you control gain indestructible until end of turn. If those creatures have total power 8 or greater, convert Ultra Magnus.",
+      "cardFaces": [
+        {
+          "name": "Ultra Magnus, Tactician",
+          "keywords": [
+            "Convert",
+            "More Than Meets the Eye",
+            "Ward"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {2}{R}{G}{W} (You may cast this card converted for {2}{R}{G}{W}.)\nWard {2}\nWhenever Ultra Magnus attacks, you may put an artifact creature card from your hand onto the battlefield tapped and attacking. If you do, convert Ultra Magnus at end of combat.",
+          "manaCost": "{4}{R}{G}{W}",
+          "colors": [
+            "G",
+            "R",
+            "W"
+          ],
+          "power": "7",
+          "toughness": "7"
+        },
+        {
+          "name": "Ultra Magnus, Armored Carrier",
+          "keywords": [
+            "Living metal",
+            "Haste",
+            "Convert",
+            "Formidable"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nHaste\nFormidable — Whenever Ultra Magnus attacks, attacking creatures you control gain indestructible until end of turn. If those creatures have total power 8 or greater, convert Ultra Magnus.",
+          "manaCost": "",
+          "colors": [
+            "G",
+            "R",
+            "W"
+          ],
+          "power": "4",
+          "toughness": "7"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Serra Angel",
+      "typeLine": "Creature — Angel",
+      "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Hill Giant",
+      "typeLine": "Creature — Giant",
+      "rulesText": "",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_20",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_21",
+      "owner": "player",
+      "name": "Shivan Dragon",
+      "typeLine": "Creature — Dragon",
+      "rulesText": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+      "manaCost": "{4}{R}{R}",
+      "cmc": 6,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_22",
+      "owner": "player",
+      "name": "Memnite",
+      "typeLine": "Artifact Creature — Construct",
+      "rulesText": "",
+      "manaCost": "{0}",
+      "cmc": 0,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_23",
+      "owner": "player",
+      "name": "Llanowar Elves",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_24",
+      "owner": "player",
+      "name": "Doubling Season",
+      "typeLine": "Enchantment",
+      "rulesText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_25",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_26",
+      "owner": "player",
+      "name": "Stone Rain",
+      "typeLine": "Sorcery",
+      "rulesText": "Destroy target land.",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_27",
+      "owner": "player",
+      "name": "Command Tower",
+      "typeLine": "Land",
+      "rulesText": "{T}: Add one mana of any color in your commander's color identity.",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_28",
+      "owner": "player",
+      "name": "Glorious Anthem",
+      "typeLine": "Enchantment",
+      "rulesText": "Creatures you control get +1/+1.",
+      "manaCost": "{1}{W}{W}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

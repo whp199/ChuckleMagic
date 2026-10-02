@@ -1552,7 +1552,9 @@ export const classifyPerAbility = (card, engine) => {
   const fronts=abilitiesOf(card,engine);
   // EDHREC cluster 222 — or cast from the graveyard as the back face (disturb).
   const reachesBack=!!engine.transform?.canTransform(card)&&(fronts.some((a,k)=>
-    ['activated','triggered'].includes(a.kind)&&(a.effects||[]).some(transformsSelf)&&front.rows[k]?.served)||!!engine.disturb?.disturbCostText?.(card));
+    ['activated','triggered'].includes(a.kind)&&(a.effects||[]).some(transformsSelf)&&front.rows[k]?.served)||!!engine.disturb?.disturbCostText?.(card)||
+    // EDHREC cluster 260 — or cast from the hand converted (More Than Meets the Eye).
+    !!engine.convert?.mtmteCostOf?.(card));
   for(const [i,face] of card.cardFaces.entries()){
     if(i===0)continue;
     // EDHREC cluster 129 — a land face is reached by playing it only on a

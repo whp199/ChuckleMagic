@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster259';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-259-263', fixtures: ['edhrec-assist-cipher-259'] });
+const t = await openTable({ scenario: 'keywords-259-263', fixtures: ['edhrec-assist-cipher-259', 'edhrec-living-metal-260'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -30,4 +30,21 @@ try {
   assert.equal(encoded.encodedOn?.name, 'Grizzly Bears', 'encoded on the Bears');
   assert.ok(!s.playerGraveyard.some(c => c.name === 'Last Thoughts'), 'not in the graveyard');
   console.log('PASS 259: Last Thoughts draws a card and is encoded on the Grizzly Bears from the Cipher choice.');
+
+  // 260 — More Than Meets the Eye: Starscream cast converted from the cast
+  // dialog for {2}{B}; its Vehicle face enters, a creature on the player's turn.
+  const starscream = 'Starscream, Power Hungry // Starscream, Seeker Leader';
+  await t.load({ hand: [starscream], battlefield: ['Swamp', 'Swamp', 'Swamp'], library: Array(8).fill('Island') }, { phase: 'main1' });
+  await t.act(`cast(${JSON.stringify(starscream)})`);
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>b.textContent.trim().startsWith('More Than Meets the Eye'));`, 10000, 'the converted cast choice');
+  await shot('260-converted-choice');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('More Than Meets the Eye')).click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Starscream, Seeker Leader')`, 'Starscream resolves converted');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.name === 'Swamp' && c.tapped).length, 3, 'paid {2}{B} with three Swamps');
+  assert.ok(s.logHistory.some(l => /PLAYER casts "Starscream, Seeker Leader" onto the Stack \[Converted\]/.test(l)), 'cast converted');
+  const typeLine = await t.cdp.evaluate(`const s=window.__chuckle.state;const c=s.playerBattlefield.find(c=>c.name==='Starscream, Seeker Leader');return window.__chuckle.effectiveTypeLine?window.__chuckle.effectiveTypeLine(c):document.body.innerText.includes('Starscream, Seeker Leader');`);
+  assert.ok(typeLine, 'the Vehicle is on the table');
+  await shot('260-converted');
+  console.log('PASS 260: Starscream is cast converted from the cast dialog for {2}{B} and enters as Starscream, Seeker Leader.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -19,6 +19,8 @@ const castForbiddenReason=({name,controller,why,scope,self,mv})=>{
  if(why==='sorcery')return `${who}'s ${name}: you can cast spells only any time you could cast a sorcery (your own main phase, with an empty stack).`;
  if(why==='evenMv')return `${who}'s ${name}: you can't cast spells with even mana value (this one is ${mv}).`;
  if(why==='zone')return `${who}'s ${name}: you can't cast spells from anywhere other than your hand.`;
+ // EDHREC cluster 260 — Megatron, Tyrant.
+ if(why==='combat')return `${who}'s ${name}: you can't cast spells during combat.`;
  // EDHREC cluster 109 — the seat's own lock (Conduit of Worlds).
  if(why==='lock'&&self)return `${name}: you can't cast additional spells this turn.`;
  if(why==='lock')return `${who}'s ${name}: you can't cast ${scope==='noncreature'?'noncreature ':scope==='creature'?'creature ':''}spells this turn.`;

@@ -170,6 +170,7 @@ import { isProwlLine, isFreerunningLine } from './prowl';
 import { isSurgeLine, isSpectacleLine } from './surge';
 import { isTributeLine } from './tribute';
 import { isAwakenLine } from './awaken';
+import { isMtmteLine } from './convert';
 import { isSunburstLine, isModularSunburstLine } from './sunburst';
 import { isBloodthirstLine } from './bloodthirst';
 import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
@@ -4306,6 +4307,12 @@ const EFFECT_TEMPLATES = [
     re: /^return it to the battlefield tapped and transformed under its owner['’]?s control\.?$/i,
     build: () => ({kind:'returnDepartedSelf',tapped:true,transformed:true})
   },
+  // EDHREC cluster 260 — Optimus Prime, Hero: "return it to the battlefield
+  // converted under its owner's control" (convert is transform, CR 701.28a).
+  {
+    re: /^return it to the battlefield (?:transformed|converted) under its owner['’]?s control\.?$/i,
+    build: () => ({kind:'returnDepartedSelf',transformed:true})
+  },
   {
     re: /^return that card to the battlefield under your control\.?$/i,
     build: () => ({kind:'returnDepartedBattlefield'})
@@ -4757,6 +4764,8 @@ const EFFECT_TEMPLATES = [
   // 0.8.0 S7 — "Untap this artifact" (Basalt Monolith's {3}, Grim Monolith's
   // {4}, Mana Vault's upkeep "If you do, untap this artifact").
   { re: /^transform (.+?)\.?$/i, build: m => ({kind:'transformSelf',subjectName:m[1]}) },
+  // EDHREC cluster 260 — "convert it" / "convert Starscream": transform (CR 701.28a).
+  { re: /^convert (.+?)\.?$/i, build: m => ({kind:'transformSelf',subjectName:m[1]}) },
   { re: /^untap (?:this (?:artifact|creature|permanent|land)|~)$/i, build: () => ({ kind: 'untapSelf' }) },
 
   // 0.6.5 K3 — a Class's level-up. The whole effect of "{1}{R}: Level 2" is
@@ -7653,6 +7662,15 @@ const parseSentence = (sentence, depth = 0) => {
   // it.": one atom, the untap bound to the same object.
   const transformUntap = sentence.match(/^transform (this (?:land|creature|artifact|permanent|enchantment)|~), then untap it\.?$/i);
   if (transformUntap) return [{ kind: 'transformSelf', subjectName: transformUntap[1], untap: true, raw: sentence }];
+  // EDHREC cluster 260 — the Transformers' "… and convert it" (Flamewar's
+  // counter) and "Convert Jetfire, then adapt 3": the instruction, then the
+  // convert, or the convert, then the instruction.
+  { const andConvert = sentence.match(/^(put .+?) and convert (it|[A-Z][\w'’-]*)\.?$/i);
+    if (andConvert) { const first = parseSentence(andConvert[1], depth + 1);
+      if (first.length && first.every(e => e.kind !== 'unparsed')) return [...first, { kind: 'transformSelf', subjectName: andConvert[2], raw: sentence }]; }
+    const convertThen = sentence.match(/^convert (it|[A-Z][\w'’-]*), then (.+?)\.?$/i);
+    if (convertThen) { const rest = parseSentence(convertThen[2], depth + 1);
+      if (rest.length && rest.every(e => e.kind !== 'unparsed')) return [{ kind: 'transformSelf', subjectName: convertThen[1], raw: sentence }, ...rest]; } }
   // EDHREC cluster 136 — "Exile Urabrask, then return it to the battlefield
   // transformed under its owner's control" (Sheoldred; Fable of the
   // Mirror-Breaker's chapter III "under your control"). The subject must name
@@ -10209,6 +10227,10 @@ const classifyClause = (clause, card, index) => {
   if(isSurgeLine(clause))return {...base,kind:'property',property:'surge',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 258 — "Awaken N—{cost}": a way to cast, with its land (engine/awaken.js).
   if(isAwakenLine(clause))return {...base,kind:'property',property:'awaken',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 260 — the Transformers' "More Than Meets the Eye {cost}"
+  // (a way to cast the converted face) and "Living metal" (statics.js).
+  if(isMtmteLine(clause))return {...base,kind:'property',property:'moreThanMeetsTheEye',costs:[],effects:[],confidence:'exact'};
+  if(/^living metal\.?$/i.test(String(clause).trim()))return {...base,kind:'property',property:'livingMetal',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 259 — "Cipher": the spell card's encoding as it resolves (engine/cipher.js).
   if(/^cipher\.?$/i.test(String(clause).trim()))return {...base,kind:'property',property:'cipher',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 259 — "Assist": another player MAY pay generic mana for the

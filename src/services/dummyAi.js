@@ -223,6 +223,7 @@ import { emergeOf, emergeCostOf, bestEmergeSacrifice } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { awakenCostOf, awakenAvailable } from '../engine/awaken';
+import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from '../engine/convert';
 import { attackersAimedAt, attackOptionsFor, defenderOf } from '../engine/attackers';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
 import { castableFaces, faceForCast } from '../engine/castFaces';
@@ -283,7 +284,7 @@ export const survivorWipeWorth = (state, atom, seat = 'ai') => {
     }
   return { mine, theirs };
 };
-const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}), ...(card?.surged ? { surged: true } : {}), ...(card?.spectacled ? { spectacled: true } : {}), ...(card?.awakened ? { awakened: true } : {}), ...(card?.cleaved === true ? { cleaved: true } : {}) });
+const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}), ...(card?.surged ? { surged: true } : {}), ...(card?.spectacled ? { spectacled: true } : {}), ...(card?.awakened ? { awakened: true } : {}), ...(card?.castConverted === true ? { castConverted: true } : {}), ...(card?.cleaved === true ? { cleaved: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -1197,6 +1198,11 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         // the land (engine/awaken.js bestAwakenLand).
         if (awakenCostOf(entry.card) && awakenAvailable(entry.card, gameState, 'ai', c => canTarget(entry.card, 'ai', c, 'ai', computeStatics(gameState))))
           extra.push({ card: { ...entry.card, awakened: true }, cost: effectiveCost(entry.card, parseManaCost(awakenCostOf(entry.card)), gameState, 'ai'), sortCost: entry.cost });
+        // EDHREC cluster 260 — More Than Meets the Eye: the converted face, from the hand.
+        if (mtmteAvailable(entry.card) && (gameState.aiHand || []).some(c => c.instanceId === entry.card.instanceId)) {
+          const converted = convertedFaceOf(entry.card);
+          extra.push({ card: converted, cost: effectiveCost(converted, parseManaCost(mtmteCostOf(entry.card)), gameState, 'ai') });
+        }
         return [entry, ...extra];
       })
       // EDHREC cluster 218 — blitz: a second candidate on the seat's own

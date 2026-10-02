@@ -48,6 +48,7 @@ import { emergeOf, emergeCandidates } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { awakenCostOf, awakenLandCandidates } from '../engine/awaken';
+import { mtmteAvailable, convertedFaceOf } from '../engine/convert';
 import {
   seatsOf, zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
 } from '../engine/seats';
@@ -483,6 +484,14 @@ export const validateAiAction = (state, action) => {
         if (!(action.surged ? surgeAvailable(card, state, 'ai') : spectacleAvailable(card, state, 'ai')))
           return { ok: false, reason: `CAST_SPELL: "${card.name}"'s ${keyword} cost is available only ${action.surged ? 'after you cast another spell this turn' : 'after an opponent lost life this turn'}.`, action };
         card = { ...card, ...(action.surged ? { surged: true } : { spectacled: true }) };
+      }
+      // EDHREC cluster 260 — More Than Meets the Eye: the converted face, from the hand.
+      if (action.castConverted) {
+        if (!mtmteAvailable(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" can't be cast converted.`, action };
+        if (!fromHand) return { ok: false, reason: `CAST_SPELL: "${card.name}" is cast converted from your hand only.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || action.surged || action.spectacled || action.awakened)
+          return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        card = convertedFaceOf(card);
       }
       // EDHREC cluster 258 — awaken: its cost and a land you control to target.
       if (action.awakened) {
