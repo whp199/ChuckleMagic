@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.51.0: cluster 240 — gift, the remaining
+forms (2026-10-02).** [The milestone](milestones/edhrec-gift-240.md): "If
+the gift wasn't promised" sentences apply to unpromised casts (Nocturnal
+Hunger, Parting Gust's end-step return, Kitnap's stun counters); a
+permanent's gift is asked at cast, delivered by an "enters" trigger, and
+gates its own "if the gift was promised" triggers (Scrapshooter, Starforged
+Sword, Octomancer's Octopus); Bilbo's Gambit locks every player; Wildfire
+Howl's promised form is read whole. Fixed for every card: a second trigger
+on the same event was dropped when its sibling resolved on the spot, and
+an Equipment's own entry trigger never fired. 14,044 passing tests plus one
+expected failure across 797 files; the browser drive and a four-seat
+Practice game (158 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 241 (control Auras).
+
 **Development checkpoint after 0.51.0: cluster 239 — hideaway
 (2026-10-02).** [The milestone](milestones/edhrec-hideaway-239.md): the
 hidden card is exiled face down, seen only by the seat that hid it and

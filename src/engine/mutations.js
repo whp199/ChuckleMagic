@@ -628,6 +628,8 @@ const freshOnEntry = (card) => {
     'activationLimits', 'boastUses', 'faceDown', 'exileReturnId',
     // EDHREC cluster 239 — a hidden-away card's exile marks (a land played from hiding).
     'hideawayOf', 'hiddenBy',
+    // EDHREC cluster 240 — a gift promise is the cast's; enterBattlefield re-stamps it for a cast entry.
+    'giftPromised',
     // EDHREC cluster 231 — a spent exhaust ability is this object's.
     'exhaustedAbilities',
     // EDHREC cluster 236 — saddled, and by whom, is this object's (CR 702.171b).
@@ -1636,7 +1638,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const tappedBy = opponentEntersTappedSource(ctx.entryReplacementState || state, seat, scrubbed);
   // EDHREC cluster 167 — and from which zone (Chainer's "if you didn't cast it from your hand").
   // EDHREC cluster 179 — and whether that cast was an escape (Uro's "unless it escaped").
-  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry && !card.isCopy && card.castManaHasteTurn === turnOrdinal(state) ? { haste: true } : {}),
@@ -2954,6 +2956,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'FORBID_OPPONENT_CASTS_THIS_TURN': {
           const seat = asSeat(mut.controller || controller, 'player');
           const scope = ['noncreature', 'creature'].includes(mut.scope) ? mut.scope : 'spells';
+          // EDHREC cluster 240 — Bilbo's Gambit: every player (the seat's own lock and its opponents').
+          if (mut.everyone) {
+            updated.castLockThisTurn = [...(updated.castLockThisTurn || []), { seat, scope, source: mut.sourceName || null },
+              { seat, self: true, scope, source: mut.sourceName || null }];
+            logs.push(`Players can't cast spells this turn${mut.sourceName ? ` ("${mut.sourceName}")` : ''}.`);
+            break;
+          }
           // EDHREC cluster 177 — Orim's Chant locks ONE player: a self lock on that seat.
           if (mut.lockedSeat) {
             updated.castLockThisTurn = [...(updated.castLockThisTurn || []), { seat: mut.lockedSeat, self: true, scope, source: mut.sourceName || null }];
@@ -2978,8 +2987,11 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // the delayed-departure record the end step raises (returnFromExile).
         case 'SCHEDULE_DELAYED_RETURN': {
           const seat = asSeat(mut.controller || controller, 'player');
-          updated.delayedDepartures = [...(updated.delayedDepartures || []), { controller: seat, cardId: mut.cardId, owner: mut.owner || seat,
-            action: 'returnFromExile', sourceName: mut.sourceName || 'Delayed return', after: endStepKeyOf(updated, seat), ...(mut.tapped ? { tapped: true } : {}) }];
+          // EDHREC cluster 240 — an owner not known at emission is read at the return.
+          updated.delayedDepartures = [...(updated.delayedDepartures || []), { controller: seat, cardId: mut.cardId, ...(mut.owner ? { owner: mut.owner } : {}),
+            action: 'returnFromExile', sourceName: mut.sourceName || 'Delayed return', after: endStepKeyOf(updated, seat), ...(mut.tapped ? { tapped: true } : {}),
+            // EDHREC cluster 240 — Parting Gust's +1/+1 counter on the return.
+            ...(mut.entryCounters ? { entryCounters: { ...mut.entryCounters } } : {}) }];
           logs.push(`${mut.sourceName ? `"${mut.sourceName}"` : 'It'} returns at the beginning of the next end step.`);
           break;
         }

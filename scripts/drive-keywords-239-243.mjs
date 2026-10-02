@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster239';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-239-243', fixtures: ['edhrec-hideaway-239'] });
+const t = await openTable({ scenario: 'keywords-239-243', fixtures: ['edhrec-hideaway-239', 'edhrec-gift-240'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const pressText = async text => {
@@ -52,4 +52,24 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(s.playerGraveyard.some(c => c.name === 'Wrath of God'), 'the Wrath was cast and went to the graveyard');
   console.log('PASS 239: Windbrisk Heights hides Wrath of God face down from the picker, and after three attackers its ability casts it for free.');
+
+  // 240 — Scrapshooter cast from the hand: the gift prompt promises the AI a
+  // card; as it enters the AI draws, and the player aims the promised
+  // destroy at the AI's Sol Ring.
+  await t.load({ hand: ['Scrapshooter'], battlefield: ['Forest', 'Forest', 'Forest'], library: Array(8).fill('Forest') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Sol Ring'], library: Array(8).fill('Island') } });
+  const aiHandBefore = (await t.raw()).aiHand.length;
+  await t.act("cast('Scrapshooter')");
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Promise to AI');`, 10000, 'the gift prompt');
+  await shot('240-gift-prompt');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Promise to AI').click();`);
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.aiBattlefield.some(c=>c.name==='Sol Ring'))return true;
+    if(p?.kind==='targeting'||window.__chuckleFlags?.targeting){window.__chuckle.do.target('Sol Ring','ai');return false;}
+    if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 30000, 'the promised destroy');
+  await t.progress(`!s.stack.length&&!p`, 'the triggers resolve');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiHand.length, aiHandBefore + 1, 'the AI drew its gift');
+  assert.ok(s.playerBattlefield.some(c => c.name === 'Scrapshooter'), 'Scrapshooter on the battlefield');
+  assert.ok(s.aiGraveyard.some(c => c.name === 'Sol Ring'), 'the Sol Ring destroyed');
+  console.log('PASS 240: Scrapshooter promises the AI a gift from the cast prompt; as it enters the AI draws and the promised destroy takes the Sol Ring.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

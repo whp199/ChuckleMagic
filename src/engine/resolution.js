@@ -2689,7 +2689,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const owner=record.owner||ownerOf(target,seat);
       return {handled:true,state:applyMutations({...popStack(state),logHistory:[...state.logHistory,
         `[Blink] "${target.name}" returns to the battlefield under ${labelFor(owner)}'s control at the beginning of the end step ("${record.sourceName}").`]},
-        [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner,...(record.tapped?{tapped:true}:{})}],owner,ctx)};
+        [{type:'MOVE_CARD',cardId:target.instanceId,to:'battlefield',controller:owner,...(record.tapped?{tapped:true}:{}),
+          // EDHREC cluster 240 — Parting Gust returns it with a +1/+1 counter.
+          ...(record.entryCounters?{entryCounters:{...record.entryCounters}}:{})}],owner,ctx)};
     }
     const target = allOf(state, 'Battlefield').find(c => c.instanceId === record.cardId && !c.phasedOut&&(!record.unearthId||c.unearthed?.id===record.unearthId)&&
       (!record.dashId||c.dashId===record.dashId)&&(!record.blitzId||c.blitzId===record.blitzId)&&(!record.putId||c.putId===record.putId)&&(!record.warpId||c.warpId===record.warpId)&&

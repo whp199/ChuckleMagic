@@ -160,7 +160,7 @@ import { aftermathFaceIndex, splitFacesOf } from './splitFaces';
 import { candidatesFor as costCandidatesFor, activationConditionHolds } from './abilityCosts';
 import { setManaRestrictionReaders } from './manaRestrictionReaders';
 import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
-import { GIFT_RE, resolveGiftGates } from './gift';
+import { GIFT_RE, resolveGiftGates, isPermanentGiftCard, permanentGiftMutations } from './gift';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
@@ -2840,6 +2840,12 @@ const EFFECT_TEMPLATES = [
   {
     re: /^put the exiled card into its owner['’]s hand\.?$/i,
     build: () => ({ kind: 'hideawayToHand' })
+  },
+  // EDHREC cluster 240 — Parting Gust's unpromised return: the exiled target
+  // comes back at the next end step (with its counters).
+  {
+    re: /^return that card to the battlefield under its owner['’]s control with (a|an|one|two|three|\d+) \+1\/\+1 counters? on it at the beginning of the next end step\.?$/i,
+    build: (m) => ({ kind: 'returnTargetNextEndStep', entryCounters: { '+1/+1': toCount(m[1]) } })
   },
 
   {
@@ -7191,6 +7197,14 @@ const parseSentence = (sentence, depth = 0) => {
   // turn", and its kicker rider "creatures can't attack this turn" (any rider
   // the kicker gates that is not an "instead" is read the same way).
   if (/^target player can['’]t cast spells this turn\.?$/i.test(sentence)) return [{ kind: 'forbidPlayerCasts', target: 'player', raw: sentence }];
+  // EDHREC cluster 240 — Bilbo's Gambit's promised lock: every player, this turn.
+  if (/^players can['’]t cast spells this turn\.?$/i.test(sentence)) return [{ kind: 'forbidAllCasts', raw: sentence }];
+  // EDHREC cluster 240 — Wildfire Howl's promised form: "<Name> deals 1 damage
+  // to any target and 2 damage to each creature", two atoms, not one damage
+  // aimed at "any target and 2 damage to each creature".
+  { const both = sentence.match(/^((?!if\b)[^,]+?) deals? (\d+) damage to any target and (\d+) damage to each creature\.?$/i);
+    if (both) return [{ kind: 'damage', amount: Number(both[2]), target: 'any target', raw: `${both[1]} deals ${both[2]} damage to any target` },
+      ...parseSentence(`${both[1]} deals ${both[3]} damage to each creature`, depth + 1)]; }
   if (/^creatures can['’]t attack this turn\.?$/i.test(sentence)) return [{ kind: 'forbidAttacksThisTurn', raw: sentence }];
   // EDHREC cluster 228 — "If that creature would die this turn, exile it
   // instead." (Lava Coil) and its family: a rider on the ability it closes
@@ -7777,6 +7791,14 @@ const parseSentence = (sentence, depth = 0) => {
   }
   const giftLine = sentence.match(GIFT_RE);
   if (giftLine) return [{ kind: 'gift', gift: giftLine[1].toLowerCase(), raw: sentence }];
+  // EDHREC cluster 240 — "If the gift wasn't promised, …" (Nocturnal Hunger,
+  // Parting Gust, Kitnap): the effects of the unpromised cast only.
+  const unpromised = sentence.match(/^if the gift (?:wasn['’]t|was not|hasn['’]t been|has not been) promised,\s*(.+)$/i);
+  if (unpromised) {
+    const then = parseSentence(deconjugate(unpromised[1].trim()), depth + 1);
+    if (!then.length || then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'giftGate', notPromised: true, instead: false, then, raw: sentence }];
+  }
   const giftGate = sentence.match(/^if the gift (?:was|has been) promised,\s*(instead\s+)?(.+)$/i);
   if (giftGate) {
     const tail = giftGate[2].trim().replace(/^(.+?)\s+also\s+(gain|gains|have|has|get|gets)\b/i, '$1 $2');
@@ -9702,6 +9724,12 @@ const classifyClause = (clause, card, index) => {
   // "This spell costs {N} less to cast if it's bargained" rides the bargain
   // branch as a reduction (additionalCastManaCost); an engine seat that names
   // no choice declines (`declined`).
+  // EDHREC cluster 240 — a PERMANENT's "Gift a …" line (Scrapshooter, Kitnap,
+  // Starforged Sword, Octomancer): "If you do, when it enters, they …" — a
+  // trigger of the permanent, delivered only when the cast promised it.
+  if(GIFT_RE.test(clause.replace(/\s*\([^)]*\)\s*$/,'').trim())&&isPermanentGiftCard(card))
+    return {...base,kind:'triggered',keyword:'gift',trigger:'When this permanent enters',interveningIf:{kind:'giftPromised'},
+      costs:[],effects:[{kind:'giftDelivery',raw:clause}],timing:null,targetSpec:null,confidence:'exact'};
   if(/^bargain\.?$/i.test(clause)){
     const less=Number(String(card?.rulesText||'').match(BARGAIN_REDUCTION_RE)?.[1])||0;
     return {...base,kind:'additionalCost',keyword:'bargain',
@@ -10151,8 +10179,13 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 239 — Evercoat Ursine: "…, if there are cards exiled
     // with it, you may play one of them without paying its mana cost."
     const hiddenIf = effectText.match(/^if there are cards exiled with (?:it|this creature),\s*(you may play one of them without paying its mana cost\.?)$/i);
+    // EDHREC cluster 240 — "When this creature enters, if the gift was
+    // promised, …" (Scrapshooter, Starforged Sword): the cast's promise,
+    // stamped on the entering permanent.
+    const giftIf = bargainEntry && (namesCard(bargainEntry[1], card) || /^this (?:equipment|aura|vehicle)$/i.test(bargainEntry[1])) && !hiddenIf
+      ? effectText.match(/^if the gift was promised,\s*(.+)$/i) : null;
     let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
-      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : evidenceIf ? evidenceIf[1] : notSuspected ? notSuspected[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
+      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : evidenceIf ? evidenceIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
@@ -10307,6 +10340,7 @@ const classifyClause = (clause, card, index) => {
       ...(bargainedIf ? { interveningIf: { kind: 'subjectBargained' } } : {}),
       ...(notSuspected ? { interveningIf: { kind: 'selfNotSuspected' } } : {}),
       ...(hiddenIf ? { interveningIf: { kind: 'hiddenCardsExist' } } : {}),
+      ...(giftIf ? { interveningIf: { kind: 'giftPromised' } } : {}),
       ...(evidenceIf ? { interveningIf: { kind: 'subjectEvidenceCollected' } } : {}),
       ...(manaAbove ? { interveningIf: { kind: 'manaSpentAbovePower' } } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
@@ -14279,7 +14313,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -14356,6 +14390,8 @@ export const decisionServedTrigger = (ability) => {
   if (ability?.effects?.length === 1 && ability.effects[0].kind === 'soulbondPair') return true;
   // EDHREC cluster 239 — Smuggler's Buggy's cast of its hidden card (resolution.js's window).
   if (ability?.effects?.length === 1 && ability.effects[0].kind === 'castHidden') return true;
+  // EDHREC cluster 240 — a permanent's gift, delivered as it enters to the promised opponent.
+  if (ability?.keyword === 'gift' && ability.effects?.length === 1 && ability.effects[0].kind === 'giftDelivery') return true;
   if (ability?.keyword === 'myriad') return true;
   // EDHREC cluster 141 — "that much" of an event that carries no number
   // (Ingenious Artillerist) is served by no rung, whatever its shape.
@@ -17190,7 +17226,11 @@ export const toMutations = (ability, ctx = {}) => {
         }
         {
           const subjectRef = /^(?:it|that (?:creature|artifact|permanent|token)|(?:equipped|enchanted) creature)$/i.test(e.target || '');
-          const recipient = targetId || (subjectRef ? ctx.subject?.instanceId || sourceCard?.attachedTo : sourceCard?.instanceId);
+          // EDHREC cluster 240 — "enchanted creature" is the live host, even
+          // on the Aura's own entry trigger, whose subject is the Aura (Kitnap).
+          const host = /^(?:equipped|enchanted) creature$/i.test(e.target || '')
+            ? ((state && sourceCard?.instanceId && findPermanent(state, sourceCard.instanceId)?.card?.attachedTo) || null) : null;
+          const recipient = targetId || host || (subjectRef ? ctx.subject?.instanceId || sourceCard?.attachedTo : sourceCard?.instanceId);
           // EDHREC cluster 130 — an X read from its where-tail; cluster 137 —
           // per unit of a "for each" count, and the entering creature's power
           // for "it" (the subject).
@@ -18337,6 +18377,39 @@ export const toMutations = (ability, ctx = {}) => {
       case 'hideawayToHand':
         if (!sourceCard?.instanceId) break;
         out.push({ type: 'HIDEAWAY_TO_HAND', controller, sourceId: sourceCard.instanceId, sourceName: sourceCard.name });
+        break;
+      // EDHREC cluster 240 — a permanent's gift, as it enters (gift.js): to
+      // the opponent the cast promised it to, if they are still at the table.
+      case 'giftDelivery': {
+        const live = (state && sourceCard?.instanceId && findPermanent(state, sourceCard.instanceId)?.card) || sourceCard;
+        out.push(...permanentGiftMutations(state, live, controller));
+        break;
+      }
+      // EDHREC cluster 240 — a permanent's own "If the gift was (wasn't)
+      // promised, …" (Kitnap's stun counters), read off the permanent's
+      // cast stamp. A spell's gates are resolved before emission
+      // (compiledSpellEffects), so only a permanent's reach this case. "It"
+      // after "tap enchanted creature" is that creature.
+      case 'giftGate': {
+        const live = (state && sourceCard?.instanceId && findPermanent(state, sourceCard.instanceId)?.card) || sourceCard;
+        if (e.notPromised ? !!live?.giftPromised : !live?.giftPromised) break;
+        const host = effects.some(x => x.kind === 'tapHost');
+        emit(host ? (e.then || []).map(x => x.kind === 'counter' && /^it$/i.test(x.target || '') ? { ...x, target: 'enchanted creature' } : x) : (e.then || []));
+        break;
+      }
+      // EDHREC cluster 240 — Parting Gust's unpromised return: the exiled
+      // target comes back under its owner's control at the next end step.
+      case 'returnTargetNextEndStep': {
+        if (!targetId) break;
+        // The owner is read at the return when the target is not on a battlefield now.
+        const hit = state ? findPermanent(state, targetId) : null;
+        out.push({ type: 'SCHEDULE_DELAYED_RETURN', cardId: targetId, ...(hit ? { owner: ownerOf(hit.card, hit.seat) } : {}), controller,
+          sourceName: sourceCard?.name || null, ...(e.entryCounters ? { entryCounters: e.entryCounters } : {}) });
+        break;
+      }
+      // EDHREC cluster 240 — Bilbo's Gambit: "players can't cast spells this turn".
+      case 'forbidAllCasts':
+        out.push({ type: 'FORBID_OPPONENT_CASTS_THIS_TURN', controller, everyone: true, scope: 'spells', sourceName: sourceCard?.name || null });
         break;
       // 0.7.1 Q7b — "that player mills that many cards". "That player" is the
       // one who was dealt the combat damage, which in a two-player game is the

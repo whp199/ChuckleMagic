@@ -72,7 +72,7 @@ import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
 import { isSaga } from './sagas';
 import { fireTriggers, hasRegisteredTrigger, hasRegisteredObserverTrigger, getInterventionEntry, compileIntervention } from '../services/triggers';
-import { compiledTriggerMutations, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds , combatBatchQualifierHolds } from './abilityTriggers';
+import { compiledTriggerMutations, inlineRefused, subjectTypeOf, triggerEventsOf, triggerScopeOf, matchTriggeredAbilities, tokenSilencesTriggers, stampOncePerTurn, attackingSubtypeOf, oncePerTurnSpent, castStatQualifierOf, discardQualifierOk, interveningConditionHolds , combatBatchQualifierHolds } from './abilityTriggers';
 import { CREATURE_TYPES } from './creatureTypeEffects';
 import { cardColors } from './colors';
 import { extortTriggersFor } from './extort';
@@ -139,7 +139,8 @@ const hasSelfTrigger = (card, verb) => {
   const fullName = escapeRe(String(card.name||'').split(' // ')[0]);
   const shortName = escapeRe((card.name || '').split(' // ')[0].split(',')[0]); // "Aesi, Tyrant…" self-refs as "Aesi"
   const self = new RegExp(
-    `\\bwhen(?:ever)?\\s+(?:${fullName}|${shortName}|this\\s+(?:creature|card|artifact|enchantment|aura|permanent|land|spell|vehicle|token))\\s+${verb}\\b`, 'i');
+    // EDHREC cluster 240 — and "this Equipment" (Starforged Sword).
+    `\\bwhen(?:ever)?\\s+(?:${fullName}|${shortName}|this\\s+(?:creature|card|artifact|enchantment|aura|equipment|permanent|land|spell|vehicle|token))\\s+${verb}\\b`, 'i');
   return self.test(text);
 };
 const hasSelfEtbTrigger = (card) => hasSelfTrigger(card, 'enters');
@@ -1344,7 +1345,8 @@ export const EVENT_CATALOG = {
       matchTriggeredAbilities(card, 'etb', { controller: event?.controller, subjectController: event?.controller, subject: card, state, ...event?.payload })
         // EDHREC cluster 171 — living weapon / For Mirrodin!: a keyword's own entry trigger.
         // EDHREC cluster 233 — ravenous's reminder says "when it enters".
-        .some(a => entryAttachmentShape(a) || a.keyword==='exploit' || a.keyword==='living weapon' || a.keyword==='for mirrodin' || a.keyword==='job select' || a.keyword==='ravenous' ||
+        // EDHREC cluster 240 — a permanent's gift ("If you do, when it enters, …").
+        .some(a => entryAttachmentShape(a) || a.keyword==='exploit' || a.keyword==='living weapon' || a.keyword==='for mirrodin' || a.keyword==='job select' || a.keyword==='ravenous' || a.keyword==='gift' ||
           // EDHREC cluster 223 — soulbond's reminder says "when either of them enters".
           (a.keyword==='soulbond' && a.effects?.[0]?.mode==='self') || a.entrySelfOrType || a.entrySelfOrCardType || a.artifactCreatureEntry || a.opponentOwnedEntry || a.entersFromGraveyard),
     observes: observesEtb,
@@ -2003,10 +2005,15 @@ export const triggerReachable = (card, ability) => {
 // Sheoldred's upkeep and Cruelty of Gix's chapters resolve as reanimations.
 // Each matched ability gets its own wrapper; only an unreadable trigger uses
 // the whole-card fallback.
+// EDHREC cluster 240 — a listener with more than one compiled trigger on this
+// event stacks each (applyCompiledTriggers); each resolves through the
+// compiled stacked rung, which falls through to the targeted rungs.
+const hasMultipleEventAbilities = (card, type) => compileAbilities(card)
+  .filter(a => a.kind === 'triggered' && triggerEventsOf(a.trigger).includes(type)).length > 1;
 const buildStackItem = (entry, card, controller, event, ability = null) => ({
   instanceId: generateInstanceId('trigger'),
   card: {
-    ...(event.type==='dies'&&hasMultipleDeathAbilities(card)?{deferredByResolution:true}:{}),
+    ...((event.type==='dies'&&hasMultipleDeathAbilities(card))||(ability&&event.type!=='dies'&&hasMultipleEventAbilities(card,event.type))?{deferredByResolution:true}:{}),
     name: entry.stackName(card),
     typeLine: 'Triggered Ability',
     manaCost: '',
@@ -2213,6 +2220,12 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
     // (`combatDamageToPlayer`'s and `attack`'s `defender`); null otherwise.
     defender: attackDefenderOf(event)
   };
+  // EDHREC cluster 240 — two abilities of one listener on this event, one of
+  // which cannot resolve inline (Scrapshooter's gift and its targeted
+  // destroy): every one stacks. Resolving the inline one here would drop the
+  // other — this funnel answers for the whole listener.
+  const matchedHere = matchTriggeredAbilities(listener, event.type, matchCtx);
+  if (matchedHere.length > 1 && matchedHere.some(inlineRefused)) return null;
   const mutations = compiledTriggerMutations(listener, event.type, matchCtx);
   if (mutations.length === 0) return null;
   // 0.7.20 ZE — stamp BEFORE applying, so an event the mutations themselves

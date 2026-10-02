@@ -205,7 +205,7 @@ import { aimSeats, aimedPolarity, POLARITY } from '../engine/polarity';
 import { chooseOpponent } from '../engine/threat';
 import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor, seatsOf } from '../engine/seats';
 import { ownerOf } from '../engine/ownership';
-import { giftOf, giftRecipients } from '../engine/gift';
+import { giftOf, giftRecipients, isPermanentGiftCard } from '../engine/gift';
 import { attackersAimedAt, attackOptionsFor, defenderOf } from '../engine/attackers';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
 import { castableFaces, faceForCast } from '../engine/castFaces';
@@ -272,6 +272,17 @@ export const aiGiftPromise = (state, card) => {
   if (!recipients.length) return false;
   // EDHREC cluster 122 — the practice seat never hands an opponent a turn.
   if (giftOf(card)?.kind === 'extraTurn') return false;
+  // EDHREC cluster 240 — a permanent's gift: promised when it buys an entry
+  // effect with something to aim at (Scrapshooter, Starforged Sword) or spares
+  // a drawback (Kitnap's stun counters); never an 8/8 Octopus for an opponent.
+  if (isPermanentGiftCard(card)) {
+    if (giftOf(card)?.kind === 'octopus') return false;
+    const own = compileAbilities(card);
+    const aimable = a => { const spec = triggerTargetSpec(a, card); return !spec || zoneTargetCandidates(state, { ...spec, zone: spec.zone || 'battlefield', sourceCard: card }, 'ai').length > 0; };
+    const buys = own.some(a => a.interveningIf?.kind === 'giftPromised' && a.keyword !== 'gift' && aimable(a));
+    const spares = own.some(a => (a.effects || []).some(e => e.kind === 'giftGate' && e.notPromised));
+    return buys || spares ? [...recipients].sort((a, b) => (state[zoneKey(a, 'Life')] || 0) - (state[zoneKey(b, 'Life')] || 0))[0] : false;
+  }
   const promised = { ...card, giftPromised: recipients[0] };
   const lowestLife = seats => [...seats].sort((a, b) => (state[zoneKey(a, 'Life')] || 0) - (state[zoneKey(b, 'Life')] || 0))[0];
   const candidatesFor = spec => spec && (!spec.zone || spec.zone === 'battlefield')

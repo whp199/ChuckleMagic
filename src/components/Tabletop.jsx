@@ -122,7 +122,7 @@ import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCos
 import { pushPaidSpellToStack } from '../engine/castPayment';
 import { tokenCopySpec } from '../engine/tokens';
 import { nextAsEntersChoice } from '../engine/asEnters';
-import { giftOf, giftRecipients, giftDescription } from '../engine/gift';
+import { giftOf, giftRecipients, giftDescription, isPermanentGiftCard } from '../engine/gift';
 import { pruneUnspentTaps } from '../engine/tapPlan';
 import { attackWantsCombat } from '../engine/attackTiming';
 import AttackTargetModal from './AttackTargetModal';
@@ -13783,7 +13783,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               <strong style={{ color: '#38bdf8' }}>Gift {giftChoice.gift.label}</strong> — you may promise an opponent a gift as you cast this.
-              If you do, they {giftDescription(giftChoice.gift)} before the spell's other effects, and the spell's promised text applies.
+              {/* EDHREC cluster 240 — a permanent's gift arrives as it enters. */}
+              If you do, they {giftDescription(giftChoice.gift)} {isPermanentGiftCard(giftChoice.card) ? 'when it enters, and its promised text applies' : "before the spell's other effects, and the spell's promised text applies"}.
             </div>
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
               {giftChoice.recipients.map(seat => (

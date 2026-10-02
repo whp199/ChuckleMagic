@@ -452,7 +452,12 @@ const classify = (card, engine) => {
     if (!ability?.effects?.some(e => e.kind === 'giftGate')) return true;
     const promised = count(engine.gift.resolveGiftGates(ability, true));
     if (promised === 0) return false;
-    return ability.effects.every(e => e.kind !== 'giftGate' || e.instead) || promised > count(engine.gift.resolveGiftGates(ability, false));
+    // EDHREC cluster 240 — an unpromised gate ("If the gift wasn't promised")
+    // must add to the unpromised form, a promised one to the promised form.
+    const gates = ability.effects.filter(e => e.kind === 'giftGate');
+    const unpromised = count(engine.gift.resolveGiftGates(ability, false));
+    return gates.every(e => e.instead) || ((!gates.some(e => !e.instead && !e.notPromised) || promised > unpromised) &&
+      (!gates.some(e => e.notPromised) || unpromised > promised));
   };
   const emits = (ability) => giftHonest(ability, emitCount) && emitCount(ability) > 0;
   const emitCount = (ability) => {
@@ -1076,7 +1081,12 @@ const classifyFaceAbilities = (card, engine) => {
     if (!ability?.effects?.some(e => e.kind === 'giftGate')) return true;
     const promised = count(engine.gift.resolveGiftGates(ability, true));
     if (promised === 0) return false;
-    return ability.effects.every(e => e.kind !== 'giftGate' || e.instead) || promised > count(engine.gift.resolveGiftGates(ability, false));
+    // EDHREC cluster 240 — an unpromised gate ("If the gift wasn't promised")
+    // must add to the unpromised form, a promised one to the promised form.
+    const gates = ability.effects.filter(e => e.kind === 'giftGate');
+    const unpromised = count(engine.gift.resolveGiftGates(ability, false));
+    return gates.every(e => e.instead) || ((!gates.some(e => !e.instead && !e.notPromised) || promised > unpromised) &&
+      (!gates.some(e => e.notPromised) || unpromised > promised));
   };
   const emits = (ability) => giftHonest(ability, emitCount) && emitCount(ability) > 0;
   const emitCount = (ability) => {

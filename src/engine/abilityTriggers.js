@@ -466,6 +466,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const chosen = ctx.chosenId ?? ctx.payload?.chosenId ?? null;
     return !!chosen && chosen !== ctx.sourceCard?.instanceId;
   }
+  // EDHREC cluster 240 — a permanent's gift: the cast's promise on the entering object.
+  if(ability.interveningIf.kind==='giftPromised')return !!(ctx.subject||ctx.sourceCard)?.giftPromised;
   // EDHREC cluster 239 — Evercoat Ursine: "if there are cards exiled with it".
   if(ability.interveningIf.kind==='hiddenCardsExist')return hiddenCardsOf(ctx.state,(sourceForCondition(ctx)||ctx.sourceCard)?.instanceId).length>0;
   if(ability.interveningIf.kind==='echo')return (ctx.sourceCard?.controlledSinceUpkeep??0)>=(ctx.state?.upkeepsBegun?.[ctx.controller]||1)-1;
@@ -1147,72 +1149,83 @@ export const tokenSilencesTriggers = (card, eventType, ctx = {}) => {
  * array when nothing matched or nothing was readable. An empty result is the
  * signal for events.js to fall through to the stack-trigger/enactor rung.
  */
+/**
+ * EDHREC cluster 240 — the STRUCTURAL refusals of the inline rung, shared
+ * with the event bus: an ability that can only resolve from the stack (a
+ * choice, a target, a decision, a may, an unread sentence). One answer, so
+ * the bus's "stack every sibling" check and the rung cannot drift.
+ */
+export const inlineRefused = (ability) => {
+  // 0.4.3 Z5 — an ability carrying a CHOICE is not resolvable here. This
+  // rung applies mutations inline, with no way to ask anybody anything, so
+  // emitting the rest of the ability would silently resolve everything
+  // except the decision. Returning nothing sends the whole trigger to the
+  // STACK (events.js), where the request channel exists. Same rule as the
+  // search and reorder atoms, in the one rung that had no way to express it.
+  if ((ability.effects || []).some(e => e.kind === 'chooseOne')) return true;
+  // 0.6.0 E7 — a TARGETED atom cannot be resolved inline either: nothing
+  // here can ask for the target. The trigger stacks, the click flow (or
+  // the AI's pick) supplies targetCardId, and resolution.js's trigger
+  // rung emits with it.
+  if (hasTargetedEffect(ability)) return true;
+  // 0.6.0 E8/E7b/E8c — decisions the resolution rungs own: pay-gates
+  // (Mirrorworks), the opponent's keep-sacrifice (Archfiend), any-target
+  // damage (Terror of the Peaks), player targets (Bloodgift Demon), the
+  // hand peek-and-pick (Oildeep Gearhulk) and the punisher pair
+  // (Combustible Gearhulk).
+  if ((ability.effects || []).some(e =>
+    e.kind === 'payGate' || e.kind === 'ifYouDo' || e.kind === 'keepSacrifice' ||
+    // EDHREC cluster 140 — the resolution-time sacrifice gate.
+    e.kind === 'sacrificeGate' ||
+    // Deck D — the upkeep ransom (Piru): the rung asks, or pays and keeps.
+    e.kind === 'sacrificeUnlessPay' ||
+    e.kind === 'damageSubjectPower' || e.kind === 'targetPlayerDrawLose' ||
+    e.kind === 'lookTargetHand' || e.kind === 'pickFromHand' || e.kind === 'discardChosen' ||
+    e.kind === 'punisherDraw' || e.kind === 'ifTheyDont' || e.kind === 'millSetDamage' ||
+    e.kind === 'choosePerOpponent' || e.kind === 'destroyChosenRandom' ||
+    e.kind === 'destroyPerPlayer' || e.kind === 'ownCasualtyCounters' ||
+    e.kind === 'searchTwoSplit' || e.kind === 'revealChosen' ||
+    e.kind === 'opponentChoosesOne' || e.kind === 'splitChosenHandGrave' ||
+    e.kind === 'putLandFromHand' || e.kind === 'drawAndRepeat' ||
+    e.kind === 'villainousChoice' || e.kind === 'putFromHand' ||
+    e.kind === 'gyExileGate' || e.kind === 'whenYouDo' || e.kind === 'gyToTop' ||
+    e.kind === 'gyToHandLesser' ||
+    e.kind === 'exileTopTargetX' || e.kind === 'exileTopDamageX' ||
+    e.kind === 'exileTopSubjectPower' || e.kind === 'castExiledUnboundedAnyType' ||
+    e.kind === 'castExiledFreeX' ||
+    // 0.8.4 S16 — copying a spell (Reflections of Littjara's "copy that
+    // spell"): the spell is read off the cast event's stack id and "you may
+    // choose new targets" is the copier's decision, both of which only the
+    // copy rung on the stack can serve. The targeted form is already refused
+    // above by hasTargetedEffect.
+    e.kind === 'copySpell')) return true;
+  // 0.7.3 S7 — an OPTIONAL atom is a DECISION (CR 603.3c: "may" is the
+  // controller's choice), and this rung applies mutations inline with no
+  // way to ask anybody anything — the same sentence the Z5 comment above
+  // opens with. The parser has tagged `optional` since 0.3.3 U4; nothing
+  // ever read it, so every compiled may took itself: Frilled Mystic
+  // auto-countered, Vrondiss auto-damaged its own creature, and eleven
+  // beneficial mays could never be declined. Refusing sends the whole
+  // trigger to the STACK, where the may-gate rung asks the player or
+  // answers for the AI.
+  if ((ability.effects || []).some(e => e.optional)) return true;
+  // (E9b's partial-trio hazard is closed at PARSE time — a partial or
+  // optional trio re-reads as unparsed, refused by the guard below.)
+  // 0.6.0 E5 — rule 9 at the trigger level: an ability with ANY unreadable
+  // effect refuses WHOLE. Latent until the mill verb existed: Cemetery
+  // Tampering's "you may mill three cards. Then if there are twenty or
+  // more cards in your graveyard, you may play the exiled card…" would
+  // have milled the three and silently dropped the entire payoff — the
+  // half-resolution the ladder exists to prevent. An unparsed sibling
+  // sends the whole trigger to the stack, where the enactor reads all of it.
+  if ((ability.effects || []).some(e => e.kind === 'unparsed')) return true;
+  return false;
+};
+
 export const compiledTriggerMutations = (card, eventType, ctx = {}) => {
   const out = [];
   (ctx.stackedAbility?[ctx.stackedAbility]:matchTriggeredAbilities(card, eventType, ctx)).forEach(ability => {
-    // 0.4.3 Z5 — an ability carrying a CHOICE is not resolvable here. This
-    // rung applies mutations inline, with no way to ask anybody anything, so
-    // emitting the rest of the ability would silently resolve everything
-    // except the decision. Returning nothing sends the whole trigger to the
-    // STACK (events.js), where the request channel exists. Same rule as the
-    // search and reorder atoms, in the one rung that had no way to express it.
-    if ((ability.effects || []).some(e => e.kind === 'chooseOne')) return;
-    // 0.6.0 E7 — a TARGETED atom cannot be resolved inline either: nothing
-    // here can ask for the target. The trigger stacks, the click flow (or
-    // the AI's pick) supplies targetCardId, and resolution.js's trigger
-    // rung emits with it.
-    if (hasTargetedEffect(ability)) return;
-    // 0.6.0 E8/E7b/E8c — decisions the resolution rungs own: pay-gates
-    // (Mirrorworks), the opponent's keep-sacrifice (Archfiend), any-target
-    // damage (Terror of the Peaks), player targets (Bloodgift Demon), the
-    // hand peek-and-pick (Oildeep Gearhulk) and the punisher pair
-    // (Combustible Gearhulk).
-    if ((ability.effects || []).some(e =>
-      e.kind === 'payGate' || e.kind === 'ifYouDo' || e.kind === 'keepSacrifice' ||
-      // EDHREC cluster 140 — the resolution-time sacrifice gate.
-      e.kind === 'sacrificeGate' ||
-      // Deck D — the upkeep ransom (Piru): the rung asks, or pays and keeps.
-      e.kind === 'sacrificeUnlessPay' ||
-      e.kind === 'damageSubjectPower' || e.kind === 'targetPlayerDrawLose' ||
-      e.kind === 'lookTargetHand' || e.kind === 'pickFromHand' || e.kind === 'discardChosen' ||
-      e.kind === 'punisherDraw' || e.kind === 'ifTheyDont' || e.kind === 'millSetDamage' ||
-      e.kind === 'choosePerOpponent' || e.kind === 'destroyChosenRandom' ||
-      e.kind === 'destroyPerPlayer' || e.kind === 'ownCasualtyCounters' ||
-      e.kind === 'searchTwoSplit' || e.kind === 'revealChosen' ||
-      e.kind === 'opponentChoosesOne' || e.kind === 'splitChosenHandGrave' ||
-      e.kind === 'putLandFromHand' || e.kind === 'drawAndRepeat' ||
-      e.kind === 'villainousChoice' || e.kind === 'putFromHand' ||
-      e.kind === 'gyExileGate' || e.kind === 'whenYouDo' || e.kind === 'gyToTop' ||
-      e.kind === 'gyToHandLesser' ||
-      e.kind === 'exileTopTargetX' || e.kind === 'exileTopDamageX' ||
-      e.kind === 'exileTopSubjectPower' || e.kind === 'castExiledUnboundedAnyType' ||
-      e.kind === 'castExiledFreeX' ||
-      // 0.8.4 S16 — copying a spell (Reflections of Littjara's "copy that
-      // spell"): the spell is read off the cast event's stack id and "you may
-      // choose new targets" is the copier's decision, both of which only the
-      // copy rung on the stack can serve. The targeted form is already refused
-      // above by hasTargetedEffect.
-      e.kind === 'copySpell')) return;
-    // 0.7.3 S7 — an OPTIONAL atom is a DECISION (CR 603.3c: "may" is the
-    // controller's choice), and this rung applies mutations inline with no
-    // way to ask anybody anything — the same sentence the Z5 comment above
-    // opens with. The parser has tagged `optional` since 0.3.3 U4; nothing
-    // ever read it, so every compiled may took itself: Frilled Mystic
-    // auto-countered, Vrondiss auto-damaged its own creature, and eleven
-    // beneficial mays could never be declined. Refusing sends the whole
-    // trigger to the STACK, where the may-gate rung asks the player or
-    // answers for the AI.
-    if ((ability.effects || []).some(e => e.optional)) return;
-    // (E9b's partial-trio hazard is closed at PARSE time — a partial or
-    // optional trio re-reads as unparsed, refused by the guard below.)
-    // 0.6.0 E5 — rule 9 at the trigger level: an ability with ANY unreadable
-    // effect refuses WHOLE. Latent until the mill verb existed: Cemetery
-    // Tampering's "you may mill three cards. Then if there are twenty or
-    // more cards in your graveyard, you may play the exiled card…" would
-    // have milled the three and silently dropped the entire payoff — the
-    // half-resolution the ladder exists to prevent. An unparsed sibling
-    // sends the whole trigger to the stack, where the enactor reads all of it.
-    if ((ability.effects || []).some(e => e.kind === 'unparsed')) return;
+    if (inlineRefused(ability)) return;
     const muts = toMutations(ability, {
       controller: ctx.controller,
       sourceCard: card,
