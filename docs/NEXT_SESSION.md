@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.55.0: cluster 259 — assist and cipher
+(2026-10-02).** [The milestone](milestones/edhrec-assist-cipher-259.md):
+assist is read as a way to pay that no one is asked about (every other
+player is an opponent, and no engine seat helps one), and "your team" is
+you. Cipher (`engine/cipher.js`) exiles the resolving card encoded on a
+creature its controller controls — the human picks or declines, an engine
+seat picks its likeliest attacker — and that creature's combat damage to a
+player lets its controller cast a free copy through the resolution-cast
+window. Hands of Binding's "That creature doesn't untap" is read. 12 of 16
+assist (4 before) and 11 of 15 cipher (3) cards execute. 14,250 passing
+tests plus one expected failure across 816 files; the new browser drive
+(`drive-keywords-259-263.mjs`) and a four-seat Practice game (91 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 260.
+
 **Release 0.55.0 — Clashes and Convergence (2026-10-02).** [The release
 notes](milestones/clashes-and-convergence-0550.md): clusters 254 (afterlife,
 surge and spectacle), 255 (converge and ingest), 256 (clash), 257 (escalate

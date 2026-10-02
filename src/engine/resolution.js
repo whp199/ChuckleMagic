@@ -3100,6 +3100,22 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const opened = beginImprintCopyCast(state, item, ctx);
     return { handled: true, state: opened.window && seatIsAi(opened.state, controller) ? resolveAutomaticCastChoice(opened.state, ctx) : opened.state };
   }
+  // EDHREC cluster 259 — cipher's trigger (engine/cipher.js): a copy of the
+  // encoded card, cast for free through the resolution-cast window, as
+  // Isochron Scepter's copy is.
+  if (card.isTrigger && card.cipherCast) {
+    const encoded = seatsOf(state).flatMap(seat => state[zoneKey(seat, 'Exile')] || []).find(c => c.instanceId === card.cipherCast.cardId);
+    const host = card.originalCard?.name || 'The creature';
+    if (!encoded) return { handled: true, state: applyMutations({ ...popStack(state), logHistory: [...state.logHistory,
+      `[Cipher] "${host}": "${card.cipherCast.name}" is no longer exiled — there is nothing to copy.`] }, [], controller, { ...ctx, resolvingCard: card }) };
+    const copy = { ...encoded, instanceId: generateInstanceId('card_copy'), owner: controller, isCopy: true };
+    delete copy.encodedOn; delete copy.castPermission;
+    const key = zoneKey(controller, 'Exile');
+    const next = { ...state, [key]: [...(state[key] || []), copy],
+      logHistory: [...state.logHistory, `[Cipher] "${host}": ${labelFor(controller)} may cast a copy of "${encoded.name}" without paying its mana cost.`] };
+    const opened = beginExiledResolutionCast(next, item, [copy], { cleanup: 'removeCopies' });
+    return { handled: true, state: seatIsAi(opened, controller) ? resolveAutomaticCastChoice(opened, ctx) : opened };
+  }
 
   if (card.isTrigger && card.monarchAction) {
     const { kind, targetSeat } = card.monarchAction;

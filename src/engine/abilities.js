@@ -4449,7 +4449,8 @@ const EFFECT_TEMPLATES = [
     // EDHREC cluster 167 — the singular (Junk Winder: "tap target nonland
     // permanent an opponent controls. It doesn't untap during its
     // controller's next untap step"), folded onto the tap the same way.
-    re: /^it doesn'?[\u2019]?t untap during its controller['\u2019]?s next untap step\.?$/i,
+    // EDHREC cluster 259 — and "That creature doesn't untap …" (Hands of Binding).
+    re: /^(?:it|that creature) doesn'?[\u2019]?t untap during its controller['\u2019]?s next untap step\.?$/i,
     build: () => ({ kind: 'skipNextUntap' })
   },
   // 0.8.0 S11 — "Untap another target permanent" (Kiora's Follower): "another"
@@ -9897,6 +9898,10 @@ const withConditionBranches = (ability, branched, clause) => {
 };
 
 const classifyClause = (clause, card, index) => {
+  // EDHREC cluster 259 — Battlebond's "your team": a Commander game has no
+  // teams, so the creatures your team controls are the ones you control.
+  if (/\byour team controls\b/i.test(String(clause || '')))
+    return classifyClause(String(clause).replace(/\byour team controls\b/gi, 'you control'), card, index);
   // EDHREC cluster 255 — "Converge — <instruction>" on a spell or a static: an
   // ability word with no rules meaning, so the instruction is read without it
   // (a trigger's is stripped below, as every ability word is).
@@ -10204,6 +10209,12 @@ const classifyClause = (clause, card, index) => {
   if(isSurgeLine(clause))return {...base,kind:'property',property:'surge',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 258 — "Awaken N—{cost}": a way to cast, with its land (engine/awaken.js).
   if(isAwakenLine(clause))return {...base,kind:'property',property:'awaken',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 259 — "Cipher": the spell card's encoding as it resolves (engine/cipher.js).
+  if(/^cipher\.?$/i.test(String(clause).trim()))return {...base,kind:'property',property:'cipher',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 259 — "Assist": another player MAY pay generic mana for the
+  // caster (CR 702.132a). In a Commander game every other player is an
+  // opponent and no engine seat helps an opponent, so the caster pays it all.
+  if(/^assist\.?$/i.test(String(clause).trim()))return {...base,kind:'property',property:'assist',costs:[],effects:[],confidence:'exact'};
   if(isSpectacleLine(clause))return {...base,kind:'property',property:'spectacle',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 242 — "Mayhem {cost}": a graveyard cast on the turn it was
   // discarded (graveyardCastOptions), the flashback shape; a land's bare

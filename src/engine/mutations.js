@@ -3,6 +3,7 @@ import {KEYWORD_COUNTERS} from './counterKeywords';
 import {entryRiotCount,entryChoiceOf,humanEntryChoice} from './riot';
 import {printedTribute,tributeChoiceOf,tributeChoices,tributePays} from './tribute';
 import {awakenOf,awakenLandNow} from './awaken';
+import {printedCipher,cipherHostCandidates,bestCipherHost,encodeOn} from './cipher';
 import {riotChoices,riotAnswerCount,printedUnleash,UNLEASH_CHOICES} from './riotShape';
 import {chosenTypeEntryCounterOf} from './counterAnthemShape';
 export {chosenTypeEntryCounterOf} from './counterAnthemShape';
@@ -6862,7 +6863,25 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
     // departure's own exiles fire none.
     const owner = ownerOf(resolvingCard, controller);
     const caster = asSeat(controller, 'player');
-    if (isEliminated(updated, owner)) {
+    // EDHREC cluster 259 — cipher (engine/cipher.js): the card may be exiled
+    // encoded on a creature its controller controls instead.
+    const cipherStatics = printedCipher(resolvingCard) && !ctx.fizzled && !isPermanentCard(resolvingCard) &&
+      !isEliminated(updated, owner) && !isEliminated(updated, caster) && !ctx.exileOnResolve && !ctx.rebound && !castExileFor(resolvingCard) ? computeStatics(updated) : null;
+    const cipherTypeLine = c => effectiveTypeLine(c, cipherStatics);
+    const cipherHosts = cipherStatics ? cipherHostCandidates(updated, caster, cipherTypeLine) : [];
+    if (cipherHosts.length && seatIsHuman(updated, caster)) {
+      // Asked: the card waits with the question and goes where the answer says.
+      updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'cards', cards: cipherHosts, min: 0, max: 1,
+        controller: caster, who: caster, audience: caster, sourceCardName: resolvingCard.name, choiceLabel: 'encode on a creature',
+        prompt: `Cipher: you may exile "${resolvingCard.name}" encoded on a creature you control. Whenever that creature deals combat damage to a player, you may cast a copy of it without paying its mana cost.`,
+        resumeKey: 'cipherEncode', remainingSeats: [], answers: [], payload: { card: restoreCastFace(resolvingCard), controller: caster, owner } };
+      logs.push(`"${resolvingCard.name}" resolves; ${labelFor(caster)} may encode it on a creature.`);
+    } else if (cipherHosts.length) {
+      const host = bestCipherHost(updated, caster, cipherTypeLine, c => effectiveStats(updated, c).power);
+      const exKey = zoneKey(owner, 'Exile');
+      updated[exKey] = [...(updated[exKey] || []), encodeOn(restoreCastFace(resolvingCard), host)];
+      logs.push(`[Cipher] "${resolvingCard.name}" resolves and is exiled encoded on "${host.name}".`);
+    } else if (isEliminated(updated, owner)) {
       logs.push(`"${resolvingCard.name}" leaves the game with ${labelFor(owner)} — it is put nowhere.`);
     } else if (isEliminated(updated, caster)) {
       const exKey = zoneKey(owner, 'Exile');
@@ -7234,6 +7253,19 @@ registerResumer('ringBearer', (request, ctx) => ({decide:()=>[], settle:(state, 
 }}));
 // EDHREC cluster 256 — a human's clash card: kept on top, or put on the
 // bottom if it is still the top card; then what the effect does next.
+// EDHREC cluster 259 — cipher's encoding: the creature the human picked, or
+// none (the card goes to its owner's graveyard, as it would have).
+registerResumer('cipherEncode', (request, ctx) => ({ decide: () => null, settle: (state, answers) => {
+  const { card, controller: seat, owner } = request.payload || {};
+  if (!card) return state;
+  const id = answers.at(-1)?.answer?.[0] || null;
+  const host = id && (state[zoneKey(seat, 'Battlefield')] || []).find(c => c.instanceId === id && !c.phasedOut);
+  const key = zoneKey(owner, host ? 'Exile' : 'Graveyard');
+  const next = { ...state, [key]: [...(state[key] || []), host ? encodeOn(card, host) : card],
+    logHistory: [...(state.logHistory || []), host ? `[Cipher] "${card.name}" is exiled encoded on "${host.name}".` : `"${card.name}" is not encoded and moves to Graveyard.`] };
+  return applyMutations(next, [], seat, { ...ctx, resolvingCard: null });
+} }));
+
 registerResumer('clash', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
   const data = request.payload, seat = request.controller, key = zoneKey(seat, 'Library'), lib = state[key] || [];
   const bottom = answers.at(-1)?.answer === 1 && lib[0]?.instanceId === data.cardId;
