@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.56.0 — Robots and Recursion (2026-10-02).** [The release
+notes](milestones/robots-and-recursion-0560.md): clusters 259 (assist and
+cipher), 260 (More Than Meets the Eye, living metal and convert), 261
+(graveyard cast permissions), 262 (any-color mana and casting from the top)
+and 263 (attachments and Yawgmoth's Will). Validation: 14,282 passing tests
+plus one expected failure across 820 files. All five browser flows pass; every
+cluster's four-seat Practice game passed with zero stalls or validator
+refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. All four coverage comparisons have no card or
+ability regressions. The fixed top 1,000 has 989/1,000 executable buckets and
+1,811/1,822 served rows; the top 3,000 has 2,683/3,000 and 5,281/5,907; the
+presets 546/553 and 986/993; the supplied corpus 298/310 and 548/584.
+Publication status is in release/STATUS-0.56.0.md. Next: clusters 264–268
+toward 0.57.0.
+
 **Development checkpoint after 0.55.0: cluster 263 — attachments and
 Yawgmoth's Will (2026-10-02).** [The
 milestone](milestones/edhrec-attach-and-will-263.md): "Attach target Aura

@@ -1,13 +1,14 @@
 # EDHREC gap audit
 
-The latest [0.55.0 audit](milestones/clashes-and-convergence-0550.md)
-covers clusters 254–258: afterlife, surge and spectacle, converge and
-ingest, clash, escalate and tribute, and awaken. The fixed top 1,000 has
-1,811/1,822 served rows and 989/1,000 executable buckets; ten cards still
-have unserved rows. The historical inventory below is the cluster 148
-checkpoint; use a fresh coverage report to select the next batch, 259–263.
-Of the whole-pool keyword survey, mutate, craft, cipher, living metal,
-splice and assist remain; the other batches come from the top-3,000 and
+The latest [0.56.0 audit](milestones/robots-and-recursion-0560.md)
+covers clusters 259–263: assist and cipher, the Transformers' More Than
+Meets the Eye, living metal and convert, graveyard cast permissions,
+any-color mana and casting from the top, and attachments and Yawgmoth's
+Will. The fixed top 1,000 has 1,811/1,822 served rows and 989/1,000
+executable buckets; ten cards still have unserved rows. The historical
+inventory below is the cluster 148 checkpoint; use a fresh coverage report
+to select the next batch, 264–268. Of the whole-pool keyword survey, mutate,
+craft and splice remain; the other batches come from the top-3,000 and
 top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
