@@ -4292,7 +4292,11 @@ const EFFECT_TEMPLATES = [
     // EDHREC cluster 135 — "another target" (Aether Channeler): the source is
     // excluded by triggerTargetSpec, the Brash Taunter precedent.
     re: /^return (up to one )?(another )?target (.+?) to (?:its|their) owner'?s? hand/i,
-    build: (m) => ({ kind: 'bounce', target: `${m[2] ? 'another ' : ''}${m[3].trim()}`, ...(m[1] ? { targetMin: 0 } : {}) })
+    // EDHREC cluster 256 — "target creature card from a graveyard" is no
+    // permanent to bounce (Revive the Fallen): refused rather than aimed at
+    // the battlefield.
+    build: (m) => /\bcards?\b[^]*\bgraveyards?\b/i.test(m[3]) ? { kind: 'unparsed' }
+      : ({ kind: 'bounce', target: `${m[2] ? 'another ' : ''}${m[3].trim()}`, ...(m[1] ? { targetMin: 0 } : {}) })
   },
   // EDHREC cluster 249 — Merfolk Cave-Diver: "this creature gets +1/+0 until
   // end of turn and can't be blocked this turn".
@@ -4362,6 +4366,24 @@ const EFFECT_TEMPLATES = [
     re: /^each creature (you control )?with an? ([\w+/-]+) counter on it gains (.+?) until end of turn\.?$/i,
     build: (m) => { const parsed = parseKeywordList(m[3]); return parsed ? { kind: 'massGrant', keywords: parsed.keywords, protection: parsed.protection,
       filter: null, scope: 'creature', withCounter: m[2].toLowerCase(), ...(m[1] ? {} : { audience: 'all' }) } : { kind: 'unparsed' }; }
+  },
+  // EDHREC cluster 256 — clash (engine/clash.js): "Clash with an opponent"
+  // and "clash with defending player" (Marvo); "you may clash" is taken.
+  {
+    re: /^(?:you may )?clash with (an opponent|defending player)\.?$/i,
+    build: (m) => ({ kind: 'clash', ...(/defending/i.test(m[1]) ? { defending: true } : {}) })
+  },
+  // "If you win, <instruction>": the clash just resolved (`lastClash`).
+  {
+    re: /^if you win, (.+?)\.?$/i,
+    build: (m) => { const then = parseSentence(m[1].trim(), 1); return then.length && !then.some(a => a.kind === 'unparsed')
+      ? { kind: 'conditional', condition: { kind: 'wonClash' }, then, live: true } : { kind: 'unparsed' }; }
+  },
+  // "return <its own name> to its owner's hand" — a clash spell's win (Research
+  // the Deep), or the permanent's own (abilities.js returnSelfToHand's shape).
+  {
+    re: /^return ([A-Z][\w' ,-]*?) to its owner'?s hand\.?$/,
+    build: (m) => ({ kind: 'returnNamedSelf', on: m[1].trim() })
   },
   // EDHREC cluster 245 — "put target nonland permanent on top of its owner's
   // library" (Lashweed Lurker's cast trigger), and "on the bottom": the
@@ -7004,6 +7026,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'altCostPaid') return `its ${condition.cost} cost was paid`;
   if (condition.kind === 'emergePaid') return "this creature's emerge cost was paid";
   if (condition.kind === 'altKeywordPaid') return `its ${condition.keyword} cost was paid`;
+  if (condition.kind === 'wonClash') return 'you won the clash';
   if (condition.kind === 'creatureDiedThisTurn') return 'another creature died this turn';
   if (condition.kind === 'yourMainPhase') return "it's your main phase";
   if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
@@ -7149,6 +7172,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'emergePaid') return !!sourceCard?.emerged;
   // EDHREC cluster 246 — prowl's and freerunning's riders, and the turn's deaths.
   // EDHREC cluster 254 — and surge's and spectacle's.
+  // EDHREC cluster 256 — "If you win" a clash: the clash this controller just made.
+  if (condition.kind === 'wonClash') return state?.lastClash?.controller === asSeat(controller, 'ai') && !!state.lastClash.won;
   if (condition.kind === 'altKeywordPaid') return condition.keyword === 'prowl' ? !!sourceCard?.prowled : condition.keyword === 'freerunning' ? !!sourceCard?.freerun
     : condition.keyword === 'surge' ? !!sourceCard?.surged : !!sourceCard?.spectacled;
   if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0;
@@ -18569,6 +18594,19 @@ export const toMutations = (ability, ctx = {}) => {
       case 'becomeMonarch':
         out.push({ type: 'BECOME_MONARCH', controller });
         break;
+      // EDHREC cluster 256 — clash: one CLASH (its opponent the defending
+      // player when the text names it), and a named self-return.
+      case 'clash':
+        if (state) out.push({ type: 'CLASH', controller: asSeat(controller, 'ai'), ...(e.defending && (ctx.defender ?? ctx.payload?.defender) ? { opponent: ctx.defender ?? ctx.payload?.defender } : {}), sourceName: sourceCard?.name });
+        break;
+      case 'returnNamedSelf': {
+        if (!sourceCard?.instanceId || !namesCard(e.on, sourceCard)) break;
+        // A spell resolving (the disposal reads the mark for this card only).
+        if (/\b(?:instant|sorcery)\b/i.test(sourceCard.typeLine || '') && !(state && findPermanent(state, sourceCard.instanceId)))
+          out.push({ type: 'RETURN_RESOLVING_SPELL_TO_HAND', cardId: sourceCard.instanceId });
+        else if (state && findPermanent(state, sourceCard.instanceId)) out.push({ type: 'MOVE_CARD', cardId: sourceCard.instanceId, to: 'hand' });
+        break;
+      }
       // EDHREC cluster 255 — ingest: the damaged player exiles their top card.
       case 'ingestExile': {
         const seat = ctx.defender ?? ctx.damaged ?? null;

@@ -19,6 +19,7 @@ import {answerAiDrawPark} from './drawResolution';
 import {isDrawParkKey,isInstructionParkKey} from './resumers';
 import {lookData,lookChoice,aiLookOrder,commitLookOrder} from './lookTop';
 import {exploreAiOrder} from './explore';
+import {clashOpponentOf,clashValueOf,clashKeepsOnTop} from './clash';
 import {bloodthirstCounters} from './bloodthirst';
 import {bolsterCandidates,bestBolsterTarget} from './bolster';
 import './lookResolution';
@@ -5175,6 +5176,46 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
           break;
         }
+        // EDHREC cluster 256 — clash (engine/clash.js): both top cards revealed,
+        // the controller wins with the higher mana value, each player keeps or
+        // bottoms their card (a human is asked; the rest of the batch waits),
+        // and `lastClash` is what "If you win" reads.
+        case 'CLASH': {
+          const me=asSeat(mut.controller||controller,'ai'),name=mut.sourceName||resolvingCard?.name||'Clash';
+          if(!liveSeats(updated).includes(me))break;
+          const foe=clashOpponentOf(updated,me,mut.opponent||null);
+          if(!foe){updated.lastClash={controller:me,won:false};logs.push(`[Clash] "${name}": ${labelFor(me)} has no opponent to clash with.`);break;}
+          const mine=(updated[zoneKey(me,'Library')]||[])[0]||null,theirs=(updated[zoneKey(foe,'Library')]||[])[0]||null;
+          const won=!!mine&&clashValueOf(mine)>clashValueOf(theirs);
+          const shown=c=>c?`"${c.name}" (mana value ${clashValueOf(c)})`:'nothing';
+          logs.push(`[Clash] "${name}": ${labelFor(me)} clashes with ${labelFor(foe)} — ${labelFor(me)} reveals ${shown(mine)}, ${labelFor(foe)} reveals ${shown(theirs)}. ${won?`${labelFor(me)} wins the clash.`:`${labelFor(me)} doesn't win.`}`);
+          updated.lastClash={controller:me,opponent:foe,won,turn:turnOrdinal(updated)};
+          const revealed=[[me,mine],[foe,theirs]].filter(([,c])=>c);
+          for(const [seat,c] of revealed.filter(([s])=>!seatIsHuman(updated,s))){
+            const key=zoneKey(seat,'Library');
+            if(clashKeepsOnTop(updated,seat,c)){logs.push(`[Clash] ${labelFor(seat)} keeps "${c.name}" on top of their library.`);continue;}
+            updated[key]=[...(updated[key]||[]).filter(x=>x.instanceId!==c.instanceId),c];
+            logs.push(`[Clash] ${labelFor(seat)} puts "${c.name}" on the bottom of their library.`);
+          }
+          if(won){
+            const fired=emitEvent({...updated,logHistory:logs.splice(0)},{type:'clashWon',controller:me,subject:null},{...ctx,deferTriggerAnnouncement:true});
+            logs.push(...fired.state.logHistory);updated={...fired.state,logHistory:[]};
+          }
+          const ask=revealed.find(([s])=>seatIsHuman(updated,s));
+          if(ask&&!updated.pendingResolutionChoice&&!updated.pendingCardPick&&!updated.pendingAsEntersChoice){
+            const [seat,c]=ask;
+            updated.pendingResolutionChoice={type:'resolutionChoice',kind:'options',controller:seat,who:seat,audience:seat,sourceCardName:name,
+              choiceLabel:'Clash',choiceNote:`Clash: keep "${c.name}" on top of your library, or put it on the bottom?`,
+              labels:['Keep it on top','Put it on the bottom'],min:1,max:1,resumeKey:'clash',remainingSeats:[],answers:[],
+              payload:{seat,cardId:c.instanceId,continuations:[],previousStack:state.stack||[],sourceName:name}};
+          }
+          break;
+        }
+        // EDHREC cluster 256 — "return <this spell> to its owner's hand" (a
+        // clash's win): the resolving spell's disposal reads the mark.
+        case 'RETURN_RESOLVING_SPELL_TO_HAND':
+          if(mut.cardId)updated.returnSpellToHand=mut.cardId;
+          break;
         case 'EXPLORE': {
           const side=asSeat(mut.controller||controller,'ai'),libKey=zoneKey(side,'Library');
           const top=(updated[libKey]||[])[0]||null;
@@ -6826,6 +6867,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       updated = fireCardsExiled({ ...updated, logHistory: [] }, owner, ctx);
       logs.push(...(updated.logHistory || []));
       updated = { ...updated, logHistory: [] };
+    } else if (updated.returnSpellToHand === resolvingCard.instanceId && !ctx.fizzled) {
+      // EDHREC cluster 256 — "If you win, return Research the Deep to its owner's hand."
+      const handKey = zoneKey(ownerOf(resolvingCard, controller), 'Hand');
+      updated[handKey] = [...(updated[handKey] || []), restoreCastFace(resolvingCard)];
+      delete updated.returnSpellToHand;
+      logs.push(`"${resolvingCard.name}" resolves and returns to its owner's hand.`);
     } else if (returnsByBuyback(resolvingCard, { fizzled: !!ctx.fizzled })) {
       // EDHREC cluster 214 — buyback: the spell returns to its owner's hand.
       const handKey = zoneKey(ownerOf(resolvingCard, controller), 'Hand');
@@ -7132,6 +7179,16 @@ registerResumer('ringBearer', (request, ctx) => ({decide:()=>[], settle:(state, 
   }
   const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
   const next = applyMutations(state,[{type:'RING_TEMPTS',controller:seat,bearerId:live?ids[0]:null,sourceName:data.sourceName}],seat,deferred);
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 256 — a human's clash card: kept on top, or put on the
+// bottom if it is still the top card; then what the effect does next.
+registerResumer('clash', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const data = request.payload, seat = request.controller, key = zoneKey(seat, 'Library'), lib = state[key] || [];
+  const bottom = answers.at(-1)?.answer === 1 && lib[0]?.instanceId === data.cardId;
+  const next = bottom
+    ? { ...state, [key]: [...lib.slice(1), lib[0]], logHistory: [...state.logHistory, `[Clash] ${labelFor(seat)} puts "${lib[0].name}" on the bottom of their library.`] }
+    : { ...state, logHistory: [...state.logHistory, `[Clash] ${labelFor(seat)} keeps their revealed card on top.`] };
   return finishProliferateChoice(next, request, data, ctx);
 }}));
 // EDHREC cluster 250 — bolster's tie: the chosen creature, still one of the

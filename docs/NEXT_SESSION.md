@@ -5,6 +5,23 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.54.0: cluster 256 — clash
+(2026-10-02).** [The milestone](milestones/edhrec-clash-256.md): a clash
+is one instruction (`engine/clash.js`): the opponent is the one the text
+names, else the next live opponent in turn order; both top cards are
+revealed and logged with their mana values; a human keeps or bottoms
+their card from a prompt the rest of the effect waits on, and an engine
+seat keeps what it could use soon. "If you win, …" is checked as it is
+carried out, after the clash (`lastClash`); a spell that returns itself
+("return Research the Deep to its owner's hand") goes to its owner's hand
+once it resolves; "Whenever you win a clash" triggers (Marvo, Deep
+Operative, which clashes with the defending player). Revive the Fallen's
+graveyard return is refused instead of read as a battlefield bounce. 13 of
+29 clash cards execute (2 before). 14,214 passing tests plus one expected
+failure across 813 files; the browser drive and a four-seat Practice game
+(104 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 257.
+
 **Development checkpoint after 0.54.0: cluster 255 — converge and ingest
 (2026-10-02).** [The milestone](milestones/edhrec-converge-ingest-255.md):
 converge's "the number of colors of mana spent to cast this spell" is an X

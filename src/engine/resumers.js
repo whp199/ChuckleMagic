@@ -30,7 +30,7 @@ export const isDrawParkKey = (key) => key === 'firstDrawReveal' || key === 'empt
 // EDHREC cluster 111 — and the phase-out choice that follows Ripples of Potential's proliferate.
 // EDHREC cluster 131 — and the Ring-bearer choice.
 // EDHREC cluster 250 — and bolster's tie.
-export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'lookOrder' || key === 'libraryDig' || key === 'proliferate' || key === 'phaseOutProliferated' || key === 'ringBearer' || key === 'casualtyReturn' || key === 'bolster';
+export const isInstructionParkKey = key => isDrawParkKey(key) || key === 'lookOrder' || key === 'libraryDig' || key === 'proliferate' || key === 'phaseOutProliferated' || key === 'ringBearer' || key === 'casualtyReturn' || key === 'bolster' || key === 'clash';
 
 /**
  * Register the factory for `key`. `factory(request, ctx) → { decide, settle }`

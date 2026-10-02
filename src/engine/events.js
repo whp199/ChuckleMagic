@@ -1672,6 +1672,16 @@ export const EVENT_CATALOG = {
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} end-step trigger(s) pushed onto the Stack.`
   },
   // EDHREC cluster 215 — "When this creature becomes monstrous": its own trigger.
+  // EDHREC cluster 256 — "Whenever you win a clash" (Marvo, Teller of Tales).
+  clashWon: {
+    mode: 'observed', forceStack: true, checkSubject: false,
+    selfMatches: () => false,
+    observes: (card, side, event, state) => !!event && matchTriggeredAbilities(card, 'clashWon', { controller: side, subjectController: event.controller, subject: null, state, ...event.payload }).length > 0,
+    patterns: [/\bwhenever you win a clash\b/i],
+    idSuffix: '_clash_trigger', stackName: card => `${card.name} Clash Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names) => `[Trigger] A clash is won — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   // EDHREC cluster 253 — "Whenever you exert a creature" (Trueheart Twins).
   exerted: {
     mode: 'observed', forceStack: true, checkSubject: true,

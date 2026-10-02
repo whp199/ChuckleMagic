@@ -1243,6 +1243,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //   EXPLORE            reveals and may open a player REQUEST (the explored card's choice)
       //   BOLSTER            may open a player REQUEST (a tie for the least toughness)
       //   BECOME_RENOWNED    renown's stamp, set by its own combat-damage trigger
+      //   CLASH              reveals two libraries' top cards and may open a player REQUEST
+      //   RETURN_RESOLVING_SPELL_TO_HAND marks the engine's own resolving spell
       //   FINISH_DIG         applies an engine-owned private library choice
       //   GRANT_PERMANENT_ABILITIES carries parsed, timestamped abilities supplied by a resolving engine effect
       //   REVEAL_TOP_ROUTE   same
