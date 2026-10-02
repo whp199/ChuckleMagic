@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster259';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-259-263', fixtures: ['edhrec-assist-cipher-259', 'edhrec-living-metal-260'] });
+const t = await openTable({ scenario: 'keywords-259-263', fixtures: ['edhrec-assist-cipher-259', 'edhrec-living-metal-260', 'edhrec-graveyard-permissions-261'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -47,4 +47,19 @@ try {
   assert.ok(typeLine, 'the Vehicle is on the table');
   await shot('260-converted');
   console.log('PASS 260: Starscream is cast converted from the cast dialog for {2}{B} and enters as Starscream, Seeker Leader.');
+
+  // 261 — Lurrus of the Dream-Den: once during the player's turn, a permanent
+  // spell of mana value 2 or less comes back from the graveyard; a second
+  // one waits for the next turn.
+  await t.load({ hand: [], battlefield: ['Lurrus of the Dream-Den', 'Forest', 'Forest', 'Forest'], graveyard: ['Grizzly Bears', 'Llanowar Elves'], library: Array(8).fill('Island') }, { phase: 'main1' });
+  await t.act("cast('Grizzly Bears')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears return through Lurrus');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === 'Llanowar Elves'), 'the Elves wait');
+  const second = await t.cdp.evaluate("try{window.__chuckle.do.cast('Llanowar Elves');return 'cast';}catch(e){return 'refused';}");
+  await t.sleep(300);
+  s = await t.raw();
+  assert.ok(second === 'refused' || s.playerGraveyard.some(c => c.name === 'Llanowar Elves'), 'Lurrus allows one a turn');
+  await shot('261-lurrus');
+  console.log('PASS 261: Lurrus brings the Grizzly Bears back from the graveyard; the Llanowar Elves wait for the next turn.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

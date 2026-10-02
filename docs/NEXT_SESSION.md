@@ -5,6 +5,22 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.55.0: cluster 261 — graveyard cast
+permissions (2026-10-02).** [The
+milestone](milestones/edhrec-graveyard-permissions-261.md): Muldrotha's,
+Lurrus's, Rivaz's and Exploration Broodship's printed permissions and
+Chainer's turn permission are graveyard cast options for the card's own
+cost (`engine/graveyardPermissions.js`), counted per source per turn on its
+controller's turn (Muldrotha per permanent type; Broodship's land
+sacrifice as an additional cost). The option id is the use key, so it
+reads through mirrored views; the cast spends it (castPayment.js).
+Muldrotha's land is one land a turn from the graveyard on every land-play
+path. Top 3,000 2,678 → 2,681 executable buckets, 5,267 → 5,272 served
+rows. 14,264 passing tests plus one expected failure across 818 files; the
+browser drive and a four-seat Practice game (129 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster
+262.
+
 **Development checkpoint after 0.55.0: cluster 260 — More Than Meets the
 Eye, living metal and convert (2026-10-02).** [The
 milestone](milestones/edhrec-living-metal-260.md): the Transformers' "More

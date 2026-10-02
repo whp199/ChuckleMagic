@@ -24,6 +24,7 @@ import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } 
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { awakenOf, awakenLandCandidates } from '../engine/awaken';
 import { mtmteCostOf } from '../engine/convert';
+import { graveyardLandPermission } from '../engine/graveyardPermissions';
 import { canTarget } from '../engine/targeting';
 import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, grantedKeywordsNow, canActivateSorcerySpeed, formatManaCost } from './rules';
 import { normalizeStep as stepOf, labelOf as stepLabelOf, extraTurnOf } from '../engine/phases';
@@ -899,7 +900,8 @@ ${(() => {
   // Crucible of Worlds). The lands are listed so the model can name them;
   // the validator re-derives the grant from the board.
   // EDHREC cluster 242 — and a land discarded this turn, by its mayhem.
-  const lands = canPlayLandsFromGraveyard(gameState.aiBattlefield) ? (gameState.aiGraveyard || []).filter(hasLandFace)
+  // EDHREC cluster 261 — and Muldrotha's one land a turn.
+  const lands = canPlayLandsFromGraveyard(gameState.aiBattlefield) || graveyardLandPermission(gameState, 'ai') ? (gameState.aiGraveyard || []).filter(hasLandFace)
     : (gameState.aiGraveyard || []).filter(c => mayhemLandPlayable(gameState, c, 'ai'));
   if (lands.length === 0) return '';
   return `

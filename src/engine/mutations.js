@@ -4,6 +4,7 @@ import {entryRiotCount,entryChoiceOf,humanEntryChoice} from './riot';
 import {printedTribute,tributeChoiceOf,tributeChoices,tributePays} from './tribute';
 import {awakenOf,awakenLandNow} from './awaken';
 import {printedCipher,cipherHostCandidates,bestCipherHost,encodeOn} from './cipher';
+import {permissionTurn} from './graveyardPermissions';
 import {riotChoices,riotAnswerCount,printedUnleash,UNLEASH_CHOICES} from './riotShape';
 import {chosenTypeEntryCounterOf} from './counterAnthemShape';
 export {chosenTypeEntryCounterOf} from './counterAnthemShape';
@@ -6021,6 +6022,15 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 261 — the turn's graveyard permission (Chainer): one
+        // creature spell from its controller's graveyard, this turn only.
+        case 'GRANT_GRAVEYARD_PERMISSION': {
+          const seat = asSeat(mut.seat || controller, 'ai');
+          updated.graveyardTurnPermissions = [...(updated.graveyardTurnPermissions || []).filter(g => g.turn === permissionTurn(updated)),
+            { id: generateInstanceId('gy_permission'), seat, turn: permissionTurn(updated), ...(mut.creature ? { creature: true } : {}), sourceName: mut.sourceName }];
+          logs.push(`[Permission] ${labelFor(seat)} may cast ${mut.creature ? 'a creature spell' : 'a spell'} from their graveyard this turn ("${mut.sourceName}").`);
+          break;
+        }
         // EDHREC cluster 258 — awaken (engine/awaken.js): earthbend's
         // becoming with no return, the land an Elemental. Its counters follow.
         case 'AWAKEN': {

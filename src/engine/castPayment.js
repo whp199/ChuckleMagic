@@ -9,6 +9,7 @@ import { lastKnownRecord } from './lastKnown';
 import { emergeSacrificedRecord } from './emerge';
 import { selfFlashClause } from './castingTiming';
 import { isMainPhase } from './phases';
+import { spendGraveyardPermission } from './graveyardPermissions';
 
 export const pushPaidSpellToStack = (state, stackItem, {
   costMutations = [], manaTapPlan = [], lifePaid = 0, ...ctx
@@ -17,6 +18,9 @@ export const pushPaidSpellToStack = (state, stackItem, {
   if(stackItem.card?.graveyardMode){
     const card={...stackItem.card},graveyardMode=card.graveyardMode;delete card.graveyardMode;
     stackItem={...stackItem,card,graveyardMode};
+    // EDHREC cluster 261 — a permission cast spends that permission for the
+    // turn: every other mode is a printed or granted keyword route.
+    if(!/^(?:printed|granted)-/.test(String(graveyardMode)))state=spendGraveyardPermission(state,String(graveyardMode));
   }
   // EDHREC — Necromancy: a cast at a time a sorcery couldn't have been cast
   // (another player's turn, outside a main phase, or with the stack non-empty)

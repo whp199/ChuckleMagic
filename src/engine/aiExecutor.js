@@ -22,6 +22,7 @@ import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } 
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from './surge';
 import { awakenCostOf, awakenLandCandidates, bestAwakenLand } from './awaken';
 import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from './convert';
+import { graveyardLandPermission, spendGraveyardPermission } from './graveyardPermissions';
 import { colorsSpentBy } from './sunburst';
 import { collectEvidenceMutations } from './evidence';
 import { loyaltyXAtom } from './loyaltyX';
@@ -92,7 +93,7 @@ import {collectTappedTriggers,queueTappedTriggers} from './tappedTriggers';
 import { pushPaidSpellToStack } from './castPayment';
 import { afterStackPush } from './priority';
 import { observeTargetEvents } from './targetEvents';
-import { effectiveCost, computeStatics } from './statics';
+import { effectiveCost, computeStatics, hasLostAllAbilities } from './statics';
 import { equipActivationError } from './equipment';
 import { canTarget } from './targeting';
 import { compiledSpellTargetSpec, compiledSpellEffects } from './abilities';
@@ -952,8 +953,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // 0.7.22 ZM — or a land in the AI's graveyard while a permanent grants
       // "you may play lands from your graveyard" (the validator re-derived
       // the grant; it is re-read here at removal all the same).
+      // EDHREC cluster 261 — or Muldrotha's one land a turn (engine/graveyardPermissions.js).
+      const muldrothaLand = !updated.aiHand.some(c => c.instanceId === cardId) && !canPlayLandsFromGraveyard(updated.aiBattlefield)
+        ? graveyardLandPermission(updated, 'ai', source => !hasLostAllAbilities(computeStatics(updated), source)) : null;
       const fromGraveyard = !updated.aiHand.some(c => c.instanceId === cardId) &&
-        canPlayLandsFromGraveyard(updated.aiBattlefield)
+        (canPlayLandsFromGraveyard(updated.aiBattlefield) || muldrothaLand)
         ? (updated.aiGraveyard || []).find(c => c.instanceId === cardId && hasLandFace(c))
         // EDHREC cluster 242 — or a land discarded this turn, by its mayhem.
         : !updated.aiHand.some(c => c.instanceId === cardId)
@@ -980,6 +984,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
         } else {
           updated.aiHand = updated.aiHand.filter(c => c.instanceId !== cardId);
           if (fromGraveyard) updated.aiGraveyard = (updated.aiGraveyard || []).filter(c => c.instanceId !== cardId);
+          if (fromGraveyard && muldrothaLand) updated = spendGraveyardPermission(updated, muldrothaLand.useKey);
           if (fromTop) updated.aiLibrary = (updated.aiLibrary || []).filter(c => c.instanceId !== cardId);
           if (fromExile) for (const side of seatsOf(updated)) updated[zoneKey(side,'Exile')] = (updated[zoneKey(side,'Exile')] || []).filter(c=>c.instanceId!==cardId);
           // Route through the engine's single battlefield-entry path so AI

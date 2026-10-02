@@ -1,5 +1,6 @@
 import { isControlAuraLine } from './controlAuras';
 import { hasLivingMetal } from './convert';
+import { graveyardPermissionOf } from './graveyardPermissions';
 import { skipDrawStepClause } from './necropotenceShape';
 import { targetLifeClause } from './targetLifeShape';
 import { boastTwiceClause, boastDiscountClause } from './boastShape';
@@ -4419,6 +4420,8 @@ export const ownsStaticGrant = (card) => {
   if (attachedDamageAbilities(card).length) return true;
   // 0.7.22 ZM — the graveyard land play, read by the land-play gates.
   if (staticClauses(card).some(graveyardLandPlayServed)) return true;
+  // EDHREC cluster 261 — the graveyard cast permissions (engine/graveyardPermissions.js).
+  if (staticClauses(card).some(s => !!graveyardPermissionOf(s))) return true;
   // 0.8.0 S6 — the top-of-library land play and the reveal/look statics
   // beside it (Oracle of Mul Daya, Courser of Kruphix), read by the ghost
   // hand and the land-play gates. Citadel's "play lands AND cast spells"
@@ -4820,6 +4823,8 @@ export const staticClauseServed = (card, sentence) => {
   if(boastTwiceClause(s)||boastDiscountClause(s))return true;
   // EDHREC cluster 260 — Megatron, Tyrant's combat lock (castForbiddenBySource).
   if(cantCastDuringCombatOf(s))return true;
+  // EDHREC cluster 261 — the graveyard cast permissions.
+  if(graveyardPermissionOf(s))return true;
   if(equipGrantOf(s)||instantEquipOf(s)||riotGrantOf(s)||everyCreatureTypeGrantOf(s)||creatureLandGrantOf(s))return true;
   if(extraVillainousChoice(s))return true;
   // EDHREC cluster 231 — Elvish Refueler's exhaust permission (engine/exhaust.js, read by validateCosts).

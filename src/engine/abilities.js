@@ -150,7 +150,7 @@ import {STATION_BAND_RE,hasStationBands,chargeCountersOf,stationBandOf,hasLevelB
 import { parseManaCost, formatManaCost, addCosts, getManaProduction, parseManaRestriction, MANA_COLORS, normalizeCounters, toNumber, getStats, hasKeywordWithStatics } from '../services/rules';
 import {
   parseCdaStats, effectiveStats, attachClauseServed, selfCountBoostServed, activationHasteServed,
-  parseCountPhrase, evaluateCount, countMatching, computeStatics, selfCostClauseServed, activationDiscountFor, targetLifeCostFor
+  parseCountPhrase, evaluateCount, countMatching, computeStatics, hasLostAllAbilities, selfCostClauseServed, activationDiscountFor, targetLifeCostFor
 } from './statics';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { attachmentHost } from './attachmentMemory';
@@ -171,6 +171,7 @@ import { isSurgeLine, isSpectacleLine } from './surge';
 import { isTributeLine } from './tribute';
 import { isAwakenLine } from './awaken';
 import { isMtmteLine } from './convert';
+import { graveyardPermissionsFor, graveyardLandPermission, graveyardPermissionOf } from './graveyardPermissions';
 import { isSunburstLine, isModularSunburstLine } from './sunburst';
 import { isBloodthirstLine } from './bloodthirst';
 import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
@@ -2608,6 +2609,9 @@ const EFFECT_TEMPLATES = [
     re: /^(?:you may )?cast a spell with mana value x or less from your hand without paying its mana cost, where x is the number of attacking creatures\.?$/i,
     build: () => ({ kind: 'castFromHandFree', maxManaValue: 'attackers' })
   },
+  // EDHREC cluster 261 — Chainer, Nightmare Adept: one creature spell from
+  // the graveyard this turn (engine/graveyardPermissions.js).
+  { re: /^(?:you may )?cast a creature spell from your graveyard this turn\.?$/i, build: () => ({ kind: 'graveyardTurnPermission', creature: true }) },
   // EDHREC cluster 257 — Oracle of Bones' unpaid tribute: any instant or
   // sorcery from the hand, free.
   {
@@ -6933,6 +6937,15 @@ export const graveyardCastOptions = (card,state=null,controller=null) => {
   if (harmonize !== null)
     options.push({ id: 'printed-harmonize', keyword: 'harmonize', cost: { ...parseManaCost(harmonize), harmonize: true }, exileOnResolve: true, alternative: true });
   if(canCastSelfFromGraveyard(state,card,controller))options.push({id:'printed-permission',keyword:'its printed permission',cost:parseManaCost(card.manaCost),exileOnResolve:false});
+  // EDHREC cluster 261 — a permanent's permission (Muldrotha, Lurrus, Rivaz,
+  // Exploration Broodship) or the turn's (Chainer): the card's own mana
+  // cost, each permission once a turn (engine/graveyardPermissions.js).
+  if(state&&controller){
+    const statics=computeStatics(state);
+    for(const perm of graveyardPermissionsFor(state,card,controller,source=>!hasLostAllAbilities(statics,source)))
+      options.push({id:perm.useKey,keyword:`${perm.sourceName}'s permission`,cost:parseManaCost(card.manaCost),exileOnResolve:false,permission:true,
+        ...(perm.sacrificeLand?{additionalCosts:[{kind:'sacrifice',self:false,count:1,filter:'land'}]}:{})});
+  }
   // EDHREC cluster 113 — aftermath (Dusk // Dawn): the split card's second
   // half is cast from the graveyard for that half's own cost and exiled
   // afterwards (CR 702.127). The cast itself is of that FACE — the cast
@@ -7009,7 +7022,9 @@ export const ghostHandEntries = (state, controller) => {
   // EDHREC cluster 242 — and a land discarded this turn, by its mayhem (Oscorp Industries).
   const landsFromGrave = (state?.[graveKey] || [])
     .filter(c => hasLandFace(c) && !buried.some(b => b.card.instanceId === c.instanceId) &&
-      (canPlayLandsFromGraveyard(state?.[fieldKey]) || mayhemLandPlayable(state, c, asSeat(controller, 'ai'))))
+      (canPlayLandsFromGraveyard(state?.[fieldKey]) || mayhemLandPlayable(state, c, asSeat(controller, 'ai')) ||
+        // EDHREC cluster 261 — Muldrotha's one land a turn.
+        !!graveyardLandPermission(state, asSeat(controller, 'ai'))))
     .map(card => ({ card, zone: 'graveyard', option: null, permission: false, landPlay: true }));
   // 0.8.0 S6 — and the TOP card of the library, when it is a land and a
   // permanent grants "you may play lands from the top of your library"
@@ -11448,6 +11463,11 @@ const classifyClause = (clause, card, index) => {
   // architecture rule 9, the attachClauseServed contract.
   // EDHREC cluster 170 — and Rites of Flourishing's every-player form.
   if (extraLandStaticServed(clause) || eachPlayerExtraLandServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+  // EDHREC cluster 261 — Muldrotha's, Lurrus's, Rivaz's and Exploration
+  // Broodship's graveyard permissions (engine/graveyardPermissions.js).
+  if (graveyardPermissionOf(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // 0.7.22 ZM — "You may play lands from your graveyard", the same way.
@@ -18675,6 +18695,10 @@ export const toMutations = (ability, ctx = {}) => {
       // EDHREC cluster 167 — energy and experience counters on the controller.
       case 'playerCounter':
         if (e.amount > 0) out.push({ type: 'ADD_PLAYER_COUNTER', target: controller, counterType: e.counterType, amount: e.amount });
+        break;
+      // EDHREC cluster 261 — the turn's graveyard permission (Chainer).
+      case 'graveyardTurnPermission':
+        out.push({ type: 'GRANT_GRAVEYARD_PERMISSION', seat: controller, creature: !!e.creature, sourceName: sourceCard?.name || 'An ability' });
         break;
       case 'combatShield':
         if(e.target&&!targetId)break;

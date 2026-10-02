@@ -1260,6 +1260,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       const bestReturn = Math.max(0, ...graveCreatures.map(c => spellManaValue({ ...c, xValue: 0 })));
       const worthRoute = option => (option.additionalCosts || []).every(c => {
         if (c.kind === 'life') return (Number(gameState.aiLife) || 0) - c.amount >= 10;
+        // EDHREC cluster 261 — Exploration Broodship's land: only with lands to spare.
+        if (c.kind === 'sacrifice' && c.filter === 'land')
+          return (gameState.aiBattlefield || []).filter(p => /\bland\b/i.test(p.typeLine || '') && !p.phasedOut).length >= 5;
         if (c.kind !== 'sacrifice') return true;
         const pool = (gameState.aiBattlefield || []).filter(p => /\bcreature\b/i.test(p.typeLine || '') && !p.phasedOut)
           .map(p => p.isToken ? 0 : spellManaValue({ ...p, xValue: 0 })).sort((a, b) => a - b);

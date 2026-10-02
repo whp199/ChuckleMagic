@@ -46,6 +46,7 @@ import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } 
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { awakenOf, awakenCostOf, awakenAvailable, awakenLandCandidates } from '../engine/awaken';
 import { mtmteCostOf, mtmteAvailable, convertedFaceOf } from '../engine/convert';
+import { graveyardLandPermission, spendGraveyardPermission } from '../engine/graveyardPermissions';
 import { colorsSpentBy } from '../engine/sunburst';
 import { evidenceCandidates, collectEvidenceMutations } from '../engine/evidence';
 import { loyaltyXAtom } from '../engine/loyaltyX';
@@ -6437,12 +6438,16 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // a permanent grants that (re-read here, at removal, the 0.7.2 R1 rule).
       const fromGraveyard = (prev.playerGraveyard || []).some(c => c.instanceId === card.instanceId);
       // EDHREC cluster 242 — or a land discarded this turn, by its mayhem (Oscorp Industries).
-      if (fromGraveyard && !sandboxMode && !canPlayLandsFromGraveyard(prev.playerBattlefield) && !mayhemLandPlayable(prev, card, 'player')) {
+      // EDHREC cluster 261 — or Muldrotha's one land a turn, spent as it is played.
+      const muldrothaLand = fromGraveyard && !canPlayLandsFromGraveyard(prev.playerBattlefield) && !mayhemLandPlayable(prev, card, 'player')
+        ? graveyardLandPermission(prev, 'player', source => !hasLostAllAbilities(computeStatics(prev), source)) : null;
+      if (fromGraveyard && !sandboxMode && !canPlayLandsFromGraveyard(prev.playerBattlefield) && !mayhemLandPlayable(prev, card, 'player') && !muldrothaLand) {
         return {
           ...prev,
           logHistory: [...prev.logHistory, `[Rules] "${card.name}" cannot be played from your graveyard — nothing you control allows it.`]
         };
       }
+      if (muldrothaLand) prev = spendGraveyardPermission(prev, muldrothaLand.useKey);
       // 0.8.0 S6 — a land played from the TOP OF THE LIBRARY (Oracle of Mul
       // Daya, Courser of Kruphix): only the top card, only under the grant.
       const fromTop = (prev.playerLibrary || [])[0]?.instanceId === card.instanceId;
