@@ -1,15 +1,14 @@
 # EDHREC gap audit
 
-The latest [0.52.0 audit](milestones/secrets-and-sacrifices-0520.md) covers
-clusters 239–243: hideaway, gift's remaining forms, control Auras, harmonize
-and mayhem, and casualty and conspire. The fixed top 1,000 has 1,811/1,822
-served rows and 988/1,000 executable buckets; ten cards still have
-unserved rows. The historical inventory below is the cluster 148
-checkpoint; use a fresh coverage report to select the next batch, 244–248.
-Of the whole-pool keyword survey, mutate, craft, cipher, sunburst,
-prototype, emerge, living metal, freerunning, prowl, bloodrush and cleave
-remain; the other batches come from the top-3,000 and top-5,000 dead rows
-grouped by mechanism.
+The latest [0.53.0 audit](milestones/prototypes-and-prowlers-0530.md)
+covers clusters 244–248: prototype, emerge, prowl and freerunning, sunburst,
+and bloodrush and cleave. The fixed top 1,000 has 1,811/1,822 served rows
+and 988/1,000 executable buckets; ten cards still have unserved rows. The
+historical inventory below is the cluster 148 checkpoint; use a fresh
+coverage report to select the next batch, 249–253. Of the whole-pool
+keyword survey, mutate, craft, cipher, living metal and splice remain; the
+other batches come from the top-3,000 and top-5,000 dead rows grouped by
+mechanism.
 
 ## Historical inventory after cluster 148
 

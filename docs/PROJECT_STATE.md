@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Release 0.53.0 — Prototypes and Prowlers (2026-10-02).** [The release
+notes](milestones/prototypes-and-prowlers-0530.md): clusters 244
+(prototype), 245 (emerge), 246 (prowl and freerunning), 247 (sunburst) and
+248 (bloodrush and cleave). Validation: 14,122 passing tests plus one
+expected failure across 805 files. All six browser flows pass; every
+cluster's four-seat Practice game passed with zero stalls or validator
+refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. All four coverage comparisons have no card or
+ability regressions. The fixed top 1,000 has 988/1,000 executable buckets
+and 1,811/1,822 served rows; the top 3,000 has 2,674/3,000 and 5,267/5,910;
+the presets 546/553 and 986/993; the supplied corpus 298/310 and 547/584.
+Publication status is in release/STATUS-0.53.0.md. Next: clusters 249–253
+toward 0.54.0.
+
 **Development checkpoint after 0.52.0: cluster 248 — bloodrush and cleave
 (2026-10-02).** [The milestone](milestones/edhrec-bloodrush-cleave-248.md):
 bloodrush's pump-and-grant, land-sized and graveyard-return shapes are read,

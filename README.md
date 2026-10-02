@@ -10,7 +10,13 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.52.0 — Secrets and Sacrifices** brings hideaway (the hidden card
+Version **0.53.0 — Prototypes and Prowlers** brings six more ways to cast
+a card: prototype, emerge (Herigast's grant included), prowl and
+freerunning after combat damage, sunburst's counters for the colors spent,
+bloodrush from the hand, and cleave without the bracketed words
+([release notes](docs/milestones/prototypes-and-prowlers-0530.md)).
+
+Version 0.52.0 — Secrets and Sacrifices brought hideaway (the hidden card
 face down, seen only by its hider), gift's unpromised and permanent forms,
 control Auras such as Control Magic and Mind Control, harmonize and mayhem
 graveyard casts, and casualty and conspire copies
@@ -39,9 +45,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.52.0 includes Commander rules clusters 109–243, the card menu, the
+Version 0.53.0 includes Commander rules clusters 109–248, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/secrets-and-sacrifices-0520.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/prototypes-and-prowlers-0530.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
