@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster259';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-259-263', fixtures: ['edhrec-assist-cipher-259', 'edhrec-living-metal-260', 'edhrec-graveyard-permissions-261'] });
+const t = await openTable({ scenario: 'keywords-259-263', fixtures: ['edhrec-assist-cipher-259', 'edhrec-living-metal-260', 'edhrec-graveyard-permissions-261', 'edhrec-mana-and-top-permissions-262'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -62,4 +62,15 @@ try {
   assert.ok(second === 'refused' || s.playerGraveyard.some(c => c.name === 'Llanowar Elves'), 'Lurrus allows one a turn');
   await shot('261-lurrus');
   console.log('PASS 261: Lurrus brings the Grizzly Bears back from the graveyard; the Llanowar Elves wait for the next turn.');
+
+  // 262 — Chromatic Orrery: its colorless mana pays Lightning Bolt's {R}.
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Chromatic Orrery'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'], library: Array(8).fill('Island') } });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Grizzly Bears', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Lightning Bolt')`, 'Lightning Bolt resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiGraveyard.some(c => c.name === 'Grizzly Bears'), 'the Bears died');
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Chromatic Orrery')?.tapped, 'the Orrery paid');
+  console.log('PASS 262: Chromatic Orrery\'s colorless mana pays for Lightning Bolt, which kills the Grizzly Bears.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -22,3 +22,22 @@ export const spendPermittedManaCost = cost => {
   delete next.manaSpendingPermission;
   return next;
 };
+
+// EDHREC cluster 262 — the standing permissions: "You may spend mana as though
+// it were mana of any color." (Chromatic Orrery — its controller's payments)
+// and "Players may spend mana as though it were mana of any color." (Mycosynth
+// Lattice — every player's). Read off the boards the solver is handed: the
+// payer's (`battlefield`) and every other one (`opponentBattlefield(s)`).
+const OWN_ANY_COLOR = /^you may spend mana as though it were mana of any color\.?$/i;
+const ALL_ANY_COLOR = /^players may spend mana as though it were mana of any color\.?$/i;
+const lines = card => String(card?.rulesText || '').split('\n').map(l => l.replace(/\s*\([^)]*\)/g, '').trim());
+const works = (card, statics) => card && !card.phasedOut && !statics?.get?.(card.instanceId)?.losesAbilities;
+/** Is the line one of the two standing permissions (the compiler, the coverage report)? */
+export const anyColorSpendingLine = line => OWN_ANY_COLOR.test(String(line || '').trim()) || ALL_ANY_COLOR.test(String(line || '').trim());
+/** Does a standing permission let this payment spend mana as though it were any color? */
+export const standingAnyColor = (ctx = {}) => {
+  const statics = ctx.staticsMap;
+  if ((ctx.battlefield || []).some(c => works(c, statics) && lines(c).some(l => OWN_ANY_COLOR.test(l) || ALL_ANY_COLOR.test(l)))) return true;
+  return [...(ctx.opponentBattlefield || []), ...(ctx.opponentBattlefields || []).flat()]
+    .some(c => works(c, statics) && lines(c).some(l => ALL_ANY_COLOR.test(l)));
+};

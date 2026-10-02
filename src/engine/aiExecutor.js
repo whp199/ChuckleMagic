@@ -966,7 +966,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // grant. Only the top card; re-derived at removal like the graveyard one.
       const libraryTop = (updated.aiLibrary || [])[0];
       const fromTop = !updated.aiHand.some(c => c.instanceId === cardId) && !fromGraveyard &&
-        canPlayLandsFromTop(updated.aiBattlefield) && libraryTop?.instanceId === cardId &&
+        canPlayLandsFromTop(updated.aiBattlefield, libraryTop) && libraryTop?.instanceId === cardId &&
         hasLandFace(libraryTop)
         ? libraryTop : null;
       const fromExile = playableExiledLands(updated,'ai').find(c=>c.instanceId===cardId);

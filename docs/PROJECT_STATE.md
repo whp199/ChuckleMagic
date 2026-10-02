@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.55.0: cluster 262 — any-color mana and
+casting from the top (2026-10-02).** [The
+milestone](milestones/edhrec-mana-and-top-permissions-262.md): the mana
+solver reads Chromatic Orrery's (the payer's) and Mycosynth Lattice's (any
+board's) "spend mana as though it were mana of any color"
+(`engine/manaSpendingPermission.js`), and the human's solver now gets every
+opponent's board; Crystal Skull's historic lands and spells and Augur of
+Autumn's coven-gated creature spells come from the top of the library
+(libraryCastingShape.js, triggers.js canPlayLandsFromTop with the card).
+Top 3,000 5,272 → 5,276 served rows. 14,273 passing tests plus one
+expected failure across 819 files; the browser drive and a four-seat
+Practice game (192 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 263.
+
 **Development checkpoint after 0.55.0: cluster 261 — graveyard cast
 permissions (2026-10-02).** [The
 milestone](milestones/edhrec-graveyard-permissions-261.md): Muldrotha's,

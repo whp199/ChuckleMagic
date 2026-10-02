@@ -172,6 +172,7 @@ import { isTributeLine } from './tribute';
 import { isAwakenLine } from './awaken';
 import { isMtmteLine } from './convert';
 import { graveyardPermissionsFor, graveyardLandPermission, graveyardPermissionOf } from './graveyardPermissions';
+import { anyColorSpendingLine } from './manaSpendingPermission';
 import { isSunburstLine, isModularSunburstLine } from './sunburst';
 import { isBloodthirstLine } from './bloodthirst';
 import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
@@ -7033,7 +7034,7 @@ export const ghostHandEntries = (state, controller) => {
   // next one by construction.
   const libraryKey = zoneKey(asSeat(controller, 'ai'), 'Library');
   const top = (state?.[libraryKey] || [])[0];
-  const landFromTop = top && canPlayLandsFromTop(state?.[fieldKey]) && hasLandFace(top)
+  const landFromTop = top && canPlayLandsFromTop(state?.[fieldKey], top) && hasLandFace(top)
     ? [{ card: top, zone: 'library', option: null, permission: false, landPlay: true }]
     : [];
   const spellFromTop = top && canCastFromTop(state,top,controller) ? [{card:top,zone:'library',option:null,permission:true}] : [];
@@ -11463,6 +11464,11 @@ const classifyClause = (clause, card, index) => {
   // architecture rule 9, the attachClauseServed contract.
   // EDHREC cluster 170 — and Rites of Flourishing's every-player form.
   if (extraLandStaticServed(clause) || eachPlayerExtraLandServed(clause)) {
+    return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
+  }
+  // EDHREC cluster 262 — Chromatic Orrery's and Mycosynth Lattice's standing
+  // any-color permission, read by the mana solver (engine/manaSpendingPermission.js).
+  if (anyColorSpendingLine(clause)) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // EDHREC cluster 261 — Muldrotha's, Lurrus's, Rivaz's and Exploration

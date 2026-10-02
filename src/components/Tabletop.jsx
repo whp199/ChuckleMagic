@@ -6451,7 +6451,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.8.0 S6 — a land played from the TOP OF THE LIBRARY (Oracle of Mul
       // Daya, Courser of Kruphix): only the top card, only under the grant.
       const fromTop = (prev.playerLibrary || [])[0]?.instanceId === card.instanceId;
-      if (fromTop && !sandboxMode && !canPlayLandsFromTop(prev.playerBattlefield)) {
+      if (fromTop && !sandboxMode && !canPlayLandsFromTop(prev.playerBattlefield, card)) {
         return {
           ...prev,
           logHistory: [...prev.logHistory, `[Rules] "${card.name}" cannot be played from the top of your library — nothing you control allows it.`]
@@ -7709,6 +7709,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     battlefield: state?.playerBattlefield || [],
     graveyard:state?.playerGraveyard||[],reservedExileIds:spell?castExileSelection(spell,state,'player',additionalChoice?.exileIds,additionalChoice?.additionalCostChoices).ids:[],
     opponentBattlefield: state?.aiBattlefield || [],
+    // EDHREC cluster 262 — every opponent's board (Mycosynth Lattice binds them all).
+    opponentBattlefields: state ? opponentsOf(state, 'player').map(seat => state[zoneKey(seat, 'Battlefield')] || []) : [],
     // Automatic payments avoid lethal life payments; an explicit choice may pay the last life.
     life: state?.playerLife - (spell ? additionalCastCosts(spell, state, 'player', additionalChoice?.additionalCostChoices, { ...additionalChoice, chosenModes: spell.chosenModes })
       .filter(atom => atom.kind === 'life').reduce((sum, atom) => sum + (Number.isFinite(atom.amount) ? atom.amount : Number(additionalChoice?.xLife) || 0), 0) : 0),

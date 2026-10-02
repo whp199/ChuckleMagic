@@ -360,9 +360,12 @@ export const topLandPlayServed = (sentence) => LANDS_FROM_TOP_RE.test(String(sen
 export const topRevealedServed = (sentence) => TOP_REVEALED_RE.test(String(sentence || ''));
 // EDHREC cluster 219 — a line conditioned on the source being attached (The
 // Reality Chip) grants it only while it is.
-export const canPlayLandsFromTop = (battlefield) =>
+// EDHREC cluster 262 — and Crystal Skull's historic lands, for a historic `card`.
+const HISTORIC_FROM_TOP_RE = /^you may play historic lands and cast historic spells from the top of your library\b/i;
+export const canPlayLandsFromTop = (battlefield, card = null) =>
   (battlefield || []).some(c => String(c?.rulesText || '').split('\n').some(line => LANDS_FROM_TOP_RE.test(line) &&
-    (!/^as long as .+? is attached to a creature,/i.test(line.trim()) || !!c.attachedTo)));
+    (!/^as long as .+? is attached to a creature,/i.test(line.trim()) || !!c.attachedTo) ||
+    !!card && HISTORIC_FROM_TOP_RE.test(line.trim()) && /\b(?:artifact|legendary|saga)\b/i.test(card.typeLine || '')));
 export const topCardRevealed = (battlefield) =>
   (battlefield || []).some(c => TOP_REVEALED_RE.test(String(c?.rulesText || '')) || LANDS_FROM_TOP_RE.test(String(c?.rulesText || '')));
 

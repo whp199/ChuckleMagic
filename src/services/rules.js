@@ -3,7 +3,7 @@ import {conditionalPrintedKeyword} from '../engine/selfStaticShape';
 import {stationBandKeyword,liveStationText} from '../engine/station';
 import {isMaxSpeedLine,MAX_SPEED_PREFIX} from '../engine/speed';
 import {creatureSpellTypeLine} from '../engine/continuousTypes';
-import {spendPermittedManaCost} from '../engine/manaSpendingPermission';
+import {spendPermittedManaCost,standingAnyColor} from '../engine/manaSpendingPermission';
 import {hasDelve,solveDelvePayment} from '../engine/delve';
 import {CREATURE_TYPES,creatureTypeNames} from '../engine/creatureTypeEffects';
 import {manaRestrictionReaders} from '../engine/manaRestrictionReaders';
@@ -1017,6 +1017,8 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
   if(!ctx.skipConvoke&&hasConvoke(ctx.spell))return solveConvokePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   // EDHREC cluster 242 — a harmonize cost may tap one creature for its power (engine/harmonize.js).
   if(!ctx.skipHarmonize&&cost.harmonize)return solveHarmonizePayment(cost,floatingPool,untappedSources,xValue,ctx);
+  // EDHREC cluster 262 — Chromatic Orrery's and Mycosynth Lattice's standing permission.
+  if (!cost.manaSpendingPermission && standingAnyColor(ctx)) cost = { ...cost, manaSpendingPermission: { anyColor: true } };
   cost = spendPermittedManaCost(cost);
   const fail = (reason) => ({ ok: false, reason, tapPlan: [], poolSpend: null, leftover: null });
 

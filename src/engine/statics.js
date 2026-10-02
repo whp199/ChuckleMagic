@@ -1,6 +1,7 @@
 import { isControlAuraLine } from './controlAuras';
 import { hasLivingMetal } from './convert';
 import { graveyardPermissionOf } from './graveyardPermissions';
+import { anyColorSpendingLine } from './manaSpendingPermission';
 import { skipDrawStepClause } from './necropotenceShape';
 import { targetLifeClause } from './targetLifeShape';
 import { boastTwiceClause, boastDiscountClause } from './boastShape';
@@ -4825,6 +4826,10 @@ export const staticClauseServed = (card, sentence) => {
   if(cantCastDuringCombatOf(s))return true;
   // EDHREC cluster 261 — the graveyard cast permissions.
   if(graveyardPermissionOf(s))return true;
+  // EDHREC cluster 262 — the standing any-color mana permission (the solver),
+  // and Augur of Autumn's coven-gated library permission, whose condition
+  // libraryCasting.js reads itself.
+  if(anyColorSpendingLine(s)||libraryCastingOf(s)?.coven)return true;
   if(equipGrantOf(s)||instantEquipOf(s)||riotGrantOf(s)||everyCreatureTypeGrantOf(s)||creatureLandGrantOf(s))return true;
   if(extraVillainousChoice(s))return true;
   // EDHREC cluster 231 — Elvish Refueler's exhaust permission (engine/exhaust.js, read by validateCosts).
