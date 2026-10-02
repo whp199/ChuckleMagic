@@ -46,6 +46,7 @@ import { prototypeOf, prototypeCard } from '../engine/prototype';
 import { cleaveCostOf, cleaveCard } from '../engine/cleave';
 import { emergeOf, emergeCandidates } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
+import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import {
   seatsOf, zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
 } from '../engine/seats';
@@ -471,6 +472,16 @@ export const validateAiAction = (state, action) => {
         if (!(action.prowled ? prowlAvailable(card, state, 'ai') : freerunningAvailable(card, state, 'ai')))
           return { ok: false, reason: `CAST_SPELL: "${card.name}"'s ${keyword} cost is available only after you dealt combat damage to a player this turn with ${action.prowled ? 'a creature sharing one of its creature types' : 'an Assassin or a commander'}.`, action };
         card = { ...card, ...(action.prowled ? { prowled: true } : { freerun: true }) };
+      }
+      // EDHREC cluster 254 — surge and spectacle, while their condition holds.
+      if (action.surged || action.spectacled) {
+        const keyword = action.surged ? 'surge' : 'spectacle';
+        if (!(action.surged ? surgeCostOf(card) : spectacleCostOf(card))) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no ${keyword} cost.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || (action.surged && action.spectacled))
+          return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        if (!(action.surged ? surgeAvailable(card, state, 'ai') : spectacleAvailable(card, state, 'ai')))
+          return { ok: false, reason: `CAST_SPELL: "${card.name}"'s ${keyword} cost is available only ${action.surged ? 'after you cast another spell this turn' : 'after an opponent lost life this turn'}.`, action };
+        card = { ...card, ...(action.surged ? { surged: true } : { spectacled: true }) };
       }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);

@@ -21,6 +21,7 @@ import { prototypeOf } from '../engine/prototype';
 import { emergeOf } from '../engine/emerge';
 import { cleaveCostOf, cleavedText } from '../engine/cleave';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
+import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, grantedKeywordsNow, canActivateSorcerySpeed, formatManaCost } from './rules';
 import { normalizeStep as stepOf, labelOf as stepLabelOf, extraTurnOf } from '../engine/phases';
 
@@ -310,6 +311,9 @@ const additionalCastPrompt = state => {
       // EDHREC cluster 246 — prowl and freerunning, named only while available.
       if (prowlAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": prowl ${prowlCostOf(card)} — available now (you dealt combat damage to a player this turn with a creature of one of its types): add "prowled": true to its CAST_SPELL to pay ${prowlCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
       if (freerunningAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": freerunning ${freerunningCostOf(card)} — available now (you dealt combat damage to a player this turn with an Assassin or a commander): add "freerunning": true to its CAST_SPELL to pay ${freerunningCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
+      // EDHREC cluster 254 — surge and spectacle, named only while available.
+      if (surgeAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": surge ${surgeCostOf(card)} — available now (you cast another spell this turn): add "surged": true to its CAST_SPELL to pay ${surgeCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
+      if (spectacleAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": spectacle ${spectacleCostOf(card)} — available now (an opponent lost life this turn): add "spectacled": true to its CAST_SPELL to pay ${spectacleCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
       if (emerge) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": emerge ${emerge.cost} — add "emerged": true and "sacrificeIds": [the ID of ${emerge.from === 'artifact' ? 'an artifact' : 'a creature'} you control] to its CAST_SPELL to pay ${emerge.cost} instead of ${card.manaCost || 'its mana cost'}, reduced by the sacrificed permanent's mana value (generic mana only).`);
       // EDHREC cluster 218 — blitz.
       const blitz = blitzCostOf(card);

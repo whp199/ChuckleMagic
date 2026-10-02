@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.54.0: cluster 254 — afterlife, surge and
+spectacle (2026-10-02).** [The
+milestone](milestones/edhrec-afterlife-surge-254.md): afterlife compiles
+to its death trigger (1/1 white and black flying Spirits); surge (another
+spell cast this turn) and spectacle (an opponent lost life this turn) are
+alternative costs offered only while their condition holds — the cast
+dialog, model seats, the validator and the practice AI — with `surged` /
+`spectacled` stamps for their "cost was paid" riders (engine/surge.js).
+"Other creatures you control get …" now excludes the source. 11 of 11
+afterlife (3 before), 10 of 11 surge (2) and 7 of 11 spectacle (6) cards
+execute. 14,197 passing tests plus one expected failure across 811 files;
+the browser drive and a four-seat Practice game (109 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 255.
+
 **Release 0.54.0 — Maps and Manacles (2026-10-02).** [The release
 notes](milestones/maps-and-manacles-0540.md): clusters 249 (explore), 250
 (bloodthirst, bolster and support), 251 (the Aura locks), 252 (bushido,

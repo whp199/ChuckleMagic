@@ -1,0 +1,32 @@
+// Keyword mechanics through the table (EDHREC clusters 254–258): afterlife,
+// surge and spectacle; and the later clusters' flows.
+import assert from 'node:assert/strict';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { openTable } from './lib/table-drive.mjs';
+const OUT = process.env.DRIVE_OUT || 'output/cluster254';
+await mkdir(OUT, { recursive: true });
+const t = await openTable({ scenario: 'keywords-254-258', fixtures: ['edhrec-afterlife-surge-254'] });
+const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+try {
+  await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  let s;
+
+  // 254 — surge: after Opt, the cast dialog offers Surge {1}{R} for Reckless
+  // Bushwhacker; it enters surged and pumps the other creature with haste.
+  await t.load({ hand: ['Opt', 'Reckless Bushwhacker'], battlefield: ['Island', 'Mountain', 'Mountain', 'Grizzly Bears'], library: Array(8).fill('Island') }, { phase: 'main1' });
+  await t.act("cast('Opt')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='lookOrder'`, "Opt's scry");
+  await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the scry confirm');
+  await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();");
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice&&s.playerGraveyard.some(c=>c.name==='Opt')`, 'Opt resolves');
+  await t.act("cast('Reckless Bushwhacker')");
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>b.textContent.trim().startsWith('Surge'));`, 10000, 'the surge choice');
+  await shot('254-surge-choice');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('Surge')).click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Reckless Bushwhacker')`, 'the Bushwhacker resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Reckless Bushwhacker')?.surged, 'cast by surge');
+  assert.equal(s.playerBattlefield.filter(c => /Mountain/.test(c.name) && c.tapped).length, 2, 'paid {1}{R} with the two Mountains');
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.tempPower, 1, 'the Bears got +1/+0');
+  console.log('PASS 254: after Opt, Reckless Bushwhacker is cast for its surge cost from the cast dialog and pumps the Grizzly Bears.');
+} catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

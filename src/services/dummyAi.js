@@ -221,6 +221,7 @@ import { prototypeOf, prototypeCard } from '../engine/prototype';
 import { cleaveCostOf, cleaveCard } from '../engine/cleave';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
+import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
 import { attackersAimedAt, attackOptionsFor, defenderOf } from '../engine/attackers';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
 import { castableFaces, faceForCast } from '../engine/castFaces';
@@ -281,7 +282,7 @@ export const survivorWipeWorth = (state, atom, seat = 'ai') => {
     }
   return { mine, theirs };
 };
-const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}), ...(card?.cleaved === true ? { cleaved: true } : {}) });
+const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}), ...(card?.surged ? { surged: true } : {}), ...(card?.spectacled ? { spectacled: true } : {}), ...(card?.cleaved === true ? { cleaved: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -1186,6 +1187,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
         const extra = [];
         if (prowlAvailable(entry.card, gameState, 'ai')) extra.push({ card: { ...entry.card, prowled: true }, cost: effectiveCost(entry.card, parseManaCost(prowlCostOf(entry.card)), gameState, 'ai') });
         if (freerunningAvailable(entry.card, gameState, 'ai')) extra.push({ card: { ...entry.card, freerun: true }, cost: effectiveCost(entry.card, parseManaCost(freerunningCostOf(entry.card)), gameState, 'ai') });
+        // EDHREC cluster 254 — surge and spectacle, while their condition holds.
+        if (surgeAvailable(entry.card, gameState, 'ai')) extra.push({ card: { ...entry.card, surged: true }, cost: effectiveCost(entry.card, parseManaCost(surgeCostOf(entry.card)), gameState, 'ai') });
+        if (spectacleAvailable(entry.card, gameState, 'ai')) extra.push({ card: { ...entry.card, spectacled: true }, cost: effectiveCost(entry.card, parseManaCost(spectacleCostOf(entry.card)), gameState, 'ai') });
         return [entry, ...extra];
       })
       // EDHREC cluster 218 — blitz: a second candidate on the seat's own

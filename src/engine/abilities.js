@@ -167,6 +167,7 @@ import { harmonizeCostOf } from './harmonize';
 import { isPrototypeLine } from './prototype';
 import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
 import { isProwlLine, isFreerunningLine } from './prowl';
+import { isSurgeLine, isSpectacleLine } from './surge';
 import { isSunburstLine, isModularSunburstLine } from './sunburst';
 import { isBloodthirstLine } from './bloodthirst';
 import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
@@ -7132,7 +7133,9 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // EDHREC cluster 245 — "if this creature's emerge cost was paid".
   if (condition.kind === 'emergePaid') return !!sourceCard?.emerged;
   // EDHREC cluster 246 — prowl's and freerunning's riders, and the turn's deaths.
-  if (condition.kind === 'altKeywordPaid') return condition.keyword === 'prowl' ? !!sourceCard?.prowled : !!sourceCard?.freerun;
+  // EDHREC cluster 254 — and surge's and spectacle's.
+  if (condition.kind === 'altKeywordPaid') return condition.keyword === 'prowl' ? !!sourceCard?.prowled : condition.keyword === 'freerunning' ? !!sourceCard?.freerun
+    : condition.keyword === 'surge' ? !!sourceCard?.surged : !!sourceCard?.spectacled;
   if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0;
   if (condition.kind === 'yourMainPhase') return !!state && state.activePlayer === asSeat(controller, 'ai') && ['main1', 'main2'].includes(String(state.currentPhase || '').toLowerCase());
   if (condition.kind === 'lifeLost') {
@@ -7680,7 +7683,9 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 246 — "If this spell's prowl cost was paid, …" (Notorious
   // Throng, Morsel Theft), "if its prowl cost was paid, …" (Latchkey
   // Faerie's entry), and freerunning's: the cast's stamp (engine/prowl.js).
-  const keywordPaid = sentence.match(/^if (?:this spell['’]s|its) (prowl|freerunning) cost was paid,\s*(.+)$/i);
+  // EDHREC cluster 254 — and surge's and spectacle's ("If this spell's surge
+  // cost was paid", Crush of Tentacles; "if its spectacle cost was paid").
+  const keywordPaid = sentence.match(/^if (?:this spell['’]s|its|this creature['’]s) (prowl|freerunning|surge|spectacle) cost was paid,\s*(.+)$/i);
   if (keywordPaid) {
     const then = parseSentence(deconjugate(keywordPaid[2].trim()), depth + 1);
     if (!then.length || then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
@@ -9464,15 +9469,8 @@ const WARP_RE = /^warp\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i;
 // permanent enters with N time counters and is not a creature while it has
 // any (CR 702.177), and the end step's tier-1 countdown removes one.
 const IMPENDING_RE = /^impending\s+(\d+)\s*[—–-]\s*((?:\{[^}]+\}\s*)+)$/i;
-// 0.7.19 — "Spectacle {R}" (Light Up the Stage). Overload's terms exactly, and
-// V2's doctrine verbatim: paying the printed cost is always legal, so an
-// alternative cost this engine never OFFERS narrows and cannot widen. The cost
-// is deliberately NOT recorded — `overloadCost` and `evokeCost` exist because a
-// cast site reads them, and a field nothing reads would read as an offer that
-// is not there. What this line buys is the card: the bare keyword compiled as
-// unparsed spell text and the all-or-nothing gate refused Light Up the Stage's
-// fully-parsed impulse window along with it.
-const SPECTACLE_RE = /^spectacle\s+(?:\{[^}]+\}\s*)+$/i;
+// 0.7.19's read-only "Spectacle {R}" is served since EDHREC cluster 254 as a
+// way to cast (engine/surge.js), offered while an opponent lost life this turn.
 
 // 0.7.19 — Theater of Horrors' standing permission. A clause ANOTHER RUNG owns
 // (abilities.js' "can't be countered" precedent): the permission is delivered by
@@ -9907,6 +9905,14 @@ const classifyClause = (clause, card, index) => {
   if(/^mentor\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'mentor',trigger:'Whenever this creature attacks',
     effectText:'Put a +1/+1 counter on target attacking creature with lesser power.',costs:[],mentor:true,
     effects:[{kind:'counter',amount:1,counterType:'+1/+1',target:'target attacking creature with lesser power',raw:'put a +1/+1 counter on target attacking creature with lesser power'}],confidence:'exact'};
+  // EDHREC cluster 254 — Afterlife N: "When this creature dies, create N 1/1
+  // white and black Spirit creature tokens with flying." (the reminder's words).
+  const afterlife=/^afterlife (\d+)\.?$/i.exec(clause);
+  if(afterlife){
+    const n=Number(afterlife[1]),text=`create ${n===1?'a':n} 1/1 white and black Spirit creature token${n===1?'':'s'} with flying`;
+    return {...base,kind:'triggered',keyword:'afterlife',trigger:'When this creature dies',effectText:`${text[0].toUpperCase()}${text.slice(1)}.`,costs:[],
+      effects:parseEffectAtoms(text),confidence:'exact'};
+  }
   // EDHREC cluster 252 — Bushido N: "Whenever this creature blocks or becomes
   // blocked, it gets +N/+N until end of turn." One trigger on both events.
   const bushido=/^bushido (\d+)\.?$/i.exec(clause);
@@ -10082,6 +10088,9 @@ const classifyClause = (clause, card, index) => {
   // (engine/prowl.js): ways to cast, offered while their combat condition holds.
   if(isProwlLine(clause))return {...base,kind:'property',property:'prowl',costs:[],effects:[],confidence:'exact'};
   if(isFreerunningLine(clause))return {...base,kind:'property',property:'freerunning',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 254 — surge and spectacle (engine/surge.js), the same way.
+  if(isSurgeLine(clause))return {...base,kind:'property',property:'surge',costs:[],effects:[],confidence:'exact'};
+  if(isSpectacleLine(clause))return {...base,kind:'property',property:'spectacle',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 242 — "Mayhem {cost}": a graveyard cast on the turn it was
   // discarded (graveyardCastOptions), the flashback shape; a land's bare
   // "Mayhem" is a graveyard land play (engine/mayhem.js).
@@ -10282,12 +10291,6 @@ const classifyClause = (clause, card, index) => {
     effects:[{kind:'graveyardCollect',raw:clause}],confidence:'exact'};
   if(SUSPEND_GRAVEYARD_LINE.test(clause))return {...base,kind:'triggered',suspendGraveyard:true,trigger:'a card is put into an opponent’s graveyard',
     effects:[{kind:'suspendCounter'}],confidence:'exact'};
-  if (SPECTACLE_RE.test(clause)) {
-    return {
-      ...base, kind: 'altCast', costs: [], effects: [], timing: null, targetSpec: null,
-      confidence: 'exact', freeCastCondition: null
-    };
-  }
 
   // 0.7.19 — Theater of Horrors' standing play permission. Filed as a
   // `property`: something another rung honours, not something this one does.
@@ -16858,6 +16861,8 @@ export const toMutations = (ability, ctx = {}) => {
           if (e.subtypes) return e.subtypes.some(t => [singularTypeWord(t), String(t).replace(/s$/, '')].some(w => new RegExp(`\\b${w}\\b`, 'i').test(tl)));
           if (!e.filter) return true;
           if (e.filter === 'attacking') return !!c.attacking;
+          // EDHREC cluster 254 — "other creatures you control" (Reckless Bushwhacker's surge).
+          if (e.filter === 'other') return c.instanceId !== sourceCard?.instanceId;
           // "Non-Human creatures you control" and friends. EDHREC cluster 137 —
           // a creature type through the catalog, so a Changeling is a
           // Vampire and "each non-Vampire creature" spares it (CR 702.73a).

@@ -63,7 +63,9 @@ describe('0.7.19 — Spectacle is an alternative cost, like overload', () => {
   it('classifies the bare keyword line and lets the impulse through', () => {
     const abilities = compileAbilities(card('Light Up the Stage', 'Sorcery', LIGHT_UP));
     expect(abilities).toHaveLength(2);
-    expect(abilities[0]).toMatchObject({ kind: 'altCast', confidence: 'exact' });
+    // EDHREC cluster 254 — a way to cast now (engine/surge.js), offered while
+    // an opponent lost life this turn.
+    expect(abilities[0]).toMatchObject({ kind: 'property', property: 'spectacle', confidence: 'exact' });
     // The whole point: the unreadable keyword line used to sink the readable
     // impulse with it under the all-or-nothing gate.
     const spells = compiledSpellEffects(card('Light Up the Stage', 'Sorcery', LIGHT_UP));
@@ -72,11 +74,9 @@ describe('0.7.19 — Spectacle is an alternative cost, like overload', () => {
       .toEqual({ amount: 2, fromX: false, duration: 'endOfNextTurn', verb: 'play', free: false });
   });
 
-  it('records NO spectacle cost — nothing offers it, and a field would imply otherwise', () => {
+  it('the line carries no effects; the cost is read off the card where the cast offers it', () => {
     const [alt] = compileAbilities(card('Light Up the Stage', 'Sorcery', LIGHT_UP));
     expect(alt.spectacleCost).toBeUndefined();
-    // Paying the printed cost is always legal (the 0.3.4 V2 doctrine), so an
-    // alternative cost that is never offered narrows and cannot widen.
     expect(alt.effects).toEqual([]);
   });
 });
