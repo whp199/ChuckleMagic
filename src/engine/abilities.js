@@ -167,6 +167,7 @@ import { harmonizeCostOf } from './harmonize';
 import { isPrototypeLine } from './prototype';
 import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
 import { isProwlLine, isFreerunningLine } from './prowl';
+import { isSunburstLine, isModularSunburstLine } from './sunburst';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
@@ -4628,6 +4629,24 @@ const EFFECT_TEMPLATES = [
     re: /^(each opponent|target opponent|target player) loses life equal to (the sacrificed (?:creature|artifact)['’]s (?:power|toughness|mana value))\.?$/i,
     build: (m) => ({ kind: 'life', who: 'opponent', scope: subjectScopeOf(m[1]), sign: -1, per: 1, xFrom: parseXDescriptor(m[2]) })
   },
+  // EDHREC cluster 247 — Clearwater Goblet: "you may gain life equal to the
+  // number of charge counters on this artifact" (an upside, so the may is taken).
+  {
+    re: /^(?:you may )?(?:you )?gain life equal to (the number of [\w+/-]+ counters on this (?:artifact|creature|enchantment|permanent))\.?$/i,
+    build: (m) => { const xFrom = parseXDescriptor(m[1]); return xFrom ? { kind: 'life', who: 'you', sign: 1, per: 1, xFrom } : { kind: 'unparsed' }; }
+  },
+  // EDHREC cluster 247 — Suncrusher: "Return this creature to its owner's hand."
+  {
+    re: /^return this (?:creature|artifact|enchantment|permanent) to its owner'?s hand\.?$/i,
+    build: () => ({ kind: 'returnSelfToHand' })
+  },
+  // EDHREC cluster 247 — Heliophial: "It deals damage equal to the number of
+  // charge counters on it to any target" — the source as it was activated
+  // (sacrificed as the cost), its counters with it.
+  {
+    re: /^(?:it|this (?:artifact|creature)) deals damage equal to the number of ([\w+/-]+) counters on (?:it|this (?:artifact|creature)) to any target\.?$/i,
+    build: (m) => ({ kind: 'damage', amount: 'X', target: 'any target', xFrom: { kind: 'selfCounters', counterType: m[1].toLowerCase() } })
+  },
   {
     re: /^you gain life equal to (the sacrificed (?:creature|artifact)['’]s (?:power|toughness|mana value))\.?$/i,
     build: (m) => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: parseXDescriptor(m[1]) })
@@ -8150,6 +8169,16 @@ export const parseEffectAtoms = (right) => {
     if (one?.length === 1 && one[0].kind === 'token' && one[0].amount === 1)
       return [{ kind: 'conditional', condition: { kind: 'emergePaid' },
         then: [{ ...one[0], amount: 'X', xFrom: { kind: 'emergeSacrificed', stat: emergeTokens[2].toLowerCase() } }], otherwise: one, raw: wholeText }]; }
+  // EDHREC cluster 247 — Lunar Avenger: "This creature gains your choice of
+  // flying, first strike, or haste until end of turn" — a choice made as the
+  // ability resolves (the chooseOne rung), one grant per keyword.
+  { const kwChoice = wholeText.match(/^this creature gains your choice of ([a-z ]+?), ([a-z ]+?),? or ([a-z ]+?) until end of turn\.?$/i);
+    if (kwChoice) {
+      const kws = [kwChoice[1], kwChoice[2], kwChoice[3]].map(k => k.trim().toLowerCase());
+      const options = kws.map(k => parseEffectAtoms(`This creature gains ${k} until end of turn.`));
+      if (options.every(o => o.length === 1 && o[0].kind !== 'unparsed'))
+        return [{ kind: 'chooseOne', options, labels: kws.map(k => `${k[0].toUpperCase()}${k.slice(1)}`), raw: wholeText }];
+    } }
   // EDHREC cluster 245 — "tap up to four target permanents" (Elder
   // Deep-Fiend's cast trigger), "tap up to two target permanents. Put a stun
   // counter on each of them." (Twisted Riddlekeeper): the counted-target
@@ -9774,7 +9803,11 @@ const classifyClause = (clause, card, index) => {
   // (seeded from the reminder, mutations.js seedEnterCounters). When it dies,
   // you may put its +1/+1 counters on target artifact creature." The count is
   // the dead object's, as it last existed.
-  if(/^modular (\d+)\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'modular',trigger:'When this creature dies',costs:[],
+  // EDHREC cluster 247 — "Sunburst": its counters are an entry replacement
+  // (mutations.js seedEnterCounters, off the cast's colors), not an ability.
+  if(isSunburstLine(clause))return {...base,kind:'property',property:'sunburst',costs:[],effects:[],confidence:'exact'};
+  // …and Arcbound Wanderer's "Modular—Sunburst": modular's death trigger, its counters sunburst's.
+  if(/^modular (\d+)\.?$/i.test(clause)||isModularSunburstLine(clause))return {...base,kind:'triggered',keyword:'modular',trigger:'When this creature dies',costs:[],
     effectText:'you may put its +1/+1 counters on target artifact creature',
     effects:[{kind:'modularMove',target:'artifact creature',optional:true,raw:'you may put its +1/+1 counters on target artifact creature'}],confidence:'exact'};
   // EDHREC cluster 233 — Ravenous: "This creature enters with X +1/+1
@@ -17675,6 +17708,12 @@ export const toMutations = (ability, ctx = {}) => {
       case 'bounce':
         if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'hand' });
         break;
+      // EDHREC cluster 247 — the source itself, while it is on the battlefield.
+      case 'returnSelfToHand': {
+        const here = sourceCard?.instanceId && state ? allOf(state, 'Battlefield').find(c => c.instanceId === sourceCard.instanceId) : null;
+        if (here) out.push({ type: 'MOVE_CARD', cardId: here.instanceId, to: 'hand' });
+        break;
+      }
       // EDHREC cluster 245 — into its owner's library, on top or at the bottom.
       case 'tuckTarget':
         if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'library', ...(e.position === 'bottom' ? { position: 'bottom' } : {}) });

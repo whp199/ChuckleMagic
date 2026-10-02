@@ -355,6 +355,9 @@ describe('0.7.19 — Apex is the FIRST real card to reach the chooseOne channel'
       // Apex arm, whichever comes first.
       for (let j = i; j >= 0 && j > i - 200; j--) {
         if (/card\.isTrigger && card\.originalCard/.test(src[j])) return false;
+        // EDHREC cluster 247 — or an activated ability's wrapper carrying a
+        // choice (Lunar Avenger): a wrapper, like a trigger's, never a card.
+        if (/card\.isTrigger \|\| \(card\.isAbility && soleChoiceAtom\(card\.ability\)\)\) && card\.originalCard/.test(src[j])) return false;
         if (/soleApexShape\(compiledSpellEffects\(card\)\)/.test(src[j])) return false;
         // The type-choice spell rung has behavioral and browser disposal
         // coverage in precon-type-choice and drive-precon.

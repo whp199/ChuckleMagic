@@ -172,6 +172,12 @@ const ATTACH_RE = /(equipped|enchanted)\s+creature\s+gets?\s+([+-]\d+)\s*\/\s*([
 // that begins with its subject.
 const ATTACH_GRANT_SENTENCE = /^(?:equipped|enchanted) creature (?:has|have|gains?)\s+(.+)$/i;
 
+// EDHREC cluster 247 — "Equipped creature gets +X/+X, where X is the number
+// of charge counters on this Equipment." (Opaline Bracers, its counters
+// sunburst's): the attachment's own counters, read as the map is built.
+const ATTACH_OWN_COUNTER_PUMP = /^(?:equipped|enchanted) creature gets \+X\/\+X, where X is the number of ([\w+/-]+) counters on this (?:equipment|aura|artifact|enchantment)\.?$/i;
+export const attachOwnCounterPumpOf = sentence => { const m = String(sentence || '').trim().match(ATTACH_OWN_COUNTER_PUMP); return m ? m[1].toLowerCase() : null; };
+
 // Clause shapes this vocabulary cannot express faithfully. A sentence carrying
 // one refuses WHOLE — 0.6.2 G8's rule — because granting the half we can read
 // out of "has flying if you control an Island" or "has hexproof from
@@ -2408,6 +2414,15 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         // EDHREC cluster 169 — "… and loses flying" (Colossus Hammer).
         lostKeywordsOf(sentence).forEach(kw => { rec.lostKeywords = [...new Set([...(rec.lostKeywords || []), kw])]; });
       });
+      // EDHREC cluster 247 — the pump sized by the attachment's own counters.
+      grantSentences.forEach(sentence => {
+        const counterType = attachOwnCounterPumpOf(sentence);
+        if (!counterType) return;
+        const n = Math.max(0, Number(normalizeCounters(source)[counterType]) || 0);
+        const rec = ensure(host.instanceId);
+        rec.powerDelta += n;
+        rec.toughnessDelta += n;
+      });
       // 0.6.3 — the keyword-only sibling, walked sentence by sentence so the
       // anchor can do its work. Cannot double-count with ATTACH_RE: that one
       // requires "creature gets +X/+Y", this one requires the sentence to
@@ -4375,6 +4390,8 @@ export const ownsStaticGrant = (card) => {
   // asked by probe on a board where the count is non-zero — see
   // attachClauseServed for why an empty board cannot answer this.
   if (attachClauses(card).some(s => attachForEachOf(s) && attachClauseServed(s))) return true;
+  // EDHREC cluster 247 — MIRRORS the scan's own-counter attach pump (Opaline Bracers).
+  if (attachClauses(card).some(s => attachOwnCounterPumpOf(s))) return true;
 
   // Anthem / lord / keyword grants read a SENTENCE, and match any creature,
   // so ask the patterns directly rather than probing with one bystander whose

@@ -18,6 +18,7 @@ import { stampCastCopies } from './castCopies';
 import { prototypeOf, prototypeCard } from './prototype';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice } from './emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from './prowl';
+import { colorsSpentBy } from './sunburst';
 import { collectEvidenceMutations } from './evidence';
 import { loyaltyXAtom } from './loyaltyX';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
@@ -693,6 +694,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if(payment.convoke?.length)card={...card,convokedBy:payment.convoke};
           manaSpent = manaSpentFor(payment, castsFree);
           card.castManaSpent=payment.manaSpentAmount||0;
+          // EDHREC cluster 247 — and the colors it spent (sunburst).
+          card.castColorsSpent=colorsSpentBy(payment);
           delete card.castManaHasteTurn; delete card.drawnAtTurn;
           if (spentHasteMana(payment, card)) card.castManaHasteTurn = turnOrdinal(updated);
           updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,payment.tapPlan);

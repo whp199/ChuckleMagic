@@ -363,6 +363,21 @@ export const seedEnterCounters = (card) => {
   // below exists to prevent.
   const ENTERS = String.raw`enters(?:\s+the\s+battlefield)?(?:\s+tapped(?:\s+and\s+attacking)?)?`;
 
+  // EDHREC cluster 247 — sunburst: "… enters with a +1/+1 counter (a charge
+  // counter) on it for each color of mana spent to cast it". The cast's
+  // colors (`castColorsSpent`) are handed in for a cast entry only; any other
+  // entry spent no mana and gets none. Read before the generic forms below,
+  // which took the article "a" for one counter on every entry.
+  const sunburst = text.match(new RegExp(
+    `${ENTERS}\\s+with\\s+an?\\s+([\\w+/\\-']+?)\\s+counter\\s+on\\s+(?:it|~|this)\\s+for\\s+each\\s+color\\s+of\\s+mana\\s+spent\\s+to\\s+cast\\s+it`, 'i'));
+  if (sunburst) {
+    const n = Math.max(0, parseInt(card.castColorsSpent, 10) || 0);
+    if (n === 0) return card;
+    const counters = { ...normalizeCounters(card) };
+    counters[sunburst[1]] = (counters[sunburst[1]] || 0) + n;
+    return { ...card, counters };
+  }
+
   // 0.7.19 — "enters with a +1/+1 counter on it FOR EACH TIME IT WAS KICKED".
   // Tested BEFORE the generic forms below, which read the leading article "a"
   // as the number one and silently dropped the qualifier: measured live,
@@ -663,6 +678,8 @@ const freshOnEntry = (card) => {
     // each time it was kicked" is a fact about a CAST, and a permanent that
     // re-enters was not cast at all.
     'timesKicked', 'castManaSpent', 'castManaHasteTurn', 'drawnAtTurn',
+    // EDHREC cluster 247 — sunburst's colors, handed to the seeder for a cast entry only.
+    'castColorsSpent',
     // EDHREC cluster 150 — a put's `putBy` belongs to the visit it stamped.
     'putBy',
     // EDHREC cluster 58 — `dashed` is consumed by the entry it rides in on;
@@ -961,6 +978,11 @@ export const stampEntering = (state, card, controller, {
   if (cardToInsert.timesKicked !== undefined) {
     cardToInsert = { ...cardToInsert };
     delete cardToInsert.timesKicked;
+  }
+  // EDHREC cluster 247 — and sunburst's colors.
+  if (cardToInsert.castColorsSpent !== undefined) {
+    cardToInsert = { ...cardToInsert };
+    delete cardToInsert.castColorsSpent;
   }
 
   // 0.7.19 — Neverwinter Hydra: "As this creature enters, roll X d6. It enters
@@ -1621,6 +1643,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   // graveyard and reanimated is not warped).
   const warped = !!card.warped && !!ctx.castEntry;
   const timesKicked = card.timesKicked;
+  // EDHREC cluster 247 — the colors of mana the cast spent (sunburst), this entry's only.
+  const castColorsSpent = ctx.castEntry && !card.isCopy ? card.castColorsSpent : undefined;
   // 0.8.4 S16 — an until-end-of-turn copy (Cursed Mirror) is applied onto the
   // SCRUBBED card, so its original* stamps are this entry's own and the
   // entering object is the copy from here down: its enters-with seeds and its
@@ -1669,6 +1693,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     ...(devour ? { devoured: devouredCount } : {}),
     // 0.7.19 — handed to the seeder for this entry only, then dropped inside.
     ...(timesKicked !== undefined ? { timesKicked } : {}),
+    ...(castColorsSpent !== undefined ? { castColorsSpent } : {}),
     counters: entryCounters,
     // EDHREC — an opponent's enters-tapped static wins over the fresh default.
     tapped: overrides.tapped !== undefined ? overrides.tapped : !!tappedBy,

@@ -7025,7 +7025,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   // nothing there and is pushed onto the STACK instead — arriving here, where
   // the request channel already works. CR 603.3 says a triggered ability uses
   // the stack anyway, so this is the rules-correct path rather than a detour.
-  if (card.isTrigger && card.originalCard) {
+  // EDHREC cluster 247 — and an ACTIVATED ability carrying one (Lunar
+  // Avenger's choice of flying, first strike or haste), the same request.
+  if ((card.isTrigger || (card.isAbility && soleChoiceAtom(card.ability))) && card.originalCard) {
     const eventType = item.triggerContext?.eventType;
     const source = card.originalCard;
     // 0.7.4 T4 — two subject framings, the S7 trap's standing rule: a SELF
@@ -7042,6 +7044,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         if (withChoice) break;
       }
     }
+    if (!withChoice && card.isAbility) withChoice = { ability: card.ability, choice: soleChoiceAtom(card.ability) };
 
     if (withChoice) {
       const { ability, choice } = withChoice;
@@ -7076,7 +7079,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         handled: true,
         state: {
           ...next,
-          logHistory: [...next.logHistory, `[Trigger] "${source.name}": ${labelFor(controller)} chooses “${labels[0]}”.`]
+          logHistory: [...next.logHistory, `[${card.isAbility ? 'Ability' : 'Trigger'}] "${source.name}": ${labelFor(controller)} chooses “${labels[0]}”.`]
         }
       };
     }

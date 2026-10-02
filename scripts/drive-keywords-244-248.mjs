@@ -1,11 +1,11 @@
 // Keyword mechanics through the table (EDHREC clusters 244–248): prototype,
-// emerge, prowl, and the later clusters' flows.
+// emerge, prowl, sunburst, and the later clusters' flows.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster244';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-244-248', fixtures: ['edhrec-prototype-244', 'edhrec-emerge-245', 'edhrec-prowl-246'] });
+const t = await openTable({ scenario: 'keywords-244-248', fixtures: ['edhrec-prototype-244', 'edhrec-emerge-245', 'edhrec-prowl-246', 'edhrec-sunburst-247'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -64,4 +64,16 @@ try {
   assert.ok(s.playerBattlefield.filter(c => /Island|Wastes/.test(c.name)).every(c => c.tapped), 'three lands paid {2}{U}');
   assert.equal(s.playerHand.length, 1, 'its entry drew a card');
   console.log('PASS 246: Latchkey Faerie is cast by prowl for {2}{U} after a Rogue dealt combat damage, and draws a card as it enters.');
+
+  // 247 — Etched Oracle paid with a Forest, an Island, a Mountain and a
+  // Plains: four colors of mana, four +1/+1 counters as it enters.
+  await t.load({ hand: ['Etched Oracle'], battlefield: ['Forest', 'Island', 'Mountain', 'Plains'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Etched Oracle')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Etched Oracle')`, 'the Oracle resolves');
+  s = await t.raw(); t.noFallback(s);
+  const oracle = s.playerBattlefield.find(c => c.name === 'Etched Oracle');
+  assert.equal(oracle.counters?.['+1/+1'], 4, 'four colors, four counters');
+  assert.ok(s.playerBattlefield.filter(c => /Forest|Island|Mountain|Plains/.test(c.name)).every(c => c.tapped), 'all four lands paid');
+  await shot('247-sunburst');
+  console.log('PASS 247: Etched Oracle cast with four colors of mana enters with four +1/+1 counters.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

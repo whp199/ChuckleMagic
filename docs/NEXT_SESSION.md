@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.52.0: cluster 247 — sunburst
+(2026-10-02).** [The milestone](milestones/edhrec-sunburst-247.md): the
+cast paths stamp the colors of mana a payment spent, and the entry seeder
+gives a sunburst (or converge) permanent one +1/+1 or charge counter per
+color for a cast entry only — the seeder used to give exactly one on every
+entry. Arcbound Wanderer's Modular—Sunburst, Clearwater Goblet's life gain,
+Opaline Bracers' counter-sized pump, Suncrusher's return to hand,
+Heliophial's counter-sized damage and Lunar Avenger's keyword choice (an
+activated ability may now carry a resolution choice) are served. 15 of the
+16 cards execute (9 before). 14,110 passing tests plus one expected failure
+across 804 files; the browser drive and a four-seat Practice game (215
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 248.
+
 **Development checkpoint after 0.52.0: cluster 246 — prowl and
 freerunning (2026-10-02).** [The milestone](milestones/edhrec-prowl-freerunning-246.md):
 the turn's combat-damage ledger records each hit's controller, creature

@@ -86,7 +86,7 @@ const probeStateFor = (ability, baseState, source = null) => {
   // Drake's exchange, Humble Defector's donation, Alexios' and Coveted
   // Jewel's pass, Bronze Bombshell's sacrifice) resolve with it on the
   // battlefield, where the game has it.
-  if (source && (ability?.effects || []).some(e => ['exchangeSelfWithTarget', 'donateSelf', 'passSelf', 'sacrificeSelfThenDamage'].includes(e.kind))) baseState = {
+  if (source && (ability?.effects || []).some(e => ['exchangeSelfWithTarget', 'donateSelf', 'passSelf', 'sacrificeSelfThenDamage', 'returnSelfToHand'].includes(e.kind))) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield, source]
   };
   // EDHREC cluster 153 — Worldgorger Dragon's return reads what it exiled,
@@ -378,6 +378,9 @@ const KEYWORDS = new Set([
   // (abilities.js keyword trigger); cluster 221 — devour N, typed devour too
   // (the as-enters sacrifice, mutations.js enterBattlefield, engine/devour.js).
   'modular', 'devour',
+  // EDHREC cluster 247 — "Modular—Sunburst" (Arcbound Wanderer): modular's
+  // trigger, its entry counters sunburst's (mutations.js seedEnterCounters).
+  'modular—sunburst',
   // EDHREC cluster 232 — start your engines!: the seat's speed (engine/speed.js sweepSpeed).
   'start your engines!'
 ]);
@@ -555,7 +558,8 @@ const classify = (card, engine) => {
   // Tireless Provisioner. Emits nothing on purpose: the trigger goes on the
   // stack and asks. The SIXTH rung this script has been taught about, every
   // one of them the same shape — resolves by asking, so `emits` sees nothing.
-  if (abilities.some(a => a.kind === 'triggered' && soleChoiceAtom(a))) {
+  // EDHREC cluster 247 — and an ACTIVATED one (Lunar Avenger), the same rung.
+  if (abilities.some(a => (a.kind === 'triggered' || a.kind === 'activated') && soleChoiceAtom(a))) {
     return { bucket: 'choiceExecutes', executable: true };
   }
 
@@ -1209,7 +1213,8 @@ const classifyFaceAbilities = (card, engine) => {
     // by the draw loop (engine/drawReplacements.js), parked as a choice.
     if (/^dredge \d+/i.test(rawOf(a).trim()) && engine.drawReplacements?.dredgeOf?.(clauseCard(a))) return { text, served: true, by: 'dredge' };
     if (/\benters\b/i.test(rawOf(a)) && /\bcounters?\b/i.test(rawOf(a)) &&
-        (engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0, timesKicked: 1 })?.counters ||
+        // EDHREC cluster 247 — sunburst's and converge's counters read the cast's colors.
+        (engine.mutations?.seedEnterCounters?.({ ...clauseCard(a), counters: 0, timesKicked: 1, castColorsSpent: 2 })?.counters ||
          // EDHREC — the probe hands the card an entry X of 2, as a cast entry
          // stamps one (Walking Ballista's "enters with X +1/+1 counters").
          engine.mutations?.seedEnterCountersX?.({ ...clauseCard(a), counters: 0, entryX: 2 }, PROBE_STATE, 'player')?.counters)) {
@@ -1405,7 +1410,7 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'spell' && A.soleSacrificeGain?.(A.compiledSpellEffects(card))) {
       return { text, served: true, by: 'decision' };
     }
-    if (A.soleChoiceAtom?.(a) && a.kind === 'triggered') return { text, served: true, by: 'choice' };
+    if (A.soleChoiceAtom?.(a) && (a.kind === 'triggered' || a.kind === 'activated')) return { text, served: true, by: 'choice' };
     // The roll and its outcome rows are ONE ability wearing several lines.
     if (table && (a.effects || []).some(e => e.kind === 'rollDice')) return { text, served: true, by: 'dice' };
     if (table && /^\d+(\s*[—–-]\s*\d+)?\s*\|/.test(a.raw || '')) return { text, served: true, by: 'dice' };

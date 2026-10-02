@@ -42,6 +42,7 @@ import { mayhemLandPlayable } from '../engine/mayhem';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice, emergeReductionOf, exileHandMutations } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
+import { colorsSpentBy } from '../engine/sunburst';
 import { evidenceCandidates, collectEvidenceMutations } from '../engine/evidence';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { speedOf } from '../engine/speed';
@@ -6605,7 +6606,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     // lives on the stack item, and the card goes on to the graveyard, where a
     // stale truthy `chosenModes` would make a recast (Eternal Witness,
     // Regrowth) skip the mode prompt and auto-aim at the old, dead targets.
-    const castCard = { ...card, castManaSpent:payment?.manaSpentAmount||0 };
+    // EDHREC cluster 247 — and the colors it spent (sunburst).
+    const castCard = { ...card, castManaSpent:payment?.manaSpentAmount||0, castColorsSpent:colorsSpentBy(payment) };
     delete castCard.castManaHasteTurn; delete castCard.drawnAtTurn;
     if (!freeCast && spentHasteMana(payment, card)) castCard.castManaHasteTurn = turnOrdinal(gameStateRef.current);
     delete castCard.chosenModes;
