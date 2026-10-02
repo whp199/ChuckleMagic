@@ -532,6 +532,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
   }
   // EDHREC cluster 238 — "if evidence was collected": the entering object's cast stamp.
   if(ability.interveningIf.kind==='subjectEvidenceCollected')return !!(ctx.subject||ctx.sourceCard)?.evidenceCollected;
+  // EDHREC cluster 257 — "if tribute wasn't paid": the entering object's stamp.
+  if(ability.interveningIf.kind==='tributeNotPaid')return !(ctx.subject||ctx.sourceCard)?.tributePaid;
   // EDHREC cluster 227 — "if it was bargained": the entering object's cast stamp.
   if(ability.interveningIf.kind==='subjectBargained')return !!(ctx.subject||ctx.sourceCard)?.bargained;
   if(ability.interveningIf.kind==='subjectNotCastFromHand'){const s=ctx.subject;return !!s&&!(s.wasCast&&(s.castFromZone??'hand')==='hand');}

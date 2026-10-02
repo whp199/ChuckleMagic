@@ -3233,7 +3233,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     const limit = handCast.maxManaValue === 'attackers'
       ? allOf(drawn, 'Battlefield').filter(c => c.attacking && !c.phasedOut).length
       : handCast.maxManaValue;
-    const next = beginHandResolutionCast(drawn, item, limit);
+    const next = beginHandResolutionCast(drawn, item, limit, handCast.types);
     return { handled: true, state: seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
   }
   // EDHREC — the hand-renewal SPELL (Wheel of Fortune): the same walk the

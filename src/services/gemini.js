@@ -55,7 +55,7 @@ import {allocatedManaShape} from '../engine/allocatedMana';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { speedOf } from '../engine/speed';
 import { manuallyActivatedAbilities, handActivatableAbilities, describeCost, triggerTargetSpec, sequencedTargetSpecs,
-  escalateManaCost, spreeModalOf,
+  escalateManaCost, escalateDiscardCost, spreeModalOf,
   additionalCastCostOptions, castableFromExile, graveyardCastOptions, graveyardCastOption, escalateTapCost, castTapCandidates, soleModalClause, entwineManaCost, modalChoiceRange } from '../engine/abilities';
 import { resolutionCastAllowed } from '../engine/resolutionCastPermission';
 import { validateCosts, costNeeds } from '../engine/abilityCosts';
@@ -336,6 +336,8 @@ const additionalCastPrompt = state => {
     // EDHREC cluster 115 — the mana escalate and the spree's per-mode costs.
     const escalateMana = escalateManaCost(card);
     if (escalateMana) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": escalate — ${formatManaCost(escalateMana)} more mana for each mode beyond the first, added to the cost you pay.`);
+    // EDHREC cluster 257 — the discard escalate.
+    if (escalateDiscardCost(card)) escalateRows.push(`[ID: ${card.instanceId}] "${card.name}": escalate — discard one other card from your hand for each mode beyond the first; name them in "discardIds".`);
     // EDHREC cluster 130 — a Confluence's repeated modes are separate indices,
     // entwine's cost, and a mode count that grows with a creature type.
     const modalClause = soleModalClause(card);

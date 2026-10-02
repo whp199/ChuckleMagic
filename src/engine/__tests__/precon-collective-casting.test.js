@@ -46,7 +46,8 @@ describe('Collective Effort escalate costs',()=>{
     expect(additionalCastCosts(c,{},'ai',null,{chosenModes:[0]})).toEqual([]);
     expect(additionalCastCosts(c,{},'ai',null,{chosenModes:[0,1,2]}).map(atom=>[atom.kind,atom.cost.generic])).toEqual([['mana',2]]);
   });
-  it.each(['Escalate—Discard a card.','Escalate—Tap two untapped creatures you control.',
+  // EDHREC cluster 257 — "Escalate—Discard a card." is now charged (edhrec-escalate-tribute-257).
+  it.each(['Escalate—Tap two untapped creatures you control.',
     'Escalate—Tap an untapped artifact you control.','Escalate—Tap an untapped creature an opponent controls.',
     'Escalate—Tap an untapped creature you control and pay 2 life.'])('does not claim an unsupported escalate cost: %s',text=>{
     const c={...card(name),rulesText:card(name).rulesText.replace(/^.*\n/,text+'\n')};

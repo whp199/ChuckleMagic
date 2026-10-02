@@ -125,7 +125,7 @@ import CostChoiceModal from './CostChoiceModal';
 import AdditionalCastCostModal from './AdditionalCastCostModal';
 import CardNameChoiceModal from './CardNameChoiceModal';
 import { namedActivationLockError, withoutActivationLocks } from '../engine/namedActivations';
-import { escalateManaCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
+import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
 import { additionalCastCostOptions, validateAdditionalCastPayment, additionalCostSpellTargetSpec, castTapSelection, escalateTapCost } from '../engine/abilities';
 import { pushPaidSpellToStack } from '../engine/castPayment';
 import { tokenCopySpec } from '../engine/tokens';
@@ -13468,6 +13468,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           choiceNote={escalateTapCost(castModalChoice.card) ? 'Escalate: Tap one untapped creature you control for each mode beyond the first.'
             // EDHREC cluster 115 — the mana escalate and the spree's per-mode costs.
             : escalateManaCost(castModalChoice.card) ? `Escalate: ${formatManaCost(escalateManaCost(castModalChoice.card))} more for each mode beyond the first.`
+            // EDHREC cluster 257 — the discard escalate.
+            : escalateDiscardCost(castModalChoice.card) ? 'Escalate: Discard a card for each mode beyond the first.'
             // EDHREC cluster 135 — Tiered: one mode, and it adds its cost.
             : spreeModalOf(castModalChoice.card)?.tiered ? `Tiered: choose one; it adds its cost — ${spreeModalOf(castModalChoice.card).modeCosts.map((c, i) => `mode ${i + 1} ${c}`).join(', ')}.`
             : spreeModalOf(castModalChoice.card) ? `Spree: each chosen mode adds its own cost — ${spreeModalOf(castModalChoice.card).modeCosts.map((c, i) => `mode ${i + 1} ${c}`).join(', ')}.`
@@ -13693,7 +13695,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               ? ` (${(gameState.pendingAsEntersChoice.rest || []).length} more to choose)` : ''}`}
           modes={gameState.pendingAsEntersChoice.optionLabels || (gameState.pendingAsEntersChoice.kind==='chapter'?gameState.pendingAsEntersChoice.options.map(n=>chapterLabel(gameState.pendingAsEntersChoice.choiceCard,n)):
             gameState.pendingAsEntersChoice.kind==='attackingDefender'?gameState.pendingAsEntersChoice.defenderOptions.map(d=>d.cardId?`${d.name} (${seatShortIn(gameState,d.controller)})`:seatShortIn(gameState,d.controller)):
-            gameState.pendingAsEntersChoice.kind==='player'?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options)}
+            // EDHREC cluster 257 — tribute's opponent pick names seats too.
+            gameState.pendingAsEntersChoice.kind==='player'||gameState.pendingAsEntersChoice.tributeOpponents?gameState.pendingAsEntersChoice.playerOptions.map(side=>seatShortIn(gameState,side)):gameState.pendingAsEntersChoice.options)}
           modeCards={asEntersModeCards(gameState.pendingAsEntersChoice, gameState)}
           searchable={gameState.pendingAsEntersChoice.kind === 'creatureType'}
           choiceLabel={gameState.pendingAsEntersChoice.kind === 'creatureType' ? 'creature type' : gameState.pendingAsEntersChoice.kind === 'devour' ? 'permanent' : 'option'}

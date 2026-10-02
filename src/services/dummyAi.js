@@ -63,7 +63,7 @@ import { canActivateLoyalty, planeswalkersOn, loyaltyOf } from '../engine/planes
 import { survivorWipeForecast } from '../engine/survivorWipe';
 import { effectiveCost, computeStatics, castRestrictionsFor } from '../engine/statics';
 import { effectiveStats, staticClauses } from '../engine/statics';
-import { escalateManaCost, spreeModalOf, entwineManaCost } from '../engine/abilities';
+import { escalateManaCost, escalateDiscardCost, spreeModalOf, entwineManaCost, modeAdapterShape } from '../engine/abilities';
 import { additionalCastCostOptions, additionalCastManaCost, validateAdditionalCastPayment, escalateTapCost, castTapSelection } from '../engine/abilities';
 import { loyaltyXAtom, aiLoyaltyX } from '../engine/loyaltyX';
 import { isLifeLocked } from '../engine/playerProtection';
@@ -1373,7 +1373,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // the actual subset and every tap are planned jointly below.
       // EDHREC cluster 130 — a mode-counted additional cost (escalate, spree,
       // entwine) is priced with one mode first; more are added below.
-      let { payment, xValue, castChoices } = planPayment(escalating || escalateManaCost(card) || spreeModalOf(card) || (entwineManaCost(card) && soleModalClause(card)) ? { chosenModes: [0] } : {});
+      let { payment, xValue, castChoices } = planPayment(escalating || escalateManaCost(card) || escalateDiscardCost(card) || spreeModalOf(card) || (entwineManaCost(card) && soleModalClause(card)) ? { chosenModes: [0] } : {});
       if (payment?.ok) {
         if (groupedSpellTargets(card)) {
           const targetGroups=chooseGroupedTargets(gameState,card,'ai');
@@ -1509,6 +1509,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
           // rather than counts.
           const viable = [];
           specs.forEach((spec, i) => {
+            // EDHREC cluster 257 — a targeted wheel (Collective Defiance)
+            // trades a hand for as many cards: no gain this seat can judge.
+            if (modeAdapterShape(modal.modes[i])?.kind === 'wheel') return;
             if (!spec) { viable.push({ index: i, targetId: null }); return; }
             if (spec.max !== undefined) {
               const ids = aimSeats(spec,modal.modes[i].effects,'ai',gameState).flatMap(side => (gameState[zoneKey(side,'Battlefield')] || [])
@@ -1549,7 +1552,8 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             edictBites(modal.modes[v.index]) || (soleCounterUnlessPay([modal.modes[v.index]]) && !!v.targetId));
           let picked = [...allowed, ...decisionChoices].sort((a,b)=>a.index-b.index).slice(0, max);
           // EDHREC cluster 115 — a mana escalate or a spree charges per mode; the practice seat casts one mode.
-          if (escalateManaCost(card) || spreeModalOf(card)) picked = picked.slice(0, 1);
+          // EDHREC cluster 257 — and a discard escalate: no card is thrown away for a second mode.
+          if (escalateManaCost(card) || escalateDiscardCost(card) || spreeModalOf(card)) picked = picked.slice(0, 1);
           // EDHREC cluster 130 — entwine is not paid by the practice seat: its printed count.
           if (entwineManaCost(card)) picked = picked.slice(0, Number.isInteger(modal.choose) ? modal.choose : 1);
           // EDHREC cluster 130 — a Confluence's copies are judged TOGETHER: three
@@ -1607,7 +1611,18 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
             thoughts.push(`Holding ${card.name} — ${why} would help right now.`);
             continue;
           }
-          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, chosenModes, targetCardIds, ...(cost.x>0?{xValue}:{}), ...castChoices });
+          // EDHREC cluster 257 — the first price check named mode 0 (a
+          // mode-counted cost is priced with one mode); the cast names the
+          // modes chosen, and is priced again when they differ. Its
+          // castChoices used to carry `chosenModes: [0]` over the real ones,
+          // so a cast whose first useful mode was another was cast as mode 0
+          // with that mode's target, and refused.
+          if (!escalating && Array.isArray(castChoices?.chosenModes) && castChoices.chosenModes.join() !== chosenModes.join()) {
+            const planned = planPayment({ chosenModes });
+            if (!planned.payment?.ok) { thoughts.push(`Holding ${card.name} — its chosen modes cost more than this seat can pay.`); continue; }
+            ({ xValue, castChoices } = planned);
+          }
+          actions.push({ type: 'CAST_SPELL', cardId: card.instanceId, ...castChoices, chosenModes, targetCardIds, ...(cost.x>0?{xValue}:{}) });
           thoughts.push(`Casting ${card.name} (${totalManaCost(cost)} mana), ${chosenModes.length} mode(s).`);
           break;
         }

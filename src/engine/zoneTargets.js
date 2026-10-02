@@ -53,8 +53,10 @@ export const goadTargetSpec = (ability,sourceCard) => ability?.effects?.length==
 export const playerTokenTarget = ability => ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens'
   ? {zone:'players',opponentOnly:ability.effects[0].opponentOnly,hint:ability.effects[0].opponentOnly?'opponent':'player'} : null;
 
+// EDHREC cluster 257 — and the grant form (Savage Alliance's "Creatures
+// target player controls gain trample until end of turn").
 export const playerBoardPumpSpec = ability => ability?.effects?.length === 1 &&
-  ability.effects[0].kind === 'massPump' && ability.effects[0].targetPlayer
+  ['massPump', 'massGrant'].includes(ability.effects[0].kind) && ability.effects[0].targetPlayer
   ? {zone:'players',hint:'player',legal:()=>false} : null;
 
 export const playerCreatureCounterSpec = ability => ability?.effects?.length === 1 &&
@@ -316,9 +318,11 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     const live = findPermanent(state,spec.sourceCard?.instanceId)?.card;
     const source = live&&(live.enteredAt??null)===(spec.sourceCard?.enteredAt??null)?live:spec.sourceCard;
     // EDHREC cluster 120 — Fury's division names creatures and planeswalkers only.
-    return [...(spec.permanentsOnly?[]:legalPlayerTargets(state,controller,spec.sourceCard)).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
+    // EDHREC cluster 257 — "target opponent or planeswalker" (Collective
+    // Defiance): opponents' faces and planeswalkers only.
+    return [...(spec.permanentsOnly?[]:legalPlayerTargets(state,controller,spec.sourceCard).filter(side=>!spec.opponentFaces||side!==controller)).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
       ...liveSeats(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut &&
-        /\b(?:creature|planeswalker)\b/i.test(effectiveTypeLine(card,statics)) && canTarget(source,controller,card,side,statics))
+        (spec.planeswalkersOnly?/\bplaneswalker\b/i:/\b(?:creature|planeswalker)\b/i).test(effectiveTypeLine(card,statics)) && canTarget(source,controller,card,side,statics))
         .map(card=>({...card,owner:side})))];
   }
   if (spec?.zone === 'players') return legalPlayerTargets(state,controller,spec.sourceCard)

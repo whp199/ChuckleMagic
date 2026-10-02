@@ -1,5 +1,22 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.54.0: cluster 257 — escalate and tribute
+(2026-10-02).** [The milestone](milestones/edhrec-escalate-tribute-257.md):
+escalate gains "Choose one or both —", the discard form charged per extra
+mode, a targeted wheel mode, "target opponent or planeswalker" damage
+aimed as the spell is cast, and Savage Alliance's player-targeted grant
+and damage. The practice seat's modal casts now name the modes it chose
+(its mode-0 price check had overwritten them). Tribute is an entry
+choice in two halves (`engine/tribute.js`): the controller names the
+opponent (an engine seat, the next in turn order), who pays or declines
+(a human is asked; an engine seat pays to stop a costly unpaid trigger,
+four counters at most); "if tribute wasn't paid" reads the permanent's
+record. 7 of 9 escalate (2 before) and 10 of 11 tribute (1) cards
+execute. 14,227 passing tests plus one expected failure across 814 files;
+the browser drive and a four-seat Practice game (124 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next:
+cluster 258.
+
 **Development checkpoint after 0.54.0: cluster 256 — clash
 (2026-10-02).** [The milestone](milestones/edhrec-clash-256.md): a clash
 is one instruction (`engine/clash.js`): the opponent is the one the text

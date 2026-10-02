@@ -1,6 +1,7 @@
 import {printedRiotCount,riotGrantOf,riotChoices,printedUnleash,UNLEASH_CHOICES} from './riotShape';
 import {computeStatics,hasLostAllAbilities} from './statics';
-import {zoneKey} from './seats';
+import {zoneKey,seatIsHuman} from './seats';
+import {tributeChoiceOf} from './tribute';
 import {enteringCreatureTypeLine} from './continuousTypes';
 // CR 614.12: evaluate the entering object's own abilities plus continuous
 // effects already on the battlefield. Simultaneous entrants do not grant riot
@@ -23,7 +24,21 @@ export const entryRiotCount=(state,card,controller)=>{
 };
 
 // EDHREC cluster 253 — the entry choice's options: riot's, or unleash's.
-export const entryChoiceOptions=(state,card,controller)=>{
+// EDHREC cluster 257 — or tribute's, whose answering seat may be the
+// opponent the controller named (engine/tribute.js): `seat` is who answers.
+export const entryChoiceOf=(state,card,controller)=>{
  const riots=entryRiotCount(state,card,controller);
- return riots?riotChoices(riots):printedUnleash(card)?UNLEASH_CHOICES:[];
+ if(riots)return {seat:controller,options:riotChoices(riots)};
+ if(printedUnleash(card))return {seat:controller,options:UNLEASH_CHOICES,heading:'unleash?'};
+ const tribute=tributeChoiceOf(state,card,controller);
+ if(tribute)return tribute.kind==='opponent'
+  ?{seat:tribute.seat,options:tribute.options,playerOptions:tribute.options,tributeOpponents:true,heading:`tribute ${tribute.count}: choose an opponent, who may put ${tribute.count} +1/+1 counter${tribute.count===1?'':'s'} on it`}
+  :{seat:tribute.seat,options:tribute.options,heading:`tribute ${tribute.count}: you may put ${tribute.count} +1/+1 counter${tribute.count===1?'':'s'} on it`};
+ return null;
+};
+export const entryChoiceOptions=(state,card,controller)=>entryChoiceOf(state,card,controller)?.options||[];
+/** Does a human answer this entering card's choice (and so must be asked before it enters)? */
+export const humanEntryChoice=(state,card,controller,seats=state)=>{
+ const choice=entryChoiceOf(state,card,controller);
+ return !!choice?.options.length&&seatIsHuman(seats,choice.seat);
 };

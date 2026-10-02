@@ -6,7 +6,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster254';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-254-258', fixtures: ['edhrec-afterlife-surge-254', 'edhrec-converge-ingest-255', 'edhrec-clash-256'] });
+const t = await openTable({ scenario: 'keywords-254-258', fixtures: ['edhrec-afterlife-surge-254', 'edhrec-converge-ingest-255', 'edhrec-clash-256', 'edhrec-escalate-tribute-257'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -61,4 +61,44 @@ try {
   assert.ok(s.playerHand.some(c => c.name === 'Research the Deep'), 'returned to hand on the win');
   assert.equal(s.playerLibrary.at(-1)?.name, 'Shivan Dragon', 'the Dragon went to the bottom');
   console.log('PASS 256: Research the Deep clashes, wins with Shivan Dragon (bottomed from the Clash choice) and returns to its owner\'s hand.');
+
+  // 257a — escalate: Collective Defiance with its second and third modes,
+  // {1}{R}{R} plus the {1} escalate: 4 damage to the AI's creature and 3 to
+  // the opponent the player picks.
+  await t.load({ hand: ['Collective Defiance'], battlefield: Array(4).fill('Mountain'), library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'], library: Array(8).fill('Island') } });
+  s = await t.raw();
+  const ai2Life = s.ai2Life;
+  await t.act("cast('Collective Defiance')");
+  await t.progress(`p?.kind==='castModalChoice'`, 'the mode chooser');
+  assert.match(await t.cdp.evaluate('return document.body.innerText;'), /Escalate: .* more for each mode beyond the first/, 'the chooser says what escalate costs');
+  await t.act('chooseModes(1,2)');
+  await t.progress(`p?.kind==='targeting'||p?.kind==='zoneTarget'`, 'the creature mode asks for its target');
+  await t.act(`${(await t.prompt()).kind === 'zoneTarget' ? "zoneTarget('Grizzly Bears','ai')" : "target('Grizzly Bears','ai')"}`);
+  await t.progress(`p?.kind==='zoneTarget'||p?.kind==='targeting'||s.stack.some(i=>i.card.name==='Collective Defiance')`, 'the opponent mode asks for its target');
+  if (!(await t.raw()).stack.some(i => i.card.name === 'Collective Defiance')) await t.act("zoneTarget('AI2')");
+  await t.progress(`s.stack.some(i=>i.card.name==='Collective Defiance')||s.playerGraveyard.some(c=>c.name==='Collective Defiance')`, 'Collective Defiance is cast');
+  s = await t.raw();
+  assert.equal(s.playerBattlefield.filter(c => c.tapped).length, 4, '{1}{R}{R} and the {1} escalate: four Mountains');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Collective Defiance')`, 'Collective Defiance resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiGraveyard.some(c => c.name === 'Grizzly Bears'), 'the creature took 4');
+  assert.equal(ai2Life - s.ai2Life, 3, 'the opponent took 3');
+  console.log('PASS 257a: Collective Defiance with two modes pays its escalate, kills the Grizzly Bears and deals 3 damage to the chosen opponent.');
+
+  // 257b — tribute: the player names the opponent for Pharagax Giant's
+  // tribute; that engine seat pays it rather than take 5 damage.
+  await t.load({ hand: ['Pharagax Giant'], battlefield: Array(5).fill('Mountain'), library: Array(8).fill('Island') }, { phase: 'main1' });
+  await t.act("cast('Pharagax Giant')");
+  await t.progress(`!!s.pendingAsEntersChoice?.tributeOpponents`, 'the tribute opponent choice');
+  await shot('257-tribute-choice');
+  await t.cdp.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b=>b.textContent.trim()==='Jace').click();`);
+  await t.cdp.until("return [...document.querySelectorAll('button')].some(b=>/^Resolve/.test(b.textContent)&&!b.disabled);", 5000, 'the tribute answer');
+  await t.cdp.evaluate("[...document.querySelectorAll('button')].find(b=>/^Resolve/.test(b.textContent)&&!b.disabled).click();");
+  await t.progress(`!s.stack.length&&!p&&!s.pendingAsEntersChoice&&s.playerBattlefield.some(c=>c.name==='Pharagax Giant')`, 'the Giant enters');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Pharagax Giant')?.counters?.['+1/+1'], 2, 'two tribute counters');
+  assert.ok(s.logHistory.some(l => /\[Tribute\] "Pharagax Giant": AI2 pays the tribute/.test(l)), 'the chosen seat paid');
+  assert.deepEqual(['ai', 'ai2', 'ai3'].map(seat => s[seat + 'Life']), [40, 40, 40], 'no 5 damage');
+  console.log('PASS 257b: the player names Jace for Pharagax Giant\'s tribute; that seat pays two counters rather than take 5 damage.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

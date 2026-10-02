@@ -1,6 +1,7 @@
 import {selfManaTapToken} from './tappedTriggerShape';
 import {KEYWORD_COUNTERS} from './counterKeywords';
-import {entryRiotCount,entryChoiceOptions} from './riot';
+import {entryRiotCount,entryChoiceOf,humanEntryChoice} from './riot';
+import {printedTribute,tributeChoiceOf,tributeChoices,tributePays} from './tribute';
 import {riotChoices,riotAnswerCount,printedUnleash,UNLEASH_CHOICES} from './riotShape';
 import {chosenTypeEntryCounterOf} from './counterAnthemShape';
 export {chosenTypeEntryCounterOf} from './counterAnthemShape';
@@ -669,6 +670,8 @@ const freshOnEntry = (card) => {
     'surged', 'spectacled',
     // EDHREC cluster 255 — and converge's colors.
     'convergeColors',
+    // EDHREC cluster 257 — a tribute is paid (or not) as this object enters.
+    'tributePaid',
     // EDHREC cluster 242 — mayhem's discard stamp (a land played from the graveyard).
     'discardedTurn',
     // EDHREC cluster 231 — a spent exhaust ability is this object's.
@@ -1083,6 +1086,18 @@ export const stampEntering = (state, card, controller, {
     if(unleashed)cardToInsert={...cardToInsert,counters:{...normalizeCounters(cardToInsert),'+1/+1':(normalizeCounters(cardToInsert)['+1/+1']||0)+1}};
     logs.push(`[Unleash] "${cardToInsert.name}": ${unleashed?'unleashed — it enters with a +1/+1 counter and can\'t block while it has one':'not unleashed'}.`);
   }
+  // EDHREC cluster 257 — tribute (engine/tribute.js): the named opponent
+  // pays or declines; an engine seat by its policy, a human by the answer.
+  const tribute=printedTribute(cardToInsert);
+  if(tribute){
+    const choice=tributeChoiceOf(state,cardToInsert,seat);
+    const opponent=choice?.kind==='opponent'?(choice.options.includes(riotAnswer)?riotAnswer:choice.options[0]):choice?.opponent||null;
+    const answered=tributeChoices(tribute).includes(riotAnswer)&&choice?.kind==='pay';
+    const paid=!!opponent&&(answered?riotAnswer===tributeChoices(tribute)[0]:tributePays(cardToInsert,tribute));
+    cardToInsert={...cardToInsert,tributePaid:paid,...(paid?{counters:{...normalizeCounters(cardToInsert),'+1/+1':(normalizeCounters(cardToInsert)['+1/+1']||0)+tribute}}:{})};
+    logs.push(opponent?`[Tribute] "${cardToInsert.name}": ${labelFor(opponent)} ${paid?`pays the tribute — ${tribute} +1/+1 counter${tribute===1?'':'s'} on it`:'doesn\'t pay the tribute'}.`
+      :`[Tribute] "${cardToInsert.name}": no opponent can pay the tribute.`);
+  }
 
   // 0.5.1 — CR 614.1c meets the replacement layer: counters a permanent
   // ENTERS with (and a planeswalker's starting loyalty — the canonical
@@ -1241,10 +1256,11 @@ const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>
   {...(answers||[]).find(a=>a.cardId===key),cardId:key,[kind==='discardEntry'?'chosenDiscard':kind==='riot'?'chosenRiot':kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
 const riotAnswerFor=(answers,key)=>answers?.find(a=>a.cardId===key)?.chosenRiot;
 const riotRequest=(state,card,controller,payload,choiceCard=card)=>{
- const options=entryChoiceOptions(state,choiceCard,controller);
  // EDHREC cluster 253 — unleash rides the same request, with its own heading.
+ // EDHREC cluster 257 — and tribute, answered by the seat the choice names.
+ const {seat,options,heading,playerOptions,tributeOpponents}=entryChoiceOf(state,choiceCard,controller)||{seat:controller,options:[]};
  return {kind:'riot',cardId:generateInstanceId('riot_choice'),cardName:choiceCard.name,choiceCard,controller,
-   chosen:null,options,...(options===UNLEASH_CHOICES?{heading:'unleash?'}:{}),...payload};
+   chosen:null,options,...(heading?{heading}:{}),...(playerOptions?{playerOptions,tributeOpponents}:{}),...(seat!==controller?{audience:seat}:{}),...payload};
 };
 const mustChooseBeforeEntry = card => !!chosenTypeEntryCounterOf(card)||['player','cardName','chapter'].includes(asEntersChoice(card)?.kind);
 const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => {
@@ -1343,7 +1359,7 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
       },card)]),pending:true,ready,blocked};
     }
     own={...own,riotAnswer:riotAnswerFor(preparedMutation.asEntersAnswers,key)};
-    if(entryChoiceOptions(ctx.entryReplacementState||state,card,side).length>0&&seatIsHuman(state,side)&&!own.riotAnswer)return {
+    if(humanEntryChoice(ctx.entryReplacementState||state,card,side,state)&&!own.riotAnswer)return {
       state:queueAsEntersChoices(state,[riotRequest(ctx.entryReplacementState||state,entry.card,side,{
         deferredMutation:{mutation:preparedMutation,controller:effectController,context:entryContext(ctx),answerKey:key,origin}
       },card)]),pending:true,ready,blocked};
@@ -1629,7 +1645,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     return queueAsEntersChoices(state,[deferredEntryRequest(state,card,seat,{deferredEntry:{card,controller,
       context:entryContext(ctx),overrides}},choiceCard)]);
   }
-  if(entryChoiceOptions(ctx.entryReplacementState||state,prepared,seat).length>0&&seatIsHuman(state,seat)&&!overrides.riotAnswer){
+  if(humanEntryChoice(ctx.entryReplacementState||state,prepared,seat,state)&&!overrides.riotAnswer){
     return queueAsEntersChoices(state,[riotRequest(ctx.entryReplacementState||state,card,seat,{deferredEntry:{card,controller,
       context:entryContext(ctx),overrides}},prepared)]);
   }
@@ -2012,7 +2028,7 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
     if((mustChooseBeforeEntry(prepared)||overrides.allAsEntersChoices&&asEntersChoice(prepared))&&seatIsHuman(state,controller)&&!own.asEntersAnswer)return {
       entries,blockedIds,choice:deferredEntryRequest(state,original,controller,{deferredBatch},prepared)
     };
-    if(entryChoiceOptions(ctx.entryReplacementState||state,prepared,controller).length>0&&seatIsHuman(state,controller)&&!own.riotAnswer)return {
+    if(humanEntryChoice(ctx.entryReplacementState||state,prepared,controller,state)&&!own.riotAnswer)return {
       entries,blockedIds,choice:riotRequest(ctx.entryReplacementState||state,original,controller,{deferredBatch},prepared)
     };
     if(isAura(prepared)&&!own.auraSpellEntry){

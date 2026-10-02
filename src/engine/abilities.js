@@ -168,6 +168,7 @@ import { isPrototypeLine } from './prototype';
 import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
 import { isProwlLine, isFreerunningLine } from './prowl';
 import { isSurgeLine, isSpectacleLine } from './surge';
+import { isTributeLine } from './tribute';
 import { isSunburstLine, isModularSunburstLine } from './sunburst';
 import { isBloodthirstLine } from './bloodthirst';
 import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
@@ -1848,6 +1849,14 @@ const EFFECT_TEMPLATES = [
     build: m => ({kind:'fixedTargets',action:m[1].toLowerCase(),types:['artifact','enchantment'],min:0,max:toCount(m[2])}) },
   { re: /^creatures target player controls get ([+-]\d+)\/([+-]\d+) until end of turn\.?$/i,
     build: m => ({kind:'massPump',targetPlayer:true,power:Number(m[1]),toughness:Number(m[2])}) },
+  // EDHREC cluster 257 — the grant form (Savage Alliance's trample mode).
+  { re: /^creatures target player controls gain (.+?) until end of turn\.?$/i,
+    build: m => { const parsed = parseKeywordList(m[1]); return parsed && !parsed.protection.length
+      ? { kind: 'massGrant', targetPlayer: true, keywords: parsed.keywords, protection: [], filter: null, scope: 'creature' } : { kind: 'unparsed' }; } },
+  // EDHREC cluster 257 — a targeted wheel (Collective Defiance's first mode):
+  // a spell mode an adapter serves (modeAdapterShape).
+  { re: /^target player discards all the cards in their hand, then draws that many cards\.?$/i,
+    build: () => ({ kind: 'targetPlayerWheel' }) },
   {re:/^regenerate this (?:creature|permanent)\.?$/i,build:()=>({kind:'regenerateSelf'})},
   // EDHREC cluster 130 — Golgari Charm, Wrap in Vigor; Dawn Charm, Asceticism.
   {re:/^regenerate each creature you control\.?$/i,build:()=>({kind:'regenerateAll'})},
@@ -2597,6 +2606,12 @@ const EFFECT_TEMPLATES = [
     re: /^(?:you may )?cast a spell with mana value x or less from your hand without paying its mana cost, where x is the number of attacking creatures\.?$/i,
     build: () => ({ kind: 'castFromHandFree', maxManaValue: 'attackers' })
   },
+  // EDHREC cluster 257 — Oracle of Bones' unpaid tribute: any instant or
+  // sorcery from the hand, free.
+  {
+    re: /^(?:you may )?cast an instant or sorcery spell from your hand without paying its mana cost\.?$/i,
+    build: () => ({ kind: 'castFromHandFree', maxManaValue: null, types: ['instant', 'sorcery'] })
+  },
   {
     re: /^exile the top card of each player'?s library, then you may cast any number of spells from among those cards without paying their mana costs\.?$/i,
     build: () => ({ kind: 'impulseEachFree', amount: 1 })
@@ -3296,6 +3311,13 @@ const EFFECT_TEMPLATES = [
     // control" (Kogla, Apex Altisaur): the same atom, the target optional.
     re: /^(?:this creature|this permanent|it) fights (up to one )?(another )?target (creature(?: [^.]*?)?)\.?$/i,
     build: (m) => ({ kind: 'fight', target: `${m[2] ? 'another ' : ''}${m[3].trim()}`, ...(m[1] ? { optional: true } : {}) })
+  },
+  // EDHREC cluster 257 — "you may have this creature fight another target
+  // creature" (Nessian Wilds Ravager's unpaid tribute): the same atom, the
+  // fight optional.
+  {
+    re: /^(?:you may )?have (?:this creature|it) fight (another )?target (creature(?: [^.]*?)?)\.?$/i,
+    build: (m) => ({ kind: 'fight', target: `${m[1] ? 'another ' : ''}${m[2].trim()}`, optional: true })
   },
   // EDHREC — "it deals that much damage to target opponent" (Brash Taunter's
   // damage-received trigger): the amount is the EVENT's, nowhere in the
@@ -6114,6 +6136,7 @@ export const modeAdapterShape = (mode) => {
   if (e.kind === 'targetPlayerDrawLose' && Number.isInteger(e.draw) && Number.isInteger(e.lose)) return { kind: 'drawLose', e };
   if (e.kind === 'targetPlayerTokens' && e.token) return { kind: 'playerTokens', e };
   if (e.kind === 'drawAfter' && e.target === true && Number.isInteger(e.draw) && Number.isInteger(e.discard)) return { kind: 'loot', e };
+  if (e.kind === 'targetPlayerWheel') return { kind: 'wheel', e };
   const search = modeSearchSpec(mode);
   return search ? { kind: 'search', spec: search } : null;
 };
@@ -6129,6 +6152,12 @@ export const modeAdapterMutations = (shape, ctx) => {
       return seat ? toMutations({ effects: [shape.e.token] }, { ...ctx, controller: seat }) : [];
     case 'loot':
       return seat ? [{ type: 'DRAW_CARDS', controller: seat, amount: shape.e.draw }, { type: 'DISCARD', controller: seat, amount: shape.e.discard }] : [];
+    // EDHREC cluster 257 — "Target player discards all the cards in their
+    // hand, then draws that many cards" (Collective Defiance).
+    case 'wheel': {
+      const size = seat ? (state[zoneKey(seat, 'Hand')] || []).length : 0;
+      return seat ? [{ type: 'DISCARD_HANDS', subjects: [{ controller: seat }] }, ...(size ? [{ type: 'DRAW_CARDS', controller: seat, amount: size }] : [])] : [];
+    }
     case 'search':
       // A human searches for themselves (resolution.js asks); only an engine
       // seat's cast searches by policy.
@@ -6139,8 +6168,10 @@ export const modeAdapterMutations = (shape, ctx) => {
 };
 export const modalMutations = (modal, indices, ctx, targetsByMode = null) =>
   [...(indices || [])].sort((a, b) => a - b).flatMap(i => {
+    // EDHREC cluster 257 — `modeTargeted`: this mode's target was chosen as
+    // the spell was cast, so a player-or-planeswalker phrase reads it.
     const modeCtx = targetsByMode && Object.prototype.hasOwnProperty.call(targetsByMode, i)
-      ? (Array.isArray(targetsByMode[i]) ? { ...ctx, targetIds: targetsByMode[i], targetId: targetsByMode[i][0] } : { ...ctx, targetId: targetsByMode[i] })
+      ? (Array.isArray(targetsByMode[i]) ? { ...ctx, targetIds: targetsByMode[i], targetId: targetsByMode[i][0], modeTargeted: true } : { ...ctx, targetId: targetsByMode[i], modeTargeted: true })
       : ctx;
     const adapter = !modal.trigger && modal.kind === 'modal' ? modeAdapterShape(modal.modes[i]) : null;
     return adapter ? modeAdapterMutations(adapter, modeCtx) : toMutations({ effects: modal.modes[i]?.effects || [] }, modeCtx);
@@ -6204,7 +6235,7 @@ const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode 
   // modals only: the resolution-time ability path reads battlefields alone.
   if (spell) {
     const adapter = modeAdapterShape(mode);
-    if (adapter && ['drawLose', 'playerTokens', 'loot'].includes(adapter.kind))
+    if (adapter && ['drawLose', 'playerTokens', 'loot', 'wheel'].includes(adapter.kind))
       return { zone: 'players', hint: 'player', legal: () => false, beneficialTarget: true, ...(adapter.e.opponentOnly ? { opponentOnly: true, beneficialTarget: false, hint: 'opponent' } : {}) };
     const mana = mode.effects?.length === 1 && mode.effects[0].kind === 'mana' && mode.effects[0].targetPlayer;
     if (mana) return { zone: 'players', hint: mana === 'opponent' ? 'opponent' : 'player', legal: () => false, preferHandSize: true,
@@ -6212,6 +6243,14 @@ const modeTargetSpecs = (modal, { spell = false } = {}) => modal.modes.map(mode 
     const damage = mode.effects?.length === 1 && mode.effects[0].kind === 'damage' && /^any target$/i.test(mode.effects[0].target || '') &&
       Number.isFinite(mode.effects[0].amount) && mode.effects[0];
     if (damage) return { zone: 'damageTargets', hint: 'any target', legal: () => false };
+    // EDHREC cluster 257 — "deals 3 damage to target opponent or planeswalker"
+    // (Collective Defiance) and "deals 1 damage to each creature target
+    // opponent controls" (Savage Alliance).
+    const narrowed = mode.effects?.length === 1 && mode.effects[0].kind === 'damage' && Number.isFinite(mode.effects[0].amount) && String(mode.effects[0].target || '');
+    if (narrowed && /^target opponent or planeswalker$/i.test(narrowed))
+      return { zone: 'damageTargets', hint: 'opponent or planeswalker', opponentFaces: true, planeswalkersOnly: true, legal: () => false };
+    if (narrowed && /^each creature target opponent controls$/i.test(narrowed))
+      return { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false };
   }
   const player=playerBoardPumpSpec(mode)||playerCreatureCounterSpec(mode);if(player)return player;
   const counter = counterTargetSpec(mode); if (counter) return counter;
@@ -9649,6 +9688,8 @@ const MULTIKICKER_LINE_RE = /^multikicker\s*(?:\{[^}]+\}\s*)+$/i;
 const ESCALATE_TAP_LINE_RE = /^escalate\s*[—–-]\s*tap an untapped creature you control\.?$/i;
 // EDHREC cluster 115 — the mana form: "Escalate {G}", "Escalate {1}{R}".
 const ESCALATE_MANA_LINE_RE = /^escalate\s*((?:\{[^}]+\})+)\.?$/i;
+// EDHREC cluster 257 — the discard form: "Escalate—Discard a card." (Collective Brutality).
+const ESCALATE_DISCARD_LINE_RE = /^escalate\s*[—–-]\s*discard a card\.?$/i;
 // EDHREC cluster 130 — "Entwine {2}" (Tooth and Nail, Savage Beating): pay it
 // and choose every mode (CR 702.42).
 const ENTWINE_LINE_RE = /^entwine\s*((?:\{[^}]+\})+)\.?$/i;
@@ -10035,6 +10076,9 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 253 — "Unleash": the entry choice (mutations.js, beside
   // riot) and its "can't block" while countered (statics.js).
   if(/^unleash\.?$/i.test(clause))return {...base,kind:'property',property:'unleash',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 257 — "Tribute N": the same entry choice, answered by an
+  // opponent (engine/tribute.js).
+  if(isTributeLine(clause))return {...base,kind:'property',property:'tribute',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 250 — "Bloodthirst N" / "Bloodthirst X": an entry
   // replacement too (mutations.js seedBloodthirst, off the turn's damage).
   if(isBloodthirstLine(clause))return {...base,kind:'property',property:'bloodthirst',costs:[],effects:[],confidence:'exact'};
@@ -10606,6 +10650,8 @@ const classifyClause = (clause, card, index) => {
     const bargainedIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if it was bargained,\s*(.+)$/i) : null;
     // EDHREC cluster 238 — "When this creature enters, if evidence was collected, …" (Vitu-Ghazi Inspector).
     const evidenceIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if evidence was collected,\s*(.+)$/i) : null;
+    // EDHREC cluster 257 — "When this creature enters, if tribute wasn't paid, …" (engine/tribute.js).
+    const tributeIf = bargainEntry && namesCard(bargainEntry[1], card) ? effectText.match(/^if tribute wasn['’]t paid,\s*(.+)$/i) : null;
     // EDHREC cluster 237 — Rubblebelt Braggart: "Whenever this creature
     // attacks, if it's not suspected, you may suspect it."
     const notSuspected = /^whenever this creature attacks$/i.test(split?.trigger || '') ? effectText.match(/^if it['’]s not suspected,\s*(.+)$/i) : null;
@@ -10621,7 +10667,7 @@ const classifyClause = (clause, card, index) => {
     const giftIf = bargainEntry && (namesCard(bargainEntry[1], card) || /^this (?:equipment|aura|vehicle)$/i.test(bargainEntry[1])) && !hiddenIf
       ? effectText.match(/^if the gift was promised,\s*(.+)$/i) : null;
     let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
-      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : evidenceIf ? evidenceIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
+      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : evidenceIf ? evidenceIf[1] : tributeIf ? tributeIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 252 — "Whenever this creature becomes blocked by a
@@ -10784,6 +10830,7 @@ const classifyClause = (clause, card, index) => {
       ...(hiddenIf ? { interveningIf: { kind: 'hiddenCardsExist' } } : {}),
       ...(giftIf ? { interveningIf: { kind: 'giftPromised' } } : {}),
       ...(evidenceIf ? { interveningIf: { kind: 'subjectEvidenceCollected' } } : {}),
+      ...(tributeIf ? { interveningIf: { kind: 'tributeNotPaid' } } : {}),
       ...(manaAbove ? { interveningIf: { kind: 'manaSpentAbovePower' } } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
       // list (not card types, so subjectTypeOf cannot see them) and Ledger
@@ -11061,6 +11108,10 @@ const classifyClause = (clause, card, index) => {
   if (escalateMana) {
     return {...base,kind:'additionalCost',keyword:'escalate',
       costs:[{kind:'mana',cost:parseManaCost(escalateMana[1])}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
+  }
+  if (ESCALATE_DISCARD_LINE_RE.test(clause)) {
+    return {...base,kind:'additionalCost',keyword:'escalate',
+      costs:[{kind:'discard',amount:1}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
   }
   if (KICKER_LINE_RE.test(clause) || MULTIKICKER_LINE_RE.test(clause)) {
     return {
@@ -11488,7 +11539,8 @@ export const registerAbilities = (cardName, abilities) => {
 // The mass grant / mass pump / exile-all templates came first for that reason,
 // and this is what completes the arc.
 // EDHREC cluster 171 — and "choose any number" (Rankle, Master of Pranks).
-const MODAL_HEAD_RE = /^choose (one|two|three|one or more|any number|up to one|up to two)\s*[—-]?\s*\.?$/i;
+// EDHREC cluster 257 — and "choose one or both" (Borrowed Hostility's escalate).
+const MODAL_HEAD_RE = /^choose (one|two|three|one or more|one or both|any number|up to one|up to two)\s*[—-]?\s*\.?$/i;
 // 0.6.2 G4 — the same header with a TRIGGER or COST in front of it: "When this
 // creature enters, choose one —". A modal SPELL prints the header on its own
 // line, which is why only the bare form existed; a modal ABILITY prints its
@@ -11497,12 +11549,12 @@ const MODAL_HEAD_RE = /^choose (one|two|three|one or more|any number|up to one|u
 // 0.8.1 — and the ACTIVATED form, "Sacrifice another Serpent: Choose one —"
 // (Koma, Cosmos Serpent): the separator is a colon, and the colon travels
 // on the condition so classifyModal reads a cost rather than a trigger.
-const MODAL_ABILITY_HEAD_RE = /^(.*\S)\s*([,:])\s*choose (one|two|three|one or more|any number|up to one|up to two)( that hasn't been chosen this turn)?\s*[—–-]?\s*\.?$/i;
+const MODAL_ABILITY_HEAD_RE = /^(.*\S)\s*([,:])\s*choose (one|two|three|one or more|one or both|any number|up to one|up to two)( that hasn't been chosen this turn)?\s*[—–-]?\s*\.?$/i;
 // Akroma's Will and Jeska's Will: "Choose one. If you control a commander as
 // you cast this spell, you may choose both instead."
 const MODAL_HEAD_COMMANDER_RE = /^choose (one|two)\.\s*if you control (?:a|your) commander[^.]*\.?$/i;
 
-const CHOOSE_COUNTS = { one: 1, two: 2, three: 3, four: 4, five: 5, 'one or more': 'any', 'any number': 'any', 'up to one': 1, 'up to two': 2 };
+const CHOOSE_COUNTS = { one: 1, two: 2, three: 3, four: 4, five: 5, 'one or more': 'any', 'one or both': 'any', 'any number': 'any', 'up to one': 1, 'up to two': 2 };
 // EDHREC cluster 130 — the Confluences: "Choose three. You may choose the same
 // mode more than once." A mode chosen twice is treated as if it appeared twice
 // (CR 700.2d), so the modes are expanded when the card is compiled.
@@ -12312,6 +12364,9 @@ export const escalateTapCost = card => compileAbilities(card)
 // EDHREC cluster 115 — the mana form of escalate, and the spree modal whose modes carry costs.
 export const escalateManaCost = card => compileAbilities(card)
   .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'escalate')?.costs.find(atom => atom.kind === 'mana')?.cost || null;
+// EDHREC cluster 257 — the discard form of escalate.
+export const escalateDiscardCost = card => compileAbilities(card)
+  .find(ability => ability.kind === 'additionalCost' && ability.keyword === 'escalate')?.costs.find(atom => atom.kind === 'discard') || null;
 export const spreeModalOf = card => compileAbilities(card).find(ability => ability.kind === 'modal' && ability.spree) || null;
 // EDHREC cluster 130 — the entwine cost, or null.
 export const entwineManaCost = card => compileAbilities(card)
@@ -12326,6 +12381,8 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
     .flatMap(a => a.keyword === 'escalate'
       ? (Array.isArray(modes) && modes.length > 1 ? a.costs.map(atom => atom.kind === 'mana'
         ? {...atom, cost: repeatManaCost(atom.cost, modes.length - 1)}
+        // EDHREC cluster 257 — a discard escalate counts cards in `amount`.
+        : atom.kind === 'discard' ? {...atom,amount:atom.amount*(modes.length-1)}
         : {...atom,count:atom.count*(modes.length-1)}) : [])
       // EDHREC cluster 130 — entwine is paid when every mode is chosen.
       : a.keyword === 'entwine' ? (Array.isArray(modes) && modes.length > 1 && modes.length === (soleModalClause(card)?.modes.length ?? -1) ? a.costs : [])
@@ -12577,7 +12634,7 @@ export const validateAdditionalCastPayment = (card, state, controller, selection
   // EDHREC cluster 115 — the mana escalate and a spree hold the modes to the same standard as the tap escalate.
   // EDHREC cluster 130 — entwine only where its modal is served: a card whose
   // modes are not (Tooth and Nail) is cast as it was, for the enactor.
-  if(escalateTapCost(card)||escalateManaCost(card)||spreeModalOf(card)||(entwineManaCost(card)&&soleModalClause(card))){
+  if(escalateTapCost(card)||escalateManaCost(card)||escalateDiscardCost(card)||spreeModalOf(card)||(entwineManaCost(card)&&soleModalClause(card))){
     const modal=soleModalClause(card),modes=selection.chosenModes??card?.chosenModes;
     const range=modalChoiceRange(modal,state,controller);
     if(!modal||!Array.isArray(modes)||modes.length<range.min||modes.length>range.max||new Set(modes).size!==modes.length||
@@ -12669,6 +12726,8 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'selfCopyRider', 'chainSacrifice', 'chainCopy',
   'punisherDraw', 'ifTheyDont', 'millSetDamage',
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
+  // EDHREC cluster 257 — the targeted wheel: a spell mode's adapter serves it.
+  'targetPlayerWheel',
   'changeTarget', 'counterUnlessPay',
   // EDHREC — the fight family and the target-power sweep (engine/fight.js).
   'fight', 'fightPump', 'targetPowerSweep', 'tokensFightOpponents',
@@ -14106,7 +14165,7 @@ export const handResolutionCastShape = abilities => {
   const effects = (abilities || []).flatMap(a => a.effects || []);
   const last = effects.at(-1);
   if (last?.kind !== 'castFromHandFree' || effects.slice(0, -1).some(e => e.kind !== 'draw')) return null;
-  return { maxManaValue: last.maxManaValue, pre: effects.slice(0, -1) };
+  return { maxManaValue: last.maxManaValue, ...(last.types ? { types: last.types } : {}), pre: effects.slice(0, -1) };
 };
 
 export const soleCreatureTypePump = abilities => {
@@ -17533,6 +17592,29 @@ export const toMutations = (ability, ctx = {}) => {
           }
           if (/^that creature's controller$/i.test(phrase)) {
             if (ctx.subjectController && (!state || !isEliminated(state, ctx.subjectController))) faceHit(ctx.subjectController);
+            break;
+          }
+          // EDHREC cluster 257 — a spell mode's "each creature target
+          // opponent controls" (Savage Alliance): the chosen seat's creatures.
+          if (ctx.modeTargeted && /^each creature target opponent controls$/i.test(phrase)) {
+            const seat = state && liveSeats(state).includes(targetId) && targetId !== controller ? targetId : null;
+            if (!seat) break;
+            const statics = computeStatics(state);
+            (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)))
+              .forEach(c => out.push({ type: 'DAMAGE_CREATURE', cardId: c.instanceId, amount: dmgAmount, sourceName: dmgSource?.name,
+                sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide }));
+            break;
+          }
+          // EDHREC cluster 257 — a spell mode's "target opponent or
+          // planeswalker" (Collective Defiance): the face or the planeswalker
+          // the mode was aimed at as the spell was cast.
+          if (ctx.modeTargeted && /^target opponent or planeswalker$/i.test(phrase)) {
+            if (!state || !targetId) break;
+            if (liveSeats(state).includes(targetId)) { if (targetId !== controller) faceHit(targetId); break; }
+            const walker = findPermanent(state, targetId)?.card;
+            if (walker && /\bplaneswalker\b/i.test(effectiveTypeLine(walker, computeStatics(state))))
+              out.push({ type: 'DAMAGE_CREATURE', cardId: targetId, amount: dmgAmount, sourceName: dmgSource?.name,
+                sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide });
             break;
           }
           if (/^each creature that player controls$/i.test(phrase)) {
