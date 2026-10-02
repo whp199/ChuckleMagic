@@ -13,7 +13,7 @@
 // Every oracle string below is real Scryfall text.
 
 import { describe, it, expect } from 'vitest';
-import { compileAbilities, compiledSpellEffects, soleSearchSpec, toMutations, graveyardActivatableAbilities } from '../abilities';
+import { compileAbilities, compiledSpellEffects, soleSearchSpec, toMutations, graveyardActivatableAbilities, graveyardCastOptions } from '../abilities';
 import { validateCosts } from '../abilityCosts';
 import { resolveScriptedItem } from '../resolution';
 import { progressPhase } from '../../services/gameEngine';
@@ -64,12 +64,16 @@ describe('the sacrifice tutors', () => {
 });
 
 describe("Nature's Rhythm and Harmonize", () => {
-  it('the Harmonize line is an unparsed graveyard keyword ability offered nowhere, and the search stands alone as the spell', () => {
+  // EDHREC cluster 242 — WAS "an unparsed graveyard keyword ability offered
+  // nowhere". Harmonize is now a graveyard cast route (graveyardCastOptions),
+  // still never an activated ability, and the search still stands alone.
+  it('the Harmonize line is a graveyard cast route, never an activated ability, and the search stands alone as the spell', () => {
     const all = compileAbilities(rhythm('ai'));
     const harmonize = all.find(a => a.keyword === 'harmonize');
-    expect(harmonize).toMatchObject({ kind: 'activated', activationZone: 'graveyard', confidence: 'unparsed' });
+    expect(harmonize).toMatchObject({ kind: 'activated', activationZone: 'graveyard', confidence: 'exact' });
     expect(harmonize.costs[0].cost.x).toBe(1);
     expect(graveyardActivatableAbilities(rhythm('ai'))).toEqual([]);
+    expect(graveyardCastOptions(rhythm('ai'))).toEqual([expect.objectContaining({ id: 'printed-harmonize', exileOnResolve: true })]);
     const spell = compiledSpellEffects(rhythm('ai'));
     expect(spell.flatMap(a => a.effects.map(e => e.kind))).toEqual(['search']);
     expect(soleSearchSpec(spell)).toMatchObject({ destination: 'battlefield', filter: { types: ['creature'], mvMax: 'X' } });

@@ -890,7 +890,12 @@ const classify = (card, engine) => {
   // reads these directly and combat honours them.
   // EDHREC cluster 145 — and the cascade grants the cast flow counts
   // (Imoti, Zhulodok), as it counts the cascade keyword itself.
-  const meaningful = abilities.filter(a => !isKeywordLine(a.raw) && !(a.kind === 'property' && ['cascadeGrant', 'firstExileCascade'].includes(a.property)));
+  // EDHREC cluster 242 — and a served graveyard route (mayhem, harmonize),
+  // which the cast flow counts as it counts flashback.
+  const graveRoute = a => a.kind === 'activated' && a.activationZone === 'graveyard' &&
+    ((a.keyword === 'mayhem' && engine.mayhem?.mayhemCostOf?.(card) != null) ||
+     (a.keyword === 'harmonize' && (engine.abilities.graveyardCastOptions?.(card) || []).some(o => o.id === 'printed-harmonize')));
+  const meaningful = abilities.filter(a => !isKeywordLine(a.raw) && !graveRoute(a) && !(a.kind === 'property' && ['cascadeGrant', 'firstExileCascade'].includes(a.property)));
   if (meaningful.length === 0) return { bucket: 'keywords', executable: true };
 
   return { bucket: 'silent', executable: false, blockers: unparsedRaws(abilities) };
@@ -1137,6 +1142,13 @@ const classifyFaceAbilities = (card, engine) => {
     if (a.kind === 'activated' && String(a.keyword).toLowerCase() === 'flashback')
       return (A.graveyardCastOptions?.(card) || []).some(o => o.id === 'printed-flashback')
         ? { text, served: true, by: 'flashback' } : { text, served: false, by: null };
+    // EDHREC cluster 242 — harmonize's graveyard route, and mayhem's (the
+    // route opens on the turn the card is discarded; a land's is a land play).
+    if (a.kind === 'activated' && String(a.keyword).toLowerCase() === 'harmonize')
+      return (A.graveyardCastOptions?.(card) || []).some(o => o.id === 'printed-harmonize')
+        ? { text, served: true, by: 'harmonize' } : { text, served: false, by: null };
+    if (a.kind === 'activated' && String(a.keyword).toLowerCase() === 'mayhem')
+      return engine.mayhem?.mayhemCostOf?.(card) != null ? { text, served: true, by: 'mayhem' } : { text, served: false, by: null };
     if (wholeCardRung) return { text, served: true, by: wholeCardRung };
     // 0.7.0 P2 — this ability's own wrapper, which is what the engine puts on
     // the stack for it.

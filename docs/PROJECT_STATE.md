@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.51.0: cluster 242 — harmonize and mayhem
+(2026-10-02).** [The milestone](milestones/edhrec-harmonize-mayhem-242.md):
+a discarded card remembers the turn in its graveyard, and for that turn it
+can be cast by its mayhem cost (Electro's Bolt, Chameleon) or, for Oscorp
+Industries, played as the land drop; harmonize casts the card from the
+graveyard for its harmonize cost and exiles it, the payment tapping the
+smallest creature whose power makes it payable when mana alone is short
+(Nature's Rhythm with X, Wild Ride). 14,063 passing tests plus one expected
+failure across 799 files; the browser drive and a four-seat Practice game
+(94 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 243 (casualty and conspire), then release 0.52.0.
+
 **Development checkpoint after 0.51.0: cluster 241 — control Auras
 (2026-10-02).** [The milestone](milestones/edhrec-control-auras-241.md):
 "You control enchanted creature / permanent / artifact / land / …" now

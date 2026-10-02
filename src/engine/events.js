@@ -1,3 +1,4 @@
+import { stampDiscarded } from './mayhem';
 import {counterStorageShape} from './counterStorageShape';
 import {departureReturnShape,HOST_DEPARTURE_RETURN,observesDeathReturn} from './departureReturnShape';
 import {splitSecondSpell} from './splitSecond';
@@ -2236,6 +2237,9 @@ const applyCompiledTriggers = (state, listener, side, event, ctx) => {
 };
 
 export const emitEvent = (state, event, ctx = {}) => {
+  // EDHREC cluster 242 — mayhem's "if you discarded it this turn": the card,
+  // wherever it was discarded to its graveyard, remembers the turn.
+  if (event.type === 'discard' && event.subject?.instanceId) state = stampDiscarded(state, event.subject.instanceId);
   // Count beginning-of-upkeep events, not turns: extra upkeeps count too.
   // Increment before resolving any observers so entries during this upkeep
   // qualify at the next one, even when both occur in the same turn.

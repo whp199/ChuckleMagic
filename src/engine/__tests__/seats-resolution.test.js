@@ -547,7 +547,8 @@ describe('1E — two-seat regression: the pay-gate and the may-gate for `ai` dee
     expect(res).toEqual({
       handled: true,
       state: twoSeatState({
-        aiGraveyard: [hand[2], hand[1], td],
+        // EDHREC cluster 242 — a discarded card remembers the turn (mayhem).
+        aiGraveyard: [{ ...hand[2], discardedTurn: 3 }, { ...hand[1], discardedTurn: 3 }, td],
         aiHand: [hand[0], ...lib.map(c => ({ ...c, drawnAtTurn: 3 }))],
         aiLibrary: [], aiLife: 42, stack: [], drawsThisTurn:{ai:3}, lifeGainedThisTurn: { ai: 2 },
         logHistory: [

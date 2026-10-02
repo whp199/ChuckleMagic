@@ -37,6 +37,7 @@ import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/pl
 import {buybackCostOf} from '../engine/buyback';
 import { castBargained } from '../engine/bargain';
 import { hiddenAwayCard } from '../engine/hideaway';
+import { mayhemLandPlayable } from '../engine/mayhem';
 import { evidenceCandidates, collectEvidenceMutations } from '../engine/evidence';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { speedOf } from '../engine/speed';
@@ -6414,7 +6415,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // 0.7.22 ZM — a land played from the GRAVEYARD leaves it, and only while
       // a permanent grants that (re-read here, at removal, the 0.7.2 R1 rule).
       const fromGraveyard = (prev.playerGraveyard || []).some(c => c.instanceId === card.instanceId);
-      if (fromGraveyard && !sandboxMode && !canPlayLandsFromGraveyard(prev.playerBattlefield)) {
+      // EDHREC cluster 242 — or a land discarded this turn, by its mayhem (Oscorp Industries).
+      if (fromGraveyard && !sandboxMode && !canPlayLandsFromGraveyard(prev.playerBattlefield) && !mayhemLandPlayable(prev, card, 'player')) {
         return {
           ...prev,
           logHistory: [...prev.logHistory, `[Rules] "${card.name}" cannot be played from your graveyard — nothing you control allows it.`]

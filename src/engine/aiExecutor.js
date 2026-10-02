@@ -68,6 +68,7 @@ import {
   getManaProduction, canPlayLandNow, canActivateSorcerySpeed
 } from '../services/rules';
 import { getExtraLandAllowance, canPlayLandsFromGraveyard, canPlayLandsFromTop } from '../services/triggers';
+import { mayhemLandPlayable } from './mayhem';
 import { applyMutations, applyTapPlanSacrifices, painForFloatedColor, isPermanentCard } from './mutations';
 import { modalTargetSpecs, xBoundToTargetMv, manaAbilityChoices, manaAbilityRiderMutations, preferredManaColor } from './abilities';
 import {counterManaShape} from './counterMana';
@@ -879,7 +880,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
       const fromGraveyard = !updated.aiHand.some(c => c.instanceId === cardId) &&
         canPlayLandsFromGraveyard(updated.aiBattlefield)
         ? (updated.aiGraveyard || []).find(c => c.instanceId === cardId && hasLandFace(c))
-        : null;
+        // EDHREC cluster 242 — or a land discarded this turn, by its mayhem.
+        : !updated.aiHand.some(c => c.instanceId === cardId)
+          ? (updated.aiGraveyard || []).find(c => c.instanceId === cardId && mayhemLandPlayable(updated, c, 'ai')) || null : null;
       // 0.8.0 S6 — or the top card of the library, under Oracle of Mul Daya's
       // grant. Only the top card; re-derived at removal like the graveyard one.
       const libraryTop = (updated.aiLibrary || [])[0];

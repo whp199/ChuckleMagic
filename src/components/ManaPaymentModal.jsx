@@ -98,7 +98,7 @@ export default function ManaPaymentModal({
     setDelveIds((suggestion.delve||[]).map(c=>c.instanceId));
     setConvokeIds((suggestion.convoke||[]).map(c=>c.instanceId));
     setImproviseIds((suggestion.improvise||[]).map(c=>c.instanceId));
-    setSelectedIds(suggestion.tapPlan.filter(c=>!c.convoke&&!c.improvise).map(c=>c.instanceId));
+    setSelectedIds(suggestion.tapPlan.filter(c=>!c.convoke&&!c.improvise&&!c.harmonize).map(c=>c.instanceId));
   };
 
   const poolTotal = MANA_COLORS.reduce((n, c) => n + (pool?.[c] || 0), 0);
@@ -138,6 +138,12 @@ export default function ManaPaymentModal({
           Cost: <strong>{costText}</strong>
           {poolTotal > 0 && <span style={{ color: 'var(--text-muted)' }}>(mana payments use floating mana first)</span>}
         </div>
+        {/* EDHREC cluster 242 — the creature a harmonize payment taps. */}
+        {attempt.ok && attempt.harmonize && (
+          <div data-harmonize-tap={attempt.harmonize.name} style={{ color: '#86efac', fontSize: '0.8rem', marginBottom: '12px' }}>
+            Harmonize taps {attempt.harmonize.name} to pay {attempt.harmonize.power} generic mana.
+          </div>
+        )}
 
         {solveCtx.blueAsAnyColor && <p style={{color:'#7dd3fc',fontSize:'0.85rem'}}>You may spend blue mana as any color for this borrowed ability. It cannot pay a colorless symbol.</p>}
 

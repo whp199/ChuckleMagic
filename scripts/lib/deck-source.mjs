@@ -395,6 +395,8 @@ export const loadEngine = async () => {
     gift: await server.ssrLoadModule('/src/engine/gift.js'),
     // EDHREC cluster 241 — a control Aura's static is applied by the SBA sweep.
     controlAuras: await server.ssrLoadModule('/src/engine/controlAuras.js'),
+    // EDHREC cluster 242 — mayhem's graveyard route.
+    mayhem: await server.ssrLoadModule('/src/engine/mayhem.js'),
     // EDHREC cluster 141 — the amount a trigger's event carries.
     eventAmount: await server.ssrLoadModule('/src/engine/eventAmount.js'),
     combat: await server.ssrLoadModule('/src/services/combat.js'),

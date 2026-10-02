@@ -16,6 +16,7 @@ import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/com
 // Gemini API Interaction Service
 
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
+import { mayhemLandPlayable } from '../engine/mayhem';
 import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, grantedKeywordsNow, canActivateSorcerySpeed, formatManaCost } from './rules';
 import { normalizeStep as stepOf, labelOf as stepLabelOf, extraTurnOf } from '../engine/phases';
 
@@ -867,8 +868,9 @@ ${(() => {
   // 0.7.22 ZM — "You may play lands from your graveyard" (Ramunap Excavator,
   // Crucible of Worlds). The lands are listed so the model can name them;
   // the validator re-derives the grant from the board.
-  if (!canPlayLandsFromGraveyard(gameState.aiBattlefield)) return '';
-  const lands = (gameState.aiGraveyard || []).filter(hasLandFace);
+  // EDHREC cluster 242 — and a land discarded this turn, by its mayhem.
+  const lands = canPlayLandsFromGraveyard(gameState.aiBattlefield) ? (gameState.aiGraveyard || []).filter(hasLandFace)
+    : (gameState.aiGraveyard || []).filter(c => mayhemLandPlayable(gameState, c, 'ai'));
   if (lands.length === 0) return '';
   return `
 -- LANDS YOU MAY PLAY FROM YOUR GRAVEYARD (AI) --

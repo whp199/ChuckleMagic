@@ -41,6 +41,7 @@ import { isMainPhase, normalizeStep, labelOf, canDeclareAttackersIn } from '../e
 import { isPlaneswalker, canActivateLoyalty } from '../engine/planeswalkers';
 import { pickZonesFor, zoneAllowsAction } from '../engine/cardPick';
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop } from './triggers';
+import { mayhemLandPlayable } from '../engine/mayhem';
 import {
   seatsOf, zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
 } from '../engine/seats';
@@ -573,6 +574,8 @@ export const validateAiAction = (state, action) => {
         (canPlayLandsFromGraveyard(state.aiBattlefield)
           ? (state.aiGraveyard || []).find(c => c.instanceId === action.cardId && hasLandFace(c))
           : null) ||
+        // EDHREC cluster 242 — a land discarded this turn, by its mayhem.
+        (state.aiGraveyard || []).find(c => c.instanceId === action.cardId && mayhemLandPlayable(state, c, 'ai')) ||
         // 0.8.0 S6 — the top of the library under Oracle of Mul Daya's grant.
         (canPlayLandsFromTop(state.aiBattlefield) && libraryTop?.instanceId === action.cardId &&
           hasLandFace(libraryTop) ? libraryTop : null);

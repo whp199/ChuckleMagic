@@ -37,7 +37,8 @@ export const payManaPool = (pool,payment) => {
 export const manaSpentFor = (payment, free = false) => {
   if (free) return false;
   if (!payment) return null;
-  const tapped = (payment.tapPlan || []).some(t => !t.convoke&&!t.improvise);
+  // EDHREC cluster 242 — nor a creature tapped for harmonize.
+  const tapped = (payment.tapPlan || []).some(t => !t.convoke&&!t.improvise&&!t.harmonize);
   const pool = COLORS.some(color => (payment.poolSpend?.[color] || 0) > 0) ||
     Object.values(payment.lotSpend || {}).some(lot => COLORS.some(color => (lot?.[color] || 0) > 0));
   return tapped || pool;

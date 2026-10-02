@@ -11,6 +11,8 @@ export const leaveGraveyard = card => {
   delete clean.graveyardArrivalId;
   delete clean.graveyardFromBattlefieldTurn;
   delete clean.flashbackGrant;
+  // EDHREC cluster 242 — mayhem's discard stamp is this graveyard object's.
+  delete clean.discardedTurn;
   if (clean.castPermission?.zone === 'graveyard') delete clean.castPermission;
   return clean;
 };

@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster239';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-239-243', fixtures: ['edhrec-hideaway-239', 'edhrec-gift-240', 'edhrec-control-auras-241'] });
+const t = await openTable({ scenario: 'keywords-239-243', fixtures: ['edhrec-hideaway-239', 'edhrec-gift-240', 'edhrec-control-auras-241', 'edhrec-harmonize-mayhem-242'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const pressText = async text => {
@@ -89,4 +89,40 @@ try {
   assert.ok(!s.aiBattlefield.some(c => c.name === 'Serra Angel'), 'not on the AI\'s battlefield');
   await shot('241-control-magic');
   console.log('PASS 241: Control Magic cast from the hand takes the AI\'s Serra Angel to the player\'s battlefield.');
+
+  // 242 — mayhem: Tormenting Voice discards Electro's Bolt as its cost; the
+  // Bolt is then cast from the graveyard (the ghost hand) for {1}{R} at the
+  // AI's Serra Angel.
+  await t.load({ hand: ['Tormenting Voice', "Electro's Bolt"], battlefield: Array(5).fill('Mountain'), library: Array(8).fill('Mountain') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel'] } });
+  await t.act("cast('Tormenting Voice')");
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.playerGraveyard.some(c=>c.name==="Electro's Bolt"))return true;
+    if(p?.kind==='castCost'||p?.kind==='abilityCost'){window.__chuckle.do.payCost("Electro's Bolt");return false;}return false;`, 15000, 'the Bolt discarded');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Tormenting Voice')`, 'Tormenting Voice resolves');
+  await t.cdp.until(`return [...document.querySelectorAll('.hand-fan .mtg-card-container img')].some(i=>i.alt==="Electro's Bolt")||[...document.querySelectorAll('.hand-fan *')].some(e=>e.textContent==="Electro's Bolt");`, 5000, 'the Bolt in the ghost hand');
+  await t.act(`cast("Electro's Bolt")`);
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(!s.aiBattlefield.some(c=>c.name==='Serra Angel'))return true;
+    if(p?.kind==='targeting'||window.__chuckleFlags?.targeting){window.__chuckle.do.target('Serra Angel','ai');return false;}
+    if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 30000, 'the mayhem Bolt');
+  await t.progress(`!s.stack.length&&!p`, 'the Bolt resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.aiBattlefield.some(c => c.name === 'Serra Angel'), 'the Angel died');
+  assert.ok(s.playerGraveyard.some(c => c.name === "Electro's Bolt" && c.discardedTurn === undefined), 'the Bolt was cast and is back in the graveyard, no longer marked as discarded');
+  assert.ok(!s.playerHand.some(c => c.name === "Electro's Bolt"), 'not from the hand');
+  console.log("PASS 242a: Tormenting Voice discards Electro's Bolt, which is cast from the graveyard by mayhem and kills the AI's Serra Angel.");
+
+  // 242 — harmonize: Wild Ride cast from the graveyard with two Mountains;
+  // the payment taps the Hill Giant for its power, and the spell is exiled.
+  await t.load({ graveyard: ['Wild Ride'], battlefield: ['Hill Giant', 'Grizzly Bears', 'Mountain', 'Mountain'], library: Array(8).fill('Mountain') }, { phase: 'main1' });
+  await t.act("cast('Wild Ride')");
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.playerExile.some(c=>c.name==='Wild Ride'))return true;
+    if(p?.kind==='targeting'||window.__chuckleFlags?.targeting){window.__chuckle.do.target('Grizzly Bears','player');return false;}
+    if(p?.kind==='manaPayment'){const b=[...document.querySelectorAll('button')].find(b=>/^(Pay|Confirm)/i.test(b.textContent.trim())&&!b.disabled);if(b)b.click();return false;}
+    if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 30000, 'Wild Ride exiled');
+  await t.progress(`!s.stack.length&&!p`, 'Wild Ride resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerBattlefield.find(c => c.name === 'Hill Giant').tapped, 'the Giant tapped for harmonize');
+  assert.ok(s.playerBattlefield.filter(c => c.name === 'Mountain').every(c => c.tapped), 'both Mountains paid');
+  await shot('242-harmonize');
+  console.log('PASS 242b: Wild Ride is cast from the graveyard by harmonize, tapping the Hill Giant for its power, and is exiled.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -630,6 +630,8 @@ const freshOnEntry = (card) => {
     'hideawayOf', 'hiddenBy',
     // EDHREC cluster 240 — a gift promise is the cast's; enterBattlefield re-stamps it for a cast entry.
     'giftPromised',
+    // EDHREC cluster 242 — mayhem's discard stamp (a land played from the graveyard).
+    'discardedTurn',
     // EDHREC cluster 231 — a spent exhaust ability is this object's.
     'exhaustedAbilities',
     // EDHREC cluster 236 — saddled, and by whom, is this object's (CR 702.171b).

@@ -162,6 +162,8 @@ import { setManaRestrictionReaders } from './manaRestrictionReaders';
 import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
 import { GIFT_RE, resolveGiftGates, isPermanentGiftCard, permanentGiftMutations } from './gift';
 import { isControlAuraLine } from './controlAuras';
+import { mayhemCostOf, isMayhemLine, discardedThisTurn, mayhemLandPlayable } from './mayhem';
+import { harmonizeCostOf } from './harmonize';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
@@ -6653,6 +6655,17 @@ export const graveyardCastOptions = (card,state=null,controller=null) => {
   // cost (engine/disturb.js); read on the front face whichever is showing.
   const disturb = disturbCostText(card);
   if (disturb) options.push({ id: 'printed-disturb', keyword: 'disturb', cost: parseManaCost(disturb), exileOnResolve: false, alternative: true, face: 1 });
+  // EDHREC cluster 242 — mayhem: for its mayhem cost, only on the turn it was
+  // discarded (engine/mayhem.js), with normal timing.
+  const mayhem = mayhemCostOf(card);
+  if (mayhem !== null && discardedThisTurn(state, card))
+    options.push({ id: 'printed-mayhem', keyword: 'mayhem', cost: parseManaCost(mayhem), exileOnResolve: false, alternative: true });
+  // EDHREC cluster 242 — harmonize: for its harmonize cost, exiled as it
+  // leaves the stack; the payment may tap one creature to cut the generic
+  // part by its power (the `harmonize` cost flag, rules.js's solver).
+  const harmonize = harmonizeCostOf(card);
+  if (harmonize !== null)
+    options.push({ id: 'printed-harmonize', keyword: 'harmonize', cost: { ...parseManaCost(harmonize), harmonize: true }, exileOnResolve: true, alternative: true });
   if(canCastSelfFromGraveyard(state,card,controller))options.push({id:'printed-permission',keyword:'its printed permission',cost:parseManaCost(card.manaCost),exileOnResolve:false});
   // EDHREC cluster 113 — aftermath (Dusk // Dawn): the split card's second
   // half is cast from the graveyard for that half's own cost and exiled
@@ -6727,11 +6740,11 @@ export const ghostHandEntries = (state, controller) => {
   // the entry carries no option and no permission; `landPlay` says why it is
   // here, and the land-play handlers re-check the grant at removal time.
   const fieldKey = zoneKey(asSeat(controller, 'ai'), 'Battlefield');
-  const landsFromGrave = canPlayLandsFromGraveyard(state?.[fieldKey])
-    ? (state?.[graveKey] || [])
-      .filter(c => hasLandFace(c) && !buried.some(b => b.card.instanceId === c.instanceId))
-      .map(card => ({ card, zone: 'graveyard', option: null, permission: false, landPlay: true }))
-    : [];
+  // EDHREC cluster 242 — and a land discarded this turn, by its mayhem (Oscorp Industries).
+  const landsFromGrave = (state?.[graveKey] || [])
+    .filter(c => hasLandFace(c) && !buried.some(b => b.card.instanceId === c.instanceId) &&
+      (canPlayLandsFromGraveyard(state?.[fieldKey]) || mayhemLandPlayable(state, c, asSeat(controller, 'ai'))))
+    .map(card => ({ card, zone: 'graveyard', option: null, permission: false, landPlay: true }));
   // 0.8.0 S6 — and the TOP card of the library, when it is a land and a
   // permanent grants "you may play lands from the top of your library"
   // (Oracle of Mul Daya, Courser of Kruphix). Only ever the top card: the
@@ -9743,6 +9756,12 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 222 — "Disturb {cost}": a way to cast the back face from
   // the graveyard (graveyardCastOptions), not an ability of the front face.
   if(/^disturb\s*[—-]?\s*(?:\{[^}]+\}\s*)+\.?$/i.test(clause))return {...base,kind:'property',property:'disturb',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 242 — "Mayhem {cost}": a graveyard cast on the turn it was
+  // discarded (graveyardCastOptions), the flashback shape; a land's bare
+  // "Mayhem" is a graveyard land play (engine/mayhem.js).
+  if(isMayhemLine(clause))return {...base,kind:'activated',keyword:'mayhem',activationZone:'graveyard',
+    costs:mayhemCostOf({rulesText:clause})?[{kind:'mana',cost:parseManaCost(mayhemCostOf({rulesText:clause}))}]:[],
+    effects:[{kind:'mayhem',raw:clause}],timing:'sorcery',targetSpec:null,confidence:'exact'};
   if(splitSecondLine(clause))return {...base,kind:'static',keyword:'splitSecond',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 241 — a control Aura's "You control enchanted …": a
   // layer-2 static applied by the SBA sweep (engine/controlAuras.js).
@@ -10442,12 +10461,14 @@ const classifyClause = (clause, card, index) => {
     // alone: a casting modifier is not part of resolution (isCastingModifier).
     // Nothing offers it: the clause stays unparsed and the graveyard surface
     // drops it, the cycling-X precedent.
+    // EDHREC cluster 242 — SERVED now: graveyardCastOptions' `printed-harmonize`
+    // route, the creature tap a payment option of the solver (rules.js).
     if (kw === 'harmonize') {
       return {
         ...base, kind: 'activated', keyword: kw, activationZone: 'graveyard',
         costs: [{ kind: 'mana', cost: kwCost }],
-        effects: [{ kind: 'unparsed', raw: clause }],
-        timing: 'sorcery', targetSpec: null, confidence: 'unparsed'
+        effects: [{ kind: 'harmonize', raw: clause }],
+        timing: 'sorcery', targetSpec: null, confidence: 'exact'
       };
     }
     // 0.7.19 — CYCLING is a real activated ability, written without a colon:
@@ -11783,7 +11804,7 @@ const isSpellClause = (a) => a.kind === 'spell';
 // wrong. Without it, a typecycling line on a future SPELL would refuse the whole
 // card the way "Basic landcycling {1}" refused everything around it before the
 // compile arm existed.
-const CASTING_MODIFIER_KEYWORDS = new Set(['flashback', 'retrace', 'jump-start', 'cycling', 'landcycling', 'transmute', 'harmonize']);
+const CASTING_MODIFIER_KEYWORDS = new Set(['flashback', 'retrace', 'jump-start', 'cycling', 'landcycling', 'transmute', 'harmonize', 'mayhem']);
 export const isGraveyardReturnAbility = ability => {
   const hasReturn = effects => (effects || []).some(e => e.kind === 'returnSelfFromGraveyard' ||
     (e.kind === 'ifYouDo' && hasReturn(e.then)));

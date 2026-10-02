@@ -979,6 +979,31 @@ export const isUsableManaSource = (card, ctx = {}) => {
  *           poolSpend, leftover, lifePaid, reason } — `produces` is the chosen bundle
  * ({B:1,G:1}); `leftover` is overproduction returned to the floating pool.
  */
+/**
+ * EDHREC cluster 242 — harmonize (engine/harmonize.js): mana alone when it
+ * can pay; otherwise ONE untapped creature the caster controls is tapped to
+ * cut the generic part (X included) by its power — the smallest power that
+ * makes the payment work. Its tap rides the tap plan (`harmonize`, no mana).
+ */
+export const harmonizeCandidates = (field, ctx = {}) => (field || []).filter(c => !c.tapped && !c.phasedOut &&
+  /\bcreature\b/i.test(effectiveTypeLine(c, ctx.staticsMap)) && !(ctx.reservedTapIds || []).includes(c.instanceId))
+  .map(c => ({ card: c, power: Math.max(0, Number(getStats(c, ctx.staticsMap?.get?.(c.instanceId)).power) || 0) }))
+  .filter(entry => entry.power > 0);
+const solveHarmonizePayment = (cost, pool, sources, xValue, ctx) => {
+  const plain = { ...cost, harmonize: false };
+  const direct = solveManaPayment(plain, pool, sources, xValue, { ...ctx, skipHarmonize: true });
+  const total = Math.max(0, (cost.generic || 0) + (cost.x || 0) * xValue);
+  if (direct.ok || total === 0) return direct;
+  const candidates = harmonizeCandidates(ctx.battlefield || sources, ctx).sort((a, b) => a.power - b.power);
+  for (const { card, power } of candidates) {
+    const payment = solveManaPayment({ ...plain, generic: Math.max(0, total - power), x: 0 }, pool, (sources || []).filter(s => s.instanceId !== card.instanceId), 0,
+      { ...ctx, skipHarmonize: true, reservedTapIds: [...(ctx.reservedTapIds || []), card.instanceId] });
+    if (payment.ok) return { ...payment, harmonize: { instanceId: card.instanceId, name: card.name, power },
+      tapPlan: [...(payment.tapPlan || []), { instanceId: card.instanceId, name: card.name, harmonize: true, preFloated: false }] };
+  }
+  return direct;
+};
+
 export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0, ctx = {}) => {
   // Play report 2026-09-22 — a caller may hand the solver a PARTIAL cost: every
   // intervention tax is `{ generic: N }` (Rhystic Study, Mystic Remora, the
@@ -990,6 +1015,8 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
   if(!ctx.skipImprovise&&hasImprovise(ctx.spell,{...ctx,improviseGranted:cost.improvise}))return solveImprovisePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   if(!ctx.skipDelve&&hasDelve(ctx.spell))return solveDelvePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
   if(!ctx.skipConvoke&&hasConvoke(ctx.spell))return solveConvokePayment(cost,floatingPool,untappedSources,xValue,ctx,solveManaPayment);
+  // EDHREC cluster 242 — a harmonize cost may tap one creature for its power (engine/harmonize.js).
+  if(!ctx.skipHarmonize&&cost.harmonize)return solveHarmonizePayment(cost,floatingPool,untappedSources,xValue,ctx);
   cost = spendPermittedManaCost(cost);
   const fail = (reason) => ({ ok: false, reason, tapPlan: [], poolSpend: null, leftover: null });
 
