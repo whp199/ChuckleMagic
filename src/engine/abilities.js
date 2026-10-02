@@ -376,6 +376,9 @@ export const parseXDescriptor = (definition) => {
     return of ? { kind: 'half', of, round: halved[2].toLowerCase() } : null;
   }
   if (/^(?:the number of )?opponents(?: you have)?$/i.test(t)) return { kind: 'opponents' };
+  // EDHREC cluster 255 — converge: "the number of colors of mana spent to cast
+  // this spell" (and "for each color of mana spent to cast this spell").
+  if (/^(?:the number of colors|colors?) of mana spent to cast (?:this spell|this creature|it)$/i.test(t)) return { kind: 'colorsSpent' };
   // EDHREC cluster 216 — "the number of experience counters you have" (Toph,
   // Earthbending Master): a player counter the controller has.
   const ownPlayerCounters = t.match(/^the number of (experience|energy|poison|rad|ticket) counters you have$/i);
@@ -619,6 +622,12 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return Number.isSafeInteger(xValue) && xValue >= 0 ? xValue : null;
     case 'entryX':
       return Number.isSafeInteger(sourceCard?.entryX) && sourceCard.entryX >= 0 ? sourceCard.entryX : 0;
+    // EDHREC cluster 255 — converge: the colors the cast spent (the spell's
+    // stamp; a permanent keeps `convergeColors` from its cast entry). Not cast: 0.
+    case 'colorsSpent': {
+      const n = Number(sourceCard?.castColorsSpent ?? sourceCard?.convergeColors);
+      return Number.isFinite(n) ? Math.max(0, n) : 0;
+    }
     // 0.7.19 — every zone count, through the one evaluator statics.js's CDA
     // stamp also calls. `subjectSide` is the player the ATOM addresses, which
     // only the emitter knows ("for each card in THEIR graveyard"); without one
@@ -1745,6 +1754,12 @@ const buildBecomeCopy = (phrase, untilEndOfTurn, keepOwnAbility) => {
 const EXCHANGE_FILTER_RE = /^(?:artifact or creature|creature or artifact|creature|artifact|permanent|nonland permanent)(?: you control| an opponent controls| you don't control)?(?: with power \d+ or (?:less|greater))?$/i;
 
 const EFFECT_TEMPLATES = [
+  // EDHREC cluster 255 — a target bounded by the colors the cast spent ("if
+  // its mana value is less than or equal to the number of colors of mana
+  // spent to cast this spell", Prismatic Ending; Sundering Archaic's "with mana
+  // value …"; Exert Influence's power): no target vocabulary reads the bound,
+  // so the sentence is refused rather than aimed at whatever its noun names.
+  { re: /less than or equal to the number of colors of mana spent to cast/i, build: () => ({ kind: 'unparsed' }) },
   // EDHREC cluster 63 — Legion Warboss's token rider, ahead of the generic
   // "gains … until end of turn" reader that would otherwise take the sentence.
   { re: /^that token gains haste until end of turn and attacks this combat if able\.?$/i, build: () => ({ kind: 'tokenHasteAttackRider' }) },
@@ -7261,6 +7276,16 @@ const parseVillainousOption = (text) => {
  * other vocabulary in this file, and grows by measurement.
  */
 const parseSentence = (sentence, depth = 0) => {
+  // EDHREC cluster 255 — "<instruction with X>, where X is the number of
+  // colors of mana spent to cast this spell" (converge): the instruction read
+  // with that count bound to every X it sizes. Closed to this count, so no
+  // other "where X is" reading changes.
+  const convergeX = sentence.match(/^(.+?),? where X is the number of colors of mana spent to cast (?:this spell|this creature|it)\.?$/i);
+  if (convergeX && depth < 6) {
+    const head = parseSentence(convergeX[1].trim(), depth + 1);
+    const sized = head.map(a => (a.amount === 'X' && !a.xFrom ? { ...a, xFrom: { kind: 'colorsSpent' } } : a));
+    if (sized.length && !sized.some(a => a.kind === 'unparsed') && sized.some(a => a.xFrom?.kind === 'colorsSpent')) return sized;
+  }
   // EDHREC cluster 230 — "Create a Monster Role token attached to …" (engine/roleShape.js).
   { const role = roleTokenAtom(sentence); if (role) return [role]; }
   // EDHREC cluster 237 — "Suspect it / target creature …" (engine/suspect.js).
@@ -9801,6 +9826,11 @@ const withConditionBranches = (ability, branched, clause) => {
 };
 
 const classifyClause = (clause, card, index) => {
+  // EDHREC cluster 255 — "Converge — <instruction>" on a spell or a static: an
+  // ability word with no rules meaning, so the instruction is read without it
+  // (a trigger's is stripped below, as every ability word is).
+  if (/^converge\s*[—–-]\s*(?!when\b|whenever\b|at the beginning\b)/i.test(String(clause || '')))
+    return classifyClause(String(clause).replace(/^converge\s*[—–-]\s*/i, ''), card, index);
   const branched = !nthResolutionClause(clause) && conditionBranchClause(clause);
   if (branched) {
     // A card stamped with the answer its resolution read (`conditionHolds`)
@@ -9969,6 +9999,14 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 247 — "Sunburst": its counters are an entry replacement
   // (mutations.js seedEnterCounters, off the cast's colors), not an ability.
   if(isSunburstLine(clause))return {...base,kind:'property',property:'sunburst',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 255 — converge's "This creature enters with a +1/+1 counter
+  // on it for each color of mana spent to cast it": the same entry seed.
+  if(/^(?:converge\s*[—–-]\s*)?this (?:creature|enchantment|artifact|permanent) enters with (?:an?|one|two|three) [\w+/'-]+ counters? on it for each color of mana spent to cast it\.?$/i.test(String(clause).trim()))
+    return {...base,kind:'property',property:'converge',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 255 — Ingest: "Whenever this creature deals combat damage
+  // to a player, that player exiles the top card of their library."
+  if(/^ingest\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'ingest',trigger:'Whenever this creature deals combat damage to a player',costs:[],
+    effectText:'That player exiles the top card of their library.',effects:[{kind:'ingestExile',raw:'that player exiles the top card of their library'}],confidence:'exact'};
   // EDHREC cluster 253 — "Unleash": the entry choice (mutations.js, beside
   // riot) and its "can't block" while countered (statics.js).
   if(/^unleash\.?$/i.test(clause))return {...base,kind:'property',property:'unleash',costs:[],effects:[],confidence:'exact'};
@@ -16232,7 +16270,8 @@ export const toMutations = (ability, ctx = {}) => {
             // list if it is not there; re-checked because a NaN life total
             // costs a game.
             // EDHREC cluster 229 — or the activation's (Sorin, Grim Nemesis's −X).
-            const n = resolveXAmount(e.xFrom?.kind === 'activationX' ? e.xFrom : { kind: 'spellX' }, { ...xctxFor(e), subjectSide: side });
+            // EDHREC cluster 255 — or converge's colors spent.
+            const n = resolveXAmount(['activationX', 'colorsSpent'].includes(e.xFrom?.kind) ? e.xFrom : { kind: 'spellX' }, { ...xctxFor(e), subjectSide: side });
             if (n === null) return null;
             // EDHREC cluster 181 — "two times X" (Debt to the Deathless).
             amount = (e.sign ?? 1) * n * (e.multiplier || 1) + 0;
@@ -16674,7 +16713,10 @@ export const toMutations = (ability, ctx = {}) => {
           : e.who === 'opponent' ? seatsFor(e, e, 'discard')
             : [controller];
         if (!seats) break;
-        seats.forEach(s => out.push({ type: 'DISCARD', controller: s, amount: e.amount }));
+        // EDHREC cluster 255 — an X sized by the spell (converge's colors spent).
+        const discardN = e.amount === 'X' && e.xFrom ? Math.max(0, Number(resolveXAmount(e.xFrom, xctx)) || 0) : e.amount;
+        if (e.amount === 'X' && e.xFrom && !discardN) break;
+        seats.forEach(s => out.push({ type: 'DISCARD', controller: s, amount: discardN }));
         // EDHREC cluster 146 — the rest of a rummage's ability follows the discard.
         if (e.rummage && seats.length === 1 && rummageMark === null) rummageMark = { from: out.length, side: seats[0] };
         break;
@@ -18527,6 +18569,12 @@ export const toMutations = (ability, ctx = {}) => {
       case 'becomeMonarch':
         out.push({ type: 'BECOME_MONARCH', controller });
         break;
+      // EDHREC cluster 255 — ingest: the damaged player exiles their top card.
+      case 'ingestExile': {
+        const seat = ctx.defender ?? ctx.damaged ?? null;
+        if (seat && state && liveSeats(state).includes(seat)) out.push({ type: 'EXILE_TOP', from: seat, amount: 1 });
+        break;
+      }
       // EDHREC cluster 252 — renown: the source becomes renowned.
       case 'becomeRenowned':
         if (sourceCard?.instanceId) out.push({ type: 'BECOME_RENOWNED', cardId: sourceCard.instanceId });

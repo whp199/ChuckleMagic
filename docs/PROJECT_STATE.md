@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.54.0: cluster 255 — converge and ingest
+(2026-10-02).** [The milestone](milestones/edhrec-converge-ingest-255.md):
+converge's "the number of colors of mana spent to cast this spell" is an X
+(`colorsSpent`) bound to every X of its instruction — draws, life, a
+targeted discard, tokens per color, damage and counters; a permanent keeps
+the count (`convergeColors`) for its entry triggers. The "Converge —"
+ability word is dropped before a spell's text is read (Together as One had
+lost its draw), colors-bounded targets are refused instead of aimed at
+anything, and Glinting Creeper's two counters per color are seeded.
+Ingest compiles to its combat-damage trigger. 17 of 28 converge (4 before)
+and 9 of 9 ingest (4) cards execute. 14,207 passing tests plus one
+expected failure across 812 files; the browser drive and a four-seat
+Practice game (111 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions (now compared by unserved rows; top 3,000
+2,677 → 2,678). Next: cluster 256.
+
 **Development checkpoint after 0.54.0: cluster 254 — afterlife, surge and
 spectacle (2026-10-02).** [The
 milestone](milestones/edhrec-afterlife-surge-254.md): afterlife compiles

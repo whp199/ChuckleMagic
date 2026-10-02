@@ -371,13 +371,16 @@ export const seedEnterCounters = (card) => {
   // colors (`castColorsSpent`) are handed in for a cast entry only; any other
   // entry spent no mana and gets none. Read before the generic forms below,
   // which took the article "a" for one counter on every entry.
+  // EDHREC cluster 255 — and converge's "two +1/+1 counters on it for each
+  // color" (Glinting Creeper), which the generic form below read as a flat two.
   const sunburst = text.match(new RegExp(
-    `${ENTERS}\\s+with\\s+an?\\s+([\\w+/\\-']+?)\\s+counter\\s+on\\s+(?:it|~|this)\\s+for\\s+each\\s+color\\s+of\\s+mana\\s+spent\\s+to\\s+cast\\s+it`, 'i'));
+    `${ENTERS}\\s+with\\s+(an?|one|two|three)\\s+([\\w+/\\-']+?)\\s+counters?\\s+on\\s+(?:it|~|this)\\s+for\\s+each\\s+color\\s+of\\s+mana\\s+spent\\s+to\\s+cast\\s+it`, 'i'));
   if (sunburst) {
-    const n = Math.max(0, parseInt(card.castColorsSpent, 10) || 0);
+    const per = { a: 1, an: 1, one: 1, two: 2, three: 3 }[sunburst[1].toLowerCase()] || 1;
+    const n = Math.max(0, parseInt(card.castColorsSpent, 10) || 0) * per;
     if (n === 0) return card;
     const counters = { ...normalizeCounters(card) };
-    counters[sunburst[1]] = (counters[sunburst[1]] || 0) + n;
+    counters[sunburst[2]] = (counters[sunburst[2]] || 0) + n;
     return { ...card, counters };
   }
 
@@ -663,6 +666,8 @@ const freshOnEntry = (card) => {
     'prowled', 'freerun',
     // EDHREC cluster 254 — and surge and spectacle.
     'surged', 'spectacled',
+    // EDHREC cluster 255 — and converge's colors.
+    'convergeColors',
     // EDHREC cluster 242 — mayhem's discard stamp (a land played from the graveyard).
     'discardedTurn',
     // EDHREC cluster 231 — a spent exhaust ability is this object's.
@@ -1678,6 +1683,10 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const castColorsSpent = ctx.castEntry && !card.isCopy ? card.castColorsSpent : undefined;
   // EDHREC cluster 250 — a bloodthirst granted to the spell (Bloodlord of Vaasgoth), this entry's only.
   const grantedBloodthirst = ctx.castEntry && !card.isCopy ? card.grantedBloodthirst : undefined;
+  // EDHREC cluster 255 — converge: the colors the cast spent, kept on the
+  // permanent for its entry triggers ("X is the number of colors of mana
+  // spent to cast this creature"); 0 for any other entry.
+  const convergeColors = ctx.castEntry && !card.isCopy ? Number(card.castColorsSpent) || 0 : undefined;
   // 0.8.4 S16 — an until-end-of-turn copy (Cursed Mirror) is applied onto the
   // SCRUBBED card, so its original* stamps are this entry's own and the
   // entering object is the copy from here down: its enters-with seeds and its
@@ -1701,7 +1710,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const tappedBy = opponentEntersTappedSource(ctx.entryReplacementState || state, seat, scrubbed);
   // EDHREC cluster 167 — and from which zone (Chainer's "if you didn't cast it from your hand").
   // EDHREC cluster 179 — and whether that cast was an escape (Uro's "unless it escaped").
-  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.prowled ? { prowled: true } : {}), ...(ctx.castEntry && card.freerun ? { freerun: true } : {}), ...(convergeColors !== undefined ? { convergeColors } : {}), ...(ctx.castEntry && card.surged ? { surged: true } : {}), ...(ctx.castEntry && card.spectacled ? { spectacled: true } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry && !card.isCopy && card.castManaHasteTurn === turnOrdinal(state) ? { haste: true } : {}),
