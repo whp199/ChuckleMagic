@@ -16,6 +16,7 @@ import {buybackCostOf} from './buyback';
 import { castBargained } from './bargain';
 import { stampCastCopies } from './castCopies';
 import { prototypeOf, prototypeCard } from './prototype';
+import { cleaveCostOf, cleaveCard } from './cleave';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice } from './emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from './prowl';
 import { colorsSpentBy } from './sunburst';
@@ -414,6 +415,12 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if (!prototypeOf(card) || action.dashed || action.blitzed || action.warped || action.evoked || action.faceDown || action.bestow) { logs.push(`[Validator] Blocked "${card.name}": it cannot be cast prototyped that way.`); break; }
           card = prototypeCard(card);
         }
+        // EDHREC cluster 248 — cleave: the card without its bracketed words,
+        // swapped in before its targets are read.
+        if (action.cleaved) {
+          if (!cleaveCostOf(card) || action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.isOverloaded) { logs.push(`[Validator] Blocked "${card.name}": it cannot be cast for its cleave cost that way.`); break; }
+          card = cleaveCard(card);
+        }
         // EDHREC cluster 245 — emerge: the emerge cost, a sacrifice, and its
         // mana value off; a seat that names no sacrifice pays with the one
         // that takes the most off (engine/emerge.js).
@@ -585,7 +592,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             return extra ? addCosts(withBuyback, extra) : withBuyback; };
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
             ? getCommanderCost(card.emerged ? { ...card, manaCost: emergeOf(card, updated, 'ai')?.cost || card.manaCost } : card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.emerged ? emergeCostOf(card, updated, 'ai') : card.prowled ? parseManaCost(prowlCostOf(card)) : card.freerun ? parseManaCost(freerunningCostOf(card)) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.emerged ? emergeCostOf(card, updated, 'ai') : card.cleaved ? parseManaCost(cleaveCostOf(card)) : card.prowled ? parseManaCost(prowlCostOf(card)) : card.freerun ? parseManaCost(freerunningCostOf(card)) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,
@@ -895,7 +902,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             .map(t => `"${everywhere.find(c => c.instanceId === t.targetId)?.name || t.targetId}"`);
           logs.push(`AI casts "${card.name}" onto the Stack (Modes: ${action.chosenModes.map(i => i + 1).join(', ')}${names.length > 0 ? `; Targeting ${names.join(', ')}` : ''}).`);
         } else {
-          logs.push(`AI casts "${card.name}" onto the Stack${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
+          logs.push(`AI casts "${card.name}" onto the Stack${card.emerged ? ' [Emerge]' : ''}${card.prowled ? ' [Prowl]' : ''}${card.freerun ? ' [Freerunning]' : ''}${card.cleaved ? ' [Cleave]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
           const flash=requiredFlashCost(card,state,'ai');
           if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
         }

@@ -107,10 +107,11 @@ describe('G4 — the compiled shape', () => {
 
   it('still refuses when ONE mode leaves the count vocabulary', () => {
     // Same card, second mode re-scoped to a count nobody can evaluate from the
-    // phrase alone ("your opponents control with flying"). All-or-nothing per mode.
+    // phrase alone ("your opponents control with power 4 or greater"; a
+    // keyword is in the vocabulary since EDHREC cluster 248). All-or-nothing per mode.
     const halfRead = SHADOWSAGE.replace(
       '• You gain X life, where X is the greatest number of creatures you control that have a creature type in common.',
-      '• You gain X life, where X is the number of Zombies your opponents control with flying.');
+      '• You gain X life, where X is the number of Zombies your opponents control with power 4 or greater.');
     expect(modalOf(card('Skemfar Shadowsage', 'Creature — Elf Cleric', { rulesText: halfRead }))).toBeNull();
   });
 

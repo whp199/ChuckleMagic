@@ -168,6 +168,7 @@ import { isPrototypeLine } from './prototype';
 import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
 import { isProwlLine, isFreerunningLine } from './prowl';
 import { isSunburstLine, isModularSunburstLine } from './sunburst';
+import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
@@ -197,7 +198,10 @@ import { zoneKey, asSeat, seatsOf, liveSeats, opponentsOf, isEliminated, seatIsA
 import { chooseOpponent } from './threat';
 import { replaceMutation, effectiveTypeLine } from './replacements';
 
-const text = (card) => String(card?.rulesText || '');
+// EDHREC cluster 248 — a cleave card's square brackets are print, not words:
+// read as printed, its bracketed words stay and the brackets go (a cleaved
+// cast swaps in the text without them, engine/cleave.js).
+const text = (card) => { const t = String(card?.rulesText || ''); return hasCleaveText(t) ? uncleavedText(t) : t; };
 
 /**
  * Step 3D (plan §9.1) — the audience SCOPE a subject phrase names. Every
@@ -1757,9 +1761,10 @@ const EFFECT_TEMPLATES = [
   // EDHREC cluster 137 — "Target creature gets +X/+X until end of turn,
   // where X is the number of Gates you control." (Basilisk Gate): one sign
   // for both halves, sized by the closed X vocabulary.
-  {re:/^target creature gets ([+-])X\/([+-])X until end of turn, where X is (.+?)\.?$/i,
-    build:m=>{const xFrom=m[1]===m[2]?parseXDescriptor(m[3]):null;return xFrom?
-      {kind:'pumpX',target:'creature',sign:m[1]==='-'?-1:1,xFrom}:{kind:'unparsed'};}},
+  // EDHREC cluster 248 — and "target attacking creature" (Rubblehulk's bloodrush).
+  {re:/^target (attacking )?creature gets ([+-])X\/([+-])X until end of turn, where X is (.+?)\.?$/i,
+    build:m=>{const xFrom=m[2]===m[3]?parseXDescriptor(m[4]):null;return xFrom?
+      {kind:'pumpX',target:m[1]?'attacking creature':'creature',sign:m[2]==='-'?-1:1,xFrom}:{kind:'unparsed'};}},
   // EDHREC cluster 137 — doubling a power (CR 701.9: it gets +X/+0 where X
   // is its power, a negative power doubled going further down): the target's
   // (Bulk Up, Unleash Fury, The Skullspore Nexus), the attacking equipped
@@ -2887,6 +2892,14 @@ const EFFECT_TEMPLATES = [
   // card in its graveyard (events.js), so the intervening-if is the zone.
   {
     re: /^if this card is in your graveyard, (?:you may )?return this card to your hand\.?$/i,
+    build: () => ({ kind: 'returnSelfFromGraveyard', destination: 'hand', tapped: false })
+  },
+  // EDHREC cluster 248 — Pyrewild Shaman: "…, if this card is in your
+  // graveyard, you may pay {3}. If you do, return this card to your hand."
+  // The pay gate, its payoff the graveyard return (the listener is the card
+  // in its graveyard).
+  {
+    re: /^return this card to your hand\.?$/i,
     build: () => ({ kind: 'returnSelfFromGraveyard', destination: 'hand', tapped: false })
   },
   {
@@ -4910,8 +4923,10 @@ const EFFECT_TEMPLATES = [
   // gets +3/+3 and gains trample, hexproof, and indestructible until end of
   // turn." (Overprotect). GRANT_TEMP carries both halves in one mutation.
   {
-    re: /^target creature( you control)? gets ([+-](?:\d+|X))\s*\/\s*([+-](?:\d+|X)) and gains (.+?) until end of turn\.?$/i,
-    build: (m) => {
+    // EDHREC cluster 248 — "target ATTACKING creature …" (the bloodrush pumps).
+    re: /^target (attacking )?creature( you control)? gets ([+-](?:\d+|X))\s*\/\s*([+-](?:\d+|X)) and gains (.+?) until end of turn\.?$/i,
+    build: (mm) => {
+      const m = [mm[0], mm[2], mm[3], mm[4], mm[5]];
       const parsed = parseKeywordList(m[4]);
       if (!parsed) return { kind: 'unparsed' };
       return {
@@ -4924,7 +4939,7 @@ const EFFECT_TEMPLATES = [
         // Class's level-2 dice trigger — the whole reason the dice cluster
         // exists — had no spec for the E7 rung to read. "you control" rides
         // along so `ownSideOnly` narrows the picker to the caster's own board.
-        target: `creature${m[1] || ''}`.trim(),
+        target: `${mm[1] ? 'attacking ' : ''}creature${m[1] || ''}`.trim(),
         power: /X/i.test(m[2]) ? 'X' : Number(m[2]), toughness: /X/i.test(m[3]) ? 'X' : Number(m[3]),
         ...(/X/i.test(m[2]+m[3]) ? {xFrom:{kind:'costX'},powerSign:m[2][0]==='-'?-1:1,toughnessSign:m[3][0]==='-'?-1:1} : {}),
         keywords: parsed.keywords, protection: parsed.protection
@@ -7854,7 +7869,7 @@ const parseSentence = (sentence, depth = 0) => {
   // guessing. It compiles as a payGate atom the resolution rung serves with
   // a prompt (player) or a policy (AI); "If you do, <effect>" is its other
   // half. Checked BEFORE the may handler, which would otherwise eat it.
-  const payGateMana = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+pay\s+((?:\{[^}]+\})+)\.?$/i);
+  const payGateMana = sentence.match(/^(?:then\s+|if this card is in your graveyard,\s*)?(?:you\s+)?may\s+pay\s+((?:\{[^}]+\})+)\.?$/i);
   if (payGateMana) {
     return [{ kind: 'payGate', manaCost: payGateMana[1], raw: sentence }];
   }
@@ -8169,6 +8184,16 @@ export const parseEffectAtoms = (right) => {
     if (one?.length === 1 && one[0].kind === 'token' && one[0].amount === 1)
       return [{ kind: 'conditional', condition: { kind: 'emergePaid' },
         then: [{ ...one[0], amount: 'X', xFrom: { kind: 'emergeSacrificed', stat: emergeTokens[2].toLowerCase() } }], otherwise: one, raw: wholeText }]; }
+  // EDHREC cluster 248 — Lantern Flare as printed: "… deals X damage to …
+  // and you gain X life. X is the number of creatures you control." — a
+  // trailing sentence defining the X of the sentence before it.
+  { const defined = wholeText.match(/^(.+?\.)\s+X is (the number of [^.]+?)\.?$/i);
+    const xFrom = defined && parseXDescriptor(defined[2]);
+    if (xFrom) {
+      const atoms = parseEffectAtoms(defined[1]);
+      if (atoms.length && atoms.every(a => a.kind !== 'unparsed') && atoms.some(a => a.amount === 'X'))
+        return atoms.map(a => a.amount === 'X' && !a.xFrom ? { ...a, xFrom } : a);
+    } }
   // EDHREC cluster 247 — Lunar Avenger: "This creature gains your choice of
   // flying, first strike, or haste until end of turn" — a choice made as the
   // ability resolves (the chooseOne rung), one grant per keyword.
@@ -9376,6 +9401,8 @@ const COUNTER_FILTERS = {
   'activated or triggered ability': { abilityOnly: true },
   // EDHREC cluster 130 — Dawn Charm, Rebuff the Wicked.
   'spell that targets you': { any: true, targetsController: true },
+  // EDHREC cluster 248 — Wash Away read as printed (cleaved, any spell).
+  "spell that wasn't cast from its owner's hand": { any: true, notCastFromHand: true },
   'spell that targets a permanent you control': { any: true, targetsControllerPermanent: true },
   // EDHREC cluster 182 — Siren Stormtamer, and a spell's or an ability's aim.
   'spell or ability that targets you or a creature you control': { any: true, allowAbilities: true, targetsYouOrCreature: true },
@@ -9806,6 +9833,8 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 247 — "Sunburst": its counters are an entry replacement
   // (mutations.js seedEnterCounters, off the cast's colors), not an ability.
   if(isSunburstLine(clause))return {...base,kind:'property',property:'sunburst',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 248 — "Cleave {cost}": a way to cast (engine/cleave.js).
+  if(isCleaveLine(clause))return {...base,kind:'property',property:'cleave',costs:[],effects:[],confidence:'exact'};
   // …and Arcbound Wanderer's "Modular—Sunburst": modular's death trigger, its counters sunburst's.
   if(/^modular (\d+)\.?$/i.test(clause)||isModularSunburstLine(clause))return {...base,kind:'triggered',keyword:'modular',trigger:'When this creature dies',costs:[],
     effectText:'you may put its +1/+1 counters on target artifact creature',
@@ -10949,6 +10978,10 @@ const classifyClause = (clause, card, index) => {
     let left = clause.slice(0, colon);
     // EDHREC — the ability word that names the hand activation (Channel).
     const channelWord = /^Channel\s+—\s+/i.test(left.trim());
+    // EDHREC cluster 248 — "Bloodrush — {cost}, Discard this card: Target
+    // attacking creature gets …": a hand activation the practice AI uses in
+    // its own combat (dummyAi pickChannel).
+    const bloodrushWord = /^Bloodrush\s+—\s+/i.test(left.trim());
     const boast = /^Boast\s+[—–]\s+/i.test(left.trim());
     // EDHREC cluster 231 — "Exhaust — cost: effect": activated once per object.
     const exhaust = /^Exhaust\s+[—–]\s+/i.test(left.trim());
@@ -11015,7 +11048,7 @@ const classifyClause = (clause, card, index) => {
         // EDHREC — a hand cost (Channel's discard, the Spirit Guides' exile) or
         // a self-move out of the hand (Talon Gates) makes a HAND ability; the
         // Channel word rides as the keyword the hand button names.
-        ...(handActivationShape(costs, effects) ? { activationZone: 'hand', ...(channelWord ? { keyword: 'channel' } : {}) } : {}),
+        ...(handActivationShape(costs, effects) ? { activationZone: 'hand', ...(channelWord ? { keyword: 'channel' } : bloodrushWord ? { keyword: 'bloodrush' } : {}) } : {}),
         ...(manaColorAtom ? { activationManaColor: manaColorAtom.color } : {}),
         ...(reductionAtom ? { activationReduction: { amount: reductionAtom.amount, per: reductionAtom.per } } : {}),
         // The clause right of the colon — what the ability actually does,

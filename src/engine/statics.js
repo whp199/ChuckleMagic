@@ -3218,9 +3218,15 @@ export const parseCountPhrase = (phrase) => {
     named = namedM[2].trim();
     p = `${namedM[1]} ${namedM[3]}`;
   }
+  // EDHREC cluster 248 — "creature you control with flying" (Winged
+  // Portent): a keyword the counted permanents must have, peeled off the end.
+  let withKeyword = null;
+  const kwM = p.match(/^(.*\S)\s+with (flying|reach|trample|deathtouch|lifelink|vigilance|haste|menace|first strike|double strike|defender|hexproof|indestructible)$/i);
+  if (kwM && new RegExp(`(?:${COUNT_SCOPE_ALT})$`, 'i').test(kwM[1])) { withKeyword = kwM[2].toLowerCase(); p = kwM[1]; }
   const m = p.match(COUNT_PHRASE_RE);
   if (!m) return null;
   const z = COUNT_ZONES[m[3].toLowerCase()];
+  if (withKeyword && z?.zone !== 'battlefield') return null;
   if (!z) return null;
   const qualifier = (m[1] || '').trim().toLowerCase();
   // "tapped"/"untapped"/"attacking" are facts about a permanent on a
@@ -3236,7 +3242,7 @@ export const parseCountPhrase = (phrase) => {
     if (z.zone !== 'battlefield') return null;
     noun = noun.replace(/^other\s+/, '');
   }
-  const qualifiers = [];
+  const qualifiers = withKeyword ? [{ keyword: withKeyword }] : [];
   for (;;) {
     const [head, ...rest] = noun.split(/\s+/);
     const q = rest.length ? countQualifierOf(head) : null;
@@ -3506,7 +3512,8 @@ const countFilterMatches = (card, word, statics = null) => {
   return candidates.some(cand => types.includes(cand));
 };
 
-const countQualifierHolds = (card, { word }, statics) => {
+const countQualifierHolds = (card, { word, keyword }, statics) => {
+  if (keyword) return hasKeywordWithStatics(card, keyword, statics);
   if (word === 'token') return !!card?.isToken;
   if (COLOR_LETTER[word]) return cardColors(card, statics).has(word);
   if (word === 'colorless') return cardColors(card, statics).size === 0;

@@ -784,7 +784,9 @@ const classify = (card, engine) => {
 
   // --- permanents: activated / triggered abilities, plus statics -----------
   const hasStatic = abilities.some(a => a.kind === 'static');
-  const activated = activatableAbilities(card);
+  // EDHREC cluster 248 — and the abilities activated from the HAND (a
+  // bloodrush creature's only ability), which the game offers there.
+  const activated = [...activatableAbilities(card), ...(handActivatableAbilities?.(card) || [])];
   const activatedEmits = activated.some(emits);
   // 0.6.0 E5 — mirror compiledTriggerMutations' rule-9 guard: a triggered
   // ability with ANY unreadable effect refuses whole in the engine, so it

@@ -1,11 +1,11 @@
-// EDHREC cluster 244 — prototype (CR 702.160): "Prototype {cost} — P/T (You
+// EDHREC cluster 244 — prototype: "Prototype {cost} — P/T (You
 // may cast this spell with different mana cost, color, and size. It keeps its
 // abilities and types.)"
 //
 // A spell cast prototyped has the prototype's mana cost, the color of that
 // cost, and the prototype's power and toughness (its mana value follows the
 // cost). The permanent it becomes keeps them; in every other zone, and once
-// it leaves the battlefield, it is the printed card again (CR 702.160b) —
+// it leaves the battlefield, it is the printed card again —
 // restorePrototype, chained into restoreModalFront's zone sweep, which
 // restoreCastFace runs for a spell leaving the stack too. The cast paths
 // swap the card in with `prototypeCard` (the bestow/face-down precedent),
@@ -42,7 +42,14 @@ export const prototypeCard = card => {
 
 /** The printed card again (any zone but the battlefield, or the stack it was cast onto). */
 export const restorePrototype = card => {
-  if (!card?.prototypeOriginal) return card;
+  // EDHREC cluster 248 — a declined prototype (`prototyped: false`) is the
+  // cast's answer too: a card that left forgets it, so its next cast asks.
+  if (!card?.prototypeOriginal) {
+    if (card?.prototyped !== false) return card;
+    const plain = { ...card };
+    delete plain.prototyped;
+    return plain;
+  }
   const restored = { ...card };
   for (const k of ['manaCost', 'cmc', 'power', 'toughness', 'colors', 'color']) delete restored[k];
   Object.assign(restored, card.prototypeOriginal);

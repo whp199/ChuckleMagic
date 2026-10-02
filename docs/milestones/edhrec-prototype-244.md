@@ -11,8 +11,8 @@ be cast for their full cost.
   full cost. Model seats name it with `prototyped: true` on the cast, and
   the practice AI casts it prototyped when it cannot pay the full cost.
 - **The prototyped spell and permanent** have the prototype's mana cost,
-  the color of that cost, its mana value and its power and toughness
-  (CR 702.160). Steel Seraph cast for {1}{W}{W} is a white 3/3 with mana
+  the color of that cost, its mana value and its power and toughness.
+  Steel Seraph cast for {1}{W}{W} is a white 3/3 with mana
   value 3, and Boulderbranch Golem's entry life gain reads the smaller
   power.
 - **Everywhere else it is the printed card.** A prototyped permanent that

@@ -1,11 +1,11 @@
 // Keyword mechanics through the table (EDHREC clusters 244–248): prototype,
-// emerge, prowl, sunburst, and the later clusters' flows.
+// emerge, prowl, sunburst, bloodrush and cleave.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster244';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-244-248', fixtures: ['edhrec-prototype-244', 'edhrec-emerge-245', 'edhrec-prowl-246', 'edhrec-sunburst-247'] });
+const t = await openTable({ scenario: 'keywords-244-248', fixtures: ['edhrec-prototype-244', 'edhrec-emerge-245', 'edhrec-prowl-246', 'edhrec-sunburst-247', 'edhrec-bloodrush-248'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -76,4 +76,33 @@ try {
   assert.ok(s.playerBattlefield.filter(c => /Forest|Island|Mountain|Plains/.test(c.name)).every(c => c.tapped), 'all four lands paid');
   await shot('247-sunburst');
   console.log('PASS 247: Etched Oracle cast with four colors of mana enters with four +1/+1 counters.');
+
+  // 248a — bloodrush: Rubblebelt Maaka discarded from the hand onto an
+  // unblocked attacking Grizzly Bears, which then deals 5 combat damage.
+  await t.load({ hand: ['Rubblebelt Maaka'], battlefield: ['Mountain', { name: 'Grizzly Bears', attacking: true, tapped: true }], library: Array(8).fill('Plains') },
+    { phase: 'declareBlockers', blocksDeclared: true });
+  await t.act("cycle('Rubblebelt Maaka')");
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Rubblebelt Maaka')`, 'the bloodrush resolves');
+  s = await t.raw(); t.noFallback(s);
+  const lifeBefore = ['ai', 'ai2', 'ai3'].reduce((n, seat) => n + s[`${seat}Life`], 0);
+  await t.cdp.evaluate('window.__chuckle.do.combat();');
+  await t.progress(`['ai','ai2','ai3'].reduce((n,seat)=>n+s[seat+'Life'],0)<${lifeBefore}&&!s.stack.length`, 'the combat damage');
+  s = await t.raw();
+  assert.equal(lifeBefore - ['ai', 'ai2', 'ai3'].reduce((n, seat) => n + s[`${seat}Life`], 0), 5, 'the pumped Bears dealt 5');
+  console.log('PASS 248a: Rubblebelt Maaka is discarded for bloodrush onto the attacking Grizzly Bears, which deals 5 combat damage.');
+
+  // 248b — cleave: Fierce Retribution cast for its cleave cost from the cast
+  // dialog destroys the AI's Serra Angel, which is not attacking.
+  await t.load({ hand: ['Fierce Retribution'], battlefield: Array(6).fill('Plains'), library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel'] } });
+  await t.act("cast('Fierce Retribution')");
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>b.textContent.trim().startsWith('Cleave'));`, 10000, 'the cleave choice');
+  await shot('248-cleave-choice');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('Cleave')).click();`);
+  await t.aimAt('Serra Angel');
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Serra Angel')`, 'the cleaved spell resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.find(c => c.name === 'Fierce Retribution')?.rulesText.includes('[attacking]'), 'the printed card in the graveyard');
+  console.log("PASS 248b: Fierce Retribution cast for its cleave cost destroys the AI's Serra Angel, which is not attacking.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

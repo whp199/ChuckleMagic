@@ -58,6 +58,9 @@ export const matchesCounterFilter = (item, filter = { any:true }, state = null, 
   // EDHREC cluster 177 — "with mana value 4 or greater" (Disdainful Stroke).
   if (filter.mvMin !== undefined && spellManaValue(card) < filter.mvMin) return false;
   if (filter.mvMax !== undefined && spellManaValue(card) > filter.mvMax) return false;
+  // EDHREC cluster 248 — Wash Away: "spell that wasn't cast from its owner's
+  // hand" (a copy was not cast at all).
+  if (filter.notCastFromHand && item?.castFrom === 'hand' && !card.isCopy) return false;
   if (filter.any) return true;
   const typeLine = String(card.typeLine || '').toLowerCase();
   if (filter.include) return filter.include.some(t => typeLine.includes(t));

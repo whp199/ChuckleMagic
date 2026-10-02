@@ -147,7 +147,7 @@ describe('parseXDescriptor — the closed vocabulary', () => {
     expect(parseXDescriptor("that creature's toughness")).toBeNull();
     // Still refused: a subject this engine cannot resolve, and a qualifier
     // outside the closed list.
-    expect(parseXDescriptor('the number of creatures your opponents control with flying')).toBeNull();
+    expect(parseXDescriptor('the number of creatures your opponents control with power 4 or greater')).toBeNull();
     expect(parseXDescriptor('the number of blocking Elves you control')).toBeNull();
   });
 

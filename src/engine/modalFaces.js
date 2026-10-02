@@ -1,4 +1,5 @@
 import { restorePrototype } from './prototype';
+import { restoreCleave } from './cleave';
 import {restoreTransformFront} from './transform';
 import {spellManaValue} from './delayedMana';
 import {restoreSplitFace} from './splitFaces';
@@ -14,8 +15,8 @@ export const restoreModalFront=card=>{
  // EDHREC cluster 209 — a face-down object is its printed card in every other zone (CR 708.9).
  // EDHREC cluster 216 — so is an earthbent land (CR 400.7).
  // EDHREC cluster 219 — and a reconfigured Equipment is a creature card again.
- // EDHREC cluster 244 — and a prototyped permanent or spell is its printed card (CR 702.160b).
- card=restoreTransformFront(restoreFaceDown(restoreEarthbent(restoreReconfigured(restorePrototype(card)))));
+ // EDHREC cluster 244 — and a prototyped permanent or spell is its printed card.
+ card=restoreTransformFront(restoreFaceDown(restoreEarthbent(restoreReconfigured(restorePrototype(restoreCleave(card))))));
  if(!card?.modalFront)return card;
  const restored={...card};for(const key of CHARACTERISTICS)delete restored[key];
  Object.assign(restored,card.modalFront);delete restored.modalFront;delete restored.modalFaceIndex;
@@ -82,7 +83,7 @@ export const restoreModalZoneFaces=state=>{
  for(const [key,cards] of Object.entries(state)){
   // EDHREC cluster 129 — a split half or an Adventure filed raw by a path
   // that forgot to restore it is the whole card again here too.
-  if(!/^(player|ai\d*)(Hand|Library|Graveyard|Exile|CommandZone)$/.test(key)||!Array.isArray(cards)||!cards.some(c=>c.modalFront||c.transformFront||c.splitPhysical||c.faceDownFront||c.earthbentOf||c.reconfiguredOf||c.prototypeOriginal))continue;
+  if(!/^(player|ai\d*)(Hand|Library|Graveyard|Exile|CommandZone)$/.test(key)||!Array.isArray(cards)||!cards.some(c=>c.modalFront||c.transformFront||c.splitPhysical||c.faceDownFront||c.earthbentOf||c.reconfiguredOf||c.prototypeOriginal||c.cleaveOriginal||c.prototyped===false||c.cleaved===false))continue;
   next={...next,[key]:cards.map(c=>c.splitPhysical?restoreSplitFace(c):restoreModalFront(c))};
  }
  return next;

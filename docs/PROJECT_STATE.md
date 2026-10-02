@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.52.0: cluster 248 — bloodrush and cleave
+(2026-10-02).** [The milestone](milestones/edhrec-bloodrush-cleave-248.md):
+bloodrush's pump-and-grant, land-sized and graveyard-return shapes are read,
+every bloodrush is a hand activation aimed at an attacking creature, and the
+practice AI uses it once blockers are declared; a cleave card reads as
+printed without its brackets and, cast for its cleave cost, as the card
+without the bracketed words (swapped in before its targets). Also read: a
+keyword in a count (Winged Portent), a trailing X definition (Lantern
+Flare), Wash Away's not-from-hand counter. 13 of 13 bloodrush cards (1
+before) and 9 of 12 cleave cards (0) execute. 14,122 passing tests plus one
+expected failure across 805 files; the browser drive and a four-seat
+Practice game (162 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions (top 3,000 2,667 → 2,674). Next: release 0.53.0.
+
 **Development checkpoint after 0.52.0: cluster 247 — sunburst
 (2026-10-02).** [The milestone](milestones/edhrec-sunburst-247.md): the
 cast paths stamp the colors of mana a payment spent, and the entry seeder

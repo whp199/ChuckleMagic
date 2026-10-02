@@ -43,6 +43,7 @@ import { pickZonesFor, zoneAllowsAction } from '../engine/cardPick';
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop } from './triggers';
 import { mayhemLandPlayable } from '../engine/mayhem';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
+import { cleaveCostOf, cleaveCard } from '../engine/cleave';
 import { emergeOf, emergeCandidates } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import {
@@ -439,6 +440,14 @@ export const validateAiAction = (state, action) => {
         if (!prototypeOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no prototype.`, action };
         if (action.dashed || action.blitzed || action.warped || action.evoked || action.faceDown || action.bestow) return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
         card = prototypeCard(card);
+      }
+      // EDHREC cluster 248 — cleave: the card without its bracketed words,
+      // swapped in before its targets are checked.
+      if (action.cleaved) {
+        if (!cleaveCostOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no cleave cost.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.isOverloaded)
+          return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        card = cleaveCard(card);
       }
       // EDHREC cluster 245 — emerge: a card that has it (printed, or Herigast's
       // grant), never with another alternative cost; the sacrifice

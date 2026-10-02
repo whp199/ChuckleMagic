@@ -218,6 +218,7 @@ import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor, seatsOf } fr
 import { ownerOf } from '../engine/ownership';
 import { giftOf, giftRecipients, isPermanentGiftCard } from '../engine/gift';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
+import { cleaveCostOf, cleaveCard } from '../engine/cleave';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { attackersAimedAt, attackOptionsFor, defenderOf } from '../engine/attackers';
@@ -280,7 +281,7 @@ export const survivorWipeWorth = (state, atom, seat = 'ai') => {
     }
   return { mine, theirs };
 };
-const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}) });
+const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}), ...(card?.cleaved === true ? { cleaved: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -1023,6 +1024,34 @@ export const aiNinjutsuPlan = (state) => {
   return null;
 };
 
+/**
+ * EDHREC cluster 248 — bloodrush once blockers are declared: the card in hand
+ * the seat can pay for, onto its own unblocked attacker with the most power
+ * (the damage reaches a player), else onto a blocked one the pump lets
+ * survive its blockers. Returns the CYCLE_CARD action, or null.
+ */
+export const aiBloodrushPlan = (state) => {
+  if (!state || state.activePlayer !== 'ai' || normalizeStep(state.currentPhase) !== 'declareBlockers' || !state.blocksDeclared) return null;
+  const battlefield = state.aiBattlefield || [];
+  const attackers = battlefield.filter(c => c.attacking && !c.phasedOut);
+  if (!attackers.length) return null;
+  const statics = computeStatics(state);
+  for (const card of state.aiHand || []) {
+    const ability = handActivatableAbilities(card).find(a => a.keyword === 'bloodrush');
+    if (!ability || !validateCosts(ability, card, state, 'ai').ok) continue;
+    const cost = manaCostOf(ability, state, 'ai');
+    const payment = cost ? solveManaPayment(cost, state.aiManaPool, manaSourcesFor(battlefield, ability, card), 0,
+      { battlefield, staticsMap: statics, commanderIdentity: commanderIdentity(state.aiCommandZone) }) : { ok: true };
+    if (!payment.ok) continue;
+    const unblocked = attackers.filter(c => !(c.blockedBy || []).length)
+      .sort((a, b) => effectiveStats(state, b).power - effectiveStats(state, a).power);
+    const target = unblocked[0] || attackers.find(c => (c.blockedBy || []).length);
+    if (!target) continue;
+    return { card, ability, target };
+  }
+  return null;
+};
+
 export const generateDummyActions = (gameState, { resolutionCardId = null } = {}) => {
   const {
     aiHand = [], aiBattlefield = [],
@@ -1043,6 +1072,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     const ninja = aiNinjutsuPlan(gameState);
     if (ninja) return { thoughtProcess: `Ninjutsu: returning ${ninja.returned.name} for ${ninja.card.name}.`, dialogue: '',
       actions: [{ type: 'CYCLE_CARD', cardId: ninja.card.instanceId, abilityId: ninja.ability.id, returnCardId: ninja.returned.instanceId }] };
+    // EDHREC cluster 248 — and bloodrush, in the same window.
+    const rush = aiBloodrushPlan(gameState);
+    if (rush) return { thoughtProcess: `Bloodrush: ${rush.card.name} onto ${rush.target.name}.`, dialogue: '',
+      actions: [{ type: 'CYCLE_CARD', cardId: rush.card.instanceId, abilityId: rush.ability.id, targetCardId: rush.target.instanceId }] };
   }
 
   if (resolutionCardId || currentPhase === 'main1' || currentPhase === 'main2') {
@@ -1124,6 +1157,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // seat casts it prototyped when it cannot afford it in full.
       .flatMap(entry => prototypeOf(entry.card) && !resolutionCardId && !entry.card.dashed && !entry.card.warped && !entry.card.castPermission?.free
         ? [entry, { card: prototypeCard(entry.card), cost: effectiveCost(prototypeCard(entry.card), parseManaCost(prototypeOf(entry.card).cost), gameState, 'ai') }] : [entry])
+      // EDHREC cluster 248 — cleave the same way: the wider spell for more,
+      // tried after the printed cast.
+      .flatMap(entry => cleaveCostOf(entry.card) && !resolutionCardId && !entry.card.dashed && !entry.card.warped && !entry.card.prototyped && !entry.card.castPermission?.free
+        ? [entry, { card: cleaveCard(entry.card), cost: effectiveCost(entry.card, parseManaCost(cleaveCostOf(entry.card)), gameState, 'ai') }] : [entry])
       // EDHREC cluster 245 — emerge the same way, tried after every
       // printed-cost cast: the sacrifice's mana value comes off in the plan.
       .flatMap(entry => !resolutionCardId && !entry.card.dashed && !entry.card.warped && !entry.card.prototyped && !entry.card.castPermission?.free && emergeOf(entry.card, gameState, 'ai')
@@ -1207,7 +1244,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     }
     if(!resolutionCardId)for(const entry of ghostHandEntries(gameState,'ai').filter(e=>e.zone==='library'&&!e.landPlay&&!held(e.card)))
       candidates.push({card:entry.card,cost:effectiveCost(entry.card,parseManaCost(entry.card.manaCost),gameState,'ai')});
-    candidates.sort((a, b) => Number(!!(a.card.warped || a.card.blitzed || a.card.pitched || a.card.castFaceDown || a.card.prototyped || a.card.emerged)) - Number(!!(b.card.warped || b.card.blitzed || b.card.pitched || b.card.castFaceDown || b.card.prototyped || b.card.emerged)) || totalManaCost(a.cost) - totalManaCost(b.cost));
+    candidates.sort((a, b) => Number(!!(a.card.warped || a.card.blitzed || a.card.pitched || a.card.castFaceDown || a.card.prototyped || a.card.emerged || a.card.cleaved)) - Number(!!(b.card.warped || b.card.blitzed || b.card.pitched || b.card.castFaceDown || b.card.prototyped || b.card.emerged || b.card.cleaved)) || totalManaCost(a.cost) - totalManaCost(b.cost));
     // EDHREC cluster 132 — one spell a turn (Archon of Emeria, Rule of Law):
     // spend it on the biggest affordable spell, not the cheapest.
     if (castRestrictionsFor(gameState, 'ai').some(r => r.kind === 'limit')) candidates.sort((a, b) =>
@@ -1936,6 +1973,10 @@ export const generateDummyResponse = (gameState) => {
   const ninja = aiNinjutsuPlan(gameState);
   if (ninja) return { thoughtProcess: `Ninjutsu: returning ${ninja.returned.name} for ${ninja.card.name}.`, dialogue: '',
     actions: [{ type: 'CYCLE_CARD', cardId: ninja.card.instanceId, ...faceOf(ninja.card), abilityId: ninja.ability.id, returnCardId: ninja.returned.instanceId }] };
+  // EDHREC cluster 248 — bloodrush, in the seat's own declare blockers window.
+  const rush = aiBloodrushPlan(gameState);
+  if (rush) return { thoughtProcess: `Bloodrush: ${rush.card.name} onto ${rush.target.name}.`, dialogue: '',
+    actions: [{ type: 'CYCLE_CARD', cardId: rush.card.instanceId, ...faceOf(rush.card), abilityId: rush.ability.id, targetCardId: rush.target.instanceId }] };
 
   const options = respondableOptions(gameState, 'ai');
   // EDHREC cluster 212 — foretelling is a main-phase plan (below), not a response.

@@ -1,4 +1,4 @@
-// EDHREC cluster 246 — prowl (CR 702.76) and freerunning (CR 702.173):
+// EDHREC cluster 246 — prowl (CR 702.76) and freerunning:
 //   "Prowl {5}{U} (You may cast this for its prowl cost if you dealt combat
 //    damage to a player this turn with a Rogue.)" — the spell's own creature
 //    types (Enigma Thief: a Sphinx or Rogue);
