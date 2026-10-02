@@ -5,6 +5,8 @@ export const counterAnthemOf = text => {
 };
 export const powerBlockRestrictionOf = text => {
  if(/^creatures with power less than this creature['’]s power can't block creatures you control\.?$/i.test(text))return {kind:'sourcePower'};
+ // EDHREC cluster 250 — the creature's own form (Battering Wurm, Skarrgan Pit-Skulk).
+ if(/^creatures with power less than this creature['’]s power can't block it\.?$/i.test(text))return {kind:'sourcePower',selfOnly:true};
  const m=/^creatures you control with power (\d+) or less can't be blocked by creatures with power (\d+) or greater\.?$/i.exec(text);
  return m ? {kind:'powerPair',attackerMax:Number(m[1]),blockerMin:Number(m[2])} : null;
 };

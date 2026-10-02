@@ -168,6 +168,7 @@ import { isPrototypeLine } from './prototype';
 import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
 import { isProwlLine, isFreerunningLine } from './prowl';
 import { isSunburstLine, isModularSunburstLine } from './sunburst';
+import { isBloodthirstLine } from './bloodthirst';
 import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
 import { exploreMutations } from './explore';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
@@ -3795,6 +3796,10 @@ const EFFECT_TEMPLATES = [
     build: (m) => { const parsed = parseKeywordList(m[1]); return parsed && parsed.keywords.length && !parsed.protection.length
       ? { kind: 'grantItUntilNextTurn', keywords: parsed.keywords } : { kind: 'unparsed' }; }
   },
+  // EDHREC cluster 250 — Bloodlord of Vaasgoth: "it gains bloodthirst 3", the
+  // spell its cast trigger names (engine/bloodthirst.js); above the bare
+  // pronoun's keyword grant, which would refuse it.
+  { re: /^it gains bloodthirst (\d+)\.?$/i, build: (m) => ({ kind: 'grantBloodthirstIt', amount: Number(m[1]) }) },
   {
     // EDHREC cluster 117 — the rider with a bare pronoun: "It gains haste."
     // (Orthion), "They gain haste." (Orthion's five), "It gains haste and
@@ -4291,6 +4296,48 @@ const EFFECT_TEMPLATES = [
     re: /^([A-Z][\w' ,-]*?) explores\.?$/,
     build: (m) => ({ kind: 'explore', who: 'self', on: m[1].trim(), times: 1 })
   },
+  // EDHREC cluster 250 — bolster (mutations.js BOLSTER): "Bolster 2" and
+  // "bolster X, where X is <a count>" (Dragonscale General's tapped creatures,
+  // Sunbringer's Touch's hand); its X is read as the ability resolves.
+  {
+    re: /^bolster (\d+|X)(?:, where X is (.+?))?\.?$/i,
+    build: (m) => {
+      if (!/^x$/i.test(m[1])) return m[2] ? { kind: 'unparsed' } : { kind: 'bolster', amount: Number(m[1]) };
+      const xFrom = m[2] ? parseXDescriptor(m[2]) : null;
+      return xFrom ? { kind: 'bolster', amount: 'X', xFrom } : { kind: 'unparsed' };
+    }
+  },
+  // …and Scale Blessing's "Bolster 1, then put a +1/+1 counter on each
+  // creature you control with a +1/+1 counter on it": the second half counts
+  // the creatures as it happens, after the bolster.
+  {
+    re: /^bolster (\d+), then put an? ([\w+/-]+) counter on each creature you control with an? ([\w+/-]+) counter on it\.?$/i,
+    build: (m) => ({ kind: 'bolster', amount: Number(m[1]), rider: { kind: 'counterEachWithCounter', counterType: m[2].toLowerCase(), amount: 1, withCounter: m[3].toLowerCase() } })
+  },
+  {
+    re: /^put an? ([\w+/-]+) counter on each creature you control with an? ([\w+/-]+) counter on it\.?$/i,
+    build: (m) => ({ kind: 'counterEachWithCounter', counterType: m[1].toLowerCase(), amount: 1, withCounter: m[2].toLowerCase() })
+  },
+  // EDHREC cluster 250 — support: "Support 2 (Put a +1/+1 counter on each of
+  // up to two other target creatures.)" — "other" on a permanent, which a
+  // spell never is, so the source is always excluded.
+  {
+    re: /^support (\d+|one|two|three|four|five|six)\.?$/i,
+    build: (m) => ({ kind: 'fixedTargets', action: 'counter', types: ['creature'], amount: 1, counterType: '+1/+1', min: 0, max: toCount(m[1]), excludeSelf: true, support: true })
+  },
+  // EDHREC cluster 250 — the creatures with a counter on them: "Untap each
+  // creature you control with a +1/+1 counter on it" (Unity of Purpose), and
+  // "Each creature (you control) with a +1/+1 counter on it gains trample
+  // until end of turn" (Sunbringer's Touch, The Crowd Goes Wild).
+  {
+    re: /^untap each creature you control with an? ([\w+/-]+) counter on it\.?$/i,
+    build: (m) => ({ kind: 'untapAll', filter: 'creatures', withCounter: m[1].toLowerCase() })
+  },
+  {
+    re: /^each creature (you control )?with an? ([\w+/-]+) counter on it gains (.+?) until end of turn\.?$/i,
+    build: (m) => { const parsed = parseKeywordList(m[3]); return parsed ? { kind: 'massGrant', keywords: parsed.keywords, protection: parsed.protection,
+      filter: null, scope: 'creature', withCounter: m[2].toLowerCase(), ...(m[1] ? {} : { audience: 'all' }) } : { kind: 'unparsed' }; }
+  },
   // EDHREC cluster 245 — "put target nonland permanent on top of its owner's
   // library" (Lashweed Lurker's cast trigger), and "on the bottom": the
   // bounce's shape, into the owner's library. A card in a graveyard is
@@ -4704,7 +4751,8 @@ const EFFECT_TEMPLATES = [
   // (bindItsStat) — a self-sacrifice's paid record (Syr Ginger) or the
   // creature that died (Conclave Mentor); anything else is unread.
   {
-    re: /^you gain life equal to (?:its|that creature['’]s) (power|toughness)\.?$/i,
+    // EDHREC cluster 250 — and "this creature's" (Gristleback's self-sacrifice).
+    re: /^you gain life equal to (?:its|that creature['’]s|this creature['’]s) (power|toughness)\.?$/i,
     build: (m) => ({ kind: 'life', who: 'you', sign: 1, per: 1, xFrom: { kind: 'itsStat', stat: m[1].toLowerCase() } })
   },
   // Nasty End's rider, folded onto the draw before it (parseEffectAtoms).
@@ -4848,6 +4896,12 @@ const EFFECT_TEMPLATES = [
   {
     re: /^creatures you control get \+X\/\+X until end of turn, where X is (.+?)\.?$/i,
     build: m => { const xFrom = parseXDescriptor(m[1]); return xFrom ? { kind: 'massPump', filter: null, power: 'X', toughness: 'X', xFrom } : { kind: 'unparsed' }; }
+  },
+  // EDHREC cluster 250 — Rabble-Rouser: "Attacking creatures get +X/+0 until
+  // end of turn, where X is this creature's power."
+  {
+    re: /^attacking creatures get \+X\/\+0 until end of turn, where X is (.+?)\.?$/i,
+    build: m => { const xFrom = parseXDescriptor(m[1]); return xFrom ? { kind: 'massPump', audience: 'all', filter: 'attacking', power: 'X', toughness: 0, xFrom } : { kind: 'unparsed' }; }
   },
   {
     re: /^all creatures get ([+-]\d+)\/([+-]\d+) until end of turn for each (.+?)\.?$/i,
@@ -6674,11 +6728,17 @@ export const castCostUnderPermission = (card, state, controller, cost) => {
 export const fixedSpellTargetSpec = (card, state, controller, item = null) => {
   if (!/\b(?:instant|sorcery)\b/i.test(card?.typeLine || '')) return null;
   const spells = compiledSpellEffects(card), effects = spells.flatMap(a => a.effects || []);
-  if (effects.length !== 1 || effects[0].kind !== 'fixedTargets') return null;
+  // EDHREC cluster 250 — a support spell's untargeted instructions after it
+  // (Shoulder to Shoulder's "Draw a card.", Unity of Purpose's untap): the
+  // targets are the support's, the rest resolves after its counters.
+  const rest = effects[0]?.support && effects.length > 1 && effects.slice(1).every(supportTail) ? effects.slice(1) : null;
+  if ((effects.length !== 1 && !rest) || effects[0].kind !== 'fixedTargets') return null;
   const e = effects[0], ownMain = item ? !!item.castDuringOwnMain :
     state?.activePlayer === controller && ['main1','main2'].includes(state?.currentPhase);
-  return { ...e, max: e.ownMainBonus && !ownMain ? e.min : e.max };
+  return { ...e, max: e.ownMainBonus && !ownMain ? e.min : e.max, ...(rest ? { rest } : {}) };
 };
+const supportTail = e => (e.kind === 'draw' && e.who === 'you' && !e.target) || (e.kind === 'untapAll' && !e.everyone) ||
+  (e.kind === 'massGrant' && !e.targetPlayer) || (e.kind === 'life' && !e.target);
 
 export const variableTargetSpec = (card) => {
   const spells = compiledSpellEffects(card);
@@ -9635,6 +9695,8 @@ const activationConditionBody = (text) => {
   if (/^you control a legendary creature$/i.test(t)) return { kind: 'controlsLegendaryCreature' };
   if (/^an opponent controls more lands than you$/i.test(t)) return { kind: 'opponentMoreLands' };
   if (/^a creature died this turn$/i.test(t)) return { kind: 'creatureDiedThisTurn' };
+  // EDHREC cluster 250 — Skarrgan Firebird's return (the turn's damage ledger).
+  if (/^an opponent was dealt damage this turn$/i.test(t)) return { kind: 'opponentDamagedThisTurn' };
   if (/^(?:this creature|it) is attacking$/i.test(t)) return { kind: 'sourceAttacking' };
   if (/^this (?:land|creature|artifact|permanent) entered this turn$/i.test(t)) return { kind: 'sourceEnteredThisTurn' };
   m = t.match(/^[^,']+['’]s power is (\S+) or greater$/i);
@@ -9869,6 +9931,9 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 247 — "Sunburst": its counters are an entry replacement
   // (mutations.js seedEnterCounters, off the cast's colors), not an ability.
   if(isSunburstLine(clause))return {...base,kind:'property',property:'sunburst',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 250 — "Bloodthirst N" / "Bloodthirst X": an entry
+  // replacement too (mutations.js seedBloodthirst, off the turn's damage).
+  if(isBloodthirstLine(clause))return {...base,kind:'property',property:'bloodthirst',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 248 — "Cleave {cost}": a way to cast (engine/cleave.js).
   if(isCleaveLine(clause))return {...base,kind:'property',property:'cleave',costs:[],effects:[],confidence:'exact'};
   // …and Arcbound Wanderer's "Modular—Sunburst": modular's death trigger, its counters sunburst's.
@@ -14583,7 +14648,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -16684,6 +16749,10 @@ export const toMutations = (ability, ctx = {}) => {
       case 'massGrant':
       case 'massPump': {
         if (!state) break;
+        // EDHREC cluster 250 — "each creature … with a +1/+1 counter on it" is
+        // counted as the instruction happens, after a bolster before it in
+        // the same ability has placed its counters (Sunbringer's Touch).
+        if (e.withCounter && !e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
         if (e.targetPlayer && !seatsOf(state).includes(targetId)) break;
         const fieldKey = zoneKey(e.targetPlayer ? targetId : asSeat(controller, 'ai'), 'Battlefield');
         const wantCreature = e.kind === 'massPump' || e.scope !== 'permanent';
@@ -16701,6 +16770,8 @@ export const toMutations = (ability, ctx = {}) => {
           if (wantCreature && !tl.includes('creature')) return false;
           // EDHREC cluster 105 — "creatures WITHOUT flying".
           if (e.without && hasKeywordWithStatics(c, e.without, statics)) return false;
+          // EDHREC cluster 250 — "with a +1/+1 counter on it".
+          if (e.withCounter && !((normalizeCounters(c)[e.withCounter] || 0) > 0)) return false;
           if (e.minPower != null && effectiveStats(state,c).power < e.minPower) return false;
           // EDHREC — a subtype list (Valley Floodcaller): any one of them,
           // each plural read as its singular type word.
@@ -16722,7 +16793,7 @@ export const toMutations = (ability, ctx = {}) => {
         // Totentanz): the creature tokens this ability just minted are the
         // controller's creatures by the time the grant applies, so each mint
         // enters with it (the token factory's end-of-turn keyword grant).
-        if (e.kind === 'massGrant' && !e.filter && !e.subtypes && !e.without && e.minPower == null && !e.audience && !e.targetPlayer &&
+        if (e.kind === 'massGrant' && !e.filter && !e.subtypes && !e.without && !e.withCounter && e.minPower == null && !e.audience && !e.targetPlayer &&
             e.scope !== 'permanent' && (e.keywords || []).length && !(e.protection || []).length && !e.counters) {
           const grantMint = m => {
             if (m?.type !== 'CREATE_TOKEN' || m.controller !== controller || !/\bcreature\b/i.test(m.typeLine || '')) return;
@@ -17802,6 +17873,30 @@ export const toMutations = (ability, ctx = {}) => {
         if (ids.length) out.push(...exploreMutations(state, seat, ids, times, sourceCard?.name));
         break;
       }
+      // EDHREC cluster 250 — bolster: one BOLSTER (its creature is chosen as
+      // it happens), X read now; Scale Blessing's rider after it.
+      case 'bolster': {
+        if (!state) break;
+        const n = e.amount === 'X' ? Math.max(0, Number(resolveXAmount(e.xFrom, xctx)) || 0) : Number(e.amount) || 0;
+        const seat = asSeat(controller, 'ai');
+        if (n > 0) out.push({ type: 'BOLSTER', controller: seat, amount: n, sourceName: sourceCard?.name });
+        else out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name || 'Bolster'}": ${labelFor(seat)} bolsters 0 — nothing happens.` });
+        if (e.rider?.kind === 'counterEachWithCounter') out.push({ type: 'ADD_COUNTER_TO_PLAYER_CREATURES', controller: seat,
+          counterType: e.rider.counterType, amount: e.rider.amount, withCounter: e.rider.withCounter });
+        break;
+      }
+      // EDHREC cluster 250 — "put a +1/+1 counter on each creature you control
+      // with a +1/+1 counter on it": the creatures are counted as it happens.
+      case 'counterEachWithCounter':
+        if (state) out.push({ type: 'ADD_COUNTER_TO_PLAYER_CREATURES', controller: asSeat(controller, 'ai'),
+          counterType: e.counterType, amount: e.amount, withCounter: e.withCounter });
+        break;
+      // EDHREC cluster 250 — Bloodlord of Vaasgoth: the cast spell gains bloodthirst.
+      case 'grantBloodthirstIt': {
+        const id = ctx.subject?.instanceId;
+        if (id) out.push({ type: 'GRANT_TEMP', cardIds: [id], bloodthirst: e.amount });
+        break;
+      }
       // EDHREC cluster 245 — into its owner's library, on top or at the bottom.
       case 'tuckTarget':
         if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'library', ...(e.position === 'bottom' ? { position: 'bottom' } : {}) });
@@ -18461,6 +18556,8 @@ export const toMutations = (ability, ctx = {}) => {
       // controller controls, by effective type.
       case 'untapAll': {
         if (!state) break;
+        // EDHREC cluster 250 — the same live count for "with a +1/+1 counter on it".
+        if (e.withCounter && !e.live) { out.push({ type: 'EMIT_ATOMS_LIVE', effects: [{ ...e, live: true }], controller, sourceCard: sourceCard ? { instanceId: sourceCard.instanceId, name: sourceCard.name } : null }); break; }
         const staticsMap = computeStatics(state);
         // EDHREC cluster 167 — "untap all creatures" (Intruder Alarm): every player's.
         const field = e.everyone ? allOf(state, 'Battlefield') : state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [];
@@ -18471,6 +18568,8 @@ export const toMutations = (ability, ctx = {}) => {
         const admits = (c) => {
           if (e.excludeSelf && sourceCard && c.instanceId === sourceCard.instanceId) return false;
           if (e.includeSelf && sourceCard && c.instanceId === sourceCard.instanceId) return true;
+          // EDHREC cluster 250 — "with a +1/+1 counter on it" (Unity of Purpose).
+          if (e.withCounter && !((normalizeCounters(c)[e.withCounter] || 0) > 0)) return false;
           const tl = effectiveTypeLine(c, staticsMap);
           if (e.filter === 'permanents') return true;
           if (e.filter === 'nonland permanents') return !/\bland\b/i.test(tl);

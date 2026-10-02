@@ -1,5 +1,25 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.53.0: cluster 250 — bloodthirst, bolster
+and support (2026-10-02).** [The
+milestone](milestones/edhrec-bloodthirst-bolster-support-250.md):
+bloodthirst's counters are added as the creature enters, from the turn's
+record of damage to opponents (N if any, X for all of it), with Bloodlord
+of Vaasgoth's granted bloodthirst on the spell. Bolster puts its counters
+on the controller's least-toughness creature, chosen as it happens: a
+human picks among tied creatures, and what follows waits for the answer.
+Support is a multi-target counter on up to N other creatures; a support
+spell's untargeted rest follows its counters. Also read: Skarrgan
+Firebird's damage condition, the self "can't be blocked by smaller
+creatures", Rabble-Rouser's attacker pump, Gristleback's life, Generous
+Patron's trigger, and the "with a +1/+1 counter on it" mass untap, grant
+and counters. 19 of 23 bloodthirst (0 before), 21 of 24 bolster (2) and 15
+of 19 support (2) cards execute. 14,148 passing tests plus one expected
+failure across 807 files; the browser drive and a four-seat Practice game
+(149 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions (top 1,000 988 → 989, top 3,000 2,675 → 2,677). Next: cluster
+251.
+
 **Development checkpoint after 0.53.0: cluster 249 — explore
 (2026-10-02).** [The milestone](milestones/edhrec-explore-249.md): one
 explore is one engine step — the top card revealed, a land to the hand,

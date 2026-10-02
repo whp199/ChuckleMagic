@@ -1,0 +1,1697 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Indoraptor, the Perfect Hybrid",
+      "typeLine": "Legendary Creature — Dinosaur Mutant",
+      "rulesText": "Bloodthirst X (This creature enters with X +1/+1 counters on it, where X is the damage dealt to your opponents this turn.)\nMenace\nEnrage — Whenever Indoraptor is dealt damage, choose an opponent at random. Indoraptor deals damage equal to its power to that player unless they sacrifice a nontoken creature of their choice.",
+      "manaCost": "{1}{B/G}{R}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Enrage",
+        "Bloodthirst",
+        "Menace"
+      ],
+      "colors": [
+        "B",
+        "G",
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Bloodlord of Vaasgoth",
+      "typeLine": "Creature — Vampire Warrior",
+      "rulesText": "Bloodthirst 3 (If an opponent was dealt damage this turn, this creature enters with three +1/+1 counters on it.)\nFlying\nWhenever you cast a Vampire creature spell, it gains bloodthirst 3.",
+      "manaCost": "{3}{B}{B}",
+      "cmc": 5,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Bloodthirst"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Furyborn Hellkite",
+      "typeLine": "Creature — Dragon",
+      "rulesText": "Bloodthirst 6 (If an opponent was dealt damage this turn, this creature enters with six +1/+1 counters on it.)\nFlying",
+      "manaCost": "{4}{R}{R}{R}",
+      "cmc": 7,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Bloodthirst"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Skarrgan Firebird",
+      "typeLine": "Creature — Phoenix",
+      "rulesText": "Bloodthirst 3 (If an opponent was dealt damage this turn, this creature enters with three +1/+1 counters on it.)\nFlying\n{R}{R}{R}: Return this card from your graveyard to your hand. Activate only if an opponent was dealt damage this turn.",
+      "manaCost": "{4}{R}{R}",
+      "cmc": 6,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Bloodthirst"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Carnage Wurm",
+      "typeLine": "Creature — Wurm",
+      "rulesText": "Bloodthirst 3 (If an opponent was dealt damage this turn, this creature enters with three +1/+1 counters on it.)\nTrample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "manaCost": "{6}{G}",
+      "cmc": 7,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst",
+        "Trample"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Duskhunter Bat",
+      "typeLine": "Creature — Bat",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)\nFlying",
+      "manaCost": "{1}{B}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Bloodthirst"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Gorehorn Minotaurs",
+      "typeLine": "Creature — Minotaur Warrior",
+      "rulesText": "Bloodthirst 2 (If an opponent was dealt damage this turn, this creature enters with two +1/+1 counters on it.)",
+      "manaCost": "{2}{R}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Stormblood Berserker",
+      "typeLine": "Creature — Human Berserker",
+      "rulesText": "Bloodthirst 2 (If an opponent was dealt damage this turn, this creature enters with two +1/+1 counters on it.)\nMenace (This creature can't be blocked except by two or more creatures.)",
+      "manaCost": "{1}{R}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst",
+        "Menace"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Vampire Outcasts",
+      "typeLine": "Creature — Vampire",
+      "rulesText": "Bloodthirst 2 (If an opponent was dealt damage this turn, this creature enters with two +1/+1 counters on it.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)",
+      "manaCost": "{2}{B}{B}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Lifelink",
+        "Bloodthirst"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Lurking Crocodile",
+      "typeLine": "Creature — Crocodile",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)\nIslandwalk (This creature can't be blocked as long as defending player controls an Island.)",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Landwalk",
+        "Bloodthirst",
+        "Islandwalk"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Battering Wurm",
+      "typeLine": "Creature — Wurm",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)\nCreatures with power less than this creature's power can't block it.",
+      "manaCost": "{6}{G}",
+      "cmc": 7,
+      "power": "4",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Skarrgan Pit-Skulk",
+      "typeLine": "Creature — Human Warrior",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)\nCreatures with power less than this creature's power can't block it.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Rabble-Rouser",
+      "typeLine": "Creature — Goblin Shaman",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)\n{R}, {T}: Attacking creatures get +X/+0 until end of turn, where X is this creature's power.",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Scab-Clan Mauler",
+      "typeLine": "Creature — Human Berserker",
+      "rulesText": "Bloodthirst 2 (If an opponent was dealt damage this turn, this creature enters with two +1/+1 counters on it.)\nTrample",
+      "manaCost": "{R}{G}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst",
+        "Trample"
+      ],
+      "colors": [
+        "G",
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Bloodscale Prowler",
+      "typeLine": "Creature — Lizard Warrior",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Blood Ogre",
+      "typeLine": "Creature — Ogre Warrior",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)\nFirst strike (This creature deals combat damage before creatures without first strike.)",
+      "manaCost": "{2}{R}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst",
+        "First strike"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Gristleback",
+      "typeLine": "Creature — Boar Beast",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)\nSacrifice this creature: You gain life equal to this creature's power.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Petrified Wood-Kin",
+      "typeLine": "Creature — Elemental Warrior",
+      "rulesText": "This spell can't be countered.\nBloodthirst X (This creature enters with X +1/+1 counters on it, where X is the damage dealt to your opponents this turn.)\nProtection from instants",
+      "manaCost": "{6}{G}",
+      "cmc": 7,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst",
+        "Protection"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Bogardan Lancer",
+      "typeLine": "Creature — Human Knight",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)\nFlanking (Whenever a creature without flanking blocks this creature, the blocking creature gets -1/-1 until end of turn.)",
+      "manaCost": "{1}{R}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Flanking",
+        "Bloodthirst"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Bloodrage Vampire",
+      "typeLine": "Creature — Vampire",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "power": "3",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_20",
+      "owner": "player",
+      "name": "Skarrgan Skybreaker",
+      "typeLine": "Creature — Giant Shaman",
+      "rulesText": "Bloodthirst 3 (If an opponent was dealt damage this turn, this creature enters with three +1/+1 counters on it.)\n{1}, Sacrifice this creature: It deals damage equal to its power to any target.",
+      "manaCost": "{4}{R}{R}{G}",
+      "cmc": 7,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst"
+      ],
+      "colors": [
+        "G",
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_21",
+      "owner": "player",
+      "name": "Ghor-Clan Savage",
+      "typeLine": "Creature — Centaur Berserker",
+      "rulesText": "Bloodthirst 3 (If an opponent was dealt damage this turn, this creature enters with three +1/+1 counters on it.)",
+      "manaCost": "{3}{G}{G}",
+      "cmc": 5,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_22",
+      "owner": "player",
+      "name": "Burning-Tree Bloodscale",
+      "typeLine": "Creature — Lizard Berserker",
+      "rulesText": "Bloodthirst 1 (If an opponent was dealt damage this turn, this creature enters with a +1/+1 counter on it.)\n{2}{R}: Target creature can't block this creature this turn.\n{2}{G}: Target creature blocks this creature this turn if able.",
+      "manaCost": "{2}{R}{G}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Bloodthirst"
+      ],
+      "colors": [
+        "G",
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_23",
+      "owner": "player",
+      "name": "Anafenza, Kin-Tree Spirit",
+      "typeLine": "Legendary Creature — Spirit Soldier",
+      "rulesText": "Whenever another nontoken creature you control enters, bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)",
+      "manaCost": "{W}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_24",
+      "owner": "player",
+      "name": "Elite Scaleguard",
+      "typeLine": "Creature — Human Soldier",
+      "rulesText": "When this creature enters, bolster 2. (Choose a creature with the least toughness among creatures you control and put two +1/+1 counters on it.)\nWhenever a creature you control with a +1/+1 counter on it attacks, tap target creature defending player controls.",
+      "manaCost": "{4}{W}",
+      "cmc": 5,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_25",
+      "owner": "player",
+      "name": "Optimus Prime, Hero // Optimus Prime, Autobot Leader",
+      "typeLine": "Legendary Artifact Creature — Robot",
+      "rulesText": "More Than Meets the Eye {2}{U}{R}{W} (You may cast this card converted for {2}{U}{R}{W}.)\nAt the beginning of each end step, bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)\nWhen Optimus Prime dies, return it to the battlefield converted under its owner's control.",
+      "manaCost": "{3}{U}{R}{W}",
+      "cmc": 6,
+      "power": "4",
+      "toughness": "8",
+      "loyalty": null,
+      "keywords": [
+        "More Than Meets the Eye",
+        "Bolster"
+      ],
+      "colors": [
+        "R",
+        "U",
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nTrample\nWhenever you attack, bolster 2. The chosen creature gains trample until end of turn. When that creature deals combat damage to a player this turn, convert Optimus Prime.",
+      "cardFaces": [
+        {
+          "name": "Optimus Prime, Hero",
+          "keywords": [
+            "More Than Meets the Eye",
+            "Bolster"
+          ],
+          "typeLine": "Legendary Artifact Creature — Robot",
+          "rulesText": "More Than Meets the Eye {2}{U}{R}{W} (You may cast this card converted for {2}{U}{R}{W}.)\nAt the beginning of each end step, bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)\nWhen Optimus Prime dies, return it to the battlefield converted under its owner's control.",
+          "manaCost": "{3}{U}{R}{W}",
+          "colors": [
+            "R",
+            "U",
+            "W"
+          ],
+          "power": "4",
+          "toughness": "8"
+        },
+        {
+          "name": "Optimus Prime, Autobot Leader",
+          "keywords": [
+            "Living metal",
+            "Trample",
+            "Convert",
+            "Bolster"
+          ],
+          "typeLine": "Legendary Artifact — Vehicle",
+          "rulesText": "Living metal (During your turn, this Vehicle is also a creature.)\nTrample\nWhenever you attack, bolster 2. The chosen creature gains trample until end of turn. When that creature deals combat damage to a player this turn, convert Optimus Prime.",
+          "manaCost": "",
+          "colors": [
+            "R",
+            "U",
+            "W"
+          ],
+          "power": "6",
+          "toughness": "8"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_26",
+      "owner": "player",
+      "name": "Dromoka, the Eternal",
+      "typeLine": "Legendary Creature — Dragon",
+      "rulesText": "Flying\nWhenever a Dragon you control attacks, bolster 2. (Choose a creature with the least toughness among creatures you control and put two +1/+1 counters on it.)",
+      "manaCost": "{3}{G}{W}",
+      "cmc": 5,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Bolster",
+        "Flying"
+      ],
+      "colors": [
+        "G",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_27",
+      "owner": "player",
+      "name": "Map the Wastes",
+      "typeLine": "Sorcery",
+      "rulesText": "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle. Bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_28",
+      "owner": "player",
+      "name": "Gleam of Authority",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nEnchanted creature gets +1/+1 for each +1/+1 counter on other creatures you control.\nEnchanted creature has vigilance and \"{W}, {T}: Bolster 1.\" (To bolster 1, choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant",
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_29",
+      "owner": "player",
+      "name": "Dragonscale General",
+      "typeLine": "Creature — Human Warrior",
+      "rulesText": "At the beginning of your end step, bolster X, where X is the number of tapped creatures you control. (Choose a creature with the least toughness among creatures you control and put X +1/+1 counters on it.)",
+      "manaCost": "{3}{W}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_30",
+      "owner": "player",
+      "name": "Sandsteppe War Riders",
+      "typeLine": "Creature — Human Warrior",
+      "rulesText": "Trample\nAt the beginning of combat on your turn, bolster X, where X is the number of differently named artifact tokens you control. (Choose a creature with the least toughness among creatures you control and put X +1/+1 counters on it.)",
+      "manaCost": "{3}{G}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Trample",
+        "Bolster"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_31",
+      "owner": "player",
+      "name": "Abzan Advantage",
+      "typeLine": "Instant",
+      "rulesText": "Target player sacrifices an enchantment of their choice. Bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_32",
+      "owner": "player",
+      "name": "Sandsteppe Mastodon",
+      "typeLine": "Creature — Elephant",
+      "rulesText": "Reach\nWhen this creature enters, bolster 5. (Choose a creature with the least toughness among creatures you control and put five +1/+1 counters on it.)",
+      "manaCost": "{5}{G}{G}",
+      "cmc": 7,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Reach",
+        "Bolster"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_33",
+      "owner": "player",
+      "name": "Scale Blessing",
+      "typeLine": "Instant",
+      "rulesText": "Bolster 1, then put a +1/+1 counter on each creature you control with a +1/+1 counter on it. (To bolster 1, choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)",
+      "manaCost": "{3}{W}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_34",
+      "owner": "player",
+      "name": "Abzan Skycaptain",
+      "typeLine": "Creature — Bird Soldier",
+      "rulesText": "Flying\nWhen this creature dies, bolster 2. (Choose a creature with the least toughness among creatures you control and put two +1/+1 counters on it.)",
+      "manaCost": "{3}{W}",
+      "cmc": 4,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Bolster",
+        "Flying"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_35",
+      "owner": "player",
+      "name": "Sunbringer's Touch",
+      "typeLine": "Sorcery",
+      "rulesText": "Bolster X, where X is the number of cards in your hand. Each creature you control with a +1/+1 counter on it gains trample until end of turn. (To bolster X, choose a creature with the least toughness among creatures you control and put X +1/+1 counters on it.)",
+      "manaCost": "{2}{G}{G}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_36",
+      "owner": "player",
+      "name": "Dromoka Captain",
+      "typeLine": "Creature — Human Soldier",
+      "rulesText": "First strike\nWhenever this creature attacks, bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "First strike",
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_37",
+      "owner": "player",
+      "name": "Honor's Reward",
+      "typeLine": "Instant",
+      "rulesText": "You gain 4 life. Bolster 2. (Choose a creature with the least toughness among creatures you control and put two +1/+1 counters on it.)",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_38",
+      "owner": "player",
+      "name": "Echoes of the Kin Tree",
+      "typeLine": "Enchantment",
+      "rulesText": "{2}{W}: Bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_39",
+      "owner": "player",
+      "name": "Dromoka's Gift",
+      "typeLine": "Instant",
+      "rulesText": "Bolster 4. (Choose a creature with the least toughness among creatures you control and put four +1/+1 counters on it.)",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_40",
+      "owner": "player",
+      "name": "Enduring Victory",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target attacking or blocking creature. Bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)",
+      "manaCost": "{4}{W}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_41",
+      "owner": "player",
+      "name": "Aven Tactician",
+      "typeLine": "Creature — Bird Soldier",
+      "rulesText": "Flying\nWhen this creature enters, bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)",
+      "manaCost": "{4}{W}",
+      "cmc": 5,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Bolster",
+        "Flying"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_42",
+      "owner": "player",
+      "name": "Cached Defenses",
+      "typeLine": "Sorcery",
+      "rulesText": "Bolster 3. (Choose a creature with the least toughness among creatures you control and put three +1/+1 counters on it.)",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_43",
+      "owner": "player",
+      "name": "Sandsteppe Scavenger",
+      "typeLine": "Creature — Dog Scout",
+      "rulesText": "When this creature enters, bolster 2. (Choose a creature with the least toughness among creatures you control and put two +1/+1 counters on it.)",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_44",
+      "owner": "player",
+      "name": "Sandcrafter Mage",
+      "typeLine": "Creature — Human Wizard",
+      "rulesText": "When this creature enters, bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_45",
+      "owner": "player",
+      "name": "Pinion Feast",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target creature with flying. Bolster 2. (Choose a creature with the least toughness among creatures you control and put two +1/+1 counters on it.)",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Bolster"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_46",
+      "owner": "player",
+      "name": "Unsanctioned Ancient Juggler",
+      "typeLine": "Stickers",
+      "rulesText": "{TK}{TK} — Whenever this creature attacks, bolster 1. (Choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)\n{TK}{TK}{TK}{TK} — Indestructible\n{TK}{TK} — 3/2\n{TK}{TK}{TK} — 5/4",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Indestructible",
+        "Bolster"
+      ],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_47",
+      "owner": "player",
+      "name": "Together Forever",
+      "typeLine": "Enchantment",
+      "rulesText": "When this enchantment enters, support 2. (Put a +1/+1 counter on each of up to two target creatures.)\n{1}: Choose target creature with a counter on it. When that creature dies this turn, return that card to its owner's hand.",
+      "manaCost": "{W}{W}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_48",
+      "owner": "player",
+      "name": "Generous Patron",
+      "typeLine": "Creature — Elf Advisor",
+      "rulesText": "When this creature enters, support 2. (Put a +1/+1 counter on each of up to two other target creatures.)\nWhenever you put one or more counters on a creature you don't control, draw a card.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_49",
+      "owner": "player",
+      "name": "Blitzball Stadium",
+      "typeLine": "Artifact",
+      "rulesText": "When this artifact enters, support X. (Put a +1/+1 counter on each of up to X target creatures.)\nGo for the Goal! — {3}, {T}: Until end of turn, target creature gains \"Whenever this creature deals combat damage to a player, draw a card for each kind of counter on it\" and it can't be blocked this turn.",
+      "manaCost": "{X}{U}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Support",
+        "Go for the Goal!"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_50",
+      "owner": "player",
+      "name": "Skyboon Evangelist",
+      "typeLine": "Creature — Bird Advisor",
+      "rulesText": "Flying\nWhen this creature enters, support 6. (Put a +1/+1 counter on each of up to six other target creatures.)\nWhenever a creature with a counter on it attacks one of your opponents, that creature gains flying until end of turn.",
+      "manaCost": "{4}{W}",
+      "cmc": 5,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Support"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_51",
+      "owner": "player",
+      "name": "Aerie Auxiliary",
+      "typeLine": "Creature — Bird Soldier",
+      "rulesText": "Flying\nWhen this creature enters, support 2. (Put a +1/+1 counter on each of up to two other target creatures.)",
+      "manaCost": "{3}{W}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Support"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_52",
+      "owner": "player",
+      "name": "Gladehart Cavalry",
+      "typeLine": "Creature — Elf Knight",
+      "rulesText": "When this creature enters, support 6. (Put a +1/+1 counter on each of up to six other target creatures.)\nWhenever a creature you control with a +1/+1 counter on it dies, you gain 2 life.",
+      "manaCost": "{5}{G}{G}",
+      "cmc": 7,
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_53",
+      "owner": "player",
+      "name": "Shoulder to Shoulder",
+      "typeLine": "Sorcery",
+      "rulesText": "Support 2. (Put a +1/+1 counter on each of up to two target creatures.)\nDraw a card.",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_54",
+      "owner": "player",
+      "name": "The Crowd Goes Wild",
+      "typeLine": "Sorcery",
+      "rulesText": "Assist (Another player can pay up to {X} of this spell's cost. You choose the value of X.)\nSupport X. (Put a +1/+1 counter on each of up to X target creatures.)\nEach creature with a +1/+1 counter on it gains trample until end of turn.",
+      "manaCost": "{X}{G}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Support",
+        "Assist"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_55",
+      "owner": "player",
+      "name": "Captured by Lagacs",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nEnchanted creature can't attack or block.\nWhen this Aura enters, support 2. (Put a +1/+1 counter on each of up to two target creatures.)",
+      "manaCost": "{1}{G}{W}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Support",
+        "Enchant"
+      ],
+      "colors": [
+        "G",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_56",
+      "owner": "player",
+      "name": "Unity of Purpose",
+      "typeLine": "Instant",
+      "rulesText": "Support 2. (Put a +1/+1 counter on each of up to two target creatures.)\nUntap each creature you control with a +1/+1 counter on it.",
+      "manaCost": "{3}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_57",
+      "owner": "player",
+      "name": "Nissa's Judgment",
+      "typeLine": "Sorcery",
+      "rulesText": "Support 2. (Put a +1/+1 counter on each of up to two target creatures.)\nChoose up to one target creature an opponent controls. Each creature you control with a +1/+1 counter on it deals damage equal to its power to that creature.",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_58",
+      "owner": "player",
+      "name": "Relief Captain",
+      "typeLine": "Creature — Kor Knight Ally",
+      "rulesText": "When this creature enters, support 3. (Put a +1/+1 counter on each of up to three other target creatures.)",
+      "manaCost": "{2}{W}{W}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_59",
+      "owner": "player",
+      "name": "Press into Service",
+      "typeLine": "Sorcery",
+      "rulesText": "Support 2. (Put a +1/+1 counter on each of up to two target creatures.)\nGain control of target creature until end of turn. Untap that creature. It gains haste until end of turn.",
+      "manaCost": "{4}{R}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_60",
+      "owner": "player",
+      "name": "Lead by Example",
+      "typeLine": "Instant",
+      "rulesText": "Support 2. (Put a +1/+1 counter on each of up to two target creatures.)",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_61",
+      "owner": "player",
+      "name": "Expedition Raptor",
+      "typeLine": "Creature — Bird",
+      "rulesText": "Flying\nWhen this creature enters, support 2. (Put a +1/+1 counter on each of up to two other target creatures.)",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Support"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_62",
+      "owner": "player",
+      "name": "Saddleback Lagac",
+      "typeLine": "Creature — Lizard",
+      "rulesText": "When this creature enters, support 2. (Put a +1/+1 counter on each of up to two other target creatures.)",
+      "manaCost": "{3}{G}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_63",
+      "owner": "player",
+      "name": "Jubilant Mascot",
+      "typeLine": "Creature — Homunculus",
+      "rulesText": "At the beginning of combat on your turn, you may pay {3}{W}. If you do, support 2. (Put a +1/+1 counter on each of up to two other target creatures.)",
+      "manaCost": "{2}{W}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_64",
+      "owner": "player",
+      "name": "Soulblade Renewer",
+      "typeLine": "Creature — Elf Warrior",
+      "rulesText": "Partner with Soulblade Corrupter (When this creature enters, target player may put Soulblade Corrupter into their hand from their library, then shuffle.)\nWhen this creature enters, support 2. (Put a +1/+1 counter on each of up to two other target creatures.)",
+      "manaCost": "{4}{G}",
+      "cmc": 5,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Support",
+        "Partner with",
+        "Partner"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_65",
+      "owner": "player",
+      "name": "Joraga Auxiliary",
+      "typeLine": "Creature — Elf Soldier Ally",
+      "rulesText": "{4}{G}{W}: Support 2. (Put a +1/+1 counter on each of up to two other target creatures.)",
+      "manaCost": "{1}{G}{W}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Support"
+      ],
+      "colors": [
+        "G",
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_66",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_67",
+      "owner": "player",
+      "name": "Serra Angel",
+      "typeLine": "Creature — Angel",
+      "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_68",
+      "owner": "player",
+      "name": "Hill Giant",
+      "typeLine": "Creature — Giant",
+      "rulesText": "",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_69",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_70",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_71",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_72",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_73",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_74",
+      "owner": "player",
+      "name": "Llanowar Elves",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_75",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_76",
+      "owner": "player",
+      "name": "Shock",
+      "typeLine": "Instant",
+      "rulesText": "Shock deals 2 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_77",
+      "owner": "player",
+      "name": "Counterspell",
+      "typeLine": "Instant",
+      "rulesText": "Counter target spell.",
+      "manaCost": "{U}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_78",
+      "owner": "player",
+      "name": "Divination",
+      "typeLine": "Sorcery",
+      "rulesText": "Draw two cards.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_79",
+      "owner": "player",
+      "name": "Shivan Dragon",
+      "typeLine": "Creature — Dragon",
+      "rulesText": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+      "manaCost": "{4}{R}{R}",
+      "cmc": 6,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_80",
+      "owner": "player",
+      "name": "Hardened Scales",
+      "typeLine": "Enchantment",
+      "rulesText": "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_81",
+      "owner": "player",
+      "name": "Vampire Nighthawk",
+      "typeLine": "Creature — Vampire Shaman",
+      "rulesText": "Flying\nDeathtouch (Any amount of damage this deals to a creature is enough to destroy it.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)",
+      "manaCost": "{1}{B}{B}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Deathtouch",
+        "Flying",
+        "Lifelink"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_82",
+      "owner": "player",
+      "name": "Memnite",
+      "typeLine": "Artifact Creature — Construct",
+      "rulesText": "",
+      "manaCost": "{0}",
+      "cmc": 0,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_83",
+      "owner": "player",
+      "name": "Elite Vanguard",
+      "typeLine": "Creature — Human Soldier",
+      "rulesText": "",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_84",
+      "owner": "player",
+      "name": "Raging Goblin",
+      "typeLine": "Creature — Goblin Berserker",
+      "rulesText": "Haste (This creature can attack and {T} as soon as it comes under your control.)",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Haste"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_85",
+      "owner": "player",
+      "name": "Wall of Omens",
+      "typeLine": "Creature — Wall",
+      "rulesText": "Defender\nWhen this creature enters, draw a card.",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": "0",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Defender"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_86",
+      "owner": "player",
+      "name": "Typhoid Rats",
+      "typeLine": "Creature — Rat",
+      "rulesText": "Deathtouch (Any amount of damage this deals to a creature is enough to destroy it.)",
+      "manaCost": "{B}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Deathtouch"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

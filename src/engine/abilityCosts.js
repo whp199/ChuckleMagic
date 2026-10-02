@@ -416,6 +416,9 @@ export const activationConditionHolds = (condition, state, side, source = null) 
     const mine = lands(asSeat(side, 'ai'));
     return opponentsOf(state, side).some(seat => lands(seat) > mine) ? ok : no('Activate only if an opponent controls more lands than you.');
   }
+  // EDHREC cluster 250 — "an opponent was dealt damage this turn" (combat or not).
+  if (condition.kind === 'opponentDamagedThisTurn') return opponentsOf(state, side).some(seat => (Number(state?.damageToPlayersThisTurn?.[seat]) || 0) > 0)
+    ? ok : no('Activate only if an opponent was dealt damage this turn.');
   if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0
     ? ok : no('Activate only if a creature died this turn.');
   // EDHREC cluster 219 — reconfigure's unattach.

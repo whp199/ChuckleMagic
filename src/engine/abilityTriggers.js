@@ -100,6 +100,8 @@ const EVENT_PATTERNS = [
   // counter is put on this artifact"), both on the counters-placed event.
   [/^whenever you put one or more \+1\/\+1 counters on a creature you control$/i,'countersPlaced'],
   [/^when the \w+ [\w+/-]+ counter is put on this \w+$/i,'countersPlaced'],
+  // EDHREC cluster 250 — Generous Patron: any kind, on a creature you don't control.
+  [/^whenever you put one or more counters on a creature you don'?t control$/i,'countersPlaced'],
   [/\bbecomes the target of\b/i, 'becameTarget'],
   [/\bbecomes blocked\b/i, 'becomesBlocked'],
   [/whenever a player mills one or more creature cards/i, 'milled'],
@@ -676,6 +678,12 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
       const by=ctx.by ?? ctx.payload?.by;
       return !!subject && counterType==='+1/+1' && amount>0 && subjectController===controller && (!by || by===controller) &&
         /\bcreature\b/i.test(subject.typeLine||'');
+    }
+    // EDHREC cluster 250 — Generous Patron: "whenever you put one or more
+    // counters on a creature you don't control" (support's other targets).
+    if(/^whenever you put one or more counters on a creature you don'?t control$/i.test(ability.trigger||'')){
+      const by=ctx.by ?? ctx.payload?.by;
+      return !!subject && amount>0 && by===controller && subjectController!==controller && /\bcreature\b/i.test(typeOf(subject,ctx.state));
     }
     // EDHREC cluster 108 — "when the twelfth hour counter is put on this
     // artifact" (Midnight Clock): the Nth counter of that kind arrived in this

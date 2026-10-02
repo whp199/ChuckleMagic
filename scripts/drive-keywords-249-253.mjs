@@ -1,11 +1,11 @@
-// Keyword mechanics through the table (EDHREC clusters 249–253): explore,
-// and the later clusters' flows.
+// Keyword mechanics through the table (EDHREC clusters 249–253): explore;
+// bloodthirst, bolster and support; and the later clusters' flows.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster249';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-249-253', fixtures: ['edhrec-explore-249'] });
+const t = await openTable({ scenario: 'keywords-249-253', fixtures: ['edhrec-explore-249', 'edhrec-bloodthirst-250'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -28,4 +28,47 @@ try {
   assert.ok(s.playerGraveyard.some(c => c.name === 'Grizzly Bears'), 'the Bears went to the graveyard');
   assert.equal(s.playerLibrary[0]?.name, 'Forest', 'the next card is on top');
   console.log('PASS 249: Cenote Scout explores as it enters; the revealed Grizzly Bears goes to the graveyard from the Explore choice and the Scout gets a counter.');
+
+  // 250 — bloodthirst: Shock the second seat, then Stormblood Berserker enters
+  // with two +1/+1 counters.
+  await t.load({ hand: ['Shock', 'Stormblood Berserker'], battlefield: ['Mountain', 'Mountain', 'Mountain'], library: Array(8).fill('Mountain') }, { phase: 'main1' });
+  await t.act("cast('Shock')");
+  await t.aimAt('AI2', 'ai2', 2);
+  await t.progress(`!s.stack.length&&!p&&s.ai2Life===38`, 'the Shock resolves');
+  await t.act("cast('Stormblood Berserker')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Stormblood Berserker')`, 'the Berserker resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Stormblood Berserker')?.counters?.['+1/+1'], 2, 'bloodthirst 2 after the Shock');
+  console.log('PASS 250a: after Shock hits the second seat, Stormblood Berserker enters with its two bloodthirst counters.');
+
+  // 250 — bolster: Dromoka's Gift with Elite Vanguard and Memnite tied at
+  // toughness 1; the player picks Memnite in the Bolster choice.
+  await t.load({ hand: ['Dromoka\'s Gift'], battlefield: [...Array(5).fill('Forest'), 'Elite Vanguard', 'Memnite', 'Wall of Omens'], library: Array(8).fill('Forest') }, { phase: 'main1' });
+  await t.act("cast('Dromoka\\'s Gift')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='bolster'`, 'the bolster choice');
+  s = await t.raw();
+  assert.deepEqual(s.pendingResolutionChoice.cards.map(c => c.name).sort(), ['Elite Vanguard', 'Memnite']);
+  await shot('250-bolster-choice');
+  await t.cdp.evaluate(`const st=window.__chuckle.state.pendingResolutionChoice;document.getElementById('cost-pick-'+st.cards.find(c=>c.name==='Memnite').instanceId).click();`);
+  await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the bolster choice ready');
+  await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();");
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice`, 'the bolster resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Memnite')?.counters?.['+1/+1'], 4, 'Memnite was bolstered');
+  assert.ok(!s.playerBattlefield.find(c => c.name === 'Elite Vanguard')?.counters?.['+1/+1'], 'the Vanguard was not');
+  console.log('PASS 250b: Dromoka\'s Gift asks which of the two least-toughness creatures to bolster; Memnite gets the four counters.');
+
+  // 250 — support: Aerie Auxiliary's entry puts a counter on each of up to
+  // two other target creatures — Grizzly Bears and Serra Angel.
+  await t.load({ hand: ['Aerie Auxiliary'], battlefield: [...Array(4).fill('Plains'), 'Grizzly Bears', 'Serra Angel'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  await t.act("cast('Aerie Auxiliary')");
+  await t.progress(`p?.kind==='zoneTarget'`, 'the support targets');
+  const offered = (await t.prompt()).candidates.map(c => c.name);
+  assert.ok(!offered.includes('Aerie Auxiliary'), 'support names other creatures');
+  await shot('250-support-targets');
+  await t.act("zoneTargets('Grizzly Bears','Serra Angel')");
+  await t.progress(`!s.stack.length&&!p&&!s.pendingZoneTarget`, 'the support resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(['Grizzly Bears', 'Serra Angel'].map(n => s.playerBattlefield.find(c => c.name === n)?.counters?.['+1/+1']), [1, 1]);
+  console.log('PASS 250c: Aerie Auxiliary supports Grizzly Bears and Serra Angel, not itself.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

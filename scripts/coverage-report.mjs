@@ -72,6 +72,11 @@ const PROBE_TARGET = '__probe_target__';
 // synthesizes a target: the question is "would this emit once the GAME
 // hands it what it needs".
 const probeStateFor = (ability, baseState, source = null) => {
+  // EDHREC cluster 250 — a pump of the attacking creatures (Rabble-Rouser's
+  // "+X/+0") resolves in combat, where the game has an attacker.
+  if ((ability?.effects || []).some(e => e.kind === 'massPump' && e.filter === 'attacking')) baseState = {
+    ...baseState, playerBattlefield: baseState.playerBattlefield.map(c => c.instanceId === 'probe_c1' ? { ...c, attacking: true, tapped: true } : c)
+  };
   // EDHREC cluster 246 — and a trigger that returns its card from the
   // graveyard (Auntie's Snitch), which listens from there (events.js).
   if ((ability.activationZone === 'graveyard' || (ability.kind === 'triggered' && (ability.effects || []).some(e => e.kind === 'returnSelfFromGraveyard'))) && source) baseState = {
@@ -786,7 +791,10 @@ const classify = (card, engine) => {
   const hasStatic = abilities.some(a => a.kind === 'static');
   // EDHREC cluster 248 — and the abilities activated from the HAND (a
   // bloodrush creature's only ability), which the game offers there.
-  const activated = [...activatableAbilities(card), ...(handActivatableAbilities?.(card) || [])];
+  // EDHREC cluster 250 — and from the GRAVEYARD (Skarrgan Firebird's return),
+  // the list the game offers there (manuallyActivatedAbilities).
+  const activated = [...activatableAbilities(card), ...(handActivatableAbilities?.(card) || []),
+    ...(engine.abilities.graveyardActivatableAbilities?.(card) || [])];
   const activatedEmits = activated.some(emits);
   // 0.6.0 E5 — mirror compiledTriggerMutations' rule-9 guard: a triggered
   // ability with ANY unreadable effect refuses whole in the engine, so it

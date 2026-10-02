@@ -2963,6 +2963,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           parts: unit.map(mutation => ({ mutation, scale: { amount: 1 } })) }
       ] : [{ type: 'LOG_MESSAGE', message: `"${source.name}" resolves with no targets — nothing is destroyed.` }], controller, { ...ctx, resolvingCard: card }) };
     }
+    // EDHREC cluster 250 — a support spell's untargeted rest, read as it happens (after the counters).
+    const rest = fixedTargets.rest ? [{ type: 'EMIT_ATOMS_LIVE', effects: fixedTargets.rest, controller,
+      sourceCard: { instanceId: (card.originalCard || card).instanceId, name: (card.originalCard || card).name } }] : [];
+    if (rest.length) return { handled: true, state: applyMutations(popStack(state), [
+      ...ids.map(cardId => ({ type: 'ADD_COUNTER', cardId, amount: fixedTargets.amount, counterType: fixedTargets.counterType })), ...rest],
+      controller, { ...ctx, resolvingCard: card }) };
     return { handled: true, state: applyMutations(popStack(state), ids.length ? fixedTargets.action==='counter'
       ? ids.map(cardId=>({type:'ADD_COUNTER',cardId,amount:fixedTargets.amount,counterType:fixedTargets.counterType}))
       : fixedTargets.action==='grantKeywords' ? [{type:'GRANT_TEMP',cardIds:ids,flags:fixedTargets.keywords}]

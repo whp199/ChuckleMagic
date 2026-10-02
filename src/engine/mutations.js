@@ -19,6 +19,8 @@ import {answerAiDrawPark} from './drawResolution';
 import {isDrawParkKey,isInstructionParkKey} from './resumers';
 import {lookData,lookChoice,aiLookOrder,commitLookOrder} from './lookTop';
 import {exploreAiOrder} from './explore';
+import {bloodthirstCounters} from './bloodthirst';
+import {bolsterCandidates,bestBolsterTarget} from './bolster';
 import './lookResolution';
 import './libraryDigResolution';
 import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digRequest,validDigSpec} from './libraryDig';
@@ -511,6 +513,15 @@ export const seedEnterCountersX = (card, state, side) => {
   return { ...card, counters };
 };
 
+// EDHREC cluster 250 — bloodthirst (engine/bloodthirst.js): its counters as
+// it enters, off the turn's damage ledger; a granted one (Bloodlord of
+// Vaasgoth's stamp on the spell) is spent by this entry (stampEntering).
+export const seedBloodthirst = (card, state, side) => {
+  const n = bloodthirstCounters(card, state, asSeat(side, 'ai'));
+  if (n <= 0) return card;
+  return { ...card, counters: { ...normalizeCounters(card), '+1/+1': (normalizeCounters(card)['+1/+1'] || 0) + n } };
+};
+
 /**
  * EDHREC — Metallic Mimic: "Each other creature you control of the chosen
  * type enters with an additional +1/+1 counter on it." A CR 614.1c entry
@@ -681,6 +692,8 @@ const freshOnEntry = (card) => {
     'timesKicked', 'castManaSpent', 'castManaHasteTurn', 'drawnAtTurn',
     // EDHREC cluster 247 — sunburst's colors, handed to the seeder for a cast entry only.
     'castColorsSpent',
+    // EDHREC cluster 250 — and a bloodthirst granted to the spell.
+    'grantedBloodthirst',
     // EDHREC cluster 150 — a put's `putBy` belongs to the visit it stamped.
     'putBy',
     // EDHREC cluster 58 — `dashed` is consumed by the entry it rides in on;
@@ -972,7 +985,7 @@ export const stampEntering = (state, card, controller, {
   }
   const first=entryChoice?.kind==='chapter'?Number(asEntersAnswer||defaultAsEntersAnswer(state,controller,entryChoice)):1;
   let cardToInsert = withFirstLoreCounter(withStartingLoyalty(
-    seedEnterCountersFromBoard(seedEnterCountersX(seedEnterCounters(card), state, controller), state, controller)),first);
+    seedEnterCountersFromBoard(seedBloodthirst(seedEnterCountersX(seedEnterCounters(card), state, controller), state, controller), state, controller)),first);
   if(isSaga(cardToInsert))cardToInsert={...cardToInsert,sagaEnteredTurn:sagaTurn(state)};
   // The seeder has spent it; the permanent that stays on the battlefield must
   // not carry it, or the next entry would seed a second helping.
@@ -984,6 +997,11 @@ export const stampEntering = (state, card, controller, {
   if (cardToInsert.castColorsSpent !== undefined) {
     cardToInsert = { ...cardToInsert };
     delete cardToInsert.castColorsSpent;
+  }
+  // EDHREC cluster 250 — and a granted bloodthirst.
+  if (cardToInsert.grantedBloodthirst !== undefined) {
+    cardToInsert = { ...cardToInsert };
+    delete cardToInsert.grantedBloodthirst;
   }
 
   // 0.7.19 — Neverwinter Hydra: "As this creature enters, roll X d6. It enters
@@ -1646,6 +1664,8 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const timesKicked = card.timesKicked;
   // EDHREC cluster 247 — the colors of mana the cast spent (sunburst), this entry's only.
   const castColorsSpent = ctx.castEntry && !card.isCopy ? card.castColorsSpent : undefined;
+  // EDHREC cluster 250 — a bloodthirst granted to the spell (Bloodlord of Vaasgoth), this entry's only.
+  const grantedBloodthirst = ctx.castEntry && !card.isCopy ? card.grantedBloodthirst : undefined;
   // 0.8.4 S16 — an until-end-of-turn copy (Cursed Mirror) is applied onto the
   // SCRUBBED card, so its original* stamps are this entry's own and the
   // entering object is the copy from here down: its enters-with seeds and its
@@ -1695,6 +1715,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     // 0.7.19 — handed to the seeder for this entry only, then dropped inside.
     ...(timesKicked !== undefined ? { timesKicked } : {}),
     ...(castColorsSpent !== undefined ? { castColorsSpent } : {}),
+    ...(grantedBloodthirst !== undefined ? { grantedBloodthirst } : {}),
     counters: entryCounters,
     // EDHREC — an opponent's enters-tapped static wins over the fresh default.
     tapped: overrides.tapped !== undefined ? overrides.tapped : !!tappedBy,
@@ -3463,8 +3484,9 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // Those changes must precede the third mode of Collective Effort.
           if(!liveSeats(updated).includes(mut.controller))break;
           const statics=computeStatics(updated);
+          // EDHREC cluster 250 — "… with a +1/+1 counter on it" (Scale Blessing), counted now.
           const recipients=(updated[zoneKey(mut.controller,'Battlefield')]||[])
-            .filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics)));
+            .filter(c=>!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,statics))&&(!mut.withCounter||(normalizeCounters(c)[mut.withCounter]||0)>0));
           const placements=recipients.map(c=>({type:'ADD_COUNTER',cardId:c.instanceId,
             counterType:mut.counterType,amount:mut.amount}));
           // The nested batch collects replacements from the current board and
@@ -5097,6 +5119,34 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // EDHREC cluster 249 — one explore (engine/explore.js): the reveal,
         // the land to the hand or the +1/+1 counter, the nonland card's choice
         // (a human is asked as a surveil 1 is), then the `explored` event.
+        // EDHREC cluster 250 — bolster (engine/bolster.js): the least-toughness
+        // creature its controller controls gets the counters. A tie is the
+        // controller's: a human is asked, and the rest of the batch parks on
+        // the answer; none, nothing happens.
+        case 'BOLSTER': {
+          const seat=asSeat(mut.controller||controller,'ai'),amount=Math.max(0,Math.floor(Number(mut.amount)||0));
+          const name=mut.sourceName||resolvingCard?.name||'Bolster';
+          if(!amount||!liveSeats(updated).includes(seat))break;
+          const cands=bolsterCandidates(updated,seat);
+          if(!cands.length){logs.push(`[Bolster] "${name}": ${labelFor(seat)} controls no creature to bolster.`);break;}
+          let pick=mut.chosenId?cands.find(c=>c.instanceId===mut.chosenId)||null:null;
+          const counters=amount===1?'a +1/+1 counter':`${amount} +1/+1 counters`;
+          if(!pick&&cands.length>1&&seatIsHuman(updated,seat)&&!updated.pendingCardPick&&!updated.pendingResolutionChoice&&!updated.pendingAsEntersChoice){
+            updated.pendingResolutionChoice={type:'resolutionChoice',kind:'cards',controller:seat,who:seat,audience:seat,sourceCardName:name,
+              cards:cands,min:1,max:1,choiceLabel:'Bolster',resumeKey:'bolster',remainingSeats:[],answers:[],
+              prompt:`Bolster ${amount}: choose one of your creatures with the least toughness to put ${counters} on.`,
+              payload:{controller:seat,amount,candidateIds:cands.map(c=>c.instanceId),candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null])),
+                continuations:[],previousStack:state.stack||[],sourceName:name}};
+            logs.push(`[Bolster] "${name}": ${labelFor(seat)} chooses which of their least-toughness creatures to bolster.`);
+            break;
+          }
+          pick=pick||bestBolsterTarget(updated,cands);
+          logs.push(`[Bolster] "${name}": ${labelFor(seat)} bolsters ${amount} — "${pick.name}" gets ${counters}.`);
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},[{type:'ADD_COUNTER',cardId:pick.instanceId,counterType:'+1/+1',amount}],seat,
+            {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          break;
+        }
         case 'EXPLORE': {
           const side=asSeat(mut.controller||controller,'ai'),libKey=zoneKey(side,'Library');
           const top=(updated[libKey]||[])[0]||null;
@@ -6245,6 +6295,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           // becomes has haste this turn, through the cast-haste stamp the entry reads.
           if (flags.includes('haste') && (updated.stack || []).some(i => idSet.has(i.card?.instanceId)))
             updated.stack = updated.stack.map(i => idSet.has(i.card?.instanceId) ? { ...i, card: { ...i.card, castManaHasteTurn: turnOrdinal(updated) } } : i);
+          // EDHREC cluster 250 — "it gains bloodthirst 3" said of a spell
+          // (Bloodlord of Vaasgoth): the stamp its entry reads (engine/bloodthirst.js).
+          if (mut.bloodthirst > 0 && (updated.stack || []).some(i => idSet.has(i.card?.instanceId))) {
+            updated.stack = updated.stack.map(i => idSet.has(i.card?.instanceId) ? { ...i, card: { ...i.card, grantedBloodthirst: (Number(i.card.grantedBloodthirst) || 0) + mut.bloodthirst } } : i);
+            logs.push(`"${updated.stack.find(i => idSet.has(i.card?.instanceId))?.card?.name}" gains bloodthirst ${mut.bloodthirst}.`);
+          }
           break;
         }
 
@@ -7035,6 +7091,21 @@ registerResumer('ringBearer', (request, ctx) => ({decide:()=>[], settle:(state, 
   }
   const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
   const next = applyMutations(state,[{type:'RING_TEMPTS',controller:seat,bearerId:live?ids[0]:null,sourceName:data.sourceName}],seat,deferred);
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
+// EDHREC cluster 250 — bolster's tie: the chosen creature, still one of the
+// creatures tied for the least toughness; a stale answer asks again over the
+// creatures tied now, with the same continuations.
+registerResumer('bolster', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0])) return {...state,pendingResolutionChoice:request};
+  const live = (state[zoneKey(seat,'Battlefield')]||[]).find(c => c.instanceId === ids[0] && !c.phasedOut);
+  const cands = bolsterCandidates(state, seat);
+  const stale = !live || (live.enteredAt ?? null) !== (data.candidateEnteredAt?.[ids[0]] ?? null) || !cands.some(c => c.instanceId === ids[0]);
+  if (stale && cands.length > 1) return {...state,pendingResolutionChoice:{...request, cards:cands, answers:[],
+    payload:{...data, candidateIds:cands.map(c=>c.instanceId), candidateEnteredAt:Object.fromEntries(cands.map(c=>[c.instanceId,c.enteredAt??null]))}}};
+  const deferred = {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true};
+  const next = applyMutations(state,[{type:'BOLSTER',controller:seat,amount:data.amount,chosenId:stale?null:ids[0],sourceName:data.sourceName}],seat,deferred);
   return finishProliferateChoice(next, request, data, ctx);
 }}));
 // EDHREC cluster 139 — Starfall Invocation's pick: one of the offered

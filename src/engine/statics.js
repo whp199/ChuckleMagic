@@ -2854,6 +2854,7 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         const sourcePower=getStats(source,staticsFor(out,source)).power;
         for(const target of field){
           if(target.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(target,out)))continue;
+          if(shape.selfOnly&&target.instanceId!==source.instanceId)continue;
           const rec=ensure(target.instanceId);
           if(shape.kind==='sourcePower'&&Number.isFinite(sourcePower))rec.minBlockerPower=Math.max(rec.minBlockerPower??-Infinity,sourcePower);
           if(shape.kind==='powerPair')rec.powerBlockRestrictions=[...(rec.powerBlockRestrictions||[]),shape];
