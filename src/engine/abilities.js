@@ -9751,6 +9751,20 @@ const classifyClause = (clause, card, index) => {
         labels:[`Bargain — sacrifice an artifact, enchantment, or token${less?` (costs {${less}} less)`:''}`,"Don't bargain"]}],effects:[],timing:null,targetSpec:null,confidence:'exact'};
   }
   if(BARGAIN_REDUCTION_RE.test(clause)&&/^bargain\b/im.test(card?.rulesText||''))return {...base,kind:'property',property:'bargainReduction',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 243 — casualty N and conspire (engine/castCopies.js): an
+  // optional additional cost, bargain's choice shape, whose payment copies
+  // the spell (pushSpellToStack's reflexive trigger). An engine seat that
+  // names no choice declines. Casualty X (Ob Nixilis) is not served.
+  { const casualty=/^casualty (\d+)\.?$/i.exec(clause);
+    if(casualty){const n=Number(casualty[1]);
+      return {...base,kind:'additionalCost',keyword:'casualty',
+        costs:[{kind:'choice',casualty:n,declined:1,options:[[{kind:'sacrifice',filter:'creature',minPower:n,count:1}],[]],
+          labels:[`Casualty ${n} — sacrifice a creature with power ${n} or greater, and copy this spell`,"Don't sacrifice"]}],
+        effects:[],timing:null,targetSpec:null,confidence:'exact'};} }
+  if(/^conspire\.?$/i.test(clause))return {...base,kind:'additionalCost',keyword:'conspire',
+    costs:[{kind:'choice',conspire:true,declined:1,options:[[{kind:'tapOther',filter:'creature',sharesColorWith:true,count:2,amount:2}],[]],
+      labels:['Conspire — tap two untapped creatures that share a color with it, and copy it',"Don't conspire"]}],
+    effects:[],timing:null,targetSpec:null,confidence:'exact'};
   // EDHREC cluster 238 — the collect branch's discount (read with the choice above).
   if(/^this spell costs \{\d+\} less to cast if evidence was collected\.?$/i.test(clause.trim())&&/you may collect evidence \d+/i.test(card?.rulesText||''))return {...base,kind:'property',property:'evidenceReduction',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 222 — "Disturb {cost}": a way to cast the back face from
@@ -12118,12 +12132,14 @@ export const additionalCastCostOptions = (card, state, controller) => {
   const atoms = additionalCastCosts(card, state, controller);
   return atoms.filter(atom => atom.kind === 'choice').map((choice, choiceIndex) => ({
     choiceIndex,
+    // EDHREC cluster 243 — a branch that copies the spell (casualty, conspire).
+    ...(choice.casualty || choice.conspire ? { copies: choice.casualty ? 'casualty' : 'conspire' } : {}),
     options: choice.options.map((costs, optionIndex) => {
       const result = validateCastCostAtoms(card, state, controller, costs);
       const candidates = costs.flatMap(atom => atom.kind === 'discard'
         ? (state?.[zoneKey(controller, 'Hand')] || []).filter(c => c.instanceId !== card.instanceId &&
           (!atom.filter || (atom.filter === 'land' && /\bland\b/i.test(c.typeLine || ''))))
-        : atom.kind === 'sacrifice' ? costCandidatesFor(state, controller, atom, card).filter(c => c.instanceId !== card.instanceId) : []);
+        : atom.kind === 'sacrifice' || (atom.kind === 'tapOther' && atom.sharesColorWith) ? costCandidatesFor(state, controller, atom, card).filter(c => c.instanceId !== card.instanceId) : []);
       const mana = costs.filter(atom => atom.kind === 'mana' && atom.cost).reduce((sum, atom) => addCosts(sum, atom.cost), parseManaCost(''));
       return { optionIndex, label: choice.labels[optionIndex], costs, available: result.ok,
         candidates, reason: result.reason, lifeCost: costs.filter(atom => atom.kind === 'life').reduce((n,atom) => n + atom.amount, 0),

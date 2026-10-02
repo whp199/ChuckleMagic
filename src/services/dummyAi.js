@@ -182,7 +182,12 @@ const additionalCastPlans = (card, state) => {
         const selection = { ...plan.selection,
           additionalCostChoices: [...plan.selection.additionalCostChoices, option.optionIndex],
           ...(atom ? { [field]: [...(plan.selection[field] || []), ...picked.map(c => c.instanceId)] } : {}) };
-        const score = plan.score + picked.reduce((n, c) => n + valueOf(c, atom.kind), 0) +
+        // EDHREC cluster 243 — a copy of the spell is worth about a card:
+        // casualty gives up a creature for it (so a token or a small one), and
+        // conspire taps two creatures, not before this seat's own combat.
+        const beforeCombat = state.activePlayer === 'ai' && ['upkeep', 'draw', 'main1', 'beginCombat'].includes(normalizeStep(state.currentPhase));
+        const copyBonus = group.copies && option.optionIndex === 0 ? (group.copies === 'conspire' && beforeCombat ? -2 : 6) : 0;
+        const score = plan.score + picked.reduce((n, c) => n + valueOf(c, atom.kind), 0) - copyBonus +
           (lifeCost ? lifeCost + ((state.aiLife || 0) - lifeCost < 12 ? 16 : 0) : 0);
         next.push({ selection, score });
       }

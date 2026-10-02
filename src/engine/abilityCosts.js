@@ -195,12 +195,16 @@ export const candidatesFor = (state, side, atom, source) => {
     // qualifiers a type line cannot judge ride the atom as fields.
     // EDHREC cluster 152 — a permanent that can't be sacrificed (Alexios)
     // pays no sacrifice cost.
+    // EDHREC cluster 243 — casualty's "with power N or greater" (`minPower`).
     case 'sacrifice':
       return field.filter(c => matchesFilter(c, atom.filter, source, statics) && !cantBeSacrificed(c) &&
-        (!atom.nontoken || !c.isToken) && (!atom.color || cardColors(c, statics).has(atom.color)));
+        (!atom.nontoken || !c.isToken) && (!atom.color || cardColors(c, statics).has(atom.color)) &&
+        (!Number.isFinite(atom.minPower) || effectiveStats(state, c).power >= atom.minPower));
+    // EDHREC cluster 243 — conspire's "that share a color with it" (the spell).
     case 'tapOther':
       return field.filter(c => !c.tapped && matchesFilter(c, atom.filter, source, statics) &&
-        c.instanceId !== source?.instanceId);
+        c.instanceId !== source?.instanceId &&
+        (!atom.sharesColorWith || [...cardColors(c, statics)].some(color => cardColors(source, statics).has(color))));
     case 'returnToHand':
       // EDHREC cluster 124 — ninjutsu's "an unblocked attacking creature you
       // control": attacking, and no blocker named it once blocks were made.

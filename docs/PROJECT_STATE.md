@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.51.0: cluster 243 — casualty and conspire
+(2026-10-02).** [The milestone](milestones/edhrec-casualty-conspire-243.md):
+casualty N and conspire are optional additional costs (bargain's choice):
+a creature with power N or greater sacrificed, or two untapped creatures
+sharing a color with the spell tapped; a cast that paid one puts "When you
+do, copy this spell" on the stack above it (the replicate shape), the copy
+may take a new target, and the practice AI pays casualty with a small
+creature and conspires after its combat. The keyword lines no longer keep
+the spells from compiling (19 of the 26 cards execute, 1 before). 14,070
+passing tests plus one expected failure across 800 files; the browser drive
+and a four-seat Practice game (116 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: release 0.52.0.
+
 **Development checkpoint after 0.51.0: cluster 242 — harmonize and mayhem
 (2026-10-02).** [The milestone](milestones/edhrec-harmonize-mayhem-242.md):
 a discarded card remembers the turn in its graveyard, and for that turn it

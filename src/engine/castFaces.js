@@ -197,7 +197,7 @@ export const restoreCastFace = card => {
   const out = restored === card ? withoutChoice(card) : restored;
   // EDHREC cluster 133 — the stack-only exile mark never leaves the stack.
   // EDHREC cluster 212 — nor the cast's origin stamps.
-  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.bargained === undefined && out?.evidenceCollected === undefined && out?.giftPromised === undefined && out?.discardedTurn === undefined) return out;
+  if (out?.castExile === undefined && out?.castFromExile === undefined && out?.foretold === undefined && out?.castBuyback === undefined && out?.castDisturbed === undefined && out?.bargained === undefined && out?.evidenceCollected === undefined && out?.giftPromised === undefined && out?.discardedTurn === undefined && out?.casualtyPaid === undefined && out?.conspired === undefined) return out;
   const clean = { ...out };
   delete clean.castExile; delete clean.castFromExile; delete clean.foretold; delete clean.castBuyback;
   // EDHREC cluster 222 — the disturb stamp is the spell's.
@@ -209,6 +209,8 @@ export const restoreCastFace = card => {
   delete clean.giftPromised;
   // EDHREC cluster 242 — a spell cast by its mayhem was discarded once, not again.
   delete clean.discardedTurn;
+  // EDHREC cluster 243 — casualty and conspire belong to that cast.
+  delete clean.casualtyPaid; delete clean.conspired;
   return clean;
 };
 

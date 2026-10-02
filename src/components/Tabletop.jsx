@@ -36,6 +36,7 @@ import {permissionCastCost} from '../engine/castPermissionCost';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
 import {buybackCostOf} from '../engine/buyback';
 import { castBargained } from '../engine/bargain';
+import { stampCastCopies } from '../engine/castCopies';
 import { hiddenAwayCard } from '../engine/hideaway';
 import { mayhemLandPlayable } from '../engine/mayhem';
 import { evidenceCandidates, collectEvidenceMutations } from '../engine/evidence';
@@ -6616,6 +6617,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     delete castCard.castBuyback; if (card.buyback) castCard.castBuyback = true; delete castCard.buyback;
     // EDHREC cluster 227 — the bargain branch this cast took.
     delete castCard.bargained; if (castBargained(card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices)) castCard.bargained = true;
+    // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.
+    stampCastCopies(castCard, card, gameStateRef.current, 'player', addlChoice?.additionalCostChoices);
     // EDHREC cluster 238 — "if evidence was collected": the cards the picker exiled.
     delete castCard.evidenceCollected; if ((addlChoice?.evidenceIds || []).length) castCard.evidenceCollected = true;
     if (seatsOf(gameStateRef.current).some(s => (gameStateRef.current[zoneKey(s, 'Exile')] || []).some(c => c.instanceId === card.instanceId))) castCard.castFromExile = true;

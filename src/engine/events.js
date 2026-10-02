@@ -2944,6 +2944,14 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
       originalCard:stackItem.card,copyInstruction:{kind:'replicate',count:stackItem.replicateCount,original:stackItem},
       rulesText:`Copy this spell ${stackItem.replicateCount} time(s). You may choose new targets for each copy.`}
   }]};
+  // EDHREC cluster 243 — casualty and conspire paid as it was cast: "When you
+  // do, copy this spell" (engine/castCopies.js), a reflexive trigger above it.
+  for(const [flag,kind,label] of [['casualtyPaid','casualty','Casualty'],['conspired','conspire','Conspire']])
+    if(stackItem.card?.[flag])withSpell={...withSpell,stack:[...withSpell.stack,{
+      instanceId:generateInstanceId('trigger'),controller:stackItem.controller,isTrigger:true,
+      card:{instanceId:generateInstanceId('trigger_card'),name:`${stackItem.card.name} ${label}`,typeLine:'Triggered Ability',isTrigger:true,
+        originalCard:stackItem.card,copyInstruction:{kind,count:1,original:stackItem},rulesText:'Copy this spell. You may choose a new target for the copy.'}
+    }]};
   if(hasDemonstrate(stackItem.card))withSpell={...withSpell,stack:[...withSpell.stack,{
     instanceId:generateInstanceId('trigger'),controller:stackItem.controller,isTrigger:true,
     card:{instanceId:generateInstanceId('trigger_card'),name:`${stackItem.card.name} Demonstrate`,typeLine:'Triggered Ability',isTrigger:true,

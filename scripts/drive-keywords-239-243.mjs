@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster239';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-239-243', fixtures: ['edhrec-hideaway-239', 'edhrec-gift-240', 'edhrec-control-auras-241', 'edhrec-harmonize-mayhem-242'] });
+const t = await openTable({ scenario: 'keywords-239-243', fixtures: ['edhrec-hideaway-239', 'edhrec-gift-240', 'edhrec-control-auras-241', 'edhrec-harmonize-mayhem-242', 'edhrec-casualty-conspire-243'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const pressText = async text => {
@@ -125,4 +125,30 @@ try {
   assert.ok(s.playerBattlefield.filter(c => c.name === 'Mountain').every(c => c.tapped), 'both Mountains paid');
   await shot('242-harmonize');
   console.log('PASS 242b: Wild Ride is cast from the graveyard by harmonize, tapping the Hill Giant for its power, and is exiled.');
+
+  // 243 — Light 'Em Up at the AI's Serra Angel with casualty 2, paid with the
+  // Grizzly Bears: the copy is aimed at the AI's Hill Giant from the copy
+  // prompt, and both take 2 damage.
+  await t.load({ hand: ["Light 'Em Up"], battlefield: ['Grizzly Bears', 'Mountain', 'Mountain'], library: Array(8).fill('Mountain') },
+    { phase: 'main2', ai: { ...t.base.ai, battlefield: ['Serra Angel', 'Hill Giant'] } });
+  await t.act(`cast("Light 'Em Up")`);
+  await t.aimAt('Serra Angel');
+  await t.progress(`p?.kind==='castCost'&&p.mode==='alternative'`, 'the casualty question');
+  assert.match((await t.prompt()).options[0].label, /^Casualty 2/);
+  await t.cdp.evaluate(`document.querySelector('[data-additional-cost-option="0"]').click();`);
+  await t.progress(`p?.kind==='castCost'&&p.mode!=='alternative'`, 'the sacrifice pick');
+  s = await t.raw();
+  await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').instanceId)}).click();`);
+  await t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled)b.click();`);
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='stackCopyChoice'`, 'the copy target prompt');
+  await shot('243-casualty-copy');
+  await t.cdp.evaluate(`const button=[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('Target Hill Giant'));if(!button)throw Error('no Hill Giant choice');button.click();`);
+  await t.cdp.until("return [...document.querySelectorAll('button')].some(b=>b.innerText.startsWith('Resolve (1 / 1)')&&!b.disabled);", 5000, 'the selected target');
+  await t.cdp.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.startsWith('Resolve (1 / 1)')).click();");
+  await t.progress(`!s.stack.length&&!p`, 'the spell and its copy resolve');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.some(c => c.name === 'Grizzly Bears'), 'the Bears paid the casualty');
+  assert.equal(s.aiBattlefield.find(c => c.name === 'Serra Angel')?.damageMarked, 2, 'the Angel took 2');
+  assert.equal(s.aiBattlefield.find(c => c.name === 'Hill Giant')?.damageMarked, 2, 'the Giant took 2 from the copy');
+  console.log("PASS 243: Light 'Em Up with casualty 2 (the Bears) hits the AI's Serra Angel, and its copy, retargeted from the prompt, the Hill Giant.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

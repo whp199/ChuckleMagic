@@ -14,6 +14,7 @@ import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
 import { castBargained } from './bargain';
+import { stampCastCopies } from './castCopies';
 import { collectEvidenceMutations } from './evidence';
 import { loyaltyXAtom } from './loyaltyX';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
@@ -784,6 +785,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
     delete castCard.castBuyback; if (card.buyback) castCard.castBuyback = true; delete castCard.buyback;
     // EDHREC cluster 227 — the bargain branch this cast took.
     delete castCard.bargained; if (castBargained(card, updated, 'ai', action.additionalCostChoices)) castCard.bargained = true;
+    // EDHREC cluster 243 — casualty and conspire paid: pushSpellToStack copies the spell.
+    stampCastCopies(castCard, card, updated, 'ai', action.additionalCostChoices);
     // EDHREC cluster 238 — "if evidence was collected" reads this cast's stamp.
     delete castCard.evidenceCollected; if ((castPayment.evidenceIds || []).length) castCard.evidenceCollected = true;
     if (parseZoneKey(fromZone)?.zone === 'Exile') castCard.castFromExile = true;
