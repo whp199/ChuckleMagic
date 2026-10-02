@@ -42,6 +42,7 @@ import { isPlaneswalker, canActivateLoyalty } from '../engine/planeswalkers';
 import { pickZonesFor, zoneAllowsAction } from '../engine/cardPick';
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop } from './triggers';
 import { mayhemLandPlayable } from '../engine/mayhem';
+import { prototypeOf, prototypeCard } from '../engine/prototype';
 import {
   seatsOf, zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
 } from '../engine/seats';
@@ -430,6 +431,12 @@ export const validateAiAction = (state, action) => {
         if (!warpCostOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no warp cost.`, action };
         if (!fromHand || action.dashed || action.blitzed) return { ok: false, reason: `CAST_SPELL: "${card.name}" can be cast for its warp cost only from your hand.`, action };
         card = { ...card, warped: true };
+      }
+      // EDHREC cluster 244 — prototype: a card that prints it, never with another alternative cost.
+      if (action.prototyped) {
+        if (!prototypeOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no prototype.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.faceDown || action.bestow) return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        card = prototypeCard(card);
       }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);

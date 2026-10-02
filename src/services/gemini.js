@@ -17,6 +17,7 @@ import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/com
 
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
 import { mayhemLandPlayable } from '../engine/mayhem';
+import { prototypeOf } from '../engine/prototype';
 import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, grantedKeywordsNow, canActivateSorcerySpeed, formatManaCost } from './rules';
 import { normalizeStep as stepOf, labelOf as stepLabelOf, extraTurnOf } from '../engine/phases';
 
@@ -296,6 +297,9 @@ const additionalCastPrompt = state => {
       // EDHREC cluster 209 — morph, megamorph, disguise.
       if (faceDown) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": ${faceDown.keyword} ${faceDown.cost} — add "faceDown": true to its CAST_SPELL to cast it FACE DOWN for {3} (sorcery timing) as a nameless 2/2 creature with no abilities${faceDown.keyword === 'disguise' ? ' and ward {2}' : ''}; opponents do not learn what it is (never name it in your dialogue). Later, TURN_FACE_UP for ${faceDown.cost} turns it into "${card.name}" at any time you have priority${faceDown.keyword === 'megamorph' ? ' with a +1/+1 counter' : ''}.`);
       if (warp) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": warp ${formatManaCost(warp)} — add "warped": true to its CAST_SPELL to pay ${formatManaCost(warp)} instead of ${card.manaCost || 'its mana cost'}. It is exiled at the beginning of the next end step; from your next turn on you may cast it from exile for its mana cost.`);
+      // EDHREC cluster 244 — prototype.
+      const proto = prototypeOf(card);
+      if (proto) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": prototype ${proto.cost} — add "prototyped": true to its CAST_SPELL to cast it for ${proto.cost} as a ${proto.power}/${proto.toughness} of that cost's color (it keeps its abilities and types).`);
       // EDHREC cluster 218 — blitz.
       const blitz = blitzCostOf(card);
       if (blitz) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": blitz ${formatManaCost(blitz)} — add "blitzed": true to its CAST_SPELL to pay ${formatManaCost(blitz)} instead of ${card.manaCost || 'its mana cost'}. It has haste and "When this creature dies, draw a card," and it is sacrificed at the beginning of the next end step.`);

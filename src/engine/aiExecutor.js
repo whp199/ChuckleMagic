@@ -15,6 +15,7 @@ import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
 import { castBargained } from './bargain';
 import { stampCastCopies } from './castCopies';
+import { prototypeOf, prototypeCard } from './prototype';
 import { collectEvidenceMutations } from './evidence';
 import { loyaltyXAtom } from './loyaltyX';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
@@ -404,6 +405,11 @@ export const applyAiAction = (state, action, ctx = {}) => {
         if (action.warped) {
           if (!warpCostOf(card) || fromZone !== 'aiHand' || action.dashed || action.blitzed) { logs.push(`[Validator] Blocked "${card.name}": it can be cast for its warp cost only from your hand.`); break; }
           card = { ...card, warped: true };
+        }
+        // EDHREC cluster 244 — prototype: the card swapped for its prototyped form.
+        if (action.prototyped) {
+          if (!prototypeOf(card) || action.dashed || action.blitzed || action.warped || action.evoked || action.faceDown || action.bestow) { logs.push(`[Validator] Blocked "${card.name}": it cannot be cast prototyped that way.`); break; }
+          card = prototypeCard(card);
         }
         // EDHREC cluster 214 — buyback: an additional cost, never on a face-down cast.
         if (action.buyback) {

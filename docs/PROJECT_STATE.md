@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.52.0: cluster 244 — prototype
+(2026-10-02).** [The milestone](milestones/edhrec-prototype-244.md): a
+card's "Prototype {cost} — P/T" is asked at cast like warp (the practice
+AI takes it when the full cost is out of reach); the prototyped spell and
+permanent have the prototype's mana cost, color, mana value and size, and
+in every other zone it is the printed card again (restorePrototype in the
+face restores). 8 of the 19 cards execute, as before; their served rows
+went from 18 of 45 to 19 of 27. 14,078 passing tests plus one expected
+failure across 801 files; the browser drive and a four-seat Practice game
+(82 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 245.
+
 **Release 0.52.0 — Secrets and Sacrifices (2026-10-02).** [The release
 notes](milestones/secrets-and-sacrifices-0520.md): clusters 239 (hideaway),
 240 (gift's remaining forms), 241 (control Auras), 242 (harmonize and

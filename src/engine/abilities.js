@@ -164,6 +164,7 @@ import { GIFT_RE, resolveGiftGates, isPermanentGiftCard, permanentGiftMutations 
 import { isControlAuraLine } from './controlAuras';
 import { mayhemCostOf, isMayhemLine, discardedThisTurn, mayhemLandPlayable } from './mayhem';
 import { harmonizeCostOf } from './harmonize';
+import { isPrototypeLine } from './prototype';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
@@ -9770,6 +9771,9 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 222 — "Disturb {cost}": a way to cast the back face from
   // the graveyard (graveyardCastOptions), not an ability of the front face.
   if(/^disturb\s*[—-]?\s*(?:\{[^}]+\}\s*)+\.?$/i.test(clause))return {...base,kind:'property',property:'disturb',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 244 — "Prototype {cost} — P/T": a way to cast the card
+  // (engine/prototype.js), not an ability of it.
+  if(isPrototypeLine(clause))return {...base,kind:'property',property:'prototype',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 242 — "Mayhem {cost}": a graveyard cast on the turn it was
   // discarded (graveyardCastOptions), the flashback shape; a land's bare
   // "Mayhem" is a graveyard land play (engine/mayhem.js).
