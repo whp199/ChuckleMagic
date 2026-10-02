@@ -6,7 +6,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster254';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-254-258', fixtures: ['edhrec-afterlife-surge-254', 'edhrec-converge-ingest-255', 'edhrec-clash-256', 'edhrec-escalate-tribute-257'] });
+const t = await openTable({ scenario: 'keywords-254-258', fixtures: ['edhrec-afterlife-surge-254', 'edhrec-converge-ingest-255', 'edhrec-clash-256', 'edhrec-escalate-tribute-257', 'edhrec-awaken-258'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -101,4 +101,29 @@ try {
   assert.ok(s.logHistory.some(l => /\[Tribute\] "Pharagax Giant": AI2 pays the tribute/.test(l)), 'the chosen seat paid');
   assert.deepEqual(['ai', 'ai2', 'ai3'].map(seat => s[seat + 'Life']), [40, 40, 40], 'no 5 damage');
   console.log('PASS 257b: the player names Jace for Pharagax Giant\'s tribute; that seat pays two counters rather than take 5 damage.');
+
+  // 258 — awaken: Coastal Discovery cast for its awaken cost from the cast
+  // dialog; the player picks the Forest, the spell draws two cards and the
+  // Forest becomes a 4/4 Elemental creature with haste that's still a land.
+  await t.load({ hand: ['Coastal Discovery'], battlefield: ['Forest', ...Array(6).fill('Island')], library: Array(8).fill('Island') }, { phase: 'main1' });
+  s = await t.raw();
+  const handBefore = s.playerHand.length;
+  await t.act("cast('Coastal Discovery')");
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>b.textContent.trim().startsWith('Awaken'));`, 10000, 'the awaken choice');
+  await shot('258-awaken-choice');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim().startsWith('Awaken')).click();`);
+  await t.progress(`p?.kind==='castCost'&&p.mode==='awaken'`, 'the awaken land');
+  s = await t.raw();
+  await t.cdp.evaluate(`document.getElementById('cost-pick-'+${JSON.stringify(s.playerBattlefield.find(c => c.name === 'Forest').instanceId)}).click();`);
+  await t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled)b.click();`);
+  await t.progress(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Coastal Discovery')`, 'Coastal Discovery resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerHand.length, handBefore - 1 + 2, 'two cards drawn');
+  const forest = s.playerBattlefield.find(c => c.name === 'Forest');
+  assert.match(forest.typeLine, /Land Creature .*Elemental/, 'an Elemental land creature');
+  assert.equal(forest.counters?.['+1/+1'], 4, 'four counters');
+  assert.ok(!forest.tapped, 'the six Islands paid; the Forest is spared to attack');
+  assert.ok(s.logHistory.some(l => /PLAYER casts "Coastal Discovery" onto the Stack \[Awaken\]/.test(l)), 'cast for its awaken cost');
+  await shot('258-awaken');
+  console.log('PASS 258: Coastal Discovery is cast for its awaken cost from the cast dialog; it draws two and the chosen Forest becomes a 4/4 Elemental with haste.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

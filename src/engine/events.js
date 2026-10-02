@@ -404,7 +404,8 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
     // EDHREC cluster 167 — an observer that returns the card (Luminous Broodmoth, Necroskitter).
     (toGraveyard&&allOf(previous||state,'Battlefield').some(listener=>!listener.phasedOut&&compileAbilities(listener).some(observesDeathReturn)));
   // EDHREC cluster 216 — an earthbent land's own return links it too.
-  if((returnListener||!!card.earthbentOf)&&!leftGame&&['graveyard','exile'].includes(destination)){
+  // EDHREC cluster 258 — not an awakened land's (it has no return).
+  if((returnListener||(Number(card.earthbentOf?.returns??1)||0)>0&&!!card.earthbentOf)&&!leftGame&&['graveyard','exile'].includes(destination)){
     const owner=ownerOf(card,controller),key=zoneKey(owner,destination==='graveyard'?'Graveyard':'Exile');
     const target=!card.isToken&&(updated[key]||[]).find(c=>c.instanceId===card.instanceId);
     const marker=target?{id:generateInstanceId('departure_return'),zoneKey:key}:null;

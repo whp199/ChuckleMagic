@@ -47,6 +47,7 @@ import { cleaveCostOf, cleaveCard } from '../engine/cleave';
 import { emergeOf, emergeCandidates } from '../engine/emerge';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
+import { awakenCostOf, awakenLandCandidates } from '../engine/awaken';
 import {
   seatsOf, zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
 } from '../engine/seats';
@@ -482,6 +483,17 @@ export const validateAiAction = (state, action) => {
         if (!(action.surged ? surgeAvailable(card, state, 'ai') : spectacleAvailable(card, state, 'ai')))
           return { ok: false, reason: `CAST_SPELL: "${card.name}"'s ${keyword} cost is available only ${action.surged ? 'after you cast another spell this turn' : 'after an opponent lost life this turn'}.`, action };
         card = { ...card, ...(action.surged ? { surged: true } : { spectacled: true }) };
+      }
+      // EDHREC cluster 258 — awaken: its cost and a land you control to target.
+      if (action.awakened) {
+        if (!awakenCostOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no awaken cost.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || action.prowled || action.freerunning || action.surged || action.spectacled)
+          return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        const awakenStatics = computeStatics(state);
+        const lands = awakenLandCandidates(state, 'ai', c => canTarget(card, 'ai', c, 'ai', awakenStatics));
+        if (!lands.length || (action.awakenTargetId && !lands.some(c => c.instanceId === action.awakenTargetId)))
+          return { ok: false, reason: `CAST_SPELL: awaken needs "awakenTargetId", a land you control: ${JSON.stringify(lands.map(c => c.instanceId))}.`, action };
+        card = { ...card, awakened: true };
       }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);
@@ -1475,6 +1487,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   DIE_EXILE_DAMAGED  EDHREC cluster 228: a spell's own "dealt damage by ~" paragraph, read by the spell rung; it does nothing on its own.
       //   UNATTACH_EQUIPMENT EDHREC cluster 219: reconfigure's unattach, emitted by the compiled ability for its own source; a model minting it would unequip any creature's Equipment.
       //   EARTHBEND          EDHREC cluster 216: the earthbend keyword action's stamp, emitted by the compiled ability with its counters; a model minting it would animate lands with a free return.
+      //   AWAKEN             EDHREC cluster 258: awaken's stamp, emitted as an awakened spell finishes resolving; a model minting it would animate lands for free.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,
       //                     controller, mana permission, and expiry window.
       //   DICE_ROLLED        the roll itself is the engine's (services/gameEngine

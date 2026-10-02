@@ -25,13 +25,25 @@ export const isEarthbent = card => !!card?.earthbentOf;
 
 const stamp = v => (v === undefined ? null : v);
 
+// EDHREC cluster 258 — a subtype added after the dash ("Elemental").
+const addSubtypes = (typeLine, subtypes) => {
+  if (!subtypes.length) return typeLine;
+  const [head, tail = ''] = String(typeLine || '').split(/\s+[—–-]\s+/);
+  const kept = tail.trim().split(/\s+/).filter(Boolean);
+  return `${head.trim()} — ${[...new Set([...kept, ...subtypes])].join(' ')}`;
+};
+
 /**
  * Earthbend the land. Recorded ONCE: a second earthbend keeps the first
  * record (the printed values), refreshes the timestamp and adds a return.
  * An until-end-of-turn animation's `original*` stamps are rewritten so the
  * cleanup step hands back the earthbent land, not the printed one.
+ *
+ * EDHREC cluster 258 — awaken is the same becoming with no return and the
+ * Elemental subtype (engine/awaken.js): `{ returns: 0, subtypes: ['Elemental'],
+ * awaken: true }`. `returns` counts only earthbends.
  */
-export const applyEarthbend = (card, timestamp) => {
+export const applyEarthbend = (card, timestamp, { returns = 1, subtypes = [], awaken = false } = {}) => {
   const had = card.earthbentOf;
   const record = had || {
     typeLine: String(card.originalTypeLine ?? card.typeLine ?? ''),
@@ -41,13 +53,13 @@ export const applyEarthbend = (card, timestamp) => {
   };
   const next = {
     ...card,
-    typeLine: addTypesToLine(card.typeLine, ['Creature']),
+    typeLine: addSubtypes(addTypesToLine(card.typeLine, ['Creature']), subtypes),
     power: 0,
     toughness: 0,
     permanentKeywords: [...new Set([...(card.permanentKeywords || []), 'haste'])],
-    earthbentOf: { ...record, at: timestamp, returns: (had?.returns || 0) + 1 }
+    earthbentOf: { ...record, at: timestamp, returns: (had?.returns ?? 0) + returns, ...(awaken || had?.awaken ? { awaken: true } : {}) }
   };
-  if ('originalTypeLine' in card) next.originalTypeLine = addTypesToLine(card.originalTypeLine, ['Creature']);
+  if ('originalTypeLine' in card) next.originalTypeLine = addSubtypes(addTypesToLine(card.originalTypeLine, ['Creature']), subtypes);
   if ('originalPower' in card) next.originalPower = 0;
   if ('originalToughness' in card) next.originalToughness = 0;
   return next;

@@ -343,11 +343,14 @@ export default function CardWidget({
           </div>
         )}
         {/* EDHREC cluster 216 — an earthbent land: it returns tapped when it dies or is exiled. */}
+        {/* EDHREC cluster 258 — or an awakened one, with no return (engine/awaken.js). */}
         {zone==='battlefield'&&card.earthbentOf&&(
-          <div data-earthbent={card.earthbentOf.returns||1} title="Earthbent: a 0/0 land creature with haste; when it dies or is exiled, it returns to the battlefield tapped."
+          <div data-earthbent={card.earthbentOf.returns??1} title={(card.earthbentOf.returns??1)>0
+            ? 'Earthbent: a 0/0 land creature with haste; when it dies or is exiled, it returns to the battlefield tapped.'
+            : 'Awakened: a 0/0 Elemental land creature with haste.'}
             style={{position:'absolute',left:4,bottom:card.monstrous?40:24,padding:'1px 5px',borderRadius:6,background:'rgba(30,24,8,.95)',
               border:'1px solid #a3a34a',color:'#ecfccb',fontSize:8,fontWeight:800,letterSpacing:'0.06em',pointerEvents:'none',zIndex:5}}>
-            EARTHBENT
+            {(card.earthbentOf.returns??1)>0?'EARTHBENT':'AWAKENED'}
           </div>
         )}
         {/* EDHREC cluster 236 — a saddled Mount (cleared at cleanup, engine/temporary.js). */}

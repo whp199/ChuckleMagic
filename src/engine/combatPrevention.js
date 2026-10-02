@@ -15,6 +15,8 @@ export const combatPreventionReplacements=state=>(state?.combatPreventionEffects
   event:'damage',mode:'preventAll',combatOnly:!effect.allDamage,
   scope:effect.targetCardId?'fromOrToObject':effect.sourceScope?effect.sourceScope:effect.audience==='you'?'playerOnly':'all',
   ...(effect.nonSubtype?{nonSubtype:effect.nonSubtype}:{}),
+  // EDHREC cluster 258 — the seat whose creatures are silenced (Encircling Fissure).
+  ...(effect.targetSeat?{targetSeat:effect.targetSeat}:{}),
   ...(effect.rewardToken?{rewardToken:effect.rewardToken}:{}),
   targetCardId:effect.targetCardId,targetEnteredAt:effect.targetEnteredAt}];
 });

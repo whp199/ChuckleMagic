@@ -169,6 +169,7 @@ import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
 import { isProwlLine, isFreerunningLine } from './prowl';
 import { isSurgeLine, isSpectacleLine } from './surge';
 import { isTributeLine } from './tribute';
+import { isAwakenLine } from './awaken';
 import { isSunburstLine, isModularSunburstLine } from './sunburst';
 import { isBloodthirstLine } from './bloodthirst';
 import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
@@ -3836,6 +3837,10 @@ const EFFECT_TEMPLATES = [
     build: m => ({ kind: 'combatShield', sourceScope: 'fromCreaturesNotOfSubtype', nonSubtype: m[1] }) },
   { re: /^prevent all damage that would be dealt to you this turn\.?$/i,
     build: () => ({ kind: 'combatShield', audience: 'you', allDamage: true }) },
+  // EDHREC cluster 258 — Encircling Fissure: the combat damage from the
+  // creatures of the opponent the spell targets.
+  { re: /^prevent all combat damage that would be dealt this turn by creatures target opponent controls\.?$/i,
+    build: () => ({ kind: 'combatShield', sourceScope: 'fromTargetPlayerCreatures', targetPlayer: true }) },
   // EDHREC cluster 167 — Chainer: "it gains haste until your next turn"
   // (cluster 110's grant that outlives the turn), on the trigger's subject.
   {
@@ -10197,6 +10202,8 @@ const classifyClause = (clause, card, index) => {
   if(isFreerunningLine(clause))return {...base,kind:'property',property:'freerunning',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 254 — surge and spectacle (engine/surge.js), the same way.
   if(isSurgeLine(clause))return {...base,kind:'property',property:'surge',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 258 — "Awaken N—{cost}": a way to cast, with its land (engine/awaken.js).
+  if(isAwakenLine(clause))return {...base,kind:'property',property:'awaken',costs:[],effects:[],confidence:'exact'};
   if(isSpectacleLine(clause))return {...base,kind:'property',property:'spectacle',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 242 — "Mayhem {cost}": a graveyard cast on the turn it was
   // discarded (graveyardCastOptions), the flashback shape; a land's bare
@@ -10580,6 +10587,12 @@ const classifyClause = (clause, card, index) => {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   const triggerText = stripAbilityWord(clause);
+  // EDHREC cluster 258 — an instant or sorcery's "Whenever a creature attacks
+  // this turn, …" (Ondu Rising) is a trigger the SPELL creates for the turn,
+  // not one the card has: no rung creates it, so the sentence is refused as
+  // the spell text it is rather than counted as a printed trigger.
+  if (/^whenever\b[^,]*\bthis turn,/i.test(triggerText) && /\b(?:instant|sorcery)\b/i.test(card?.typeLine || '') && !/\bcreature\b/i.test(card?.typeLine || ''))
+    return { ...base, kind: 'spell', costs: [], effects: [{ kind: 'unparsed', raw: clause }], timing: null, targetSpec: null, confidence: 'unparsed' };
   if (/^(when|whenever|at )/i.test(triggerText)) {
     const split = splitTriggerClause(triggerText, card);
     const effectText = split ? split.effect : '';
@@ -15227,6 +15240,8 @@ const spellTargetSpecOf = (card) => {
     // EDHREC cluster 139 — Settle the Wreckage aims at the PLAYER whose
     // attackers it exiles.
     if ((ability.effects || []).some(e => e.kind === 'wipe' && e.targetPlayer)) return { zone: 'players', hint: 'player', legal: () => false, targetPlayerWipe: true };
+    // EDHREC cluster 258 — Encircling Fissure aims at the OPPONENT whose creatures it silences.
+    if ((ability.effects || []).some(e => e.kind === 'combatShield' && e.targetPlayer)) return { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false };
     // Round-3 game (2026-09-18) — "Target player draws two cards and loses 2
     // life" (Sign in Blood) aims at a PLAYER: without this arm the seat id a
     // model seat named was checked as a permanent, found nowhere, and the
@@ -18630,10 +18645,13 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'combatShield':
         if(e.target&&!targetId)break;
+        // EDHREC cluster 258 — the targeted opponent's creatures (Encircling Fissure).
+        if(e.targetPlayer&&!(state&&liveSeats(state).includes(targetId)&&targetId!==controller))break;
         if(e.untap)out.push({type:'TAP_UNTAP_CARD',cardId:targetId,tapped:false});
         out.push({type:'PREVENT_COMBAT_DAMAGE',controller,cardId:e.target?targetId:null,source:sourceCard?.name||'Combat prevention',
           ...(e.audience?{audience:e.audience}:{}),...(e.rewardToken?{rewardToken:e.rewardToken}:{}),
-          ...(e.allDamage?{allDamage:true}:{}),...(e.sourceScope?{sourceScope:e.sourceScope}:{}),...(e.nonSubtype?{nonSubtype:e.nonSubtype}:{})});
+          ...(e.allDamage?{allDamage:true}:{}),...(e.sourceScope?{sourceScope:e.sourceScope}:{}),...(e.nonSubtype?{nonSubtype:e.nonSubtype}:{}),
+          ...(e.targetPlayer?{targetSeat:targetId}:{})});
         break;
       case 'tapTarget':
         // EDHREC cluster 167 — "It doesn't untap during its controller's next

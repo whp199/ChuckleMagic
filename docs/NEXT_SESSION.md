@@ -5,6 +5,24 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.54.0: cluster 258 — awaken
+(2026-10-02).** [The milestone](milestones/edhrec-awaken-258.md): awaken is
+an alternative cost (`engine/awaken.js`) offered while the caster controls
+a land to target; the human picks the land as the spell is cast, an engine
+seat names it or its policy picks an untapped basic, and the payment spares
+it. After the spell's own instructions, the land gets its counters and
+becomes a 0/0 Elemental creature with haste that's still a land (the
+earthbend stamp without its return, "Awakened" on the card). The land is
+one of the spell's targets (CR 608.2b): with it still legal the spell
+resolves; a spell whose only target was the land is countered without it.
+Encircling Fissure's targeted prevention is read; an instant's or
+sorcery's "Whenever … this turn" sentence (Ondu Rising) is refused instead
+of counted as a printed trigger. 14 of 15 awaken cards execute (none
+before). 14,237 passing tests plus one expected failure across 815 files;
+the browser drive and a four-seat Practice game (101 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next:
+release 0.55.0.
+
 **Development checkpoint after 0.54.0: cluster 257 — escalate and tribute
 (2026-10-02).** [The milestone](milestones/edhrec-escalate-tribute-257.md):
 escalate gains "Choose one or both —", the discard form charged per extra

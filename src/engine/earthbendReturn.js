@@ -16,9 +16,11 @@ const departedZone = event => event.type === 'dies' ? 'graveyard'
 export const earthbendTriggersFor = (state, event, makeId) => {
   const source = event.subject;
   const zone = departedZone(event);
-  if (!zone || event.leftGame || !source?.earthbentOf || source.isToken || isEliminated(state, event.controller)) return { state, items: [] };
+  // EDHREC cluster 258 — an awakened land took no earthbend: no return.
+  const returns = source?.earthbentOf ? Number(source.earthbentOf.returns ?? 1) || 0 : 0;
+  if (!zone || event.leftGame || returns <= 0 || source.isToken || isEliminated(state, event.controller)) return { state, items: [] };
   const link = event.payload?.departureReturn || null;
-  const items = Array.from({ length: Math.max(1, Number(source.earthbentOf.returns) || 1) }, () => ({
+  const items = Array.from({ length: returns }, () => ({
     instanceId: makeId('trigger'), controller: event.controller, isTrigger: true,
     card: { instanceId: makeId('trigger_card'), name: `${source.name} — Earthbend`, typeLine: 'Triggered Ability', isTrigger: true,
       originalCard: source, keywordReturn: { kind: 'earthbend', zone, ...(link || {}) },

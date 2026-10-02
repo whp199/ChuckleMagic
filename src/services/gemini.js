@@ -22,6 +22,8 @@ import { emergeOf } from '../engine/emerge';
 import { cleaveCostOf, cleavedText } from '../engine/cleave';
 import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { surgeCostOf, spectacleCostOf, surgeAvailable, spectacleAvailable } from '../engine/surge';
+import { awakenOf, awakenLandCandidates } from '../engine/awaken';
+import { canTarget } from '../engine/targeting';
 import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, grantedKeywordsNow, canActivateSorcerySpeed, formatManaCost } from './rules';
 import { normalizeStep as stepOf, labelOf as stepLabelOf, extraTurnOf } from '../engine/phases';
 
@@ -313,6 +315,10 @@ const additionalCastPrompt = state => {
       if (freerunningAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": freerunning ${freerunningCostOf(card)} — available now (you dealt combat damage to a player this turn with an Assassin or a commander): add "freerunning": true to its CAST_SPELL to pay ${freerunningCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
       // EDHREC cluster 254 — surge and spectacle, named only while available.
       if (surgeAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": surge ${surgeCostOf(card)} — available now (you cast another spell this turn): add "surged": true to its CAST_SPELL to pay ${surgeCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
+      // EDHREC cluster 258 — awaken, with the lands it may target.
+      const awaken = awakenOf(card), awakenStatics = awaken ? computeStatics(state) : null;
+      const awakenLands = awaken ? awakenLandCandidates(state, 'ai', c => canTarget(card, 'ai', c, 'ai', awakenStatics)) : [];
+      if (awaken && awakenLands.length) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": awaken ${awaken.count} for ${awaken.cost} — add "awakened": true and "awakenTargetId" (one of ${JSON.stringify(awakenLands.map(c => c.instanceId))}) to its CAST_SPELL to pay ${awaken.cost} instead of ${card.manaCost || 'its mana cost'}; after the spell's other instructions, that land gets ${awaken.count} +1/+1 counters and becomes a 0/0 Elemental creature with haste that's still a land.`);
       if (spectacleAvailable(card, state, 'ai')) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": spectacle ${spectacleCostOf(card)} — available now (an opponent lost life this turn): add "spectacled": true to its CAST_SPELL to pay ${spectacleCostOf(card)} instead of ${card.manaCost || 'its mana cost'}.`);
       if (emerge) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": emerge ${emerge.cost} — add "emerged": true and "sacrificeIds": [the ID of ${emerge.from === 'artifact' ? 'an artifact' : 'a creature'} you control] to its CAST_SPELL to pay ${emerge.cost} instead of ${card.manaCost || 'its mana cost'}, reduced by the sacrificed permanent's mana value (generic mana only).`);
       // EDHREC cluster 218 — blitz.

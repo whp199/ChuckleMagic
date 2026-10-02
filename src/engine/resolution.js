@@ -167,6 +167,7 @@ import {resolveSacrificeReturn} from './sacrificeReturnResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
+import { awakenLandNow } from './awaken';
 import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
 import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
@@ -3022,7 +3023,15 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }, creatureItem, rawCtx);
     }
   }
-  if (allTargetsInvalid(state, item)) {
+  // EDHREC cluster 258 — awaken's land is one of the spell's targets (CR
+  // 608.2b): while it is legal the spell resolves, its other targets gone or
+  // not, and a spell whose only target was the land is countered without it.
+  const awakening = !!card?.awakened && !card.isAbility && !card.isTrigger;
+  const awakenLegal = awakening && !!awakenLandNow(state, card, controller, (c, seat) => canTarget(card, controller, c, seat, computeStatics(state)));
+  const ownTargets = !!(item.targetCardId || item.targetCardIds?.length || item.modeTargets?.length);
+  if (allTargetsInvalid(state, item) || (awakening && !awakenLegal && !ownTargets)) {
+    if (awakenLegal) return { handled: true, state: applyMutations(popStack(state),
+      [{ type: 'LOG_MESSAGE', message: `"${card.name}": its other targets are gone — it still awakens its land.` }], controller, { ...ctx, resolvingCard: card }) };
     const popped = popStack(state);
     return {
       handled: true,

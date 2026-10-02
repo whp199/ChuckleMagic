@@ -686,6 +686,11 @@ export const replaceDamageAmount = (state, event, replacements = null, choiceCon
       case 'fromOpponentCreatures':
         return !!event.sourceSide && event.sourceSide !== r.side && !!event.sourceCard &&
           /creature/i.test(effectiveTypeLine(event.sourceCard, state && computeStatics(state)));
+      // EDHREC cluster 258 — Encircling Fissure: damage from the creatures
+      // the targeted opponent controls.
+      case 'fromTargetPlayerCreatures':
+        return !!r.targetSeat && event.sourceSide === r.targetSeat && !!event.sourceCard &&
+          /creature/i.test(effectiveTypeLine(event.sourceCard, state && computeStatics(state)));
       // Arachnogenesis, Galadhrim Ambush: damage from creatures without the
       // subtype (a changeling has every creature type).
       case 'fromCreaturesNotOfSubtype': {

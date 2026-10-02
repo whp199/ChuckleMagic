@@ -2,6 +2,7 @@ import {selfManaTapToken} from './tappedTriggerShape';
 import {KEYWORD_COUNTERS} from './counterKeywords';
 import {entryRiotCount,entryChoiceOf,humanEntryChoice} from './riot';
 import {printedTribute,tributeChoiceOf,tributeChoices,tributePays} from './tribute';
+import {awakenOf,awakenLandNow} from './awaken';
 import {riotChoices,riotAnswerCount,printedUnleash,UNLEASH_CHOICES} from './riotShape';
 import {chosenTypeEntryCounterOf} from './counterAnthemShape';
 export {chosenTypeEntryCounterOf} from './counterAnthemShape';
@@ -3654,11 +3655,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             targetCardId:target?.instanceId||null,targetEnteredAt:target?.enteredAt??null,
             ...(mut.audience?{audience:mut.audience}:{}),...(mut.rewardToken?{rewardToken:mut.rewardToken}:{}),
             // EDHREC cluster 118 — the prevention family's filters.
-            ...(mut.allDamage?{allDamage:true}:{}),...(mut.sourceScope?{sourceScope:mut.sourceScope}:{}),...(mut.nonSubtype?{nonSubtype:mut.nonSubtype}:{})
+            ...(mut.allDamage?{allDamage:true}:{}),...(mut.sourceScope?{sourceScope:mut.sourceScope}:{}),...(mut.nonSubtype?{nonSubtype:mut.nonSubtype}:{}),
+            ...(mut.targetSeat?{targetSeat:mut.targetSeat}:{})
           }]};
           const what=mut.allDamage?'damage':'combat damage';
           const from=mut.sourceScope==='fromOpponentCreatures'?` from creatures ${labelFor(mut.controller||controller)}'s opponents control`:
-            mut.sourceScope==='fromCreaturesNotOfSubtype'?` from non-${mut.nonSubtype} creatures`:'';
+            mut.sourceScope==='fromCreaturesNotOfSubtype'?` from non-${mut.nonSubtype} creatures`:
+            mut.sourceScope==='fromTargetPlayerCreatures'?` from creatures ${labelFor(mut.targetSeat)} controls`:'';
           logs.push(`[Prevention] "${mut.source}": ${what} ${target?`to and from "${target.name}" `:mut.audience==='you'?`to ${labelFor(mut.controller||controller)} `:''}${from ? `${from.trim()} ` : ''}is prevented this turn.`);
           break;
         }
@@ -6017,6 +6020,23 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 258 — awaken (engine/awaken.js): earthbend's
+        // becoming with no return, the land an Elemental. Its counters follow.
+        case 'AWAKEN': {
+          const timestamp = nextEffectTimestamp(updated); updated.entryOrdinal = timestamp;
+          let named = null;
+          for (const zone of battlefieldKeys(updated)) {
+            updated[zone] = (updated[zone] || []).map(c => {
+              if (c.instanceId !== mut.cardId || c.phasedOut || !/\bland\b/i.test(c.typeLine || '')) return c;
+              named = c.name;
+              return applyEarthbend(c, timestamp, { returns: 0, subtypes: ['Elemental'], awaken: true });
+            });
+          }
+          if (named) logs.push(`[Awaken] "${named}" becomes a 0/0 Elemental creature with haste that's still a land` +
+            `${Number(mut.amount) > 0 ? ` and gets ${mut.amount} +1/+1 counter${Number(mut.amount) === 1 ? '' : 's'}` : ''}.`);
+          break;
+        }
+
         case 'ANIMATE_PERMANENT': {
           const timestamp=nextEffectTimestamp(updated);updated.entryOrdinal=timestamp;
           const idSet = new Set(mut.cardIds || []);
@@ -6814,6 +6834,21 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
       logs.push(`The copy of "${resolvingCard.name}" resolves and ceases to exist.`);
     }
   } else if (resolvingCard && !movedCardIds.has(resolvingCard.instanceId)) {
+    // EDHREC cluster 258 — awaken: "also put N +1/+1 counters on target land
+    // you control and it becomes a 0/0 Elemental creature with haste", after
+    // the spell's own instructions, while the land is still a legal target.
+    if (resolvingCard.awakened && !ctx.fizzled && !isPermanentCard(resolvingCard) && !isEliminated(updated, asSeat(controller, 'player'))) {
+      const caster = asSeat(controller, 'player'), statics = computeStatics(updated);
+      const land = awakenLandNow(updated, resolvingCard, caster, (c, seat) => canTarget(resolvingCard, caster, c, seat, statics));
+      const n = awakenOf(resolvingCard)?.count || 0;
+      const withLogs = { ...updated, logHistory: logs.splice(0, logs.length) };
+      updated = applyMutations(withLogs, land
+        ? [{ type: 'AWAKEN', cardId: land.card.instanceId, amount: n }, ...(n > 0 ? [{ type: 'ADD_COUNTER', cardId: land.card.instanceId, counterType: '+1/+1', amount: n }] : [])]
+        : [{ type: 'LOG_MESSAGE', message: `[Awaken] "${resolvingCard.name}": its land is no longer a legal target — nothing is awakened.` }],
+        caster, { ...ctx, resolvingCard: null });
+      logs.push(...updated.logHistory);
+      updated = { ...updated, logHistory: [] };
+    }
     // 2D / CR 800.4a — a seat that LEFT THE GAME while this spell resolved
     // (its own "you lose the game", a "target player loses the game" aimed
     // at the card's owner) took its cards with it, and a spell it controlled
