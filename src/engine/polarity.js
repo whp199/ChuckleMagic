@@ -54,7 +54,7 @@ export const atomPolarity = (e) => {
   switch (e?.kind) {
     // 0.8.5 S19 — `becomeVanillaCreature` is Oko's +1: a permanent that
     // loses everything it printed.
-    case 'destroy': case 'destroyAndLoseStats': case 'destroyOrExileType': case 'exileTarget': case 'bounce':
+    case 'destroy': case 'destroyAndLoseStats': case 'destroyOrExileType': case 'exileTarget': case 'bounce': case 'tuckTarget':
     case 'gainControl': case 'wipe': case 'becomeVanillaCreature':
       return POLARITY.HARM;
     // The compiler writes `untap` as a BOOLEAN on the same atom kind, and
@@ -68,7 +68,8 @@ export const atomPolarity = (e) => {
     // A negative grant would have to arrive as a keyword, so the sign test
     // belongs on `pump`, below, where the corpus actually puts it.
     case 'fixedTargets':
-      return e.action==='grantKeywords'?(e.keywords.includes('cantBlock')?POLARITY.HARM:POLARITY.GIFT):POLARITY.UNKNOWN;
+      // EDHREC cluster 245 — tapping (and stunning) them is aimed at an opponent's.
+      return e.action==='grantKeywords'?(e.keywords.includes('cantBlock')?POLARITY.HARM:POLARITY.GIFT):e.action==='tap'?POLARITY.HARM:POLARITY.UNKNOWN;
     // EDHREC cluster 130 — a regeneration shield is protection.
     case 'targetAnimation':
     case 'targetGrant':

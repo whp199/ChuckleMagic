@@ -16,6 +16,7 @@ import {buybackCostOf} from './buyback';
 import { castBargained } from './bargain';
 import { stampCastCopies } from './castCopies';
 import { prototypeOf, prototypeCard } from './prototype';
+import { emergeOf, emergeCostOf, bestEmergeSacrifice } from './emerge';
 import { collectEvidenceMutations } from './evidence';
 import { loyaltyXAtom } from './loyaltyX';
 import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from './commandZone';
@@ -411,6 +412,17 @@ export const applyAiAction = (state, action, ctx = {}) => {
           if (!prototypeOf(card) || action.dashed || action.blitzed || action.warped || action.evoked || action.faceDown || action.bestow) { logs.push(`[Validator] Blocked "${card.name}": it cannot be cast prototyped that way.`); break; }
           card = prototypeCard(card);
         }
+        // EDHREC cluster 245 — emerge: the emerge cost, a sacrifice, and its
+        // mana value off; a seat that names no sacrifice pays with the one
+        // that takes the most off (engine/emerge.js).
+        if (action.emerged) {
+          if (!emergeOf(card, updated, 'ai') || action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.faceDown || action.bestow || action.impended || action.isOverloaded) { logs.push(`[Validator] Blocked "${card.name}": it cannot be cast by emerge that way.`); break; }
+          card = { ...card, emerged: true };
+          if (!action.sacrificeIds?.length) {
+            const pick = bestEmergeSacrifice(card, updated, 'ai');
+            if (pick) action = { ...action, sacrificeIds: [pick.instanceId] };
+          }
+        }
         // EDHREC cluster 214 — buyback: an additional cost, never on a face-down cast.
         if (action.buyback) {
           if (!buybackCostOf(card) || card.castFaceDown) { logs.push(`[Validator] Blocked "${card.name}": it has no buyback cost to pay.`); break; }
@@ -562,8 +574,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
             const withBuyback = card.buyback ? addCosts(base, parseManaCost(buybackCostOf(card))) : base;
             return extra ? addCosts(withBuyback, extra) : withBuyback; };
           let cost = castCostUnderPermission(card, updated, 'ai', effectiveCost(card, addStriveCost(card, withAddlMana(castsFree ? parseManaCost('') : isCmd
-            ? getCommanderCost(card, commandEntry.taxCount)
-            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
+            ? getCommanderCost(card.emerged ? { ...card, manaCost: emergeOf(card, updated, 'ai')?.cost || card.manaCost } : card, commandEntry.taxCount)
+            : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.emerged ? emergeCostOf(card, updated, 'ai') : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
             graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,
@@ -871,7 +883,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
             .map(t => `"${everywhere.find(c => c.instanceId === t.targetId)?.name || t.targetId}"`);
           logs.push(`AI casts "${card.name}" onto the Stack (Modes: ${action.chosenModes.map(i => i + 1).join(', ')}${names.length > 0 ? `; Targeting ${names.join(', ')}` : ''}).`);
         } else {
-          logs.push(`AI casts "${card.name}" onto the Stack.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
+          logs.push(`AI casts "${card.name}" onto the Stack${card.emerged ? ' [Emerge]' : ''}.${stackItem.targetCardId ? ` (Targeting spell ID: ${stackItem.targetCardId})` : ''}`);
           const flash=requiredFlashCost(card,state,'ai');
           if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
         }

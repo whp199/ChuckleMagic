@@ -853,8 +853,12 @@ const classify = (card, engine) => {
   // staticClauseServed claims it — the same no-drift answer the per-ability
   // measure asks. A card is this bucket only when EVERY non-keyword line is
   // such a claim; one unclaimed line keeps it where it was.
-  if (engine.statics.staticClauseServed && abilities.some(a => !isKeywordLine(a.raw)) &&
-      abilities.every(a => isKeywordLine(a.raw) || engine.statics.staticClauseServed(card, String(a.raw || a.effectText || '')))) {
+  // EDHREC cluster 245 — a way to CAST the card (a property, an alternative
+  // or additional cost: Drownyard Behemoth's emerge) is the cast flow's, as
+  // the per-ability measure (abilitiesOf) already reads it.
+  const castWays = a => ['property', 'altCast', 'additionalCost'].includes(a.kind);
+  if (engine.statics.staticClauseServed && abilities.some(a => !isKeywordLine(a.raw) && !castWays(a)) &&
+      abilities.every(a => isKeywordLine(a.raw) || castWays(a) || engine.statics.staticClauseServed(card, String(a.raw || a.effectText || '')))) {
     return { bucket: 'statics', executable: true };
   }
   // Mana sources: rules.js getManaProduction owns basics, duals, Signets and

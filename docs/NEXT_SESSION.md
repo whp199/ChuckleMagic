@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.52.0: cluster 245 — emerge
+(2026-10-02).** [The milestone](milestones/edhrec-emerge-245.md): emerge
+(and Crabomination's from-artifact, and Herigast's grant) is an alternative
+cost asked at cast; the sacrifice is picked with the other cast costs and
+its mana value comes off the generic mana only, and the emerged spell
+carries its sacrifice's record to the permanent (Adipose Offspring). The
+cards' cast triggers run: counted-target taps and stuns, a library tuck,
+Herigast's hand exile, Mindbender's two picks, the non-Dinosaur bounce,
+Behemoth's entered-this-turn hexproof. 14 of the 15 cards execute (6
+before). 14,090 passing tests plus one expected failure across 802 files;
+the browser drive and a four-seat Practice game (67 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions (top 3,000
+2,664 → 2,666). Next: cluster 246.
+
 **Development checkpoint after 0.52.0: cluster 244 — prototype
 (2026-10-02).** [The milestone](milestones/edhrec-prototype-244.md): a
 card's "Prototype {cost} — P/T" is asked at cast like warp (the practice

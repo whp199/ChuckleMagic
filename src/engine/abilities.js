@@ -165,6 +165,7 @@ import { isControlAuraLine } from './controlAuras';
 import { mayhemCostOf, isMayhemLine, discardedThisTurn, mayhemLandPlayable } from './mayhem';
 import { harmonizeCostOf } from './harmonize';
 import { isPrototypeLine } from './prototype';
+import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
@@ -712,6 +713,12 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state?.spellsCastThisTurn ? (state.spellsCastThisTurn[controller]?.all || 0) : null;
     case 'costPaid.sacrificed':
       return costPaid ? (costPaid.sacrificed || []).length : null;
+    // EDHREC cluster 245 — the emerge sacrifice's record, carried by the
+    // permanent the emerged spell became (Adipose Offspring).
+    case 'emergeSacrificed': {
+      const n = Number(sourceCard?.emergeSacrificed?.[xFrom.stat]);
+      return Number.isFinite(n) ? Math.max(0, n) : null;
+    }
     // EDHREC — the paid record's power, recorded at payment (abilityCosts);
     // an older record without it refuses rather than reading zero.
     case 'costPaid.sacrificedPower': {
@@ -4219,6 +4226,14 @@ const EFFECT_TEMPLATES = [
     re: /^return (up to one )?(another )?target (.+?) to (?:its|their) owner'?s? hand/i,
     build: (m) => ({ kind: 'bounce', target: `${m[2] ? 'another ' : ''}${m[3].trim()}`, ...(m[1] ? { targetMin: 0 } : {}) })
   },
+  // EDHREC cluster 245 — "put target nonland permanent on top of its owner's
+  // library" (Lashweed Lurker's cast trigger), and "on the bottom": the
+  // bounce's shape, into the owner's library. A card in a graveyard is
+  // another template's.
+  {
+    re: /^put (up to one )?target ((?!card\b)[a-z][a-z -]*?) on (top|the bottom) of its owner'?s library\.?$/i,
+    build: (m) => ({ kind: 'tuckTarget', target: m[2].trim(), position: /bottom/i.test(m[3]) ? 'bottom' : 'top', ...(m[1] ? { targetMin: 0 } : {}) })
+  },
   // 0.6.7 M4 — Kiora Bests the Sea God's chapter II, which is TWO sentences:
   // "Tap all nonland permanents target opponent controls." then "They don't
   // untap during their controller's next untap step." The second says "they",
@@ -6810,6 +6825,7 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'lifeGained') return `you gained ${condition.min}+ life this turn`;
   if (condition.kind === 'lifeOverStarting') return 'your life total is greater than your starting life total';
   if (condition.kind === 'altCostPaid') return `its ${condition.cost} cost was paid`;
+  if (condition.kind === 'emergePaid') return "this creature's emerge cost was paid";
   if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
   if (condition.kind === 'totalPower') return `total power ${condition.min}+`;
   // EDHREC cluster 239 — the hideaway payoffs' conditions.
@@ -6949,6 +6965,8 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   }
   // EDHREC cluster 120 — the spell was cast for its alternative cost.
   if (condition.kind === 'altCostPaid') return !!sourceCard?.pitched;
+  // EDHREC cluster 245 — "if this creature's emerge cost was paid".
+  if (condition.kind === 'emergePaid') return !!sourceCard?.emerged;
   if (condition.kind === 'lifeLost') {
     const lost = state?.lifeLostThisTurn;
     // No tracker in the state (a pure parse, the coverage probe) is unknowable,
@@ -7411,6 +7429,11 @@ const parseSentence = (sentence, depth = 0) => {
   // permanent that's not historic" (Desynchronization), "each creature your
   // opponents control with toughness X or less …, where X is …" (Scourge of
   // Fleets).
+  // EDHREC cluster 245 — Cresting Mosasaurus: "return each non-Dinosaur
+  // creature to its owner's hand" (a changeling is a Dinosaur).
+  { const nonType = sentence.match(/^return each non-([A-Za-z]+) creature( your opponents control| you don'?t control| you control)? to its owner['’]s hand\.?$/i);
+    const subtype = nonType && CREATURE_TYPES.find(t => t.toLowerCase() === nonType[1].toLowerCase());
+    if (subtype) return [{ kind: 'massBounce', filter: `creature${(nonType[2] || '').toLowerCase()}`, exceptSubtype: subtype, raw: sentence }]; }
   const eachBounce = sentence.match(/^return each (creature|nonland permanent)( your opponents control| you don'?t control| you control)?( without an? ([\w+/-]+) counter on it| that's not historic)?( with toughness (X|\d+) or less)? to its owner['’]s hand(?:, where X is (.+?))?\.?$/i);
   if (eachBounce) {
     const cap = eachBounce[6], xFrom = cap && /^x$/i.test(cap) ? (eachBounce[7] ? parseXDescriptor(eachBounce[7]) : null) : null;
@@ -7773,6 +7796,10 @@ const parseSentence = (sentence, depth = 0) => {
   }
   // EDHREC cluster 131 — "you may pay 2 life. If you do, draw a card." (Call
   // of the Ring): a life payment, legal only while the life total covers it.
+  // EDHREC cluster 245 — "you may exile your hand. If you do, draw three
+  // cards." (Herigast, Erupting Nullkite's cast trigger): an empty hand can
+  // still be exiled, so the gate is always payable.
+  if (/^(?:then\s+)?(?:you\s+)?may\s+exile\s+your\s+hand\.?$/i.test(sentence)) return [{ kind: 'payGate', exileHand: true, raw: sentence }];
   const payGateLife = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+pay\s+(one|two|three|four|five|\d+)\s+life\.?$/i);
   if (payGateLife && toCount(payGateLife[1]) > 0) {
     return [{ kind: 'payGate', life: toCount(payGateLife[1]), raw: sentence }];
@@ -8059,6 +8086,22 @@ export const parseEffectAtoms = (right) => {
   { const branch = suspectBranchOf(wholeText); if (branch) return [branch]; }
   // EDHREC cluster 213 — "exile target spell. It becomes plotted." (Aven Interrupter).
   if (/^exile target spell\. It becomes plotted\.?$/i.test(wholeText)) return [{ kind: 'exileTarget', target: 'spell', plotted: true, raw: wholeText }];
+  // EDHREC cluster 245 — Adipose Offspring: "create a 2/2 white Alien
+  // creature token. If this creature's emerge cost was paid, instead create
+  // X of those tokens, where X is the sacrificed creature's toughness." The
+  // record the emerged spell carried to the permanent (engine/emerge.js).
+  { const emergeTokens = wholeText.match(/^(create (?:a|an|one) [^.]+? tokens?)\. If this creature['’]s emerge cost was paid, instead create X of those tokens, where X is the sacrificed creature['’]s (power|toughness)\.?$/i);
+    const one = emergeTokens && parseEffectAtoms(emergeTokens[1]);
+    if (one?.length === 1 && one[0].kind === 'token' && one[0].amount === 1)
+      return [{ kind: 'conditional', condition: { kind: 'emergePaid' },
+        then: [{ ...one[0], amount: 'X', xFrom: { kind: 'emergeSacrificed', stat: emergeTokens[2].toLowerCase() } }], otherwise: one, raw: wholeText }]; }
+  // EDHREC cluster 245 — "tap up to four target permanents" (Elder
+  // Deep-Fiend's cast trigger), "tap up to two target permanents. Put a stun
+  // counter on each of them." (Twisted Riddlekeeper): the counted-target
+  // session, tapping.
+  { const tapMany = wholeText.match(/^tap ((?:up to )?(?:two|three|four|five|six|\d+)) target ([a-z ,/]+?)(\.\s*put a stun counter on each of them)?\.?$/i);
+    const types = tapMany && multiTargetTypes(tapMany[2]);
+    if (types) return [{ kind: 'fixedTargets', action: 'tap', ...multiTargetRange(tapMany[1]), types, ...(tapMany[3] ? { stun: 1 } : {}), raw: wholeText }]; }
   // EDHREC cluster 212 — "<effect>. If this spell was cast from exile (was
   // foretold), <effect> instead." (Delayed Blast Fireball): the rider in
   // place of the effect when the cast came that way, else the effect.
@@ -8254,6 +8297,9 @@ export const parseEffectAtoms = (right) => {
     return [{kind:'combatShield',target:'attacking creature',untap:true,raw:wholeText}];
   if(/^target opponent reveals their hand\. You choose a creature or planeswalker card from it\. That player discards that card\.?$/i.test(wholeText))
     return [{kind:'revealedHandDiscard',types:['creature','planeswalker'],raw:wholeText}];
+  // EDHREC cluster 245 — Distended Mindbender's two picks (engine/revealedHand.js).
+  { const two=wholeText.match(/^target opponent reveals their hand\. You choose from it a nonland card with mana value (\d+) or less and a card with mana value (\d+) or greater\. That player discards those cards\.?$/i);
+    if(two)return [{kind:'revealedHandDiscard',picks:[{nonland:true,mvMax:Number(two[1])},{mvMin:Number(two[2])}],raw:wholeText}]; }
   const targetedSequence=wholeText.match(/^target opponent sacrifices an? (creature(?: or planeswalker)?|artifact|enchantment|land|permanent)(?: of their choice)?, discards (a|one|two|three|\d+) cards?, and loses (\d+) life\. You draw (a|one|two|three|\d+) cards? and gain (\d+) life\.?$/i);
   if(targetedSequence)return [{kind:'opponentSequence',targeted:true,sacrificeType:targetedSequence[1].toLowerCase(),
     discard:toCount(targetedSequence[2]),lifeLoss:Number(targetedSequence[3]),draw:toCount(targetedSequence[4]),lifeGain:Number(targetedSequence[5]),raw:wholeText}];
@@ -9774,6 +9820,11 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 244 — "Prototype {cost} — P/T": a way to cast the card
   // (engine/prototype.js), not an ability of it.
   if(isPrototypeLine(clause))return {...base,kind:'property',property:'prototype',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 245 — "Emerge {cost}" / "Emerge from artifact {cost}" and
+  // Herigast's grant of it (engine/emerge.js): a way to cast, read by the
+  // cast paths, not an ability of the card.
+  if(isEmergeLine(clause))return {...base,kind:'property',property:'emerge',costs:[],effects:[],confidence:'exact'};
+  if(isEmergeGrantLine(clause))return {...base,kind:'property',property:'emergeGrant',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 242 — "Mayhem {cost}": a graveyard cast on the turn it was
   // discarded (graveyardCastOptions), the flashback shape; a land's bare
   // "Mayhem" is a graveyard land play (engine/mayhem.js).
@@ -10157,8 +10208,10 @@ const classifyClause = (clause, card, index) => {
     // is the same rule at the ability level, where the replacement lives in a
     // different sentence from the thing it replaces.
     const hasReplacement = /\binstead\b/i.test(effectText);
+    // EDHREC cluster 245 — Adipose Offspring's emerge branch is read whole (its `otherwise`).
     if (hasReplacement && !graveyardSpellShape({effects:parseEffectAtoms(effectText)}) &&
-        !(parseEffectAtoms(effectText).length===1 && ['destroyOrExileType','landThresholdTokenCopy'].includes(parseEffectAtoms(effectText)[0].kind))) {
+        !(parseEffectAtoms(effectText).length===1 && ['destroyOrExileType','landThresholdTokenCopy'].includes(parseEffectAtoms(effectText)[0].kind)) &&
+        !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].condition?.kind==='emergePaid')) {
       return {
         ...base, kind: 'triggered', costs: [], timing: 'triggered',
         trigger: split ? split.trigger : triggerText,
@@ -11926,9 +11979,12 @@ export const additionalCastCosts = (card, state, controller, choices = null, sel
   // the card adds of its own.
   const pitched = card?.pitched ? pitchOf(card)?.costs || [] : [];
   const evokePitched = card?.evoked ? evokePitchOf(card) || [] : [];
+  // EDHREC cluster 245 — an emerged cast's sacrifice, and the generic mana
+  // its mana value takes off once it is named (engine/emerge.js).
+  const emerged = emergeCastAtoms(card, state, controller, selection);
   const targetLife = targetLifeCostFor(card, state, controller, selection);
   let choiceIndex = 0;
-  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
+  return [...printed, ...spreeCosts, ...pitched, ...evokePitched, ...emerged, ...(targetLife ? [{ kind: 'life', amount: targetLife }] : []), ...(buried ? graveyardCastOption(card,state,controller)?.additionalCosts || [] : [])].flatMap(atom => {
     if (atom.kind !== 'choice') return [atom];
     const selected = choices?.[choiceIndex++];
     return Number.isInteger(selected) && atom.options[selected] ? atom.options[selected] : [atom];
@@ -12673,6 +12729,8 @@ const TARGETING_KINDS = {
   wipe: specFor,
   exileTarget: specFor,
   bounce: specFor,
+  // EDHREC cluster 245 — Lashweed Lurker's tuck.
+  tuckTarget: specFor,
   tapTarget: specFor,
   combatShield:e=>e.target?specFor(e):null,
   // EDHREC cluster 63 — Reconnaissance's "target attacking creature you control".
@@ -15503,7 +15561,9 @@ export const toMutations = (ability, ctx = {}) => {
       (e.kind === 'shuffleSelfIntoLibrary' &&
         !(/^this card$/i.test(e.nameRef || '') ||
           (sourceCard?.name && String(e.nameRef || '').toLowerCase() === String(sourceCard.name).toLowerCase()))) ||
-      unresolvableX(e.then));
+      // EDHREC cluster 245 — Adipose Offspring's emerge branch is decided by
+      // the source's own stamp, so only the branch it takes is scanned.
+      (e.kind === 'conditional' && e.condition?.kind === 'emergePaid' ? unresolvableX(sourceCard?.emerged ? e.then : e.otherwise) : unresolvableX(e.then)));
     if (unresolvableX(ability?.effects)) return [];
   }
   // EDHREC — an EVENT-sized amount ("that much life") with no event to read
@@ -17549,6 +17609,10 @@ export const toMutations = (ability, ctx = {}) => {
       case 'bounce':
         if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'hand' });
         break;
+      // EDHREC cluster 245 — into its owner's library, on top or at the bottom.
+      case 'tuckTarget':
+        if (targetId) out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'library', ...(e.position === 'bottom' ? { position: 'bottom' } : {}) });
+        break;
       case 'returnSubjectHand': {
         const id=ctx.subject?.instanceId;
         if (id && allOf(state,'Battlefield').some(c=>c.instanceId===id&&!c.phasedOut))
@@ -17586,6 +17650,8 @@ export const toMutations = (ability, ctx = {}) => {
             // not historic", "with toughness X or less".
             ...(e.withoutCounter ? { withoutCounter: e.withoutCounter } : {}),
             ...(e.notHistoric ? { notHistoric: true } : {}),
+            // EDHREC cluster 245 — "each non-Dinosaur creature".
+            ...(e.exceptSubtype ? { exceptSubtype: e.exceptSubtype } : {}),
             ...(e.toughnessMax !== undefined ? { toughnessMax: e.toughnessMax === 'X' ? resolveXAmount(e.xFrom, xctx) : e.toughnessMax } : {})
           }
         });

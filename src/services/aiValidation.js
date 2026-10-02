@@ -43,6 +43,7 @@ import { pickZonesFor, zoneAllowsAction } from '../engine/cardPick';
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop } from './triggers';
 import { mayhemLandPlayable } from '../engine/mayhem';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
+import { emergeOf, emergeCandidates } from '../engine/emerge';
 import {
   seatsOf, zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
 } from '../engine/seats';
@@ -437,6 +438,19 @@ export const validateAiAction = (state, action) => {
         if (!prototypeOf(card)) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no prototype.`, action };
         if (action.dashed || action.blitzed || action.warped || action.evoked || action.faceDown || action.bestow) return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
         card = prototypeCard(card);
+      }
+      // EDHREC cluster 245 — emerge: a card that has it (printed, or Herigast's
+      // grant), never with another alternative cost; the sacrifice
+      // (sacrificeIds, else the one taking the most off) is checked with the
+      // other cast costs below.
+      if (action.emerged) {
+        const emerge = emergeOf(card, state, 'ai');
+        if (!emerge) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no emerge.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.faceDown || action.bestow || action.impended || action.isOverloaded)
+          return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        card = { ...card, emerged: true };
+        if (!emergeCandidates(card, state, 'ai', emerge).length)
+          return { ok: false, reason: `CAST_SPELL: "${card.name}" emerges by sacrificing ${emerge.from === 'artifact' ? 'an artifact' : 'a creature'} you control, and you control none.`, action };
       }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);

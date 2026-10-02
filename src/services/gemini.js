@@ -18,6 +18,7 @@ import {commanderIdentity,commanderEntries,commandersInZone} from '../engine/com
 import { canPlayLandsFromGraveyard, canPlayLandsFromTop, topCardRevealed } from './triggers';
 import { mayhemLandPlayable } from '../engine/mayhem';
 import { prototypeOf } from '../engine/prototype';
+import { emergeOf } from '../engine/emerge';
 import { getManaProduction, isUsableManaSource, formatBundle, bundleTotal, normalizeCounters, getStats, hasKeywordWithStatics, grantedKeywordsNow, canActivateSorcerySpeed, formatManaCost } from './rules';
 import { normalizeStep as stepOf, labelOf as stepLabelOf, extraTurnOf } from '../engine/phases';
 
@@ -300,6 +301,9 @@ const additionalCastPrompt = state => {
       // EDHREC cluster 244 — prototype.
       const proto = prototypeOf(card);
       if (proto) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": prototype ${proto.cost} — add "prototyped": true to its CAST_SPELL to cast it for ${proto.cost} as a ${proto.power}/${proto.toughness} of that cost's color (it keeps its abilities and types).`);
+      // EDHREC cluster 245 — emerge (printed, or Herigast's grant).
+      const emerge = emergeOf(card, state, 'ai');
+      if (emerge) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": emerge ${emerge.cost} — add "emerged": true and "sacrificeIds": [the ID of ${emerge.from === 'artifact' ? 'an artifact' : 'a creature'} you control] to its CAST_SPELL to pay ${emerge.cost} instead of ${card.manaCost || 'its mana cost'}, reduced by the sacrificed permanent's mana value (generic mana only).`);
       // EDHREC cluster 218 — blitz.
       const blitz = blitzCostOf(card);
       if (blitz) handAltRows.push(`[ID: ${card.instanceId}] "${card.name}": blitz ${formatManaCost(blitz)} — add "blitzed": true to its CAST_SPELL to pay ${formatManaCost(blitz)} instead of ${card.manaCost || 'its mana cost'}. It has haste and "When this creature dies, draw a card," and it is sacrificed at the beginning of the next end step.`);

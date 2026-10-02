@@ -630,6 +630,8 @@ const freshOnEntry = (card) => {
     'hideawayOf', 'hiddenBy',
     // EDHREC cluster 240 — a gift promise is the cast's; enterBattlefield re-stamps it for a cast entry.
     'giftPromised',
+    // EDHREC cluster 245 — and so is emerge, with its sacrifice's record.
+    'emerged', 'emergeSacrificed',
     // EDHREC cluster 242 — mayhem's discard stamp (a land played from the graveyard).
     'discardedTurn',
     // EDHREC cluster 231 — a spent exhaust ability is this object's.
@@ -1640,7 +1642,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
   const tappedBy = opponentEntersTappedSource(ctx.entryReplacementState || state, seat, scrubbed);
   // EDHREC cluster 167 — and from which zone (Chainer's "if you didn't cast it from your hand").
   // EDHREC cluster 179 — and whether that cast was an escape (Uro's "unless it escaped").
-  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
+  const arriving = { ...scrubbed, wasCast: !!ctx.castEntry, ...(ctx.castEntry && ctx.entryCastFrom ? { castFromZone: ctx.entryCastFrom } : {}), ...(ctx.castEntry && card.escaped ? { escaped: true } : {}), ...(ctx.castEntry && card.bargained ? { bargained: true } : {}), ...(ctx.castEntry && card.giftPromised ? { giftPromised: card.giftPromised } : {}), ...(ctx.castEntry && card.emerged ? { emerged: true, ...(card.emergeSacrificed ? { emergeSacrificed: card.emergeSacrificed } : {}) } : {}), ...(ctx.castEntry && card.evidenceCollected ? { evidenceCollected: true } : {}), ...(tappedBy ? { tapped: true } : {}),
     ...(overrides.entryAddedTypes?{permanentAddedTypes:[...overrides.entryAddedTypes]}:{}),
     ...(overrides.unearthed?{unearthed:{...overrides.unearthed},permanentKeywords:['haste']}:{}),
     ...(ctx.castEntry && !card.isCopy && card.castManaHasteTurn === turnOrdinal(state) ? { haste: true } : {}),
@@ -6343,6 +6345,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           const beforeBounce={...updated},departures=[];
           const filter = mut.filter || {};
           const sides = seatsNamedBy(updated, filter.side, controller);
+          const exceptStatics = filter.exceptSubtype ? computeStatics(updated) : null;
           const matches = (c) => {
             if(c.phasedOut)return false;
             // EDHREC — a bounce named by id (a chosen-type sweep's "all
@@ -6358,6 +6361,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             // EDHREC cluster 156 — Wave Goodbye, Desynchronization, Scourge of Fleets.
             if (filter.withoutCounter && (normalizeCounters(c)[filter.withoutCounter] || 0) > 0) return false;
             if (filter.notHistoric && /\b(?:artifact|legendary|saga)\b/.test(tl)) return false;
+            // EDHREC cluster 245 — "each non-Dinosaur creature" (a changeling is one).
+            if (filter.exceptSubtype && creatureCardHasType(c, [filter.exceptSubtype], exceptStatics)) return false;
             if (filter.toughnessMax !== undefined) {
               const t = effectiveStats(updated, c).toughness;
               if (!Number.isFinite(filter.toughnessMax) || !Number.isFinite(t) || t > filter.toughnessMax) return false;

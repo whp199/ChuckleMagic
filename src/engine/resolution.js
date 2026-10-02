@@ -171,6 +171,7 @@ import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
 import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
+import { exileHandMutations } from './emerge';
 import { modalRecordLegal } from './modalTargets';
 import { fixedSpellTargetSpec } from './abilities';
 import { endBestow } from './bestow';
@@ -1917,7 +1918,7 @@ const copyRetargetPlan = (state, spellItem, copier) => {
   return { spec, originalTargetId, candidates, sideOf };
 };
 
-const HARMFUL_TARGET_KINDS = ['destroy', 'exileTarget', 'bounce', 'tapTarget'];
+const HARMFUL_TARGET_KINDS = ['destroy', 'exileTarget', 'bounce', 'tapTarget', 'tuckTarget'];
 /** The AI's new target for the copy, or null to keep the original's. */
 const aiCopyNewTarget = (state, spellItem, copier, plan) => {
   if (!plan) return null;
@@ -2968,6 +2969,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       : fixedTargets.action==='grantAttackToken' ? [{type:'GRANT_TEMP',cardIds:ids,triggeredAbilities:[{kind:'attackToken',sourceName:card.name}]}]
       // EDHREC cluster 181 — Step Through: each to its owner's hand.
       : fixedTargets.action==='bounce' ? ids.map(cardId=>({type:'MOVE_CARD',cardId,to:'hand'}))
+      // EDHREC cluster 245 — Elder Deep-Fiend taps them; Twisted Riddlekeeper
+      // puts a stun counter on each as well.
+      : fixedTargets.action==='tap' ? ids.flatMap(cardId=>[{type:'TAP_UNTAP_CARD',cardId,tapped:true},
+        ...(fixedTargets.stun?[{type:'ADD_COUNTER',cardId,amount:fixedTargets.stun,counterType:'stun'}]:[])])
       : [{type:'DESTROY_ALL',filter:{cardIds:ids},exile:fixedTargets.action==='exile'}] : [],
       controller, { ...ctx, resolvingCard: card }) };
   }
@@ -3852,6 +3857,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       const costLabel = shape.gate.manaCost
         ? `pay ${shape.gate.manaCost}`
         : shape.gate.life ? `pay ${shape.gate.life} life`
+        : shape.gate.exileHand ? 'exile your hand'
         : `discard ${shape.gate.discard} card(s)`;
 
       if (seatIsHuman(state, controller)) {
@@ -3868,6 +3874,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
             manaCost: shape.gate.manaCost || null,
             discard: shape.gate.discard || null,
             life: shape.gate.life || null,
+            exileHand: shape.gate.exileHand || null,
             costLabel,
             preMutations,
             thenEffects: shape.then,
@@ -3904,12 +3911,17 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // EDHREC cluster 131 — a life payment: the seat pays while it keeps
         // a cushion of 10 life after paying.
         paid = (Number(state[zoneKey(controller, 'Life')]) || 0) - shape.gate.life >= 10;
+      } else if (shape.gate.exileHand) {
+        // EDHREC cluster 245 — Herigast: the seat trades a hand of two or
+        // fewer cards for the three the payoff draws.
+        paid = (state[zoneKey(controller, 'Hand')] || []).length <= 2;
       }
       const muts = [...preMutations];
       if (paid && shape.gate.discard) {
         muts.push({ type: 'DISCARD', controller, amount: shape.gate.discard });
       }
       if (paid && shape.gate.life) muts.push({ type: 'CHANGE_LIFE', target: controller, amount: -shape.gate.life });
+      if (paid && shape.gate.exileHand) muts.push(...exileHandMutations(state, controller));
       if (paid) muts.push(...toMutations({ effects: shape.then }, mctx));
       const line = paid
         ? `[Pay-gate] "${sourceCard.name}": ${labelFor(controller)} pays (${costLabel}).`

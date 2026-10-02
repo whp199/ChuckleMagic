@@ -405,7 +405,8 @@ export const announceZoneTargets = state => {
       const budget=spec.preferAffordable?(state[zoneKey(item.controller,'Battlefield')]||[]).filter(c=>!c.tapped&&!c.phasedOut&&/\bland\b/i.test(c.typeLine||'')).length+
         Object.values(state[zoneKey(item.controller,'ManaPool')]||{}).reduce((n,v)=>n+(Number(v)||0),0):0;
       const fits=c=>Number((c.cmc||0)<=budget);
-      const ranked=[...candidates].sort((a,b)=>(spec.preferAffordable?fits(b)-fits(a):0)||
+      // EDHREC cluster 245 — a tap (Elder Deep-Fiend) is wasted on a tapped permanent.
+      const ranked=[...candidates].sort((a,b)=>(spec.preferAffordable?fits(b)-fits(a):0)||(spec.action==='tap'?Number(!!a.tapped)-Number(!!b.tapped):0)||
         (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(spec.preferGraveyardSize?(state[zoneKey(b.owner,'Graveyard')]||[]).length-(state[zoneKey(a.owner,'Graveyard')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
       // Round-3 game (2026-09-18) — the target a model seat named at cast
       // time for this entry trigger (the executor's entry hint) comes first

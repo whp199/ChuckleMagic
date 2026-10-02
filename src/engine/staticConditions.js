@@ -10,6 +10,7 @@ import { zoneKey, opponentsOf, isEliminated, seatsOf } from './seats';
 import { normalizeCounters } from '../services/rules';
 import { distinctCardTypes, cardTypeLinesOf } from './cardTypes';
 import { hasMaxSpeed } from './speed';
+import { turnOrdinal } from './phases';
 
 const WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const num = w => (/^\d+$/.test(w) ? Number(w) : WORDS[String(w).toLowerCase()] ?? null);
@@ -33,6 +34,8 @@ const CONDITIONS = [
   [/^it['’]s untapped$/i, () => ({ kind: 'selfUntapped' })],
   // EDHREC cluster 215 — "As long as this creature is monstrous, it has trample".
   [/^(?:this creature|it) is monstrous$/i, () => ({ kind: 'selfMonstrous' })],
+  // EDHREC cluster 245 — "This creature has hexproof as long as it entered this turn." (Drownyard Behemoth).
+  [/^(?:this creature|it) entered this turn$/i, () => ({ kind: 'selfEnteredThisTurn' })],
   [new RegExp(`^it has ${N} or more \\+1\\/\\+1 counters on it$`, 'i'), m => ({ kind: 'selfCounters', counterType: '+1/+1', min: num(m[1]) })],
   [new RegExp(`^you control ${N} or more (artifacts|creatures|enchantments|lands)$`, 'i'), m => ({ kind: 'controlCount', min: num(m[1]), type: m[2].toLowerCase().slice(0, -1) })],
   [/^you control your commander$/i, () => ({ kind: 'controlsCommander' })],
@@ -63,7 +66,7 @@ export const staticConditionOf = (text) => {
   const condition = clause && readStaticCondition(clause);
   if (!condition) return null;
   // EDHREC cluster 215 — "As long as this creature is monstrous, it has …": "it" is this creature.
-  const own = condition.kind === 'selfMonstrous' || condition.kind === 'selfUntapped' || condition.kind === 'selfCounters';
+  const own = condition.kind === 'selfMonstrous' || condition.kind === 'selfUntapped' || condition.kind === 'selfCounters' || condition.kind === 'selfEnteredThisTurn';
   return { sentence: (own ? sentence.replace(/^it\b/i, 'this creature') : sentence).replace(/\byou control also (get|have)\b/i, 'you control $1'), condition };
 };
 
@@ -93,6 +96,7 @@ export const staticConditionHolds = (condition, state, side, source) => {
     }
     case 'selfUntapped': return !!source && !source.tapped;
     case 'selfMonstrous': return !!source?.monstrous;
+    case 'selfEnteredThisTurn': return !!source && source.enteredTurn === turnOrdinal(state);
     case 'selfCounters': return (normalizeCounters(source || {})[condition.counterType] || 0) >= condition.min;
     case 'controlCount': return fieldOf(state, side).filter(c => typeRe(condition.type).test(c.typeLine || '')).length >= condition.min;
     case 'controlsCommander': return fieldOf(state, side).some(c => c.isCommander && (c.owner ?? side) === side);

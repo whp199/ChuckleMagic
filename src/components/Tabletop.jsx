@@ -40,6 +40,7 @@ import { stampCastCopies } from '../engine/castCopies';
 import { hiddenAwayCard } from '../engine/hideaway';
 import { mayhemLandPlayable } from '../engine/mayhem';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
+import { emergeOf, emergeCostOf, bestEmergeSacrifice, emergeReductionOf, exileHandMutations } from '../engine/emerge';
 import { evidenceCandidates, collectEvidenceMutations } from '../engine/evidence';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { speedOf } from '../engine/speed';
@@ -5878,6 +5879,15 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
         return applyMutations(updated, thenMuts, 'player', { tokensData });
       }
+      // EDHREC cluster 245 — Herigast's "you may exile your hand".
+      if (req.exileHand) {
+        const updated = applyMutations(
+          { ...prev, logHistory: [...prev.logHistory, `[Pay-gate] PLAYER exiles their hand for "${req.sourceCardName}".`] },
+          exileHandMutations(prev, 'player'), 'player', { tokensData });
+        const thenMuts = toMutations({ effects: req.thenEffects },
+          { controller: 'player', sourceCard: req.sourceCard || null, targetId: null, state: updated, subject: req.subject });
+        return applyMutations(updated, thenMuts, 'player', { tokensData });
+      }
       // Discard gate. When the hand is not bigger than the cost there is no
       // choice — the DISCARD applier's whole-hand fast path skips the picker
       // (and with it the pending request), so the payoff applies right here.
@@ -6869,7 +6879,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         const targetName = chosenModes
           ? ((modeTargets || []).map(t => `"${nameOf(t.targetId)}"`).join(', ') || null)
           : (targetCardId ? `"${nameOf(targetCardId)}"` : null);
-        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked ? ' [Kicked]' : ''}${card.dashed ? ' [Dash]' : ''}${card.blitzed ? ' [Blitz]' : ''}${card.buyback ? ' [Buyback]' : ''}${card.warped ? ' [Warp]' : ''}${card.pitched ? ' [Alternative cost]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
+        logs.push(`PLAYER casts "${card.name}" onto the Stack${isKicked ? ' [Kicked]' : ''}${card.dashed ? ' [Dash]' : ''}${card.blitzed ? ' [Blitz]' : ''}${card.buyback ? ' [Buyback]' : ''}${card.warped ? ' [Warp]' : ''}${card.pitched ? ' [Alternative cost]' : ''}${card.emerged ? ' [Emerge]' : ''}${targetName ? ` (Targeting ${targetName})` : ''}.`);
         const flash=requiredFlashCost(card,prev,'player');
         if(flash)logs.push(`[Cost] "${card.name}" includes ${flash} more for flash.`);
       }
@@ -7054,6 +7064,26 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           live.playerManaPool, live.playerBattlefield, 0, playerSolveCtx(live, card));
         if (protoPayment.ok || sandboxMode) {
           setEvokeChoice({ keyword: 'prototype', card, isKicked, explicitTargetId, addlChoice, cost: protoCost, size: `${proto.power}/${proto.toughness}` });
+          return;
+        }
+      }
+    }
+
+    // EDHREC cluster 245 — emerge (engine/emerge.js): offered while a
+    // creature (an artifact, for Crabomination) can be sacrificed and the
+    // emerge cost, less the best one's mana value, can be paid. The
+    // sacrifice is picked with the other cast costs below.
+    {
+      const live = gameStateRef.current || gameState;
+      const emerge = emergeOf(card, live, 'player');
+      if (emerge && !graveAlternative && !freeOption && card.emerged === undefined && !card.dashed && !card.blitzed && !card.warped && !card.pitched && !card.evoked && !card.prototyped && !card.bestowed && !isOverloaded && !card.castFaceDown) {
+        const best = bestEmergeSacrifice(card, live, 'player');
+        const emergeCost = parseManaCost(emerge.cost);
+        const reduced = best ? { ...emergeCost, generic: Math.max(0, emergeCost.generic - emergeReductionOf(live, best.instanceId)) } : null;
+        const emergePayment = reduced && solveManaPayment(effectiveCost(card, reduced, live, 'player'),
+          live.playerManaPool, live.playerBattlefield, 0, { ...playerSolveCtx(live, card), reservedSacrificeIds: [best.instanceId] });
+        if (best && (emergePayment?.ok || sandboxMode)) {
+          setEvokeChoice({ keyword: 'emerge', card, isKicked, explicitTargetId, addlChoice, cost: emergeCost, from: emerge.from });
           return;
         }
       }
@@ -7445,7 +7475,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         }
         setCastCostChoice({
           mode: 'sacrifice', card, isKicked, explicitTargetId, addlChoice, costs: addlCosts,
-          need: { atom: sacAtom, count: sacNeed, source: card },
+          // EDHREC cluster 245 — emerge's sacrifice says what it takes off.
+          need: { atom: sacAtom, count: sacNeed, source: card, ...(sacAtom.emerge ? { prompt: `Emerge — sacrifice ${sacAtom.filter === 'artifact' ? 'an artifact' : 'a creature'}`,
+            description: `The emerge cost ${formatManaCost(emergeCostOf(card, live, 'player') || parseManaCost(''))} is reduced by the sacrificed ${sacAtom.filter}'s mana value.` } : {}) },
           candidates: sacCandidates
         });
         return;
@@ -7507,6 +7539,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
         : card.blitzed ? (blitzCostOf(card) || parseManaCost(card.manaCost))
         : card.warped ? (warpCostOf(card) || parseManaCost(card.manaCost))
         : card.pitched ? (pitchOf(card)?.mana || parseManaCost(''))
+        // EDHREC cluster 245 — the emerge cost; the sacrifice's mana value
+        // comes off with the additional mana below.
+        : card.emerged ? (emergeCostOf(card, state, 'player') || parseManaCost(card.manaCost))
         : card.impended ? (impendingOf(card)?.cost || parseManaCost(card.manaCost))
         : graveOption ? graveOption.cost
           // EDHREC cluster 212 — a foretold card cast from exile pays its foretell
@@ -8613,6 +8648,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               sourceCardName: request.sourceCardName,
               sourceCard: request.sourceCard || null,   // 0.7.4 review
               manaCost: request.manaCost, discard: request.discard, life: request.life || null,
+              exileHand: request.exileHand || null,
               costLabel: request.costLabel,
               thenEffects: request.thenEffects || [],
               subject: request.subject || null,
@@ -11551,6 +11587,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             : c.keyword === 'warp' ? { ...c.card, warped: chosen }
             // EDHREC cluster 244 — prototype: the prototyped card, or the printed one.
             : c.keyword === 'prototype' ? (chosen ? prototypeCard(c.card) : { ...c.card, prototyped: false })
+            // EDHREC cluster 245 — emerge: the sacrifice is picked next.
+            : c.keyword === 'emerge' ? { ...c.card, emerged: chosen }
             : c.keyword === 'pitch' ? { ...c.card, pitched: chosen }
             : { ...c.card, evoked: chosen }, c.isKicked, c.explicitTargetId, c.addlChoice);
         }
@@ -13875,13 +13913,14 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             </div>
             <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
               Cast it normally for {formatManaCost(parseManaCost(evokeChoice.card.manaCost))},
-              or <strong style={{ color: '#38bdf8' }}>{evokeChoice.keyword === 'bestow' ? 'bestow' : evokeChoice.keyword === 'impending' ? 'cast it for impending' : evokeChoice.keyword === 'dash' ? 'dash' : evokeChoice.keyword === 'blitz' ? 'blitz' : evokeChoice.keyword === 'warp' ? 'warp' : evokeChoice.keyword === 'prototype' ? 'cast it prototyped' : evokeChoice.keyword === 'pitch' ? 'pay its alternative cost' : 'evoke'}</strong>{evokeChoice.pitchText ? `: ${evokeChoice.pitchText}` : <> {evokeChoice.keyword === 'impending' ? 'at' : 'it for'} {formatManaCost(evokeChoice.cost)}</>}.
+              or <strong style={{ color: '#38bdf8' }}>{evokeChoice.keyword === 'bestow' ? 'bestow' : evokeChoice.keyword === 'impending' ? 'cast it for impending' : evokeChoice.keyword === 'dash' ? 'dash' : evokeChoice.keyword === 'blitz' ? 'blitz' : evokeChoice.keyword === 'warp' ? 'warp' : evokeChoice.keyword === 'prototype' ? 'cast it prototyped' : evokeChoice.keyword === 'emerge' ? 'emerge' : evokeChoice.keyword === 'pitch' ? 'pay its alternative cost' : 'evoke'}</strong>{evokeChoice.pitchText ? `: ${evokeChoice.pitchText}` : <> {evokeChoice.keyword === 'impending' ? 'at' : 'it for'} {formatManaCost(evokeChoice.cost)}</>}.
               {evokeChoice.keyword === 'bestow' ? ' It enchants a creature, then becomes a creature itself when it is no longer attached.'
                 : evokeChoice.keyword === 'impending' ? ` It enters with ${evokeChoice.count} time counters and is not a creature until the last one is removed at your end steps; its other abilities work meanwhile.`
                 : evokeChoice.keyword === 'dash' ? ' It gains haste and returns to your hand at the beginning of the next end step.'
                 : evokeChoice.keyword === 'blitz' ? ' It gains haste and "When this creature dies, draw a card," and it is sacrificed at the beginning of the next end step.'
                 : evokeChoice.keyword === 'warp' ? ' It is exiled at the beginning of the next end step; from your next turn on you may cast it from exile for its mana cost.'
                 : evokeChoice.keyword === 'prototype' ? ` It is a ${evokeChoice.size} of that cost's color, and keeps its abilities and types.`
+                : evokeChoice.keyword === 'emerge' ? ` Sacrifice ${evokeChoice.from === 'artifact' ? 'an artifact' : 'a creature'} as you cast it; the cost is reduced by its mana value.`
                 : evokeChoice.keyword === 'pitch' ? ' Instead of its mana cost.'
                 : ' Its enters ability still happens, then it is sacrificed.'}
             </div>
@@ -13892,10 +13931,10 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 onClick={() => {
                   const c = evokeChoice;
                   setEvokeChoice(null);
-                  executeCastSpell(c.keyword === 'bestow' ? bestowCard({ ...c.card, bestowChosen: true }) : c.keyword === 'impending' ? { ...c.card, impended: true } : c.keyword === 'dash' ? { ...c.card, dashed: true } : c.keyword === 'blitz' ? { ...c.card, blitzed: true } : c.keyword === 'warp' ? { ...c.card, warped: true } : c.keyword === 'prototype' ? prototypeCard(c.card) : c.keyword === 'pitch' ? { ...c.card, pitched: true } : { ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  executeCastSpell(c.keyword === 'bestow' ? bestowCard({ ...c.card, bestowChosen: true }) : c.keyword === 'impending' ? { ...c.card, impended: true } : c.keyword === 'dash' ? { ...c.card, dashed: true } : c.keyword === 'blitz' ? { ...c.card, blitzed: true } : c.keyword === 'warp' ? { ...c.card, warped: true } : c.keyword === 'prototype' ? prototypeCard(c.card) : c.keyword === 'emerge' ? { ...c.card, emerged: true } : c.keyword === 'pitch' ? { ...c.card, pitched: true } : { ...c.card, evoked: true }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
-                {evokeChoice.keyword === 'pitch' ? 'Pay alternative cost' : <>{evokeChoice.keyword === 'bestow' ? 'Bestow' : evokeChoice.keyword === 'impending' ? 'Impending' : evokeChoice.keyword === 'dash' ? 'Dash' : evokeChoice.keyword === 'blitz' ? 'Blitz' : evokeChoice.keyword === 'warp' ? 'Warp' : evokeChoice.keyword === 'prototype' ? 'Prototype' : 'Evoke'} {evokeChoice.pitchText ? '(exile a card)' : formatManaCost(evokeChoice.cost)}</>}
+                {evokeChoice.keyword === 'pitch' ? 'Pay alternative cost' : <>{evokeChoice.keyword === 'bestow' ? 'Bestow' : evokeChoice.keyword === 'impending' ? 'Impending' : evokeChoice.keyword === 'dash' ? 'Dash' : evokeChoice.keyword === 'blitz' ? 'Blitz' : evokeChoice.keyword === 'warp' ? 'Warp' : evokeChoice.keyword === 'prototype' ? 'Prototype' : evokeChoice.keyword === 'emerge' ? 'Emerge' : 'Evoke'} {evokeChoice.pitchText ? '(exile a card)' : formatManaCost(evokeChoice.cost)}</>}
               </button>
               <button
                 className="btn-secondary"
@@ -13903,7 +13942,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
                 onClick={() => {
                   const c = evokeChoice;
                   setEvokeChoice(null);
-                  executeCastSpell({ ...c.card, ...(c.keyword === 'bestow' ? { bestowChosen: false } : c.keyword === 'impending' ? { impended: false } : c.keyword === 'dash' ? { dashed: false } : c.keyword === 'blitz' ? { blitzed: false } : c.keyword === 'warp' ? { warped: false } : c.keyword === 'prototype' ? { prototyped: false } : c.keyword === 'pitch' ? { pitched: false } : { evoked: false }) }, c.isKicked, c.explicitTargetId, c.addlChoice);
+                  executeCastSpell({ ...c.card, ...(c.keyword === 'bestow' ? { bestowChosen: false } : c.keyword === 'impending' ? { impended: false } : c.keyword === 'dash' ? { dashed: false } : c.keyword === 'blitz' ? { blitzed: false } : c.keyword === 'warp' ? { warped: false } : c.keyword === 'prototype' ? { prototyped: false } : c.keyword === 'emerge' ? { emerged: false } : c.keyword === 'pitch' ? { pitched: false } : { evoked: false }) }, c.isKicked, c.explicitTargetId, c.addlChoice);
                 }}
               >
                 Cast normally

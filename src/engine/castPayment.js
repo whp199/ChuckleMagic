@@ -6,6 +6,7 @@ import { orderNewControllerTriggers } from './triggerOrder';
 import { additionalCostSpellTargetSpec, fixedSpellTargetSpec, sequencedSpellTargetSpecs } from './abilities';
 import { findPermanent } from './seats';
 import { lastKnownRecord } from './lastKnown';
+import { emergeSacrificedRecord } from './emerge';
 import { selfFlashClause } from './castingTiming';
 import { isMainPhase } from './phases';
 
@@ -34,6 +35,10 @@ export const pushPaidSpellToStack = (state, stackItem, {
     .map(id => findPermanent(state,id)).filter(Boolean)
     .map(({card,seat}) => lastKnownRecord(state,card,seat));
   if (sacrificed.length) stackItem = {...stackItem, costPaid:{...(stackItem.costPaid || {}),sacrificed}};
+  // EDHREC cluster 245 — an emerged spell carries its sacrifice's record to
+  // the permanent it becomes (Adipose Offspring's "the sacrificed creature's
+  // toughness"); the emerge sacrifice is the cast's last.
+  if (stackItem.card?.emerged && sacrificed.length) stackItem = {...stackItem, card:{...stackItem.card, emergeSacrificed:emergeSacrificedRecord(sacrificed.at(-1))}};
   if (fixedSpellTargetSpec(stackItem.card,state,stackItem.controller)?.action === 'grantAttackToken') stackItem = {...stackItem,
     fixedTargetRefs:(stackItem.targetCardIds || []).map(cardId => ({cardId,enteredAt:findPermanent(state,cardId)?.card.enteredAt ?? null}))};
   // Every single battlefield target follows the chosen object through this

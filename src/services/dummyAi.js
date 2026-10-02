@@ -124,6 +124,12 @@ const lethalDamageTarget = (state, card, x) => {
 // Keep several possible sacrifices: the cheapest creature may be needed as a
 // self-sacrificing mana source, in which case another payment must be tried.
 const additionalCastPlans = (card, state) => {
+  // EDHREC cluster 245 — an emerged cast names its sacrifice: a permanent
+  // smaller than the creature emerging, weighed against the mana it saves.
+  if (card?.emerged) {
+    const pick = bestEmergeSacrifice(card, state, 'ai', { smallerOnly: true });
+    return pick ? [{ selection: { sacrificeIds: [pick.instanceId] }, score: 0 }] : [];
+  }
   const groups = additionalCastCostOptions(card, state, 'ai');
   if (!groups.length) {
     // EDHREC cluster 140 — a plain additional sacrifice whose record the spell
@@ -212,6 +218,7 @@ import { opponentsOf, zoneKey, seatOfPermanent, isSeatId, labelFor, seatsOf } fr
 import { ownerOf } from '../engine/ownership';
 import { giftOf, giftRecipients, isPermanentGiftCard } from '../engine/gift';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
+import { emergeOf, emergeCostOf, bestEmergeSacrifice } from '../engine/emerge';
 import { attackersAimedAt, attackOptionsFor, defenderOf } from '../engine/attackers';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
 import { castableFaces, faceForCast } from '../engine/castFaces';
@@ -272,7 +279,7 @@ export const survivorWipeWorth = (state, atom, seat = 'ai') => {
     }
   return { mine, theirs };
 };
-const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}) });
+const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -1116,6 +1123,10 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // seat casts it prototyped when it cannot afford it in full.
       .flatMap(entry => prototypeOf(entry.card) && !resolutionCardId && !entry.card.dashed && !entry.card.warped && !entry.card.castPermission?.free
         ? [entry, { card: prototypeCard(entry.card), cost: effectiveCost(prototypeCard(entry.card), parseManaCost(prototypeOf(entry.card).cost), gameState, 'ai') }] : [entry])
+      // EDHREC cluster 245 — emerge the same way, tried after every
+      // printed-cost cast: the sacrifice's mana value comes off in the plan.
+      .flatMap(entry => !resolutionCardId && !entry.card.dashed && !entry.card.warped && !entry.card.prototyped && !entry.card.castPermission?.free && emergeOf(entry.card, gameState, 'ai')
+        ? [entry, { card: { ...entry.card, emerged: true }, cost: effectiveCost(entry.card, emergeCostOf(entry.card, gameState, 'ai'), gameState, 'ai') }] : [entry])
       // EDHREC cluster 218 — blitz: a second candidate on the seat's own
       // precombat main, tried after every printed-cost cast (the sort below):
       // a hasty attacker that draws a card when it is sacrificed.
@@ -1186,7 +1197,7 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
     }
     if(!resolutionCardId)for(const entry of ghostHandEntries(gameState,'ai').filter(e=>e.zone==='library'&&!e.landPlay&&!held(e.card)))
       candidates.push({card:entry.card,cost:effectiveCost(entry.card,parseManaCost(entry.card.manaCost),gameState,'ai')});
-    candidates.sort((a, b) => Number(!!(a.card.warped || a.card.blitzed || a.card.pitched || a.card.castFaceDown || a.card.prototyped)) - Number(!!(b.card.warped || b.card.blitzed || b.card.pitched || b.card.castFaceDown || b.card.prototyped)) || totalManaCost(a.cost) - totalManaCost(b.cost));
+    candidates.sort((a, b) => Number(!!(a.card.warped || a.card.blitzed || a.card.pitched || a.card.castFaceDown || a.card.prototyped || a.card.emerged)) - Number(!!(b.card.warped || b.card.blitzed || b.card.pitched || b.card.castFaceDown || b.card.prototyped || b.card.emerged)) || totalManaCost(a.cost) - totalManaCost(b.cost));
     // EDHREC cluster 132 — one spell a turn (Archon of Emeria, Rule of Law):
     // spend it on the biggest affordable spell, not the cheapest.
     if (castRestrictionsFor(gameState, 'ai').some(r => r.kind === 'limit')) candidates.sort((a, b) =>
