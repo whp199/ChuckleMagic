@@ -793,6 +793,10 @@ const observesCast = (listener, listenerController, event, state = null) => {
  * woke nobody, which is a second bug wearing the first one's clothes.
  */
 const combatDamageWatches = (listener, subject, sameSide) => {
+  // EDHREC cluster 252 — renown's trigger is the keyword's ("When this
+  // creature deals combat damage to a player, if it isn't renowned, …" lives
+  // only in the reminder): the creature itself connecting.
+  if (!!subject && subject.instanceId === listener?.instanceId && compileAbilities(listener).some(a => a.keyword === 'renown')) return true;
   // EDHREC cluster 141 (review) — "… to a player or planeswalker" is the
   // damageDealt event's (Psychic Frog, Grateful Apparition); read here too it
   // stacked a second, unmatched item beside the real trigger.
@@ -1132,7 +1136,7 @@ const gatedAttackTriggerOff = (card, event, state) => {
   if (!attackTriggers.length) return false;
   // EDHREC cluster 236 — and "attacks while saddled" (triggerMatches `whileSaddled`).
   const gated = attackTriggers.filter(a => /\battacks for the first time each turn\b/i.test(a.trigger || '') ||
-    a.interveningIf?.kind === 'attackingMostLife' || a.interveningIf?.kind === 'selfNotSuspected' || !!a.exertGate || !!a.whileSaddled);
+    a.interveningIf?.kind === 'attackingMostLife' || a.interveningIf?.kind === 'selfNotSuspected' || a.interveningIf?.kind === 'sourceRenowned' || !!a.exertGate || !!a.whileSaddled);
   if (gated.length !== attackTriggers.length) return false;
   return matchTriggeredAbilities(card, 'attack', { controller: event.controller, subjectController: event.controller,
     subject: card, state, ...(event.payload || {}) }).length === 0;
@@ -1234,7 +1238,10 @@ export const EVENT_CATALOG = {
     selfMatches:(card,event,state)=>matchTriggeredAbilities(card,'block',{
       controller:event?.controller,subjectController:event?.controller,subject:event?.subject || card,state,...(event?.payload||{})
     }).length>0,
-    observes:()=>false,
+    // EDHREC cluster 252 — the attacker it blocks observes it: flanking, and
+    // "whenever this creature becomes blocked by a creature".
+    observes:(card,side,event,state)=>!!event?.payload?.attackerId&&card.instanceId===event.payload.attackerId&&
+      matchTriggeredAbilities(card,'block',{controller:side,subjectController:event.controller,subject:event.subject,state,...(event.payload||{})}).length>0,
     idSuffix:'_block_trigger',stackName:card=>`${card.name} Block Trigger`,
     fallbackRules:card=>card.rulesText,
     stackLog:(names,event)=>`[Trigger] "${event.subject?.name}" blocks — ${names.join(', ')} trigger(s) go on the Stack.`
@@ -1665,6 +1672,17 @@ export const EVENT_CATALOG = {
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} end-step trigger(s) pushed onto the Stack.`
   },
   // EDHREC cluster 215 — "When this creature becomes monstrous": its own trigger.
+  // EDHREC cluster 252 — "When this creature becomes renowned" and
+  // "Whenever a creature you control becomes renowned" (Valeron Wardens).
+  becameRenowned: {
+    mode: 'observed', forceStack: true, checkSubject: true,
+    selfMatches: (card, event, state) => !!event && matchTriggeredAbilities(card, 'becameRenowned', { controller: event.controller, subjectController: event.controller, subject: event.subject || card, state, ...event.payload }).length > 0,
+    observes: (card, side, event, state) => !!event && matchTriggeredAbilities(card, 'becameRenowned', { controller: side, subjectController: event.controller, subject: event.subject, state, ...event.payload }).length > 0,
+    patterns: [/\bbecomes renowned\b/i],
+    idSuffix: '_renowned_trigger', stackName: card => `${card.name} Renowned Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" becomes renowned — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   becameMonstrous: {
     mode: 'observed', forceStack: true, checkSubject: true,
     selfMatches: (card, event, state) => !!event && matchTriggeredAbilities(card, 'becameMonstrous', { controller: event.controller, subjectController: event.controller, subject: event.subject || card, state, ...event.payload }).length > 0,

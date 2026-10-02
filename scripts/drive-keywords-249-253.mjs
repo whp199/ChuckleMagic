@@ -1,12 +1,12 @@
 // Keyword mechanics through the table (EDHREC clusters 249–253): explore;
-// bloodthirst, bolster and support; the Aura locks; and the later clusters'
-// flows.
+// bloodthirst, bolster and support; the Aura locks; renown; and the later
+// clusters' flows.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster249';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-249-253', fixtures: ['edhrec-explore-249', 'edhrec-bloodthirst-250', 'edhrec-host-locks-251'] });
+const t = await openTable({ scenario: 'keywords-249-253', fixtures: ['edhrec-explore-249', 'edhrec-bloodthirst-250', 'edhrec-host-locks-251', 'edhrec-combat-keywords-252'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -92,4 +92,20 @@ try {
   assert.equal(aiLife - s.aiLife, 2, 'the Bears were not blocked');
   assert.ok(s.playerBattlefield.some(c => c.name === 'Grizzly Bears'), 'the Bears survived');
   console.log('PASS 251: Pacifism on the AI\'s Serra Angel keeps it from blocking; the attacking Grizzly Bears deal 2.');
+
+  // 252 — renown: Goblin Glory Chaser attacks the AI, connects, gets its
+  // +1/+1 counter and becomes renowned (and so has menace).
+  await t.load({ battlefield: ['Mountain', 'Goblin Glory Chaser'], library: Array(8).fill('Mountain') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const chaserLife = s.aiLife;
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.currentPhase==='declareAttackers')return true;if(s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'declare attackers');
+  await t.act("attack('Goblin Glory Chaser','ai')");
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.playerBattlefield.some(c=>c.name==='Goblin Glory Chaser'&&c.renowned)&&!s.stack.length)return true;if(s.priorityPlayer==='player'&&!p)window.__chuckle.do.pass();return false;`, 30000, 'renown');
+  s = await t.raw(); t.noFallback(s);
+  const chaser = s.playerBattlefield.find(c => c.name === 'Goblin Glory Chaser');
+  assert.equal(chaserLife - s.aiLife, 1, 'the Chaser connected');
+  assert.equal(chaser.counters?.['+1/+1'], 1, 'its renown counter');
+  assert.ok(s.logHistory.some(l => /Goblin Glory Chaser" becomes renowned/.test(l)), 'the log says so');
+  console.log('PASS 252: Goblin Glory Chaser connects with the AI and becomes renowned with its +1/+1 counter.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

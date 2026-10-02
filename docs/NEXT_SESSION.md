@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.53.0: cluster 252 — bushido, flanking
+and renown (2026-10-02).** [The
+milestone](milestones/edhrec-combat-keywords-252.md): bushido is one
+trigger on the creature's block and its becoming blocked; each blocker's
+block event is now observed by the attacker it blocks, so flanking gives
+each blocker without flanking -1/-1 and Acolyte of the Inferno damages each
+blocker; renown's combat-damage trigger puts its counters on the creature
+and marks it renowned, with "becomes renowned" triggers, "if it's
+renowned" conditions and "as long as this creature is renowned" statics.
+35 of 37 bushido (10 before), 27 of 29 flanking (10) and 20 of 20 renown
+(3) cards execute. 14,170 passing tests plus one expected failure across
+809 files; the browser drive and a four-seat Practice game (98 seconds)
+pass with zero stalls or validator refusals; coverage has no regressions.
+Next: cluster 253.
+
 **Development checkpoint after 0.53.0: cluster 251 — the Aura locks
 (2026-10-02).** [The milestone](milestones/edhrec-host-locks-251.md):
 "Enchanted creature/permanent can't attack or block", "can't attack", "can't

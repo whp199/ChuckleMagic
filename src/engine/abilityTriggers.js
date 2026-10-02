@@ -32,7 +32,7 @@ import { hasMaxSpeed } from './speed';
 import { isSaddled } from './saddle';
 import {linkedCastCard} from './linkedCastExile';
 import { effectiveTypeLine } from './replacements';
-import { hasKeyword } from '../services/rules';
+import { hasKeyword, hasKeywordWithStatics } from '../services/rules';
 import { creatureTypeNames } from './creatureTypeEffects';
 // 2A — the positional turn clock the once-per-turn latch is keyed by.
 import { turnOrdinal, hasSeating, normalizeStep, extraTurnTag } from './phases';
@@ -100,6 +100,15 @@ const EVENT_PATTERNS = [
   // counter is put on this artifact"), both on the counters-placed event.
   [/^whenever you put one or more \+1\/\+1 counters on a creature you control$/i,'countersPlaced'],
   [/^when the \w+ [\w+/-]+ counter is put on this \w+$/i,'countersPlaced'],
+  // EDHREC cluster 252 — flanking's "a creature without flanking blocks this
+  // creature" and "this creature becomes blocked by a creature": one trigger
+  // per blocker, on each blocker's block event (the attacker observes it).
+  [/^whenever a creature without flanking blocks this creature$/i,'block'],
+  [/^whenever this creature becomes blocked by a creature$/i,'block'],
+  // EDHREC cluster 252 — renown: "When this creature becomes renowned" and
+  // "Whenever a creature you control becomes renowned".
+  [/^when(?:ever)? this creature becomes renowned$/i,'becameRenowned'],
+  [/^whenever a creature you control becomes renowned$/i,'becameRenowned'],
   // EDHREC cluster 250 — Generous Patron: any kind, on a creature you don't control.
   [/^whenever you put one or more counters on a creature you don'?t control$/i,'countersPlaced'],
   [/\bbecomes the target of\b/i, 'becameTarget'],
@@ -298,6 +307,8 @@ export const triggerEventsOf = (condition) => {
   // four times in the round-2 showcase pod while the target half was served.
   // The subject is left to the scope gate, as "enters or attacks" is.
   if (/^whenever .+? attacks or becomes the target of a spell(?: or ability)?$/i.test(text)) return ['attack', 'becameTarget'];
+  // EDHREC cluster 252 — bushido: "Whenever this creature blocks or becomes blocked".
+  if (/^whenever (?:this creature|[^,]+?) blocks or becomes blocked$/i.test(text)) return ['block', 'becomesBlocked'];
   // EDHREC cluster 125 — Giggling Skitterspike: "Whenever this creature
   // attacks, blocks, or becomes the target of a spell".
   if (/^whenever (?:this creature|.+?) attacks, blocks, or becomes the target of a spell$/i.test(text)) return ['attack', 'block', 'becameTarget'];
@@ -506,6 +517,11 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     return t<ability.interveningIf.below;
   }
   // EDHREC cluster 237 — "if it's not suspected": the source as it is now.
+  // EDHREC cluster 252 — renown's "if it isn't renowned", and "if it's renowned".
+  if(ability.interveningIf.kind==='sourceNotRenowned'||ability.interveningIf.kind==='sourceRenowned'){
+    const live=(ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null)||ctx.sourceCard;
+    return !!live&&(ability.interveningIf.kind==='sourceRenowned')===!!live.renowned;
+  }
   if(ability.interveningIf.kind==='selfNotSuspected'){
     const live=ctx.state&&ctx.sourceCard?findPermanent(ctx.state,ctx.sourceCard.instanceId)?.card:null;
     return !!live&&!live.suspected;
@@ -604,6 +620,15 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   if (ability.exertGate && card?.exertedThisTurn) return false;
 
   const { controller, subjectController, subject } = ctx;
+  // EDHREC cluster 252 — a blocker blocking THIS creature (the block event's
+  // attacker): flanking's only when the blocker lacks flanking.
+  if (eventType === 'block' && /^whenever (?:a creature without flanking blocks this creature|this creature becomes blocked by a creature)$/i.test(ability.trigger || '')) {
+    if (!subject || (ctx.attackerId ?? ctx.payload?.attackerId) !== card.instanceId) return false;
+    return !ability.flanking || !hasKeywordWithStatics(subject, 'flanking', ctx.state && computeStatics(ctx.state));
+  }
+  // EDHREC cluster 252 — "When this creature becomes renowned" / "a creature you control".
+  if (eventType === 'becameRenowned') return !!subject && (/^whenever a creature you control/i.test(ability.trigger || '')
+    ? subjectController === controller : subject.instanceId === card.instanceId);
   const attachment=entryAttachmentShape(ability);
   if(attachment){
     // EDHREC cluster 167 — the entering creature is the host (Hero's Blade's

@@ -669,6 +669,8 @@ const freshOnEntry = (card) => {
     'saddledTurn', 'saddledBy',
     // EDHREC cluster 237 — and so is suspected (CR 701.60d).
     'suspected',
+    // EDHREC cluster 252 — and renowned.
+    'renowned',
     // EDHREC cluster 133 — the stack's exile mark (a spell that became a permanent).
     'castExile',
     // EDHREC — a hand imprint's stamps (Chrome Mox's colours) belong to the object
@@ -5455,6 +5457,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           updated = { ...updated, entryOrdinal: timestamp,
             emblems: [...(updated.emblems || []), { id: generateInstanceId('emblem'), controller: seat, kind: 'quoted', name, text, enteredAt: timestamp }] };
           logs.push(`${labelFor(seat)} gets an emblem (${name}): "${text}"`);
+          break;
+        }
+        // EDHREC cluster 252 — renown: the permanent becomes renowned (its own
+        // stamp, gone when it leaves) and "becomes renowned" triggers.
+        case 'BECOME_RENOWNED': {
+          const hit = mut.cardId ? findPermanent(updated, mut.cardId) : null;
+          if (!hit || hit.card.phasedOut || hit.card.renowned) break;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated = { ...updated, [key]: (updated[key] || []).map(c => c.instanceId === mut.cardId ? { ...c, renowned: true } : c) };
+          logs.push(`[Renown] "${hit.card.name}" becomes renowned.`);
+          const fired = emitEvent({ ...updated, logHistory: logs.splice(0) }, { type: 'becameRenowned', controller: hit.seat,
+            subject: { ...hit.card, renowned: true } }, { ...ctx, deferTriggerAnnouncement: true });
+          logs.push(...fired.state.logHistory); updated = { ...fired.state, logHistory: [] };
           break;
         }
         case 'BECOME_MONARCH': {

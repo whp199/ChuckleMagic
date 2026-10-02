@@ -9898,6 +9898,26 @@ const classifyClause = (clause, card, index) => {
   if(/^mentor\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'mentor',trigger:'Whenever this creature attacks',
     effectText:'Put a +1/+1 counter on target attacking creature with lesser power.',costs:[],mentor:true,
     effects:[{kind:'counter',amount:1,counterType:'+1/+1',target:'target attacking creature with lesser power',raw:'put a +1/+1 counter on target attacking creature with lesser power'}],confidence:'exact'};
+  // EDHREC cluster 252 — Bushido N: "Whenever this creature blocks or becomes
+  // blocked, it gets +N/+N until end of turn." One trigger on both events.
+  const bushido=/^bushido (\d+)\.?$/i.exec(clause);
+  if(bushido)return {...base,kind:'triggered',keyword:'bushido',trigger:'Whenever this creature blocks or becomes blocked',
+    effectText:`This creature gets +${bushido[1]}/+${bushido[1]} until end of turn.`,costs:[],
+    effects:[{kind:'selfPump',power:Number(bushido[1]),toughness:Number(bushido[1])}],confidence:'exact'};
+  // EDHREC cluster 252 — Flanking: "Whenever a creature without flanking
+  // blocks this creature, the blocking creature gets -1/-1 until end of
+  // turn." One trigger per such blocker; the blocker is the event's subject.
+  if(/^flanking\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'flanking',flanking:true,
+    trigger:'Whenever a creature without flanking blocks this creature',effectText:'The blocking creature gets -1/-1 until end of turn.',costs:[],
+    effects:[{kind:'pumpIt',power:-1,toughness:-1,keywords:[],protection:[]}],confidence:'exact'};
+  // EDHREC cluster 252 — Renown N: "When this creature deals combat damage to
+  // a player, if it isn't renowned, put N +1/+1 counters on it and it becomes
+  // renowned." The renowned stamp is the object's (mutations.js BECOME_RENOWNED).
+  const renown=/^renown (\d+)\.?$/i.exec(clause);
+  if(renown)return {...base,kind:'triggered',keyword:'renown',trigger:'Whenever this creature deals combat damage to a player',
+    interveningIf:{kind:'sourceNotRenowned'},costs:[],
+    effectText:`Put ${renown[1]==='1'?'a +1/+1 counter':`${renown[1]} +1/+1 counters`} on this creature and it becomes renowned.`,
+    effects:[{kind:'counter',amount:Number(renown[1]),counterType:'+1/+1',target:'this creature',raw:'put +1/+1 counters on this creature'},{kind:'becomeRenowned'}],confidence:'exact'};
   if(/^melee\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'melee',trigger:'Whenever this creature attacks',
     effectText:'This creature gets +1/+1 until end of turn for each opponent you attacked this combat.',costs:[],effects:[{kind:'meleePump'}],confidence:'exact'};
   if(/^exalted\.?$/i.test(clause))return {...base,kind:'triggered',keyword:'exalted',trigger:'Whenever a creature you control attacks alone',
@@ -10499,6 +10519,9 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 237 — Rubblebelt Braggart: "Whenever this creature
     // attacks, if it's not suspected, you may suspect it."
     const notSuspected = /^whenever this creature attacks$/i.test(split?.trigger || '') ? effectText.match(/^if it['’]s not suspected,\s*(.+)$/i) : null;
+    // EDHREC cluster 252 — "if it's renowned" / "if this creature is renowned"
+    // (Consul's Lieutenant, Scab-Clan Berserker): the source's stamp.
+    const renownedIf = effectText.match(/^if (?:it['’]s|it is|this creature is) renowned,\s*(.+)$/i);
     // EDHREC cluster 239 — Evercoat Ursine: "…, if there are cards exiled
     // with it, you may play one of them without paying its mana cost."
     const hiddenIf = effectText.match(/^if there are cards exiled with (?:it|this creature),\s*(you may play one of them without paying its mana cost\.?)$/i);
@@ -10508,9 +10531,14 @@ const classifyClause = (clause, card, index) => {
     const giftIf = bargainEntry && (namesCard(bargainEntry[1], card) || /^this (?:equipment|aura|vehicle)$/i.test(bargainEntry[1])) && !hiddenIf
       ? effectText.match(/^if the gift was promised,\s*(.+)$/i) : null;
     let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
-      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : evidenceIf ? evidenceIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
+      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : evidenceIf ? evidenceIf[1] : giftIf ? giftIf[1] : notSuspected ? notSuspected[1] : renownedIf ? renownedIf[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
+    // EDHREC cluster 252 — "Whenever this creature becomes blocked by a
+    // creature, it deals 2 damage to that creature" (Acolyte of the Inferno):
+    // "that creature" is the blocker, the block event's subject.
+    if (/^whenever this creature becomes blocked by a creature$/i.test(split?.trigger || ''))
+      triggeredEffects = triggeredEffects.map(e => e.kind === 'damage' && /^that creature$/i.test(String(e.target || '')) ? { ...e, target: 'subject' } : e);
     // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
     // owner's control [with N <kind> counters on it]" on a death trigger: the
     // card that died — this one (Unstoppable Slasher) or the one an observer
@@ -10662,6 +10690,7 @@ const classifyClause = (clause, card, index) => {
       ...(subjectIf ? { interveningIf: subjectIf } : {}),
       ...(bargainedIf ? { interveningIf: { kind: 'subjectBargained' } } : {}),
       ...(notSuspected ? { interveningIf: { kind: 'selfNotSuspected' } } : {}),
+      ...(renownedIf ? { interveningIf: { kind: 'sourceRenowned' } } : {}),
       ...(hiddenIf ? { interveningIf: { kind: 'hiddenCardsExist' } } : {}),
       ...(giftIf ? { interveningIf: { kind: 'giftPromised' } } : {}),
       ...(evidenceIf ? { interveningIf: { kind: 'subjectEvidenceCollected' } } : {}),
@@ -14917,7 +14946,8 @@ export const damagedBackReference = (ability) => subjectBackReference(ability) &
   /\bdeals? (?:combat |noncombat )?damage to a creature\b/i.test(String(ability.trigger || ''));
 
 export const subjectBackReference = (ability) => ability?.kind === 'triggered' &&
-  (ability.effects || []).filter(e => (e.kind === 'destroy' || e.kind === 'exileTarget') && e.target === 'that').length === 1 &&
+  // EDHREC cluster 252 — and Acolyte of the Inferno's damage to the creature that blocked it.
+  (ability.effects || []).filter(e => ((e.kind === 'destroy' || e.kind === 'exileTarget') && e.target === 'that') || (e.kind === 'damage' && e.target === 'subject')).length === 1 &&
   !(ability.effects || []).some(e => /\btarget\b/i.test(String(e.target || '')));
 
 export const hasTargetedEffect = (ability) => !subjectBackReference(ability) && (!!targetedCopyShape(ability) || !!playerCreatureCounterSpec(ability) || !!entryDamageTargetSpec(ability) || !!graveyardTargetSpec(ability) || !!counterTargetSpec(ability) ||
@@ -17329,6 +17359,12 @@ export const toMutations = (ability, ctx = {}) => {
           }
           break;
         }
+        // EDHREC cluster 252 — the trigger's subject (the creature that blocked it).
+        if (e.target === 'subject') {
+          if (ctx.subject?.instanceId && state && findPermanent(state, ctx.subject.instanceId)) out.push({ type: 'DAMAGE_CREATURE', cardId: ctx.subject.instanceId, amount: dmgAmount,
+            sourceName: dmgSource?.name || sourceCard?.name, sourceCard: damageSourceSnapshot(dmgSource), sourceSide: dmgSide });
+          break;
+        }
         // 0.6.3 H7 — AIM IT. The line this replaces was
         //   target: /opponent|player/i.test(e.target) ? opponent : controller
         // which sent every phrase it could not read to a FACE, and to the
@@ -18449,6 +18485,10 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'becomeMonarch':
         out.push({ type: 'BECOME_MONARCH', controller });
+        break;
+      // EDHREC cluster 252 — renown: the source becomes renowned.
+      case 'becomeRenowned':
+        if (sourceCard?.instanceId) out.push({ type: 'BECOME_RENOWNED', cardId: sourceCard.instanceId });
         break;
       // EDHREC cluster 143 — an emblem with a quoted ability (quotedEmblem.js).
       case 'quotedEmblem':
