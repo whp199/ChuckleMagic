@@ -1,0 +1,1190 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Corrupted Conscience",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nEnchanted creature has infect. (It deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+      "manaCost": "{3}{U}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Steal Enchantment",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant enchantment\nYou control enchanted enchantment.",
+      "manaCost": "{U}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Control Magic",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Treachery",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nWhen this Aura enters, untap up to five lands.\nYou control enchanted creature.",
+      "manaCost": "{3}{U}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "Kitnap",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Gift a card (You may promise an opponent a gift as you cast this spell. If you do, when it enters, they draw a card.)\nEnchant creature\nWhen this Aura enters, tap enchanted creature. If the gift wasn't promised, put three stun counters on it.\nYou control enchanted creature.",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Gift",
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Confiscate",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant permanent\nYou control enchanted permanent.",
+      "manaCost": "{4}{U}{U}",
+      "cmc": 6,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Hypnotic Siren",
+      "typeLine": "Enchantment Creature — Siren",
+      "rulesText": "Bestow {5}{U}{U} (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)\nFlying\nYou control enchanted creature.\nEnchanted creature gets +1/+1 and has flying.",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Bestow"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Mind Control",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.",
+      "manaCost": "{3}{U}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "In Bolas's Clutches",
+      "typeLine": "Legendary Enchantment — Aura",
+      "rulesText": "Enchant permanent\nYou control enchanted permanent.\nEnchanted permanent is legendary.",
+      "manaCost": "{4}{U}{U}",
+      "cmc": 6,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Become the Pilot",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant noncommander creature\nYou control enchanted creature.\nEnchanted creature gets +2/+2 and can't be blocked unless it's attacking its owner or a permanent its owner controls.",
+      "manaCost": "{3}{U}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Lay Claim",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant permanent\nYou control enchanted permanent.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+      "manaCost": "{5}{U}{U}",
+      "cmc": 7,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant",
+        "Cycling"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Enslave",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nAt the beginning of your upkeep, enchanted creature deals 1 damage to its owner.",
+      "manaCost": "{4}{B}{B}",
+      "cmc": 6,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Coerced to Kill",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nEnchanted creature has base power and toughness 1/1, has deathtouch, and is an Assassin in addition to its other types.",
+      "manaCost": "{3}{U}{B}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "B",
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Steal Artifact",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant artifact\nYou control enchanted artifact.",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Abduction",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nWhen this Aura enters, untap enchanted creature.\nYou control enchanted creature.\nWhen enchanted creature dies, return that card to the battlefield under its owner's control.",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Annex",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant land (Target a land as you cast this. This card enters attached to that land.)\nYou control enchanted land.",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Grafted Identity",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "As an additional cost to cast this spell, sacrifice a creature.\nEnchant creature\nYou control enchanted creature.\nEnchanted creature gets +1/+1.",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_17",
+      "owner": "player",
+      "name": "Mind Harness",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant red or green creature\nCumulative upkeep {1} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nYou control enchanted creature.",
+      "manaCost": "{U}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant",
+        "Cumulative upkeep"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_18",
+      "owner": "player",
+      "name": "Tractor Beam",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature or Spacecraft\nWhen this Aura enters, tap enchanted permanent.\nYou control enchanted permanent.\nEnchanted permanent doesn't untap during its controller's untap step.",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_19",
+      "owner": "player",
+      "name": "Soul Ransom",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nDiscard two cards: This Aura's controller sacrifices it, then draws two cards. Only your opponents may activate this ability.",
+      "manaCost": "{2}{U}{B}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "B",
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_20",
+      "owner": "player",
+      "name": "Take Possession",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nEnchant permanent\nYou control enchanted permanent.",
+      "manaCost": "{5}{U}{U}",
+      "cmc": 7,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant",
+        "Split second"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_21",
+      "owner": "player",
+      "name": "Mark of the Oni",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nAt the beginning of the end step, if you control no Demons, sacrifice this Aura.",
+      "manaCost": "{2}{B}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_22",
+      "owner": "player",
+      "name": "Persuasion",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature (Target a creature as you cast this. This card enters attached to that creature.)\nYou control enchanted creature.",
+      "manaCost": "{3}{U}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_23",
+      "owner": "player",
+      "name": "Volition Reins",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant permanent\nWhen this Aura enters, if enchanted permanent is tapped, untap it.\nYou control enchanted permanent.",
+      "manaCost": "{3}{U}{U}{U}",
+      "cmc": 6,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_24",
+      "owner": "player",
+      "name": "Illusory Gains",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nWhenever a creature an opponent controls enters, attach this Aura to that creature.",
+      "manaCost": "{3}{U}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_25",
+      "owner": "player",
+      "name": "Dominating Licid",
+      "typeLine": "Creature — Licid",
+      "rulesText": "{1}{U}{U}, {T}: This creature loses this ability and becomes an Aura enchantment with enchant creature. Attach it to target creature. You may pay {U} to end this effect.\nYou control enchanted creature.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_26",
+      "owner": "player",
+      "name": "Domestication",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nAt the beginning of your end step, if enchanted creature's power is 4 or greater, sacrifice this Aura.",
+      "manaCost": "{2}{U}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_27",
+      "owner": "player",
+      "name": "Duskmourn's Domination",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nEnchanted creature gets -3/-0 and loses all abilities.",
+      "manaCost": "{4}{U}{U}",
+      "cmc": 6,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_28",
+      "owner": "player",
+      "name": "Mishra's Domination",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nAs long as you control enchanted creature, it gets +2/+2. Otherwise, it can't block.",
+      "manaCost": "{1}{R}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_29",
+      "owner": "player",
+      "name": "Threads of Disloyalty",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature with mana value 2 or less\nYou control enchanted creature.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_30",
+      "owner": "player",
+      "name": "Dream Leash",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant permanent\nYou can't choose an untapped permanent as this spell's target as you cast it.\nYou control enchanted permanent.",
+      "manaCost": "{3}{U}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_31",
+      "owner": "player",
+      "name": "Soul Seizer // Ghastly Haunting",
+      "typeLine": "Creature — Spirit",
+      "rulesText": "Flying\nWhen this creature deals combat damage to a player, you may transform it. If you do, attach it to target creature that player controls.",
+      "manaCost": "{3}{U}{U}",
+      "cmc": 5,
+      "power": "1",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Transform"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "transform",
+      "backRulesText": "Enchant creature\nYou control enchanted creature.",
+      "cardFaces": [
+        {
+          "name": "Soul Seizer",
+          "keywords": [
+            "Flying",
+            "Transform"
+          ],
+          "typeLine": "Creature — Spirit",
+          "rulesText": "Flying\nWhen this creature deals combat damage to a player, you may transform it. If you do, attach it to target creature that player controls.",
+          "manaCost": "{3}{U}{U}",
+          "colors": [
+            "U"
+          ],
+          "power": "1",
+          "toughness": "3"
+        },
+        {
+          "name": "Ghastly Haunting",
+          "keywords": [
+            "Enchant"
+          ],
+          "typeLine": "Enchantment — Aura",
+          "rulesText": "Enchant creature\nYou control enchanted creature.",
+          "manaCost": "",
+          "colors": [
+            "U"
+          ]
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_32",
+      "owner": "player",
+      "name": "Spirit Away",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nEnchanted creature gets +2/+2 and has flying.",
+      "manaCost": "{5}{U}{U}",
+      "cmc": 7,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_33",
+      "owner": "player",
+      "name": "Enthralling Hold",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou can't choose an untapped creature as this spell's target as you cast it.\nYou control enchanted creature.",
+      "manaCost": "{3}{U}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_34",
+      "owner": "player",
+      "name": "Conquer",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant land\nYou control enchanted land.",
+      "manaCost": "{3}{R}{R}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_35",
+      "owner": "player",
+      "name": "Biting Tether",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nAt the beginning of your upkeep, put a -1/-1 counter on enchanted creature.",
+      "manaCost": "{4}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_36",
+      "owner": "player",
+      "name": "Carry Away",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant Equipment\nWhen this Aura enters, unattach enchanted Equipment.\nYou control enchanted Equipment.",
+      "manaCost": "{U}{U}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_37",
+      "owner": "player",
+      "name": "Yavimaya's Embrace",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nEnchanted creature gets +2/+2 and has trample.",
+      "manaCost": "{5}{G}{U}{U}",
+      "cmc": 8,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "G",
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_38",
+      "owner": "player",
+      "name": "Binding Grasp",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nAt the beginning of your upkeep, sacrifice this Aura unless you pay {1}{U}.\nYou control enchanted creature.\nEnchanted creature gets +0/+1.",
+      "manaCost": "{3}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_39",
+      "owner": "player",
+      "name": "Vapor Snare",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nYou control enchanted creature.\nAt the beginning of your upkeep, sacrifice this Aura unless you return a land you control to its owner's hand.",
+      "manaCost": "{4}{U}",
+      "cmc": 5,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_40",
+      "owner": "player",
+      "name": "Domineer",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant artifact creature\nYou control enchanted artifact creature.",
+      "manaCost": "{1}{U}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_41",
+      "owner": "player",
+      "name": "Krovikan Whispers",
+      "typeLine": "Enchantment — Aura",
+      "rulesText": "Enchant creature\nCumulative upkeep {U} or {B} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nYou control enchanted creature.\nWhen this Aura is put into a graveyard from the battlefield, you lose 2 life for each age counter on it.",
+      "manaCost": "{3}{U}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Enchant",
+        "Cumulative upkeep"
+      ],
+      "colors": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_42",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_43",
+      "owner": "player",
+      "name": "Serra Angel",
+      "typeLine": "Creature — Angel",
+      "rulesText": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "manaCost": "{3}{W}{W}",
+      "cmc": 5,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying",
+        "Vigilance"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_44",
+      "owner": "player",
+      "name": "Llanowar Elves",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_45",
+      "owner": "player",
+      "name": "Sol Ring",
+      "typeLine": "Artifact",
+      "rulesText": "{T}: Add {C}{C}.",
+      "manaCost": "{1}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_46",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_47",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_48",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_49",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_50",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_51",
+      "owner": "player",
+      "name": "Craterhoof Behemoth",
+      "typeLine": "Creature — Beast",
+      "rulesText": "Haste\nWhen this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.",
+      "manaCost": "{5}{G}{G}{G}",
+      "cmc": 8,
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "keywords": [
+        "Haste"
+      ],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_52",
+      "owner": "player",
+      "name": "Hill Giant",
+      "typeLine": "Creature — Giant",
+      "rulesText": "",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_53",
+      "owner": "player",
+      "name": "Murder",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target creature.",
+      "manaCost": "{1}{B}{B}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "B"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_54",
+      "owner": "player",
+      "name": "Naturalize",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target artifact or enchantment.",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_55",
+      "owner": "player",
+      "name": "Disenchant",
+      "typeLine": "Instant",
+      "rulesText": "Destroy target artifact or enchantment.",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_56",
+      "owner": "player",
+      "name": "Thalia, Guardian of Thraben",
+      "typeLine": "Legendary Creature — Human Soldier",
+      "rulesText": "First strike\nNoncreature spells cost {1} more to cast.",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [
+        "First strike"
+      ],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_57",
+      "owner": "player",
+      "name": "Steel Overseer",
+      "typeLine": "Artifact Creature — Construct",
+      "rulesText": "{T}: Put a +1/+1 counter on each artifact creature you control.",
+      "manaCost": "{2}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_58",
+      "owner": "player",
+      "name": "Elvish Mystic",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_59",
+      "owner": "player",
+      "name": "Ornithopter",
+      "typeLine": "Artifact Creature — Thopter",
+      "rulesText": "Flying",
+      "manaCost": "{0}",
+      "cmc": 0,
+      "power": "0",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_60",
+      "owner": "player",
+      "name": "Wrath of God",
+      "typeLine": "Sorcery",
+      "rulesText": "Destroy all creatures. They can't be regenerated.",
+      "manaCost": "{2}{W}{W}",
+      "cmc": 4,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_61",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_62",
+      "owner": "player",
+      "name": "Swords to Plowshares",
+      "typeLine": "Instant",
+      "rulesText": "Exile target creature. Its controller gains life equal to its power.",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

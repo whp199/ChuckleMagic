@@ -28,6 +28,7 @@ import { ringLevel, isRingBearer } from './theRing';
 import { isInstructionParkKey } from './resumers';
 import { updateCityBlessing } from './ascend';
 import {settleLinkedControl} from './linkedControl';
+import { sweepControlAuras, controlAuraLost } from './controlAuras';
 import {observeGraveyardArrivals} from './graveyardArrivals';
 import {deathDestination,deathExileCard} from './deathDestination';
 import { canRegenerate, regenerateCard } from './regeneration';
@@ -542,6 +543,8 @@ export const runStateBasedActions = (state,ctx={}) => {
       if (!card.controlSourceId) return false;
       const stillInPlay = allOf(updated, 'Battlefield').some(c => c.instanceId === card.controlSourceId);
       if (!stillInPlay) return true;
+      // EDHREC cluster 241 — a control Aura that no longer enchants it.
+      if (controlAuraLost(updated, card)) return true;
       // 0.7.4 T3 — the "you control this creature" half of the condition:
       // presence in play is not enough — the SOURCE must still sit on the
       // same battlefield side as the permanent it took. If Mind Flayer is
@@ -572,6 +575,9 @@ export const runStateBasedActions = (state,ctx={}) => {
         ]
       };
     }
+    // EDHREC cluster 241 — the control Auras' static (engine/controlAuras.js),
+    // after the reverts so a permanent going home is free to be taken again.
+    updated = sweepControlAuras(updated, { lostAbilities: c => hasLostAllAbilities(computeStatics(updated), c) });
     // Announce zero-loyalty departures while their attachments and observers
     // are still known. Creature-only death observers filter the subject type.
     const beforeWalkers=updated;

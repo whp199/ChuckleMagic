@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.51.0: cluster 241 — control Auras
+(2026-10-02).** [The milestone](milestones/edhrec-control-auras-241.md):
+"You control enchanted creature / permanent / artifact / land / …" now
+takes the permanent (Control Magic, Mind Control, Treachery, Confiscate,
+Annex, Steal Artifact, a bestowed Hypnotic Siren) through a state-based
+sweep, linked to the Aura: it goes home when the Aura leaves, changes sides
+or stops enchanting it; the later of two Auras wins; another running
+control effect is left to end first; the practice AI aims a control Aura
+at an opponent's best permanent. 14,055 passing tests plus one expected
+failure across 798 files; the browser drive and a four-seat Practice game
+(116 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 242 (harmonize and mayhem).
+
 **Development checkpoint after 0.51.0: cluster 240 — gift, the remaining
 forms (2026-10-02).** [The milestone](milestones/edhrec-gift-240.md): "If
 the gift wasn't promised" sentences apply to unpromised casts (Nocturnal

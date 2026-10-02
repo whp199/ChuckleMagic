@@ -1,3 +1,4 @@
+import { isControlAuraLine } from './controlAuras';
 import { skipDrawStepClause } from './necropotenceShape';
 import { targetLifeClause } from './targetLifeShape';
 import { boastTwiceClause, boastDiscountClause } from './boastShape';
@@ -4303,6 +4304,8 @@ export const ownsStaticGrant = (card) => {
   if(printedLines(card).some(line=>OWN_CANT_ATTACK_RE.test(line.trim())||CAGE_ENTRY_RE.test(line.trim())||cantCastFromZonesOf(line)||freeCastStaticOf(line)||freeFirstEquipOf(line)))return true;
   if(printedLines(card).some(line=>powerBlockRestrictionOf(line)||sharedCreatureTypeAnthemOf(line)))return true;
   if(hasHauntedOneGrant(card.rulesText))return true;
+  // EDHREC cluster 241 — a control Aura's "You control enchanted …" (the SBA sweep, engine/controlAuras.js).
+  if(printedLines(card).some(isControlAuraLine))return true;
   if (staticClauses(card).some(namedActivationProhibitionServed)) return true;
   // EDHREC cluster 132 — the type locks, read by the stamp in computeStatics;
   // the cast limits, read by castForbiddenBySource and the block stamp.

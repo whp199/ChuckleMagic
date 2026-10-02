@@ -1149,6 +1149,8 @@ const classifyFaceAbilities = (card, engine) => {
     if ((a.effects || []).length === 1 && a.effects[0].kind === 'gift') return { text, served: true, by: 'gift' };
     // A bare keyword line is an ability, and rules.js hasKeyword runs it.
     if (isKeywordLine(a.raw)) return { text, served: true, by: 'keywords' };
+    // EDHREC cluster 241 — a control Aura's static, applied by the SBA sweep.
+    if (engine.controlAuras?.isControlAuraLine?.(a.raw)) return { text, served: true, by: 'controlAura' };
     if (engine.targeting?.protectionClauseServed(clauseCard(a))) return { text, served: true, by: 'protection' };
     if (engine.targeting?.wardClauseServed(clauseCard(a))) return { text, served: true, by: 'ward payment' };
     if(A.graveyardGrantOf?.(a.raw))return {text,served:true,by:'graveyard casting grant'};

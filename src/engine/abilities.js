@@ -161,6 +161,7 @@ import { candidatesFor as costCandidatesFor, activationConditionHolds } from './
 import { setManaRestrictionReaders } from './manaRestrictionReaders';
 import { isPlayerProtected, isLifeLocked, legalPlayerTargets } from './playerProtection';
 import { GIFT_RE, resolveGiftGates, isPermanentGiftCard, permanentGiftMutations } from './gift';
+import { isControlAuraLine } from './controlAuras';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
@@ -9743,6 +9744,9 @@ const classifyClause = (clause, card, index) => {
   // the graveyard (graveyardCastOptions), not an ability of the front face.
   if(/^disturb\s*[—-]?\s*(?:\{[^}]+\}\s*)+\.?$/i.test(clause))return {...base,kind:'property',property:'disturb',costs:[],effects:[],confidence:'exact'};
   if(splitSecondLine(clause))return {...base,kind:'static',keyword:'splitSecond',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 241 — a control Aura's "You control enchanted …": a
+  // layer-2 static applied by the SBA sweep (engine/controlAuras.js).
+  if(isControlAuraLine(clause))return {...base,kind:'static',property:'controlAura',costs:[],effects:[],confidence:'exact'};
   if(selfCostClauseServed(clause))return {...base,kind:'property',property:'selfCostReduction',costs:[],effects:[],confidence:'exact'};
   if(FRENZY_TIMING.test(clause)||COMBAT_CAST_TIMING.test(clause))return {...base,kind:'property',property:'castTiming',costs:[],effects:[],confidence:'exact'};
   if(frenzyShape(card)&&frenzyClause(clause))return {...base,kind:'spell',frenzy:true,costs:[],effects:[{kind:'frenzyPart'}],confidence:'exact'};

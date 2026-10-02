@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster239';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-239-243', fixtures: ['edhrec-hideaway-239', 'edhrec-gift-240'] });
+const t = await openTable({ scenario: 'keywords-239-243', fixtures: ['edhrec-hideaway-239', 'edhrec-gift-240', 'edhrec-control-auras-241'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickPermanent = id => t.cdp.evaluate(`const el=document.querySelector('[data-cm-card=${JSON.stringify(id)}] .mtg-card-container');if(!el)throw Error('no permanent');el.click();`);
 const pressText = async text => {
@@ -72,4 +72,21 @@ try {
   assert.ok(s.playerBattlefield.some(c => c.name === 'Scrapshooter'), 'Scrapshooter on the battlefield');
   assert.ok(s.aiGraveyard.some(c => c.name === 'Sol Ring'), 'the Sol Ring destroyed');
   console.log('PASS 240: Scrapshooter promises the AI a gift from the cast prompt; as it enters the AI draws and the promised destroy takes the Sol Ring.');
+
+  // 241 — Control Magic cast from the hand on the AI's Serra Angel: the Angel
+  // moves to the player's battlefield, enchanted and summoning sick; when the
+  // Aura is destroyed it goes home.
+  await t.load({ hand: ['Control Magic'], battlefield: Array(4).fill('Island'), library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Serra Angel'] } });
+  await t.act("cast('Control Magic')");
+  await t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(s.playerBattlefield.some(c=>c.name==='Serra Angel'))return true;
+    if(p?.kind==='targeting'||window.__chuckleFlags?.targeting){window.__chuckle.do.target('Serra Angel','ai');return false;}
+    if(s.priorityPlayer==='player'&&!p&&s.stack.length)window.__chuckle.do.pass();return false;`, 30000, 'the Angel taken');
+  await t.progress(`!s.stack.length&&!p`, 'Control Magic resolves');
+  s = await t.raw(); t.noFallback(s);
+  const taken = s.playerBattlefield.find(c => c.name === 'Serra Angel');
+  assert.ok(taken && taken.summoningSickness && s.playerBattlefield.find(c => c.name === 'Control Magic')?.attachedTo === taken.instanceId, 'the Angel is the player\'s, enchanted');
+  assert.ok(!s.aiBattlefield.some(c => c.name === 'Serra Angel'), 'not on the AI\'s battlefield');
+  await shot('241-control-magic');
+  console.log('PASS 241: Control Magic cast from the hand takes the AI\'s Serra Angel to the player\'s battlefield.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

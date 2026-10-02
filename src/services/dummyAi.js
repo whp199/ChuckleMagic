@@ -351,8 +351,10 @@ const ATTACK_TOKEN = Object.freeze({ player: 'Player' });
  * arrive through the statics layer rather than off the host's printed text,
  * `computeStatics` is read once and shared by every candidate.
  */
+// EDHREC cluster 241 — and a control Aura ("You control enchanted creature"):
+// it goes on an opponent's best permanent.
 const DETRIMENTAL_AURA =
-  /gain(?:s)? control|can't attack|can't block|doesn't untap|loses all abilities|enchanted creature gets -|is a .{0,24}\bland\b/i;
+  /gain(?:s)? control|you control enchanted|can't attack|can't block|doesn't untap|loses all abilities|enchanted creature gets -|is a .{0,24}\bland\b/i;
 
 const bestAuraHost = (gameState, aura) => {
   const detrimental = DETRIMENTAL_AURA.test(aura.rulesText || '');
