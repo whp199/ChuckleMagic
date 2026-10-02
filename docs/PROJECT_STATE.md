@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Release 0.55.0 — Clashes and Convergence (2026-10-02).** [The release
+notes](milestones/clashes-and-convergence-0550.md): clusters 254 (afterlife,
+surge and spectacle), 255 (converge and ingest), 256 (clash), 257 (escalate
+and tribute) and 258 (awaken). Validation: 14,237 passing tests plus one
+expected failure across 815 files. All six browser flows pass; every cluster's
+four-seat Practice game passed with zero stalls or validator refusals. Lint
+has no errors and one existing hook warning; build and included-precon checks
+pass. All four coverage comparisons have no card or ability regressions. The
+fixed top 1,000 has 989/1,000 executable buckets and 1,811/1,822 served rows;
+the top 3,000 has 2,678/3,000 and 5,267/5,907; the presets 546/553 and
+986/993; the supplied corpus 298/310 and 548/584. Publication status is in
+release/STATUS-0.55.0.md. Next: clusters 259–263 toward 0.56.0.
+
 **Development checkpoint after 0.54.0: cluster 258 — awaken
 (2026-10-02).** [The milestone](milestones/edhrec-awaken-258.md): awaken is
 an alternative cost (`engine/awaken.js`) offered while the caster controls

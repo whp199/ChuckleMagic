@@ -1,15 +1,14 @@
 # EDHREC gap audit
 
-The latest [0.54.0 audit](milestones/maps-and-manacles-0540.md)
-covers clusters 249–253: explore, bloodthirst, bolster and support, the Aura
-locks, bushido, flanking and renown, and exert, unleash and scavenge. The
-fixed top 1,000 has 1,811/1,822 served rows and 989/1,000 executable
-buckets; ten cards still have unserved rows. The historical inventory
-below is the cluster 148 checkpoint; use a fresh coverage report to select
-the next batch, 254–258. Of the whole-pool keyword survey, mutate, craft,
-cipher, living metal, splice, clash, awaken and converge remain; the other
-batches come from the top-3,000 and top-5,000 dead rows grouped by
-mechanism.
+The latest [0.55.0 audit](milestones/clashes-and-convergence-0550.md)
+covers clusters 254–258: afterlife, surge and spectacle, converge and
+ingest, clash, escalate and tribute, and awaken. The fixed top 1,000 has
+1,811/1,822 served rows and 989/1,000 executable buckets; ten cards still
+have unserved rows. The historical inventory below is the cluster 148
+checkpoint; use a fresh coverage report to select the next batch, 259–263.
+Of the whole-pool keyword survey, mutate, craft, cipher, living metal,
+splice and assist remain; the other batches come from the top-3,000 and
+top-5,000 dead rows grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

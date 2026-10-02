@@ -10,7 +10,14 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.54.0 — Maps and Manacles** brings explore and its Map tokens;
+Version **0.55.0 — Clashes and Convergence** brings afterlife, and surge
+and spectacle as ways to cast; converge's count of the colors spent, and
+ingest; clash, with its top-or-bottom choice; escalate's remaining forms and
+tribute's choice for an opponent; and awaken, which turns a land into a
+hasty Elemental creature
+([release notes](docs/milestones/clashes-and-convergence-0550.md)).
+
+Version 0.54.0 — Maps and Manacles brought explore and its Map tokens;
 bloodthirst, bolster and support; Pacifism and the other Auras that lock a
 creature down, now enforced; bushido, flanking and renown in combat; and
 exert, unleash and scavenge
@@ -51,9 +58,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.54.0 includes Commander rules clusters 109–253, the card menu, the
+Version 0.55.0 includes Commander rules clusters 109–258, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/maps-and-manacles-0540.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/clashes-and-convergence-0550.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
