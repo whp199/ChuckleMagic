@@ -166,6 +166,7 @@ import { mayhemCostOf, isMayhemLine, discardedThisTurn, mayhemLandPlayable } fro
 import { harmonizeCostOf } from './harmonize';
 import { isPrototypeLine } from './prototype';
 import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
+import { isProwlLine, isFreerunningLine } from './prowl';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
@@ -419,6 +420,8 @@ export const parseXDescriptor = (definition) => {
   // record, which carries the power as it was at payment), "the greatest
   // toughness among creatures you control" (Last March of the Ents),
   // "creature(s) you control with a +1/+1 counter on it" (Inspiring Call).
+  // EDHREC cluster 246 — Notorious Throng: "the damage dealt to your opponents this turn".
+  if (/^the damage dealt to your opponents this turn$/i.test(t)) return { kind: 'damageToOpponentsThisTurn' };
   if (/^the sacrificed creature['’]s power$/i.test(t)) return { kind: 'costPaid.sacrificedPower' };
   // EDHREC cluster 140 — its toughness (Momentous Fall) and mana value
   // (Sacrifice's mana), a creature's or an artifact's (Oswald Fiddlebender).
@@ -713,6 +716,11 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state?.spellsCastThisTurn ? (state.spellsCastThisTurn[controller]?.all || 0) : null;
     case 'costPaid.sacrificed':
       return costPaid ? (costPaid.sacrificed || []).length : null;
+    // EDHREC cluster 246 — every opponent's damage taken this turn, from any source.
+    case 'damageToOpponentsThisTurn': {
+      if (!state?.damageToPlayersThisTurn) return state ? 0 : null;
+      return opponentsOf(state, asSeat(controller, 'ai')).reduce((n, seat) => n + Math.max(0, Number(state.damageToPlayersThisTurn[seat]) || 0), 0);
+    }
     // EDHREC cluster 245 — the emerge sacrifice's record, carried by the
     // permanent the emerged spell became (Adipose Offspring).
     case 'emergeSacrificed': {
@@ -2873,6 +2881,13 @@ const EFFECT_TEMPLATES = [
     re: /^return this card from your graveyard to (your hand|the battlefield)( tapped)?\.?$/i,
     build: m => ({ kind: 'returnSelfFromGraveyard', destination: /hand/i.test(m[1]) ? 'hand' : 'battlefield', tapped: !!m[2] })
   },
+  // EDHREC cluster 246 — Auntie's Snitch: "…, if this card is in your
+  // graveyard, you may return this card to your hand." The listener is the
+  // card in its graveyard (events.js), so the intervening-if is the zone.
+  {
+    re: /^if this card is in your graveyard, (?:you may )?return this card to your hand\.?$/i,
+    build: () => ({ kind: 'returnSelfFromGraveyard', destination: 'hand', tapped: false })
+  },
   {
     re: /^return target (creature|permanent|artifact) card with mana value (\d+|X) or less from your graveyard to the battlefield(?:, where X is the amount of life you gained this turn)?\.?$/i,
     build: (m, raw) => m[2].toUpperCase() === 'X' && !/where X is the amount of life you gained this turn/i.test(raw)
@@ -4522,7 +4537,8 @@ const EFFECT_TEMPLATES = [
   { re: /^(?:you )?untap all attacking creatures\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacking' }) },
   // EDHREC cluster 167 — every player's (Intruder Alarm: "untap all creatures").
   { re: /^untap all (creatures|permanents|artifacts|lands)\.?$/i, build: (m) => ({ kind: 'untapAll', filter: m[1].toLowerCase(), everyone: true }) },
-  { re: /^(?:you )?untap all creatures that attacked this turn\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacked' }) },
+  // EDHREC cluster 246 — "… creatures you control that attacked this turn" (Overpowering Attack).
+  { re: /^(?:you )?untap all creatures (?:you control )?that attacked this turn\.?$/i, build: () => ({ kind: 'untapAll', filter: 'attacked' }) },
   { re: /^(?:you )?untap all other creatures you control\.?$/i, build: () => ({ kind: 'untapAll', filter: 'creatures', excludeSelf: true }) },
   { re: /^(?:you )?untap it and all ([A-Z][\w-]*) you control\.?$/i, build: (m) => ({ kind: 'untapAll', filter: 'subtype', subtype: m[1], includeSelf: true }) },
   // EDHREC cluster 61 — the additional combat phase (Aggravated Assault,
@@ -6799,6 +6815,9 @@ export const canCastFree = (card, state, controller) => {
  * 0.8.4 S18 — the words for a condition that did not hold, shared by the
  * emit-time log and the applier's live CONDITIONAL so the two cannot drift.
  */
+// EDHREC cluster 246 — the conditions read off the cast's own stamps.
+const CAST_STAMP_READS = new Set(['altKeywordPaid', 'emergePaid', 'altCostPaid', 'kicked', 'castFromExile', 'foretold', 'bargained', 'evidenceCollected']);
+
 export const conditionDescription = (condition) => {
   if (!condition) return 'condition';
   if (condition.kind === 'playerMost') return `that player has strictly more ${condition.metric === 'hand' ? 'cards in hand' : condition.metric} than each other player`;
@@ -6826,6 +6845,9 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'lifeOverStarting') return 'your life total is greater than your starting life total';
   if (condition.kind === 'altCostPaid') return `its ${condition.cost} cost was paid`;
   if (condition.kind === 'emergePaid') return "this creature's emerge cost was paid";
+  if (condition.kind === 'altKeywordPaid') return `its ${condition.keyword} cost was paid`;
+  if (condition.kind === 'creatureDiedThisTurn') return 'another creature died this turn';
+  if (condition.kind === 'yourMainPhase') return "it's your main phase";
   if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
   if (condition.kind === 'totalPower') return `total power ${condition.min}+`;
   // EDHREC cluster 239 — the hideaway payoffs' conditions.
@@ -6967,6 +6989,10 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'altCostPaid') return !!sourceCard?.pitched;
   // EDHREC cluster 245 — "if this creature's emerge cost was paid".
   if (condition.kind === 'emergePaid') return !!sourceCard?.emerged;
+  // EDHREC cluster 246 — prowl's and freerunning's riders, and the turn's deaths.
+  if (condition.kind === 'altKeywordPaid') return condition.keyword === 'prowl' ? !!sourceCard?.prowled : !!sourceCard?.freerun;
+  if (condition.kind === 'creatureDiedThisTurn') return (Number(state?.creaturesDiedThisTurn) || (state?.creatureDiedThisTurn ? 1 : 0)) > 0;
+  if (condition.kind === 'yourMainPhase') return !!state && state.activePlayer === asSeat(controller, 'ai') && ['main1', 'main2'].includes(String(state.currentPhase || '').toLowerCase());
   if (condition.kind === 'lifeLost') {
     const lost = state?.lifeLostThisTurn;
     // No tracker in the state (a pure parse, the coverage probe) is unknowable,
@@ -7509,6 +7535,29 @@ const parseSentence = (sentence, depth = 0) => {
   }
   // EDHREC cluster 161 — and "if it was cast" (Wedding Ring: cast by anyone,
   // the same stamp).
+  // EDHREC cluster 246 — "If this spell's prowl cost was paid, …" (Notorious
+  // Throng, Morsel Theft), "if its prowl cost was paid, …" (Latchkey
+  // Faerie's entry), and freerunning's: the cast's stamp (engine/prowl.js).
+  const keywordPaid = sentence.match(/^if (?:this spell['’]s|its) (prowl|freerunning) cost was paid,\s*(.+)$/i);
+  if (keywordPaid) {
+    const then = parseSentence(deconjugate(keywordPaid[2].trim()), depth + 1);
+    if (!then.length || then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'conditional', condition: { kind: 'altKeywordPaid', keyword: keywordPaid[1].toLowerCase() }, then, raw: sentence }];
+  }
+  // EDHREC cluster 246 — "If another creature died this turn, draw a card."
+  // (Chain Assassination): read before its own destroy lands, so any death
+  // already this turn is another creature's.
+  const otherDied = sentence.match(/^if another creature died this turn,\s*(.+)$/i);
+  if (otherDied) {
+    const then = parseSentence(deconjugate(otherDied[1].trim()), depth + 1);
+    if (!then.length || then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'conditional', condition: { kind: 'creatureDiedThisTurn' }, then, raw: sentence }];
+  }
+  // EDHREC cluster 246 — Overpowering Attack: "If it's your main phase, there
+  // is an additional combat phase after this phase, followed by an
+  // additional main phase."
+  if (/^if it['’]s your main phase, there is an additional combat phase after this phase, followed by an additional main phase\.?$/i.test(sentence))
+    return [{ kind: 'conditional', condition: { kind: 'yourMainPhase' }, then: [{ kind: 'extraCombat', after: 'mainPhase', main: true }], raw: sentence }];
   const castSelf = sentence.match(/^if (?:you cast it|it was cast),\s*(.+)$/i);
   if (castSelf) {
     const then = parseSentence(deconjugate(castSelf[1].trim()), depth + 1);
@@ -8040,6 +8089,12 @@ const splitSearchAtomOf = (text) => {
   const gifts = /^search your library for up to four cards with different names and reveal them\. Target opponent chooses two of those cards\. Put the chosen cards into your graveyard and the rest into your hand\. Then shuffle\.?$/i.exec(t);
   if (gifts) return { kind: 'splitSearch', count: 4, upTo: true, differentNames: true, filter: { any: true }, reveal: true,
     chooser: 'targetOpponent', chosenCount: 2, chosenTo: 'graveyard', restTo: 'hand', raw: t };
+  // EDHREC cluster 246 — Viewpoint Synchronization: "Search your library for
+  // up to three basic land cards and reveal them. Put two of them onto the
+  // battlefield tapped and the other into your hand, then shuffle."
+  const lands = /^search your library for up to (two|three) basic land cards and reveal them\. Put (one|two) of them onto the battlefield tapped and the other into your hand, then shuffle\.?$/i.exec(t);
+  if (lands && toCount(lands[2]) === toCount(lands[1]) - 1) return { kind: 'splitSearch', count: toCount(lands[1]), upTo: true, filter: { types: ['land'], basicOnly: true }, reveal: true,
+    chooser: 'you', chosenCount: toCount(lands[2]), chosenTo: 'battlefield', chosenTapped: true, restTo: 'hand', raw: t };
   const oriq = /^search your library for a card, put it into your graveyard, then shuffle\. If it's an instant or sorcery card, put a \+1\/\+1 counter on this creature\.?$/i.exec(t);
   if (oriq) return { kind: 'splitSearch', count: 1, upTo: false, filter: { any: true }, reveal: false, chooser: null,
     restTo: 'graveyard', foundRider: { types: ['instant', 'sorcery'], counterType: '+1/+1' }, raw: t };
@@ -9825,6 +9880,10 @@ const classifyClause = (clause, card, index) => {
   // cast paths, not an ability of the card.
   if(isEmergeLine(clause))return {...base,kind:'property',property:'emerge',costs:[],effects:[],confidence:'exact'};
   if(isEmergeGrantLine(clause))return {...base,kind:'property',property:'emergeGrant',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 246 — "Prowl {cost}" and "Freerunning {cost}"
+  // (engine/prowl.js): ways to cast, offered while their combat condition holds.
+  if(isProwlLine(clause))return {...base,kind:'property',property:'prowl',costs:[],effects:[],confidence:'exact'};
+  if(isFreerunningLine(clause))return {...base,kind:'property',property:'freerunning',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 242 — "Mayhem {cost}": a graveyard cast on the turn it was
   // discarded (graveyardCastOptions), the flashback shape; a land's bare
   // "Mayhem" is a graveyard land play (engine/mayhem.js).
@@ -9905,7 +9964,11 @@ const classifyClause = (clause, card, index) => {
   if (/^\{[WUBRG]\/P\} can be paid with either \{[WUBRG]\} or 2 life\.?$/i.test(clause)) {
     return { ...base, kind: 'property', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
-  if (ALT_COST_RE.test(clause)) {
+  // EDHREC cluster 246 — a TRIGGER whose rider pays for other spells
+  // ("Whenever Gwenom attacks, … If you cast a spell this way, pay life equal
+  // to its mana value rather than pay its mana cost") is not a way to cast
+  // this card: it was filed here, and so never read as the trigger it is.
+  if (ALT_COST_RE.test(clause) && !/^(?:when|whenever|at the beginning)\b/i.test(clause.trim())) {
     const free = clause.match(FREE_CAST_RE);
     const pitch = free ? null : parsePitchCost(clause);
     return {
@@ -15669,7 +15732,10 @@ export const toMutations = (ability, ctx = {}) => {
         // applier as a CONDITIONAL it evaluates live, with the consequence
         // computed now (the consequence itself reads nothing the mint
         // changes). Every other conditional stays as it was — read here.
-        if (idx > 0 && effects.slice(0, idx).some(a => MINT_ATOM_KINDS.includes(a.kind))) {
+        // EDHREC cluster 246 — a condition on how the spell was cast (Notorious
+        // Throng's prowl after its tokens) is the cast's stamp, read now: the
+        // live re-read would look for the spell after it has left the stack.
+        if (idx > 0 && effects.slice(0, idx).some(a => MINT_ATOM_KINDS.includes(a.kind)) && !CAST_STAMP_READS.has(e.condition?.kind)) {
           const thenMuts = toMutations({ effects: e.then || [] }, ctx);
           if (thenMuts.length > 0) {
             out.push({

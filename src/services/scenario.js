@@ -157,6 +157,7 @@ import { imprintHandKey } from '../engine/imprint';
 import {archiveKey} from '../engine/sacrificeArchiveShape';
 import {classLevelOf,isClass,migrateClassCard} from '../engine/classLevels';
 import {abilityLossKey} from '../engine/grantedTriggers';
+import {combatHitFacts} from '../engine/prowl';
 
 const COPY_CHARACTERISTICS = ['name', 'typeLine', 'manaCost', 'cmc', 'power', 'toughness', 'loyalty', 'rulesText', 'keywords', 'color', 'colors', 'copyAddedAbilities', 'cardFaces', 'layout'];
 const copyCharacteristics = card => Object.fromEntries(COPY_CHARACTERISTICS.filter(k => card[k] !== undefined).map(k => [k, card[k]]));
@@ -811,9 +812,11 @@ export const loadScenario = async (spec) => {
     .map(g=>({seat:g.seat,scope:typeof g.scope==='string'?g.scope:'spells',source:g.source||null}));
   if(spec.blockChooser&&sides.includes(spec.blockChooser.controller))state.blockChooser={controller:spec.blockChooser.controller,
     sourceName:spec.blockChooser.sourceName||"Berserker's Frenzy",untilTurn:turnOrdinal(state)};
-  const damageRecords=allOf(state,'Battlefield').flatMap(card=>(card.scenarioCombatDamage||[]).map(hit=>({
-    sourceId:card.instanceId,enteredAt:card.enteredAt,defender:hit.defender,amount:hit.amount
-  })));
+  const damageRecords=sides.flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).flatMap(card=>(card.scenarioCombatDamage||[]).map(hit=>({
+    sourceId:card.instanceId,enteredAt:card.enteredAt,defender:hit.defender,amount:hit.amount,
+    // EDHREC cluster 246 — the ledger's facts about the source (engine/prowl.js).
+    ...combatHitFacts(card,side)
+  }))));
   if(damageRecords.length)state.combatPlayerDamageThisTurn=damageRecords;
   sides.forEach(side=>{state[zoneKey(side,'Battlefield')]=state[zoneKey(side,'Battlefield')].map(card=>{
     if(!card.scenarioCombatDamage)return card;const next={...card};delete next.scenarioCombatDamage;return next;

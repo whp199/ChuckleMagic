@@ -857,9 +857,13 @@ const combatDamageWatches = (listener, subject, sameSide) => {
       if (!hasKeyword(subject, withKeyword[1])) return false;
       noun = noun.slice(0, withKeyword.index).trim();
     }
-    const words = noun.split(/\s+/).filter(w =>
-      w && !['creature', 'creatures', 'permanent', 'permanents', 'source', 'sources'].includes(w));
-    return words.every(w => new RegExp(`\\b${escapeRe(w.replace(/s$/, ''))}s?\\b`, 'i').test(subjectTypes));
+    // EDHREC cluster 246 — "a Goblin or Rogue you control" (Auntie's Snitch):
+    // either noun will do.
+    return noun.split(/\s+or\s+/).some(alternative => {
+      const words = alternative.split(/\s+/).filter(w =>
+        w && !['creature', 'creatures', 'permanent', 'permanents', 'source', 'sources'].includes(w));
+      return words.every(w => new RegExp(`\\b${escapeRe(w.replace(/s$/, ''))}s?\\b`, 'i').test(subjectTypes));
+    });
   });
 };
 

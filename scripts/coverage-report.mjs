@@ -72,7 +72,9 @@ const PROBE_TARGET = '__probe_target__';
 // synthesizes a target: the question is "would this emit once the GAME
 // hands it what it needs".
 const probeStateFor = (ability, baseState, source = null) => {
-  if (ability.activationZone === 'graveyard' && source) baseState = {
+  // EDHREC cluster 246 — and a trigger that returns its card from the
+  // graveyard (Auntie's Snitch), which listens from there (events.js).
+  if ((ability.activationZone === 'graveyard' || (ability.kind === 'triggered' && (ability.effects || []).some(e => e.kind === 'returnSelfFromGraveyard'))) && source) baseState = {
     ...baseState, playerGraveyard: [...baseState.playerGraveyard, source]
   };
   // EDHREC cluster 119 — Station charges the permanent it was activated on,
@@ -899,7 +901,9 @@ const classify = (card, engine) => {
   const graveRoute = a => a.kind === 'activated' && a.activationZone === 'graveyard' &&
     ((a.keyword === 'mayhem' && engine.mayhem?.mayhemCostOf?.(card) != null) ||
      (a.keyword === 'harmonize' && (engine.abilities.graveyardCastOptions?.(card) || []).some(o => o.id === 'printed-harmonize')));
-  const meaningful = abilities.filter(a => !isKeywordLine(a.raw) && !graveRoute(a) && !(a.kind === 'property' && ['cascadeGrant', 'firstExileCascade'].includes(a.property)));
+  // EDHREC cluster 246 — and every other way to cast the card (a vanilla
+  // creature with prowl or freerunning is its keyword line and its body).
+  const meaningful = abilities.filter(a => !isKeywordLine(a.raw) && !graveRoute(a) && !castWays(a));
   if (meaningful.length === 0) return { bucket: 'keywords', executable: true };
 
   return { bucket: 'silent', executable: false, blockers: unparsedRaws(abilities) };

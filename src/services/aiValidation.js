@@ -44,6 +44,7 @@ import { canPlayLandsFromGraveyard, canPlayLandsFromTop } from './triggers';
 import { mayhemLandPlayable } from '../engine/mayhem';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
 import { emergeOf, emergeCandidates } from '../engine/emerge';
+import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import {
   seatsOf, zoneKey, asSeat, isSeatId, isEliminated, liveSeats, opponentsOf, allOf, findPermanent, labelFor
 } from '../engine/seats';
@@ -451,6 +452,16 @@ export const validateAiAction = (state, action) => {
         card = { ...card, emerged: true };
         if (!emergeCandidates(card, state, 'ai', emerge).length)
           return { ok: false, reason: `CAST_SPELL: "${card.name}" emerges by sacrificing ${emerge.from === 'artifact' ? 'an artifact' : 'a creature'} you control, and you control none.`, action };
+      }
+      // EDHREC cluster 246 — prowl and freerunning, while the turn's combat damage allows them.
+      if (action.prowled || action.freerunning) {
+        const keyword = action.prowled ? 'prowl' : 'freerunning';
+        if (!(action.prowled ? prowlCostOf(card) : freerunningCostOf(card))) return { ok: false, reason: `CAST_SPELL: "${card.name}" has no ${keyword} cost.`, action };
+        if (action.dashed || action.blitzed || action.warped || action.evoked || action.pitched || action.prototyped || action.emerged || action.faceDown || action.bestow || action.impended || action.isOverloaded || (action.prowled && action.freerunning))
+          return { ok: false, reason: 'CAST_SPELL: alternative casting costs cannot be combined.', action };
+        if (!(action.prowled ? prowlAvailable(card, state, 'ai') : freerunningAvailable(card, state, 'ai')))
+          return { ok: false, reason: `CAST_SPELL: "${card.name}"'s ${keyword} cost is available only after you dealt combat damage to a player this turn with ${action.prowled ? 'a creature sharing one of its creature types' : 'an Assassin or a commander'}.`, action };
+        card = { ...card, ...(action.prowled ? { prowled: true } : { freerun: true }) };
       }
       if (!groupedTargetSelection(state,card,'ai',action.targetGroups)) return {ok:false,action,reason:'CAST_SPELL: provide targetGroups [{group: zero-based printed category, targetId: graveyard card id}]; each category is optional and may occur once.'};
       const zoneSpec=compiledSpellTargetSpec(card);

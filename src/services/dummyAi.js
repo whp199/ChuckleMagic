@@ -219,6 +219,7 @@ import { ownerOf } from '../engine/ownership';
 import { giftOf, giftRecipients, isPermanentGiftCard } from '../engine/gift';
 import { prototypeOf, prototypeCard } from '../engine/prototype';
 import { emergeOf, emergeCostOf, bestEmergeSacrifice } from '../engine/emerge';
+import { prowlCostOf, freerunningCostOf, prowlAvailable, freerunningAvailable } from '../engine/prowl';
 import { attackersAimedAt, attackOptionsFor, defenderOf } from '../engine/attackers';
 // EDHREC cluster 114 — each castable half of a split card is its own candidate.
 import { castableFaces, faceForCast } from '../engine/castFaces';
@@ -279,7 +280,7 @@ export const survivorWipeWorth = (state, atom, seat = 'ai') => {
     }
   return { mine, theirs };
 };
-const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}) });
+const giftChoiceOf = (card) => ({ ...(card?.castFaceDown ? { faceDown: true } : {}), ...(card?.giftPromised !== undefined ? { giftPromised: card.giftPromised } : {}), ...(card?.dashed ? { dashed: true } : {}), ...(card?.blitzed ? { blitzed: true } : {}), ...(card?.warped ? { warped: true } : {}), ...(card?.pitched ? { pitched: true } : {}), ...(card?.prototyped === true ? { prototyped: true } : {}), ...(card?.emerged ? { emerged: true } : {}), ...(card?.prowled ? { prowled: true } : {}), ...(card?.freerun ? { freerunning: true } : {}) });
 export const aiGiftPromise = (state, card) => {
   const recipients = giftRecipients(state, 'ai');
   if (!recipients.length) return false;
@@ -1127,6 +1128,15 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       // printed-cost cast: the sacrifice's mana value comes off in the plan.
       .flatMap(entry => !resolutionCardId && !entry.card.dashed && !entry.card.warped && !entry.card.prototyped && !entry.card.castPermission?.free && emergeOf(entry.card, gameState, 'ai')
         ? [entry, { card: { ...entry.card, emerged: true }, cost: effectiveCost(entry.card, emergeCostOf(entry.card, gameState, 'ai'), gameState, 'ai') }] : [entry])
+      // EDHREC cluster 246 — prowl and freerunning, while the turn's combat
+      // damage allows them: the same card, usually for less, its riders on top.
+      .flatMap(entry => {
+        if (resolutionCardId || entry.card.dashed || entry.card.warped || entry.card.prototyped || entry.card.emerged || entry.card.castPermission?.free) return [entry];
+        const extra = [];
+        if (prowlAvailable(entry.card, gameState, 'ai')) extra.push({ card: { ...entry.card, prowled: true }, cost: effectiveCost(entry.card, parseManaCost(prowlCostOf(entry.card)), gameState, 'ai') });
+        if (freerunningAvailable(entry.card, gameState, 'ai')) extra.push({ card: { ...entry.card, freerun: true }, cost: effectiveCost(entry.card, parseManaCost(freerunningCostOf(entry.card)), gameState, 'ai') });
+        return [entry, ...extra];
+      })
       // EDHREC cluster 218 — blitz: a second candidate on the seat's own
       // precombat main, tried after every printed-cost cast (the sort below):
       // a hasty attacker that draws a card when it is sacrificed.

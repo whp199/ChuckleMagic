@@ -22,6 +22,7 @@ import {defenderOf} from './attackers';
 import {applyMutations} from './mutations';
 import {toMutations} from './abilities';
 import {propagateBandBlocks} from './banding';
+import {combatHitFacts} from './prowl';
 
 registerResumer('combatPreventionOrder',(request,ctx)=>({decide:()=>0,settle:(state,answers)=>{
   const {options,choice}=request.payload,selected=choice.effects[answers.at(-1)?.answer];
@@ -116,8 +117,13 @@ export const applyCombatDamageBatch = (batch, ctx = {}) => {
     return applyMutations(observed,[...tokens,{type:'FINISH_COMBAT_PREVENTION'}],observed.activePlayer,deferred);
   }
   const { tokensData } = ctx;
+  // EDHREC cluster 246 — each hit also says who controlled the source and
+  // what it was as it dealt the damage (prowl's creature types, freerunning's
+  // Assassin or commander).
+  const hitStatics=batch.playerDamageByAttacker.some(hit=>hit.amount>0)?computeStatics(batch.beforeBattlefieldState||batch.state):null;
   const recorded={...batch.state,combatPlayerDamageThisTurn:[...(batch.state.combatPlayerDamageThisTurn||[]),
-    ...batch.playerDamageByAttacker.filter(hit=>hit.amount>0).map(({attacker,defenderSeat,amount})=>({sourceId:attacker.instanceId,enteredAt:attacker.enteredAt,defender:defenderSeat,amount}))]};
+    ...batch.playerDamageByAttacker.filter(hit=>hit.amount>0).map(({attacker,attackerSeat,defenderSeat,amount})=>({sourceId:attacker.instanceId,enteredAt:attacker.enteredAt,defender:defenderSeat,amount,
+      ...combatHitFacts(attacker,attackerSeat,hitStatics)}))]};
   let next = emitDamageEvents(observeGraveyardArrivals(batch.beforeBattlefieldState||batch.state,recorded), batch.damageHits, { ...ctx,tokensData, beforeBattlefieldState:batch.beforeBattlefieldState,eventBattlefieldState:batch.beforeBattlefieldState });
   // All damage in this step happens together, causing one life-loss event
   // for each player. Separate first-strike and regular steps stay separate.

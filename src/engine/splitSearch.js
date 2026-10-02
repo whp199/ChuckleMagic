@@ -38,7 +38,8 @@ export const SPLIT_SEARCH_KEY = 'splitSearch';
 
 const sourceOf = item => item.card?.originalCard || item.card;
 const byCost = (a, b) => (Number(b.cmc) || 0) - (Number(a.cmc) || 0);
-const zoneWord = z => (z === 'hand' ? 'hand' : 'graveyard');
+// EDHREC cluster 246 — and the battlefield (Viewpoint Synchronization's two lands, tapped).
+const zoneWord = z => (z === 'hand' ? 'hand' : z === 'battlefield' ? 'battlefield' : 'graveyard');
 
 /** The library cards the search may find. */
 const legalFinds = (state, seat, atom) => (state[zoneKey(seat, 'Library')] || []).filter(c => matchesSearchFilter(c, atom.filter));
@@ -86,7 +87,7 @@ const settleAll = (state, item, p, ctx) => {
   const chosen = new Set(p.chosenIds || []);
   const muts = [{ type: 'LIBRARY_SEARCHED', controller: seat }];
   const dest = c => (atom.chooser && chosen.has(c.instanceId) ? atom.chosenTo : atom.restTo);
-  found.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: dest(c), controller: seat }));
+  found.forEach(c => muts.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: dest(c), controller: seat, ...(dest(c) === 'battlefield' && atom.chosenTapped ? { tapped: true } : {}) }));
   // Oriq Loremage's rider, read off the card it found.
   if (atom.foundRider && found.some(c => atom.foundRider.types.some(t => new RegExp(`\\b${t}\\b`, 'i').test(c.typeLine || '')))) {
     const home = (state[zoneKey(seat, 'Battlefield')] || []).find(c => c.instanceId === source.instanceId && (c.enteredAt ?? null) === (source.enteredAt ?? null));
@@ -94,11 +95,12 @@ const settleAll = (state, item, p, ctx) => {
   }
   muts.push({ type: 'SHUFFLE_LIBRARY', controller: seat });
   const named = cards => cards.map(c => `"${c.name}"`).join(', ');
-  const toHand = found.filter(c => dest(c) === 'hand'), toGrave = found.filter(c => dest(c) !== 'hand');
+  const toHand = found.filter(c => dest(c) === 'hand'), toGrave = found.filter(c => dest(c) === 'graveyard'), toField = found.filter(c => dest(c) === 'battlefield');
   const handPart = toHand.length ? (atom.reveal ? `${named(toHand)} into their hand` : `${toHand.length === 1 ? 'a card' : `${toHand.length} cards`} into their hand`) : '';
   const gravePart = toGrave.length ? `${named(toGrave)} into their graveyard` : '';
+  const fieldPart = toField.length ? `${named(toField)} onto the battlefield${atom.chosenTapped ? ' tapped' : ''}` : '';
   const line = found.length
-    ? `[Search] "${source.name}": ${labelFor(seat)}${atom.reveal ? ` reveals ${named(found)} and` : ''} puts ${[handPart, gravePart].filter(Boolean).join(' and ')}.`
+    ? `[Search] "${source.name}": ${labelFor(seat)}${atom.reveal ? ` reveals ${named(found)} and` : ''} puts ${[fieldPart, handPart, gravePart].filter(Boolean).join(' and ')}.`
     : `[Search] "${source.name}": ${labelFor(seat)} finds nothing.`;
   return finish(applyMutations({ ...state, logHistory: [...state.logHistory, line] }, muts, seat, { ...ctx, resolvingCard: null }), item, ctx);
 };
@@ -120,7 +122,9 @@ const chooseStage = (state, item, p, ctx) => {
   if (seatIsHuman(state, chooser)) {
     return { ...state, pendingResolutionChoice: ask(item, { ...p, stage: 'choose' }, chooser, {
       cards: found, min: k, max: k,
-      prompt: `"${sourceOf(item).name}": choose ${k === 1 ? 'the card' : `${k} cards`} to put into ${chooser === item.controller ? 'your' : `${labelFor(item.controller)}'s`} ${zoneWord(atom.chosenTo)} — the rest go to the ${zoneWord(atom.restTo)}.` }) };
+      prompt: atom.chosenTo === 'battlefield'
+        ? `"${sourceOf(item).name}": choose ${k === 1 ? 'the card' : `${k} cards`} to put onto the battlefield${atom.chosenTapped ? ' tapped' : ''} — the rest go to your ${zoneWord(atom.restTo)}.`
+        : `"${sourceOf(item).name}": choose ${k === 1 ? 'the card' : `${k} cards`} to put into ${chooser === item.controller ? 'your' : `${labelFor(item.controller)}'s`} ${zoneWord(atom.chosenTo)} — the rest go to the ${zoneWord(atom.restTo)}.` }) };
   }
   const chosenIds = aiChosen(found, atom).map(c => c.instanceId);
   return settleAll(state, item, { ...p, chosenIds }, ctx);

@@ -5,6 +5,22 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.52.0: cluster 246 — prowl and
+freerunning (2026-10-02).** [The milestone](milestones/edhrec-prowl-freerunning-246.md):
+the turn's combat-damage ledger records each hit's controller, creature
+types and commander flag; prowl (a source sharing the spell's creature
+types) and freerunning (an Assassin or a commander) are alternative costs
+asked while that damage allows them, and their stamps drive the riders
+(Latchkey Faerie's draw, Notorious Throng's extra turn). Also served:
+Throng's damage-sized tokens, Chain Assassination's death check, Overpowering
+Attack's untap and main-phase combat, Viewpoint Synchronization's land split
+and Auntie's Snitch's graveyard return ("a Goblin or Rogue" watches either).
+A trigger paying for other spells is no longer misfiled as a way to cast
+(Gwenom). 16 of the 22 cards execute (4 before). 14,102 passing tests plus
+one expected failure across 803 files; the browser drive and a four-seat
+Practice game (185 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions (top 3,000 2,666 → 2,667). Next: cluster 247.
+
 **Development checkpoint after 0.52.0: cluster 245 — emerge
 (2026-10-02).** [The milestone](milestones/edhrec-emerge-245.md): emerge
 (and Crabomination's from-artifact, and Herigast's grant) is an alternative
