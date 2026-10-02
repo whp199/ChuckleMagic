@@ -266,6 +266,8 @@ const PROBE_EVENT_PAYLOADS = {
   combatDamageToPlayer: { damage: 3, defender: 'ai' },
   countersPlaced: { amount: 3, counterType: '+1/+1', total: 3, by: 'player' },
   playerAttack: { attackerCount: 3, defender: 'ai' },
+  // EDHREC cluster 239 — an attack declaration's attackers ("create that many", Rabble Rousing).
+  attackDeclared: { attackerCount: 3, defender: 'ai', attacks: [1, 2, 3].map(i => ({ cardId: `probe_attacker_${i}`, defender: 'ai', subtypes: [], power: 2 })) },
   // EDHREC cluster 163 — a cast event always carries its spell's stack id
   // ("counter that spell", Jin-Gitaxias; Boromir).
   cast: { stackInstanceId: 'probe_cast_spell' }

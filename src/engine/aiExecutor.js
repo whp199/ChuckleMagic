@@ -775,6 +775,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
         delete castCard.castPermission; delete castCard.zoneChoiceMade;
     // EDHREC cluster 212 — a foretold card is cast face up (a face-down SPELL keeps its front hidden).
     if (!castCard.faceDownFront) delete castCard.faceDown;
+    // EDHREC cluster 239 — a hidden-away card is face up once cast.
+    delete castCard.hideawayOf; delete castCard.hiddenBy;
     // EDHREC cluster 212 — "if this spell was cast from exile / was foretold".
     delete castCard.castFromExile; delete castCard.foretold;
     // EDHREC cluster 214 — the buyback paid for this cast rides the spell.

@@ -167,6 +167,7 @@ import {resolveSacrificeReturn} from './sacrificeReturnResolution';
 import { rankForAi } from './cardPick';
 import { spellManaValue } from './delayedMana';
 import { beginCascadeResolution, beginExiledResolutionCast, beginHandResolutionCast, beginGraveyardResolutionCast, finishResolutionCast } from './resolutionCast';
+import { hiddenAwayCard, hideawayLog, hiddenCardsOf } from './hideaway';
 import { handResolutionCastShape, soleOpponentNonlandCast, soleSacrificeGain, stackedEffectRequired, optionalLootShape, soleConnive, keepSacrificeRiderShape, isTransformRider, subjectBackReference } from './abilities';
 import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
@@ -422,9 +423,11 @@ const resolveLookPick = (state, shape, side, sourceName) => {
     // two different people, which is exactly why `castableFromExile` scans both
     // piles rather than inferring one from the controller.
     const exKey = shape.grantPermission ? L.exile : zoneKey(side, 'Exile');
+    // EDHREC cluster 239 — face down now (engine/hideaway.js): the log never
+    // names the hidden card, and only its hider may look at it.
     logs.push(shape.grantPermission
       ? `${Z.label} exiles "${pick.name}" from ${L.label}'s library and may cast it for as long as it remains exiled; the rest go to the bottom in a random order.`
-      : `${Z.label} hides "${pick.name}" away in exile; the rest go to the bottom in a random order.`);
+      : hideawayLog(Z.label, sourceName));
     return {
       ...next,
       [exKey]: [...(next[exKey] || []), shape.grantPermission
@@ -432,7 +435,7 @@ const resolveLookPick = (state, shape, side, sourceName) => {
         // payoff's key, and a card wearing both would answer a
         // GRANT_HIDEAWAY_CAST it was never hidden by.
         ? { ...pick, castPermission: shape.grantPermission }
-        : { ...pick, hideawayOf: shape.sourceId || null }],
+        : hiddenAwayCard(pick, shape.sourceId || null, side)],
       logHistory: logs
     };
   }
@@ -3155,6 +3158,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       subject: item.triggerContext?.subject || null, subjectController: item.triggerContext?.subjectController || null }) : [];
     const next = pre.length ? applyMutations(state, pre, controller, punisherDeferred(ctx)) : state;
     return resolvePunisher(next, item, punisher.atom, ctx);
+  }
+  // EDHREC cluster 239 — Smuggler's Buggy: the card it hid away is CAST while
+  // this trigger resolves (a land cannot be cast); "if you do", the Vehicle
+  // returns to its owner's hand (finishResolutionCast's `ifCastReturn`).
+  const hiddenCast = (card.isTrigger || card.isAbility) && (card.ability?.effects || []).length === 1 && card.ability.effects[0].kind === 'castHidden'
+    ? card.ability.effects[0] : null;
+  if (hiddenCast) {
+    const source = card.originalCard || card;
+    const hidden = hiddenCardsOf(state, source.instanceId).at(-1);
+    let next = beginExiledResolutionCast(state, item, hidden && !/\bland\b/i.test(hidden.typeLine || '') ? [hidden] : []);
+    if (next.pendingResolutionCast && hiddenCast.returnSource) next = { ...next, pendingResolutionCast: { ...next.pendingResolutionCast, ifCastReturn: source.instanceId } };
+    return { handled: true, state: next.pendingResolutionCast && seatIsAi(next, controller) ? resolveAutomaticCastChoice(next, ctx) : next };
   }
   if (card.isTrigger && card.rebound) {
     const candidate = reboundCard(state, card.rebound);

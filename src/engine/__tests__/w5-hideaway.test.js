@@ -103,7 +103,10 @@ describe('W5 — the AI actually hides a card away', () => {
     expect(res.state.aiExile[0].hideawayOf).toBe('w5_ct');
     // five looked at, one exiled, four back on the bottom
     expect(res.state.aiLibrary).toHaveLength(8);
-    expect(res.state.logHistory.join('\n')).toMatch(/hides "[^"]+" away in exile/);
+    // EDHREC cluster 239 — face down now: the line never names the hidden card.
+    expect(res.state.logHistory.join('\n')).toMatch(/hides a card away face down/);
+    expect(res.state.logHistory.join('\n')).not.toContain(`"${res.state.aiExile[0].name}"`);
+    expect(res.state.aiExile[0]).toMatchObject({ faceDown: true, hiddenBy: 'ai' });
   });
 
   it('the hidden card is NOT castable yet — no permission is stamped', async () => {

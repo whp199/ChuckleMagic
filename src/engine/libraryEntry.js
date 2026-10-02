@@ -1,3 +1,4 @@
+import { hiddenAwayCard } from './hideaway';
 import {applyMutations, enterBattlefieldBatch, prepareBattlefieldBatch} from './mutations';
 import {auraEntryHostRefs} from './auraEntry';
 import {registerEntryTransaction, parkEntryTransaction, parkEntryCloneTransaction, entryTransactionContext} from './entryTransactions';
@@ -93,7 +94,7 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   }
   for (const card of assignments.exile || []) {
     const key = zoneKey(request.grantPermission ? request.libraryOwner : controller, 'Exile');
-    next[key] = [...(next[key] || []), request.grantPermission ? {...card, castPermission: request.grantPermission} : {...card, hideawayOf: request.hideawayOf || null}];
+    next[key] = [...(next[key] || []), request.grantPermission ? {...card, castPermission: request.grantPermission} : hiddenAwayCard(card, request.hideawayOf || null, controller)];
   }
   const revealed = assignments.reveal || [];
   if (revealed.length === 2) {

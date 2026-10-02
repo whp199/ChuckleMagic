@@ -158,7 +158,9 @@ const fourSeatState = () => ({
     // EDHREC cluster 182 — the seats stripping hexproof this turn (Arcane Lighthouse).
     hexproofStrippedBy: ['ai2', 'player'],
     // EDHREC cluster 185 — whose land a Manabarbs trigger saw tapped.
-    tappedSubjectController: 'ai3'
+    tappedSubjectController: 'ai3',
+    // EDHREC cluster 239 — the seat that hid a card away.
+    hiddenBy: 'ai2'
   }],
   pendingCardPick: {
     type: 'cardPick', zone: 'ai2Graveyard', zones: ['ai2Graveyard', 'aiGraveyard'], candidateIds: ['ai2_g1', 'ai_g1'],

@@ -623,6 +623,14 @@ export const loadScenario = async (spec) => {
         state[key][index]={...state[key][index],castPermission:{sharedSource:live?sharedExileKey(source):generateInstanceId('expired_shared_exile'),
           sourceName:shared.name,includeLands:true,anyColor:true,exileId:generateInstanceId('shared_exile')}};
       }
+      // EDHREC cluster 239 — a card hidden away by a hideaway permanent, re-keyed to the new id.
+      const hide=entryMods(entry).hideawaySource;
+      if(hide&&state[key][index]){
+        const source=sides.includes(hide.seat)&&state[zoneKey(hide.seat,'Battlefield')]?.[hide.index];
+        const live=source&&source.name===hide.name&&!hide.expired;
+        state[key][index]={...state[key][index],hideawayOf:live?source.instanceId:generateInstanceId('expired_hideaway'),faceDown:true,
+          hiddenBy:sides.includes(hide.hiddenBy)?hide.hiddenBy:(live?hide.seat:side)};
+      }
       const archive=entryMods(entry).archiveSource;
       if(archive&&state[key][index]){
         const source=sides.includes(archive.seat)&&state[zoneKey(archive.seat,'Battlefield')]?.[archive.index];
@@ -961,7 +969,15 @@ export const toScenario = (state, { name = 'captured', note = '', mode = 'named'
     if (card.cantAttackSeats?.length) mods.cantAttackSeats = [...card.cantAttackSeats];
     if (card.counterAttackLocks?.length) mods.counterAttackLocks = card.counterAttackLocks.map(l => ({ ...l }));
     if (card.faceDown && card.faceDownFront) { mods.faceDown = card.faceDownBy; return { name: card.faceDownFront.name, ...mods }; }
-    if (card.faceDown) mods.faceDown = true;
+    // EDHREC cluster 239 — the hideaway link, by the hiding permanent's seat and index.
+    if (card.hideawayOf) {
+      mods.hideawaySource = { name: null, expired: true, hiddenBy: card.hiddenBy };
+      for (const seat of seatsOf(state)) {
+        const field = state[zoneKey(seat, 'Battlefield')] || [], index = field.findIndex(source => source.instanceId === card.hideawayOf);
+        if (index >= 0) mods.hideawaySource = { seat, index, name: field[index].name, hiddenBy: card.hiddenBy };
+      }
+    }
+    if (card.faceDown && !card.hideawayOf) mods.faceDown = true;
     if (card.monstrous) mods.monstrous = true;
     if (card.earthbentOf) {
       mods.earthbent = card.earthbentOf.returns || 1;

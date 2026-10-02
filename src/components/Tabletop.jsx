@@ -36,6 +36,7 @@ import {permissionCastCost} from '../engine/castPermissionCost';
 import {plotFromHand,plotActionError,plotPayment,plotCostFor} from '../engine/plot';
 import {buybackCostOf} from '../engine/buyback';
 import { castBargained } from '../engine/bargain';
+import { hiddenAwayCard } from '../engine/hideaway';
 import { evidenceCandidates, collectEvidenceMutations } from '../engine/evidence';
 import { loyaltyXAtom } from '../engine/loyaltyX';
 import { speedOf } from '../engine/speed';
@@ -5515,10 +5516,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             // payoff's key, and a card wearing both would answer a
             // GRANT_HIDEAWAY_CAST it was never hidden by.
             ? { ...c, castPermission: librarySearch.grantPermission }
-            : { ...c, hideawayOf: librarySearch.hideawayOf || null }];
+            // EDHREC cluster 239 — face down, seen only by its hider.
+            : hiddenAwayCard(c, librarySearch.hideawayOf || null, 'player')];
         logs.push(librarySearch.grantPermission
           ? `PLAYER exiles "${c.name}" and may cast it for as long as it remains exiled.`
-          : `PLAYER hides "${c.name}" away in exile.`);
+          : librarySearch.hideawayOf ? 'PLAYER hides a card away face down.' : `PLAYER hides "${c.name}" away in exile.`);
       });
 
       // 0.6.0 E8c-3 — the split search's 'reveal' slot (Burning-Rune
@@ -6603,6 +6605,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     delete castCard.castPermission; delete castCard.zoneChoiceMade;
     // EDHREC cluster 212 — a foretold card is cast face up (a face-down SPELL keeps its front hidden).
     if (!castCard.faceDownFront) delete castCard.faceDown;
+    // EDHREC cluster 239 — a hidden-away card is face up once cast.
+    delete castCard.hideawayOf; delete castCard.hiddenBy;
     // EDHREC cluster 212 — "if this spell was cast from exile / was foretold",
     // read off the spell at resolution; restoreCastFace strips both.
     delete castCard.castFromExile; delete castCard.foretold;

@@ -34,6 +34,8 @@ import {allocatedManaShape} from '../engine/allocatedMana';
 import {requestAllocatedMana,automaticManaAllocation,manaAllocationYield} from '../engine/manaAllocation';
 import {applyManaTapPlan,payManaPool} from '../engine/manaPool';
 import {manuallyActivatedAbilities,manaAbilityChoices,matchesSearchFilter} from '../engine/abilities';
+import { evaluateCondition } from '../engine/abilities';
+import { hiddenCardsOf } from '../engine/hideaway';
 import { cloneShapeOf, compileAbilities, activatableAbilities, graveyardActivatableAbilities, manaCostOf, soleModalClause, modalTargetSpecs, modalChoiceRange, modalMutations, graveyardCastOptions, castDiscardSelection, graveyardVariableSpec, soleKeepSacrifice, sacrificePool, keepSacrificeRiderShape } from '../engine/abilities';
 import { soleCounterUnlessPay } from '../engine/counterTax';
 import { graveyardVariablePicks } from '../engine/graveyardVariable';
@@ -677,6 +679,15 @@ const abilityValue = (ability,state,source) => {
   if (kinds.includes('encore')) return state?.activePlayer === 'ai' && normalizeStep(state.currentPhase) === 'main1' && opponentsOf(state, 'ai').length ? 6 : 0;
   // EDHREC cluster 215 — monstrosity does nothing once the creature is monstrous.
   if (kinds.includes('monstrosity')) return source?.monstrous ? 0 : 4;
+  // EDHREC cluster 239 — a hideaway land's payoff (Mosswort Bridge, Windbrisk
+  // Heights, …): worth it in the seat's own main phase with an empty stack,
+  // once the condition holds and the land still has a card hidden away.
+  if (kinds.length === 1 && kinds[0] === 'playHideaway') {
+    const hide = ability.effects[0];
+    if (!state || state.activePlayer !== 'ai' || !['main1', 'main2'].includes(normalizeStep(state.currentPhase)) || (state.stack || []).length) return 0;
+    if (!hiddenCardsOf(state, source?.instanceId).length) return 0;
+    return !hide.condition || evaluateCondition(state, hide.condition, 'ai', source) ? 7 : 0;
+  }
   if (!kinds.some(k => WANTED.has(k))) return 0;
   // Prefer cheap, repeatable value; deprioritise anything that costs cards.
   const cost = (ability.costs || []);

@@ -1,3 +1,4 @@
+import { hiddenCardsOf } from './hideaway';
 import {soulbondConditionHolds} from './soulbondShape';
 import { eventAmountOf, attackDeclarationOf, qualifyingAttacks } from './eventAmount';
 import {HOST_DEPARTURE_RETURN} from './departureReturnShape';
@@ -133,6 +134,8 @@ const EVENT_PATTERNS = [
   [/whenever you activate a boast ability/i, 'boasted'],
   // EDHREC cluster 238 — "Whenever you collect evidence".
   [/^whenever you collect evidence$/i, 'collectEvidence'],
+  // EDHREC cluster 239 — Wiretapping: the first draw of the controller's own draw step.
+  [/^whenever you draw your first card during each of your draw steps$/i, 'draw'],
   // EDHREC — "draws their second card each turn" (Faerie Mastermind) is the
   // same event with an ordinal the matcher reads off the payload.
   // EDHREC cluster 161 — and "whenever you draw your second card each turn"
@@ -463,6 +466,8 @@ export const interveningConditionHolds = (ability, ctx = {}) => {
     const chosen = ctx.chosenId ?? ctx.payload?.chosenId ?? null;
     return !!chosen && chosen !== ctx.sourceCard?.instanceId;
   }
+  // EDHREC cluster 239 — Evercoat Ursine: "if there are cards exiled with it".
+  if(ability.interveningIf.kind==='hiddenCardsExist')return hiddenCardsOf(ctx.state,(sourceForCondition(ctx)||ctx.sourceCard)?.instanceId).length>0;
   if(ability.interveningIf.kind==='echo')return (ctx.sourceCard?.controlledSinceUpkeep??0)>=(ctx.state?.upkeepsBegun?.[ctx.controller]||1)-1;
   if(ability.interveningIf.kind==='departedCounters')return Object.keys(normalizeCounters(ctx.subjectLastKnown||ctx.subject)).length>0;
   // EDHREC cluster 167 — the creature the event named, as it was: Unstoppable
@@ -690,6 +695,9 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   const drawIndex = ctx.drawIndex ?? ctx.payload?.drawIndex;
   const firstOfDrawStep = ctx.firstOfDrawStep ?? ctx.payload?.firstOfDrawStep;
   if (ability.drawOrdinal && (eventType !== 'draw' || drawIndex !== ability.drawOrdinal)) return false;
+  // EDHREC cluster 239 — Wiretapping's "first card during each of your draw steps".
+  if (/^whenever you draw your first card during each of your draw steps$/i.test(ability.trigger || ''))
+    return eventType === 'draw' && !!controller && subjectController === controller && firstOfDrawStep === true;
   // EDHREC cluster 185 — "during their turn": the drawer or caster is the active player.
   if (ability.duringOwnTurn && (!ctx.state || subjectController !== ctx.state.activePlayer)) return false;
   // EDHREC — the cast qualifiers: Ledger Shredder's ordinal (the tally the

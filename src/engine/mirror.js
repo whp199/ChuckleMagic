@@ -158,7 +158,9 @@ export const SIDE_VALUE_KEYS = new Set([
   // and shroud this turn (Arcane Lighthouse).
   'hexproofStrippedBy',
   // EDHREC cluster 185 — the controller of the land a Manabarbs trigger saw tapped.
-  'tappedSubjectController'
+  'tappedSubjectController',
+  // EDHREC cluster 239 — the seat that hid a card away (engine/hideaway.js).
+  'hiddenBy'
 ]);
 
 // `SEAT_ID_RE` of seats.js, duplicated so the mirror imports nothing. Only a

@@ -83,6 +83,7 @@ import { printedExileSelfCast } from './graveyardCasting';
 // `seatIsHuman` for "who decides" (PROJECT_STATE §2aj rule 1 — never
 // `=== 'player'`), `labelFor` for the log token (the same string).
 import { seatsOf, seatIsAi, seatIsHuman, asSeat, isSeatId, zoneKey, parseZoneKey, allOf, findPermanent, labelFor, opponentsOf, isEliminated, liveSeats, staleAnswerReason, apnapOrder } from './seats';
+import { hiddenCardsOf } from './hideaway';
 // Wave-3 3E (§9.3, §0.4 M18) — "the opponent" here is a SET (`opponentsOf`:
 // proliferate's "their" permanents, a wipe's `'opponents'`) or a CHOICE:
 // `chooseOpponent` for an AI seat, a `choosePlayer` request parked in
@@ -625,6 +626,8 @@ const freshOnEntry = (card) => {
     // EDHREC cluster 209 — `faceDown` is a face-down EXILE mark (Necropotence);
     // a face-down spell entering (its `faceDownFront` kept) stays face down.
     'activationLimits', 'boastUses', 'faceDown', 'exileReturnId',
+    // EDHREC cluster 239 — a hidden-away card's exile marks (a land played from hiding).
+    'hideawayOf', 'hiddenBy',
     // EDHREC cluster 231 — a spent exhaust ability is this object's.
     'exhaustedAbilities',
     // EDHREC cluster 236 — saddled, and by whom, is this object's (CR 702.171b).
@@ -2522,7 +2525,7 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             if (imprintHandKey(c) !== departingImprint) return c;
             const stripped = { ...c }; delete stripped.imprintedColors; delete stripped.imprintedName; return stripped;
           });
-          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};if(!foundCard.faceDownFront)delete foundCard.faceDown;delete foundCard.exileReturnId;delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
+          if (foundZone?.endsWith('Exile')) {foundCard={...foundCard};if(!foundCard.faceDownFront)delete foundCard.faceDown;delete foundCard.hideawayOf;delete foundCard.hiddenBy;delete foundCard.exileReturnId;delete foundCard.replacementCounters;delete foundCard.exiledWith;delete foundCard.exiledWithName;delete foundCard.livingDeathExile;delete foundCard.linkedExile;delete foundCard.sacrificeArchive;delete foundCard.castPermission;delete foundCard.imprintedBy;delete foundCard.imprintOrdinal;delete foundCard.castCostExile;delete foundCard.suspendId;delete foundCard.counters;}
           if (foundZone?.endsWith('Graveyard')) foundCard=leaveGraveyard(foundCard);
           // EDHREC cluster 133 — read the stack card's exile mark before the filing strips it.
           const stackCastExile = (foundZone === 'stack' || foundZone === 'resolving') && !foundCard.isCopy ? foundCard.castExile : undefined;
@@ -4708,7 +4711,19 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             expiresAfterTurn: mut.expiresAfterTurn
           };
           let stamped = null;
-          seatsOf(updated).map(s => zoneKey(s, 'Exile')).forEach(exKey => {
+          // EDHREC cluster 239 — "play ONE of them" (Evercoat Ursine, which
+          // hides two): every card this permanent hid, one play between them
+          // (castableFromExile reads `oneOf`).
+          const group = mut.oneOf ? hiddenCardsOf(updated, mut.sourceId) : null;
+          if (group?.length) {
+            const ids = new Set(group.map(c => c.instanceId));
+            seatsOf(updated).map(s => zoneKey(s, 'Exile')).forEach(exKey => {
+              if ((updated[exKey] || []).some(c => ids.has(c.instanceId)))
+                updated[exKey] = updated[exKey].map(c => ids.has(c.instanceId) ? { ...c, castPermission: { ...permission, oneOf: [...ids] } } : c);
+            });
+            stamped = group.at(-1);
+          }
+          if (!group) seatsOf(updated).map(s => zoneKey(s, 'Exile')).forEach(exKey => {
             if (stamped) return;
             // 0.7.7 review — the LAST match, not the first. `instanceId` is
             // stable across zone changes (that stability is why W2's scrub has
@@ -4723,9 +4738,26 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             updated[exKey] = updated[exKey].map(c =>
               c.instanceId === hit.instanceId ? { ...c, castPermission: permission } : c);
           });
+          // EDHREC cluster 239 — a face-down card is not named until it is played.
           logs.push(stamped
-            ? `${labelFor(side)} may play "${stamped.name}" from exile${permission.free ? ' without paying its mana cost' : ''} this turn.`
+            ? `${labelFor(side)} may play ${group?.length > 1 ? `one of the cards "${mut.sourceName}" hid away` : stamped.faceDown ? `the card "${mut.sourceName}" hid away` : `"${stamped.name}"`} from exile${permission.free ? ' without paying its mana cost' : ''} this turn.`
             : `"${mut.sourceName || 'Hideaway'}" has no card hidden away to play.`);
+          break;
+        }
+
+        // EDHREC cluster 239 — Watcher for Tomorrow: "put the exiled card into
+        // its owner's hand". The card this object hid most recently; the move
+        // is private (the table never saw the card), so the log names no card.
+        case 'HIDEAWAY_TO_HAND': {
+          const hit = hiddenCardsOf(updated, mut.sourceId).at(-1);
+          if (!hit) { logs.push(`"${mut.sourceName || 'Hideaway'}" has no card hidden away.`); break; }
+          const owner = asSeat(hit.owner || mut.controller || controller, 'ai');
+          const exKey = seatsOf(updated).map(s => zoneKey(s, 'Exile')).find(k => (updated[k] || []).some(c => c.instanceId === hit.instanceId));
+          const card = { ...hit };
+          delete card.faceDown; delete card.hideawayOf; delete card.hiddenBy; delete card.castPermission;
+          updated[exKey] = updated[exKey].filter(c => c.instanceId !== hit.instanceId);
+          updated[zoneKey(owner, 'Hand')] = [...(updated[zoneKey(owner, 'Hand')] || []), card];
+          logs.push(`${labelFor(owner)} puts the card "${mut.sourceName || 'Hideaway'}" hid away into their hand.`);
           break;
         }
 

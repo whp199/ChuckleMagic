@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.51.0: cluster 239 — hideaway
+(2026-10-02).** [The milestone](milestones/edhrec-hideaway-239.md): the
+hidden card is exiled face down, seen only by the seat that hid it and
+named by no log line until it is played; Windbrisk Heights, Shelldock
+Isle, Howltooth Hollow and Clive's Hideaway read their conditions; Watcher
+for Tomorrow returns its card to hand, Evercoat Ursine hides two and plays
+one, Smuggler's Buggy casts its card on combat damage and returns to hand,
+and Rabble Rousing, Collector's Cage and Wiretapping (whose draw-step
+trigger never fired before) play theirs. 14,034 passing tests plus one
+expected failure across 796 files; the browser drive and a four-seat
+Practice game (168 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 240 (gift's remaining forms).
+
 **Release 0.51.0 — Peeks and Pauses (2026-10-01).** [The release
 notes](milestones/peeks-and-pauses-0510.md): a UI/UX and QOL release with
 no new rules clusters — a one-row combat bar with one primary action per

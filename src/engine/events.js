@@ -673,7 +673,8 @@ const observesDraw = (listener, listenerController, event, state) => {
   // Bowmasters' draw-step exception) is asked the matcher's question here:
   // an observer that says yes when no ability matches stacks a phantom
   // trigger for the enactor, which is the over-fire this bus exists to stop.
-  if (compileAbilities(listener).some(a => a.drawOrdinal || a.entersOrOpponentDraw || a.opponentSecondEvent)) return matchTriggeredAbilities(listener, 'draw', {
+  if (compileAbilities(listener).some(a => a.drawOrdinal || a.entersOrOpponentDraw || a.opponentSecondEvent ||
+    /^whenever you draw your first card during each of your draw steps$/i.test(a.trigger || ''))) return matchTriggeredAbilities(listener, 'draw', {
     controller: listenerController, subjectController: event.controller, subject: event.subject, state, ...event.payload
   }).length > 0;
   // EDHREC — EVERY draw clause on the card, not the first: Sheoldred, the
@@ -1443,7 +1444,8 @@ export const EVENT_CATALOG = {
   },
   draw: {
     mode: 'observed',
-    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? (?:a card|their second card each turn|their second card during their turn|your second card each turn)/i],
+    // EDHREC cluster 239 — and Wiretapping's first draw of its controller's draw step.
+    patterns: [/whenever (?:you|an opponent|each opponent|a player|another player) draws? (?:a card|their second card each turn|their second card during their turn|your second card each turn|your first card during each of your draw steps)/i],
     observes: observesDraw,
     idSuffix: '_draw',
     stackName: (card) => `${card.name} Draw Trigger`,
@@ -1735,7 +1737,9 @@ export const EVENT_CATALOG = {
     // draw-then-put rung's shape.
     selfMatches: (card, event) => matchTriggeredAbilities(card, 'leavesBattlefield', { controller: event?.controller,
       subjectController: event?.controller, subject: card, ...(event?.payload || {}) }).some(a => !!soleSacrificeAttachedCreature(a) ||
-        (!!drawThenPutOneShape(a) && /^when this creature leaves the battlefield$/i.test(String(a.trigger || '')))),
+        (!!drawThenPutOneShape(a) && /^when this creature leaves the battlefield$/i.test(String(a.trigger || ''))) ||
+        // EDHREC cluster 239 — Watcher for Tomorrow's "put the exiled card into its owner's hand".
+        ((a.effects || []).length === 1 && a.effects[0].kind === 'hideawayToHand' && /^when this (?:creature|permanent) leaves the battlefield$/i.test(String(a.trigger || '')))),
     observes: observesLeavesBattlefield,
     patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i],
     idSuffix: '_leaves_trigger',

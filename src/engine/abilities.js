@@ -1611,6 +1611,17 @@ const parseHideawayCondition = (text) => {
   if (dealt) return { kind: 'damageDealt', who: 'opponent', scope: 'each', min: parseInt(dealt[1], 10) };
   const power = t.match(/^creatures you control have total power (\d+) or greater$/i);
   if (power) return { kind: 'totalPower', min: parseInt(power[1], 10) };
+  // EDHREC cluster 239 — the other three Lorwyn lands and Clive's Hideaway.
+  // Windbrisk Heights reads the attackers declared this turn (attackers.js
+  // keeps `attackedWithThisTurn`), Shelldock Isle any live seat's library,
+  // Howltooth Hollow every live seat's hand.
+  const attacked = t.match(new RegExp(`^you attacked with ${COUNT_RE} or more creatures this turn$`, 'i'));
+  if (attacked && Number.isInteger(toCount(attacked[1]))) return { kind: 'attackedWithAtLeast', min: toCount(attacked[1]) };
+  const library = t.match(new RegExp(`^a library has ${COUNT_RE} or fewer cards in it$`, 'i'));
+  if (library && Number.isInteger(toCount(library[1]))) return { kind: 'anyLibraryAtMost', max: toCount(library[1]) };
+  if (/^each player has no cards in hand$/i.test(t)) return { kind: 'allHandsEmpty' };
+  const legends = t.match(new RegExp(`^you control ${COUNT_RE} or more legendary creatures$`, 'i'));
+  if (legends && Number.isInteger(toCount(legends[1]))) return { kind: 'legendaryCreaturesAtLeast', min: toCount(legends[1]) };
   return null;
 };
 
@@ -1627,6 +1638,13 @@ const parseHideawayCondition = (text) => {
  * loss guard, and it is re-pinned by its own test.
  */
 const hasReclaimablePayoff = (text) => {
+  // EDHREC cluster 239 — three more ways a hideaway card gives its card back:
+  // Watcher for Tomorrow's "put the exiled card into its owner's hand",
+  // Evercoat Ursine's "play one of them" and Smuggler's Buggy's "cast the
+  // exiled card" (both read by the templates below; the Buggy's at resolution).
+  if (/put the exiled card into its owner['’]s hand/i.test(String(text || ''))) return true;
+  if (/if there are cards exiled with (?:it|this creature), you may play one of them without paying its mana cost/i.test(String(text || ''))) return true;
+  if (/you may cast the exiled card without paying its mana cost\. if you do, return this (?:vehicle|creature|artifact) to its owner['’]s hand/i.test(String(text || ''))) return true;
   const m = String(text || '').match(/play the exiled cards?[^.]*/i);
   if (!m) return false;
   if (!/\bif\b/i.test(m[0])) return true;
@@ -2816,6 +2834,12 @@ const EFFECT_TEMPLATES = [
         ? { kind: 'playHideaway', free: true, condition }
         : { kind: 'unparsed', raw };
     }
+  },
+  // EDHREC cluster 239 — Watcher for Tomorrow's leave trigger: the card this
+  // permanent hid away goes to its owner's hand (still unseen by the table).
+  {
+    re: /^put the exiled card into its owner['’]s hand\.?$/i,
+    build: () => ({ kind: 'hideawayToHand' })
   },
 
   {
@@ -6399,7 +6423,8 @@ export const overloadEffects = (card) => {
  */
 export const castableFromExile = (card, state, controller) => {
   // EDHREC cluster 212 — a foretold card is face down, and its owner may cast it.
-  if (card?.faceDown && !card.castPermission?.foretell) return false;
+  // EDHREC cluster 239 — so is a hidden-away card its payoff granted.
+  if (card?.faceDown && !card.castPermission?.foretell && !card.hideawayOf) return false;
   if(card?.castPermission?.sharedSource)return sharedExilePlayable(card,state,controller);
   if (!card || card.castPermission?.by !== controller) return false;
   if (card.castPermission.resolutionOnly && !resolutionCastAllowed(state, card, controller)) return false;
@@ -6423,6 +6448,10 @@ export const castableFromExile = (card, state, controller) => {
   // "DURING YOUR TURN, … you may play" — a permission that is only live on its
   // controller's own turn.
   if (p.duringTurnOf && state?.activePlayer !== p.duringTurnOf) return false;
+  // EDHREC cluster 239 — "you may play ONE of them" (Evercoat Ursine): the
+  // grant covers every card the permanent hid, and lapses for all of them once
+  // one has left exile.
+  if (Array.isArray(p.oneOf) && state && p.oneOf.some(id => !seatsOf(state).some(seat => (state[zoneKey(seat, 'Exile')] || []).some(c => c.instanceId === id)))) return false;
   // "IF AN OPPONENT LOST LIFE THIS TURN". Read off the M3 tracker, which the
   // one life applier and the combat writer both maintain. No tracker at all is
   // unknowable, and unknowable narrows to false — the `lifeLost` precedent.
@@ -6762,6 +6791,12 @@ export const conditionDescription = (condition) => {
   if (condition.kind === 'altCostPaid') return `its ${condition.cost} cost was paid`;
   if (condition.kind === 'damageDealt') return `an opponent was dealt ${condition.min}+ damage this turn`;
   if (condition.kind === 'totalPower') return `total power ${condition.min}+`;
+  // EDHREC cluster 239 — the hideaway payoffs' conditions.
+  if (condition.kind === 'attackedWithAtLeast') return `you attacked with ${condition.min} or more creatures this turn`;
+  if (condition.kind === 'anyLibraryAtMost') return `a library has ${condition.max} or fewer cards in it`;
+  if (condition.kind === 'allHandsEmpty') return 'each player has no cards in hand';
+  if (condition.kind === 'legendaryCreaturesAtLeast') return `you control ${condition.min} or more legendary creatures`;
+  if (condition.kind === 'differentPowersAtLeast') return `you control ${condition.min} or more creatures with different powers`;
   return `${condition.min ?? 1}+ ${condition.filter}${condition.another ? ', another' : ''}`;
 };
 
@@ -6824,6 +6859,22 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   if (condition.kind === 'handAtLeast') return !!state && (state[zoneKey(asSeat(controller, 'ai'), 'Hand')] || []).length >= condition.min;
   // EDHREC cluster 177 — "unless you attacked this turn" (Chart a Course).
   if (condition.kind === 'notAttackedThisTurn') return !!state && !(Number(state.attackedWithThisTurn?.[asSeat(controller, 'ai')]) > 0);
+  // EDHREC cluster 239 — the hideaway payoffs: Windbrisk Heights' attackers
+  // this turn, Shelldock Isle's thin library (any live seat's), Howltooth
+  // Hollow's empty hands (every live seat's), Clive's Hideaway's legends and
+  // Collector's Cage's different powers (the live powers of the controller's
+  // creatures, statics applied).
+  if (condition.kind === 'attackedWithAtLeast') return !!state && (Number(state.attackedWithThisTurn?.[asSeat(controller, 'ai')]) || 0) >= condition.min;
+  if (condition.kind === 'anyLibraryAtMost') return !!state && liveSeats(state).some(seat => (state[zoneKey(seat, 'Library')] || []).length <= condition.max);
+  if (condition.kind === 'allHandsEmpty') return !!state && liveSeats(state).every(seat => (state[zoneKey(seat, 'Hand')] || []).length === 0);
+  if (condition.kind === 'legendaryCreaturesAtLeast' || condition.kind === 'differentPowersAtLeast') {
+    if (!state) return false;
+    const statics = computeStatics(state);
+    const creatures = (state[zoneKey(asSeat(controller, 'ai'), 'Battlefield')] || [])
+      .filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)));
+    if (condition.kind === 'legendaryCreaturesAtLeast') return creatures.filter(c => /\blegendary\b/i.test(effectiveTypeLine(c, statics))).length >= condition.min;
+    return new Set(creatures.map(c => effectiveStats(state, c).power)).size >= condition.min;
+  }
   // EDHREC cluster 60 — the exiled card is the rung's to know (resolution.js
   // resolveGraveyardExile); read anywhere else, the condition does not hold.
   if (condition.kind === 'exiledCardType') return false;
@@ -7457,6 +7508,17 @@ const parseSentence = (sentence, depth = 0) => {
     if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
     return [{ kind: 'conditional', condition: { kind: 'selfTapped' }, then, raw: sentence }];
   }
+  // EDHREC cluster 239 — two more hideaway gates: Wiretapping's "Then if you
+  // have nine or more cards in hand" and Collector's Cage's "Then if you
+  // control three or more creatures with different powers".
+  const handOrPowers = sentence.match(new RegExp(`^(?:then\\s+)?if you (?:have ${COUNT_RE} or more cards in (?:your )?hand|control ${COUNT_RE} or more creatures with different powers),\\s*(.+)$`, 'i'));
+  if (handOrPowers) {
+    const n = toCount(handOrPowers[1] ?? handOrPowers[2]);
+    const then = Number.isInteger(n) ? parseSentence(handOrPowers[3].trim(), depth + 1) : null;
+    if (!then || !then.length || then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
+    const condition = handOrPowers[1] !== undefined ? { kind: 'handAtLeast', min: n } : { kind: 'differentPowersAtLeast', min: n };
+    return [{ kind: 'conditional', condition, then, raw: sentence, ...(then.every(a => a.optional) ? { optional: true } : {}) }];
+  }
   const cond = sentence.match(/^(?:[\w'\s]+\s*—\s*)?(?:then\s+)?if (?:you control\s+([^,]+)|there are\s+([^,]+?)\s+in (your|their|an opponent's) graveyard),\s*(.+)$/i);
   if (cond) {
     const condition = cond[1]
@@ -7926,6 +7988,11 @@ export const parseEffectAtoms = (right) => {
     return [{ kind: 'untapSelf' }, { kind: 'counter', amount: 1, counterType: '+1/+1', target: 'this creature' }];
   if (necropotenceExileClause(right)) return [{ kind: 'necropotenceExile' }];
   if (sharedSacrificeText(right)) return [{ kind: 'sharedSacrifice' }];
+  // EDHREC cluster 239 — Smuggler's Buggy: the hidden card is CAST while this
+  // trigger resolves (resolution.js opens the window), and "if you do" bounces
+  // the Vehicle once it has been.
+  if (/^you may cast the exiled card without paying its mana cost\. if you do, return this (?:vehicle|creature|artifact) to its owner['’]s hand\.?$/i.test(String(right).trim()))
+    return [{ kind: 'castHidden', returnSource: true, optional: true, raw: String(right).trim() }];
   if (sylvanLibraryText(right)) return [{ kind: 'drawAndReturn', draw: 2, choose: 2, life: 4 }];
   // A tutor can put its destination in the next sentence. Keep the search
   // and that destination together; disposal remains a separate effect.
@@ -10081,7 +10148,11 @@ const classifyClause = (clause, card, index) => {
     // EDHREC cluster 237 — Rubblebelt Braggart: "Whenever this creature
     // attacks, if it's not suspected, you may suspect it."
     const notSuspected = /^whenever this creature attacks$/i.test(split?.trigger || '') ? effectText.match(/^if it['’]s not suspected,\s*(.+)$/i) : null;
-    let triggeredEffects = parseEffectAtoms(bargainedIf ? bargainedIf[1] : evidenceIf ? evidenceIf[1] : notSuspected ? notSuspected[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
+    // EDHREC cluster 239 — Evercoat Ursine: "…, if there are cards exiled
+    // with it, you may play one of them without paying its mana cost."
+    const hiddenIf = effectText.match(/^if there are cards exiled with (?:it|this creature),\s*(you may play one of them without paying its mana cost\.?)$/i);
+    let triggeredEffects = hiddenIf ? [{ kind: 'playHideaway', free: true, oneOf: true, optional: true, raw: hiddenIf[1] }]
+      : parseEffectAtoms(bargainedIf ? bargainedIf[1] : evidenceIf ? evidenceIf[1] : notSuspected ? notSuspected[1] : boardCondition ? boardCondition.effect : landComparison ? landComparison[1] : monarchCondition ? monarchCondition[1] : creatureDeath ? creatureDeath[1] : noManaSpent ? noManaSpent[1]
       : mainPhaseCondition ? mainPhaseCondition[1] : firstCombatCondition ? firstCombatCondition[1] : mostLifeCondition ? mostLifeCondition[1] : ringOther ? ringOther[2] : attackersAtYou ? attackersAtYou[2]
         : subjectCondition ? subjectCondition[5] : manaAbove ? manaAbove[2] : effectText);
     // EDHREC cluster 167 — "return it to the battlefield [tapped] under its
@@ -10235,6 +10306,7 @@ const classifyClause = (clause, card, index) => {
       ...(subjectIf ? { interveningIf: subjectIf } : {}),
       ...(bargainedIf ? { interveningIf: { kind: 'subjectBargained' } } : {}),
       ...(notSuspected ? { interveningIf: { kind: 'selfNotSuspected' } } : {}),
+      ...(hiddenIf ? { interveningIf: { kind: 'hiddenCardsExist' } } : {}),
       ...(evidenceIf ? { interveningIf: { kind: 'subjectEvidenceCollected' } } : {}),
       ...(manaAbove ? { interveningIf: { kind: 'manaSpentAbovePower' } } : {}),
       // EDHREC — the cast qualifiers abilityTriggers.js reads: Sram's subtype
@@ -11258,6 +11330,9 @@ const compilePrintedAbilities = (card) => {
     // Split so the leave clause compiles as its own trigger.
     // EDHREC cluster 223 — "Soulbond" is two triggers (engine/soulbond.js).
     if(/^soulbond\.?$/i.test(clause.replace(/\s*\([^)]*\)\s*$/,'').trim()))return [clause,'Soulbond other'];
+    // EDHREC cluster 239 — "Hideaway 3, hideaway 3" (Evercoat Ursine) is two hideaway triggers.
+    const hideaways=clause.replace(/\s*\([^)]*\)\s*$/,'').trim();
+    if(/^hideaway \d+(?:,\s*hideaway \d+)+\.?$/i.test(hideaways))return hideaways.replace(/\.$/,'').split(/,\s*/).map(part=>`Hideaway ${part.match(/\d+/)[0]}`);
     // EDHREC cluster 219 — "Reconfigure {2}" is two abilities: attach and unattach.
     const reconfigure=clause.replace(/\s*\([^)]*\)\s*$/,'').trim().match(/^reconfigure\s*[—-]?\s*((?:\{[^}]+\}\s*)+)\.?$/i);
     if(reconfigure)return [clause,`Reconfigure unattach ${reconfigure[1].trim()}`];
@@ -14279,6 +14354,8 @@ export const decisionServedTrigger = (ability) => {
   if (ability?.effects?.length === 1 && ability.effects[0].kind === 'manifestDread') return true;
   // EDHREC cluster 223 — soulbond's pairing.
   if (ability?.effects?.length === 1 && ability.effects[0].kind === 'soulbondPair') return true;
+  // EDHREC cluster 239 — Smuggler's Buggy's cast of its hidden card (resolution.js's window).
+  if (ability?.effects?.length === 1 && ability.effects[0].kind === 'castHidden') return true;
   if (ability?.keyword === 'myriad') return true;
   // EDHREC cluster 141 — "that much" of an event that carries no number
   // (Ingenious Artillerist) is served by no rung, whatever its shape.
@@ -18237,7 +18314,9 @@ export const toMutations = (ability, ctx = {}) => {
               type: 'LOG_MESSAGE',
               message: `"${sourceCard.name}": ${e.condition.kind === 'damageDealt'
                 ? `no opponent has been dealt ${e.condition.min} or more damage this turn`
-                : `creatures you control have less than ${e.condition.min} total power`} — the hidden card stays exiled.`
+                : e.condition.kind === 'totalPower' ? `creatures you control have less than ${e.condition.min} total power`
+                // EDHREC cluster 239 — the newer conditions, in their printed words.
+                  : `not true that ${conditionDescription(e.condition)}`} — the hidden card stays exiled.`
             });
             break;
           }
@@ -18248,8 +18327,16 @@ export const toMutations = (ability, ctx = {}) => {
           sourceId: sourceCard.instanceId,
           sourceName: sourceCard.name,
           free: e.free !== false,
+          // EDHREC cluster 239 — "play ONE of them" (Evercoat Ursine): every card it hid, one play between them.
+          ...(e.oneOf ? { oneOf: true } : {}),
           expiresAfterTurn: windowExpiry(state, controller, 'endOfTurn')
         });
+        break;
+      // EDHREC cluster 239 — Watcher for Tomorrow: the card it hid goes to its
+      // owner's hand (the last card this object hid, as GRANT_HIDEAWAY_CAST reads).
+      case 'hideawayToHand':
+        if (!sourceCard?.instanceId) break;
+        out.push({ type: 'HIDEAWAY_TO_HAND', controller, sourceId: sourceCard.instanceId, sourceName: sourceCard.name });
         break;
       // 0.7.1 Q7b — "that player mills that many cards". "That player" is the
       // one who was dealt the combat damage, which in a two-player game is the

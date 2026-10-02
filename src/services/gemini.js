@@ -547,6 +547,8 @@ export const compileGameStatePrompt = (gameState, personality, { talkLevel = 'ch
     return cards.map(c => {
       // EDHREC cluster 212 — the AI's own foretold card: only it knows what it is.
       if (c.faceDown && c.castPermission?.foretell && c.castPermission.by === 'ai') return `[ID: ${c.instanceId}] FORETOLD "${c.name}" (face down; only you know it) - ${c.typeLine} | Rules: ${String(c.rulesText || '').replace(/\s*\([^)]*\)/g, '').replace(/\n/g, ' ')} | ${castableFromExile(c, gameState, 'ai') ? `Cast it now with CAST_SPELL (this ID) for its foretell cost ${c.castPermission.foretell}, with normal timing.` : `Castable from your next turn on for ${c.castPermission.foretell}.`}`;
+      // EDHREC cluster 239 — a card this AI hid away (hideaway): only it knows what it is.
+      if (c.faceDown && c.hideawayOf && c.hiddenBy === 'ai') return `[ID: ${c.instanceId}] HIDDEN AWAY "${c.name}" (face down; only you know it; never name it in your dialogue) - ${c.typeLine} | Rules: ${String(c.rulesText || '').replace(/\s*\([^)]*\)/g, '').replace(/\n/g, ' ')} | ${castableFromExile(c, gameState, 'ai') ? `Play it now without paying its mana cost: ${/\bland\b/i.test(c.typeLine || '') ? 'PLAY_LAND' : 'CAST_SPELL'} with this ID (normal timing).` : 'Its hideaway ability decides when you may play it.'}`;
       if (c.faceDown && !c.faceDownFront) return `[ID: ${c.instanceId}] Face-down card`;
       let desc = `[ID: ${c.instanceId}] "${c.name}" - Cost: ${c.manaCost || '0'} | Type: ${promptTypeLine(c,boardStatics)}`;
       const landFaces=modalLandFaces(c);

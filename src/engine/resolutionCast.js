@@ -1,4 +1,4 @@
-import { seatsOf, zoneKey, labelFor, apnapOrder } from './seats';
+import { seatsOf, zoneKey, labelFor, apnapOrder, findPermanent } from './seats';
 import { generateInstanceId, shuffle } from '../services/gameEngine';
 import { spellManaValue } from './delayedMana';
 import { reboundsOnResolution } from './rebound';
@@ -114,6 +114,10 @@ export const finishResolutionCast = (state, castCardId = null, ctx = {}) => {
     next = applyMutations(next, toMutations({ effects: parseEffectAtoms(`Create ${n} tapped Treasure tokens`) }, { controller: request.controller, state: next }),
       request.controller, ctx);
   }
+  // EDHREC cluster 239 — "If you do, return this Vehicle to its owner's hand"
+  // (Smuggler's Buggy): only when the hidden card was cast, and only from the battlefield.
+  if (castCardId && request.ifCastReturn && findPermanent(next, request.ifCastReturn))
+    next = applyMutations(next, [{ type: 'MOVE_CARD', cardId: request.ifCastReturn, to: 'hand' }], request.controller, ctx);
   if (request.finishCard) {
     next = applyMutations(next, [], request.controller, { resolvingCard: request.finishCard,
       exileOnResolve: request.finishZone === 'Exile', rebound: request.finishRebound });

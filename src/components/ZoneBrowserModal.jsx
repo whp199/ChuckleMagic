@@ -121,7 +121,8 @@ export default function ZoneBrowserModal({
         ) : (
           cards.map((card) => {
             // EDHREC cluster 212 — the human's own foretold card is castable once its turn comes.
-            const castable = (!card.faceDown || !!card.castPermission?.foretell) && !pickMode && !!castMode?.canCast?.(card);
+            // EDHREC cluster 239 — and a card the human hid away, once its payoff allows it.
+            const castable = (!card.faceDown || !!card.castPermission?.foretell || !!card.hideawayOf) && !pickMode && !!castMode?.canCast?.(card);
             return (
             <div key={card.instanceId} style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '150px' }}>
               <div

@@ -32,7 +32,8 @@ const singular = w => String(w).toLowerCase().replace(/ves$/, 'f').replace(/(ch|
 export const attackDeclarationOf = (trigger) => {
   const t = String(trigger || '').trim().replace(/\.$/, '');
   let m;
-  if ((m = t.match(/^whenever you attack with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'you', min: countOf(m[1]) };
+  // EDHREC cluster 239 — "create that many" (Rabble Rousing): every creature declared.
+  if ((m = t.match(/^whenever you attack with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'you', min: countOf(m[1]), counts: true };
   if ((m = t.match(/^whenever another player attacks with (one|two|three|four|five|\d+) or more creatures$/i))) return { who: 'other', min: countOf(m[1]) };
   if ((m = t.match(/^[Ww]henever you attack with one or more non-([A-Z][a-z]+) creatures$/))) return { who: 'you', min: 1, notSubtype: m[1].toLowerCase() };
   if ((m = t.match(/^[Ww]henever one or more ([A-Z][a-z]+) you control attack$/))) return { who: 'you', min: 1, subtype: singular(m[1]), counts: true };
