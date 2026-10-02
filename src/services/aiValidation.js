@@ -1498,6 +1498,8 @@ export const validateEnactorMutations = (state, mutations) => {
       //   DIE_EXILE_DAMAGED  EDHREC cluster 228: a spell's own "dealt damage by ~" paragraph, read by the spell rung; it does nothing on its own.
       //   UNATTACH_EQUIPMENT EDHREC cluster 219: reconfigure's unattach, emitted by the compiled ability for its own source; a model minting it would unequip any creature's Equipment.
       //   EARTHBEND          EDHREC cluster 216: the earthbend keyword action's stamp, emitted by the compiled ability with its counters; a model minting it would animate lands with a free return.
+      //   TURN_GRAVEYARD_EXILE EDHREC cluster 263: Yawgmoth's Will's exile for the turn, emitted by its compiled spell.
+      //   ATTACH_TO_TARGET   EDHREC cluster 263: Codsworth's and Brass Squire's attachment, emitted by the compiled ability with its two targets.
       //   GRANT_GRAVEYARD_PERMISSION EDHREC cluster 261: Chainer's turn permission, emitted by its compiled ability; a model minting it would cast from its graveyard for free.
       //   AWAKEN             EDHREC cluster 258: awaken's stamp, emitted as an awakened spell finishes resolving; a model minting it would animate lands for free.
       //   GRANT_EXILED_CAST  printed exile-and-cast effects own the target,

@@ -31,9 +31,12 @@ const finish=(state,itemId,accept,ctx)=>{
   const attached=attachEquipment(pair.equipment.card,pair.host.card,state),key=zoneKey(pair.equipment.seat,'Battlefield');
   next={...state,entryOrdinal:attached.attachedAt??state.entryOrdinal,[key]:state[key].map(c=>c.instanceId===attached.instanceId?attached:c)};
  }
+ // EDHREC cluster 263 — "That creature gains shroud until end of turn." (Silver Shroud Costume).
+ const grant=entryAttachmentShape(item.card.ability)?.grant;
  return applyMutations({...next,stack:next.stack.filter(i=>i.instanceId!==itemId),logHistory:[...next.logHistory,
   pair?`[Equipment] ${labelFor(item.controller)} attaches "${pair.equipment.card.name}" to "${pair.host.card.name}".`:
-   `[Equipment] "${item.card.originalCard.name}" resolves without attaching Equipment.`]},[],item.controller,{...ctx,resolvingCard:null,forceStackTriggers:true});
+   `[Equipment] "${item.card.originalCard.name}" resolves without attaching Equipment.`]},
+  pair&&grant?.length?[{type:'GRANT_TEMP',cardIds:[pair.host.card.instanceId],flags:grant}]:[],item.controller,{...ctx,resolvingCard:null,forceStackTriggers:true});
 };
 registerResumer('entryAttachment',(request,ctx)=>({decide:()=>null,settle:(state,answers)=>finish(state,request.payload.itemId,answers.at(-1).answer===0,ctx)}));
 

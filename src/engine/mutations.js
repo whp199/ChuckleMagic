@@ -31,7 +31,7 @@ import './libraryDigResolution';
 import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digRequest,validDigSpec} from './libraryDig';
 import {consumeDrawEvents} from './events';
 import {updateCommander, commanderEntry} from './commandZone';
-import {resolveEquipAttachment, attachEquipment, detachEquipment} from './equipment';
+import {resolveEquipAttachment, attachEquipment, detachEquipment, canAttachEquipment} from './equipment';
 import {beginTokenCreation} from './tokenEntry';
 import {resumeEntryTransaction} from './entryTransactions';
 import { updateCityBlessing } from './ascend';
@@ -6027,8 +6027,38 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'GRANT_GRAVEYARD_PERMISSION': {
           const seat = asSeat(mut.seat || controller, 'ai');
           updated.graveyardTurnPermissions = [...(updated.graveyardTurnPermissions || []).filter(g => g.turn === permissionTurn(updated)),
-            { id: generateInstanceId('gy_permission'), seat, turn: permissionTurn(updated), ...(mut.creature ? { creature: true } : {}), sourceName: mut.sourceName }];
-          logs.push(`[Permission] ${labelFor(seat)} may cast ${mut.creature ? 'a creature spell' : 'a spell'} from their graveyard this turn ("${mut.sourceName}").`);
+            { id: generateInstanceId('gy_permission'), seat, turn: permissionTurn(updated), ...(mut.creature ? { creature: true } : {}),
+              ...(mut.unlimited ? { unlimited: true } : {}), ...(mut.lands ? { lands: true } : {}), sourceName: mut.sourceName }];
+          logs.push(mut.unlimited ? `[Permission] ${labelFor(seat)} may play lands and cast spells from their graveyard this turn ("${mut.sourceName}").`
+            : `[Permission] ${labelFor(seat)} may cast ${mut.creature ? 'a creature spell' : 'a spell'} from their graveyard this turn ("${mut.sourceName}").`);
+          break;
+        }
+        // EDHREC cluster 263 — Yawgmoth's Will: this turn, a card that would go
+        // to the seat's graveyard is exiled instead (graveyardReplacementCore.js).
+        case 'TURN_GRAVEYARD_EXILE': {
+          const seat = asSeat(mut.seat || controller, 'ai');
+          updated.turnGraveyardExiles = [...(updated.turnGraveyardExiles || []).filter(g => g.turn === permissionTurn(updated)),
+            { id: generateInstanceId('gy_exile'), seat, turn: permissionTurn(updated), sourceName: mut.sourceName }];
+          logs.push(`[Replacement] This turn, cards that would be put into ${labelFor(seat)}'s graveyard are exiled instead ("${mut.sourceName}").`);
+          break;
+        }
+        // EDHREC cluster 263 — "Attach target Aura or Equipment you control to
+        // target creature you control" (Codsworth, Brass Squire).
+        case 'ATTACH_TO_TARGET': {
+          const piece = findPermanent(updated, mut.attachmentId), host = findPermanent(updated, mut.hostId);
+          const statics = computeStatics(updated);
+          if (!piece || !host || piece.card.phasedOut || host.card.phasedOut || piece.seat !== controller || host.seat !== controller) { logs.push(`"${mut.sourceName || 'The ability'}": nothing is attached.`); break; }
+          const key = zoneKey(piece.seat, 'Battlefield');
+          if (/\bequipment\b/i.test(piece.card.typeLine || '')) {
+            if (!canAttachEquipment(piece.card, host.card, statics)) { logs.push(`"${piece.card.name}" can't be attached to "${host.card.name}".`); break; }
+            const attached = attachEquipment(piece.card, host.card, updated);
+            updated[key] = updated[key].map(c => c.instanceId === attached.instanceId ? attached : c);
+            if (attached.attachedAt != null) updated.entryOrdinal = attached.attachedAt;
+          } else if (/\baura\b/i.test(piece.card.typeLine || '')) {
+            if (!canEnchant(piece.card, host.card, statics, { state: updated, auraController: piece.seat, hostController: host.seat })) { logs.push(`"${piece.card.name}" can't enchant "${host.card.name}".`); break; }
+            updated[key] = updated[key].map(c => { if (c.instanceId !== piece.card.instanceId) return c; const moved = { ...c, attachedTo: host.card.instanceId, attachedToName: host.card.name }; delete moved.attachedToPlayer; return moved; });
+          } else break;
+          logs.push(`"${piece.card.name}" is attached to "${host.card.name}".`);
           break;
         }
         // EDHREC cluster 258 — awaken (engine/awaken.js): earthbend's

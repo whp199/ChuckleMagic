@@ -9,6 +9,7 @@ import { effectiveTypeLine } from './replacements';
 import { ownerOf } from './ownership';
 import { exileInsteadLine, diesExileLine, selfExileLine } from './graveyardReplacementShape';
 import { diesIntoExile } from './dieExile';
+import { permissionTurn } from './graveyardPermissions';
 
 export const linesOf = card => String(card?.rulesText || '').split('\n').map(line => line.trim()).filter(Boolean);
 
@@ -31,6 +32,12 @@ export const sourcesIn = (state) => {
       }
     }
   }
+  // EDHREC cluster 263 — Yawgmoth's Will's turn replacement: the seat's own
+  // graveyard, this turn only (mutations.js TURN_GRAVEYARD_EXILE).
+  for (const entry of state.turnGraveyardExiles || []) {
+    if (entry.turn === permissionTurn(state) && liveSeats(state).includes(entry.seat))
+      out.push({ seat: entry.seat, source: { instanceId: entry.id, name: entry.sourceName }, kind: 'exile', scope: 'own', tokens: false, notControlled: false, counter: null });
+  }
   return out;
 };
 
@@ -49,7 +56,7 @@ export const sourcesAround = (before, after) => {
 
 export const exileSourceFor = (sources, state, card, owner, controlledBy) => sources.find(s => s.kind === 'exile' &&
   (s.tokens || !card.isToken) &&
-  (s.scope === 'any' || opponentsOf(state, s.seat).includes(owner)) &&
+  (s.scope === 'any' || (s.scope === 'own' ? owner === s.seat : opponentsOf(state, s.seat).includes(owner))) &&
   (!s.notControlled || controlledBy !== s.seat)) || null;
 
 export const exileReplacement = (s, extra = {}) => ({ zone: 'Exile', source: s.source, seat: s.seat, gain: 0, counter: s.counter || null, link: !!s.notControlled, ...extra });

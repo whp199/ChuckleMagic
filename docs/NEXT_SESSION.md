@@ -5,6 +5,22 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.55.0: cluster 263 — attachments and
+Yawgmoth's Will (2026-10-02).** [The
+milestone](milestones/edhrec-attach-and-will-263.md): "Attach target Aura
+or Equipment you control to target creature you control" (Codsworth;
+Brass Squire's Equipment only) is one ability with two sequenced targets,
+re-checked as it resolves (ATTACH_TO_TARGET); Silver Shroud Costume's
+"this Equipment" entry attach is read with its shroud for the creature;
+Yawgmoth's Will grants the turn's unlimited graveyard permission with lands
+and a turn exile for its caster's graveyard (graveyardReplacementCore.js
+reads it beside Rest in Peace) — the Will and every recast spell are
+exiled. Top 3,000 2,681 → 2,683 executable buckets, 5,276 → 5,281 served
+rows. 14,282 passing tests plus one expected failure across 820 files; the
+browser drive and a four-seat Practice game (145 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: release
+0.56.0.
+
 **Development checkpoint after 0.55.0: cluster 262 — any-color mana and
 casting from the top (2026-10-02).** [The
 milestone](milestones/edhrec-mana-and-top-permissions-262.md): the mana

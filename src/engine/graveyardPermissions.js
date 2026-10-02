@@ -74,9 +74,10 @@ export const graveyardPermissionsFor = (state, card, controller, live = () => tr
       }
     }
   }
-  // The turn's granted permissions (Chainer): `{ seat, turn, creature, id }`, once each.
+  // The turn's granted permissions (Chainer): `{ seat, turn, creature, id }`,
+  // once each; Yawgmoth's Will's `unlimited` one serves every spell.
   for (const grant of state.graveyardTurnPermissions || []) {
-    if (grant.seat !== controller || grant.turn !== turn || uses[grant.id] === turn) continue;
+    if (grant.seat !== controller || grant.turn !== turn || (!grant.unlimited && uses[grant.id] === turn)) continue;
     if (grant.creature && !types.includes('creature')) continue;
     out.push({ useKey: grant.id, sourceName: grant.sourceName });
   }
@@ -92,7 +93,10 @@ export const graveyardLandPermission = (state, controller, live = () => true) =>
     if (String(source.rulesText || '').split('\n').some(line => graveyardPermissionOf(line)?.land) && uses[`${source.instanceId}:land`] !== turn)
       return { useKey: `${source.instanceId}:land`, sourceName: source.name };
   }
-  return null;
+  // EDHREC cluster 263 — Yawgmoth's Will: lands from the graveyard this turn
+  // (the land drops still count them).
+  const grant = (state.graveyardTurnPermissions || []).find(g => g.seat === controller && g.turn === turn && g.lands);
+  return grant ? { useKey: grant.id, sourceName: grant.sourceName } : null;
 };
 
 /** The state with `useKey` spent this turn. */

@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster259';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-259-263', fixtures: ['edhrec-assist-cipher-259', 'edhrec-living-metal-260', 'edhrec-graveyard-permissions-261', 'edhrec-mana-and-top-permissions-262'] });
+const t = await openTable({ scenario: 'keywords-259-263', fixtures: ['edhrec-assist-cipher-259', 'edhrec-living-metal-260', 'edhrec-graveyard-permissions-261', 'edhrec-mana-and-top-permissions-262', 'edhrec-attach-and-will-263'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -73,4 +73,18 @@ try {
   assert.ok(s.aiGraveyard.some(c => c.name === 'Grizzly Bears'), 'the Bears died');
   assert.ok(s.playerBattlefield.find(c => c.name === 'Chromatic Orrery')?.tapped, 'the Orrery paid');
   console.log('PASS 262: Chromatic Orrery\'s colorless mana pays for Lightning Bolt, which kills the Grizzly Bears.');
+
+  // 263 — Yawgmoth's Will: the player recasts Lightning Bolt from the
+  // graveyard, and the Bolt is exiled instead of going back there.
+  await t.load({ hand: ["Yawgmoth's Will"], battlefield: ['Swamp', 'Swamp', 'Swamp', 'Mountain'], graveyard: ['Lightning Bolt'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Grizzly Bears'], library: Array(8).fill('Island') } });
+  await t.act(`cast("Yawgmoth's Will")`);
+  await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==="Yawgmoth's Will")`, "Yawgmoth's Will resolves into exile");
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Grizzly Bears', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Lightning Bolt')`, 'the Bolt is cast from the graveyard and exiled');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiGraveyard.some(c => c.name === 'Grizzly Bears'), 'the Bears died');
+  assert.ok(!s.playerGraveyard.some(c => c.name === 'Lightning Bolt'), 'the Bolt did not go back to the graveyard');
+  console.log("PASS 263: Yawgmoth's Will lets the player recast Lightning Bolt from the graveyard; the Bolt is exiled after it resolves.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

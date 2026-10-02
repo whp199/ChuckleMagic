@@ -2610,6 +2610,17 @@ const EFFECT_TEMPLATES = [
     re: /^(?:you may )?cast a spell with mana value x or less from your hand without paying its mana cost, where x is the number of attacking creatures\.?$/i,
     build: () => ({ kind: 'castFromHandFree', maxManaValue: 'attackers' })
   },
+  // EDHREC cluster 263 — "Attach target Aura or Equipment you control to
+  // target creature you control." (Codsworth, Handy Helper; Brass Squire's
+  // Equipment only): two targets in printed order (sequencedTargetSpecs).
+  { re: /^attach target (aura or equipment|equipment|aura) you control to target creature you control\.?$/i,
+    build: m => ({ kind: 'attachToTarget', targets: [`${m[1].toLowerCase()} you control`, 'creature you control'] }) },
+  // EDHREC cluster 263 — Yawgmoth's Will: the turn's permission for lands
+  // and every spell, and its exile for the caster's graveyard this turn.
+  { re: /^until end of turn, you may play lands and cast spells from your graveyard\.?$/i,
+    build: () => ({ kind: 'graveyardTurnPermission', lands: true, unlimited: true }) },
+  { re: /^if a card would be put into your graveyard from anywhere this turn, exile (?:that card|it) instead\.?$/i,
+    build: () => ({ kind: 'turnGraveyardExile' }) },
   // EDHREC cluster 261 — Chainer, Nightmare Adept: one creature spell from
   // the graveyard this turn (engine/graveyardPermissions.js).
   { re: /^(?:you may )?cast a creature spell from your graveyard this turn\.?$/i, build: () => ({ kind: 'graveyardTurnPermission', creature: true }) },
@@ -10755,7 +10766,10 @@ const classifyClause = (clause, card, index) => {
     const selfEntry = split?.trigger?.match(/^when (.+?) enters(?: the battlefield)?$/i);
     const equipmentEntry=/^whenever an Equipment (?:you control enters|enters(?: the battlefield)? under your control)$/i.test(split?.trigger||'');
     const selfOrEquipment=/^whenever (.+?) or another Equipment (?:you control enters|enters(?: the battlefield)? under your control)$/i.exec(split?.trigger||'');
-    const attachment=/^(you may )?attach (?:it|that Equipment) to target (legendary )?creature you control\.?$/i.exec(effectText);
+    // EDHREC cluster 263 — and "… That creature gains shroud until end of
+    // turn." after it (Silver Shroud Costume): the same creature, granted.
+    const attachment=/^(you may )?attach (?:it|that Equipment) to target (legendary )?creature you control\.?(?:\s+That creature gains (.+?) until end of turn\.?)?$/i.exec(effectText);
+    const attachGrant=attachment?.[3]?parseKeywordList(attachment[3]):null;
     // EDHREC cluster 167 — "Whenever a legendary creature you control enters,
     // you may attach this Equipment to it" (Hero's Blade); "Whenever a Shaman
     // creature enters, …" (Thornbite Staff): the entering creature is the host.
@@ -10764,9 +10778,11 @@ const classifyClause = (clause, card, index) => {
     if(attachToIt&&hostEntry&&/\bequipment\b/i.test(card?.typeLine||''))
       triggeredEffects=[{kind:'attachEntryEquipment',scope:'subjectHost',optional:!!attachToIt[1],
         hostFilter:hostEntry[2]?{subtype:hostEntry[2]}:{legendary:true,own:true},raw:effectText}];
-    if(attachment&&(selfEntry&&namesCard(selfEntry[1],card)||equipmentEntry||selfOrEquipment&&namesCard(selfOrEquipment[1],card)))
+    const selfEquipmentEntry=!!selfEntry&&/^this equipment$/i.test(selfEntry[1])&&/\bequipment\b/i.test(card?.typeLine||'');
+    if(attachment&&(!attachment[3]||attachGrant&&!attachGrant.protection.length)&&(selfEntry&&(namesCard(selfEntry[1],card)||selfEquipmentEntry)||equipmentEntry||selfOrEquipment&&namesCard(selfOrEquipment[1],card)))
       triggeredEffects=[{kind:'attachEntryEquipment',scope:selfEntry?'self':selfOrEquipment?'selfOrEquipment':'equipment',
-        optional:!!attachment[1],legendary:!!attachment[2],target:`${attachment[2]||''}creature you control`,raw:effectText}];
+        optional:!!attachment[1],legendary:!!attachment[2],target:`${attachment[2]||''}creature you control`,
+        ...(attachGrant?{grant:attachGrant.keywords}:{}),raw:effectText}];
     if (selfEntry && namesCard(selfEntry[1],card) && /\{X\}/i.test(card?.manaCost||'')) {
       triggeredEffects = bindCostXTokens(triggeredEffects,'entryX').map(e => rebindCostX(e, 'entryX'));
     }
@@ -18703,8 +18719,18 @@ export const toMutations = (ability, ctx = {}) => {
         if (e.amount > 0) out.push({ type: 'ADD_PLAYER_COUNTER', target: controller, counterType: e.counterType, amount: e.amount });
         break;
       // EDHREC cluster 261 — the turn's graveyard permission (Chainer).
+      // EDHREC cluster 263 — and Yawgmoth's Will's, unlimited and with lands.
       case 'graveyardTurnPermission':
-        out.push({ type: 'GRANT_GRAVEYARD_PERMISSION', seat: controller, creature: !!e.creature, sourceName: sourceCard?.name || 'An ability' });
+        out.push({ type: 'GRANT_GRAVEYARD_PERMISSION', seat: controller, creature: !!e.creature, ...(e.unlimited ? { unlimited: true } : {}),
+          ...(e.lands ? { lands: true } : {}), sourceName: sourceCard?.name || 'An ability' });
+        break;
+      case 'turnGraveyardExile':
+        out.push({ type: 'TURN_GRAVEYARD_EXILE', seat: controller, sourceName: sourceCard?.name || 'An effect' });
+        break;
+      // EDHREC cluster 263 — the attachment and its new host, as announced.
+      case 'attachToTarget':
+        if (targetIds.length === 2 && targetIds[0] !== targetIds[1])
+          out.push({ type: 'ATTACH_TO_TARGET', attachmentId: targetIds[0], hostId: targetIds[1], sourceName: sourceCard?.name || null });
         break;
       case 'combatShield':
         if(e.target&&!targetId)break;
