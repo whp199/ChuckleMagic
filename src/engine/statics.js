@@ -4775,6 +4775,8 @@ export const staticClauseServed = (card, sentence) => {
   if(extraVillainousChoice(s))return true;
   // EDHREC cluster 231 — Elvish Refueler's exhaust permission (engine/exhaust.js, read by validateCosts).
   if(refuelClause(s))return true;
+  // EDHREC cluster 249 — the explore replacements, read by the explore emitter (engine/explore.js).
+  if(/^if a creature you control would explore, instead (?:it explores, then it explores again|you scry 1, then that creature explores)\.?$/i.test(s))return true;
   if(grantsImprovise(s))return true;
   // EDHREC cluster 122 — Trouble in Pairs' skip, read where a turn begins.
   if(extraTurnSkipClause(s))return true;

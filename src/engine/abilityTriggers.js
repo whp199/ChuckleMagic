@@ -69,6 +69,9 @@ const EVENT_PATTERNS = [
   [/^when(?:ever)? the ring tempts you$/i,'ringTempts'],
   [/^whenever you choose a creature as your ring-bearer$/i,'ringBearerChosen'],
   [/^whenever (?:an opponent|a player|you) searches? (?:their|your) library$/i,'librarySearched'],
+  // EDHREC cluster 249 — explore's event (engine/explore.js).
+  [/^whenever (?:a|another) creature you control explores(?: a (?:land|nonland) card)?$/i,'explored'],
+  [/^whenever this creature explores$/i,'explored'],
   [/^whenever (?:an opponent|a player|you) plays? a land$/i,'landPlayed'],
   // EDHREC cluster 178 — City of Traitors: "When you play another land".
   [/^when(?:ever)? you play another land$/i,'landPlayed'],
@@ -644,6 +647,17 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
   }
   // EDHREC cluster 178 — Baral: the counter was its controller's.
   if(eventType==='spellCountered')return subjectController===controller;
+  // EDHREC cluster 249 — explore: a creature its controller controls (another
+  // one, or this one), and Nicanzil's land or nonland card.
+  if(eventType==='explored'){
+    const t=ability.trigger||'';
+    if(/^whenever this creature explores$/i.test(t))return !!subject&&subject.instanceId===card.instanceId;
+    const m=t.match(/^whenever (a|another) creature you control explores(?: a (land|nonland) card)?$/i);
+    if(!m||!subject||subjectController!==controller)return false;
+    if(m[1].toLowerCase()==='another'&&subject.instanceId===card.instanceId)return false;
+    const land=ctx.land??ctx.payload?.land;
+    return !m[2]||(m[2].toLowerCase()==='land'?land===true:land===false);
+  }
   if(eventType==='countersPlaced'){
     const counterType=ctx.counterType ?? ctx.payload?.counterType, amount=ctx.amount ?? ctx.payload?.amount;
     if(/^whenever you put one or more \+1\/\+1 counters on this creature$/i.test(ability.trigger||'')){

@@ -1229,6 +1229,7 @@ export const validateEnactorMutations = (state, mutations) => {
       //   LOOK_TOP           opens a player REQUEST the enactor cannot answer
       //   FINISH_LOOK        applies an ordered, private library choice owned by the engine
       //   LIBRARY_DIG        opens a private player REQUEST the enactor cannot answer
+      //   EXPLORE            reveals and may open a player REQUEST (the explored card's choice)
       //   FINISH_DIG         applies an engine-owned private library choice
       //   GRANT_PERMANENT_ABILITIES carries parsed, timestamped abilities supplied by a resolving engine effect
       //   REVEAL_TOP_ROUTE   same

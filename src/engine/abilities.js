@@ -169,6 +169,7 @@ import { isEmergeLine, isEmergeGrantLine, emergeCastAtoms } from './emerge';
 import { isProwlLine, isFreerunningLine } from './prowl';
 import { isSunburstLine, isModularSunburstLine } from './sunburst';
 import { isCleaveLine, hasCleaveText, uncleavedText } from './cleave';
+import { exploreMutations } from './explore';
 import { activatesLoyaltyAtInstantSpeed } from './loyaltyTiming';
 import { audienceFor, audiencesFor } from './decisions';
 import { permissionLapsed, windowExpiry, turnOrdinal } from './phases';
@@ -202,6 +203,8 @@ import { replaceMutation, effectiveTypeLine } from './replacements';
 // read as printed, its bracketed words stay and the brackets go (a cleaved
 // cast swaps in the text without them, engine/cleave.js).
 const text = (card) => { const t = String(card?.rulesText || ''); return hasCleaveText(t) ? uncleavedText(t) : t; };
+// EDHREC cluster 249 — how many times a printed "explores" repeats.
+const exploreTimesOf = (tail) => !tail ? 1 : /again/i.test(tail) ? 2 : /\bX\b/.test(tail) ? 'X' : /three/i.test(tail) ? 3 : 2;
 
 /**
  * Step 3D (plan §9.1) — the audience SCOPE a subject phrase names. Every
@@ -1123,6 +1126,12 @@ export const PREDEFINED_TOKENS = {
     subtype: 'Blood', typeLine: 'Token Artifact — Blood', color: null,
     power: null, toughness: null,
     rulesText: '{1}, {T}, Discard a card, Sacrifice this token: Draw a card.'
+  },
+  // EDHREC cluster 249 — the Map token (engine/explore.js).
+  map: {
+    subtype: 'Map', typeLine: 'Token Artifact — Map', color: null,
+    power: null, toughness: null,
+    rulesText: '{1}, {T}, Sacrifice this token: Target creature you control explores. Activate only as a sorcery.'
   },
   lander: {
     subtype: 'Lander', typeLine: 'Token Artifact — Lander', color: null,
@@ -4254,6 +4263,33 @@ const EFFECT_TEMPLATES = [
     // excluded by triggerTargetSpec, the Brash Taunter precedent.
     re: /^return (up to one )?(another )?target (.+?) to (?:its|their) owner'?s? hand/i,
     build: (m) => ({ kind: 'bounce', target: `${m[2] ? 'another ' : ''}${m[3].trim()}`, ...(m[1] ? { targetMin: 0 } : {}) })
+  },
+  // EDHREC cluster 249 — Merfolk Cave-Diver: "this creature gets +1/+0 until
+  // end of turn and can't be blocked this turn".
+  {
+    re: /^this creature gets \+(\d+)\/\+(\d+) until end of turn and can'?t be blocked this turn\.?$/i,
+    build: (m) => ({ kind: 'selfPump', power: Number(m[1]), toughness: Number(m[2]), unblockable: true })
+  },
+  // EDHREC cluster 249 — explore (engine/explore.js): "it explores" (the
+  // creature the trigger names, or the source), "this creature explores",
+  // "<its name> explores", "target creature you control explores", "each
+  // Merfolk creature you control explores", and the repeats ("then it
+  // explores again", "X times": Jadelight Spelunker's X).
+  {
+    re: /^(it|this creature|this vehicle) explores(, then it explores again| X times| (?:two|three) times)?\.?$/i,
+    build: (m) => ({ kind: 'explore', who: /^it$/i.test(m[1]) ? 'it' : 'self', times: exploreTimesOf(m[2]) })
+  },
+  {
+    re: /^(up to one )?target creature you control explores(, then it explores again)?\.?$/i,
+    build: (m) => ({ kind: 'explore', target: 'creature you control', times: m[2] ? 2 : 1, ...(m[1] ? { targetMin: 0 } : {}) })
+  },
+  {
+    re: /^each (?:([A-Z][a-z]+) )?creature you control explores\.?$/i,
+    build: (m) => ({ kind: 'explore', all: true, ...(m[1] ? { subtype: m[1] } : {}), times: 1 })
+  },
+  {
+    re: /^([A-Z][\w' ,-]*?) explores\.?$/,
+    build: (m) => ({ kind: 'explore', who: 'self', on: m[1].trim(), times: 1 })
   },
   // EDHREC cluster 245 — "put target nonland permanent on top of its owner's
   // library" (Lashweed Lurker's cast trigger), and "on the bottom": the
@@ -12860,6 +12896,8 @@ const TARGETING_KINDS = {
   bounce: specFor,
   // EDHREC cluster 245 — Lashweed Lurker's tuck.
   tuckTarget: specFor,
+  // EDHREC cluster 249 — "target creature you control explores": the seat's own.
+  explore: e => (e.target ? { ...specFor(e), prefersOwn: true } : null),
   tapTarget: specFor,
   combatShield:e=>e.target?specFor(e):null,
   // EDHREC cluster 63 — Reconnaissance's "target attacking creature you control".
@@ -14545,7 +14583,7 @@ export const soleConnive = ability => ability?.kind === 'triggered' && ability.e
 
 export const soleRollTokensPass = ability => ability?.effects?.length===1 && ability.effects[0].kind==='rollTokensPass' ? ability.effects[0] : null;
 
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -16960,7 +16998,7 @@ export const toMutations = (ability, ctx = {}) => {
         const t = e.toughness === 'X' ? resolveXAmount(e.xFrom, xctx) : e.toughness;
         if (!Number.isFinite(p) || !Number.isFinite(t)) break;
         if (p === 0 && t === 0) { logX0(); break; }
-        out.push({ type: 'GRANT_TEMP', cardIds: [ctx.sourceCard.instanceId], tempPower: p, tempToughness: t });
+        out.push({ type: 'GRANT_TEMP', cardIds: [ctx.sourceCard.instanceId], tempPower: p, tempToughness: t, ...(e.unblockable ? { flags: ['unblockable'] } : {}) });
         break;
       }
 
@@ -17745,6 +17783,23 @@ export const toMutations = (ability, ctx = {}) => {
       case 'returnSelfToHand': {
         const here = sourceCard?.instanceId && state ? allOf(state, 'Battlefield').find(c => c.instanceId === sourceCard.instanceId) : null;
         if (here) out.push({ type: 'MOVE_CARD', cardId: here.instanceId, to: 'hand' });
+        break;
+      }
+      // EDHREC cluster 249 — explore: one EXPLORE per explore, replacements
+      // applied (engine/explore.js).
+      case 'explore': {
+        const times = e.times === 'X' ? resolveXAmount({ kind: 'entryX' }, xctx) : (Number(e.times) || 1);
+        if (!state || !(times > 0)) break;
+        const seat = asSeat(controller, 'ai');
+        let ids = [];
+        if (e.target) ids = targetId ? [targetId] : [];
+        else if (e.all) {
+          const statics = computeStatics(state);
+          ids = (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics)) &&
+            (!e.subtype || creatureTypeNames(c, statics).some(t => t.toLowerCase() === e.subtype.toLowerCase()))).map(c => c.instanceId);
+        } else if (e.who === 'it') ids = [ctx.subject?.instanceId || sourceCard?.instanceId].filter(Boolean);
+        else if (!e.on || namesCard(e.on, sourceCard)) ids = [sourceCard?.instanceId].filter(Boolean);
+        if (ids.length) out.push(...exploreMutations(state, seat, ids, times, sourceCard?.name));
         break;
       }
       // EDHREC cluster 245 — into its owner's library, on top or at the bottom.

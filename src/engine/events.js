@@ -1191,6 +1191,20 @@ export const EVENT_CATALOG = {
     fallbackRules:card=>card.rulesText,
     stackLog:names=>`[Trigger] ${names.join(', ')} library-search trigger(s) pushed onto the Stack.`
   },
+  // EDHREC cluster 249 — explore (engine/explore.js): "Whenever a creature
+  // you control explores" (Wildgrowth Walker, Lurking Chupacabra), "…
+  // explores a land card" (Nicanzil). Payload `{ land }`.
+  explored: {
+    mode:'observed',checkSubject:true,
+    selfMatches:(card,event,state)=>matchTriggeredAbilities(card,'explored',{
+      controller:event?.controller,subjectController:event?.controller,subject:card,...event?.payload,state}).length>0,
+    observes:(listener,side,event,state)=>matchTriggeredAbilities(listener,'explored',{
+      controller:side,subjectController:event.controller,subject:event.subject,...event.payload,state}).length>0,
+    patterns:[/whenever (?:a|another) creature you control explores/i,/whenever this creature explores/i],
+    idSuffix:'_explore_trigger',stackName:card=>`${card.name} Explore Trigger`,
+    fallbackRules:card=>card.rulesText,
+    stackLog:names=>`[Explore] ${names.join(', ')} trigger(s) pushed onto the Stack.`
+  },
   exploited: {
     mode:'observed',checkSubject:true,forceStack:true,
     selfMatches:(card,event,state)=>matchTriggeredAbilities(card,'exploited',{

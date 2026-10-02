@@ -15,9 +15,12 @@ export const lookChoice=(state,data)=>{
   audience:data.controller,sourceCardName:data.sourceName,cards:ids.map(id=>library.find(c=>c.instanceId===id)),
   min:data.stage==='choose'?0:ids.length,max:ids.length,orderCards:data.stage!=='choose',
   orderTitle:`${data.sourceName} — Order the ${data.stage==='top'?'Top':destination==='graveyard'?'Graveyard':'Bottom'}`,
+  ...(data.label?{choiceLabel:data.label}:{}),
   orderInstruction:data.stage==='moved'&&data.mode==='surveil'?'into your graveyard — your FIRST pick goes deepest in the graveyard':
    `on the ${data.stage==='top'?'top':'bottom'} of your library — your FIRST pick will be drawn first`,
-  prompt:`${data.mode==='surveil'?'Surveil':'Scry'} ${data.lookedIds.length}: choose any cards for the ${destination}. The others stay on top.`,
+  // EDHREC cluster 249 — explore's choice for its revealed nonland card is a surveil 1 under its own name.
+  prompt:data.label==='Explore'?`Explore: choose "${library.find(c=>c.instanceId===ids[0])?.name||'the card'}" to put it into your graveyard, or nothing to leave it on top.`
+   :`${data.mode==='surveil'?'Surveil':'Scry'} ${data.lookedIds.length}: choose any cards for the ${destination}. The others stay on top.`,
   resumeKey:'lookOrder',remainingSeats:[],answers:[],payload:data}};
 };
 
@@ -40,5 +43,6 @@ export const commitLookOrder=(state,data)=>{
   const graveyard=zoneKey(ownerOf(c,data.controller),'Graveyard');
   next={...next,[graveyard]:[...(next[graveyard]||[]),{...c,milledTurn:turnOrdinal(state)}]};
  }
+  if(data.label==='Explore')return {...next,logHistory:[...next.logHistory,`[Explore] ${labelFor(data.controller)} ${moved.length?`puts "${moved[0]?.name}" into their graveyard`:'leaves the card on top of their library'}.`]};
  return {...next,logHistory:[...next.logHistory,`[${data.mode==='surveil'?'Surveil':'Scry'}] ${labelFor(data.controller)} looks at ${data.lookedIds.length} card(s), keeps ${data.topOrder.length} on top, and puts ${moved.length} ${data.mode==='surveil'?'into the graveyard':'on the bottom'}.`]};
 };

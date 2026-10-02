@@ -458,7 +458,9 @@ const WANTED = new Set(['millPlayer','draw', 'counter', 'token', 'life', 'damage
   // EDHREC cluster 216 — a land made a creature with counters.
   'earthbend',
   // EDHREC cluster 218 — encore's attacking copies.
-  'encore']);
+  'encore',
+  // EDHREC cluster 249 — explore (a Map token, Seeker of Sunlight).
+  'explore']);
 
 // EDHREC cluster 136 — what transforming is worth: a creature face that hits
 // harder than this one (a land counts as power 0). Never a Saga face, whose

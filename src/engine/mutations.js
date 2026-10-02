@@ -18,6 +18,7 @@ import {clearMovedSacrificeLinks} from './sacrificeReturnShape';
 import {answerAiDrawPark} from './drawResolution';
 import {isDrawParkKey,isInstructionParkKey} from './resumers';
 import {lookData,lookChoice,aiLookOrder,commitLookOrder} from './lookTop';
+import {exploreAiOrder} from './explore';
 import './lookResolution';
 import './libraryDigResolution';
 import {digLookedIds,digStillLooked,digCardMatches,nextDigStage,digPolicy,digRequest,validDigSpec} from './libraryDig';
@@ -5093,6 +5094,33 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 249 — one explore (engine/explore.js): the reveal,
+        // the land to the hand or the +1/+1 counter, the nonland card's choice
+        // (a human is asked as a surveil 1 is), then the `explored` event.
+        case 'EXPLORE': {
+          const side=asSeat(mut.controller||controller,'ai'),libKey=zoneKey(side,'Library');
+          const top=(updated[libKey]||[])[0]||null;
+          const hit=mut.cardId?findPermanent(updated,mut.cardId):null;
+          const explorer=hit&&!hit.card.phasedOut?hit.card:null;
+          const who=explorer?.name||mut.explorerName||'The creature',source=mut.sourceName||resolvingCard?.name||'Explore';
+          const land=!!top&&/\bland\b/i.test(top.typeLine||'');
+          logs.push(top?`[Explore] "${who}" explores: ${labelFor(side)} reveals "${top.name}"${land?' and puts it into their hand':''}.`
+            :`[Explore] "${who}" explores: ${labelFor(side)}'s library is empty.`);
+          const step=land?[{type:'MOVE_CARD',cardId:top.instanceId,to:'hand',controller:side}]
+            :explorer?[{type:'ADD_COUNTER',cardId:explorer.instanceId,counterType:'+1/+1',amount:1}]:[];
+          if(step.length){
+            updated=applyMutations({...updated,logHistory:logs.splice(0)},step,side,{...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+            logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          }
+          if(top&&!land){
+            const data={...lookData(updated,side,'surveil',1,source),label:'Explore'};
+            if(seatIsHuman(updated,side))updated=lookChoice(updated,data);
+            else{updated=commitLookOrder({...updated,logHistory:logs.splice(0)},exploreAiOrder(updated,data));logs.push(...updated.logHistory);updated={...updated,logHistory:[]};}
+          }
+          const explored=emitEvent({...updated,logHistory:[]},{type:'explored',controller:side,subject:explorer,payload:{land}},ctx).state;
+          logs.push(...explored.logHistory);updated={...explored,logHistory:updated.logHistory};
+          break;
+        }
         case 'LOOK_TOP': {
           const side=asSeat(mut.controller||controller,'ai'),amount=Math.max(0,Math.floor(mut.amount??1));
           if(!amount)break;

@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.53.0: cluster 249 — explore
+(2026-10-02).** [The milestone](milestones/edhrec-explore-249.md): one
+explore is one engine step — the top card revealed, a land to the hand,
+otherwise a +1/+1 counter and the controller's choice to keep the card on
+top or put it into the graveyard (a human is asked by name; an engine seat
+keeps a card it could cast soon). Read: "it/this creature/<name> explores"
+with its repeats, "target creature you control explores", "each Merfolk
+creature you control explores", Topography Tracker's doubling, Twists and
+Turns' scry first, and "Whenever a creature you control explores" with its
+land and nonland forms. The Map token is predefined. 47 of 53 explore cards
+(6 before) and 8 of 12 Map cards (1) execute. 14,130 passing tests plus one
+expected failure across 806 files; the browser drive and a four-seat
+Practice game (163 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions (top 3,000 2,674 → 2,675). Next: cluster 250.
+
 **Release 0.53.0 — Prototypes and Prowlers (2026-10-02).** [The release
 notes](milestones/prototypes-and-prowlers-0530.md): clusters 244
 (prototype), 245 (emerge), 246 (prowl and freerunning), 247 (sunburst) and
