@@ -4,8 +4,7 @@ import { validDrawReturnRequest } from '../engine/sylvanLibrary';
 import {expectedCounterStorageRequest} from '../engine/counterStorageResolution';
 import {expectedCounterMovementRequest} from '../engine/counterMovement';
 import {expectedChangeTargetRequest} from '../engine/changeTarget';
-import {entryRiotCount} from '../engine/riot';
-import {riotChoices} from '../engine/riotShape';
+import {entryChoiceOptions} from '../engine/riot';
 import {devourOf} from '../engine/devour';
 import {chosenTypeEntryCounterOf} from '../engine/counterAnthemShape';
 import {CREATURE_TYPES} from '../engine/creatureTypeEffects';
@@ -335,7 +334,7 @@ const knownRequest = (state, key, request) => {
         card(entry.card)&&entry.controller===request.controller&&record(entry.overrides)&&(entry.context===undefined||record(entry.context));
     }
     if(request.kind==='riot'||request.kind==='chapter'||request.kind==='creatureType'&&chosenTypeEntryCounterOf(request.choiceCard)){
-      const choice=request.kind==='riot'?{kind:'riot',options:riotChoices(entryRiotCount(state,request.choiceCard,request.controller))}:asEntersChoice(request.choiceCard);
+      const choice=request.kind==='riot'?{kind:'riot',options:entryChoiceOptions(state,request.choiceCard,request.controller)}:asEntersChoice(request.choiceCard);
       const validOptions=['riot','chapter'].includes(request.kind)?JSON.stringify(choice?.options)===JSON.stringify(request.options):
         distinct(request.options)&&request.options.length>0&&request.options.every(type=>CREATURE_TYPES.includes(type));
       if(choice?.kind!==request.kind||!validOptions||

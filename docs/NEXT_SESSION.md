@@ -5,6 +5,22 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.53.0: cluster 253 — exert, unleash and
+scavenge (2026-10-02).** [The
+milestone](milestones/edhrec-exert-unleash-scavenge-253.md): the plain
+exert ("You may exert this creature as it attacks. When you do, …", named
+and bare forms) compiles to Combat Celebrant's gate, its "it" the exerted
+creature; exerting raises a "whenever you exert a creature" event, and the
+practice seat takes a payoff it has. Unleash is an entry choice on riot's
+plumbing (a human is asked "unleash?", an engine seat unleashes) with
+"can't block" while countered; scavenge is a sorcery-speed graveyard
+activation putting the card's own power in counters on a target creature.
+36 of 36 exert (11 before), 12 of 14 unleash (2) and 14 of 14 scavenge (2)
+cards execute. 14,184 passing tests plus one expected failure across 810
+files; the browser drive and a four-seat Practice game (196 seconds) pass
+with zero stalls or validator refusals; coverage has no regressions. Next:
+release 0.54.0.
+
 **Development checkpoint after 0.53.0: cluster 252 — bushido, flanking
 and renown (2026-10-02).** [The
 milestone](milestones/edhrec-combat-keywords-252.md): bushido is one

@@ -1,7 +1,7 @@
 import {selfManaTapToken} from './tappedTriggerShape';
 import {KEYWORD_COUNTERS} from './counterKeywords';
-import {entryRiotCount} from './riot';
-import {riotChoices,riotAnswerCount} from './riotShape';
+import {entryRiotCount,entryChoiceOptions} from './riot';
+import {riotChoices,riotAnswerCount,printedUnleash,UNLEASH_CHOICES} from './riotShape';
 import {chosenTypeEntryCounterOf} from './counterAnthemShape';
 export {chosenTypeEntryCounterOf} from './counterAnthemShape';
 import {proliferateCandidates} from './proliferate';
@@ -1068,6 +1068,13 @@ export const stampEntering = (state, card, controller, {
     cardToInsert={...cardToInsert,counters,...(count<riots?{riotHaste:true}:{})};
     logs.push(`[Riot] "${cardToInsert.name}": ${riotChoices(riots)[riots-count]}.`);
   }
+  // EDHREC cluster 253 — unleash: the counter unless declined (an engine
+  // seat unleashes; the human answered the entry choice).
+  else if(printedUnleash(cardToInsert)){
+    const unleashed=riotAnswer!==UNLEASH_CHOICES[1];
+    if(unleashed)cardToInsert={...cardToInsert,counters:{...normalizeCounters(cardToInsert),'+1/+1':(normalizeCounters(cardToInsert)['+1/+1']||0)+1}};
+    logs.push(`[Unleash] "${cardToInsert.name}": ${unleashed?'unleashed — it enters with a +1/+1 counter and can\'t block while it has one':'not unleashed'}.`);
+  }
 
   // 0.5.1 — CR 614.1c meets the replacement layer: counters a permanent
   // ENTERS with (and a planeswalker's starting loyalty — the canonical
@@ -1226,9 +1233,10 @@ const addEntryAnswer = (answers,key,answer,kind) => [...(answers||[]).filter(a=>
   {...(answers||[]).find(a=>a.cardId===key),cardId:key,[kind==='discardEntry'?'chosenDiscard':kind==='riot'?'chosenRiot':kind==='cardName'?'chosenCardName':kind==='player'?'chosenPlayer':'value']:answer}];
 const riotAnswerFor=(answers,key)=>answers?.find(a=>a.cardId===key)?.chosenRiot;
 const riotRequest=(state,card,controller,payload,choiceCard=card)=>{
- const count=entryRiotCount(state,choiceCard,controller);
+ const options=entryChoiceOptions(state,choiceCard,controller);
+ // EDHREC cluster 253 — unleash rides the same request, with its own heading.
  return {kind:'riot',cardId:generateInstanceId('riot_choice'),cardName:choiceCard.name,choiceCard,controller,
-   chosen:null,options:riotChoices(count),...payload};
+   chosen:null,options,...(options===UNLEASH_CHOICES?{heading:'unleash?'}:{}),...payload};
 };
 const mustChooseBeforeEntry = card => !!chosenTypeEntryCounterOf(card)||['player','cardName','chapter'].includes(asEntersChoice(card)?.kind);
 const deferredEntryRequest = (state,card,controller,payload,choiceCard=card) => {
@@ -1327,7 +1335,7 @@ const preflightMutationEntries = (state,entries,mutation,effectController,ctx) =
       },card)]),pending:true,ready,blocked};
     }
     own={...own,riotAnswer:riotAnswerFor(preparedMutation.asEntersAnswers,key)};
-    if(entryRiotCount(ctx.entryReplacementState||state,card,side)>0&&seatIsHuman(state,side)&&!own.riotAnswer)return {
+    if(entryChoiceOptions(ctx.entryReplacementState||state,card,side).length>0&&seatIsHuman(state,side)&&!own.riotAnswer)return {
       state:queueAsEntersChoices(state,[riotRequest(ctx.entryReplacementState||state,entry.card,side,{
         deferredMutation:{mutation:preparedMutation,controller:effectController,context:entryContext(ctx),answerKey:key,origin}
       },card)]),pending:true,ready,blocked};
@@ -1613,7 +1621,7 @@ export const enterBattlefield = (state, card, controller, ctx = {}, overrides = 
     return queueAsEntersChoices(state,[deferredEntryRequest(state,card,seat,{deferredEntry:{card,controller,
       context:entryContext(ctx),overrides}},choiceCard)]);
   }
-  if(entryRiotCount(ctx.entryReplacementState||state,prepared,seat)>0&&seatIsHuman(state,seat)&&!overrides.riotAnswer){
+  if(entryChoiceOptions(ctx.entryReplacementState||state,prepared,seat).length>0&&seatIsHuman(state,seat)&&!overrides.riotAnswer){
     return queueAsEntersChoices(state,[riotRequest(ctx.entryReplacementState||state,card,seat,{deferredEntry:{card,controller,
       context:entryContext(ctx),overrides}},prepared)]);
   }
@@ -1992,7 +2000,7 @@ export const prepareBattlefieldBatch = (state,cards,controller,ctx={},overrides=
     if((mustChooseBeforeEntry(prepared)||overrides.allAsEntersChoices&&asEntersChoice(prepared))&&seatIsHuman(state,controller)&&!own.asEntersAnswer)return {
       entries,blockedIds,choice:deferredEntryRequest(state,original,controller,{deferredBatch},prepared)
     };
-    if(entryRiotCount(ctx.entryReplacementState||state,prepared,controller)>0&&seatIsHuman(state,controller)&&!own.riotAnswer)return {
+    if(entryChoiceOptions(ctx.entryReplacementState||state,prepared,controller).length>0&&seatIsHuman(state,controller)&&!own.riotAnswer)return {
       entries,blockedIds,choice:riotRequest(ctx.entryReplacementState||state,original,controller,{deferredBatch},prepared)
     };
     if(isAura(prepared)&&!own.auraSpellEntry){
@@ -3184,6 +3192,13 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             });
           }
           if (exerted) logs.push(`[Exert] "${exerted}" is exerted — it won't untap during its controller's next untap step.`);
+          // EDHREC cluster 253 — "Whenever you exert a creature" (Trueheart Twins, Vizier of the True).
+          const exertedCard = exerted ? findPermanent(updated, mut.cardId) : null;
+          if (exertedCard) {
+            const fired = emitEvent({ ...updated, logHistory: logs.splice(0) }, { type: 'exerted', controller: exertedCard.seat, subject: exertedCard.card },
+              { ...ctx, deferTriggerAnnouncement: true });
+            logs.push(...fired.state.logHistory); updated = { ...fired.state, logHistory: [] };
+          }
           break;
         }
 

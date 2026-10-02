@@ -1672,6 +1672,16 @@ export const EVENT_CATALOG = {
     stackLog: (names) => `[Trigger] ${names.map(n => `"${n}"`).join(', ')} end-step trigger(s) pushed onto the Stack.`
   },
   // EDHREC cluster 215 — "When this creature becomes monstrous": its own trigger.
+  // EDHREC cluster 253 — "Whenever you exert a creature" (Trueheart Twins).
+  exerted: {
+    mode: 'observed', forceStack: true, checkSubject: true,
+    selfMatches: (card, event, state) => !!event && matchTriggeredAbilities(card, 'exerted', { controller: event.controller, subjectController: event.controller, subject: event.subject || card, state, ...event.payload }).length > 0,
+    observes: (card, side, event, state) => !!event && matchTriggeredAbilities(card, 'exerted', { controller: side, subjectController: event.controller, subject: event.subject, state, ...event.payload }).length > 0,
+    patterns: [/\bwhenever you exert a creature\b/i],
+    idSuffix: '_exerted_trigger', stackName: card => `${card.name} Exert Trigger`,
+    fallbackRules: card => card.rulesText,
+    stackLog: (names, event) => `[Trigger] "${event.subject?.name}" is exerted — ${names.join(', ')} trigger(s) go on the Stack.`
+  },
   // EDHREC cluster 252 — "When this creature becomes renowned" and
   // "Whenever a creature you control becomes renowned" (Valeron Wardens).
   becameRenowned: {

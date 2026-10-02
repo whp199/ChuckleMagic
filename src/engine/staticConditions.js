@@ -39,6 +39,8 @@ const CONDITIONS = [
   // EDHREC cluster 252 — "As long as this creature is renowned, it has menace."
   [/^(?:this creature|it) is renowned$/i, () => ({ kind: 'selfRenowned' })],
   [new RegExp(`^it has ${N} or more \\+1\\/\\+1 counters on it$`, 'i'), m => ({ kind: 'selfCounters', counterType: '+1/+1', min: num(m[1]) })],
+  // EDHREC cluster 253 — "as long as it has a +1/+1 counter on it" (Chaos Imps).
+  [/^it has an? \+1\/\+1 counter on it$/i, () => ({ kind: 'selfCounters', counterType: '+1/+1', min: 1 })],
   [new RegExp(`^you control ${N} or more (artifacts|creatures|enchantments|lands)$`, 'i'), m => ({ kind: 'controlCount', min: num(m[1]), type: m[2].toLowerCase().slice(0, -1) })],
   [/^you control your commander$/i, () => ({ kind: 'controlsCommander' })],
   [/^an opponent controls an? (planeswalker|creature|artifact|enchantment)$/i, m => ({ kind: 'opponentControls', type: m[1].toLowerCase() })]

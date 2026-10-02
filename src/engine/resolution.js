@@ -173,7 +173,7 @@ import { giftMutations } from './gift';
 import { fixedTargetLegal } from './fixedTargets';
 import { exileHandMutations } from './emerge';
 import { modalRecordLegal } from './modalTargets';
-import { fixedSpellTargetSpec } from './abilities';
+import { fixedSpellTargetSpec, compileAbilities } from './abilities';
 import { endBestow } from './bestow';
 import { resolveSacrificeGain } from './sacrificeGain';
 import { reboundsOnResolution, reboundCard } from './rebound';
@@ -3953,16 +3953,26 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       return { handled: true, state: { ...popped, logHistory: [...popped.logHistory, `[Exert] "${original.name}" is no longer on the battlefield — nothing to exert.`] } };
     }
     const mayEffects = [{ kind: 'exertSelf', raw: 'exert it' }, ...(card.ability.effects || [])];
+    // EDHREC cluster 253 — "it" in the payoff is the exerted creature, and a
+    // target is the one the trigger announced.
     if (seatIsHuman(state, controller)) {
       return { handled: true, requests: [{ type: 'mayGate', sourceCardName: original.name, sourceCard: live.card,
-        effectText: `Exert it: ${effectText}`, preMutations: [], mayEffects, subject: null }] };
+        effectText: `Exert it: ${effectText}`, preMutations: [], mayEffects, subject: live.card, ...(item.targetCardId ? { targetId: item.targetCardId } : {}) }] };
     }
     const othersAttacking = (state[zoneKey(controller, 'Battlefield')] || [])
       .filter(c => c.instanceId !== original.instanceId && !c.phasedOut && c.attacking);
-    if (othersAttacking.length === 0) {
-      return { handled: true, state: { ...popped, logHistory: [...popped.logHistory, `[Exert] ${labelFor(controller)} doesn't exert "${original.name}" — no other creature is attacking.`] } };
+    // The practice seat's exert: Combat Celebrant's untap is worth it only
+    // with another attacker to untap; a payoff of its own is taken; a bare
+    // exert only for a "whenever you exert a creature" payoff it controls.
+    const payoffs = card.ability.effects || [];
+    const exertWatcher = (state[zoneKey(controller, 'Battlefield')] || []).some(c => !c.phasedOut &&
+      compileAbilities(c).some(a => a.kind === 'triggered' && /^whenever you exert a creature$/i.test(a.trigger || '')));
+    const declineWhy = payoffs.some(e => e.kind === 'untapAll') ? (othersAttacking.length === 0 ? 'no other creature is attacking' : null)
+      : payoffs.length === 0 && !exertWatcher ? 'nothing pays it off' : null;
+    if (declineWhy) {
+      return { handled: true, state: { ...popped, logHistory: [...popped.logHistory, `[Exert] ${labelFor(controller)} doesn't exert "${original.name}" — ${declineWhy}.`] } };
     }
-    const mctx = { controller, sourceCard: live.card, targetId: null, state: popped };
+    const mctx = { controller, sourceCard: live.card, subject: live.card, targetId: item.targetCardId || null, state: popped };
     return { handled: true, state: applyMutations(
       { ...popped, logHistory: [...popped.logHistory, `[Exert] ${labelFor(controller)} exerts "${original.name}" — ${effectText}`] },
       toMutations({ effects: mayEffects }, mctx), controller, { ...ctx, resolvingCard: card }) };

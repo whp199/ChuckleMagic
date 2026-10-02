@@ -1,4 +1,4 @@
-import {printedRiotCount,riotGrantOf} from './riotShape';
+import {printedRiotCount,riotGrantOf,riotChoices,printedUnleash,UNLEASH_CHOICES} from './riotShape';
 import {computeStatics,hasLostAllAbilities} from './statics';
 import {zoneKey} from './seats';
 import {enteringCreatureTypeLine} from './continuousTypes';
@@ -20,4 +20,10 @@ export const entryRiotCount=(state,card,controller)=>{
   }
  }
  return count;
+};
+
+// EDHREC cluster 253 — the entry choice's options: riot's, or unleash's.
+export const entryChoiceOptions=(state,card,controller)=>{
+ const riots=entryRiotCount(state,card,controller);
+ return riots?riotChoices(riots):printedUnleash(card)?UNLEASH_CHOICES:[];
 };

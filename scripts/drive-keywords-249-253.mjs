@@ -1,12 +1,12 @@
 // Keyword mechanics through the table (EDHREC clusters 249–253): explore;
-// bloodthirst, bolster and support; the Aura locks; renown; and the later
-// clusters' flows.
+// bloodthirst, bolster and support; the Aura locks; renown; and scavenge and
+// unleash.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster249';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-249-253', fixtures: ['edhrec-explore-249', 'edhrec-bloodthirst-250', 'edhrec-host-locks-251', 'edhrec-combat-keywords-252'] });
+const t = await openTable({ scenario: 'keywords-249-253', fixtures: ['edhrec-explore-249', 'edhrec-bloodthirst-250', 'edhrec-host-locks-251', 'edhrec-combat-keywords-252', 'edhrec-exert-unleash-scavenge-253'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -108,4 +108,30 @@ try {
   assert.equal(chaser.counters?.['+1/+1'], 1, 'its renown counter');
   assert.ok(s.logHistory.some(l => /Goblin Glory Chaser" becomes renowned/.test(l)), 'the log says so');
   console.log('PASS 252: Goblin Glory Chaser connects with the AI and becomes renowned with its +1/+1 counter.');
+
+  // 253a — scavenge: Dreg Mangler exiled from the graveyard puts its power
+  // (three +1/+1 counters) on Grizzly Bears.
+  await t.load({ graveyard: ['Dreg Mangler'], battlefield: ['Swamp', 'Forest', 'Forest', 'Swamp', 'Forest', 'Grizzly Bears'], library: Array(8).fill('Forest') }, { phase: 'main1' });
+  await t.act("activate('Dreg Mangler','graveyard')");
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerExile.some(c=>c.name==='Dreg Mangler')`, 'the scavenge resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Grizzly Bears')?.counters?.['+1/+1'], 3, 'three counters from a 3/3');
+  assert.ok(!s.playerGraveyard.some(c => c.name === 'Dreg Mangler'), 'exiled to pay');
+  console.log('PASS 253a: Dreg Mangler is scavenged from the graveyard; Grizzly Bears gets three +1/+1 counters.');
+
+  // 253b — unleash: Rakdos Cackler asks "unleash?" as it enters; declined,
+  // it has no counter.
+  await t.load({ hand: ['Rakdos Cackler'], battlefield: ['Swamp'], library: Array(8).fill('Swamp') }, { phase: 'main1' });
+  await t.act("cast('Rakdos Cackler')");
+  await t.progress(`s.pendingAsEntersChoice?.heading==='unleash?'`, 'the unleash choice');
+  await shot('253-unleash-choice');
+  await t.cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes("Don't unleash")).click();`);
+  await t.cdp.until("return [...document.querySelectorAll('button')].some(b=>/^Resolve/.test(b.textContent)&&!b.disabled);", 5000, 'the unleash answer');
+  await t.cdp.evaluate("[...document.querySelectorAll('button')].find(b=>/^Resolve/.test(b.textContent)&&!b.disabled).click();");
+  await t.progress(`!s.stack.length&&!p&&!s.pendingAsEntersChoice&&s.playerBattlefield.some(c=>c.name==='Rakdos Cackler')`, 'the Cackler enters');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!s.playerBattlefield.find(c => c.name === 'Rakdos Cackler')?.counters?.['+1/+1'], 'not unleashed');
+  assert.ok(s.logHistory.some(l => /\[Unleash\] "Rakdos Cackler": not unleashed/.test(l)), 'the log says so');
+  console.log('PASS 253b: Rakdos Cackler asks whether to unleash; declined, it enters without a counter.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

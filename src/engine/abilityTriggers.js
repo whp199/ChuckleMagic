@@ -109,6 +109,8 @@ const EVENT_PATTERNS = [
   // "Whenever a creature you control becomes renowned".
   [/^when(?:ever)? this creature becomes renowned$/i,'becameRenowned'],
   [/^whenever a creature you control becomes renowned$/i,'becameRenowned'],
+  // EDHREC cluster 253 — "Whenever you exert a creature".
+  [/^whenever you exert a creature$/i,'exerted'],
   // EDHREC cluster 250 — Generous Patron: any kind, on a creature you don't control.
   [/^whenever you put one or more counters on a creature you don'?t control$/i,'countersPlaced'],
   [/\bbecomes the target of\b/i, 'becameTarget'],
@@ -626,6 +628,8 @@ export const triggerMatches = (ability, card, eventType, ctx = {}) => {
     if (!subject || (ctx.attackerId ?? ctx.payload?.attackerId) !== card.instanceId) return false;
     return !ability.flanking || !hasKeywordWithStatics(subject, 'flanking', ctx.state && computeStatics(ctx.state));
   }
+  // EDHREC cluster 253 — "Whenever you exert a creature": its controller's.
+  if (eventType === 'exerted') return !!subject && subjectController === controller;
   // EDHREC cluster 252 — "When this creature becomes renowned" / "a creature you control".
   if (eventType === 'becameRenowned') return !!subject && (/^whenever a creature you control/i.test(ability.trigger || '')
     ? subjectController === controller : subject.instanceId === card.instanceId);

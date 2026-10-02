@@ -41,6 +41,7 @@ import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts, hasKeywordWithStatics, hasKeyword } from '../services/rules';
 import {counterAnthemOf,powerBlockRestrictionOf,sharedCreatureTypeAnthemOf} from './powerStaticShape';
 import {hostLockOf} from './hostLocks';
+import {printedUnleash} from './riotShape';
 import {requiredFlashCost} from './castingTiming';
 import { effectiveTypeLine } from './replacements';
 import { cardColors } from './colors';
@@ -2876,6 +2877,12 @@ const computeStaticsUncached = (state, typeBasis = state) => {
         }
       }
     }
+  }
+  // EDHREC cluster 253 — unleash: "It can't block as long as it has a +1/+1
+  // counter on it."
+  for(const side of seatsOf(state))for(const card of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(card.phasedOut||out.get(card.instanceId)?.losesAbilities||!printedUnleash(card))continue;
+    if((normalizeCounters(card)['+1/+1']||0)>0)ensure(card.instanceId).cantBlock=true;
   }
   // EDHREC cluster 132 — the type locks (Cursed Totem, Null Rod, Damping
   // Matrix, Linvala, Karn, The Immortal Sun) and Grand Abolisher's ability

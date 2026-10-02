@@ -646,6 +646,15 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       // comment in mutations.js): Chasm Skulker counts what it died with.
       return sourceCard ? tally(sourceCard) : null;
     }
+    // EDHREC cluster 253 — scavenge: the card's power where it is (the
+    // graveyard), never a battlefield life's remembered power.
+    case 'printedPower': {
+      if (!sourceCard) return null;
+      const printed = Number(sourceCard.power);
+      if (Number.isFinite(printed)) return Math.max(0, printed);
+      const p = state ? effectiveStats(state, { ...sourceCard, lastKnownPower: undefined }).power : null;
+      return Number.isFinite(p) ? Math.max(0, p) : null;
+    }
     case 'selfPower': {
       if (!state || !sourceCard) return null;
       if (xFrom.on && !namesCard(xFrom.on, sourceCard)) return null;
@@ -9954,6 +9963,9 @@ const classifyClause = (clause, card, index) => {
   // EDHREC cluster 247 — "Sunburst": its counters are an entry replacement
   // (mutations.js seedEnterCounters, off the cast's colors), not an ability.
   if(isSunburstLine(clause))return {...base,kind:'property',property:'sunburst',costs:[],effects:[],confidence:'exact'};
+  // EDHREC cluster 253 — "Unleash": the entry choice (mutations.js, beside
+  // riot) and its "can't block" while countered (statics.js).
+  if(/^unleash\.?$/i.test(clause))return {...base,kind:'property',property:'unleash',costs:[],effects:[],confidence:'exact'};
   // EDHREC cluster 250 — "Bloodthirst N" / "Bloodthirst X": an entry
   // replacement too (mutations.js seedBloodthirst, off the turn's damage).
   if(isBloodthirstLine(clause))return {...base,kind:'property',property:'bloodthirst',costs:[],effects:[],confidence:'exact'};
@@ -10422,6 +10434,18 @@ const classifyClause = (clause, card, index) => {
     return { ...base, kind: 'triggered', costs: [], timing: 'triggered', trigger: 'Whenever this creature attacks', effectText: exert[1], effects,
       exertGate: true, targetSpec: null, confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'unparsed' };
   }
+  // EDHREC cluster 253 — the plain exert, the same gate: "You may exert this
+  // creature as it attacks. When you do, <payoff>." (Hooded Brawler), "You
+  // may exert <Name> as he attacks …" (Themberchaud), and the bare "You may
+  // exert this creature as it attacks.", whose payoff is another permanent's
+  // "Whenever you exert a creature" (Trueheart Twins).
+  const plainExert = String(clause || '').replace(/\s*\([^)]*\)/g, '').trim().match(/^you may exert (this creature|[^,.]+?) as (?:it|he|she|they) attacks?\.(?:\s*when you do,\s*(.+?))?\.?$/i);
+  if (plainExert && (/^this creature$/i.test(plainExert[1]) || namesCard(plainExert[1], card))) {
+    const payoff = plainExert[2] ? plainExert[2].replace(/^(?:he|she|they)\b/i, 'it') : null;
+    const effects = payoff ? parseEffectAtoms(payoff) : [];
+    return { ...base, kind: 'triggered', costs: [], timing: 'triggered', trigger: 'Whenever this creature attacks', effectText: payoff || 'Exert it.', effects,
+      exertGate: true, targetSpec: null, confidence: effects.every(e => e.kind !== 'unparsed') ? 'parsed' : 'unparsed' };
+  }
   if (cloneShapeOf({ rulesText: clause, name: name(card), typeLine: card?.typeLine })) {
     return { ...base, kind: 'static', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
@@ -10777,6 +10801,17 @@ const classifyClause = (clause, card, index) => {
     costs: [{ kind: 'mana', cost: parseManaCost(unattach[1].replace(/\s+/g, '')) }],
     effects: [{ kind: 'unattachSelf', raw: 'Unattach this permanent' }], effectText: 'Unattach this permanent.',
     activationCondition: { kind: 'sourceAttached' }, timing: 'sorcery', targetSpec: null, confidence: 'exact' };
+  // EDHREC cluster 253 — Scavenge {cost}: "{cost}, Exile this card from your
+  // graveyard: Put a number of +1/+1 counters equal to this card's power on
+  // target creature. Scavenge only as a sorcery." The power is the card's in
+  // the graveyard (printedPower), read as the ability resolves.
+  const scavenge = /^scavenge\s*[—-]?\s*((?:\{[^}]+\}\s*)+)$/i.exec(clause);
+  if (scavenge) return { ...base, kind: 'activated', keyword: 'scavenge', activationZone: 'graveyard',
+    costs: [{ kind: 'mana', cost: parseManaCost(scavenge[1].replace(/\s+/g, '')) }, { kind: 'exileSelf', zone: 'graveyard' }],
+    effectText: "Put a number of +1/+1 counters equal to this card's power on target creature.",
+    effects: [{ kind: 'counter', amount: 'X', xFrom: { kind: 'printedPower' }, counterType: '+1/+1', target: 'target creature',
+      raw: "put a number of +1/+1 counters equal to this card's power on target creature" }],
+    timing: 'sorcery', targetSpec: null, confidence: 'exact' };
   const keyword = clause.match(KEYWORD_COST_RE);
   if (keyword) {
     const kw = keyword[1].toLowerCase();
@@ -15204,7 +15239,8 @@ export const orphanedManaAbilities = (card, statics) =>
 // Mana with additional costs is a manual action, but never a stack response.
 export const graveyardActivatableAbilities = card => compileAbilities(card)
   .filter(a => a.kind === 'activated' && a.activationZone === 'graveyard' &&
-    (graveyardTokenCopyShape(a) || a.effects?.length === 1 && ['returnSelfFromGraveyard','unearth'].includes(a.effects[0].kind)));
+    // EDHREC cluster 253 — and scavenge's counters on a target creature.
+    (graveyardTokenCopyShape(a) || a.keyword === 'scavenge' || a.effects?.length === 1 && ['returnSelfFromGraveyard','unearth'].includes(a.effects[0].kind)));
 
 export const manuallyActivatedAbilities = (card, zone = 'battlefield', statics) => zone === 'graveyard'
   ? graveyardActivatableAbilities(card) : [...activatableAbilities(card, statics), ...orphanedManaAbilities(card, statics)];

@@ -5823,7 +5823,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       const { head, tail } = splitAtCondition(req.mayEffects);
       // EDHREC cluster 108 — the event's number ("draw that many cards").
       // EDHREC cluster 141 — every fact of the event (engine/eventAmount.js).
-      const ctxFor = (state) => ({ controller: 'player', sourceCard: req.sourceCard, targetId: null, state, subject: req.subject,
+      // EDHREC cluster 253 — and the target an exert trigger announced.
+      const ctxFor = (state) => ({ controller: 'player', sourceCard: req.sourceCard, targetId: req.targetId || null, state, subject: req.subject,
         ...(req.eventFacts || {}), ...(Number.isFinite(req.amount) ? { amount: req.amount } : {}) });
       const afterHead = applyMutations(
         { ...prev, logHistory: [...prev.logHistory, `[May] "${req.sourceCardName}": PLAYER takes it — ${req.effectText}`] },
@@ -13672,7 +13673,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           key={`${tableGenRef.current}:${gameState.pendingAsEntersChoice.cardId}`}
           isOpen
           sourceCardName={`${gameState.pendingAsEntersChoice.cardName} — ${
-            ({ creatureType: 'choose a creature type', cardType: 'choose a card type',
+            /* EDHREC cluster 253 — a request may name itself (unleash rides riot's). */
+            gameState.pendingAsEntersChoice.heading || ({ creatureType: 'choose a creature type', cardType: 'choose a card type',
               discardEntry:'discard a land or decline entry', riot:'choose riot counters or haste',
               devour:`devour: sacrifice any number (${gameState.pendingAsEntersChoice.devourAmount} +1/+1 counters each)`, chapter: 'choose a starting chapter', player: 'choose a player', attackingDefender:'choose whom the token attacks', mode: 'choose a mode', color: 'choose a color' })[gameState.pendingAsEntersChoice.kind]}${
             /* Only when there IS a remainder — one choice reads exactly as it

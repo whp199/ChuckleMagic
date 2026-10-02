@@ -12,3 +12,10 @@ export const riotChoices=count=>Array.from({length:count+1},(_,i)=>{
 export const riotAnswerCount=(answer,count)=>{
  const index=riotChoices(count).indexOf(answer);return index<0?count:count-index;
 };
+
+// EDHREC cluster 253 — unleash: "You may have this creature enter with a +1/+1
+// counter on it. It can't block as long as it has a +1/+1 counter on it."
+// The same entry choice as riot (the request, its deferral, its answer), with
+// its own two options; the first is the engine seat's default.
+export const printedUnleash=card=>withoutReminder(card?.rulesText).split(/[\n,]/).some(line=>/^unleash\.?$/i.test(line.trim()));
+export const UNLEASH_CHOICES=['Unleash: enter with a +1/+1 counter (it can\'t block while it has one)','Don\'t unleash'];
