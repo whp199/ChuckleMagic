@@ -5,6 +5,20 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Release 0.54.0 — Maps and Manacles (2026-10-02).** [The release
+notes](milestones/maps-and-manacles-0540.md): clusters 249 (explore), 250
+(bloodthirst, bolster and support), 251 (the Aura locks), 252 (bushido,
+flanking and renown) and 253 (exert, unleash and scavenge). Validation: 14,184
+passing tests plus one expected failure across 810 files. All eight browser
+flows pass; every cluster's four-seat Practice game passed with zero stalls or
+validator refusals. Lint has no errors and one existing hook warning; build
+and included-precon checks pass. All four coverage comparisons have no card or
+ability regressions. The fixed top 1,000 has 989/1,000 executable buckets and
+1,811/1,822 served rows; the top 3,000 has 2,677/3,000 and 5,269/5,910; the
+presets 546/553 and 986/993; the supplied corpus 298/310 and 548/584.
+Publication status is in release/STATUS-0.54.0.md. Next: clusters 254–258
+toward 0.55.0.
+
 **Development checkpoint after 0.53.0: cluster 253 — exert, unleash and
 scavenge (2026-10-02).** [The
 milestone](milestones/edhrec-exert-unleash-scavenge-253.md): the plain
