@@ -1,5 +1,19 @@
 # ChuckleMagic — Project State
 
+**Release 0.52.0 — Secrets and Sacrifices (2026-10-02).** [The release
+notes](milestones/secrets-and-sacrifices-0520.md): clusters 239 (hideaway),
+240 (gift's remaining forms), 241 (control Auras), 242 (harmonize and
+mayhem) and 243 (casualty and conspire). Validation: 14,070 passing
+tests plus one expected failure across 800 files. All five browser
+flows pass; every cluster's four-seat Practice game passed with zero stalls
+or validator refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. All four coverage comparisons have no card or
+ability regressions. The fixed top 1,000 has 988/1,000 executable
+buckets and 1,811/1,822 served rows; the top 3,000 has 2,664/3,000 and
+5,264/5,911; the presets 546/553 and 986/993; the supplied corpus
+298/310 and 547/584. Publication status is in
+release/STATUS-0.52.0.md. Next: clusters 244–248 toward 0.53.0.
+
 **Development checkpoint after 0.51.0: cluster 243 — casualty and conspire
 (2026-10-02).** [The milestone](milestones/edhrec-casualty-conspire-243.md):
 casualty N and conspire are optional additional costs (bargain's choice):

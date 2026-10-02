@@ -1,16 +1,15 @@
 # EDHREC gap audit
 
-0.51.0 ([Peeks and Pauses](milestones/peeks-and-pauses-0510.md)) is a
-table and interface release with no new clusters; the coverage numbers
-below are unchanged by it. The latest [0.50.0 audit](milestones/emblems-and-evidence-0500.md) covers
-clusters 234–238: planeswalker emblems' triggers and statics, saddle, suspect
-and collect evidence. The fixed top 1,000 is unchanged at 1,808/1,822 served
-rows and 988/1,000 executable buckets; twelve cards still have unserved rows.
-The historical inventory below is the cluster 148 checkpoint; use a fresh
-coverage report to select the next batch, 239–243. Of the whole-pool keyword
-survey, mutate, craft, cipher, casualty, sunburst, mayhem, prototype, living
-metal, freerunning and cleave remain; the other batches come from the
-top-3,000 and top-5,000 dead rows grouped by mechanism.
+The latest [0.52.0 audit](milestones/secrets-and-sacrifices-0520.md) covers
+clusters 239–243: hideaway, gift's remaining forms, control Auras, harmonize
+and mayhem, and casualty and conspire. The fixed top 1,000 has 1,811/1,822
+served rows and 988/1,000 executable buckets; ten cards still have
+unserved rows. The historical inventory below is the cluster 148
+checkpoint; use a fresh coverage report to select the next batch, 244–248.
+Of the whole-pool keyword survey, mutate, craft, cipher, sunburst,
+prototype, emerge, living metal, freerunning, prowl, bloodrush and cleave
+remain; the other batches come from the top-3,000 and top-5,000 dead rows
+grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

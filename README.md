@@ -10,7 +10,13 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.51.0 — Peeks and Pauses** is about the table itself: combat in
+Version **0.52.0 — Secrets and Sacrifices** brings hideaway (the hidden card
+face down, seen only by its hider), gift's unpromised and permanent forms,
+control Auras such as Control Magic and Mind Control, harmonize and mayhem
+graveyard casts, and casualty and conspire copies
+([release notes](docs/milestones/secrets-and-sacrifices-0520.md)).
+
+Version 0.51.0 — Peeks and Pauses was about the table itself: combat in
 one row with one obvious next step, a **View battlefield** peek from every
 choice, the hover zoom in every dialog (and never stuck), stops on any step
 of an opponent's turn, keyword and summoning-sickness icons with live power
@@ -33,9 +39,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.51.0 includes Commander rules clusters 109–238, the card menu, the
+Version 0.52.0 includes Commander rules clusters 109–243, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/peeks-and-pauses-0510.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/secrets-and-sacrifices-0520.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 
