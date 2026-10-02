@@ -382,7 +382,10 @@ const bestAuraHost = (gameState, aura) => {
   // to make their creature better. An Aura whose enchant line picks the side
   // (Dead Man's Chest) keeps the old order and its legality filter.
   const helpsHost = !detrimental && /\benchanted creature (?:gets \+|has\b|gains\b)/i.test(aura.rulesText || '');
-  const order = detrimental ? [theirs, own] : helpsHost ? [own] : [own, theirs];
+  // EDHREC cluster 251 — a lock (Pacifism, Claustrophobia) goes only on an
+  // opponent's permanent and is held without one; a detrimental Aura that also
+  // pumps keeps the old order.
+  const order = detrimental ? (/\benchanted creature gets \+/i.test(aura.rulesText || '') ? [theirs, own] : [theirs]) : helpsHost ? [own] : [own, theirs];
   const statics = computeStatics(gameState);
   for (const side of order) {
     const legal = side.filter(({ card, seat }) =>
@@ -719,6 +722,13 @@ const abilityValue = (ability,state,source) => {
     if (!state || state.activePlayer !== 'ai' || !['main1', 'main2'].includes(normalizeStep(state.currentPhase)) || (state.stack || []).length) return 0;
     if (!hiddenCardsOf(state, source?.instanceId).length) return 0;
     return !hide.condition || evaluateCondition(state, hide.condition, 'ai', source) ? 7 : 0;
+  }
+  // EDHREC cluster 251 — "Exile enchanted creature" (Cooped Up): worth it on
+  // an opponent's creature, never on the seat's own.
+  if (kinds.includes('exileHost')) {
+    const hostId = source?.attachedTo;
+    const hostSeat = hostId && state ? seatsOf(state).find(s => (state[zoneKey(s, 'Battlefield')] || []).some(c => c.instanceId === hostId)) : null;
+    return hostSeat && hostSeat !== 'ai' ? 6 : 0;
   }
   if (!kinds.some(k => WANTED.has(k))) return 0;
   // Prefer cheap, repeatable value; deprioritise anything that costs cards.

@@ -4733,7 +4733,7 @@ const EFFECT_TEMPLATES = [
   },
   // EDHREC cluster 247 — Suncrusher: "Return this creature to its owner's hand."
   {
-    re: /^return this (?:creature|artifact|enchantment|permanent) to its owner'?s hand\.?$/i,
+    re: /^return this (?:creature|artifact|enchantment|permanent|aura) to its owner'?s hand\.?$/i,
     build: () => ({ kind: 'returnSelfToHand' })
   },
   // EDHREC cluster 247 — Heliophial: "It deals damage equal to the number of
@@ -5200,6 +5200,9 @@ const EFFECT_TEMPLATES = [
   // "Exile each opponent's graveyard" (Soul-Guide Lantern).
   { re: /^[Rr]emove (?:a|an|one) ([\w+/-]+) counter from (this (?:creature|artifact|land|enchantment|permanent)|[A-Z][^.]*?)\.?$/, build: (m) => ({ kind: 'removeOwnCounter', counterType: m[1].toLowerCase(), on: m[2] }) },
   { re: /^tap enchanted creature\.?$/i, build: () => ({ kind: 'tapHost' }) },
+  // EDHREC cluster 251 — "Exile enchanted creature" (Cooped Up, and Choking
+  // Restraints' with the Aura sacrificed to pay: the host it last had).
+  { re: /^exile enchanted creature\.?$/i, build: () => ({ kind: 'exileHost' }) },
   // EDHREC cluster 174 — "Untap up to one target creature" (Tyvar, Jubilant
   // Brawler): the untap, none a legal choice.
   { re: /^(tap|untap) up to one target (.+?)\.?$/i, build: (m) => ({ kind: 'tapTarget', untap: /untap/i.test(m[1]), target: m[2].trim(), targetMin: 0 }) },
@@ -7455,7 +7458,7 @@ const parseSentence = (sentence, depth = 0) => {
     { kind: 'attackerAndYouDrawLose', raw: sentence }];
   const diceCounters = sentence.match(/^if the result is greater than the damage dealt or the result is (\d+), double the number of \+1\/\+1 counters on that creature$/i);
   if (diceCounters) return [{ kind: 'resultDoubleSubjectCounters', alwaysOn: Number(diceCounters[1]), raw: sentence }];
-  if (/^sacrifice (?:it|this (?:creature|permanent|token|artifact|enchantment|land|planeswalker|battle))$/i.test(sentence)) return [{ kind: 'sacrificeSelf', raw: sentence }];
+  if (/^sacrifice (?:it|this (?:creature|permanent|token|artifact|enchantment|land|planeswalker|battle|aura))$/i.test(sentence)) return [{ kind: 'sacrificeSelf', raw: sentence }];
   // EDHREC cluster 146 — "discard a card, then draw a card" (Ashling): the
   // rummage, the discard first — what follows it waits for a discard still
   // being chosen (toMutations marks it `afterDiscardOf`, mutations.js parks it).
@@ -7954,7 +7957,7 @@ const parseSentence = (sentence, depth = 0) => {
   // subject must name the SOURCE — its name, its short name, or a self
   // reference — which compileAbilities checks with the card in hand: a
   // clause ransoming some other permanent is not this shape.
-  const sacrificeUnlessPay = sentence.match(/^sacrifice\s+(it|this (?:creature|permanent|artifact|enchantment|land)|[\w ,'’-]+?)\s+unless\s+you\s+pay\s+((?:\{[^}]+\})+)\.?$/i);
+  const sacrificeUnlessPay = sentence.match(/^sacrifice\s+(it|this (?:creature|permanent|artifact|enchantment|land|aura)|[\w ,'’-]+?)\s+unless\s+you\s+pay\s+((?:\{[^}]+\})+)\.?$/i);
   if (sacrificeUnlessPay) {
     return [{ kind: 'sacrificeUnlessPay', nameRef: sacrificeUnlessPay[1].trim(), manaCost: sacrificeUnlessPay[2], raw: sentence }];
   }
@@ -13239,7 +13242,8 @@ export const soleSacrificeUnlessPay = (ability) => {
 export const ransomNamesSource = (nameRef, sourceCard) => {
   const ref = String(nameRef || '').trim().toLowerCase();
   if (!ref) return false;
-  if (/^(?:it|this (?:creature|permanent|artifact|enchantment|land))$/.test(ref)) return true;
+  // EDHREC cluster 251 — and "this Aura" (Serra Bestiary, Thirst).
+  if (/^(?:it|this (?:creature|permanent|artifact|enchantment|land|aura))$/.test(ref)) return true;
   const full = String(sourceCard?.name || '').trim().toLowerCase();
   if (!full) return false;
   return ref === full || ref === full.split(',')[0].trim();
@@ -16285,6 +16289,15 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       }
       // Sting: the permanent this Equipment (or Aura) is attached to.
+      // EDHREC cluster 251 — the Aura's host, live or as the Aura last
+      // existed (sacrificed to pay for this ability).
+      case 'exileHost': {
+        const home = sourceCard?.originalCard || sourceCard;
+        const live = state && home?.instanceId ? findPermanent(state, home.instanceId)?.card : null;
+        const hostId = live?.attachedTo || home?.attachedTo || null;
+        if (hostId && state && findPermanent(state, hostId)) out.push({ type: 'MOVE_CARD', cardId: hostId, to: 'exile' });
+        break;
+      }
       case 'tapHost':
       case 'untapHost': {
         const home = sourceCard?.originalCard || sourceCard;

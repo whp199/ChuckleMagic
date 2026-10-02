@@ -40,6 +40,7 @@ import { quotedEmblemsOf, quotedEmblemCard } from './quotedEmblem';
 
 import { toNumber, normalizeCounters, getStats,parseManaCost,addCosts, hasKeywordWithStatics, hasKeyword } from '../services/rules';
 import {counterAnthemOf,powerBlockRestrictionOf,sharedCreatureTypeAnthemOf} from './powerStaticShape';
+import {hostLockOf} from './hostLocks';
 import {requiredFlashCost} from './castingTiming';
 import { effectiveTypeLine } from './replacements';
 import { cardColors } from './colors';
@@ -2345,6 +2346,20 @@ const computeStaticsUncached = (state, typeBasis = state) => {
       // this scan only ever searched the aura's own field — so an aura sitting
       // on an OPPONENT's creature granted, and pumped, nothing at all.
       const host = allPermanents.find(c => c.instanceId === source.attachedTo);
+      // EDHREC cluster 251 — the host locks (engine/hostLocks.js), on any
+      // permanent the Aura enchants: attacking, blocking, its activated
+      // abilities, its untap. A counter condition is read now.
+      if (host && !host.phasedOut) for (const sentence of attachClauses(source)) {
+        const lock = hostLockOf(sentence);
+        if (!lock || (lock.counter && !((normalizeCounters(lock.counterOn === 'source' ? source : host)[lock.counter] || 0) > 0))) continue;
+        if (lock.unlessMonarch && state?.monarch && (state[zoneKey(state.monarch, 'Battlefield')] || []).some(c => c.instanceId === host.instanceId)) continue;
+        const rec = ensure(host.instanceId);
+        if (lock.attack) { rec.cantAttack = true; rec.cantAttackBy = rec.cantAttackBy || source.name; }
+        if (lock.block) rec.cantBlock = true;
+        if (lock.untap) rec.doesntUntap = true;
+        if (lock.activations) rec.activationProhibitedBy = [...(rec.activationProhibitedBy || []),
+          { instanceId: source.instanceId, name: source.name, controller: side, scope: lock.activations, text: `${sentence.replace(/\.$/, '')}.` }];
+      }
       if (!host || host.phasedOut || !isCreature(host)) return;
       if(!source.phasedOut&&!host.phasedOut){
         const rec=ensure(host.instanceId),timestamp=effectTimestamp(source);
@@ -4555,6 +4570,8 @@ const probeHost = () => ({
 // Effective type consumers and the local tribal-count projection read typeGrants.
 const grantsAnything = (rec) => !!rec && (
   rec.powerDelta !== 0 || rec.toughnessDelta !== 0 ||
+  // EDHREC cluster 251 — a host lock (engine/hostLocks.js).
+  !!rec.cantAttack || !!rec.cantBlock || !!rec.doesntUntap || !!rec.activationProhibitedBy?.length ||
   typeof rec.basePower === 'number' || typeof rec.baseToughness === 'number' || Number.isFinite(rec.minBlockerPower) ||
   rec.grantedKeywords.length > 0 || rec.typeGrants?.some(grant=>grant.addCreatureSubtypes?.length) ||
   Object.keys(rec.keywordParams || {}).length > 0 || !!rec.blockExcept

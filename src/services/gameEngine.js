@@ -1071,6 +1071,9 @@ export const progressPhase = (state) => {
       if (staysTappedInUntap(card) && !hasLostAllAbilities(untapStatics, card)) {
         return { ...card, ...common };
       }
+      // EDHREC cluster 251 — "Enchanted creature doesn't untap during its
+      // controller's untap step" (Claustrophobia): the Aura's lock on its host.
+      if (card.tapped && untapStatics?.get?.(card.instanceId)?.doesntUntap) return { ...card, ...common };
       if (card.tapped && untapLocked(card)) return { ...card, ...common };
       return { ...attemptUntap(card, newLogs), ...common };
     });

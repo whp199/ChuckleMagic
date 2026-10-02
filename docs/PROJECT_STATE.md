@@ -1,5 +1,23 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.53.0: cluster 251 — the Aura locks
+(2026-10-02).** [The milestone](milestones/edhrec-host-locks-251.md):
+"Enchanted creature/permanent can't attack or block", "can't attack", "can't
+block", "…and its activated abilities can't be activated" (with "unless
+they're mana abilities" and "with {T} in their costs") and "doesn't untap
+during its controller's untap step" (with its counter and monarch
+conditions) are enforced on the Aura's host by the statics scan: combat,
+every activation boundary, the mana solver and the untap step. Also read:
+"Exile enchanted creature" (after a sacrificed Aura, its last host),
+"Return this Aura to its owner's hand", "sacrifice this Aura" and the
+upkeep "sacrifice this Aura unless you pay". The practice AI puts a lock on
+an opponent's best creature and holds it otherwise. The lock lists go from
+8/37, 2/8, 3/10, 2/9 and 28/54 executing cards to 32/37, 8/8, 9/10, 9/9 and
+49/54. 14,158 passing tests plus one expected failure across 808 files; the
+browser drive and a four-seat Practice game (120 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions (the corpus
+gains a row). Next: cluster 252.
+
 **Development checkpoint after 0.53.0: cluster 250 — bloodthirst, bolster
 and support (2026-10-02).** [The
 milestone](milestones/edhrec-bloodthirst-bolster-support-250.md):

@@ -440,8 +440,9 @@ describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura
 
   it('a DETRIMENTAL Aura reads the same guard from the other direction', () => {
     // Pacifism goes at THEIRS first. The shrouded angel is skipped and the
-    // knight on a third seat takes it; with no targetable opponent creature
-    // the Aura falls back to the actor's own board rather than being refused.
+    // knight on a third seat takes it. EDHREC cluster 251 — with no
+    // targetable opponent creature it is held: since the engine enforces
+    // its lock, the actor's own creature is no fallback.
     const state = podMain({
       ai3Hand: [pacifism('ai3_pac', 'ai3')],
       ai3Battlefield: [plains('ai3_l1', 'ai3'), plains('ai3_l2', 'ai3'), bears('ai3_bear', 'ai3')],
@@ -458,9 +459,9 @@ describe('0.9.2 — the practice actor asks canTarget before it proposes an Aura
       playerBattlefield: [serra('player_serra', 'player'), greaves('player_greaves', 'player', 'player_serra', 'Serra Angel')]
     });
     const fallbackView = viewFor(noneTargetable, 'ai3');
-    const fallback = generateDummyActions(fallbackView).actions.find(a => a.type === 'CAST_SPELL');
-    expect(fallback).toEqual({ type: 'CAST_SPELL', cardId: 'ai_pac', targetCardId: 'ai_bear' });
-    expect(validateAiAction(fallbackView, fallback).ok).toBe(true);
+    expect(generateDummyActions(fallbackView).actions.find(a => a.type === 'CAST_SPELL')).toBeUndefined();
+    // The validator still accepts the cast a model seat might name.
+    expect(validateAiAction(fallbackView, { type: 'CAST_SPELL', cardId: 'ai_pac', targetCardId: 'ai_bear' }).ok).toBe(true);
   });
 });
 

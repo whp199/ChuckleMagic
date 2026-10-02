@@ -50,6 +50,8 @@ export const lockApplies = (lock, ability = null) => {
   if (scope === 'all') return true;
   if (scope === 'nonmana') return !!ability && !isManaAbility(ability);
   if (scope === 'loyalty') return ability?.kind === 'loyalty';
+  // EDHREC cluster 251 — Serra Bestiary: "its activated abilities with {T} in their costs".
+  if (scope === 'tap') return !!ability && (ability.costs || []).some(c => c.kind === 'tap');
   return false;
 };
 

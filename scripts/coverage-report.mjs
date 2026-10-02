@@ -110,7 +110,8 @@ const probeStateFor = (ability, baseState, source = null) => {
   };
   // EDHREC cluster 172 — and "Tap enchanted creature" (Freed from the Real),
   // on the creature the Aura is on.
-  if (source && (ability?.effects || []).some(e => e.kind === 'tapHost')) baseState = {
+  // EDHREC cluster 251 — and "Exile enchanted creature" (Cooped Up).
+  if (source && (ability?.effects || []).some(e => e.kind === 'tapHost' || e.kind === 'exileHost')) baseState = {
     ...baseState, playerBattlefield: [...baseState.playerBattlefield, { ...source, attachedTo: 'probe_c1' }]
   };
   // EDHREC cluster 237 — "suspect enchanted creature" reads the Aura's host,
