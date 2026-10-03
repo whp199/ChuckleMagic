@@ -32,6 +32,7 @@ import { chooseOpponent } from './threat';
 // player" and cannot ask (Entrapment Maneuver) decides by `chooseOpponent`
 // and says `(policy)` in its line only when there was a choice (§0.4 M14).
 
+const BRAINSURGE_RE = /^draw four cards, then put two cards from your hand on top of your library in any order\.?$/im;
 const nameIncludes = (...needles) => (card) => {
   const nameLower = (card?.name || '').toLowerCase();
   return needles.some(needle => nameLower.includes(needle));
@@ -893,15 +894,20 @@ export const EFFECT_REGISTRY = [
 
   {
     id: 'brainstorm',
-    match: nameIncludes('brainstorm'),
-    resolve: ({ state, controller }) => {
+    // EDHREC cluster 266 — and Brainsurge's "Draw four cards, then put two
+    // cards from your hand on top of your library in any order": the printed
+    // count, the same two put back.
+    match: (card) => nameIncludes('brainstorm')(card) || BRAINSURGE_RE.test(registryTextOf(card)),
+    resolve: ({ state, controller, item }) => {
+      const draws = BRAINSURGE_RE.test(registryTextOf(item?.card)) ? 4 : 3;
+      const name = (item?.card?.originalCard || item?.card)?.name || 'Brainstorm';
       if (seatIsHuman(state, controller)) {
-        return { requests: [{ type: 'brainstorm' }] };
+        return { requests: [{ type: 'brainstorm', draw: draws }] };
       }
-      // AI: draw 3, put the 2 lowest-scoring cards back on top
+      // AI: draw 3 (or 4), put the 2 lowest-scoring cards back on top
       const seat = asSeat(controller, 'ai');
       const library = state[zoneKey(seat, 'Library')] || [];
-      const drawCount = Math.min(3, library.length);
+      const drawCount = Math.min(draws, library.length);
       const futureHand = [...(state[zoneKey(seat, 'Hand')] || []), ...library.slice(0, drawCount)];
       const landsOnBattlefield = (state[zoneKey(seat, 'Battlefield')] || [])
         .filter(x => (x.typeLine || '').toLowerCase().includes('land')).length;
@@ -924,7 +930,7 @@ export const EFFECT_REGISTRY = [
       const putBack = scored.slice(0, Math.min(2, futureHand.length)).map(x => x.card);
 
       const mutations = [
-        { type: 'LOG_MESSAGE', message: `${labelFor(controller)}'s "Brainstorm" resolves: draw 3, put 2 back.` },
+        { type: 'LOG_MESSAGE', message: `${labelFor(controller)}'s "${name}" resolves: draw ${draws}, put 2 back.` },
         { type: 'DRAW_CARDS', controller, amount: drawCount }
       ];
       putBack.forEach(c => mutations.push({ type: 'MOVE_CARD', cardId: c.instanceId, to: 'library', controller, position: 'top' }));

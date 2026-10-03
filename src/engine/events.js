@@ -2943,7 +2943,7 @@ export const emitSpellCopy = (state,copy,ctx={}) => isInstantSorcerySpell(copy)
 export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   const isCast=!(stackItem.isTrigger||stackItem.card?.isTrigger||stackItem.card?.isAbility||stackItem.card?.isCopy&&!stackItem.castFrom);
   if(isCast)stackItem={...stackItem,castBy:stackItem.controller};
-  if(isCast&&compiledSpellTargetSpec(stackItem.card)?.spellDamageTarget)stackItem={...stackItem,
+  if(isCast&&(compiledSpellTargetSpec(stackItem.card)?.spellDamageTarget||compiledSpellTargetSpec(stackItem.card)?.handCastDamage))stackItem={...stackItem,
     targetEnteredAt:findPermanent(state,stackItem.targetCardId)?.card.enteredAt??null};
   if(isCast&&compiledSpellTargetSpec(stackItem.card)?.battlefieldIdentity)stackItem={...stackItem,
     spellTargetEnteredAt:findPermanent(state,stackItem.targetCardId)?.card.enteredAt??null};

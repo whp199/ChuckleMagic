@@ -107,7 +107,7 @@ export const protectionFrom = (card, staticsMap = null) => {
     if (/\bprotection from everything\b/.test(t)) out.push('everything');
     const mana = t.match(/\bprotection from mana value (\d+) or less\b/);
     if (mana) out.push(`mana value ${mana[1]} or less`);
-    const re = /protection from (white|blue|black|red|green)/g;
+    const re = /protection from (white|blue|black|red|green|colorless)/g;
     let m;
     while ((m = re.exec(t)) !== null) out.push(m[1]);
     // "protection from black and from red" — the `and from` continuation
@@ -142,6 +142,8 @@ export const protectionBlocksSource = (qualities, source, { onStack = false,stat
   return qualities.some(quality => {
     if(quality.startsWith('creature type:'))return creatureTypeNames(original,staticsMap).includes(quality.slice('creature type:'.length));
     const cap = quality.match(/^mana value (\d+) or less$/);
+    // EDHREC cluster 266 — protection from colorless (Giver of Runes).
+    if (quality === 'colorless') return colors.size === 0;
     return cap ? value <= Number(cap[1]) : colors.has(quality);
   });
 };

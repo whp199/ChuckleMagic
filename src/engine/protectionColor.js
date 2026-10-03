@@ -29,7 +29,22 @@ export const protectionColorOptions = (state, controller, target, shape, { resol
       for (const color of cardColors(c)) score[color] += weight;
     }
   }
-  const order = [...COLOR_WORDS].sort((a, b) => score[b] - score[a] || COLOR_WORDS.indexOf(a) - COLOR_WORDS.indexOf(b));
+  // EDHREC cluster 266 — Giver of Runes may answer "colorless" too: scored
+  // by the colorless sources aimed at the creature and on the opponents' boards.
+  const pool = shape?.colorless ? [...COLOR_WORDS, 'colorless'] : [...COLOR_WORDS];
+  if (shape?.colorless) {
+    score.colorless = 0;
+    for (const item of state?.stack || []) {
+      if (!item || item.instanceId === resolvingId || item.controller === controller) continue;
+      if ([item.targetCardId, ...(item.targetCardIds || [])].includes(target?.instanceId) && cardColors(item.card?.originalCard || item.card).size === 0) score.colorless += 100;
+    }
+    for (const seat of seatsOf(state)) {
+      if (seat === controller) continue;
+      for (const c of state?.[zoneKey(seat, 'Battlefield')] || [])
+        if (c && !c.phasedOut && cardColors(c).size === 0 && !/\bland\b/i.test(String(c.typeLine || ''))) score.colorless += /\bcreature\b/i.test(String(c.typeLine || '')) ? 3 : 1;
+    }
+  }
+  const order = [...pool].sort((a, b) => score[b] - score[a] || pool.indexOf(a) - pool.indexOf(b));
   return order.map(color => ({
     color, label: label(color),
     mutations: [{ type: 'GRANT_TEMP', cardIds: [target.instanceId], flags: shape?.keywords || [], protection: [color] }]

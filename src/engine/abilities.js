@@ -2607,6 +2607,17 @@ const EFFECT_TEMPLATES = [
     re: /^(?:you may )?cast a spell with mana value (\d+) or less from your hand without paying its mana cost\.?$/i,
     build: m => ({ kind: 'castFromHandFree', maxManaValue: Number(m[1]) })
   },
+  // EDHREC cluster 266 — Thassa, Deep-Dwelling's end step: a blink of
+  // another creature its controller controls, returned under its control.
+  { re: /^exile up to one other target creature you control, then return that card to the battlefield under your control\.?$/i,
+    build: () => ({ kind: 'blinkTarget', target: 'another creature you control', targetMin: 0 }) },
+  // EDHREC cluster 266 — Mishra's Bauble's look (engine/peekTop.js): rung-only.
+  { re: /^look at the top card of target player['’]s library\.?$/i, build: () => ({ kind: 'peekTopTargetPlayer' }) },
+  // EDHREC cluster 266 — Electrodominance: X is the spell's own.
+  {
+    re: /^(?:you may )?cast a spell with mana value x or less from your hand without paying its mana cost\.?$/i,
+    build: () => ({ kind: 'castFromHandFree', maxManaValue: 'X' })
+  },
   {
     re: /^(?:you may )?cast a spell with mana value x or less from your hand without paying its mana cost, where x is the number of attacking creatures\.?$/i,
     build: () => ({ kind: 'castFromHandFree', maxManaValue: 'attackers' })
@@ -4939,7 +4950,9 @@ const EFFECT_TEMPLATES = [
     // (Dawn's Truce): the player half is a hexproof stamp until end of turn
     // (engine/playerProtection.js); any other keyword means nothing to a
     // player and is granted to the permanents alone.
-    re: /^(?!target\b)(you and )?(?:(.+?)\s+)?(creatures?|permanents?) you control (?:gain|gains|have|has) (.+?) until end of turn\.?$/i,
+    // EDHREC cluster 266 — nor "ANOTHER target creature you control gains …"
+    // (Giver of Runes), which the targeted template below owns.
+    re: /^(?!(?:another )?target\b)(you and )?(?:(.+?)\s+)?(creatures?|permanents?) you control (?:gain|gains|have|has) (.+?) until end of turn\.?$/i,
     build: (m) => {
       const alsoYou = !!m[1];
       m = [m[0], m[2], m[3], m[4]];
@@ -5105,7 +5118,8 @@ const EFFECT_TEMPLATES = [
       // EDHREC — the chosen colour is the resolution rung's question
       // (protectionColor.js); the atom is rung-only and aimed like targetGrant.
       if (parsed.protection.includes('chosen')) {
-        return { kind: 'chosenColorProtection', target, keywords: parsed.keywords };
+        return { kind: 'chosenColorProtection', target, keywords: parsed.keywords,
+          ...(parsed.protection.includes('chosenOrColorless') ? { colorless: true } : {}) };
       }
       return { kind: 'targetGrant', target, keywords: parsed.keywords, protection: parsed.protection };
     }
@@ -9517,6 +9531,13 @@ const parseKeywordList = (text, { allowChosen = false } = {}) => {
       protection.push('chosen');
       continue;
     }
+    // EDHREC cluster 266 — Giver of Runes: "protection from colorless or
+    // from the color of your choice" — colorless is one more answer.
+    if (/^protection from colou?rless or from the colou?r of your choice$/.test(p)) {
+      if (!allowChosen) return null;
+      protection.push('chosen', 'chosenOrColorless');
+      continue;
+    }
     // "protection from EACH color" is what Akroma's Will actually prints —
     // the fixture written from memory said "all colors" and the card refused.
     const prot = p.match(/^protection from (each colou?r|all colou?rs|white|blue|black|red|green)$/);
@@ -12845,7 +12866,7 @@ const RUNG_ONLY_EFFECT_KINDS = [
   'keepSacrifice', 'damageSubjectPower', 'targetPlayerDrawLose',
   // EDHREC cluster 257 — the targeted wheel: a spell mode's adapter serves it.
   'targetPlayerWheel',
-  'changeTarget', 'counterUnlessPay', 'beseech',
+  'changeTarget', 'counterUnlessPay', 'beseech', 'peekTopTargetPlayer',
   // EDHREC — the fight family and the target-power sweep (engine/fight.js).
   'fight', 'fightPump', 'targetPowerSweep', 'tokensFightOpponents',
   // EDHREC — imprint from hand and the imprinted copy (engine/imprintHand.js).
@@ -13232,6 +13253,8 @@ const TARGETING_KINDS = {
   // EDHREC cluster 264 — "up to one target creature you own": its
   // controller's own side; the emitter checks the owner.
   blinkOwned: e => ({ ...specFor({ ...e, target: 'creature you control' }), hint: 'creature you own', label: 'creature you own', prefersOwn: true }),
+  // EDHREC cluster 266 — Thassa's "up to one other target creature you control".
+  blinkTarget: e => ({ ...specFor(e), prefersOwn: true }),
   // EDHREC cluster 219 — reconfigure's "another target creature you control".
   reconfigure: specFor,
   // EDHREC cluster 220 — modular's counters go on an artifact creature; an
@@ -14286,8 +14309,14 @@ export const soleHostDeathImpulse = ability => {
 export const handResolutionCastShape = abilities => {
   const effects = (abilities || []).flatMap(a => a.effects || []);
   const last = effects.at(-1);
-  if (last?.kind !== 'castFromHandFree' || effects.slice(0, -1).some(e => e.kind !== 'draw')) return null;
-  return { maxManaValue: last.maxManaValue, ...(last.types ? { types: last.types } : {}), pre: effects.slice(0, -1) };
+  if (last?.kind !== 'castFromHandFree') return null;
+  const pre = effects.slice(0, -1);
+  // EDHREC cluster 266 — Electrodominance: X damage to any target, then a
+  // spell of mana value X or less; the damage is the rung's, aimed at cast.
+  const damage = pre.length === 1 && pre[0].kind === 'damage' && pre[0].amount === 'X' && !pre[0].xFrom && last.maxManaValue === 'X' &&
+    /^any target$/i.test(String(pre[0].target || '').trim()) ? pre[0] : null;
+  if (!damage && pre.some(e => e.kind !== 'draw')) return null;
+  return { maxManaValue: last.maxManaValue, ...(last.types ? { types: last.types } : {}), pre: damage ? [] : pre, ...(damage ? { damage } : {}) };
 };
 
 export const soleCreatureTypePump = abilities => {
@@ -14527,6 +14556,9 @@ export const soleDefenderExile = (ability) => {
 };
 
 export const decisionServedActivated = (ability) => {
+  // EDHREC cluster 266 — Mishra's Bauble's look and delayed draw (engine/peekTop.js).
+  if (ability?.kind === 'activated' && (ability.effects || [])[0]?.kind === 'peekTopTargetPlayer' &&
+    ability.effects.slice(1).every(e => e.kind === 'delayedUpkeepDraw')) return true;
   if (['activated', 'loyalty'].includes(ability?.kind) && soleEvidenceGate(ability)) return true;
   // EDHREC cluster 155 — the survivor wipes (The Eternal Wanderer, Liliana, Mount Doom).
   if (['activated', 'loyalty'].includes(ability?.kind) && survivorWipeShape(ability)) return true;
@@ -14857,6 +14889,8 @@ export const soleAnyTargetDamage = (ability) => {
   // with the type the target may not be and the subject dealing it.
   // EDHREC cluster 158 — "damage equal to that spell's mana value" (Kaervek).
   if (atom.amount === 'X' && atom.xFrom?.kind === 'subjectMv') return withRiders({ subjectMv: true });
+  // EDHREC cluster 266 — a spell's own X (Blaze): read off the cast.
+  if (atom.amount === 'X' && !atom.xFrom && ability?.kind === 'spell') return withRiders({ spellX: true });
   if (atom.amount === 'thatMuch') return withRiders({ eventAmount: true,
     ...(atom.excludeType ? { excludeType: atom.excludeType } : {}), ...(atom.sourceIsSubject ? { sourceIsSubject: true } : {}) });
   return null;
@@ -15277,6 +15311,8 @@ export const triggerTargetSpec = (ability, source = null) => {
   const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
   const sharedDraw=sharedDrawTargetSpec(ability);if(sharedDraw)return sharedDraw;
   const redirect=targetRedirectionSpec(ability);if(redirect)return redirect;
+  // EDHREC cluster 266 — Mishra's Bauble aims at a player.
+  if((ability?.effects||[])[0]?.kind==='peekTopTargetPlayer')return {zone:'players',hint:'player',legal:()=>false};
   // EDHREC cluster 264 — Hydroelectric Specimen's entry aims at a spell.
   if((ability?.effects||[]).length===1&&ability.effects[0].kind==='changeTarget'&&ability.effects[0].toSelf)return changeTargetSpec(ability);
   const activatedDamage=activatedDamageTargetSpec(ability,source);if(activatedDamage)return activatedDamage;
@@ -15344,7 +15380,9 @@ const spellTargetSpecOf = (card) => {
     // EDHREC cluster 140 — and damage sized by what the additional cost took
     // (Fling's sacrificed power): the target is chosen as the spell is cast
     // (CR 601.2c); the amount is read off the paid record as it resolves.
-    if(damage&&(Number.isFinite(damage.amount)||/^sacrificed/.test(damage.fromCost||''))&&!damage.riders?.length)return {zone:'damageTargets',hint:'any target',sourceCard:card,spellDamageTarget:true};
+    if(damage&&(Number.isFinite(damage.amount)||/^sacrificed/.test(damage.fromCost||'')||damage.spellX)&&!damage.riders?.length)return {zone:'damageTargets',hint:'any target',sourceCard:card,spellDamageTarget:true};
+    // EDHREC cluster 266 — Electrodominance's damage, aimed at cast; the hand-cast rung deals it.
+    if(handResolutionCastShape([ability])?.damage)return {zone:'damageTargets',hint:'any target',sourceCard:card,handCastDamage:true};
     // EDHREC — a change-the-target spell aims at the STACK (engine/changeTargetSpec.js).
     const change = changeTargetSpec(ability); if (change) return change;
     const sequence=opponentSequenceTargetSpec(ability);if(sequence)return sequence;
@@ -18765,6 +18803,15 @@ export const toMutations = (ability, ctx = {}) => {
       case 'turnGraveyardExile':
         out.push({ type: 'TURN_GRAVEYARD_EXILE', seat: controller, sourceName: sourceCard?.name || 'An effect' });
         break;
+      // EDHREC cluster 266 — Thassa's blink: the creature leaves and returns
+      // under the controller's control, a new object.
+      case 'blinkTarget': {
+        const hit = state && targetId ? findPermanent(state, targetId) : null;
+        if (!hit) break;
+        out.push({ type: 'MOVE_CARD', cardId: targetId, to: 'exile' },
+          { type: 'MOVE_CARD', cardId: targetId, to: 'battlefield', controller, summoningSickness: true });
+        break;
+      }
       // EDHREC cluster 264 — Sword of Hearth and Home's blink: a creature the
       // controller owns leaves and returns under the controller's control.
       case 'blinkOwned': {

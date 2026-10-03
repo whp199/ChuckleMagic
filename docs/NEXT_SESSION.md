@@ -5,6 +5,24 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.56.0: cluster 266 — X burn,
+Electrodominance and four top-3,000 rows (2026-10-02).** [The
+milestone](milestones/edhrec-top-dead-rows-266.md): a spell's own X dealt
+to any target (Blaze) is read off the cast and announced in the damage
+zone, so it reaches players too; Electrodominance deals it, then opens the
+hand's free-cast window capped at X. Brainsurge rides Brainstorm's entry
+with four drawn. Giver of Runes offers colorless beside the five colors,
+and protection from colorless now blocks colorless sources; "another
+target creature you control gains …" is no longer refused by the mass-grant
+template. Mishra's Bauble shows its activator the top card privately
+(`engine/peekTop.js`). Thassa, Deep-Dwelling blinks at the end step, an
+engine seat choosing its best entry creature or none
+(`engine/blinkChoice.js`). Top 3,000 2,687 → 2,691 executable buckets,
+5,287 → 5,292 served rows. 14,333 passing tests plus one expected failure
+across 823 files; the browser drive and a four-seat Practice game (207
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 267.
+
 **Development checkpoint after 0.56.0: cluster 265 — Tibalt's Trickery
 and Beseech the Mirror (2026-10-02).** [The
 milestone](milestones/edhrec-trickery-and-mirror-265.md): Tibalt's

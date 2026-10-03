@@ -9124,7 +9124,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             if (!(prev.stack || []).some(s => s.instanceId === itemToResolve.instanceId)) return prev;
             const newStack = prev.stack.filter(s => s.instanceId !== itemToResolve.instanceId);
             const library = prev.playerLibrary || [];
-            const drawCount = Math.min(3, library.length);
+            // EDHREC cluster 266 — Brainsurge draws four.
+            const drawCount = Math.min(request.draw ?? 3, library.length);
             setBrainstormState({ isOpen: true, card, controller: 'player', resolveItem: itemToResolve, newStack });
             return {
               ...prev,

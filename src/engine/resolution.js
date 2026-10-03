@@ -52,6 +52,8 @@ import { soleChangeTarget } from './changeTargetSpec';
 import { soleTrickery, trickeryAmount, beginTrickery } from './trickery';
 import { soleBeseech } from './beseechShape';
 import { beseechRequest, beseechPolicyPick, finishBeseech } from './beseech';
+import { peekTopShape, resolvePeekTop } from './peekTop';
+import { bestBlinkTarget } from './blinkChoice';
 import {cycleCounterShape} from './cycleCounterShape';
 import {resolveCycleCounters} from './cycleCounterResolution';
 import { resolveCounterUnlessPay, soleCounterUnlessPay } from './counterTax';
@@ -1652,6 +1654,11 @@ const allTargetsInvalid = (state, item) => {
   return ids.every(id => {
     if (onStack(id)) return false; // counterspell targets live on the stack
     if (compiledSpellTargetSpec(item.card)?.zone === 'players') return !legalPlayerTargets(state, item.controller, item.card).includes(id);
+    // EDHREC cluster 266 — a spell's damage aimed at any target
+    // (Electrodominance's creature, planeswalker or player): legal while the
+    // damage zone still offers it to its controller.
+    const damageSpec = !item.card?.isAbility && !item.card?.isTrigger ? compiledSpellTargetSpec(item.card) : null;
+    if (damageSpec?.zone === 'damageTargets') return !zoneTargetLegal(state, { ...damageSpec, sourceCard: item.card }, item.controller, id);
     // EDHREC cluster 120 — a trigger or ability aimed at a PLAYER (Endurance's
     // "up to one target player") names a seat, never a permanent: legal while
     // that seat may still be targeted.
@@ -1746,6 +1753,11 @@ const anyTargetDamageAmount = (shape, state, controller, item = null) => {
     const sacrificed = item?.costPaid?.sacrificed || [];
     if (sacrificed.length === 0) return null;
     return sacrificed.reduce((best, c) => Math.max(best, Number(c.manaValue ?? c.cmc) || 0), 0);
+  }
+  // EDHREC cluster 266 — a spell's own X (Blaze), as it was cast.
+  if (shape.spellX) {
+    const x = Number(item?.card?.xValue);
+    return Number.isFinite(x) ? Math.max(0, x) : null;
   }
   // EDHREC cluster 141 — "that much" (Wrathful Red Dragon): the number the
   // trigger's event carried; a trigger with no event has none.
@@ -3257,12 +3269,25 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
   }
   const handCast = handResolutionCastShape(card.ability ? [card.ability] : compiledSpellEffects(card));
   if (handCast) {
-    const pre = toMutations({ effects: handCast.pre }, { state, controller, sourceCard: card.originalCard || card });
+    // EDHREC cluster 266 — Electrodominance: X damage to the target announced
+    // at cast (a creature, planeswalker or player), then the cast window.
+    let pre = toMutations({ effects: handCast.pre }, { state, controller, sourceCard: card.originalCard || card });
+    if (handCast.damage) {
+      const spec = { zone: 'damageTargets', sourceCard: card };
+      const hit = item.targetCardId ? findPermanent(state, item.targetCardId) : null;
+      if (!item.targetCardId || !zoneTargetLegal(state, spec, controller, item.targetCardId) ||
+          (hit && Object.hasOwn(item, 'targetEnteredAt') && (hit.card.enteredAt ?? null) !== item.targetEnteredAt))
+        return declineWith(`[Fizzle] "${card.name}" has no legal damage target and does not resolve.`);
+      const amount = Math.max(0, Number(card.xValue) || 0);
+      pre = amount > 0 ? [hit ? { type: 'DAMAGE_CREATURE', cardId: item.targetCardId, amount, sourceCard: card, sourceSide: controller, sourceName: card.name }
+        : { type: 'CHANGE_LIFE', target: item.targetCardId, amount: -amount, isDamage: true, sourceCard: card, sourceSide: controller }] : [];
+    }
     const drawn = pre.length ? applyMutations(state, pre, controller, ctx) : state;
     // EDHREC cluster 264 — Buster Sword's "less than or equal to that
     // damage": the firing event's amount.
     const limit = handCast.maxManaValue === 'attackers'
       ? allOf(drawn, 'Battlefield').filter(c => c.attacking && !c.phasedOut).length
+      : handCast.maxManaValue === 'X' ? Math.max(0, Number(card.xValue) || 0)
       : handCast.maxManaValue === 'eventAmount'
         ? Math.max(0, eventAmountOf(item.triggerContext?.eventType, item.triggerContext?.payload, card.ability) || 0)
         : handCast.maxManaValue;
@@ -3581,6 +3606,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           const doubles = (targetedAbility.nthBranches || []).some(b => (b.effects || []).some(e => e.kind === 'doubleCounters' && e.scope === 'thatTarget')) ||
             (targetedAbility.effects || []).some(e => e.kind === 'doubleCounters' && e.target);
           const plus = c => normalizeCounters(c)['+1/+1'] || 0;
+          // EDHREC cluster 266 — a blink (Thassa, Deep-Dwelling) takes the
+          // creature whose entry fires again, or none.
+          if ((targetedAbility.effects || []).some(e => e.kind === 'blinkTarget')) { targetId = bestBlinkTarget(legal)?.instanceId || null; break; }
           const pick = Number.isFinite(dmgAmount) && legal.length > 1
             ? [...legal].sort((a, b) => Number(kills(b)) - Number(kills(a)) || spellManaValue({ ...b, xValue: 0 }) - spellManaValue({ ...a, xValue: 0 }))[0]
             : doubles && legal.length > 1 ? [...legal].sort((a, b) => plus(b) - plus(a))[0]
@@ -3597,7 +3625,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // ctx.skipTargeting, which for an optional target means declined).
         return { handled: false };
       }
-      if (targetId || spec.optional) {
+      // EDHREC cluster 266 — "up to one" (min 0) resolves with no target too.
+      if (targetId || spec.optional || spec.min === 0) {
         // 0.7.19 — costPaid rides along for symmetry with the compiled-ability
         // rung below; a trigger item carries none today (harmless null).
         // EDHREC cluster 141 — and the event's facts ("that much damage to
@@ -4335,6 +4364,12 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     if (offer) return resolveTemptingOffer({ state, item, card, controller, ctx, popStack, shape: offer });
   }
 
+  // EDHREC cluster 266 — Mishra's Bauble: the activator's look at the top of
+  // a player's library, then its delayed draw (engine/peekTop.js).
+  if (card.isAbility && peekTopShape(card.ability)) {
+    const next = resolvePeekTop(state, item, ctx, { seatIsHuman });
+    return next ? { handled: true, state: next } : declineWith(`[Fizzle] "${card.originalCard?.name || card.name}": its player is no longer a legal target.`);
+  }
   // EDHREC — the change-the-target SPELL (Bolt Bend, Redirect Lightning,
   // Imp's Mischief, Deflecting Swat): its own rung, before the generic spell
   // path, which would emit nothing for a rung-only atom.
@@ -6941,8 +6976,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           /\bcreature\b/i.test(effectiveTypeLine(c, statics)) && (c.owner || controller) === controller &&
           canTarget(original, controller, c, controller, statics));
         if (seatIsHuman(state, controller)) { if (own.length && !ctx.skipTargeting) return { handled: false }; }
-        else targetId = own.filter(c => c.instanceId !== original.attachedTo && compileAbilities(c).some(a => a.kind === 'triggered' && /\benters\b/i.test(a.trigger || '') && !/\banother\b|\bland\b/i.test(a.trigger || '')))
-          .sort((a, b) => spellManaValue({ ...b, xValue: 0 }) - spellManaValue({ ...a, xValue: 0 }))[0]?.instanceId || null;
+        else targetId = bestBlinkTarget(own.filter(c => c.instanceId !== original.attachedTo))?.instanceId || null;
       }
 
       // EDHREC cluster 139 — "For each creature exiled this way, its

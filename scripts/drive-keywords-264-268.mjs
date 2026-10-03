@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster264';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-264-268', fixtures: ['edhrec-top-thousand-264', 'edhrec-trickery-and-mirror-265'] });
+const t = await openTable({ scenario: 'keywords-264-268', fixtures: ['edhrec-top-thousand-264', 'edhrec-trickery-and-mirror-265', 'edhrec-top-dead-rows-266'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 const SPECIMEN = 'Hydroelectric Specimen // Hydroelectric Laboratory';
@@ -148,4 +148,80 @@ try {
   assert.equal(s.playerLibrary.length, 4, 'the rest is shuffled back');
   assert.ok(!s.logHistory.some(l => /exiles a card face down.*Hill Giant/.test(l)), 'the face-down card is not named');
   console.log('PASS 265b: Beseech the Mirror bargained away an Ornithopter; the player picks Hill Giant, which is cast free from face down.');
+
+  // 266a — Electrodominance for X=2 at the first opponent's face, then the
+  // free cast: the Grizzly Bears fit, Shivan Dragon does not.
+  const kindNow = async () => (await t.prompt())?.kind;
+  const payX = async n => {
+    await t.cdp.evaluate(`const input=document.querySelector('[role=dialog] input[type=number]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${n});input.dispatchEvent(new Event('input',{bubbles:true}));`);
+    await t.sleep(150);
+    await t.cdp.evaluate(`const b=[...document.querySelectorAll('[role=dialog] button')].find(b=>/Pay & (Cast|Activate)/.test(b.textContent));if(!b||b.disabled)throw Error('Payment unavailable');b.click();`);
+  };
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Electrodominance', 'Grizzly Bears', 'Shivan Dragon'], battlefield: [], mana: { R: 4 }, library: Array(8).fill('Island') }, { phase: 'main1' });
+  await t.act("cast('Electrodominance')");
+  for (let step = 0; step < 3; step++) {
+    await t.cdp.until(`const p=window.__chuckle.do.prompt(),s=window.__chuckle.state;return ['manaPayment','zoneTarget'].includes(p?.kind)||s.stack.some(i=>i.card.name==='Electrodominance');`, 10000, 'the cast questions');
+    const kind = await kindNow();
+    if (kind === 'manaPayment') await payX(2);
+    else if (kind === 'zoneTarget') await t.act("zoneTarget('AI','ai')");
+    else break;
+    await t.sleep(200);
+  }
+  await t.progress(`p?.kind==='resolutionCast'`, 'the free cast window');
+  assert.deepEqual((await t.prompt()).cards, ['Grizzly Bears'], 'only the Bears fit X=2');
+  await t.act('chooseModes(0)');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears resolve');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiLife, 38, 'two damage to the opponent');
+  assert.deepEqual(s.playerHand.map(c => c.name), ['Shivan Dragon'], 'the Dragon stays');
+  console.log('PASS 266a: Electrodominance deals 2 to the opponent and casts the Grizzly Bears free; Shivan Dragon is not offered.');
+
+  // 266b — Giver of Runes: protection from colorless for the Grizzly Bears.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Giver of Runes', 'Grizzly Bears'], library: Array(8).fill('Island') }, { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Memnite'] } });
+  await t.act("activate('Giver of Runes')");
+  await t.progress(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the Giver target');
+  await t.act("target('Grizzly Bears','player')");
+  await t.progress(`p&&p.kind==='chooseOne'&&p.labels?.includes('Colorless')`, 'the protection choice');
+  await button('/^Colorless$/');
+  await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve');
+  await button('/^Resolve [(]1/');
+  await t.progress(`!s.stack.length&&!p`, 'the protection resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.playerBattlefield.find(c => c.name === 'Grizzly Bears').tempProtection, ['colorless'], 'protection from colorless');
+  console.log('PASS 266b: Giver of Runes gives the Grizzly Bears protection from colorless.');
+
+  // 266c — Mishra's Bauble: the player looks at the opponent's top card in a
+  // view-only choice; the delayed draw is scheduled; the log never names it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ["Mishra's Bauble"], library: Array(8).fill('Island') }, { phase: 'main1', ai: { ...t.base.ai, library: ['Shivan Dragon', ...Array(8).fill('Mountain')] } });
+  await t.act(`activate("Mishra's Bauble")`);
+  await t.progress(`p?.kind==='castModalChoice'||p?.kind==='zoneTarget'||s.pendingResolutionChoice?.resumeKey==='peekTop'`, 'the player target');
+  if ((await kindNow()) === 'castModalChoice') await t.act('chooseModes(1)');
+  else if ((await kindNow()) === 'zoneTarget') await t.act("zoneTarget('AI','ai')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='peekTop'`, 'the look');
+  s = await t.raw();
+  assert.deepEqual(s.pendingResolutionChoice.cards.map(c => c.name), ['Shivan Dragon'], 'the top card is shown');
+  await shot('266-bauble-look');
+  await t.cdp.evaluate(`const b=document.getElementById('btn-cost-confirm');if(b&&!b.disabled)b.click();`);
+  await t.progress(`!s.stack.length&&!p&&!s.pendingResolutionChoice`, 'the Bauble resolves');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.playerGraveyard.some(c => c.name === "Mishra's Bauble"), 'the Bauble was sacrificed');
+  assert.equal((s.delayedDraws || []).length, 1, 'the upkeep draw is scheduled');
+  assert.ok(!s.logHistory.some(l => /Shivan Dragon/.test(l)), 'the card is not named');
+  console.log("PASS 266c: Mishra's Bauble shows the player the opponent's top card privately and schedules the upkeep draw.");
+
+  // 266d — Thassa, Deep-Dwelling: at the player's end step the Mulldrifter
+  // is blinked (it draws two again).
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Thassa, Deep-Dwelling', 'Mulldrifter'], library: Array(8).fill('Island') }, { phase: 'main2' });
+  s = await t.raw();
+  const drifterAt = s.playerBattlefield.find(c => c.name === 'Mulldrifter').enteredAt;
+  await walk(`p?.kind==='targeting'||!!window.__chuckleFlags?.targeting`, 'the end step blink target');
+  await t.act("target('Mulldrifter','player')");
+  await t.progress(`!s.stack.length&&!p&&s.playerHand.length===2`, 'the Mulldrifter returns and draws');
+  s = await t.raw(); t.noFallback(s);
+  assert.notEqual(s.playerBattlefield.find(c => c.name === 'Mulldrifter').enteredAt, drifterAt, 'a new object');
+  console.log('PASS 266d: Thassa, Deep-Dwelling blinks the Mulldrifter at the end step; it draws two again.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

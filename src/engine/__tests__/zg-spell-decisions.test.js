@@ -36,11 +36,13 @@ describe('ZG — the shapes', () => {
     expect(spells).toHaveLength(1);
     expect(soleTargetPlayerDrawLose(spells[0])).toMatchObject({ draw: 2, lose: 2 });
   });
-  it('an X-sized any-target spell is not the flat shape (the J3b rule): the rung refuses it', () => {
+  // EDHREC cluster 266 — the spell's own X is read off the cast now (Blaze,
+  // Electrodominance); an item that recorded no X is still refused.
+  it('an X-sized any-target spell reads its X from the cast, and with none recorded the rung refuses it', () => {
     const x = { ...BOLT, name: 'Crater\'s Claws', rulesText: 'Crater\'s Claws deals X damage to any target.' };
     const spells = compiledSpellEffects(x);
     expect(spells).toHaveLength(1);
-    expect(soleAnyTargetDamage(spells[0])).toBeNull();
+    expect(soleAnyTargetDamage(spells[0])).toEqual({ spellX: true });
     const item = onStack(x, 'player');
     expect(resolveScriptedItem(state(item), item, {}).handled).toBe(false);
   });
