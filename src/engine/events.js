@@ -71,6 +71,7 @@ import {ringTriggersFor} from './theRing';
 import { quotedEmblemTriggersFor, emblemStormCount, withoutEmblemQuotes } from './quotedEmblem';
 import { infinityGatedText } from './harness';
 import { consumeNextCast } from './nextCast';
+import { applyCastRiders } from './castRiders';
 import { restoreGainedText } from './gainedText';
 import {equippedAbilityCopyOf,activationCopyOf,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
@@ -2989,6 +2990,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
   if(isCast)withSpell=stackSharedExilePlay(withSpell,stackItem.card.instanceId);
   // EDHREC cluster 270 — "When you next cast …" records this cast consumes.
   if(isCast&&(withSpell.nextCastDelayed||[]).length)withSpell=consumeNextCast(withSpell,stackItem);
+  // EDHREC cluster 274 — the spent-mana riders the cast picked up (engine/castRiders.js).
+  if(isCast&&stackItem.card?.castManaRiders?.length)withSpell=applyCastRiders(withSpell,stackItem);
   if (stackItem.isTrigger || stackItem.card?.isTrigger || stackItem.card?.isAbility || (stackItem.card?.isCopy && !stackItem.castFrom)) {
     // Triggers reach the stack DURING a resolution, and CR 117.3b already
     // hands priority to the active player once that resolution finishes.

@@ -22,6 +22,7 @@ import ManaAllocationModal from './ManaAllocationModal';
 import { allocateMana, automaticManaAllocation, requestCounterMana, requestAllocatedMana } from '../engine/manaAllocation';
 import {counterManaShape} from '../engine/counterMana';
 import { payManaPool, applyManaTapPlan, manaSpentFor, spentHasteMana } from '../engine/manaPool';
+import { castRidersFor } from '../engine/castRiders';
 import { rememberAbilityGraveyardTarget, graveyardTargetSpec, playerMillTargetSpec, announcedTriggerSpec, zoneTargetCandidates, zoneTargetLegal, chooseZoneTriggerTarget,chooseDamageDivision } from '../engine/zoneTargets';
 import DamageDivisionModal from './DamageDivisionModal';
 import {defaultDamageDivision} from '../engine/damageDivision';
@@ -6648,6 +6649,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     const castCard = { ...card, castManaSpent:payment?.manaSpentAmount||0, castColorsSpent:colorsSpentBy(payment) };
     delete castCard.castManaHasteTurn; delete castCard.drawnAtTurn;
     if (!freeCast && spentHasteMana(payment, card)) castCard.castManaHasteTurn = turnOrdinal(gameStateRef.current);
+    // EDHREC cluster 274 — the spent-mana riders this spell meets (engine/castRiders.js).
+    delete castCard.castManaRiders;
+    { const riders = freeCast ? [] : castRidersFor(payment, card, gameStateRef.current, 'player'); if (riders.length) castCard.castManaRiders = riders; }
     delete castCard.chosenModes;
     delete castCard.modeTargets;
     delete castCard.multiTargets;
@@ -8331,7 +8335,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // exactly as it did in Y1b.
       const result = applyMutations(
         updated,
-        [...paid.mutations, ...(!allocation?[{ type: 'ADD_MANA', controller: 'player', mana, ...(ability.effects?.some(e => e.spellHaste) ? { spellHaste: true } : {}), ...(restriction?{restriction}:{}) }]:[]),
+        [...paid.mutations, ...(!allocation?[{ type: 'ADD_MANA', controller: 'player', mana, ...(ability.effects?.some(e => e.spellHaste) ? { spellHaste: true } : {}), ...(restriction?{restriction}:{}),
+          ...(ability.effects?.find(e => e.spentRider) ? { spentRider: ability.effects.find(e => e.spentRider).spentRider, riderSource: card.name } : {}) }]:[]),
           ...manaAbilityRiderMutations(ability,card,'player',updated)],
         'player',
         { tokensData }

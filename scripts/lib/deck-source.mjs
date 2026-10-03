@@ -341,6 +341,9 @@ export const toEngineCard = (c, index) => {
     loyalty: c.loyalty ?? face?.loyalty ?? null,
     keywords: keywordsForFace(c),
     colors: face?.colors || c.colors || [],
+    // EDHREC cluster 274 — as an imported card has it (services/deckImport.js):
+    // a commander's identity is read off it (Path of Ancestry's mana).
+    colorIdentity: c.color_identity || [],
     layout: c.layout,
     backRulesText:c.card_faces?.[1]?.oracle_text,
     cardFaces:c.card_faces?.map((f,index)=>({name:f.name,keywords:keywordsForFace(c,index),typeLine:f.type_line,rulesText:f.oracle_text,manaCost:f.mana_cost,

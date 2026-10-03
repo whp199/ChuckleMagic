@@ -1,4 +1,5 @@
 import {counterKeywordsOf} from '../engine/counterKeywords';
+import { splitSpentRider, restrictedUncounterableRider } from '../engine/spentMana';
 import {conditionalPrintedKeyword} from '../engine/selfStaticShape';
 import {stationBandKeyword,liveStationText} from '../engine/station';
 import {isMaxSpeedLine,MAX_SPEED_PREFIX} from '../engine/speed';
@@ -610,14 +611,19 @@ export const getManaProduction = (card, ctx = {}) => {
   // options, stamped here so the tap plan can carry it and the appliers
   // deal it. Reported live: a Talisman tapped for {G} and nobody paid.
   let linePain = 0;
+  // EDHREC cluster 274 — "If that mana is spent on …" / "When that mana is
+  // spent to cast …" (engine/spentMana.js): the rider rides every option of
+  // that line, and the solver tracks whether it reached the spell.
+  let lineRider = null;
   // Becoming tapped is an independent stack trigger (City of Brass). Only
   // damage printed in the mana ability itself is paid with its production.
   const pushOption = (bundle, cost = 0, restriction = null) => {
-    const pain = linePain;
+    const pain = linePain, rider = lineRider;
     yieldsOf(bundle, lineUsesTap).forEach(yielded => {
       if (bundleTotal(yielded) <= 0 && !ctx.includeZeroMana) return;
       options.push({ bundle: yielded, cost, ...(restriction ? { restriction } : {}), ...(lineIsSelfSac ? { sacrifice: true } : {}),
-        ...(!lineUsesTap ? { noTap: true } : {}), ...(pain > 0 ? { pain } : {}) });
+        ...(!lineUsesTap ? { noTap: true } : {}), ...(pain > 0 ? { pain } : {}),
+        ...(rider ? { spentRider: rider, riderSource: card.name } : {}) });
     });
   };
 
@@ -635,7 +641,7 @@ export const getManaProduction = (card, ctx = {}) => {
   // EDHREC cluster 119 — a Station permanent taps only for the bands it has reached.
   const lines = [...liveStationText(card).split('\n'), ...(transformed?.manaGrants || [])];
   for (const rawLine of lines) {
-    lineIsSelfSac = false; lineUsesTap = true; linePain = 0;
+    lineIsSelfSac = false; lineUsesTap = true; linePain = 0; lineRider = null;
     let line = rawLine.replace(/^\(|\)$/g, '').trim(); // basic-land reminder text
     // EDHREC cluster 231 — an exhaust mana ability (Loot, the Pathfinder) is
     // activated once per object, which a tap plan cannot spend: never offered.
@@ -755,6 +761,7 @@ export const getManaProduction = (card, ctx = {}) => {
     }
     if (!/^add\b/i.test(effect)) continue;
     linePain = Number((effect.match(/\bthis (?:artifact|land|creature|permanent) deals (\d+) damage to you\b/i) || [])[1] || 0);
+    lineRider = splitSpentRider(effect)?.rider || restrictedUncounterableRider(effect) || null;
 
     // Activation cost: generic numerals are supported ({1},{T}: Signets);
     // colored pips or worded costs (Sacrifice/Pay/Discard/Exile) disqualify.
@@ -1089,7 +1096,11 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
         (production.usableWhileSick || !card.summoningSickness || hasKeywordWithStatics(card, 'haste', ctx.staticsMap))).map(option=>preFloat?{...option,cost:0,
         bundle:MANA_COLORS.reduce((n,color)=>n+(option.bundle[color]||0),0)===floatedAmount?option.bundle:preFloat}:option)
     }];
-  }).map(src => ({...src,options:src.options.filter(o => manaRestrictionAllows(o.restriction,ctx.spell,src.card,ctx))}))
+  }).map(src => ({...src,options:src.options.filter(o => manaRestrictionAllows(o.restriction,ctx.spell,src.card,ctx))
+    // EDHREC cluster 274 — an option whose mana carries a rider (Cavern of
+    // Souls' uncounterable colour, Pyromancer's Goggles' copy) is tried first:
+    // the search is the same, and the cast it finds is the one a player makes.
+    .sort((a,b)=>Number(!!b.spentRider)-Number(!!a.spentRider))}))
     .filter(src => src.options.length > 0);
 
   // Restricted/retained lots are separate single-mana sources. All lots
@@ -1100,7 +1111,8 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     // the final spell is ineligible. The sequence simulation checks both uses.
     if(!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source,ctx)&&!lot.restriction?.dragonSpellsOrAbilities&&!lot.restriction?.creatureSpellsOrAbilities)continue;
     for(const color of MANA_COLORS)for(let i=0;i<(lot.mana[color]||0);i++) poolSources.push({
-      kind:'pool',color,lotId:lot.id,options:[{bundle:{...emptyBundle(),[color]:1},cost:0,restriction:lot.restriction,spellHaste:lot.spellHaste}]
+      kind:'pool',color,lotId:lot.id,options:[{bundle:{...emptyBundle(),[color]:1},cost:0,restriction:lot.restriction,spellHaste:lot.spellHaste,
+        ...(lot.spentRider?{spentRider:lot.spentRider,riderSource:lot.riderSource}:{})}]
     });
   }
   MANA_COLORS.forEach(color => {
@@ -1246,11 +1258,16 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     // sorts with them), then costed ascending; a generic activation cost
     // burns the colors with the most surplus over remaining pip need, which
     // is optimal; the final pool must cover every colored pip.
-    let unusedLots = {}, simulatedLeftover = null, spellHastePaid = false;
+    let unusedLots = {}, simulatedLeftover = null, spellHastePaid = false, ridersPaid = [];
     const sequenceable = () => {
-      spellHastePaid = false;
+      spellHastePaid = false; ridersPaid = [];
       const picked = [];
-      sources.forEach((s, i) => { if (chosen[i] !== null) picked.push({...s.options[chosen[i]],lotId:s.lotId,abilitySource:s.card}); });
+      // EDHREC cluster 274 — a tapped source whose mana carries a rider is
+      // tracked like a floating lot (a synthetic `rider:` id), so the plan
+      // knows whether its mana reached the spell or paid an activation.
+      sources.forEach((s, i) => { if (chosen[i] !== null) { const o = s.options[chosen[i]];
+        const riderLot=!s.lotId&&o.spentRider&&s.card;
+        picked.push({...o,lotId:s.lotId??(riderLot?`rider:${s.card.instanceId}`:undefined),abilitySource:s.card,...(riderLot?{lotSource:s.card}:{})}); } });
       const ordered = [...picked].sort((a, b) => a.cost - b.cost);
       const pipNeed = demandPips;
       const sim = emptyBundle();
@@ -1258,16 +1275,17 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
       const spendTracked=(color,amount,activationSource)=>{
         let left=amount;
         for(const lot of Object.values(tracked)){
-          if(!manaRestrictionAllows(lot.restriction,activationSource?null:ctx.spell,null,activationSource?{...ctx,abilitySource:activationSource}:ctx))continue;
+          if(!manaRestrictionAllows(lot.restriction,activationSource?null:ctx.spell,lot.source||null,activationSource?{...ctx,abilitySource:activationSource}:ctx))continue;
           const n=Math.min(left,lot.mana[color]||0);lot.mana[color]=(lot.mana[color]||0)-n;left-=n;
           if(lot.restriction)locked[color]-=n;
           if (n > 0 && !activationSource && lot.spellHaste) spellHastePaid = true;
+          if (n > 0 && !activationSource && lot.spentRider && !ridersPaid.includes(lot)) ridersPaid.push(lot);
         }
       };
       const permittedActivationMana=(color,source)=>Object.values(tracked).reduce((n,lot)=>n+
-        (lot.restriction&&manaRestrictionAllows(lot.restriction,null,null,{...ctx,abilitySource:source})?(lot.mana[color]||0):0),0);
+        (lot.restriction&&manaRestrictionAllows(lot.restriction,null,lot.source||null,{...ctx,abilitySource:source})?(lot.mana[color]||0):0),0);
       const finalAvailable=color=>sim[color]-Object.values(tracked).reduce((n,lot)=>n+
-        (!manaRestrictionAllows(lot.restriction,ctx.spell,null,ctx)?(lot.mana[color]||0):0),0);
+        (!manaRestrictionAllows(lot.restriction,ctx.spell,lot.source||null,ctx)?(lot.mana[color]||0):0),0);
       let simTotal = 0;
       for (const option of ordered) {
         let toPay = option.cost;
@@ -1289,14 +1307,18 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
           sim[color] += option.bundle[color] || 0;
           simTotal += option.bundle[color] || 0;
           if(option.restriction)locked[color]+=option.bundle[color]||0;
-          if(option.lotId){tracked[option.lotId]||={restriction:option.restriction,spellHaste:option.spellHaste,mana:{}};tracked[option.lotId].mana[color]=(tracked[option.lotId].mana[color]||0)+(option.bundle[color]||0);}
+          if(option.lotId){tracked[option.lotId]||={restriction:option.restriction,spellHaste:option.spellHaste,
+            ...(option.spentRider?{spentRider:option.spentRider,riderSource:option.riderSource}:{}),
+            // A tapped source's rider lot is checked against ITS restriction with the source (Cavern's chosen type).
+            ...(option.lotSource?{source:option.lotSource}:{}),mana:{}};tracked[option.lotId].mana[color]=(tracked[option.lotId].mana[color]||0)+(option.bundle[color]||0);}
         });
       }
       if(!MANA_COLORS.every(color => finalAvailable(color) >= pipNeed[color]))return false;
       for(const color of MANA_COLORS){spendTracked(color,pipNeed[color]||0,false);sim[color]-=pipNeed[color]||0;}
       let generic=genericDemand;
       for(const color of MANA_COLORS){const n=Math.min(finalAvailable(color),generic);spendTracked(color,n,false);sim[color]-=n;generic-=n;}
-      unusedLots=Object.fromEntries(Object.entries(tracked).map(([id,lot])=>[id,lot.mana]));
+      // A source's rider lot (`rider:`) is no floating mana: its unspent mana is the tap's surplus.
+      unusedLots=Object.fromEntries(Object.entries(tracked).filter(([id])=>!id.startsWith('rider:')).map(([id,lot])=>[id,lot.mana]));
       simulatedLeftover=sim;
       return generic<=0;
     };
@@ -1450,6 +1472,8 @@ export const solveManaPayment = (cost, floatingPool, untappedSources, xValue = 0
     }
     return { ok: true, reason: null, tapPlan, poolSpend, leftover, lifePaid: lifeToPay,
       ...(spellHastePaid ? { spellHastePaid: true } : {}),
+      // EDHREC cluster 274 — the riders whose mana the spell spent (engine/spentMana.js).
+      ...(ridersPaid.length ? { spentRiders: ridersPaid.map(lot => ({ ...lot.spentRider, source: lot.riderSource || null })) } : {}),
       manaSpentAmount: genericDemand + MANA_COLORS.reduce((n,color)=>n+demandPips[color],0), ...(Object.keys(lotSpend).length?{lotSpend}:{}) };
   };
 

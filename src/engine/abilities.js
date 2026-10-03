@@ -147,6 +147,7 @@ import {cardColors} from './colors';
 import {linkedCastCard} from './linkedCastExile';
 import {printedCommanderPermission,chooseBackground} from './commanderPermission';
 import {equippedAbilityCopyOf,activationCopyOf,hasOpposingEntryCopy} from './stackCopies';
+import { splitSpentRider, restrictedUncounterableRider } from './spentMana';
 import {sacrificeRollShape} from './sacrificeRollShape';
 import {sacrificeArchiveAbility,archiveReturnEffect} from './sacrificeArchiveShape';
 import {classLevelOf} from './classLevels';
@@ -8538,6 +8539,15 @@ export const parseEffectAtoms = (right) => {
   // EDHREC cluster 132 — Mirri, Weatherlight Duelist's attack trigger.
   const blockCap=blockLimitThisCombatOf(right);
   if(blockCap)return [{kind:'blockLimit',max:blockCap.max}];
+  // EDHREC cluster 274 — a spent-mana rider (engine/spentMana.js): the mana
+  // atom carries it to the lot ADD_MANA makes, and the solver reads it on a
+  // tapped source; a plain creature-haste rider keeps the older flag too.
+  { const ridden = splitSpentRider(right);
+    if (ridden) {
+      const effects = parseEffectAtoms(ridden.production);
+      if (effects.length === 1 && effects[0].kind === 'mana')
+        return [{ ...effects[0], spentRider: ridden.rider, ...(ridden.rider.kind === 'haste' && !ridden.rider.filter.subtype ? { spellHaste: true } : {}) }];
+    } }
   const hasteMana = String(right || '').match(/^(.+?\.) If that mana is spent on a creature spell, it gains haste until end of turn\.?$/i);
   if (hasteMana) {
     const effects = parseEffectAtoms(hasteMana[1]);
@@ -8547,7 +8557,9 @@ export const parseEffectAtoms = (right) => {
   if (restrictedMana) {
     const production = parseEffectAtoms(restrictedMana[1]);
     if (production.length && production.every(atom => atom.kind === 'mana'))
-      return production.map(atom => ({...atom,restriction:parseManaRestriction(restrictedMana[2])}));
+      return production.map(atom => ({...atom,restriction:parseManaRestriction(restrictedMana[2]),
+        // EDHREC cluster 274 — "…, and that spell can't be countered" (Cavern of Souls).
+        ...(restrictedUncounterableRider(restrictedMana[2]) ? { spentRider: restrictedUncounterableRider(restrictedMana[2]) } : {})}));
   }
   if (borrowedArtifactShape(right)) return [{kind:"borrowArtifactAbilities",raw:right}];
   // 0.8.2 S13 — two sentences that are ONE mana ability ("Choose a color.

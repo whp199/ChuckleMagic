@@ -1,0 +1,74 @@
+// EDHREC cluster 274 — the spent-mana riders a cast picked up (the payment's
+// `spentRiders`, engine/spentMana.js), narrowed to those this spell meets,
+// stamped on the cast card as `castManaRiders`, and carried out as the spell
+// goes on the stack (pushSpellToStack):
+//   haste          the cast-haste stamp the creature's entry reads;
+//   uncounterable  the stack item's can't-be-countered stamp;
+//   copy           a copy trigger above the spell (the replicate shape);
+//   scry           a trigger above the spell that scries for its caster;
+//   entryCounter   an extra +1/+1 counter as the creature enters.
+import { spentRiderApplies } from './spentMana';
+import { cardColors } from './colors';
+import { creatureTypeNames } from './creatureTypeEffects';
+import { commanderEntries } from './commandZone';
+import { zoneKey, asSeat, labelFor } from './seats';
+import { computeStatics } from './statics';
+import { turnOrdinal } from './phases';
+import { generateInstanceId } from '../services/gameEngine';
+
+/** The riders of `payment` that `spell`, cast by `side`, meets. */
+export const castRidersFor = (payment, spell, state, side) => {
+  const riders = payment?.spentRiders || [];
+  if (!riders.length || !spell) return [];
+  const statics = state ? computeStatics(state) : null;
+  const seat = asSeat(side, 'player');
+  const commanderTypes = state ? commanderEntries(state[zoneKey(seat, 'CommandZone')]).flatMap(entry => creatureTypeNames(entry.commander, statics)) : [];
+  const facts = { typeLine: spell.typeLine || '', colors: [...cardColors(spell)], creatureTypes: creatureTypeNames(spell, statics), commanderTypes };
+  const seen = new Set();
+  return riders.filter(r => spentRiderApplies(r, facts)).filter(r => {
+    const key = `${r.kind}:${r.source}`;
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  });
+};
+
+/** Carry out the riders stamped on a cast `stackItem` already on `state.stack`. */
+export const applyCastRiders = (state, stackItem) => {
+  const riders = stackItem?.card?.castManaRiders || [];
+  if (!riders.length) return state;
+  let next = state;
+  const logs = [];
+  const mapItem = fn => { next = { ...next, stack: next.stack.map(i => i.instanceId === stackItem.instanceId ? fn(i) : i) }; };
+  const pushTrigger = (name, card) => {
+    next = { ...next, stack: [...next.stack, { instanceId: generateInstanceId('trigger'), controller: stackItem.controller, isTrigger: true,
+      // The cast that spent the mana, for the rungs that read a trigger's event.
+      triggerContext: { eventType: 'cast', subjectName: stackItem.card.name, subjectController: stackItem.controller,
+        payload: { stackInstanceId: stackItem.instanceId }, subject: stackItem.card },
+      card: { instanceId: generateInstanceId('trigger_card'), name, typeLine: 'Triggered Ability', isTrigger: true, ...card } }] };
+  };
+  for (const r of riders) {
+    const source = r.source || 'Mana';
+    if (r.kind === 'haste') {
+      mapItem(i => ({ ...i, card: { ...i.card, castManaHasteTurn: turnOrdinal(next) } }));
+      logs.push(`"${source}": "${stackItem.card.name}" gains haste.`);
+    } else if (r.kind === 'uncounterable') {
+      mapItem(i => ({ ...i, cantBeCountered: true, cantBeCounteredBy: source }));
+      logs.push(`"${source}": "${stackItem.card.name}" can't be countered.`);
+    } else if (r.kind === 'entryCounter') {
+      mapItem(i => ({ ...i, card: { ...i.card, nextCastCounters: { '+1/+1': (Number(i.card.nextCastCounters?.['+1/+1']) || 0) + 1 } } }));
+      logs.push(`"${source}": "${stackItem.card.name}" will enter with an additional +1/+1 counter.`);
+    } else if (r.kind === 'copy') {
+      pushTrigger(`${source} Copy`, { originalCard: stackItem.card, copyInstruction: { kind: 'nextCast', count: 1, original: stackItem },
+        rulesText: 'Copy this spell. You may choose new targets for the copy.' });
+      logs.push(`[Trigger] "${source}": ${labelFor(stackItem.controller)} copies "${stackItem.card.name}".`);
+    } else if (r.kind === 'scry') {
+      const amount = Number(r.amount) || 1;
+      pushTrigger(`${source} Trigger`, { originalCard: { name: source, typeLine: 'Land', rulesText: '' },
+        ability: { id: `${source}#spentScry`, kind: 'triggered', trigger: 'When that mana is spent to cast a creature spell', costs: [],
+          effects: [{ kind: 'scry', amount }], raw: `Scry ${amount}.`, confidence: 'exact' },
+        rulesText: `Scry ${amount}.` });
+      logs.push(`[Trigger] "${source}": ${labelFor(stackItem.controller)} will scry ${amount}.`);
+    }
+  }
+  return { ...next, logHistory: [...(next.logHistory || []), ...logs] };
+};

@@ -1,5 +1,22 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.58.0: cluster 274 — mana that remembers
+how it was spent (2026-10-03).** [The milestone](milestones/edhrec-spent-mana-274.md):
+a mana ability's rider ("When that mana is spent to cast …, copy that
+spell", "… scry 1", "… can't be countered", "… gains haste", "… enters with
+an additional +1/+1 counter") rides the mana (`engine/spentMana.js`): a
+floating lot keeps it, and the payment solver tracks a tapped source with a
+rider like a lot, recording it when its mana reaches the spell (and trying
+rider options first). The cast narrows the riders to its spell and carries
+them out as it goes on the stack (`engine/castRiders.js`): Pyromancer's
+Goggles, Primal Wellspring, Path of Ancestry, Cavern of Souls, Delighted
+Halfling, Carnelian Orb of Dragonkind, Biophagus, Hall of the Bandit Lord and
+Boseiju. Engine cards from Scryfall data carry colour identity. Top 3,000
+5,326 → 5,328 served rows. 14,451 passing tests plus one expected failure
+across 831 files; the new browser drive (`drive-keywords-274-278.mjs`) and a
+four-seat Practice game (156 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 275.
+
 **Release 0.58.0 — Summons and Shields (2026-10-03).** [The release
 notes](milestones/summons-and-shields-0580.md): clusters 269 (harness and ∞,
 and Springheart Nantuko), 270 ("when you next cast", named saga chapters and

@@ -674,7 +674,7 @@ const freshOnEntry = (card) => {
     // EDHREC cluster 269 — harnessed is a designation of this object.
     'harnessed',
     // EDHREC cluster 270 — the next-cast counter rode the spell, not the permanent.
-    'nextCastCounters',
+    'nextCastCounters', 'castManaRiders',
     // EDHREC cluster 254 — and surge and spectacle.
     'surged', 'spectacled',
     // EDHREC cluster 255 — and converge's colors.
@@ -5343,8 +5343,10 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
             added.push(`${n}×{${color}}`);
           });
           if (added.length === 0) break;
-          if(mut.restriction || mut.spellHaste || mut.retainThroughTurn!==undefined || mut.untilEndOfCombat) pool.lots=[...(pool.lots||[]),{
+          if(mut.restriction || mut.spellHaste || mut.spentRider || mut.retainThroughTurn!==undefined || mut.untilEndOfCombat) pool.lots=[...(pool.lots||[]),{
             id:generateInstanceId('mana'),mana:{...mana}, ...(mut.spellHaste ? { spellHaste: true } : {}),
+            // EDHREC cluster 274 — the spent-mana rider rides the floating lot.
+            ...(mut.spentRider ? { spentRider: mut.spentRider, riderSource: mut.riderSource || null } : {}),
             ...(mut.restriction?{restriction:mut.restriction}:{}),
             // EDHREC cluster 217 — firebending: kept by the combat step boundaries.
             ...(mut.untilEndOfCombat?{untilEndOfCombat:true}:{}),

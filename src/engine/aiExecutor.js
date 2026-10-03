@@ -30,6 +30,7 @@ import {commanderIdentity,commanderEntry,updateCommander,commandersInZone} from 
 import { playableExiledLands, compileAbilities } from './abilities';
 import { modalSelectionLegal, modalTargetRecords, stampModalTargets } from './modalTargets';
 import { payManaPool, applyManaTapPlan, manaSpentFor, spentHasteMana } from './manaPool';
+import { castRidersFor } from './castRiders';
 import { rememberAbilityGraveyardTarget, zoneTargetLegal, graveyardTargetSpec, playerMillTargetSpec, playerBoardPumpSpec } from './zoneTargets';
 import { sacrificePreference } from './sacrificePreference';
 import {sequencedTargetSpecs} from './abilities';
@@ -741,6 +742,9 @@ export const applyAiAction = (state, action, ctx = {}) => {
           card.castColorsSpent=colorsSpentBy(payment);
           delete card.castManaHasteTurn; delete card.drawnAtTurn;
           if (spentHasteMana(payment, card)) card.castManaHasteTurn = turnOrdinal(updated);
+          // EDHREC cluster 274 — the spent-mana riders this spell meets (engine/castRiders.js).
+          delete card.castManaRiders;
+          { const riders = castRidersFor(payment, card, updated, 'ai'); if (riders.length) card.castManaRiders = riders; }
           updated.aiBattlefield = applyManaTapPlan(updated.aiBattlefield,payment.tapPlan);
           const newPool = payManaPool(updated.aiManaPool, payment);
           updated.aiManaPool = newPool;
@@ -1265,7 +1269,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
         // permanent onto the battlefield a SECOND time. 0.4.2 Y1b fixed the
         // mana-ability sibling and left this one.
         updated = applyMutations({ ...updated, logHistory: logs.splice(0, logs.length) },
-          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana, ...(ability.effects?.some(e => e.spellHaste) ? { spellHaste: true } : {}), ...(producedRestriction?{restriction:producedRestriction}:{}) },
+          [...abilityPaid.mutations, ...(producedMana ? [{ type: 'ADD_MANA', controller: 'ai', mana: producedMana, ...(ability.effects?.some(e => e.spellHaste) ? { spellHaste: true } : {}),
+            ...(ability.effects?.find(e => e.spentRider) ? { spentRider: ability.effects.find(e => e.spentRider).spentRider, riderSource: source.name } : {}), ...(producedRestriction?{restriction:producedRestriction}:{}) },
             ...manaAbilityRiderMutations(ability,source,'ai',updated)] : [])], 'ai', { tokensData, deferStateBasedActions:!producedMana, deferTappedTriggers:!producedMana,
             deferTriggerAnnouncement:!producedMana||!!updated.pendingTappedTriggers?.length });
         logs.push(...updated.logHistory);
