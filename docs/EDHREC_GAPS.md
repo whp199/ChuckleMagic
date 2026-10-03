@@ -1,15 +1,15 @@
 # EDHREC gap audit
 
-The latest [0.60.0 audit](milestones/rooms-and-rewards-0600.md) covers
-clusters 279–283: prevention with a payoff, abilities granted until end of
-turn, Rooms, abilities that name their own permanent, and a free cast once
-each turn with convoke from exile. The fixed top 1,000 has 1,819/1,822
-served rows and 993/1,000 executable buckets; two cards still have unserved
-rows (Opposition Agent and Archdruid's Charm). The historical inventory
-below is the cluster 148 checkpoint; use a fresh coverage report to select
-the next batch, 284–288. Of the whole-pool keyword survey, mutate, craft and
-splice remain; the other batches come from the top-3,000 and top-5,000 dead
-rows grouped by mechanism.
+The latest [0.61.0 audit](milestones/coins-and-charges-0610.md) covers
+clusters 284–288: conditions on the turn's events and decayed, cast
+triggers sized by the spell and composite wards, attack triggers, coin
+flips, and Equipment payoffs. The fixed top 1,000 has 1,819/1,822 served
+rows and 993/1,000 executable buckets; two cards still have unserved rows
+(Opposition Agent and Archdruid's Charm). The historical inventory below is
+the cluster 148 checkpoint; use a fresh coverage report to select the next
+batch, 289–293. Of the whole-pool keyword survey, mutate, craft and splice
+remain; the other batches come from the top-3,000 and top-5,000 dead rows
+grouped by mechanism.
 
 ## Historical inventory after cluster 148
 

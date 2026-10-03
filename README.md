@@ -10,7 +10,17 @@ built-in practice opponent that needs no account at all. Or seat a **pod of
 up to four**: three AI personas around the table, your seat played by you or
 by a fourth AI, and one conversation with four voices.
 
-Version **0.60.0 — Rooms and Rewards** brings Duskmourn's Rooms, whose
+Version **0.61.0 — Coins and Charges** brings coin flips (Krark, the
+Thumbless and Krark's Thumb, Okaun and Zndrsplt, Tavern Scoundrel, Mirror
+March, Mana Crypt); attack triggers that make attacking tokens (Brimaz,
+Parhelion II, Soaring Lightbringer) or pump and burn by a count (Rampaging
+Brontodon, Smaug); Equipment payoffs from Batterskull to Sword of Body and
+Mind, Mage Slayer and both Andúrils; cast triggers sized by the spell (Ovika,
+Saruman) and composite wards; and conditions on the turn's events, with
+decayed (Jadar, The Chain Veil, Luminarch Ascension)
+([release notes](docs/milestones/coins-and-charges-0610.md)).
+
+Version 0.60.0 — Rooms and Rewards brought Duskmourn's Rooms, whose
 doors unlock from the card menu (Unholy Annex // Ritual Chamber, Mirror Room
 // Fractured Realm); damage prevention with a payoff (Vigor, Comeuppance,
 Deflecting Palm); abilities granted until end of turn (Herd Heirloom, Vorpal
@@ -100,9 +110,9 @@ bargain, and the removal that exiles a creature if it would die this turn
 
 Grab the latest installer from the [Releases page](https://gitgud.io/PunishedChuckle/ChuckleMagic/-/releases):
 
-Version 0.60.0 includes Commander rules clusters 109–283, the card menu, the
+Version 0.61.0 includes Commander rules clusters 109–288, the card menu, the
 table-talk setting, the fixes from the 0.24.0 and 0.32.0 play reports, the
-in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/rooms-and-rewards-0600.md).
+in-app updater and the 0.51.0 table rework. See the [release notes](docs/milestones/coins-and-charges-0610.md).
 Full arbitrary-deck support remains in progress; see the [remaining EDHREC gaps](docs/EDHREC_GAPS.md)
 and [included-deck support notes](docs/PRECON_SUPPORT.md).
 

@@ -1,5 +1,21 @@
 # ChuckleMagic — Project State
 
+**Release 0.61.0 — Coins and Charges (2026-10-03).** [The release
+notes](milestones/coins-and-charges-0610.md): clusters 284 (conditions on the
+turn's events, and decayed), 285 (cast triggers sized by the spell, and
+composite wards), 286 (attack triggers: attacking tokens, pumps and damage),
+287 (coin flips) and 288 (Equipment payoffs). Validation: 14,674 passing tests
+plus one expected failure across 845 files. All eight browser flows pass;
+every cluster's four-seat Practice game passed with zero stalls or validator
+refusals. Lint has no errors and one existing hook warning; build and
+included-precon checks pass. The coverage comparisons have no card or ability
+regressions. The top 5,000 goes from 4,051 to 4,072 executable buckets and
+from 8,173 to 8,232 served rows. The fixed top 1,000 has 993/1,000 executable
+buckets and 1,819/1,822 served rows; the top 3,000 has 2,730/3,000 and
+5,381/5,907; the presets 546/553 and 987/993; the supplied corpus 299/310 and
+550/584. Publication status is in release/STATUS-0.61.0.md. Next: clusters
+289–293 toward 0.62.0.
+
 **Development checkpoint after 0.60.0: cluster 288 — Equipment payoffs
 (2026-10-03).** [The milestone](milestones/edhrec-equipment-288.md): the
 equipped creature's payoffs are read — Batterskull returns to hand, Sword of
