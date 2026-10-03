@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.65.0: cluster 313 — spell copies
+(2026-10-03).** [The milestone](milestones/edhrec-copies-313.md): spell
+copies: a copy's mana value cap (Expansion), the second spell each turn copied
+as a token that isn't legendary (Storm of Saruman), a creature spell's copy
+that isn't legendary (Double Major), and Tataru Taru's offered draw, asked of
+a human and taken by an engine seat unless its library would run out. Top
+3,000 5,431 → 5,432 served rows (2,752 executable, unchanged); top 5,000 4,167
+→ 4,169 and 8,426 → 8,430. 15,074 passing tests plus one expected failure
+across 870 files; the browser drive and a four-seat Practice game (144
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: release 0.66.0.
+
 **Development checkpoint after 0.65.0: cluster 312 — returns and riders
 (2026-10-03).** [The milestone](milestones/edhrec-riders-312.md): returns and
 riders: Aura returns as their creature dies (Angelic Destiny to hand, Ghoulish

@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster309';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-309-313', fixtures: ['edhrec-chosen-mana-309', 'edhrec-energy-310', 'edhrec-counterspells-311', 'edhrec-riders-312'] });
+const t = await openTable({ scenario: 'keywords-309-313', fixtures: ['edhrec-chosen-mana-309', 'edhrec-energy-310', 'edhrec-counterspells-311', 'edhrec-riders-312', 'edhrec-copies-313'] });
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
@@ -130,4 +130,34 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(!s.playerBattlefield.some(c => c.instanceId === zombie), 'the Zombie sacrificed');
   console.log("PASS 312b: Wilhelt, the Rotcleaver — at the human's end step they sacrifice a Zombie and draw a card.");
+
+  // 313a — Storm of Saruman: the human's second spell this turn, Thalia, is
+  // copied; the copy is a token that isn't legendary, so both stay.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt', 'Thalia, Guardian of Thraben'], battlefield: ['Storm of Saruman'], mana: { R: 1, W: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: [] } });
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('AI', 'ai', 1);
+  await t.progress(`!s.stack.length&&!p`, 'the Bolt');
+  await t.act("cast('Thalia, Guardian of Thraben')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.name==='Thalia, Guardian of Thraben').length===2`, 'two Thalias');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(!/Legendary/.test(s.playerBattlefield.find(c => c.name === 'Thalia, Guardian of Thraben' && c.isToken).typeLine), 'the copy is not legendary');
+  await shot('313-storm-of-saruman');
+  console.log("PASS 313a: Storm of Saruman — the human's second spell, Thalia, is copied as a token that isn't legendary.");
+
+  // 313b — Tataru Taru: the human casts it and offers the AI a card; the AI
+  // draws off its own turn, and the human gets a tapped Treasure.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Tataru Taru'], battlefield: [], mana: { W: 1, C: 1 }, library: Array(8).fill('Plains') }, { phase: 'main1' });
+  s = await t.raw();
+  const aiHand = s.aiHand.length;
+  await t.act("cast('Tataru Taru')");
+  await t.progress(`p?.kind==='zoneTarget'`, 'the opponent');
+  await t.act("zoneTarget('AI')");
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&/Treasure/.test(c.name))`, 'the Treasure');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiHand.length, aiHand + 1, 'the AI drew');
+  assert.equal(s.playerHand.length, 1, 'the human drew');
+  console.log("PASS 313b: Tataru Taru — the human draws, the AI takes the offered card, and the human gets a Treasure.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

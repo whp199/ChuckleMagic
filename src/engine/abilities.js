@@ -4251,7 +4251,8 @@ const EFFECT_TEMPLATES = [
     // no printed target in the corpus says "target spell" unqualified.
     // Every consumer is the copy rung in resolution.js: the AI's pick and
     // policy, the player's two asks, and the COPY_SPELL applier.
-    re: /^copy target (instant or sorcery spell|instant spell|sorcery spell)(, then return it to its owner'?s hand)?\.?$/i,
+    // EDHREC cluster 313 — and a mana value cap ("with mana value 4 or less", Expansion).
+    re: /^copy target (instant or sorcery spell(?: with mana value \d+ or less)?|instant spell|sorcery spell)(, then return it to its owner'?s hand)?\.?$/i,
     build: (m) => ({ kind: 'copySpell', target: m[1].toLowerCase(), ...(m[2] ? { returnToHand: true } : {}) })
   },
   {
@@ -4265,6 +4266,13 @@ const EFFECT_TEMPLATES = [
         [...(/spell/.test(m[1]) ? ['instantSorcery'] : []), ...(/activated/.test(m[1]) ? ['activated'] : []), ...(/triggered/.test(m[1]) ? ['triggered'] : [])] })
   },
   { re: /^copy that spell\.?$/i, build: () => ({ kind: 'copySpell', subject: 'that spell' }) },
+  // EDHREC cluster 313 — "copy it, except the copy isn't legendary" (Storm of
+  // Saruman): a permanent spell's copy becomes a token that isn't legendary.
+  { re: /^copy it, except the copy isn['’]t legendary\.?$/i, build: () => ({ kind: 'copySpell', subject: 'it', notLegendary: true }) },
+  // EDHREC cluster 313 — "Copy target creature spell you control, except it
+  // isn't legendary if the spell is legendary." (Double Major).
+  { re: /^copy target creature spell you control, except it isn['’]t legendary if the spell is legendary\.?$/i,
+    build: () => ({ kind: 'targetedStackCopy', target: 'creature spell you control', ownOnly: true, types: ['creatureSpell'], notLegendary: true }) },
   // EDHREC cluster 163 — "copy it" on a cast trigger (Echoes of Eternity,
   // Nalfeshnee), and Thousand-Year Storm's "for each other instant and
   // sorcery spell you've cast before it this turn" (the cast's own ordinal).
@@ -10150,6 +10158,11 @@ export const parseEffectAtoms = (right) => {
   if (/^they lose life equal to its mana value\.?$/i.test(wholeText)) return [{ kind: 'subjectOwnerManaLoss', raw: wholeText }];
   if (/^each opponent loses X life, where X is the number of other attacking creatures\.?$/i.test(wholeText)) return [{ kind: 'otherAttackersLifeLoss', raw: wholeText }];
   if (/^draw two cards for each opponent who controls fewer creatures than you\.?$/i.test(wholeText)) return [{ kind: 'drawPerSmallerOpponent', amount: 2, raw: wholeText }];
+  // EDHREC cluster 313 — Tataru Taru: "you draw a card and target opponent
+  // may draw a card": the opponent decides (engine/mutations.js OFFER_DRAW).
+  { const offered = wholeText.match(/^you draw (a|one|two|three) cards? and target opponent may draw (a|one|two|three) cards?\.?$/i);
+    if (offered) return [{ kind: 'draw', who: 'you', amount: toCount(offered[1]) ?? 1, raw: `you draw ${offered[1]} card` },
+      { kind: 'offeredDraw', amount: toCount(offered[2]) ?? 1, raw: wholeText }]; }
   // EDHREC cluster 312 — Folio of Fancies: "Each opponent mills cards equal
   // to the number of cards in their hand." — each its own hand's size.
   if (/^each opponent mills cards equal to the number of cards in their hand\.?$/i.test(wholeText))
@@ -12228,6 +12241,8 @@ const classifyClause = (clause, card, index) => {
       // Shredder's ordinal.
       ...(castSubtypes ? { castSubtypes } : {}),
       ...(/^whenever a player casts their second spell each turn$/i.test(split?.trigger || '') ? { castOrdinal: 2 } : {}),
+      // EDHREC cluster 313 — "Whenever you cast your second spell each turn" (Storm of Saruman).
+      ...(/^whenever you cast your second spell each turn$/i.test(split?.trigger || '') ? { castOrdinal: 2 } : {}),
       // EDHREC cluster 168 — "their first spell each turn" (The Lord of Pain,
       // Mind's Dilation) and "their first multicolored spell each turn"
       // (Zenith Chronicler, read off the cast's multicolored tally), and
@@ -16416,7 +16431,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // EDHREC cluster 288 — and Resurrection Orb's delayed return
 // ('returnSubjectNextEndStep'): a death trigger, stacked beside the others
 // the same death raised (Fiendlash's), never resolved inside the SBA.
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo','radMill','offeredDraw'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -16741,6 +16756,10 @@ export const distributeCountersSpec = (ability) => {
     legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) };
 };
 
+// EDHREC cluster 313 — Tataru Taru offers a draw to the opponent it targets.
+export const offeredDrawPlayerSpec = ability => (ability?.effects || []).some(x => x.kind === 'offeredDraw')
+  ? { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false } : null;
+
 // EDHREC cluster 309 — Carpet of Flowers counts the basic land type of the
 // opponent it targets; an engine seat aims it at the one with the most.
 export const chosenManaPlayerSpec = ability => {
@@ -16751,7 +16770,7 @@ export const chosenManaPlayerSpec = ability => {
 
 export const triggerTargetSpec = (ability, source = null) => {
   if (subjectBackReference(ability)) return null;
-  { const chosen = chosenManaPlayerSpec(ability); if (chosen) return chosen; }
+  { const chosen = chosenManaPlayerSpec(ability) || offeredDrawPlayerSpec(ability); if (chosen) return chosen; }
   if(counterStorageShape(ability)?.kind==='moveSelfCounters')return {hint:'creature',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
   const distribute = distributeCountersSpec(ability); if (distribute) return distribute;
   const copy = targetedCopySpec(ability); if (copy) return copy;
@@ -19103,6 +19122,11 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({type:'ADD_TEMPORARY_MANA_BONUS',subject:e.subject,bonus,sourceName:sourceCard?.name});
         break;
       }
+      // EDHREC cluster 313 — Tataru Taru: the opponent it targets may draw.
+      case 'offeredDraw':
+        if (state && liveSeats(state).includes(targetId) && targetId !== controller)
+          out.push({ type: 'OFFER_DRAW', seat: targetId, amount: e.amount, sourceName: sourceCard?.name || null });
+        break;
       // EDHREC cluster 312 — Folio of Fancies: each opponent mills its hand's size.
       case 'millEachOpponentByHand': {
         if (!state) break;
@@ -20219,6 +20243,8 @@ export const toMutations = (ability, ctx = {}) => {
           ...(e.permanentRider ? { permanentRider: true } : {}),
           ...(ctx.copyNewTargetId ? { newTargetId: ctx.copyNewTargetId } : {}),
           ...(e.returnToHand ? { returnToHand: true } : {}),
+          // EDHREC cluster 313 — Storm of Saruman: the copy isn't legendary.
+          ...(e.notLegendary ? { notLegendary: true } : {}),
           sourceName: sourceCard?.name || null
         });
         break;

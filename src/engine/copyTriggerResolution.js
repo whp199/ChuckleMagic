@@ -45,6 +45,8 @@ const putCopy=(state,data,ctx,keepOriginal=false)=>{
  }
  const targets=keepOriginal?{}:copyTargetPatch(data.original,data.targetCardIds,state);
  const copy=stackCopy(data.original,data.controller,copyId,targets);
+ // EDHREC cluster 313 — Double Major's copy isn't legendary.
+ if(targetedCopyShape(data.item?.card?.ability)?.notLegendary)copy.card={...copy.card,typeLine:String(copy.card.typeLine||'').replace(/\bLegendary\s+/i,'')};
  if(copy.unannouncedTargetCount){delete copy.unannouncedTargetCount;copy.zoneTargetAnnounced=true;}
  const next=emitSpellCopy({...state,stack:[...state.stack,copy],logHistory:[...state.logHistory,
   `[Copy] ${labelFor(data.controller)} copies "${data.original.card.name}" with "${data.item.card.name}".`]},copy,ctx);

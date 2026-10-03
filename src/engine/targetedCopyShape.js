@@ -19,6 +19,8 @@ export const targetedCopySpec = (ability, excludeStackId = null) => {
       if (shape.sourceType && (!ability || !new RegExp(`\\b${shape.sourceType}\\b`, 'i').test(String(item.card.originalCard?.typeLine || '')))) return false;
       if (shape.types.includes('triggered') && trigger) return true;
       if (shape.types.includes('activated') && ability && !trigger) return true;
+      // EDHREC cluster 313 — a creature spell (Double Major).
+      if (shape.types.includes('creatureSpell')) return !ability && /\bcreature\b/i.test(item.card.typeLine);
       return !ability && (shape.types.includes('instantSorcery') && /\b(?:instant|sorcery)\b/i.test(item.card.typeLine) ||
         shape.types.includes('permanent') && /\b(?:artifact|creature|enchantment|planeswalker|battle)\b/i.test(item.card.typeLine));
     }

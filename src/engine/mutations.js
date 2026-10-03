@@ -5626,6 +5626,27 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 313 — Tataru Taru: "target opponent may draw a card".
+        // A human is asked (the 'offeredDraw' resumer, the rest of the batch
+        // parked behind it); an engine seat draws unless its library would run out.
+        case 'OFFER_DRAW': {
+          const seat = mut.seat, name = mut.sourceName || resolvingCard?.name || 'Draw';
+          if (!liveSeats(updated).includes(seat)) break;
+          const amount = Math.max(1, Number(mut.amount) || 1);
+          if (mut.accepted === undefined && seatIsHuman(updated, seat) && !updated.pendingCardPick && !updated.pendingResolutionChoice && !updated.pendingAsEntersChoice) {
+            updated.pendingResolutionChoice = { type: 'resolutionChoice', kind: 'options', controller: seat, who: seat, audience: seat, sourceCardName: name,
+              choiceLabel: 'Draw?', choiceNote: `"${name}": you may draw ${amount === 1 ? 'a card' : `${amount} cards`}.`, labels: [amount === 1 ? 'Draw a card' : `Draw ${amount} cards`, 'Decline'],
+              min: 1, max: 1, resumeKey: 'offeredDraw', remainingSeats: [], answers: [],
+              payload: { controller: seat, mutation: { ...mut }, continuations: [], previousStack: state.stack || [], sourceName: name } };
+            logs.push(`"${name}": ${labelFor(seat)} may draw ${amount === 1 ? 'a card' : `${amount} cards`}.`);
+            break;
+          }
+          const take = mut.accepted ?? ((updated[zoneKey(seat, 'Library')] || []).length > amount);
+          if (!take) { logs.push(`"${name}": ${labelFor(seat)} declines to draw.`); break; }
+          updated = applyMutations({ ...updated, logHistory: logs.splice(0) }, [{ type: 'DRAW_CARDS', controller: seat, amount }], seat, { ...ctx, resolvingCard: null });
+          logs.push(...updated.logHistory); updated = { ...updated, logHistory: [] };
+          break;
+        }
         // EDHREC cluster 309 — mana of a chosen colour or split (engine/
         // chosenMana.js): a human picks the bundle (the 'chosenMana' resumer
         // below, the rest of the batch parked behind it); an engine seat takes
@@ -6238,6 +6259,8 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           for (let copyIndex = 0; copyIndex < times; copyIndex++) {
             const copyId = generateInstanceId('copy');
             const copyCard = { ...src.card, instanceId: `${copyId}_card`, isCopy: true, owner: copier,
+              // EDHREC cluster 313 — "except the copy isn't legendary" (Storm of Saruman).
+              ...(mut.notLegendary ? { typeLine: String(src.card.typeLine || '').replace(/\bLegendary\s+/i, '') } : {}),
               // EDHREC cluster 272 — Nalfeshnee: a permanent spell's copy
               // gains haste and is sacrificed at the next end step.
               ...(mut.permanentRider && isPermanentCard(src.card) ? { copyTokenRider: true } : {}) };
@@ -7749,6 +7772,14 @@ registerResumer('clash', (request, ctx) => ({decide:()=>[], settle:(state, answe
 // creatures tied now, with the same continuations.
 // EDHREC cluster 291 — the human's populate pick: one of the offered tokens,
 // still the same object; anything else asks again.
+// EDHREC cluster 313 — the human's answer to an offered draw.
+registerResumer('offeredDraw', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const index = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (index !== 0 && index !== 1) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,accepted:index===0}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
 // EDHREC cluster 309 — the human's mana: one of the offered bundles (or
 // "Add nothing" past the last); anything else asks again.
 registerResumer('chosenMana', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
