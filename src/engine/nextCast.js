@@ -3,6 +3,8 @@
 // "copy it for each time you've cast your commander from the command zone
 // this game", and Summon: Fenrir's "When you next cast a creature spell this
 // turn, that creature enters with an additional +1/+1 counter on it".
+// EDHREC cluster 273 — Summon: G.F. Cerberus's "copy it twice", and Summon:
+// Brynhildr's "it gains haste until end of turn".
 //
 // The ability writes a one-shot record (NEXT_CAST_DELAYED, `nextCastDelayed`)
 // for its controller and this turn; the next matching spell that seat casts
@@ -35,6 +37,14 @@ export const consumeNextCast = (state, stackItem) => {
   if (!due.length) return next;
   const logs = [];
   for (const r of due) {
+    // EDHREC cluster 273 — Summon: Brynhildr: "it gains haste until end of
+    // turn" — the cast-haste stamp the creature's entry reads.
+    if (r.effect === 'haste') {
+      next = { ...next, stack: next.stack.map(i => i.instanceId === stackItem.instanceId
+        ? { ...i, card: { ...i.card, castManaHasteTurn: turn } } : i) };
+      logs.push(`"${r.sourceName}": "${stackItem.card.name}" gains haste until end of turn.`);
+      continue;
+    }
     if (r.effect === 'entryCounter') {
       next = { ...next, stack: next.stack.map(i => i.instanceId === stackItem.instanceId
         ? { ...i, card: { ...i.card, nextCastCounters: { '+1/+1': (Number(i.card.nextCastCounters?.['+1/+1']) || 0) + 1 } } } : i) };

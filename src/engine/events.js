@@ -71,6 +71,7 @@ import {ringTriggersFor} from './theRing';
 import { quotedEmblemTriggersFor, emblemStormCount, withoutEmblemQuotes } from './quotedEmblem';
 import { infinityGatedText } from './harness';
 import { consumeNextCast } from './nextCast';
+import { restoreGainedText } from './gainedText';
 import {equippedAbilityCopyOf,activationCopyOf,hasDemonstrate,hasOpposingEntryCopy,triggerStage,stormInstances,isMagecraftTrigger,hasSpellTriggerDoubler,isInstantSorcerySpell} from './stackCopies';
 import { rememberAttachmentDeparture } from './attachmentMemory';
 import { endBestow } from './bestow';
@@ -394,7 +395,8 @@ export const emitPermanentLeft = (state, card, controller, ctx = {}, { toGraveya
       delete clean.blitzHaste; delete clean.blitzDraw; delete clean.blitzId;
       delete clean.controlEffects;
       delete clean.permanentAddedTypes;
-      return clean;
+      // EDHREC cluster 273 — a gained quoted ability was this object's.
+      return restoreGainedText(clean);
     });
   }
   const fired = [];

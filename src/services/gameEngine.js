@@ -1001,6 +1001,11 @@ export const progressPhase = (state) => {
       updatedState = clearPlayerProtection(updatedState, nextActivePlayer);
       newLogs.push(`[Protection] ${labelFor(nextActivePlayer)}'s protection from everything ends — a new turn has begun.`);
     }
+    // EDHREC cluster 273 — and a tax until that player's next turn (Summon: Yojimbo).
+    if ((updatedState.temporaryAttackTaxes || []).some(tax => tax.seat === nextActivePlayer)) {
+      updatedState = { ...updatedState, temporaryAttackTaxes: updatedState.temporaryAttackTaxes.filter(tax => tax.seat !== nextActivePlayer) };
+      newLogs.push(`[Attack tax] ${labelFor(nextActivePlayer)}'s attack tax ends — a new turn has begun.`);
+    }
     const fieldKey = zoneKey(nextActivePlayer, 'Battlefield');
     updatedState[fieldKey] = (updatedState[fieldKey] || []).map(card => ({ ...card, summoningSickness: false, floatingFrom: undefined, loyaltyActivatedThisTurn: false }));
     seats.filter(seat => seat !== nextActivePlayer).forEach(seat => {
@@ -1027,6 +1032,11 @@ export const progressPhase = (state) => {
     if (updatedState.playerProtection?.[nextActivePlayer]) {
       updatedState = clearPlayerProtection(updatedState, nextActivePlayer);
       newLogs.push(`[Protection] ${labelFor(nextActivePlayer)}'s protection from everything ends — a new turn has begun.`);
+    }
+    // EDHREC cluster 273 — and a tax until that player's next turn (Summon: Yojimbo).
+    if ((updatedState.temporaryAttackTaxes || []).some(tax => tax.seat === nextActivePlayer)) {
+      updatedState = { ...updatedState, temporaryAttackTaxes: updatedState.temporaryAttackTaxes.filter(tax => tax.seat !== nextActivePlayer) };
+      newLogs.push(`[Attack tax] ${labelFor(nextActivePlayer)}'s attack tax ends — a new turn has begun.`);
     }
     {
       const before = { ...updatedState, logHistory: [] };

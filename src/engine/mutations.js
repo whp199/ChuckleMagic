@@ -130,6 +130,7 @@ import { collectReplacements, replaceMutation, replaceCounterAmount, effectiveTy
 // 0.8.4 S18 — a player's protection from everything / a locked life total,
 // and phasing's holding zones.
 import { isLifeLocked, stampPlayerProtection, playerProtectionFor, protectionLogLine } from './playerProtection';
+import { gainText, restoreGainedText } from './gainedText';
 import { phaseOutPermanents, phaseOutAllOf } from './phasing';
 // EDHREC cluster 113 — a split card's face leaving the stack is the whole card again.
 import { restoreCastFace, isAdventureSpell, adventureExileCard, withinManaValueCap, castExileFor } from './castFaces';
@@ -602,7 +603,7 @@ const freshOnEntry = (card) => {
   // landed; this is the belt for any path that skipped the funnel.
   // EDHREC cluster 216 — and an earthbent land's stamp, restored before the
   // until-end-of-turn sweep reads the type line it rewrote.
-  const clean = restorePrinted(stripUntilEndOfTurn(restoreEarthbent(restoreReconfigured(card))));
+  const clean = restorePrinted(stripUntilEndOfTurn(restoreEarthbent(restoreReconfigured(restoreGainedText(card)))));
 
   // ONLY battlefield residue. Deliberately NOT scrubbed, each with a reason
   // the suite proved: `squadCount`, `isKicked` and `xValue` are CAST-time
@@ -5461,11 +5462,31 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         // biggest; a human with a choice is asked, and the batch waits.
         // EDHREC cluster 270 — "When you next cast …": the one-shot record
         // the next matching cast this turn consumes (engine/nextCast.js).
+        // EDHREC cluster 273 — "This creature gains "<ability>"" (Summon:
+        // Primal Odin): kept while it remains this object (engine/gainedText.js).
+        case 'GAIN_SELF_ABILITY': {
+          const hit = findPermanent(updated, mut.cardId);
+          if (!hit || hit.card.phasedOut) break;
+          const key = zoneKey(hit.seat, 'Battlefield');
+          updated[key] = updated[key].map(c => c.instanceId === mut.cardId ? gainText(c, mut.text) : c);
+          logs.push(`"${hit.card.name}" gains "${mut.text}"`);
+          break;
+        }
+        // EDHREC cluster 273 — Summon: Yojimbo: "Until your next turn,
+        // creatures can't attack you unless their controller pays {2} for each
+        // of those creatures." Read by statics.js attackTaxes; lapses as its
+        // controller's next turn begins (services/gameEngine.js).
+        case 'TEMP_ATTACK_TAX': {
+          const seat = asSeat(mut.controller || controller, 'player');
+          updated.temporaryAttackTaxes = [...(updated.temporaryAttackTaxes || []), { seat, amount: Number(mut.amount) || 0, sourceName: mut.sourceName }];
+          logs.push(`"${mut.sourceName}": until ${labelFor(seat)}'s next turn, creatures can't attack ${labelFor(seat)} unless their controller pays {${mut.amount}} for each.`);
+          break;
+        }
         case 'NEXT_CAST_DELAYED': {
           const seat = asSeat(mut.controller || controller, 'player');
           updated.nextCastDelayed = [...(updated.nextCastDelayed || []), { controller: seat, filter: mut.filter, effect: mut.effect,
             times: mut.times ?? 1, mayRetarget: !!mut.mayRetarget, sourceName: mut.sourceName, turn: turnOrdinal(updated) }];
-          logs.push(`"${mut.sourceName}": the next ${mut.filter === 'creature' ? 'creature' : 'instant or sorcery'} spell ${labelFor(seat)} casts this turn ${mut.effect === 'copy' ? 'is copied' : 'enters with an additional +1/+1 counter'}.`);
+          logs.push(`"${mut.sourceName}": the next ${mut.filter === 'creature' ? 'creature' : 'instant or sorcery'} spell ${labelFor(seat)} casts this turn ${mut.effect === 'copy' ? `is copied${Number(mut.times) > 1 ? ` ${mut.times} times` : ''}` : mut.effect === 'haste' ? 'gains haste' : 'enters with an additional +1/+1 counter'}.`);
           break;
         }
         // EDHREC cluster 269 — harness: the permanent's ∞ abilities are active

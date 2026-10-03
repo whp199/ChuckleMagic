@@ -370,7 +370,9 @@ export const casualtyStatOf = (definition) => {
 };
 
 export const parseXDescriptor = (definition) => {
-  const t = String(definition || '').trim();
+  // EDHREC cluster 273 — "noncreature, nonland cards" (Summon: Esper Ramuh)
+  // is the comma-free "noncreature nonland cards" the count reader takes.
+  const t = String(definition || '').trim().replace(/\b(non[a-z]+), (?=non[a-z]+\b)/gi, '$1 ');
   // EDHREC cluster 149 — "half the number of Zombies you control, rounded
   // down" (Endless Ranks of the Dead): this vocabulary's own size, halved.
   // EDHREC cluster 183 — "… minus one" (Proft's Eidetic Memory): never below zero.
@@ -644,7 +646,7 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
     // is the narrow direction.
     case 'count':
       return evaluateCount(xFrom, state, controller, { subjectSide, selfId: sourceCard?.instanceId ?? null,
-        statics: xFrom.zone==='battlefield'||xFrom.qualifiers||['sum','attachedToCreature','greatestMv'].includes(xFrom.metric) ? computeStatics(state) : null });
+        statics: xFrom.zone==='battlefield'||xFrom.qualifiers||['sum','attachedToCreature','greatestMv','totalMv','opponentsControlling'].includes(xFrom.metric) ? computeStatics(state) : null });
     case 'subjectMv':
       // An {X} spell's printed cmc excludes its chosen X; the cast subject
       // carries xValue when the cast flow stamped one. A subject without it is
@@ -2624,8 +2626,12 @@ const EFFECT_TEMPLATES = [
   // one-shot record the next matching cast this turn consumes.
   // EDHREC cluster 271 — and Twinferno's "When you cast your next instant or
   // sorcery spell this turn, …" (the same record, the words reordered).
-  { re: /^when you (?:next cast an?|cast your next) (instant or sorcery|creature) spell this turn, (copy (?:that spell|it)( for each time you['’]ve cast your commander from the command zone this game)?|that creature enters with an additional \+1\/\+1 counter on it)\.?$/i,
-    build: m => ({ kind: 'nextCastDelayed', filter: /creature/i.test(m[1]) ? 'creature' : 'instantSorcery', effect: /^copy/i.test(m[2]) ? 'copy' : 'entryCounter', ...(m[3] ? { times: 'commanderCasts' } : {}) }) },
+  // EDHREC cluster 273 — and "copy it twice" (Summon: G.F. Cerberus) and "it
+  // gains haste until end of turn" (Summon: Brynhildr).
+  { re: /^when you (?:next cast an?|cast your next) (instant or sorcery|creature) spell this turn, (copy (?:that spell|it)( for each time you['’]ve cast your commander from the command zone this game| twice| three times)?|that creature enters with an additional \+1\/\+1 counter on it|it gains haste until end of turn)\.?$/i,
+    build: m => ({ kind: 'nextCastDelayed', filter: /creature/i.test(m[1]) ? 'creature' : 'instantSorcery',
+      effect: /^copy/i.test(m[2]) ? 'copy' : /haste/i.test(m[2]) ? 'haste' : 'entryCounter',
+      ...(/commander/i.test(m[3] || '') ? { times: 'commanderCasts' } : /twice/i.test(m[3] || '') ? { times: 2 } : /three times/i.test(m[3] || '') ? { times: 3 } : {}) }) },
   // EDHREC cluster 269 — "Harness The Soul Stone": the designation (engine/harness.js).
   { re: /^harness (?:~|this (?:artifact|permanent)|[A-Z][^.]*)\.?$/i, build: () => ({ kind: 'harnessSelf' }) },
   // EDHREC cluster 268 — Liliana of the Dark Realms' −3: "+X/+X or -X/-X",
@@ -3264,6 +3270,19 @@ const EFFECT_TEMPLATES = [
   // this turn (the live source's attackedPlayersThisTurn — not a
   // planeswalker's controller).
   { re: /^each player this creature attacked this turn loses the game\.?$/i, build: () => ({ kind: 'loseGame', who: 'attackedBySource' }) },
+  // EDHREC cluster 273 — "that player loses the game" (Summon: Primal Odin's
+  // granted Zantetsuken, Phage): the damaged player, the scope the Swords'
+  // "that player discards" reads.
+  { re: /^that player loses the game\.?$/i, build: () => ({ kind: 'loseGame', who: 'opponent', scope: 'damaged' }) },
+  // EDHREC cluster 273 — Summon: Yojimbo: "Until your next turn, creatures
+  // can't attack you unless their controller pays {2} for each of those
+  // creatures." Ghostly Prison's tax, for a while (statics.js attackTaxes).
+  { re: /^until your next turn, creatures can['’]t attack you unless their controller pays \{(\d+)\} for each of those creatures\.?$/i,
+    build: (m) => ({ kind: 'attackTaxUntilNextTurn', amount: Number(m[1]) }) },
+  // EDHREC cluster 273 — Summon: Knights of Round: "Put an indestructible
+  // counter on each of them" — the creatures the mass pump before it named
+  // (folded by parseEffectAtoms).
+  { re: /^put an? ([a-z+/0-9-]+) counter on each of them\.?$/i, build: (m) => ({ kind: 'counterEachOfThem', counterType: m[1].toLowerCase() }) },
   // …and Ghirapur Orrery's "that player draws three cards": the player whose
   // step it is (the event's player).
   { re: /^that player draws (\w+) cards?\.?$/i, build: (m) => {
@@ -3483,7 +3502,8 @@ const EFFECT_TEMPLATES = [
     // The subject is a name or "this <type>": no comma and no leading
     // condition word, so an intervening "if …, this Class deals" (Alchemist's
     // Talent) stays unread rather than losing its condition.
-    re: /^(?!(?:if|when|whenever|unless|as long as)\b)(?:[\w'-]+(?: [\w'-]+)* )?deals? damage equal to (.+?) to (target creature or planeswalker|target creature|target planeswalker|target player|target opponent|each opponent)\.?$/i,
+    // EDHREC cluster 273 — and "target creature an opponent controls" (Summon: Esper Ramuh).
+    re: /^(?!(?:if|when|whenever|unless|as long as)\b)(?:[\w'-]+(?: [\w'-]+)* )?deals? damage equal to (.+?) to (target creature or planeswalker|target creature an opponent controls|target creature you don['’]t control|target creature|target planeswalker|target player|target opponent|each opponent)\.?$/i,
     build: (m) => {
       if (/^twice\b|that player controls/i.test(m[1])) return { kind: 'unparsed' };
       const xFrom = parseXDescriptor(m[1].trim());
@@ -7474,6 +7494,13 @@ const parseSentence = (sentence, depth = 0) => {
     const sized = head.map(a => (a.amount === 'X' && !a.xFrom ? { ...a, xFrom: { kind: 'colorsSpent' } } : a));
     if (sized.length && !sized.some(a => a.kind === 'unparsed') && sized.some(a => a.xFrom?.kind === 'colorsSpent')) return sized;
   }
+  // EDHREC cluster 273 — "This creature gains "<ability>"" with no duration
+  // (Summon: Primal Odin's Zantetsuken): the permanent keeps the quoted
+  // ability while it remains this object (engine/gainedText.js). Read before
+  // the keyword grants, which would refuse the quotation.
+  // "this creature" only: in a cast trigger "it gains …" is the spell (Rivaz of the Claw).
+  { const gains = sentence.match(/^this creature gains ["“]([^"”]+)["”]\.?$/i);
+    if (gains && quotedAbilityServed(gains[1])) return [{ kind: 'gainSelfAbility', text: gains[1].trim(), raw: sentence }]; }
   // EDHREC cluster 272 — Nalfeshnee's rider on its copy: "If it's a permanent
   // spell, the copy gains haste and "At the beginning of the end step,
   // sacrifice this permanent."" Read before the "If …" conditionals (it names
@@ -7510,9 +7537,11 @@ const parseSentence = (sentence, depth = 0) => {
   if (/^then discard a card unless you attacked this turn\.?$/i.test(sentence))
     return [{ kind: 'conditional', condition: { kind: 'notAttackedThisTurn' }, then: [{ kind: 'discard', amount: 1, who: 'you', raw: sentence }], raw: sentence }];
   // EDHREC cluster 196 — a tap and stun instruction shares its one target.
-  { const stun = sentence.match(/^tap target (creature|permanent) and put (a|an|one|two|three|four|five|\d+) stun counters? on it\.?$/i);
-    if (stun) return [{ kind: 'tapTarget', target: stun[1].toLowerCase(), untap: false, raw: sentence },
-      { kind: 'counter', amount: toCount(stun[2]), counterType: 'stun', target: 'it', raw: sentence }]; }
+  // EDHREC cluster 273 — and "up to one target" (Summon: Valefor).
+  { const stun = sentence.match(/^tap (up to one )?target (creature|permanent) and put (a|an|one|two|three|four|five|\d+) stun counters? on it\.?$/i);
+    if (stun) return [{ kind: 'tapTarget', target: stun[2].toLowerCase(), untap: false, ...(stun[1] ? { targetMin: 0 } : {}), raw: sentence },
+      { kind: 'counter', amount: toCount(stun[3]), counterType: 'stun', target: 'it', raw: sentence }]; }
+
   // EDHREC cluster 187 — Crimson Wisps: "Target creature becomes red and
   // gains haste until end of turn".
   { const becomes = sentence.match(/^[Tt]arget creature becomes (white|blue|black|red|green) and gains (.+?) until end of turn\.?$/);
@@ -8797,8 +8826,10 @@ export const parseEffectAtoms = (right) => {
     discard:toCount(targetedSequence[2]),lifeLoss:Number(targetedSequence[3]),draw:toCount(targetedSequence[4]),lifeGain:Number(targetedSequence[5]),raw:wholeText}];
   if(/^each player sacrifices a creature or planeswalker of their choice\. Each player who can't discards a card\.?$/i.test(wholeText))
     return [{kind:'opponentSequence',audience:'all',sacrificeType:'creature or planeswalker',discard:1,discardIfUnable:true,lifeLoss:0,raw:wholeText}];
-  const opponentSequence=wholeText.match(/^each opponent sacrifices an? (creature|artifact|enchantment|land|permanent)(?: of their choice)?, discards (a|one|two|three|\d+) cards?, and loses (\d+) life\.?$/i);
-  if(opponentSequence)return [{kind:'opponentSequence',sacrificeType:opponentSequence[1].toLowerCase(),discard:toCount(opponentSequence[2]),lifeLoss:Number(opponentSequence[3]),raw:wholeText}];
+  // EDHREC cluster 273 — and without the discard (Summon: Anima: "Each
+  // opponent sacrifices a creature of their choice and loses 3 life").
+  const opponentSequence=wholeText.match(/^each opponent sacrifices an? (creature|artifact|enchantment|land|permanent)(?: of their choice)?(?:, discards (a|one|two|three|\d+) cards?,)? and loses (\d+) life\.?$/i);
+  if(opponentSequence)return [{kind:'opponentSequence',sacrificeType:opponentSequence[1].toLowerCase(),discard:opponentSequence[2]?toCount(opponentSequence[2]):0,lifeLoss:Number(opponentSequence[3]),raw:wholeText}];
   // EDHREC cluster 63 — attacking tokens: Adeline's one per opponent, each
   // attacking that opponent; Hero of Bladehold's "that are tapped and
   // attacking" (the trigger's own defender, through the emitter's context).
@@ -9476,6 +9507,19 @@ export const parseEffectAtoms = (right) => {
       const prev = folded[folded.length - 1];
       if (prev && (['copySpell', 'targetedStackCopy'].includes(prev.kind) || (prev.kind === 'nextCastDelayed' && prev.effect === 'copy'))) folded[folded.length - 1] = { ...prev, mayRetarget: true };
       else folded.push({ kind: 'unparsed', raw: a.raw });
+    });
+    atoms = folded;
+  }
+  // EDHREC cluster 273 — "Put an indestructible counter on each of them"
+  // after a mass pump of the creatures you control (Summon: Knights of
+  // Round): the same creatures, each given the counter.
+  if (atoms.some(a => a.kind === 'counterEachOfThem')) {
+    const folded = [];
+    atoms.forEach(a => {
+      if (a.kind !== 'counterEachOfThem') { folded.push(a); return; }
+      const prev = folded[folded.length - 1];
+      const target = prev?.kind === 'massPump' && !prev.subtype && !prev.subtypes ? (prev.filter === 'other' ? 'each other creature you control' : !prev.filter ? 'each creature you control' : null) : null;
+      folded.push(target ? { kind: 'counter', amount: 1, counterType: a.counterType, target, raw: a.raw } : { kind: 'unparsed', raw: a.raw });
     });
     atoms = folded;
   }
@@ -18980,6 +19024,14 @@ export const toMutations = (ability, ctx = {}) => {
       case 'nextCastDelayed':
         out.push({ type: 'NEXT_CAST_DELAYED', controller, filter: e.filter, effect: e.effect, times: e.times ?? 1,
           mayRetarget: !!e.mayRetarget, sourceName: sourceCard?.name || 'An effect' });
+        break;
+      // EDHREC cluster 273 — the source keeps a quoted ability (engine/gainedText.js).
+      case 'gainSelfAbility':
+        if (sourceCard?.instanceId) out.push({ type: 'GAIN_SELF_ABILITY', cardId: sourceCard.instanceId, text: e.text, sourceName: sourceCard.name });
+        break;
+      // EDHREC cluster 273 — Summon: Yojimbo's tax until its controller's next turn.
+      case 'attackTaxUntilNextTurn':
+        out.push({ type: 'TEMP_ATTACK_TAX', controller, amount: e.amount, sourceName: sourceCard?.name || 'An effect' });
         break;
       // EDHREC cluster 269 — harness: the source, while it is on the battlefield.
       // (The applier finds it on the battlefield, or harnesses nothing.)

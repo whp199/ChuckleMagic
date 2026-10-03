@@ -72,18 +72,23 @@ const callbacks=(data,ctx)=>({
   if(data.stage==='sacrifice'){
    const next=applyMutations(state,[{type:'SACRIFICE_ALL',filter:{side:subjects.map(r=>r.controller),cardIds:subjects.flatMap(r=>r.cardIds)}}],
     data.item.controller,deferred(ctx));
+   // EDHREC cluster 273 — no discard printed (Summon: Anima): the loss follows the sacrifice.
+   if(!data.shape.discard&&!data.shape.discardIfUnable)return finishSequence(next,data,ctx);
    return beginStage(next,{...data,stage:'discard',snapshots:undefined,
     ...(data.shape.discardIfUnable?{unableSacrifice:subjects.filter(r=>r.cardIds.length===0).map(r=>({controller:r.controller}))}:{})},ctx);
   }
-  let next=applyMutations(state,[{type:'DISCARD_SELECTED',subjects}],data.item.controller,deferred(ctx));
-  next=applyMutations({...next,stack:next.stack.filter(i=>i.instanceId!==data.item.instanceId)},
-   [...(data.shape.lifeLoss?audienceOf(next,data).map(target=>({type:'CHANGE_LIFE',target,amount:-data.shape.lifeLoss})):[]),
+  return finishSequence(applyMutations(state,[{type:'DISCARD_SELECTED',subjects}],data.item.controller,deferred(ctx)),data,ctx);
+ }
+});
+
+const finishSequence=(state,data,ctx)=>{
+  const next=applyMutations({...state,stack:state.stack.filter(i=>i.instanceId!==data.item.instanceId)},
+   [...(data.shape.lifeLoss?audienceOf(state,data).map(target=>({type:'CHANGE_LIFE',target,amount:-data.shape.lifeLoss})):[]),
     ...(data.shape.draw?[{type:'DRAW_CARDS',controller:data.item.controller,amount:data.shape.draw}]:[]),
     ...(data.shape.lifeGain?[{type:'CHANGE_LIFE',target:data.item.controller,amount:data.shape.lifeGain}]:[])],
    data.item.controller,{...ctx,resolvingCard:data.item.card,forceStackTriggers:true,deferTriggerAnnouncement:true});
   return orderNewControllerTriggers(orderSimultaneousTriggers(next,data.previousStack),data.previousStack);
- }
-});
+};
 
 const beginStage=(state,data,ctx)=>{
  const audience=audienceOf(state,data);

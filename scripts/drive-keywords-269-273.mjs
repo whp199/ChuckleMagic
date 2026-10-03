@@ -5,7 +5,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster269';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-269-273', fixtures: ['edhrec-stones-and-bestow-269', 'edhrec-next-cast-270', 'edhrec-protection-types-271', 'edhrec-copies-272'] });
+const t = await openTable({ scenario: 'keywords-269-273', fixtures: ['edhrec-stones-and-bestow-269', 'edhrec-next-cast-270', 'edhrec-protection-types-271', 'edhrec-copies-272', 'edhrec-summons-273'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const clickExact = label => t.cdp.evaluate(`const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});if(!b||b.disabled)throw Error('button unavailable '+${JSON.stringify(label)});b.click();`);
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
@@ -256,4 +256,37 @@ try {
   s = await t.raw(); t.noFallback(s);
   assert.ok(!s.aiBattlefield.some(c => c.name === 'Llanowar Elves'), 'the copy killed the Elves');
   console.log('PASS 272d: Nalfeshnee — Light Up the Stage from the hand is not copied; the Lightning Bolt cast from exile is, and its copy kills the Llanowar Elves.');
+
+  // 273a — Summon: Bahamut's fourth chapter after the draw step: Serra Angel
+  // and Sol Ring are six mana value, dealt to each opponent.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Summon: Bahamut', counters: { lore: 3 } }, 'Serra Angel', 'Sol Ring'], library: Array(8).fill('Island') }, { phase: 'draw' });
+  await walk(`s.currentPhase==='main1'&&!s.stack.length&&s.aiLife<40`, 'Mega Flare');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual([s.aiLife, s.ai2Life, s.ai3Life, s.playerLife], [34, 34, 34, 40], 'six to each opponent');
+  await shot('273-bahamut');
+  console.log("PASS 273a: Summon: Bahamut's Mega Flare deals 6 — Serra Angel and Sol Ring's mana value — to each opponent.");
+
+  // 273b — Summon: Yojimbo's second chapter: until the human's next turn,
+  // creatures pay {2} each to attack the human.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Summon: Yojimbo', counters: { lore: 1 } }], library: Array(8).fill('Island') }, { phase: 'draw' });
+  await walk(`s.currentPhase==='main1'&&!s.stack.length&&(s.temporaryAttackTaxes||[]).length>0`, 'the tax');
+  s = await t.raw(); t.noFallback(s);
+  assert.deepEqual(s.temporaryAttackTaxes.map(x => [x.seat, x.amount]), [['player', 2]]);
+  assert.ok(s.logHistory.some(l => /can't attack PLAYER unless their controller pays \{2\}/.test(l)), 'the log says so');
+  console.log("PASS 273b: Summon: Yojimbo — until the human's next turn, creatures pay {2} each to attack the human.");
+
+  // 273c — Summon: Primal Odin's Zantetsuken: its combat damage to the
+  // opponent makes that player lose the game.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: [{ name: 'Summon: Primal Odin', counters: { lore: 1 } }], library: Array(8).fill('Island') }, { phase: 'draw' });
+  await walk(`s.currentPhase==='main1'&&!s.stack.length&&s.playerBattlefield.some(c=>c.name==='Summon: Primal Odin'&&c.gainedTextOf!==undefined)`, 'Zantetsuken');
+  await walk(`s.currentPhase==='declareAttackers'`, 'declare attackers');
+  await t.act("attack('Summon: Primal Odin','ai2')");
+  await t.act('holdAi(false)');
+  await walk(`s.currentPhase==='main2'&&!s.stack.length`, 'combat over', 45000);
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.logHistory.some(l => /AI2\b.*loses the game|AI2 leaves the game/.test(l)), 'AI2 lost the game');
+  console.log('PASS 273c: Summon: Primal Odin — Zantetsuken gained, its combat damage makes AI2 lose the game.');
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

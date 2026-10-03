@@ -3251,6 +3251,10 @@ export const parseCountPhrase = (phrase) => {
   if (/^colou?rs? among permanents you control$/i.test(p)) return { kind: 'count', metric: 'colorsAmong' };
   // EDHREC cluster 138 — "the greatest mana value among artifacts you
   // control" (Karn, Legacy Reforged): a max over one battlefield, a metric.
+  // EDHREC cluster 273 — "the total mana value of other permanents you
+  // control" (Summon: Bahamut's Mega Flare): a sum over one battlefield.
+  const totalMv = p.match(/^the total mana value of (other )?([\w']+) you control$/i);
+  if (totalMv) return { kind: 'count', metric: 'totalMv', filter: totalMv[2].toLowerCase(), ...(totalMv[1] ? { excludeSelf: true } : {}) };
   const greatestMv = p.match(/^the greatest mana value among ([\w']+) you control$/i);
   if (greatestMv) return { kind: 'count', metric: 'greatestMv', filter: greatestMv[1].toLowerCase() };
   // 0.8.4 S18 — "artifacts you control with the same name as one another"
@@ -3264,6 +3268,10 @@ export const parseCountPhrase = (phrase) => {
   const plus = p.match(/^(\d+) plus (the number of .+)$/i);
   if (plus) { const part = parseCountPhrase(plus[2]); return part ? { kind: 'count', metric: 'plus', n: Number(plus[1]), part } : null; }
   p = p.replace(/^the number of\s+/i, '');
+  // EDHREC cluster 273 — "opponents who control a creature with power 4 or
+  // greater" (Summon: Yojimbo): how many opponents' battlefields show one.
+  const controlling = p.match(/^opponents who control an? (creature|artifact|enchantment|planeswalker)(?: with power (\d+) or greater)?$/i);
+  if (controlling) return { kind: 'count', metric: 'opponentsControlling', type: controlling[1].toLowerCase(), ...(controlling[2] ? { minPower: Number(controlling[2]) } : {}) };
   // EDHREC cluster 180 — "card types among cards in all graveyards"
   // (Tarmogoyf), "… in your opponents' graveyards" (Nighthawk Scavenger).
   const typesAmong = p.match(/^card types among cards (in all graveyards|in your graveyard|in your opponents' graveyards)$/i);
@@ -3713,6 +3721,18 @@ export const evaluateCount = (count, state, side, { subjectSide = null, selfId =
     return (state[zoneKey(own, 'Battlefield')] || []).filter(c => !c.phasedOut && c.attachedTo &&
       (!count.filter || countFilterMatches(c, count.filter, statics)) &&
       field.some(host => host.instanceId === c.attachedTo && !host.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(host, statics)))).length;
+  }
+  if (count.metric === 'totalMv') {
+    if (count.excludeSelf && !selfId) return null;
+    return (state[zoneKey(own, 'Battlefield')] || []).filter(c => !c.phasedOut && !(count.excludeSelf && c.instanceId === selfId) &&
+      (!count.filter || /^permanents?$/.test(count.filter) || countFilterMatches(c, count.filter, statics)))
+      .reduce((n, c) => n + (Number(spellManaValue({ ...c, xValue: 0 })) || 0), 0);
+  }
+  if (count.metric === 'opponentsControlling') {
+    const map = statics || computeStatics(state);
+    return opponentsOf(state, own).filter(seat => (state[zoneKey(seat, 'Battlefield')] || []).some(c => !c.phasedOut &&
+      new RegExp(`\\b${count.type}\\b`, 'i').test(effectiveTypeLine(c, map)) &&
+      (count.minPower === undefined || effectiveStats(state, c).power >= count.minPower))).length;
   }
   if (count.metric === 'greatestMv') {
     return (state[zoneKey(own, 'Battlefield')] || []).filter(c => !c.phasedOut && (!count.filter || countFilterMatches(c, count.filter, statics)))
@@ -4353,11 +4373,15 @@ export const effectiveCost = (spell, cost, state, side) => {
 // Player-only taxes and taxes protecting planeswalkers stay separate.
 const attackTaxes = (state, defendingSide, planeswalker=false) => {
  const field=state?.[zoneKey(asSeat(defendingSide,'ai'),'Battlefield')]||[];
+ // EDHREC cluster 273 — a tax until the defender's next turn (Summon:
+ // Yojimbo), on the player only: no permanent carries it.
+ const temporary=planeswalker?[]:(state?.temporaryAttackTaxes||[]).filter(t=>t.seat===asSeat(defendingSide,'ai'))
+  .map((t,i)=>({source:{instanceId:`temporaryTax:${t.seat}:${i}`,name:t.sourceName},amount:t.amount}));
  const candidates=field.filter(c=>!c.phasedOut).flatMap(source=>String(source.rulesText||'').split('\n').map(attackTaxShape).filter(shape=>shape&&(!planeswalker||shape.planeswalkers)).map(shape=>({source,shape})));
- if(!candidates.length)return [];
+ if(!candidates.length)return temporary;
  const statics=computeStatics(state);
  const enchantments=field.filter(c=>!c.phasedOut&&/\benchantment\b/i.test(effectiveTypeLine(c,statics))).length;
- return candidates.filter(({source,shape})=>!statics.get(source.instanceId)?.losesAbilities&&!(shape.whileUntapped&&source.tapped)).map(({source,shape})=>({source,amount:shape.countEnchantments?enchantments:shape.amount}));
+ return [...temporary,...candidates.filter(({source,shape})=>!statics.get(source.instanceId)?.losesAbilities&&!(shape.whileUntapped&&source.tapped)).map(({source,shape})=>({source,amount:shape.countEnchantments?enchantments:shape.amount}))];
 };
 export const attackTaxFor = (state, defendingSide, planeswalker=false) => attackTaxes(state,defendingSide,planeswalker).reduce((n,t)=>n+t.amount,0);
 export const attackTaxSources = (state, defendingSide, planeswalker=false) => [...new Set(attackTaxes(state,defendingSide,planeswalker).filter(t=>t.amount>0).map(t=>t.source))];

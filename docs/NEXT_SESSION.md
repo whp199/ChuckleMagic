@@ -5,6 +5,21 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.57.0: cluster 273 — the summon sagas
+(2026-10-03).** [The milestone](milestones/edhrec-summons-273.md): Summon:
+Bahamut's damage reads "the total mana value of other permanents you
+control"; Knights of Round's "indestructible counter on each of them" means
+the creatures its mass pump named; Yojimbo taxes attacks against its
+controller until their next turn (a seat record lifted as that turn begins)
+and counts the opponents with a 4-power creature; Primal Odin keeps a
+gained quoted ability on its text while it remains this object
+(`engine/gainedText.js`), and "that player loses the game" names the damaged
+player. Brynhildr, G.F. Cerberus, Esper Ramuh, Valefor and Anima read too.
+Top 3,000 5,320 → 5,326 served rows. 14,437 passing tests plus one expected
+failure across 830 files; the browser drive and a four-seat Practice game
+(106 seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: release 0.58.0.
+
 **Development checkpoint after 0.57.0: cluster 272 — copies: Rings of
 Brighthearth, Wandering Archaic, Vantress Visions and Nalfeshnee
 (2026-10-03).** [The milestone](milestones/edhrec-copies-272.md): Rings of
