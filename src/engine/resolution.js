@@ -325,11 +325,16 @@ import { getOpponent } from '../services/opponents';
  */
 // The human's search request, shared by the search rung and (EDHREC cluster
 // 135) a modal spell's search mode, whose later modes ride afterSearchEffects.
-const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, preMutations, afterSearchEffects }) => ({
+const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, preMutations, afterSearchEffects, libraryOwner = null, sourceId = null }) => ({
   type: 'search',
   who: 'player',
   sourceCardName: sourceName,
   cardFilter: spec.filter,
+  // EDHREC cluster 315 — another player's library (Bribery), and a find
+  // exiled face down that its searcher may play (Praetor's Grasp).
+  ...(libraryOwner && libraryOwner !== seat ? { libraryOwner } : {}),
+  ...(spec.destination === 'exile' ? { faceDownExile: !!spec.faceDown, hideawayOf: sourceId,
+    ...(spec.exilePlay ? { grantPermission: { by: seat, free: false, includeLands: true, sourceName } } : {}) } : {}),
   afterSearchEffects,
   spellController:controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
   // 0.4.2 Y3 — a tutor's life rider ("You lose 2 life") rides the
@@ -352,7 +357,7 @@ const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, pr
     // The slot's size: "any number" is every legal card in the library
     // (at least one slot, so an empty search still opens honestly).
     count: spec.amount === 'any'
-      ? Math.max(1, (state[zoneKey(seat, 'Library')] || []).filter(c => matchesSearchFilter(c, spec.filter, computeStatics(state))).length)
+      ? Math.max(1, (state[zoneKey(libraryOwner || seat, 'Library')] || []).filter(c => matchesSearchFilter(c, spec.filter, computeStatics(state))).length)
       : (spec.amount || 1),
     tapped: spec.tapped,
     // EDHREC cluster 140 — Neoform's "with an additional +1/+1 counter on it".
@@ -1484,7 +1489,9 @@ const SEARCH_SLOT_LABELS = {
   battlefield: 'To Battlefield',
   hand: 'To Hand',
   top: 'On Top of Library',
-  graveyard: 'To Graveyard'
+  graveyard: 'To Graveyard',
+  // EDHREC cluster 315 — Praetor's Grasp and Hoarding Broodlord.
+  exile: 'Exile Face Down (you may play it)'
 };
 
 /**
@@ -1502,12 +1509,18 @@ const SEARCH_SLOT_LABELS = {
 // controlled the exiled creature, which is not in general the caster, so the
 // zone keys have to follow the searcher while the spell itself still goes to
 // its own owner's graveyard (`finishAiSearch` already routes through ownerOf).
-const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
+// EDHREC cluster 315 — `owner`, whose library is searched: the searcher's
+// own, or the target opponent's (Bribery). A search of another player's
+// library is not that player searching theirs, so only the searcher's own
+// search is recorded (LIBRARY_SEARCHED).
+const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai', owner = searcher) => {
   const card = item.card;
   const Z = {
-    library: zoneKey(searcher, 'Library'), hand: zoneKey(searcher, 'Hand'), graveyard: zoneKey(searcher, 'Graveyard'),
-    battlefield: zoneKey(searcher, 'Battlefield'), life: zoneKey(searcher, 'Life'), label: labelFor(searcher)
+    library: zoneKey(owner, 'Library'), hand: zoneKey(searcher, 'Hand'), graveyard: zoneKey(searcher, 'Graveyard'),
+    battlefield: zoneKey(searcher, 'Battlefield'), life: zoneKey(searcher, 'Life'), label: labelFor(searcher),
+    exile: zoneKey(owner, 'Exile'), whose: owner === searcher ? 'their' : `${labelFor(owner)}'s`
   };
+  const searched = owner === searcher ? [{type:'LIBRARY_SEARCHED',controller:searcher}] : [];
   let popped = { ...state, stack: (state.stack || []).filter(s => s.instanceId !== item.instanceId) };
   const library = popped[Z.library] || [];
   const admits = (c) => matchesSearchFilter(c, spec.filter,computeStatics(state)) &&
@@ -1526,9 +1539,9 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
   }
 
   if (legal.length === 0) {
-    logs.push(`"${card.name}" resolves, but ${possessive(searcher)} library has no legal card to find.`);
-    logs.push(`${Z.label} shuffles their library.`);
-    popped=applyMutations({...popped,logHistory:logs.splice(0,logs.length)},[{type:'LIBRARY_SEARCHED',controller:searcher}],searcher,ctx);logs.push(...popped.logHistory);
+    logs.push(`"${card.name}" resolves, but ${possessive(owner)} library has no legal card to find.`);
+    logs.push(`${labelFor(owner)} shuffles their library.`);
+    popped=applyMutations({...popped,logHistory:logs.splice(0,logs.length)},searched,searcher,ctx);logs.push(...popped.logHistory);
     return finishAiSearch({ ...popped, [Z.library]: shuffle(library) }, item, logs, ctx, spec.afterSearchEffects);
   }
 
@@ -1547,7 +1560,7 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
     return completeLibraryEntry({...popped, logHistory: logs}, {
       controller: searcher, assignments: {battlefield: picks},
       newLibrary: shuffle(library.filter(card => !pickedIds.has(card.instanceId))),
-      request: {card, newStack: popped.stack, reveal: spec.reveal, afterSearchEffects:spec.afterSearchEffects,
+      request: {card, newStack: popped.stack, reveal: spec.reveal, afterSearchEffects:spec.afterSearchEffects, libraryOwner: owner,
         spellController:item.controller,exileOnResolve:ctx.exileOnResolve,rebound:ctx.rebound,
         ...(graveyardPicks.length ? {alsoGraveyard: true} : {}),
         slotConfig: [{id: 'battlefield', tapped: !!spec.tapped}]}
@@ -1558,7 +1571,7 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
     popped = { ...popped, [Z.graveyard]: (popped[Z.graveyard] || []).filter(c => !pickedIds.has(c.instanceId)) };
     graveyardPicks.forEach(c => logs.push(`${Z.label} takes "${c.name}" from their graveyard.`));
   }
-  popped=applyMutations({...popped,logHistory:logs.splice(0,logs.length)},[{type:'LIBRARY_SEARCHED',controller:searcher}],searcher,ctx);logs.push(...popped.logHistory);
+  popped=applyMutations({...popped,logHistory:logs.splice(0,logs.length)},searched,searcher,ctx);logs.push(...popped.logHistory);
   let updated = { ...popped, [Z.library]: shuffle(library.filter(c => !pickedIds.has(c.instanceId))) };
 
   for (const pick of picks) {
@@ -1581,7 +1594,15 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
         ...(spec.entryCounters ? { entryCounters: spec.entryCounters } : {}) });
       logs.push(...(updated.logHistory || []));
       updated = { ...updated, logHistory: [] };
-      logs.push(`${Z.label} searches their library and puts "${pick.name}" onto the battlefield${placed.tapped ? ' tapped' : ''}.`);
+      logs.push(`${Z.label} searches ${Z.whose} library and puts "${pick.name}" onto the battlefield${placed.tapped ? ' tapped' : ''}.`);
+    } else if (placed.destination === 'exile') {
+      // EDHREC cluster 315 — face down in its owner's exile, seen by its
+      // searcher only (engine/hideaway.js), and playable by them while it
+      // stays exiled; the log never names it.
+      const source = card.originalCard || card, sourceName = source.name;
+      updated[Z.exile] = [...(updated[Z.exile] || []), { ...(spec.faceDown ? hiddenAwayCard(pick, source.instanceId, searcher) : pick),
+        ...(spec.exilePlay ? { castPermission: { by: searcher, free: false, includeLands: true, sourceName } } : {}) }];
+      logs.push(`${Z.label} searches ${Z.whose} library and exiles a card${spec.faceDown ? ' face down' : ''} ("${sourceName}").`);
     } else if (placed.destination === 'hand') {
       updated[Z.hand] = [...(updated[Z.hand] || []), pick];
       logs.push(`${Z.label} searches their library and puts a card into their hand.`);
@@ -1593,7 +1614,7 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
       logs.push(`${Z.label} searches their library and puts "${pick.name}" into their graveyard.`);
     }
   }
-  logs.push(`${Z.label} shuffles their library.`);
+  logs.push(`${labelFor(owner)} shuffles their library.`);
   return finishAiSearch(updated, item, logs, ctx, spec.afterSearchEffects);
 };
 
@@ -7276,11 +7297,24 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         return { handled: true, state: finishSearchSpell(searchedAll, card, controller, spec.afterSearchEffects || [], ctx) };
       }
 
+      // EDHREC cluster 315 — whose library, and who searches: the target
+      // opponent's library, searched by the controller (Bribery, Praetor's
+      // Grasp), or the target player's own (Fertilid, Varragoth's boast).
+      // A target that is gone or no longer targetable fizzles the search.
+      let libraryOwner = null;
+      if (spec.library === 'targetOpponent' || spec.who === 'targetPlayer') {
+        const source = card.originalCard || card;
+        const legalSeat = targetId && liveSeats(state).includes(targetId) && legalPlayerTargets(state, controller, source).includes(targetId) &&
+          (spec.library !== 'targetOpponent' || opponentsOf(state, controller).includes(targetId));
+        if (!legalSeat) return declineWith(`[Fizzle] "${source.name}": its target player can no longer be targeted — nothing is searched.`);
+        if (spec.library === 'targetOpponent') libraryOwner = targetId;
+      }
+
       // 0.4.3 Z1 — WHO searches. Resolved BEFORE any rider is applied, while
       // the permanent "its controller" refers to is still on a battlefield;
       // once Path to Exile's own exile lands, that lookup is much harder and
       // getting it wrong hands the opponent's ramp to the caster.
-      const searcher = audienceFor(spec.who, { controller, state, targetId, sourceCard: card });
+      const searcher = spec.who === 'targetPlayer' ? targetId : audienceFor(spec.who, { controller, state, targetId, sourceCard: card });
       // An audience that cannot be determined declines the WHOLE clause. Not
       // "search for nothing" — the enactor has to be given the card intact.
       if (!searcher) return { handled: false };
@@ -7321,7 +7355,8 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       }
       spec = { ...spec, afterSearchEffects };
 
-      const humanRequest = (seat, preMutations) => humanSearchRequest({ spec, seat, controller, sourceName, ctx, state, preMutations, afterSearchEffects });
+      const humanRequest = (seat, preMutations) => humanSearchRequest({ spec, seat, controller, sourceName, ctx, state, preMutations, afterSearchEffects,
+        libraryOwner, sourceId: (card.originalCard || card).instanceId });
 
       // EDHREC cluster 107 — "each player searches" (Field of Ruin): every
       // live seat searches its own library, in APNAP order. A seat the engine
@@ -7348,7 +7383,7 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // while it was still on the stack). finishAiSearch places the spell.
         ? applyMutations(state, riderMutations, controller, { ...ctx })
         : state;
-      return { handled: true, state: resolveAiSearch(withRiders, item, spec, ctx, searcher) };
+      return { handled: true, state: resolveAiSearch(withRiders, item, spec, ctx, searcher, libraryOwner || searcher) };
     }
   }
 

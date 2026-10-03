@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster314';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-314-318', fixtures: ['edhrec-tutors-314'] });
+const t = await openTable({ scenario: 'keywords-314-318', fixtures: ['edhrec-tutors-314', 'edhrec-libraries-315'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
 // Picks cards in the card-choice modal by id, then confirms.
@@ -55,4 +55,49 @@ try {
   assert.equal(s.playerBattlefield.find(c => c.name === 'Forest').tapped, true, 'the Forest enters tapped');
   assert.deepEqual(s.playerHand.map(c => c.name), ['Plains'], 'the Plains goes to the hand');
   console.log('PASS 314b: Flare of Cultivation — the human puts a Forest onto the battlefield tapped and a Plains into their hand.');
+
+  // 315a — Bribery: the human searches the AI's library and puts its Shivan
+  // Dragon onto the battlefield under their own control.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Bribery'], battlefield: [], mana: { U: 2, C: 3 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, library: [...Array(6).fill('Island'), 'Shivan Dragon'], battlefield: [] } });
+  await t.act("cast('Bribery')");
+  // An opponent-only target: the AI is the first option.
+  await t.aimAt('AI', 'ai', 0);
+  await t.progress(`!!document.querySelector('[data-search-card="Shivan Dragon"]')||s.isSearchingLibrary`, 'the search');
+  await t.cdp.until(`return !!document.querySelector('[data-search-card="Shivan Dragon"]');`, 10000, "the AI's library open");
+  await shot('315-bribery');
+  await t.cdp.evaluate(`document.querySelector('[data-search-card="Shivan Dragon"]').click();`);
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/Confirm/i.test(b.textContent)&&!b.disabled);`, 5000, 'confirmable');
+  await button('/Confirm/i');
+  await t.progress(`!s.stack.length&&!p&&!s.isSearchingLibrary&&s.playerBattlefield.some(c=>c.name==='Shivan Dragon')`, 'the Dragon enters');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.find(c => c.name === 'Shivan Dragon').owner, 'ai', 'the AI still owns it');
+  assert.ok(!s.aiLibrary.some(c => c.name === 'Shivan Dragon'), "it left the AI's library");
+  console.log("PASS 315a: Bribery — the human puts the AI's Shivan Dragon onto the battlefield under their control.");
+
+  // 315b — Praetor's Grasp: the human exiles the AI's Lightning Bolt face
+  // down, then casts it from the AI's exile at the AI.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ["Praetor's Grasp"], battlefield: [], mana: { B: 3, R: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, library: [...Array(6).fill('Island'), 'Lightning Bolt'], battlefield: [] } });
+  await t.act(`cast("Praetor's Grasp")`);
+  await t.aimAt('AI', 'ai', 0);
+  await t.progress(`!!document.querySelector('[data-search-card="Lightning Bolt"]')||s.isSearchingLibrary`, 'the search');
+  await t.cdp.until(`return !!document.querySelector('[data-search-card="Lightning Bolt"]');`, 10000, "the AI's library open");
+  await t.cdp.evaluate(`document.querySelector('[data-search-card="Lightning Bolt"]').click();`);
+  await t.cdp.until(`return [...document.querySelectorAll('button')].some(b=>/Confirm/i.test(b.textContent)&&!b.disabled);`, 5000, 'confirmable');
+  await button('/Confirm/i');
+  await t.progress(`!s.stack.length&&!p&&!s.isSearchingLibrary&&s.aiExile.some(c=>c.name==='Lightning Bolt')`, 'the Bolt exiled');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiExile.find(c => c.name === 'Lightning Bolt').faceDown, true, 'face down');
+  assert.ok(!s.logHistory.some(l => /Lightning Bolt/.test(l)), 'no log line names the hidden card');
+  const life = s.aiLife;
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('AI', 'ai', 1);
+  await t.progress(`!s.stack.length&&!p&&s.aiGraveyard.some(c=>c.name==='Lightning Bolt')`, 'the Bolt resolves');
+  s = await t.raw(); t.noFallback(s);
+  await shot('315-praetors-grasp');
+  assert.equal(s.aiLife, life - 3, 'the Bolt hits the AI');
+  console.log("PASS 315b: Praetor's Grasp — the human exiles the AI's Lightning Bolt face down and casts it at the AI.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

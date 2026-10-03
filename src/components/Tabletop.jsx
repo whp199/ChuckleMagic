@@ -5444,8 +5444,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       return;
     }
     recordHistory();
-    if (librarySearch.afterSearchEffects || (assignments?.battlefield || []).some(shouldDeferLibraryEntry)) {
-      const request = Object.fromEntries(['card','newStack','mode','lookedIds','lookLibraryOwner','slotConfig',
+    // EDHREC cluster 315 — another player's library, and a face-down exile, complete through the shared entry path.
+    if (librarySearch.afterSearchEffects || (assignments?.battlefield || []).some(shouldDeferLibraryEntry) || librarySearch.libraryOwner || librarySearch.faceDownExile) {
+      const request = Object.fromEntries(['card','newStack','mode','lookedIds','lookLibraryOwner','libraryOwner','faceDownExile','slotConfig',
         'sourceCardName','reveal','hideawayOf','grantPermission','afterSearchEffects','spellController','exileOnResolve','rebound','alsoGraveyard'].filter(key => librarySearch[key] !== undefined)
         .map(key => [key, librarySearch[key]]));
       setLibrarySearch(CLOSED_LIBRARY_SEARCH);
@@ -9050,6 +9051,11 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               // graveyard beside the library; the completion lifts a pick out
               // of whichever zone held it.
               ...(request.alsoGraveyard ? { alsoGraveyard: true, extraCards: base.playerGraveyard || [] } : {}),
+              // EDHREC cluster 315 — another player's library (Bribery), and a
+              // find exiled face down that the player may play (Praetor's Grasp).
+              ...(request.libraryOwner ? { libraryOwner: request.libraryOwner } : {}),
+              ...(request.grantPermission ? { grantPermission: request.grantPermission } : {}),
+              ...(request.faceDownExile ? { faceDownExile: true, hideawayOf: request.hideawayOf || null } : {}),
               slotConfig: request.slotConfig,
               resolveItem: itemToResolve,
               newStack
@@ -9058,7 +9064,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
               ...base,
               stack: newStack,
               isSearchingLibrary: true,
-              logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches their library${request.alsoGraveyard ? ' and graveyard' : ''}...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`]
+              logHistory: [...base.logHistory, `[Stack Resolve] "${card.name}" starts resolving. PLAYER searches ${request.libraryOwner ? `${labelFor(request.libraryOwner)}'s library` : 'their library'}${request.alsoGraveyard ? ' and graveyard' : ''}...${lifeCost > 0 ? ` (pays ${lifeCost} life)` : ''}`]
             };
           });
         } else if (request.type === 'graveyardPick') {
@@ -13617,7 +13623,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           /* 0.6.2 G2 — a look-pick sees ONLY the cards it looked at, and says
              so: it is not a search, it never shuffles, and the decline path
              bottoms the cards rather than failing to find them. */
-          library={librarySearch.mode === 'lookPick' ? (librarySearch.lookedCards || []) : playerLibrary}
+          library={librarySearch.mode === 'lookPick' ? (librarySearch.lookedCards || [])
+            : librarySearch.libraryOwner ? (gameState[zoneKey(librarySearch.libraryOwner, 'Library')] || []) : playerLibrary}
           /* 0.7.19 — WHOSE library. Gonti, Lord of Luxury looks at the
              opponent's, and the fixed title was then a lie about the board.
              Found driving the real app; the suite cannot load this file. */
@@ -13625,7 +13632,7 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
             ? (asSeat(librarySearch.lookLibraryOwner, 'player') !== 'player'
               ? "Looking at the Top of the Opponent's Library"
               : 'Looking at the Top of Your Library')
-            : 'Searching Library'}
+            : librarySearch.libraryOwner ? `Searching ${labelFor(librarySearch.libraryOwner)}'s Library` : 'Searching Library'}
           declineLabel={librarySearch.mode === 'lookPick'
             ? 'Take Nothing (All to the Bottom)'
             : 'Fail to Find (Shuffle Only)'}

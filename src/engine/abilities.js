@@ -9821,6 +9821,25 @@ export const parseEffectAtoms = (right) => {
       {kind:'putFromHand',types:['permanent'],tapped:false,count:toCount(uginTen[3]),optional:true,raw:wholeText}];
   // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
   const splitSearch=splitSearchAtomOf(wholeText);if(splitSearch)return [splitSearch];
+  // EDHREC cluster 315 — searches of and by other players: a search of the
+  // target opponent's library, its find put onto the battlefield under its
+  // searcher's control (Bribery, Inevitable Betrayal) or exiled face down
+  // and playable while it stays exiled (Praetor's Grasp; Hoarding
+  // Broodlord's in its own library), and "target player searches" (Varragoth,
+  // Bloodsky Sire's boast, Fertilid).
+  { const s = wholeText.replace(/[’]/g, "'").trim();
+    let m = /^search target opponent's library for (.+?) cards? and put (?:that card|it) onto the battlefield under your control\. then that player shuffles\.?$/i.exec(s);
+    let filter = m ? parseSearchFilter(m[1]) : null;
+    if (filter) return [{ kind: 'search', filter, destination: 'battlefield', tapped: false, amount: 1, library: 'targetOpponent', raw: wholeText }];
+    m = /^search target opponent's library for (.+?) cards? and exile it face down\. then that player shuffles\. you may play that card for as long as it remains exiled\.?$/i.exec(s);
+    filter = m ? parseSearchFilter(m[1]) : null;
+    if (filter) return [{ kind: 'search', filter, destination: 'exile', faceDown: true, exilePlay: true, tapped: false, amount: 1, library: 'targetOpponent', raw: wholeText }];
+    m = /^search your library for (.+?) cards?, exile it face down, then shuffle\. for as long as that card remains exiled, you may play it\.?$/i.exec(s);
+    filter = m ? parseSearchFilter(m[1]) : null;
+    if (filter) return [{ kind: 'search', filter, destination: 'exile', faceDown: true, exilePlay: true, tapped: false, amount: 1, raw: wholeText }];
+    m = /^target player searches their library for (.+?) cards?, (then shuffles and puts that card on top|puts it onto the battlefield( tapped)?, then shuffles)\.?$/i.exec(s);
+    filter = m ? parseSearchFilter(m[1]) : null;
+    if (filter) return [{ kind: 'search', filter, destination: /on top/i.test(m[2]) ? 'top' : 'battlefield', tapped: !!m[3], amount: 1, who: 'targetPlayer', raw: wholeText }]; }
   // EDHREC cluster 314 — Archdruid's Charm: "Search your library for a
   // creature or land card and reveal it. Put it onto the battlefield tapped if
   // it's a land card. Otherwise, put it into your hand. Then shuffle." One
@@ -16819,9 +16838,20 @@ export const chosenManaPlayerSpec = ability => {
     ...(e.xFrom?.filter ? { preferLandType: e.xFrom.filter } : {}), legal: () => false } : null;
 };
 
+// EDHREC cluster 315 — a search of the target opponent's library (Bribery,
+// Praetor's Grasp) aims at that opponent; "target player searches"
+// (Fertilid, Varragoth's boast) at a player, its controller first.
+export const searchPlayerSpec = ability => {
+  const e = (ability?.effects || []).find(x => x.kind === 'search' && (x.library === 'targetOpponent' || x.who === 'targetPlayer'));
+  if (!e) return null;
+  return e.library === 'targetOpponent'
+    ? { zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false }
+    : { zone: 'players', hint: 'player', beneficialTarget: true, legal: () => false };
+};
+
 export const triggerTargetSpec = (ability, source = null) => {
   if (subjectBackReference(ability)) return null;
-  { const chosen = chosenManaPlayerSpec(ability) || offeredDrawPlayerSpec(ability); if (chosen) return chosen; }
+  { const chosen = chosenManaPlayerSpec(ability) || offeredDrawPlayerSpec(ability) || searchPlayerSpec(ability); if (chosen) return chosen; }
   if(counterStorageShape(ability)?.kind==='moveSelfCounters')return {hint:'creature',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
   const distribute = distributeCountersSpec(ability); if (distribute) return distribute;
   const copy = targetedCopySpec(ability); if (copy) return copy;
@@ -16935,6 +16965,8 @@ const spellTargetSpecOf = (card) => {
     if (soleTargetPlayerDrawLose(ability)) return { zone: 'players', hint: 'player', legal: () => false, playerDrawLose: true };
     // EDHREC cluster 151 — "Target opponent chooses" (Intuition, Gifts Ungiven).
     if (soleSplitSearch(ability)?.chooser === 'targetOpponent') return { zone: 'players', opponentOnly: true, hint: 'opponent', legal: () => false };
+    // EDHREC cluster 315 — Bribery and Praetor's Grasp search the target opponent's library.
+    { const searched = searchPlayerSpec(ability); if (searched) return searched; }
     // EDHREC cluster 66 — "Look at target player's hand" (Gitaxian Probe)
     // aims at a player the same way.
     if (lookHandSpellShape(compiledSpellEffects(card))) return { zone: 'players', hint: 'player', legal: () => false, lookHand: true };

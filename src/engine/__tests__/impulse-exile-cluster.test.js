@@ -365,6 +365,10 @@ describe('0.7.19 — Apex is the FIRST real card to reach the chooseOne channel'
         // The type-choice spell rung has behavioral and browser disposal
         // coverage in precon-type-choice and drive-precon.
         if (/soleCreatureTypePump\(compiledSpellEffects\(card\)\)/.test(src[j])) return false;
+        // EDHREC cluster 315 — the protection-colour rung (Mother of Runes'
+        // tap, Sejiri Shelter's spell) has behavioral coverage of a real
+        // spell's colour choice in edhrec-protection-color.test.js.
+        if (/soleChosenColorProtection\(compiledSpellEffects\(card\)\)/.test(src[j])) return false;
         // Wave-4 4B — a rung whose request BUILDER is hoisted to module scope
         // (the villainous walk's `decide`, which the resumer rebuilds from a
         // serialised request and so cannot live inside the rung) has no

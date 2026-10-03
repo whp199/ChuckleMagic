@@ -15,7 +15,9 @@ export const shouldDeferLibraryEntry = card => isAura(card) || !!cloneShapeOf(ca
 const requestFields = ['card', 'newStack', 'mode', 'lookedIds', 'slotConfig', 'sourceCardName',
   'bottomOrder','privateSelection','reveal', 'hideawayOf', 'grantPermission', 'declined', 'afterSearchEffects', 'spellController', 'exileOnResolve', 'rebound',
   // EDHREC cluster 107 — the searcher's graveyard was a second pool (Finale of Devastation).
-  'alsoGraveyard'];
+  'alsoGraveyard',
+  // EDHREC cluster 315 — a find exiled face down (Praetor's Grasp).
+  'faceDownExile'];
 
 /** Complete an already selected library search/look without lifting its cards
  * out of the source library until every mandatory entry choice is answered.
@@ -57,7 +59,9 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
       answerKey: cardId, eligibleHosts: overrides.eligibleHosts, origin: {zoneKey: libraryKey, cardId}});
   }
   before={...before,stack:request.newStack||state.stack};
-  if(request.mode!=='lookPick'&&!request.declined)before=applyMutations(before,[{type:'LIBRARY_SEARCHED',controller}],controller,ctx);
+  // EDHREC cluster 315 — searching another player's library is not that
+  // player searching theirs: only a search of one's own is recorded.
+  if(request.mode!=='lookPick'&&!request.declined&&request.libraryOwner===controller)before=applyMutations(before,[{type:'LIBRARY_SEARCHED',controller}],controller,ctx);
   const entrants = candidates.filter(card => !plan.blockedIds.includes(card.instanceId));
   const enteringIds = new Set(entrants.map(card => card.instanceId));
   const blocked = candidates.filter(card => !enteringIds.has(card.instanceId));
@@ -94,7 +98,12 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   }
   for (const card of assignments.exile || []) {
     const key = zoneKey(request.grantPermission ? request.libraryOwner : controller, 'Exile');
-    next[key] = [...(next[key] || []), request.grantPermission ? {...card, castPermission: request.grantPermission} : hiddenAwayCard(card, request.hideawayOf || null, controller)];
+    // EDHREC cluster 315 — face down and playable by its searcher (Praetor's
+    // Grasp): hidden as hideaway hides, and never named in the log.
+    next[key] = [...(next[key] || []), request.grantPermission
+      ? {...(request.faceDownExile ? hiddenAwayCard(card, request.hideawayOf || null, controller) : card), castPermission: request.grantPermission}
+      : hiddenAwayCard(card, request.hideawayOf || null, controller)];
+    if (request.faceDownExile) next.logHistory.push(`${label} exiles a card face down${request.sourceCardName ? ` ("${request.sourceCardName}")` : ''}.`);
   }
   const revealed = assignments.reveal || [];
   if (revealed.length === 2) {
@@ -104,7 +113,7 @@ export const completeLibraryEntry = (state, data, ctx = {}) => {
   }
   next.logHistory = [...next.logHistory, request.mode === 'lookPick'
     ? `${labelFor(request.libraryOwner)} puts ${Object.values(assignments).flat().length} card(s) into the chosen zone and ${remaining.length} card(s) on the bottom of their library in ${request.bottomOrder==='chosen'?'the chosen':'a random'} order.`
-    : request.declined ? `${label} declines to search their library.` : `${label} shuffles their library.`];
+    : request.declined ? `${label} declines to search their library.` : `${labelFor(request.libraryOwner)} shuffles their library.`];
   // EDHREC cluster 112 — an after-search atom that rides an OPTIONAL search
   // and lands only if the searcher searched (Tempt with Discovery's extra
   // land for the caster): a decline drops it, a search that found nothing

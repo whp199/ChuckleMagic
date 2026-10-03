@@ -5,6 +5,19 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.66.0: cluster 315 — other libraries
+(2026-10-03).** [The milestone](milestones/edhrec-libraries-315.md): other
+libraries: a search of the target opponent's library, its find put onto the
+battlefield under the searcher's control (Bribery, Inevitable Betrayal) or
+exiled face down and playable while it stays exiled (Praetor's Grasp; Hoarding
+Broodlord in its own library), and the target player as the searcher
+(Fertilid, Varragoth's boast); a target that can no longer be targeted fizzles
+the search. Top 3,000 2,756 → 2,760 executable, 5,437 → 5,441 served rows; top
+5,000 4,177 → 4,183 and 8,442 → 8,448. 15,114 passing tests plus one expected
+failure across 872 files; the browser drive and a four-seat Practice game (96
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: cluster 316.
+
 **Development checkpoint after 0.66.0: cluster 314 — tutors (2026-10-03).**
 [The milestone](milestones/edhrec-tutors-314.md): tutors: a land find's own
 destination (Archdruid's Charm, the fixed top 1,000's), Cultivate's split
