@@ -1,0 +1,385 @@
+{
+  "cards": [
+    {
+      "instanceId": "probe_0",
+      "owner": "player",
+      "name": "Electro, Assaulting Battery",
+      "typeLine": "Legendary Creature — Human Villain",
+      "rulesText": "Flying\nYou don't lose unspent red mana as steps and phases end.\nWhenever you cast an instant or sorcery spell, add {R}.\nWhen Electro leaves the battlefield, you may pay {X}. When you do, he deals X damage to target player.",
+      "manaCost": "{1}{R}{R}",
+      "cmc": 3,
+      "power": "2",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_1",
+      "owner": "player",
+      "name": "Leyline Tyrant",
+      "typeLine": "Creature — Dragon",
+      "rulesText": "Flying\nYou don't lose unspent red mana as steps and phases end.\nWhen this creature dies, you may pay any amount of {R}. When you do, it deals that much damage to any target.",
+      "manaCost": "{2}{R}{R}",
+      "cmc": 4,
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "keywords": [
+        "Flying"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_2",
+      "owner": "player",
+      "name": "Guide of Souls",
+      "typeLine": "Creature — Human Cleric",
+      "rulesText": "Whenever another creature you control enters, you gain 1 life and get {E} (an energy counter).\nWhenever you attack, you may pay {E}{E}{E}. When you do, put two +1/+1 counters and a flying counter on target attacking creature. It becomes an Angel in addition to its other types.",
+      "manaCost": "{W}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_3",
+      "owner": "player",
+      "name": "Generous Plunderer",
+      "typeLine": "Creature — Human Rogue",
+      "rulesText": "Menace\nAt the beginning of your upkeep, you may create a Treasure token. When you do, target opponent creates a tapped Treasure token.\nWhenever this creature attacks, it deals damage to defending player equal to the number of artifacts they control.",
+      "manaCost": "{1}{R}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Treasure",
+        "Menace"
+      ],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_4",
+      "owner": "player",
+      "name": "The Balrog of Moria",
+      "typeLine": "Legendary Creature — Avatar Demon",
+      "rulesText": "Trample, haste\nWhen The Balrog of Moria dies, you may exile it. When you do, for each opponent, exile up to one target creature that player controls.\nCycling {3}{R} ({3}{R}, Discard this card: Draw a card.)\nWhen you cycle this card, create two Treasure tokens.",
+      "manaCost": "{4}{B}{B}{R}",
+      "cmc": 7,
+      "power": "8",
+      "toughness": "8",
+      "loyalty": null,
+      "keywords": [
+        "Treasure",
+        "Haste",
+        "Trample",
+        "Cycling"
+      ],
+      "colors": [
+        "B",
+        "R"
+      ],
+      "colorIdentity": [
+        "B",
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_5",
+      "owner": "player",
+      "name": "Ajani, Nacatl Pariah // Ajani, Nacatl Avenger",
+      "typeLine": "Legendary Creature — Cat Warrior",
+      "rulesText": "When Ajani enters, create a 2/1 white Cat Warrior creature token.\nWhenever one or more other Cats you control die, you may exile Ajani, then return him to the battlefield transformed under his owner's control.",
+      "manaCost": "{1}{W}",
+      "cmc": 2,
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [
+        "Transform"
+      ],
+      "colors": [
+        "W"
+      ],
+      "colorIdentity": [
+        "R",
+        "W"
+      ],
+      "layout": "transform",
+      "backRulesText": "+2: Put a +1/+1 counter on each Cat you control.\n0: Create a 2/1 white Cat Warrior creature token. When you do, if you control a red permanent other than Ajani, he deals damage equal to the number of creatures you control to any target.\n−4: Each opponent chooses an artifact, a creature, an enchantment, and a planeswalker from among the nonland permanents they control, then sacrifices the rest.",
+      "cardFaces": [
+        {
+          "name": "Ajani, Nacatl Pariah",
+          "keywords": [
+            "Transform"
+          ],
+          "typeLine": "Legendary Creature — Cat Warrior",
+          "rulesText": "When Ajani enters, create a 2/1 white Cat Warrior creature token.\nWhenever one or more other Cats you control die, you may exile Ajani, then return him to the battlefield transformed under his owner's control.",
+          "manaCost": "{1}{W}",
+          "colors": [
+            "W"
+          ],
+          "power": "1",
+          "toughness": "2"
+        },
+        {
+          "name": "Ajani, Nacatl Avenger",
+          "keywords": [
+            "Transform"
+          ],
+          "typeLine": "Legendary Planeswalker — Ajani",
+          "rulesText": "+2: Put a +1/+1 counter on each Cat you control.\n0: Create a 2/1 white Cat Warrior creature token. When you do, if you control a red permanent other than Ajani, he deals damage equal to the number of creatures you control to any target.\n−4: Each opponent chooses an artifact, a creature, an enchantment, and a planeswalker from among the nonland permanents they control, then sacrifices the rest.",
+          "manaCost": "",
+          "colors": [
+            "R",
+            "W"
+          ],
+          "loyalty": "3"
+        }
+      ]
+    },
+    {
+      "instanceId": "probe_6",
+      "owner": "player",
+      "name": "Earthbender Ascension",
+      "typeLine": "Enchantment",
+      "rulesText": "When this enchantment enters, earthbend 2. Then search your library for a basic land card, put it onto the battlefield tapped, then shuffle.\nLandfall — Whenever a land you control enters, put a quest counter on this enchantment. When you do, if it has four or more quest counters on it, put a +1/+1 counter on target creature you control. It gains trample until end of turn.",
+      "manaCost": "{2}{G}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [
+        "Earthbend",
+        "Landfall"
+      ],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_7",
+      "owner": "player",
+      "name": "Grizzly Bears",
+      "typeLine": "Creature — Bear",
+      "rulesText": "",
+      "manaCost": "{1}{G}",
+      "cmc": 2,
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_8",
+      "owner": "player",
+      "name": "Hill Giant",
+      "typeLine": "Creature — Giant",
+      "rulesText": "",
+      "manaCost": "{3}{R}",
+      "cmc": 4,
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_9",
+      "owner": "player",
+      "name": "Llanowar Elves",
+      "typeLine": "Creature — Elf Druid",
+      "rulesText": "{T}: Add {G}.",
+      "manaCost": "{G}",
+      "cmc": 1,
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_10",
+      "owner": "player",
+      "name": "Lightning Bolt",
+      "typeLine": "Instant",
+      "rulesText": "Lightning Bolt deals 3 damage to any target.",
+      "manaCost": "{R}",
+      "cmc": 1,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "R"
+      ],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_11",
+      "owner": "player",
+      "name": "Divination",
+      "typeLine": "Sorcery",
+      "rulesText": "Draw two cards.",
+      "manaCost": "{2}{U}",
+      "cmc": 3,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [
+        "U"
+      ],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_12",
+      "owner": "player",
+      "name": "Island",
+      "typeLine": "Basic Land — Island",
+      "rulesText": "({T}: Add {U}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "U"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_13",
+      "owner": "player",
+      "name": "Mountain",
+      "typeLine": "Basic Land — Mountain",
+      "rulesText": "({T}: Add {R}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "R"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_14",
+      "owner": "player",
+      "name": "Forest",
+      "typeLine": "Basic Land — Forest",
+      "rulesText": "({T}: Add {G}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "G"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_15",
+      "owner": "player",
+      "name": "Plains",
+      "typeLine": "Basic Land — Plains",
+      "rulesText": "({T}: Add {W}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "W"
+      ],
+      "layout": "normal"
+    },
+    {
+      "instanceId": "probe_16",
+      "owner": "player",
+      "name": "Swamp",
+      "typeLine": "Basic Land — Swamp",
+      "rulesText": "({T}: Add {B}.)",
+      "manaCost": "",
+      "cmc": 0,
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "keywords": [],
+      "colors": [],
+      "colorIdentity": [
+        "B"
+      ],
+      "layout": "normal"
+    }
+  ]
+}

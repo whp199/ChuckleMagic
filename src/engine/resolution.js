@@ -63,6 +63,7 @@ import { soleRevealPiles,soleRollTokensPass,soleMillReanimate,soleTemptingOffer,
 import {resolveMillReanimate} from './millReanimate';
 import {sacrificeGateOf,resolveSacrificeGate} from './sacrificeGate';
 import {reflexivePaysOff} from './reflexive';
+import {reflexivePaymentShape,resolveReflexivePayment} from './reflexivePayment';
 import {resolveTemptingOffer} from './temptingOffer';
 import {graveyardReturnShape,resolveGraveyardReturn} from './graveyardReturns';
 import {resolveGraveyardExileGate} from './graveyardExileGate';
@@ -4046,6 +4047,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       payment.tapPlan, controller, ctx);
     return { handled: true, state: applyMutations(paid, toMutations({ effects: [{ kind: 'tokenCopyOfHost' }] }, { controller, sourceCard: self, state: paid }), controller, { ...ctx, resolvingCard: card }) };
   }
+  // EDHREC cluster 296 — a reflexive ability's payment its payer sizes ({X},
+  // "any amount of {R}") or pays in energy (engine/reflexivePayment.js).
+  if ((card.isTrigger || card.isAbility) && card.ability && reflexivePaymentShape(card.ability)) return resolveReflexivePayment(state, item, ctx);
   // 0.6.0 E8 — the controller pay-gate ("you may pay {2} / discard two.
   // If you do, <effect>"), for SPELLS (Thrilling Discovery) and stacked
   // TRIGGERS (Mirrorworks) alike. The player gets a request; the AI pays

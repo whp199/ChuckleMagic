@@ -23,7 +23,7 @@ import { spellManaValue } from './delayedMana';
 // Anything this module can't read returns no match, so the card falls through
 // to the enactor exactly as before. Silence is the safe answer.
 
-import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition, namesCard} from './abilities';
+import { compileAbilities, toMutations, hasTargetedEffect, abilityIsLive, evaluateCondition, namesCard, mandatoryReflexive } from './abilities';
 import { zoneKey, asSeat, opponentsOf, findPermanent, liveSeats } from './seats';
 import { goadersOf } from './goad';
 import { ownerOf } from './ownership';
@@ -1290,7 +1290,8 @@ export const inlineRefused = (ability) => {
     e.kind === 'opponentChoosesOne' || e.kind === 'splitChosenHandGrave' ||
     e.kind === 'putLandFromHand' || e.kind === 'drawAndRepeat' ||
     e.kind === 'villainousChoice' || e.kind === 'putFromHand' ||
-    e.kind === 'gyExileGate' || e.kind === 'whenYouDo' || e.kind === 'gyToTop' ||
+    // EDHREC cluster 296 — except after a mandatory instruction, which emits it.
+    e.kind === 'gyExileGate' || (e.kind === 'whenYouDo' && !mandatoryReflexive(ability)) || e.kind === 'gyToTop' ||
     e.kind === 'gyToHandLesser' ||
     e.kind === 'exileTopTargetX' || e.kind === 'exileTopDamageX' ||
     e.kind === 'exileTopSubjectPower' || e.kind === 'castExiledUnboundedAnyType' ||

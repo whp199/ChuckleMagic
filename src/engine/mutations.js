@@ -71,6 +71,7 @@ import { lifeGainBlockers, replaceLifeGain, replaceLifeLoss } from './lifeGain';
 import { creatureCardHasType, creatureTypeNames } from './creatureTypeEffects';
 import { evaluateLandEntry } from './landEntry';
 import { emitEvent, emitPermanentLeft, orderSimultaneousTriggers, emitSpellCopy, reflexiveStackItem, emitDiscardBatch } from './events';
+import { interveningConditionHolds } from './abilityTriggers';
 import { cantBeSacrificed } from './selfRestrictions';
 import { spellCantBeCountered } from './uncounterable';
 import {orderNewControllerTriggers} from './triggerOrder';
@@ -5403,7 +5404,12 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
         case 'STACK_REFLEXIVE': {
           const seat=asSeat(mut.controller||controller,'ai'),source=mut.sourceCard||resolvingCard?.originalCard||resolvingCard;
           if(!source||!mut.ability||!liveSeats(updated).includes(seat))break;
-          updated.stack=[...(updated.stack||[]),reflexiveStackItem(source,seat,mut.ability,mut.costPaid?{costPaid:mut.costPaid}:{})];
+          // EDHREC cluster 296 — an intervening "if" is checked as it triggers,
+          // after the instruction before it ("if it has four or more quest counters").
+          if(mut.ability.interveningIf&&!interveningConditionHolds(mut.ability,{state:updated,controller:seat,sourceCard:source})){
+            logs.push(`[Trigger] "${source.name}": its reflexive ability does not trigger — its condition is false.`);break;}
+          updated.stack=[...(updated.stack||[]),reflexiveStackItem(source,seat,mut.ability,mut.costPaid?{costPaid:mut.costPaid}:{},
+            Number.isFinite(mut.paid)?{paid:mut.paid}:null)];
           logs.push(`[Trigger] "${source.name}": its reflexive ability goes on the stack.`);
           break;
         }

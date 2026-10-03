@@ -4,10 +4,11 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster294';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-294-298', fixtures: ['edhrec-reflexive-294', 'edhrec-discard-batches-295'] });
+const t = await openTable({ scenario: 'keywords-294-298', fixtures: ['edhrec-reflexive-294', 'edhrec-discard-batches-295', 'edhrec-reflexive-payments-296'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
 const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
+const option = async re => { await button(re); await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve'); await button('/^Resolve [(]1/'); };
 try {
   await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   let s;
@@ -94,4 +95,46 @@ try {
   assert.match(JSON.stringify(s.playerBattlefield.find(c => c.instanceId === intiBears)), /trample/, 'the Bears gain trample');
   assert.ok(s.playerExile.find(c => c.castPermission).castPermission.closesAtEndStep, 'playable until the next end step');
   console.log("PASS 295b: Inti — the human discards as they attack: the reflexive counter and trample on the Grizzly Bears, and the discard exiles a card playable until their next end step.");
+  // 296a — Electro, Assaulting Battery: the human's Lightning Bolt kills their
+  // own Electro; the leave trigger asks how much {X} to pay (three Mountains
+  // left: up to 3), and the reflexive ability asks which player takes it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Electro, Assaulting Battery', 'Mountain', 'Mountain', 'Mountain', 'Mountain'], library: Array(8).fill('Plains') }, { phase: 'main1' });
+  s = await t.raw();
+  const ai2Life = s.ai2Life;
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Electro, Assaulting Battery', 'player');
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='reflexivePayment'`, 'the X question');
+  await shot('296-electro-x');
+  await option('/^Pay \\{3\\} \\(X = 3\\)/');
+  await t.progress('!!s.pendingPlayerChoice', 'the player');
+  await t.act("choosePlayer('ai2')");
+  await t.progress(`!s.stack.length&&!p&&!s.pendingPlayerChoice&&s.ai2Life<${ai2Life}`, 'the damage');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.ai2Life, ai2Life - 3, 'X = 3 to AI2');
+  // Electro's own cast trigger added {R}: the Bolt's Mountain, then {3} from two Mountains and that {R}.
+  assert.equal(s.playerBattlefield.filter(c => c.name === 'Mountain' && c.tapped).length, 3, 'the Bolt and the {3}');
+  assert.equal(s.playerManaPool.R, 0, 'the floating {R} spent');
+  console.log("PASS 296a: Electro — the human pays {X} = 3 as Electro leaves, and the reflexive ability deals 3 to the AI2 seat they choose.");
+
+  // 296b — Guide of Souls: the human attacks with the Grizzly Bears and pays
+  // three energy; the reflexive ability puts two +1/+1 counters and a flying
+  // counter on the Bears, which become an Angel.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Guide of Souls', 'Grizzly Bears'], library: Array(8).fill('Plains') },
+    { phase: 'declareAttackers', playerCounters: { player: { energy: 3 } }, ai: { ...t.base.ai, battlefield: [] } });
+  s = await t.raw();
+  const guideBears = idOf(s, 'playerBattlefield', 'Grizzly Bears');
+  await t.act("attack('Grizzly Bears','ai')");
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='reflexivePayment'`, 'the energy');
+  await shot('296-guide-energy');
+  await option('/^Pay \\{E\\}\\{E\\}\\{E\\}/');
+  await t.aimAt('Grizzly Bears', 'player');
+  await t.progress(`!s.stack.length&&!p&&(s.playerBattlefield.find(c=>c.instanceId===${JSON.stringify(guideBears)})?.counters?.flying||0)===1`, 'the counters');
+  s = await t.raw(); t.noFallback(s);
+  const angel = s.playerBattlefield.find(c => c.instanceId === guideBears);
+  assert.equal(angel.counters['+1/+1'], 2, 'two +1/+1 counters');
+  assert.match(JSON.stringify(angel), /Angel/, 'an Angel');
+  assert.equal(s.playerCounters?.player?.energy || 0, 0, 'three energy paid');
+  console.log("PASS 296b: Guide of Souls — the human pays three energy as they attack: two +1/+1 counters and a flying counter on the Grizzly Bears, now an Angel.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

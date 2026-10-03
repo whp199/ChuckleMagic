@@ -70,6 +70,8 @@ export const eventAmountOf = (eventType, payload = {}, ability = null) => {
     case 'playerAttack': return finite(p.attackerCount);
     // EDHREC cluster 295 — the cards one discard discarded (Magmakin Artillerist).
     case 'cardsDiscarded': return finite(p.count);
+    // EDHREC cluster 296 — what a reflexive ability's gate paid (Electro's {X}).
+    case 'reflexive': return finite(p.paid);
     default: return null;
   }
 };
@@ -96,21 +98,24 @@ export const eventFactsOf = (triggerContext, ability = null) => {
 // leaf answers stay free of the trigger bus.
 // EDHREC cluster 295 — and a discard of one or more cards (how many it discarded).
 const AMOUNT_TRIGGER = /\bis prevented\b|\bdiscards? one or more cards\b|\bloses? life\b|\bgains? life\b|\bdeals? (?:\d+ or more )?(?:combat |noncombat )?damage\b|\bis dealt damage\b|\bcounters? (?:are|is) put on\b|\bput one or more [\w+/-]+ counters? on\b|^whenever one or more [^,]+ you control(?: with power \d+ or greater)? attack$/i;
-const flat = effects => (effects || []).flatMap(e => [e, ...(Array.isArray(e?.then) ? flat(e.then) : [])]);
+// EDHREC cluster 296 — a reflexive payoff's "that much" is its own (what its
+// gate paid), not the outer trigger's event's.
+const flat = effects => (effects || []).flatMap(e => [e, ...(Array.isArray(e?.then) && e.kind !== 'whenYouDo' ? flat(e.then) : [])]);
 
 /** Does the ability read its event's number ("that much", "that many")? */
 export const readsEventAmount = ability => flat(ability?.effects).some(e =>
   e?.amount === 'thatMuch' || e?.amount === 'thatMany' || e?.xFrom?.kind === 'eventAmount');
 
 /** A trigger reading its event's number, on an event that carries one. */
-export const eventSized = ability => ability?.kind === 'triggered' && readsEventAmount(ability) && AMOUNT_TRIGGER.test(String(ability.trigger || ''));
+// EDHREC cluster 296 — a reflexive ability's number is what its gate paid (Leyline Tyrant).
+export const eventSized = ability => ability?.kind === 'triggered' && readsEventAmount(ability) && (!!ability.reflexive || AMOUNT_TRIGGER.test(String(ability.trigger || '')));
 
 /**
  * A trigger reading "that much" of an event that carries no number
  * (Ingenious Artillerist's artifacts entering): nothing can size it, so no
  * rung serves it — it stays the enactor's.
  */
-export const eventSizedWithoutEvent = ability => ability?.kind === 'triggered' && readsEventAmount(ability) && !AMOUNT_TRIGGER.test(String(ability.trigger || ''));
+export const eventSizedWithoutEvent = ability => ability?.kind === 'triggered' && readsEventAmount(ability) && !ability.reflexive && !AMOUNT_TRIGGER.test(String(ability.trigger || ''));
 
 /**
  * What a stack view shows for a trigger sized by its event — the number it

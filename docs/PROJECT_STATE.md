@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.62.0: cluster 296 — reflexive payments
+(2026-10-03).** [The milestone](milestones/edhrec-reflexive-payments-296.md):
+a reflexive ability after a payment its payer sizes ({X}, "any amount of {R}")
+or pays in energy, after a may's instruction, or after a mandatory one, with
+"When you do, if …" an intervening if (Electro, Leyline Tyrant, Guide of
+Souls, Generous Plunderer, The Balrog of Moria, Ajani's 0, Earthbender
+Ascension). Top 3,000 2,736 → 2,739 executable, 5,392 → 5,398 served rows; top
+5,000 4,093 → 4,097 and 8,273 → 8,281. 14,797 passing tests plus one expected
+failure across 853 files; the browser drive and a four-seat Practice game (70
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: 297 (rad counters).
+
 **Development checkpoint after 0.62.0: cluster 295 — discard batches
 (2026-10-03).** [The milestone](milestones/edhrec-discard-batches-295.md):
 "Whenever you discard one or more cards" triggers once per discard, however

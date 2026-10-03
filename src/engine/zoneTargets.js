@@ -123,7 +123,7 @@ export const triggeredFlatDamageTargetSpec = (ability,sourceCard=null) => {
   // EDHREC cluster 285 — "any target that isn't a commander" (Lozhan).
   // EDHREC cluster 286 — or by a count of the board (Smaug's Treasures).
   // EDHREC cluster 294 — or by the creature a reflexive gate sacrificed (Ziatora).
-  return atom&&!ability.effects[0].optional&&(Number.isFinite(atom.amount)||atom.subjectMv||atom.xCount||(ability.reflexive&&atom.fromCost))
+  return atom&&!ability.effects[0].optional&&(Number.isFinite(atom.amount)||atom.subjectMv||atom.xCount||(ability.reflexive&&(atom.fromCost||atom.eventAmount)))
     ? {zone:'damageTargets',hint:ability.effects[0].nonCommander?'any target that isn\'t a commander':'any target',sourceCard,entryIdentity:true,legal:()=>false,
       ...(ability.effects[0].nonCommander?{excludeCommanders:true}:{})}:null;
 };

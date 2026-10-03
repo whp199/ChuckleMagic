@@ -83,7 +83,7 @@ import { CREATURE_TYPES } from './creatureTypeEffects';
 import { cardColors } from './colors';
 import { extortTriggersFor } from './extort';
 import { myriadTriggersFor } from './myriad';
-import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
+import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable, solePayGateShape } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler,triggerIsSuppressed } from './replacements';
 import {hasScopedTriggerDoubler} from './triggerDoublerShape';
 import {spendOnceFreeCast} from './onceFreeCast';
@@ -1891,7 +1891,10 @@ export const EVENT_CATALOG = {
         ((a.effects || []).length === 1 && a.effects[0].kind === 'hideawayToHand' && /^when this (?:creature|permanent) leaves the battlefield$/i.test(String(a.trigger || ''))) ||
         // EDHREC cluster 267 — "the exiled card": Skyclave Apparition's Illusion, Oblivion Ring's return.
         ((a.effects || []).length === 1 && ['linkedExileIllusions', 'returnLinkedExiles'].includes(a.effects[0].kind) &&
-          /^when (?:this (?:creature|permanent|enchantment|artifact)|~) leaves the battlefield$/i.test(String(a.trigger || '')))),
+          /^when (?:this (?:creature|permanent|enchantment|artifact)|~) leaves the battlefield$/i.test(String(a.trigger || ''))) ||
+        // EDHREC cluster 296 — a payment and its reflexive payoff ("When Electro
+        // leaves the battlefield, you may pay {X}. When you do, …").
+        (!!solePayGateShape(a)?.reflexive && /^when [^,]+ leaves the battlefield$/i.test(String(a.trigger || '')))),
     observes: observesLeavesBattlefield,
     patterns: [/whenever [^\n.]{0,80}?leaves the battlefield/i],
     idSuffix: '_leaves_trigger',
@@ -2227,9 +2230,11 @@ const buildStackItem = (entry, card, controller, event, ability = null) => ({
 // The caller finishes the resolution/SBAs before ordering and announcing them.
 // EDHREC cluster 294 — `extra` is what the gate recorded for its payoff: the
 // creature it sacrificed (costPaid), read as a paid cost's record is.
-export const reflexiveStackItem = (source, controller, ability, extra = {}) => ({
+// EDHREC cluster 296 — and what it paid (`payload.paid`: Electro's {X}, read
+// as the event's number, "that much").
+export const reflexiveStackItem = (source, controller, ability, extra = {}, payload = null) => ({
   ...buildStackItem({stackName:card=>`${card.name} Reflexive Trigger`,idSuffix:'_reflexive'},
-    source,controller,{type:'reflexive',controller,subject:source},ability),
+    source,controller,{type:'reflexive',controller,subject:source,...(payload?{payload}:{})},ability),
   ...extra
 });
 export const stackReflexiveAbility = (state, source, controller, ability, extra = {}) => {

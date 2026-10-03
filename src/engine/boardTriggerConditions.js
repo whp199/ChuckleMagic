@@ -61,10 +61,14 @@ const parameterized=[
  // not put there by THIS source's put (the `putBy` stamp the put leaves).
  [/^if it wasn['’]t put onto the battlefield with this ability,\s*(.+)$/i,'notPutBySource',()=>({})],
  [/^if you control an? (white|blue|black|red|green) permanent,\s*(.+)$/i,'colorPermanent',m=>({color:m[1].toLowerCase()})],
+ // EDHREC cluster 296 — "… other than Ajani" (Ajani, Nacatl Avenger's reflexive ability).
+ [/^if you control an? (white|blue|black|red|green) permanent other than [^,]+,\s*(.+)$/i,'colorPermanent',m=>({color:m[1].toLowerCase(),other:true})],
 // (Valakut's "at least five other Mountains" is not read yet: lands a search
 // puts onto the battlefield enter one at a time, so the count would come up
 // short for Mountains entering together.)
  [new RegExp(String.raw`^if this ${PERMANENT_WORD} has (\w+) or more ([\w+/-]+) counters on it,\s*(.+)$`,'i'),'sourceCounters',m=>({min:num(m[1]),counterType:m[2].toLowerCase()})],
+ // EDHREC cluster 296 — "if it has four or more quest counters on it" (Earthbender Ascension's reflexive ability: its source).
+ [/^if it has (\w+) or more ([\w+/-]+) counters on it,\s*(.+)$/i,'sourceCounters',m=>({min:num(m[1]),counterType:m[2].toLowerCase()})],
  [new RegExp(String.raw`^if this ${PERMANENT_WORD} has fewer than (\w+) ([\w+/-]+) counters on it,\s*(.+)$`,'i'),'sourceCounters',m=>({below:num(m[1]),counterType:m[2].toLowerCase()})],
  // EDHREC cluster 284 — Helix Pinnacle's "if there are 100 or more tower
  // counters on this enchantment", Jadar's "no creatures with decayed",
@@ -151,7 +155,7 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
   const power=c=>effectiveStats(state,c).power,top=Math.max(...all.map(power));
   return own.some(c=>isType(c,'creature')&&power(c)===top);
  }
- if(kind==='colorPermanent')return own.some(c=>!c.phasedOut&&cardColors(c,statics).has(params.color));
+ if(kind==='colorPermanent')return own.some(c=>!c.phasedOut&&(!params.other||c.instanceId!==ctx.sourceCard?.instanceId)&&cardColors(c,statics).has(params.color));
  if(kind==='fourCreatures')return own.filter(c=>isType(c,'creature')).length>=4;
  if(kind==='opponentMoreLands')return opponentsOf(state,controller).some(side=>lands(side).length>lands(controller).length);
  if(kind==='noSnakes')return !own.some(c=>!c.phasedOut&&creatureTypeNames(c,statics).includes('Snake'));

@@ -3498,6 +3498,12 @@ const EFFECT_TEMPLATES = [
     re: /^(it|this creature) deals that much damage to (target (?:creature or planeswalker|planeswalker|creature)) that player controls\.?$/i,
     build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: m[2].toLowerCase(), targetSeatFromEvent: true, ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
   },
+  // EDHREC cluster 296 — "it deals that much damage to any target" (Leyline
+  // Tyrant's reflexive ability: the {R} its controller paid).
+  {
+    re: /^(it|this creature) deals that much damage to any target\.?$/i,
+    build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: 'any target', ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
+  },
   {
     re: /^(it|this creature) deals that much damage to any target that isn['\u2019]t an? ([\w-]+)\.?$/i,
     build: (m) => ({ kind: 'damage', amount: 'thatMuch', target: 'any target', excludeType: m[2], ...(/^it$/i.test(m[1]) ? { sourceIsSubject: true } : {}) })
@@ -8558,9 +8564,12 @@ const parseSentence = (sentence, depth = 0) => {
   // EDHREC cluster 177 — "Put a +1/+1 counter, a reach counter, and a
   // deathtouch counter on target creature" (Gift of the Viper): one target,
   // several kinds.
-  { const multi = sentence.match(/^put (a [\w+/-]+ counter(?:, a [\w+/-]+ counter)*,? and a [\w+/-]+ counter) on target creature\.?$/i);
-    if (multi) { const kinds = [...multi[1].matchAll(/a ([\w+/-]+) counter/gi)].map(k => k[1].toLowerCase());
-      return kinds.map(k => ({ kind: 'counter', amount: 1, counterType: k, target: 'target creature', raw: sentence })); } }
+  // EDHREC cluster 296 — and counted, on a narrower target: "put two +1/+1
+  // counters and a flying counter on target attacking creature" (Guide of Souls).
+  { const COUNTED = '(?:a|an|one|two|three|four|five)';
+    const multi = sentence.match(new RegExp(`^put (${COUNTED} [\\w+/-]+ counters?(?:, ${COUNTED} [\\w+/-]+ counters?)*,? and ${COUNTED} [\\w+/-]+ counters?) on (target creature|target attacking creature|target creature you control)\\.?$`, 'i'));
+    if (multi) { const kinds = [...multi[1].matchAll(new RegExp(`(${COUNTED}) ([\\w+/-]+) counters?`, 'gi'))].map(k => ({ amount: toCount(k[1]) ?? 1, counterType: k[2].toLowerCase() }));
+      return kinds.map(k => ({ kind: 'counter', amount: k.amount, counterType: k.counterType, target: multi[2].toLowerCase(), raw: sentence })); } }
   // EDHREC cluster 175 — Nature's Will: "tap all lands that player controls and
   // untap all lands you control".
   if (/^tap all lands that player controls and untap all lands you control\.?$/i.test(sentence))
@@ -8650,6 +8659,13 @@ const parseSentence = (sentence, depth = 0) => {
   // a prompt (player) or a policy (AI); "If you do, <effect>" is its other
   // half. Checked BEFORE the may handler, which would otherwise eat it.
   const payGateMana = sentence.match(/^(?:then\s+|if this card is in your graveyard,\s*)?(?:you\s+)?may\s+pay\s+((?:\{[^}]+\})+)\.?$/i);
+  // EDHREC cluster 296 — "you may pay {E}{E}{E}" is energy, not mana (Guide of
+  // Souls); "{X}" is an amount its payer names (Electro); "any amount of {R}"
+  // is that many of one colour (Leyline Tyrant).
+  if (payGateMana && /^(?:\{E\})+$/i.test(payGateMana[1])) return [{ kind: 'payGate', energy: payGateMana[1].match(/\{E\}/gi).length, raw: sentence }];
+  if (payGateMana && /^\{X\}$/i.test(payGateMana[1])) return [{ kind: 'payGate', manaCost: '{X}', x: true, raw: sentence }];
+  const payAnyAmount = sentence.match(/^(?:then\s+)?(?:you\s+)?may\s+pay\s+any\s+amount\s+of\s+\{([WUBRG])\}\.?$/i);
+  if (payAnyAmount) return [{ kind: 'payGate', anyAmountOf: payAnyAmount[1].toUpperCase(), raw: sentence }];
   if (payGateMana) {
     return [{ kind: 'payGate', manaCost: payGateMana[1], raw: sentence }];
   }
@@ -8742,9 +8758,19 @@ const parseSentence = (sentence, depth = 0) => {
   // Kunoros). Same recursion contract as ifYouDo.
   const whenYouDo = sentence.match(/^when you do,\s*(.+)$/i);
   if (whenYouDo) {
-    const then = parseSentence(deconjugate(whenYouDo[1].trim()), depth + 1);
-    if (then.some(a => a.kind === 'unparsed')) return [{ kind: 'unparsed', raw: sentence }];
-    return [{ kind: 'whenYouDo', then, raw: sentence }];
+    // EDHREC cluster 296 — "When you do, if <condition>, …" (Ajani, Nacatl
+    // Avenger; Earthbender Ascension): an intervening "if" (CR 603.4), checked
+    // as the reflexive ability triggers and again as it resolves.
+    const board = /^if\b/i.test(whenYouDo[1].trim()) ? boardTriggerCondition(whenYouDo[1].trim()) : null;
+    const payoffText = (board ? board.effect : whenYouDo[1]).trim();
+    let then = parseSentence(deconjugate(payoffText), depth + 1);
+    // "target opponent creates a tapped Treasure token" (Generous Plunderer)
+    // names its own subject; read as printed when the imperative does not read.
+    if (then.some(a => a.kind === 'unparsed')) { const printed = parseSentence(payoffText, depth + 1); if (!printed.some(a => a.kind === 'unparsed')) then = printed; }
+    if (then.some(a => a.kind === 'unparsed') && depth < 4) { const whole = parseEffectAtoms(payoffText); if (whole.length && !whole.some(a => a.kind === 'unparsed')) then = whole; }
+    if (then.some(a => a.kind === 'unparsed') || (/^if\b/i.test(whenYouDo[1].trim()) && !board)) return [{ kind: 'unparsed', raw: sentence }];
+    return [{ kind: 'whenYouDo', then, raw: sentence,
+      ...(board ? { interveningIf: { kind: 'boardTrigger', condition: board.kind, ...(board.params ? { params: board.params } : {}) } } : {}) }];
   }
   const ifTheyDont = sentence.match(/^if (?:the|that) player doesn'?t,\s*(.+)$/i);
   if (ifTheyDont) {
@@ -14351,9 +14377,11 @@ const targetZoneFor = (filter) =>
 // EDHREC cluster 294 — a reflexive ability (CR 603.12): what "When you do,"
 // creates once its gate is done. It has the gate's source and controller, and
 // its targets are chosen as it goes on the stack, as any trigger's are.
-export const reflexivePayoffAbility = (effects, raw = null) => ({ kind: 'triggered', timing: 'triggered', trigger: 'reflexive', reflexive: true,
+// EDHREC cluster 296 — with its intervening "if" (CR 603.4), checked as it
+// triggers and as it resolves.
+export const reflexivePayoffAbility = (effects, raw = null, interveningIf = null) => ({ kind: 'triggered', timing: 'triggered', trigger: 'reflexive', reflexive: true,
   raw: raw || `When you do, ${(effects || []).map(e => e.raw).filter(Boolean).join('. ')}.`,
-  effectText: (effects || []).map(e => e.raw).filter(Boolean).join('. '), effects: effects || [] });
+  effectText: (effects || []).map(e => e.raw).filter(Boolean).join('. '), effects: effects || [], ...(interveningIf ? { interveningIf } : {}) });
 // Served when a rung serves that triggered ability: a decision rung, or the
 // mutations it emits once its targets are chosen (probed with one, and with a
 // sacrificed creature's record for "that creature's power").
@@ -14364,8 +14392,17 @@ export const reflexivePayoffServed = (effects) => {
   if (decisionServedTrigger(ability)) return true;
   try {
     return toMutations(ability, { controller: 'player', sourceCard: { instanceId: 'reflexive-probe-source', name: 'Probe' },
-      targetId: 'reflexive-probe', targetIds: ['reflexive-probe'], costPaid: REFLEXIVE_PROBE_PAID }).length > 0;
+      targetId: 'reflexive-probe', targetIds: ['reflexive-probe'], costPaid: REFLEXIVE_PROBE_PAID, eventAmount: 2 }).length > 0;
   } catch { return false; }
+};
+// EDHREC cluster 296 — "<instruction>. When you do, …" with an instruction
+// that is always done: every atom before it mandatory and emitted inline.
+const GATE_KINDS = ['payGate', 'ifYouDo', 'whenYouDo', 'chooseOne', 'search', 'reorderTop', 'putLandFromHand', 'drawAndRepeat', 'unparsed'];
+export const mandatoryReflexive = ability => {
+  const effects = ability?.effects || [], last = effects[effects.length - 1];
+  if (effects.length < 2 || last?.kind !== 'whenYouDo') return false;
+  return effects.slice(0, -1).every(e => !e.optional && !GATE_KINDS.includes(e.kind) && !RUNG_ONLY_EFFECT_KINDS.includes(e.kind) &&
+    !needsSequencedTargets(e) && !(TARGETING_KINDS[e.kind] && e.target && /\btarget\b/i.test(String(e.raw || '')))) && reflexivePayoffServed(last.then);
 };
 export const reflexiveSacrificeGate = ability => {
   const effects = ability?.effects || [];
@@ -14383,11 +14420,17 @@ export const solePayGateShape = (ability) => {
   // which chooses its own targets as it goes on the stack.
   if (rest.length === 1 && rest[0].kind === 'whenYouDo') {
     const gate = effects[gi];
-    if (gate.manaCost && /\{(?:X|E)\}/i.test(gate.manaCost)) return null;
+    if (gate.manaCost && /\{E\}/i.test(gate.manaCost)) return null;
+    if (gate.manaCost && /\{X\}/i.test(gate.manaCost) && !(gate.x && gate.manaCost === '{X}')) return null;
     const plain = e => !['unparsed', 'payGate', 'ifYouDo', 'whenYouDo', 'chooseOne', 'search', 'reorderTop', 'putLandFromHand', 'drawAndRepeat'].includes(e.kind) &&
       !RUNG_ONLY_EFFECT_KINDS.includes(e.kind) && !needsSequencedTargets(e) && !(TARGETING_KINDS[e.kind] && e.target);
-    if (!pre.every(plain) || !reflexivePayoffServed(rest[0].then)) return null;
-    return { pre, gate, then: [{ kind: 'reflexive', effects: rest[0].then, raw: rest[0].raw }], reflexive: true };
+    // EDHREC cluster 296 — after an amount its payer names ({X}, "any amount
+    // of {R}"), the payoff's X and "that much" are the amount paid.
+    const paid = !!(gate.x || gate.anyAmountOf);
+    const payoff = paid ? rest[0].then.map(e => e.amount === 'X' && !e.xFrom && !e.xCount ? { ...e, amount: 'thatMuch' } : e) : rest[0].then;
+    if (!pre.every(plain) || !reflexivePayoffServed(payoff)) return null;
+    return { pre, gate, then: [{ kind: 'reflexive', effects: payoff, raw: rest[0].raw, ...(rest[0].interveningIf ? { interveningIf: rest[0].interveningIf } : {}) }], reflexive: true,
+      ...(paid ? { paidAmount: true } : {}) };
   }
   if (rest.length !== 1 || rest[0].kind !== 'ifYouDo') return null;
   // E9a review closed the same latent hole here as in solePutLandShape: a
@@ -14576,7 +14619,17 @@ export const soleTapXPump = (ability) => {
  * which can read a may.
  */
 export const soleMayGateShape = (ability) => {
-  const effects = ability?.effects || [];
+  let effects = ability?.effects || [];
+  // EDHREC cluster 296 — "you may create a Treasure token. When you do, …"
+  // (Generous Plunderer), "you may exile it. When you do, …" (The Balrog of
+  // Moria): the may's payoff is a reflexive ability, put on the stack once the
+  // optional instruction is done.
+  const last = effects[effects.length - 1];
+  if (last?.kind === 'whenYouDo' && effects.length >= 2 && effects[effects.length - 2].optional) {
+    const head = soleMayGateShape({ ...ability, effects: effects.slice(0, -1) });
+    return head && reflexivePayoffServed(last.then) ? { ...head, may: [...head.may, { kind: 'reflexive', effects: last.then, raw: last.raw, requiresPrior: true,
+      ...(last.interveningIf ? { interveningIf: last.interveningIf } : {}) }], reflexive: true } : null;
+  }
   const firstOpt = effects.findIndex(e => e.optional);
   if (firstOpt === -1) return null;
   // A SELF-reference is not a target: Forgotten Ancient's counter atom
@@ -15898,7 +15951,7 @@ export const soleRollTokensPass = ability => ability?.effects?.length===1 && abi
 // EDHREC cluster 288 — and Resurrection Orb's delayed return
 // ('returnSubjectNextEndStep'): a death trigger, stacked beside the others
 // the same death raised (Fiendlash's), never resolved inside the SBA.
-export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
+export const stackedEffectRequired = ability => !!sylvanLibraryShape(ability) || sharedSacrificeShape(ability) || !!counterStorageShape(ability) || !!millSelectionShape(ability) || !!targetedCopyShape(ability) || !!soleDamagedPlayerImpulse(ability) || !!solePutFromHandShape(ability) || !!handPutWalkShape(ability) || !!drawThenPutOneShape(ability) || !!graveyardExileRiderShape(ability) || !!soleImprintFromHand(ability) || !!soleGraveyardAuraReturn(ability) || !!soleSacrificeAttachedCreature(ability) || !!librarySelectionShape(ability) || ability?.kind==='triggered'&&/\bcast.*of the chosen type\b/i.test(ability.trigger||'')&&ability.effects?.length===1&&ability.effects[0].kind==='draw' || !!randomDiscardShape(ability) || ability?.effects?.some(e=>['scry','surveil','explore','bolster','grantSelfActivated','transformSelf','exileReturnSelf','landThresholdTokenCopy','sacrificeSelf','attackRequirement','ringTempts','giftDelivery','coinFlip','returnSubjectNextEndStep','whenYouDo'].includes(e.kind)) || !!landReturnShape(ability) || !!departureReturnShape(ability) || ability?.effects?.some(e=>e.kind==='tokenCopyOfHost'&&e.nonLegendary) || ability?.effects?.some(e=>e.kind==='sacrificeUnlessPermanent') || !!graveyardArrivalEffect(ability) || !!entryAttachmentShape(ability) || !!triggeredLibraryOrder(ability) || !!goadTargetSpec(ability) || !!powerTriggerShape(ability) || ability?.effects?.some(e=>e.kind==='doubleCreatureStats') || !!counterChoiceShape(ability) || (ability?.interveningIf?.kind==='boardTrigger'&&!ability.effects?.some(e=>e.kind==='unparsed')) || !!soleDiscover(ability) || !!ability?.nthResolution?.length || ability?.nthOrdinal != null || !!punisherShape(ability) ||
   !!ability?.conditionBranches?.length || typeof ability?.conditionHolds === 'boolean' || !!counterGrowthAbility(ability) || ability?.effects?.some(e=>['damageTokens','investigateDamage','doubleCounters','adapt'].includes(e.kind)) || !!ability?.sharedExileTop || !!soleHostDeathImpulse(ability) ||
   // EDHREC — Boromir's counter resolves from the stack, above the spell it
   // points at; connive is a discard decision the connive rung asks.
@@ -16236,7 +16289,11 @@ export const triggerTargetSpec = (ability, source = null) => {
   const graveyard=graveyardTargetSpec(ability);if(graveyard)return graveyard;
   // EDHREC cluster 182 — a follow-up that names the SAME object ("Put a +1/+1
   // counter on it", Tyrite Sanctum) is no second target.
-  const targeted = (ability?.effects || []).filter(e => TARGETING_KINDS[e.kind] && e.target && !/^(?:it|that creature|that permanent)$/i.test(String(e.target).trim()));
+  // EDHREC cluster 296 — counters of several kinds put on ONE target by one
+  // sentence ("two +1/+1 counters and a flying counter on target attacking
+  // creature", Guide of Souls) are one target.
+  const targeted = (ability?.effects || []).filter(e => TARGETING_KINDS[e.kind] && e.target && !/^(?:it|that creature|that permanent)$/i.test(String(e.target).trim()))
+    .filter((e, i, all) => e.kind !== 'counter' || all.findIndex(o => o.kind === 'counter' && o.raw === e.raw && o.target === e.target) === i);
   if (targeted.length !== 1) return null;
   // 0.6.3 H7 — a builder may DECLINE (return null) for a phrase its rung
   // cannot aim, which is how `damage` refuses "any target" and player targets.
@@ -17031,7 +17088,9 @@ export const toMutations = (ability, ctx = {}) => {
   // EDHREC cluster 267 — except Hostage Taker's permission riding its own
   // "until ~ leaves" exile: both halves emit here, aimed at the same card.
   const hostagePermission = e => e.kind === 'grantExiledCast' && (ability?.effects || []).some(x => x.kind === 'exileTarget' && x.untilLeaves);
-  if ((ability?.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind) && !hostagePermission(e))) {
+  // EDHREC cluster 296 — and a reflexive ability after a mandatory instruction,
+  // which the instruction's own emission makes trigger.
+  if ((ability?.effects || []).some(e => RUNG_ONLY_EFFECT_KINDS.includes(e.kind) && !hostagePermission(e) && !(e.kind === 'whenYouDo' && mandatoryReflexive(ability)))) {
     return [];
   }
 
@@ -17516,6 +17575,10 @@ export const toMutations = (ability, ctx = {}) => {
       case 'addTypeIt': {
         const take = [...out].reverse().find(m => m.type === 'GAIN_CONTROL');
         if (take) out.push({ type: 'ADD_PERMANENT_TYPES', controller: take.controller, types: e.types, cardIds: [take.cardId] });
+        // EDHREC cluster 296 — "It becomes an Angel in addition to its other
+        // types" (Guide of Souls): the creature the ability targeted.
+        else if (targetId && (effects || []).slice(0, idx).some(a => TARGETING_KINDS[a.kind] && /\btarget\b/i.test(String(a.raw || ''))))
+          out.push({ type: 'ADD_PERMANENT_TYPES', controller: asSeat(controller, 'ai'), types: e.types, cardIds: [targetId] });
         break;
       }
       // EDHREC cluster 153 — the drawback creatures.
@@ -19185,6 +19248,14 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'destroy':
       case 'exileTarget':
+        // EDHREC cluster 296 — "When ~ dies, you may exile it" (The Balrog of
+        // Moria): "it" is the card it became in its owner's graveyard.
+        if (!targetId && e.target === 'that' && e.kind === 'exileTarget' && state && ctx.subject?.instanceId && ctx.subject.instanceId === sourceCard?.instanceId &&
+            !findPermanent(state, sourceCard.instanceId)) {
+          const dead = allOf(state, 'Graveyard').find(c => c.instanceId === sourceCard.instanceId);
+          if (dead) out.push({ type: 'MOVE_CARD', cardId: dead.instanceId, to: 'exile' });
+          break;
+        }
         // EDHREC cluster 141 (review) — "destroy it" on a trigger with nothing
         // earlier to refer back to: the subject, if it is still the same object.
         if (!targetId && e.target === 'that' && subjectBackReference(ability) && state) {
@@ -19956,8 +20027,18 @@ export const toMutations = (ability, ctx = {}) => {
       // EDHREC cluster 294 — the gate before this was done: its reflexive
       // ability triggers (STACK_REFLEXIVE), with what the gate recorded.
       case 'reflexive':
+        // A may's payoff triggers only when its instruction did something
+        // (Balrog's card already gone from the graveyard exiles nothing).
+        if (e.requiresPrior && !out.some(m => m.type !== 'LOG_MESSAGE')) break;
         if (sourceCard && e.effects?.length) out.push({ type: 'STACK_REFLEXIVE', controller: asSeat(controller, 'ai'), sourceCard,
-          ability: { ...reflexivePayoffAbility(e.effects, e.raw), source: sourceCard.instanceId ?? null }, ...(ctx.costPaid ? { costPaid: ctx.costPaid } : {}) });
+          ability: { ...reflexivePayoffAbility(e.effects, e.raw, e.interveningIf || null), source: sourceCard.instanceId ?? null },
+          ...(ctx.costPaid ? { costPaid: ctx.costPaid } : {}), ...(Number.isFinite(ctx.reflexivePaid) ? { paid: ctx.reflexivePaid } : {}) });
+        break;
+      // EDHREC cluster 296 — after a MANDATORY instruction (Ajani's token,
+      // Earthbender Ascension's quest counter) "When you do" always triggers.
+      case 'whenYouDo':
+        if (sourceCard && mandatoryReflexive(ability)) out.push({ type: 'STACK_REFLEXIVE', controller: asSeat(controller, 'ai'), sourceCard,
+          ability: { ...reflexivePayoffAbility(e.then, e.raw, e.interveningIf || null), source: sourceCard.instanceId ?? null } });
         break;
       // EDHREC cluster 290 — the cards the atom before drew for the other
       // players ("each opponent draws a card"): one per opponent who could.
