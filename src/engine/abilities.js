@@ -1335,9 +1335,16 @@ export const copyExceptionsOf = (text) => {
   }
   if ((m = /^(?:it|the token) has ([^"]+?)(?: and "([^"]+)")?$/i.exec(t))) {
     const k = keywordsOf(m[1]);
+    // EDHREC cluster 299 — Heat Shimmer's "At the beginning of the end step,
+    // exile this token.": the token's own delayed departure.
+    if (k && m[2] && /^at the beginning of the (?:next )?end step, exile this token\.?$/i.test(m[2].trim())) return { exceptKeywords: k, atNextEndStep: 'exile' };
     if (!k || (m[2] && !quotedAbilityServed(m[2]))) return null;
     return { exceptKeywords: k, ...(m[2] ? { addedAbilities: [m[2].trim()] } : {}) };
   }
+  // EDHREC cluster 299 — Urza, Prince of Kroog's "it's a 1/1 Soldier creature
+  // in addition to its other types".
+  if ((m = /^it's a (\d+)\/(\d+) ([A-Z][a-z]+) creature in addition to its other types$/.exec(t)) && isCreatureTypeWord(m[3]))
+    return { exceptPT: { power: Number(m[1]), toughness: Number(m[2]) }, addTypes: ['Creature'], addSubtypes: [m[3]] };
   if ((m = /^it's an? (artifact|creature|enchantment|land) in addition to its other types$/i.exec(t))) {
     return { addTypes: [m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase()] };
   }
@@ -4193,6 +4200,31 @@ const EFFECT_TEMPLATES = [
     re: /^choose new targets for (?:the|that) cop(?:y|ies)\.?$/i,
     build: () => ({ kind: 'copyNewTargets' })
   },
+  // EDHREC cluster 299 — more of what a token copy may be aimed at: a list of
+  // types (Relm's Sketching), a token not of a subtype (City of Death), a
+  // creature token that entered this turn (Octomancer), another attacking
+  // creature, the copy tapped and attacking (Flamerush Rider), and a token
+  // copied twice when it is a Squirrel (Hazel of the Rootbloom).
+  {
+    re: /^create a token that's a copy of target (artifact, creature, or land|non-saga token you control|creature token that entered the battlefield this turn)\.?$/i,
+    build: (m) => {
+      const what = m[1].toLowerCase();
+      return what === 'artifact, creature, or land' ? { kind: 'tokenCopyOfTarget', target: 'artifact or creature or land', amount: 1 }
+        : what.startsWith('non-saga') ? { kind: 'tokenCopyOfTarget', target: 'non-saga token you control', amount: 1 }
+          : { kind: 'tokenCopyOfTarget', target: 'creature token', amount: 1, enteredThisTurn: true };
+    }
+  },
+  {
+    re: /^create a token that's a copy of another target attacking creature and that's tapped and attacking\.?$/i,
+    build: () => ({ kind: 'tokenCopyOfTarget', target: 'another attacking creature', amount: 1, tappedAttacking: true })
+  },
+  { re: /^exile (?:the token|it|that token) at end of combat\.?$/i, build: () => ({ kind: 'lastTokenAtNextEndStep', action: 'exile', endOfCombat: true }) },
+  // EDHREC cluster 299 — "For each creature token you control, create a token
+  // that's a copy of that creature" (Rhys the Redeemed); "For each creature
+  // target player controls, create a token that's a copy of that creature"
+  // (Clone Legion).
+  { re: /^for each creature token you control, create a token that's a copy of that creature\.?$/i, build: () => ({ kind: 'tokenCopyEachToken', creatureOnly: true }) },
+  { re: /^for each creature target player controls, create a token that's a copy of that creature\.?$/i, build: () => ({ kind: 'tokenCopyEachOfPlayer', who: 'target', scope: 'player' }) },
   {
     // 0.8.4 S16 — "Create a token that's a copy of target creature YOU
     // CONTROL" (The Fire Crystal). The filter rides on the atom so specFor
@@ -9083,6 +9115,11 @@ export const parseEffectAtoms = (right) => {
   const wholeText = String(right || '').replace(/\([^)]*\)/g, ' ').trim();
   // EDHREC cluster 237 — the suspect branches (Agrus Kos, Repeat Offender).
   { const branch = suspectBranchOf(wholeText); if (branch) return [branch]; }
+  // EDHREC cluster 299 — Hazel of the Rootbloom: "create a token that's a copy
+  // of target token you control. If that token is a Squirrel, instead create
+  // two tokens that are copies of it."
+  { const twice = wholeText.match(/^create a token that's a copy of target token you control\. if that token is an? ([a-z]+), instead create two tokens that are copies of it\.?$/i);
+    if (twice) return [{ kind: 'tokenCopyOfTarget', target: 'token you control', amount: 1, ifSubtype: { subtype: twice[1][0].toUpperCase() + twice[1].slice(1).toLowerCase(), amount: 2 }, raw: wholeText }]; }
   // EDHREC cluster 213 — "exile target spell. It becomes plotted." (Aven Interrupter).
   if (/^exile target spell\. It becomes plotted\.?$/i.test(wholeText)) return [{ kind: 'exileTarget', target: 'spell', plotted: true, raw: wholeText }];
   // EDHREC cluster 245 — Adipose Offspring: "create a 2/2 white Alien
@@ -11608,7 +11645,9 @@ const classifyClause = (clause, card, index) => {
         // EDHREC cluster 288 — the Equipment payoffs read whole, both branches
         // (Andúril, Narsil Reforged; Andúril, Flame of the West; Blade of the Bloodchief).
         !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].otherwise?.length &&
-          ['cityBlessing','hostLegendary','hostSubtype'].includes(parseEffectAtoms(effectText)[0].condition?.kind))) {
+          ['cityBlessing','hostLegendary','hostSubtype'].includes(parseEffectAtoms(effectText)[0].condition?.kind)) &&
+        // EDHREC cluster 299 — Hazel of the Rootbloom's Squirrel: the copy's count, read whole.
+        !(parseEffectAtoms(effectText).length===1 && parseEffectAtoms(effectText)[0].ifSubtype)) {
       return {
         ...base, kind: 'triggered', costs: [], timing: 'triggered',
         trigger: split ? split.trigger : triggerText,
@@ -14117,7 +14156,9 @@ const targetLabelFor = (filter) => {
 /** Effect kinds that need a target chosen before the spell can resolve. */
 const specFor = (e) => ({
   legal: (card, statics, state) => legalForFilter(e.target)(card, statics) &&
-    (!e.controllerGraveyardCap || withinControllerGraveyard(state, card)),
+    (!e.controllerGraveyardCap || withinControllerGraveyard(state, card)) &&
+    // EDHREC cluster 299 — "that entered the battlefield this turn" (Octomancer).
+    (!e.enteredThisTurn || !state || card?.enteredTurn === turnOrdinal(state)),
   hint: e.controllerGraveyardCap ? `${e.target} with mana value no greater than its controller's graveyard size` : e.target,
   ...(e.controllerGraveyardCap ? {controllerGraveyardCap:true} : {}),
   // 0.6.2 G4 — battlefield unless the filter says "spell", in which case the
@@ -14259,7 +14300,8 @@ const TARGETING_KINDS = {
   // itself uses: the clause must literally say "target".
   // 0.7.1 Q4 — Rite of Replication. The emitter refuses without a targetId and
   // the atom carries its filter, so this behaves exactly like `destroy` above.
-  tokenCopyOfTarget: e => ({...specFor(e),...(e.nonLegendary?{battlefieldIdentity:true}:{})}),
+  // EDHREC cluster 299 — the copy is its controller's wherever the original is.
+  tokenCopyOfTarget: e => ({...specFor(e),copyAnywhere:true,...(e.nonLegendary?{battlefieldIdentity:true}:{})}),
   // 0.8.4 S16 — "This land becomes a copy of target land" (Thespian's Stage),
   // "… target nontoken artifact you control with mana value X" (The Mycosynth
   // Gardens). The emitter refuses without a targetId and reads the target's
@@ -14335,6 +14377,8 @@ const legalForFilter = (filter) => {
   // creature" excludes artifacts and requires a creature. This also keeps
   // "nonland permanent" from requiring the very type it excludes.
   const excludedTypes=[...want.matchAll(/\bnon-?(artifact|creature|enchantment|planeswalker|land|battle)\b/g)].map(m=>m[1]);
+  // EDHREC cluster 299 — a negated subtype ("non-Saga token", City of Death).
+  const excludedSubtypes=[...want.matchAll(/\bnon-([a-z]+)\b/g)].map(m=>m[1]).filter(w=>!['artifact','creature','enchantment','planeswalker','land','battle','token','basic','legendary'].includes(w));
   // 0.8.4 S16 — "nontoken" (The Mycosynth Gardens: "target nontoken artifact
   // you control"). A token is read off the object, not the type line —
   // "Token Artifact — Treasure" contains "artifact" and passed. Narrowing only.
@@ -14395,6 +14439,7 @@ const legalForFilter = (filter) => {
     else if (/\battacking\b/.test(want) && !c?.attacking) return false;
     else if (/\bblocking\b/.test(want) && !c?.blocking) return false;
     if (excludedTypes.some(type=>new RegExp(`\\b${type}\\b`).test(tl))) return false;
+    if (excludedSubtypes.some(type=>new RegExp(`\\b${type}\\b`).test(tl.split('—')[1]||''))) return false;
     // EDHREC cluster 117 — "nonlegendary" (Kiki-Jiki's target).
     if (/\bnonlegendary\b/.test(want) && /\blegendary\b/.test(tl)) return false;
     if (nonbasic && tl.includes('land') && /\bbasic\b/.test(tl)) return false;
@@ -16450,6 +16495,8 @@ const spellTargetSpecOf = (card) => {
     if ((ability.effects || []).some(e => e.kind === 'wipe' && e.targetPlayer)) return { zone: 'players', hint: 'player', legal: () => false, targetPlayerWipe: true };
     // EDHREC cluster 258 — Encircling Fissure aims at the OPPONENT whose creatures it silences.
     if ((ability.effects || []).some(e => e.kind === 'combatShield' && e.targetPlayer)) return { zone: 'players', hint: 'opponent', opponentOnly: true, legal: () => false };
+    // EDHREC cluster 299 — Clone Legion copies the creatures of the PLAYER it targets.
+    if ((ability.effects || []).some(e => e.kind === 'tokenCopyEachOfPlayer' && e.who === 'target')) return { zone: 'players', hint: 'player whose creatures are copied', legal: () => false };
     // Round-3 game (2026-09-18) — "Target player draws two cards and loses 2
     // life" (Sign in Blood) aims at a PLAYER: without this arm the seat id a
     // model seat named was checked as a permanent, found nowhere, and the
@@ -16925,6 +16972,8 @@ const damageSourceSnapshot = (sourceCard) => sourceCard
 // tokenCopyOfHost's exceptPT does.
 const COPY_LETTER_WORDS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
 const applyCopyExceptions = (spec, e, source) => {
+  // EDHREC cluster 299 — Heat Shimmer's "At the beginning of the end step, exile this token."
+  if (e.atNextEndStep) spec.atNextEndStep = e.atNextEndStep;
   if (e.exceptKeywords?.length) {
     const add = e.exceptKeywords.map(k => k.charAt(0).toUpperCase() + k.slice(1)).join(', ');
     spec.rulesText = [String(spec.rulesText || '').trim(), add].filter(Boolean).join('\n');
@@ -19614,10 +19663,27 @@ export const toMutations = (ability, ctx = {}) => {
         const target = allOf(state, 'Battlefield')
           .find(c => c.instanceId === targetId);
         if (!target) break;
-        const amount = (ctx.sourceCard?.isKicked && e.kickedAmount) ? e.kickedAmount : (e.amount || 1);
+        // EDHREC cluster 299 — "that entered the battlefield this turn" (Octomancer), as it resolves.
+        if (e.enteredThisTurn && target.enteredTurn !== turnOrdinal(state)) break;
+        // EDHREC cluster 299 — "If that token is a Squirrel, instead create two" (Hazel).
+        const twice = e.ifSubtype && new RegExp(`\\b${e.ifSubtype.subtype}\\b`, 'i').test(String(effectiveTypeLine(target, computeStatics(state)).split('—')[1] || ''));
+        const amount = (ctx.sourceCard?.isKicked && e.kickedAmount) ? e.kickedAmount : twice ? e.ifSubtype.amount : (e.amount || 1);
         const spec = tokenCopySpec(target, { controller, amount });
         if (!spec) break;
+        // EDHREC cluster 299 — Flamerush Rider's copy "that's tapped and attacking".
+        if (e.tappedAttacking) { spec.tapped = true; spec.attacking = true; }
         out.push(applyCopyExceptions(spec, e, target));
+        break;
+      }
+      // EDHREC cluster 299 — Clone Legion: a copy of each creature the target player controls.
+      case 'tokenCopyEachOfPlayer': {
+        if (!state) break;
+        const seats = liveSeats(state).includes(targetId) ? [targetId] : seatsFor(e, e, 'wipe');
+        if (!seats) break;
+        const statics = computeStatics(state);
+        const tokens = seats.flatMap(seat => (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, statics))))
+          .map(c => tokenCopySpec(c, { controller, amount: 1 })).filter(Boolean);
+        if (tokens.length) out.push({ type: 'CREATE_TOKEN_BATCH', tokens });
         break;
       }
       // 0.8.4 S16 — "This land becomes a copy of target land, except it has
@@ -19685,10 +19751,14 @@ export const toMutations = (ability, ctx = {}) => {
         // EDHREC cluster 154 — a mint sized late (Urabrask's Forge's X/1
         // after its oil counter) rides a COUNT_SIZED wrapper: its parts are
         // the mints stamped.
+        // EDHREC cluster 299 — or at end of combat (Flamerush Rider's copy):
+        // the delayed trigger myriad's tokens use, this turn's combat only.
+        const mark = m => { if (e.endOfCombat) m.delayedDeparture = { action: e.action, at: 'endCombat', turn: turnOrdinal(state), group: true, sourceName: sourceCard?.name || 'Token' };
+          else m.atNextEndStep = e.action; };
         const stamp = m => {
-          if (m?.type === 'CREATE_TOKEN' || m?.type === 'POPULATE') { m.atNextEndStep = e.action; return true; }
+          if (m?.type === 'CREATE_TOKEN' || m?.type === 'POPULATE') { mark(m); return true; }
           const minted = m?.type === 'COUNT_SIZED' ? (m.parts || []).filter(p => p.mutation?.type === 'CREATE_TOKEN') : [];
-          minted.forEach(p => { p.mutation.atNextEndStep = e.action; });
+          minted.forEach(p => mark(p.mutation));
           return minted.length > 0;
         };
         let i = out.length - 1;
@@ -19829,6 +19899,8 @@ export const toMutations = (ability, ctx = {}) => {
         const chosen = e.chosenType ? String(sourceCard?.chosenType || '').toLowerCase() : null;
         if (e.chosenType && !chosen) break;
         const tokens=field.filter(c=>c.isToken&&!c.phasedOut&&(!e.enteredThisTurn||c.enteredTurn===ord)&&
+          // EDHREC cluster 299 — "for each creature token you control" (Rhys).
+          (!e.creatureOnly||/\bcreature\b/i.test(effectiveTypeLine(c,ctx.state?computeStatics(ctx.state):null)))&&
           (!chosen||creatureTypeNames(c).map(t=>String(t).toLowerCase()).includes(chosen)))
           .map(token=>tokenCopySpec(token,{controller,amount:1})).filter(Boolean);
         if(tokens.length)out.push({type:'CREATE_TOKEN_BATCH',tokens});

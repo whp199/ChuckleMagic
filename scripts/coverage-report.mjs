@@ -109,6 +109,12 @@ const probeStateFor = (ability, baseState, source = null) => {
   if ((ability?.effects || []).some(e => e.kind === 'damageEachPlayerNonbasics')) baseState = {
     ...baseState, aiBattlefield: [...baseState.aiBattlefield, { instanceId: 'probe_nonbasic', name: 'Probe Tower', typeLine: 'Land', tapped: false }]
   };
+  // EDHREC cluster 299 — a copy of "target creature token that entered the
+  // battlefield this turn" (Octomancer) is aimed at one: the target is a
+  // token that entered this turn, as the game's target would be.
+  if ((ability?.effects || []).some(e => e.kind === 'tokenCopyOfTarget' && e.enteredThisTurn)) baseState = {
+    ...baseState, aiBattlefield: baseState.aiBattlefield.map(c => c.instanceId === PROBE_TARGET ? { ...c, isToken: true, enteredTurn: 2 } : c)
+  };
   // EDHREC cluster 172 — and "Tap enchanted creature" (Freed from the Real),
   // on the creature the Aura is on.
   // EDHREC cluster 251 — and "Exile enchanted creature" (Cooped Up).

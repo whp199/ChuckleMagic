@@ -3612,7 +3612,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
       // target if it were cast as a spell, which is a different question.
       // 0.8.5 S19 — with the statics map: a spec may carry a power cap
       // ("with power 3 or less"), read as the creature is now.
-      if (targeting.spec && !targeting.spec.legal(targetCard, targetStatics)) {
+      // EDHREC cluster 299 — and the game, for a filter that reads the turn
+      // ("that entered the battlefield this turn", Octomancer).
+      if (targeting.spec && !targeting.spec.legal(targetCard, targetStatics, gameStateRef.current || gameState)) {
         notifyRule(`"${targetCard.name}" isn't a legal target — that ability targets ${targeting.spec.hint}.`);
         return;
       }

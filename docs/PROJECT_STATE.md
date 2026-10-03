@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.63.0: cluster 299 — token copies of targets
+(2026-10-03).** [The milestone](milestones/edhrec-token-copies-299.md): nine
+token copies of targets: Heat Shimmer, Relm's Sketching, City of Death,
+Octomancer, Urza, Prince of Kroog, Flamerush Rider, Hazel of the Rootbloom,
+Rhys the Redeemed and Clone Legion; an engine seat aims a copy trigger at the
+most valuable legal permanent on any side, and Flamerush Rider's copy leaves
+by the delayed end-of-combat trigger myriad uses. Top 3,000 unchanged; top
+5,000 4,104 → 4,109 and 8,296 → 8,309. 14,851 passing tests plus one expected
+failure across 856 files; the browser drive and a four-seat Practice game (213
+seconds) pass with zero stalls or validator refusals; coverage has no
+regressions. Next: 300 (token copies for the turn).
+
 **Release 0.63.0 — Reflexes and Radiation (2026-10-03).** [The release
 notes](milestones/reflexes-and-radiation-0630.md): clusters 294 (reflexive
 triggers after a sacrifice or a discard), 295 (discard batches and the next

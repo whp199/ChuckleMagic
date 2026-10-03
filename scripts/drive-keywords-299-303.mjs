@@ -1,0 +1,68 @@
+// The top-5,000 dead rows through the table (EDHREC clusters 299–303).
+import assert from 'node:assert/strict';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { openTable } from './lib/table-drive.mjs';
+const OUT = process.env.DRIVE_OUT || 'output/cluster299';
+await mkdir(OUT, { recursive: true });
+const t = await openTable({ scenario: 'keywords-299-303', fixtures: ['edhrec-token-copies-299'] });
+const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
+// Passes priority (and steps on) for the human until `condition` holds.
+const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
+const copiesOf = (s, seat, name) => s[seat + 'Battlefield'].filter(c => c.isToken && c.name === name);
+const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
+const option = async re => { await button(re); await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve'); await button('/^Resolve [(]1/'); };
+try {
+  await t.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  let s;
+
+  // 299a — Clone Legion: the human targets AI2 and gets a token copy of each
+  // of AI2's creatures.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Clone Legion'], battlefield: [], mana: { U: 2, C: 7 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai2: { ...t.base.ai2, battlefield: ['Hill Giant', 'Grizzly Bears'] } });
+  await t.act("cast('Clone Legion')");
+  await t.aimAt('AI2', 'ai2', 2);
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.isToken&&c.name==='Grizzly Bears')`, 'the copies');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(copiesOf(s, 'player', 'Hill Giant').length, 1, 'a Hill Giant copy');
+  assert.equal(copiesOf(s, 'player', 'Grizzly Bears').length, 1, 'a Grizzly Bears copy');
+  assert.equal(s.ai2Battlefield.length, 2, "AI2's creatures stay");
+  await shot('299-clone-legion');
+  console.log("PASS 299a: Clone Legion — the human targets AI2 and gets a token copy of its Hill Giant and Grizzly Bears.");
+
+  // 299b — Hazel of the Rootbloom at the human's end step: the human aims the
+  // trigger at the Squirrel Mob token, and two copies of it are created.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Hazel of the Rootbloom', { name: 'Squirrel Mob', isToken: true }, { name: 'Grizzly Bears', isToken: true }], library: Array(8).fill('Plains') },
+    { phase: 'main2' });
+  await walk(`p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||!!s.pendingZoneTarget`, 'the Hazel target', 30000);
+  await shot('299-hazel-target');
+  await t.aimAt('Squirrel Mob', 'player');
+  await t.progress(`!s.stack.length&&!p&&s.playerBattlefield.filter(c=>c.isToken&&c.name==='Squirrel Mob').length===3`, 'the two copies');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(copiesOf(s, 'player', 'Grizzly Bears').length, 1, 'the Bears token is not copied');
+  console.log("PASS 299b: Hazel of the Rootbloom — at the human's end step the trigger copies the Squirrel Mob token twice.");
+
+  // 299c — Flamerush Rider: the human attacks with it and the Hill Giant; the
+  // trigger copies the Giant tapped and attacking, the human names the AI as
+  // its defender, and the copy is exiled at end of combat.
+  await t.act('holdAi(true)');
+  await t.load({ hand: [], battlefield: ['Flamerush Rider', 'Hill Giant'], library: Array(8).fill('Plains') }, { phase: 'declareAttackers' });
+  await t.act("attack('Flamerush Rider','Hill Giant','ai')");
+  await walk(`p?.kind==='zoneTarget'||p?.kind==='targeting'||!!window.__chuckleFlags?.targeting||!!s.pendingZoneTarget`, 'the Rider target', 30000);
+  await t.aimAt('Hill Giant', 'player');
+  await t.progress(`s.pendingAsEntersChoice?.kind==='attackingDefender'`, 'whom the copy attacks');
+  await shot('299-rider-defender');
+  await option('/^Chandra$/');
+  await t.progress(`!s.pendingAsEntersChoice&&s.playerBattlefield.some(c=>c.isToken&&c.name==='Hill Giant')`, 'the copy');
+  s = await t.raw();
+  const copy = copiesOf(s, 'player', 'Hill Giant')[0];
+  assert.ok(copy.tapped && copy.attacking && copy.attackingPlayer === 'ai', 'tapped and attacking the AI');
+  await t.act('holdAi(false)');
+  await walk(`s.currentPhase==='main2'&&!s.stack.length`, 'combat over', 45000);
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(copiesOf(s, 'player', 'Hill Giant').length, 0, 'the copy is gone');
+  assert.equal(s.aiLife, 31, 'nine to the AI: the Rider, the Giant and its copy');
+  assert.ok(s.logHistory.some(l => /exiles 1 token\(s\) created by "Flamerush Rider"/.test(l)), 'exiled at end of combat');
+  console.log("PASS 299c: Flamerush Rider — the human's attack copies the Hill Giant tapped and attacking, and the copy is exiled at end of combat.");
+} catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }

@@ -3710,7 +3710,18 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
           if (/\bplaneswalker\b/i.test(effectiveTypeLine(c, trigStatics))) return (Number(c.counters?.loyalty ?? c.loyalty) || 0) <= dmgAmount;
           return (Number(effectiveStats(state, c).toughness) || 0) - (Number(c.damageMarked) || 0) <= dmgAmount;
         };
-        for (const pickSide of pickSides) {
+        // EDHREC cluster 299 — a token copy is its controller's wherever the
+        // original is (Octomancer copies the Octopus it gifted): the most
+        // valuable legal permanent on any side, one copied twice (Hazel of the
+        // Rootbloom's Squirrel) counted twice.
+        if (spec.copyAnywhere) {
+          const twice = (targetedAbility.effects || []).find(e => e.ifSubtype)?.ifSubtype;
+          const worth = c => { const st = effectiveStats(state, c);
+            return (twice && new RegExp(`\\b${twice.subtype}\\b`, 'i').test(String(effectiveTypeLine(c, trigStatics).split('—')[1] || '')) ? twice.amount : 1) *
+              (spellManaValue({ ...c, xValue: 0 }) * 2 + (Number(st.power) || 0) + (Number(st.toughness) || 0)); };
+          targetId = [...legalTargetsForSpec(state, spec, original, controller)].sort((a, b) => worth(b) - worth(a))[0]?.instanceId || null;
+        }
+        for (const pickSide of spec.copyAnywhere ? [] : pickSides) {
           const pickField = state[zoneKey(pickSide, 'Battlefield')] || [];
           const legal = pickField.filter(c => spec.legal(c, trigStatics) && canTarget(original, controller, c, pickSide, trigStatics));
           // EDHREC cluster 146 — an ability that may double its target's
