@@ -55,9 +55,15 @@ const findBounds = (atom, legal) => {
 };
 
 /** The engine searcher: its costliest legal cards, distinct names when printed. */
+// EDHREC cluster 314 — lands (Flare of Cultivation's two basics) take
+// different names first, as Cultivate's searcher does.
+const isLand = c => /\bland\b/i.test(c.typeLine || '');
 const aiFinds = (legal, atom, max) => {
   const out = [];
-  for (const c of [...legal].sort(byCost)) {
+  const sorted = [...legal].sort(byCost);
+  const firsts = sorted.filter((c, i) => sorted.findIndex(o => o.name === c.name) === i);
+  const order = legal.length && legal.every(isLand) ? [...firsts, ...sorted.filter(c => !firsts.includes(c))] : sorted;
+  for (const c of order) {
     if (out.length >= max) break;
     if (atom.differentNames && out.some(o => o.name === c.name)) continue;
     out.push(c);

@@ -96,7 +96,7 @@ import {resolveExploit} from './exploit';
 import {resolveOpponentSequence} from './opponentSequence';
 import {resolveRevealEntry} from './revealEntry';
 import {completeLibraryEntry, shouldDeferLibraryEntry, finishSearchSpell} from './libraryEntry';
-import {policySearchPicks, policySearchMutation} from './searchPolicy';
+import {policySearchPicks, policySearchMutation, searchPlacementOf} from './searchPolicy';
 import {auraEntryPlan} from './auraEntry';
 import {resolveImprint} from './imprintResolution';
 import {linkedControlShape} from './linkedControl';
@@ -126,6 +126,7 @@ import { solePutFromHandShape, drawThenPutShape, drawThenPutOneShape } from './a
 import { putCandidates, putRidersOf, aiPutPick, handPutWalkShape } from './handPuts';
 import { resolveHandPutWalk } from './handPutWalk';
 import { resolveSplitSearch } from './splitSearch';
+import { staticConditionHolds } from './staticConditions';
 import { soleOpponentReanimate } from './opponentReanimationShape';
 import { resolveOpponentReanimate } from './opponentReanimation';
 import { tokenCopySpec, addTypesToLine, graveyardTokenCopySpec } from './tokens';
@@ -280,7 +281,7 @@ import {
   seatsOf, liveSeats, isEliminated, seatIsHuman, seatIsAi, zoneKey, allOf, findPermanent, seatOfPermanent,
   labelFor, asSeat, isSeatId, opponentsOf, apnapOrder, defaultDefender, seatPersonaId, staleAnswerReason
 } from './seats';
-import { computeStatics, effectiveStats, countMatching } from './statics';
+import { computeStatics, effectiveStats, countMatching, evaluateCount } from './statics';
 import { windowExpiry, turnOrdinal,endStepKeyOf } from './phases';
 // Wave-3 3E — "the opponent" is a SET (`opponentsOf`), a CHOICE (`chooseOpponent`
 // for an AI controller, a `choosePlayer` request parked in `pendingPlayerChoice`
@@ -344,7 +345,10 @@ const humanSearchRequest = ({ spec, seat, controller, sourceName, ctx, state, pr
   ...((spec.zones || []).includes('graveyard') ? { alsoGraveyard: true } : {}),
   slotConfig: [{
     id: spec.destination,
-    label: SEARCH_SLOT_LABELS[spec.destination] || 'Chosen',
+    label: spec.landDestination ? `${SEARCH_SLOT_LABELS[spec.destination] || 'Chosen'} (a land onto the battlefield${spec.landTapped ? ' tapped' : ''})` : SEARCH_SLOT_LABELS[spec.destination] || 'Chosen',
+    // EDHREC cluster 314 — Archdruid's Charm: a land find is moved to the
+    // battlefield as the search completes (searchPolicy.js routeLandFinds).
+    ...(spec.landDestination ? { landTo: spec.landDestination } : {}),
     // The slot's size: "any number" is every legal card in the library
     // (at least one slot, so an empty search still opens honestly).
     count: spec.amount === 'any'
@@ -1559,7 +1563,9 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
 
   for (const pick of picks) {
     if (spec.reveal) logs.push(`${Z.label} reveals "${pick.name}" from their library.`);
-    if (spec.destination === 'battlefield') {
+    // EDHREC cluster 314 — a land find may have a destination of its own.
+    const placed = searchPlacementOf(spec, pick);
+    if (placed.destination === 'battlefield') {
       // 6A (found by the wave-6 pod probe, a pre-existing defect) — the
       // entry funnel gets the lines so far HANDED OFF (`logs.splice`, the
       // pattern every mutations.js site uses), not a state still carrying
@@ -1571,18 +1577,18 @@ const resolveAiSearch = (state, item, spec, ctx = {}, searcher = 'ai') => {
       // back RELABELLED through `chairUpdate`. Pinned in
       // `__tests__/ai-search-log.test.js`; no deterministic scenario
       // reaches this rung, so the seven baseline logs are unchanged.
-      updated = enterBattlefield({ ...updated, logHistory: logs.splice(0, logs.length) }, pick, searcher, ctx, { tapped: spec.tapped, summoningSickness: true,
+      updated = enterBattlefield({ ...updated, logHistory: logs.splice(0, logs.length) }, pick, searcher, ctx, { tapped: placed.tapped, summoningSickness: true,
         ...(spec.entryCounters ? { entryCounters: spec.entryCounters } : {}) });
       logs.push(...(updated.logHistory || []));
       updated = { ...updated, logHistory: [] };
-      logs.push(`${Z.label} searches their library and puts "${pick.name}" onto the battlefield${spec.tapped ? ' tapped' : ''}.`);
-    } else if (spec.destination === 'hand') {
+      logs.push(`${Z.label} searches their library and puts "${pick.name}" onto the battlefield${placed.tapped ? ' tapped' : ''}.`);
+    } else if (placed.destination === 'hand') {
       updated[Z.hand] = [...(updated[Z.hand] || []), pick];
       logs.push(`${Z.label} searches their library and puts a card into their hand.`);
-    } else if (spec.destination === 'top') {
+    } else if (placed.destination === 'top') {
       updated[Z.library] = [pick, ...updated[Z.library]];
       logs.push(`${Z.label} searches their library and puts a card on top.`);
-    } else if (spec.destination === 'graveyard') {
+    } else if (placed.destination === 'graveyard') {
       updated[Z.graveyard] = [...(updated[Z.graveyard] || []), pick];
       logs.push(`${Z.label} searches their library and puts "${pick.name}" into their graveyard.`);
     }
@@ -2679,7 +2685,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
     return resolveDrawThenPut(state, item, drawPut, ctx);
   // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
   const splitSearch = soleSplitSearch(zoneAbility);
-  if (splitSearch && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) return resolveSplitSearch(state, item, splitSearch, ctx);
+  // EDHREC cluster 314 — Cultivate's own text keeps its registry entry
+  // (effects.js 'ramp-search'); the template serves the same split under
+  // other names (Flare of Cultivation, Navigation Orb).
+  if (splitSearch && !(splitSearch.cultivate && matchEffect(card)) && (card.isAbility || card.isTrigger || (isRealCard && compiledSpellEffects(card).length === 1))) return resolveSplitSearch(state, item, splitSearch, ctx);
   // EDHREC cluster 150 — several cards, or several putters (Ghalta, Wrenn and
   // Seven, Ugin's −10, Tempting Wurm, Hunted Wumpus): engine/handPutWalk.js.
   const handPutWalk = handPutWalkShape(zoneAbility);
@@ -7184,6 +7193,9 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
         // overloaded text (Winds of Abandon), as the generic spell rung does.
         : (!card.isAbility && !card.isTrigger ? (card.isOverloaded ? (overloadEffects(card) || []) : compiledSpellEffects(card)) : []);
     let spec = soleSearchSpec(searchAbilities);
+    // EDHREC cluster 314 — Demonic Counsel's delirium: the search printed as
+    // "instead" replaces this one when its condition holds as it resolves.
+    if (spec?.insteadIf) spec = staticConditionHolds(spec.insteadIf.condition, state, controller) ? { ...spec, ...spec.insteadIf.spec, insteadIf: undefined } : spec;
     // EDHREC cluster 140 — "mana value equal to 1 plus the sacrificed
     // creature's mana value" (Birthing Pod, Neoform, Oswald): exact, off the
     // one paid record; no record is no search.
@@ -7192,6 +7204,10 @@ export const resolveScriptedItem = (state, item, rawCtx = {}) => {
       if (spec.filter.mvFromSacrifice == null || paid?.length !== 1 || !Number.isFinite(mv)) return {handled:false};
       spec = {...spec,filter:{...spec.filter,mvExact:Math.max(0,mv + spec.filter.mvFromSacrifice)}};
     }
+    // EDHREC cluster 314 — a cap counted as it resolves (Beseech the Queen's
+    // lands, Grim Servant's devotion to black).
+    if (spec?.filter?.mvMaxCount) spec = { ...spec, filter: { ...spec.filter, mvMaxCount: undefined,
+      mvMax: Math.max(0, Number(evaluateCount(spec.filter.mvMaxCount, state, controller, { statics: computeStatics(state) })) || 0) } };
     if (spec?.filter?.mvMax === 'X') {
       const paid = item.costPaid?.sacrificed;
       if (spec.filter.mvFromSacrifice != null && (paid?.length !== 1 || !Number.isFinite(paid[0].manaValue))) return {handled:false};

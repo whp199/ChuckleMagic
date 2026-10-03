@@ -6299,7 +6299,9 @@ const TUTOR_SUBTYPES = [
   'cat', 'dog', 'bird', 'rat', 'squirrel', 'insect', 'spider', 'snake',
   'serpent', 'kraken', 'saga', 'gate',
   // EDHREC cluster 107 — The World Tree's "any number of God cards".
-  'god'
+  'god',
+  // EDHREC cluster 314 — From Beyond's "an Eldrazi card".
+  'eldrazi'
 ];
 
 /**
@@ -6323,7 +6325,8 @@ export const parseSearchFilter = (phrase) => {
     .replace(/^(?:up to that many|up to \w+|any number of|a|an|one|two|three)\b\s*/, '')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!t) return { any: true };
+  // EDHREC cluster 314 — "any card" (Demonic Counsel's delirium) is "a card".
+  if (!t || t === 'any') return { any: true };
   if(t==='noncreature, nonland')return {excludedTypes:['creature','land']};
   const colored = t.match(/^(white|blue|black|red|green|colorless) (.+)$/);
   if (colored) { const rest = parseSearchFilter(colored[2]); return rest ? {...rest, color:colored[1]} : null; }
@@ -6338,6 +6341,11 @@ export const parseSearchFilter = (phrase) => {
   if (/\blegendary\b/.test(t)) {
     const rest = parseSearchFilter(t.replace(/\blegendary\b/g, '').replace(/\s+/g, ' ').trim());
     return rest ? { ...rest, legendary: true } : null;
+  }
+  // EDHREC cluster 314 — and "snow" (Into the North's "a snow land card").
+  if (/\bsnow\b/.test(t)) {
+    const rest = parseSearchFilter(t.replace(/\bsnow\b/g, '').replace(/\s+/g, ' ').trim());
+    return rest && !rest.any ? { ...rest, snow: true } : null;
   }
 
   // EDHREC — "a land card with a basic land type" (Boseiju): any land whose
@@ -6452,10 +6460,16 @@ function parseSearchSpec(filterPhrase, sentence) {
     if (paidExact) { filter.mvExact = 'X'; filter.mvFromSacrifice = toCount(paidExact[1]); }
     // EDHREC cluster 128 — "with mana value 7 or greater" (Conduit of Ruin).
     const minimum = valueRestriction[1].trim().match(/^(\d+) or greater$/);
-    if (!maximum&&!exact&&!minimum&&!paidExact) return null;
+    // EDHREC cluster 314 — a cap counted off the board as the search
+    // resolves: "less than or equal to the number of lands you control"
+    // (Beseech the Queen), "… to your devotion to black" (Grim Servant).
+    const countedCap = valueRestriction[1].trim().match(/^less than or equal to (?:the number of )?(.+)$/);
+    const capCount = countedCap ? parseCountPhrase(countedCap[1]) : null;
+    if (!maximum&&!exact&&!minimum&&!paidExact&&!capCount) return null;
     if(paidExact)filter.mvExact='X';
     else if(exact)filter.mvExact=Number(exact[1]);
     else if(minimum)filter.mvMin=Number(minimum[1]);
+    else if(capCount)filter.mvMaxCount=capCount;
     else filter.mvMax = maximum[1] === 'x' ? 'X' : Number(maximum[1]);
     const paid = s.match(/where x is (\d+) plus the sacrificed creature['’]s mana value/);
     if (paid) filter.mvFromSacrifice = Number(paid[1]);
@@ -6482,10 +6496,13 @@ function parseSearchSpec(filterPhrase, sentence) {
   // searchSelectionLegal, which both seats' picks consult.
   const total = s.match(/\bcards? with total mana value (\d+) or less\b/);
   if (total) filter.totalMvMax = Number(total[1]);
-  if (/\bcards? with (?!mana value |converted mana cost |mana cost |a basic land type\b|(?:power|toughness) \d+ or (?:less|greater)\b|total mana value \d+ or less\b)/.test(s)) return null;
+  // EDHREC cluster 314 — "up to two creature cards with different names"
+  // (Shared Summons): a cross-card rule searchSelectionLegal enforces.
+  if (/\bcards? with different names\b/.test(s)) filter.distinctNames = true;
+  if (/\bcards? with (?!mana value |converted mana cost |mana cost |a basic land type\b|(?:power|toughness) \d+ or (?:less|greater)\b|total mana value \d+ or less\b|different names\b)/.test(s)) return null;
   // EDHREC cluster 134 — an either-of filter ("a historic card") returns
   // before any cap in matchesSearchFilter: a cap beside it would be dropped.
-  if (Array.isArray(filter.anyOf) && ['mvExact','mvMin','mvMax','manaCosts','basicLandType','powerMax','powerMin','toughnessMax','toughnessMin','totalMvMax'].some(k => filter[k] !== undefined)) return null;
+  if (Array.isArray(filter.anyOf) && ['mvExact','mvMin','mvMax','mvMaxCount','manaCosts','basicLandType','powerMax','powerMin','toughnessMax','toughnessMin','totalMvMax'].some(k => filter[k] !== undefined)) return null;
   }
 
   // 0.6.0 E4 — "up to N" cards to ONE destination is expressible (Buried
@@ -6816,6 +6833,7 @@ export const matchesSearchFilter = (card, filter, statics=null) => {
   if (filter?.mvMin != null && Number(card?.cmc ?? card?.manaValue ?? 0) < filter.mvMin) return false;
   if (filter?.legendary && !/\blegendary\b/i.test(effectiveTypeLine(card, statics))) return false;
   if (filter?.nonlegendary && /\blegendary\b/i.test(effectiveTypeLine(card, statics))) return false;
+  if (filter?.snow && !/\bsnow\b/i.test(effectiveTypeLine(card, statics))) return false;
   // EDHREC cluster 119 — the printed-stat caps ("a creature card with power 2 or less").
   const printedStat = v => /\*/.test(String(v ?? '')) ? 0 : Number(v) || 0;
   if (filter?.powerMax != null && printedStat(card?.power) > filter.powerMax) return false;
@@ -6898,7 +6916,11 @@ export const soleSearchSpec = (abilities) => {
   const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell','scheduleUpkeepPayment','massPump','passControlToOpponent'].includes(e.kind) ||
     (e.kind === 'conditional' && e.condition?.kind === 'graveyardCount' && (e.then || []).length > 0 && e.then.every(x => x.kind === 'mana' && x.produces && !x.variable)));
   if (afterSearchEffects.some(e => all.indexOf(e) < all.indexOf(searches[0]))) return null;
-  const others = all.filter(e => e.kind !== 'search' && e.kind !== 'shuffle' && !afterSearchEffects.includes(e));
+  // EDHREC cluster 314 — a search that replaces this one when its condition
+  // holds (Demonic Counsel's delirium), printed after it.
+  const insteads = all.filter(e => e.kind === 'searchInstead');
+  if (insteads.length > 1 || insteads.some(e => all.indexOf(e) < all.indexOf(searches[0]))) return null;
+  const others = all.filter(e => e.kind !== 'search' && e.kind !== 'shuffle' && e.kind !== 'searchInstead' && !afterSearchEffects.includes(e));
   // EDHREC cluster 139 — a mass exile is a rider only of the per-seat search
   // it sizes (Winds of Abandon overloaded, Settle the Wreckage).
   if (others.some(e => !SERVICEABLE_SEARCH_RIDERS.has(e.kind) && !(e.kind === 'wipe' && e.exile && searches[0].who === 'casualtyControllers'))) return null;
@@ -6910,7 +6932,8 @@ export const soleSearchSpec = (abilities) => {
     .filter(e => e.kind === 'life')
     .reduce((n, e) => n + Math.abs(e.amount), 0);
   const riderEffects = others.filter(e => e.kind !== 'life');
-  return { ...searches[0], lifeCost, riderEffects, ...(afterSearchEffects.length ? {afterSearchEffects} : {}) };
+  return { ...searches[0], lifeCost, riderEffects, ...(afterSearchEffects.length ? {afterSearchEffects} : {}),
+    ...(insteads.length ? { insteadIf: { condition: insteads[0].condition, spec: insteads[0].spec } } : {}) };
 };
 
 // 0.4.3 Z3 — riders the REORDER rung services itself, applied AFTER the order
@@ -9249,6 +9272,14 @@ const splitSearchAtomOf = (text) => {
   const lands = /^search your library for up to (two|three) basic land cards and reveal them\. Put (one|two) of them onto the battlefield tapped and the other into your hand, then shuffle\.?$/i.exec(t);
   if (lands && toCount(lands[2]) === toCount(lands[1]) - 1) return { kind: 'splitSearch', count: toCount(lands[1]), upTo: true, filter: { types: ['land'], basicOnly: true }, reveal: true,
     chooser: 'you', chosenCount: toCount(lands[2]), chosenTo: 'battlefield', chosenTapped: true, restTo: 'hand', raw: t };
+  // EDHREC cluster 314 — Cultivate's split under other names: Flare of
+  // Cultivation, Claim Territory's "basic Forest cards" and Navigation Orb's
+  // "basic land cards and/or Gate cards".
+  const cultivate = /^search your library for up to two (basic land cards(?: and\/or gate cards)?|basic (forest|island|swamp|mountain|plains) cards), reveal (?:those cards|them), put one onto the battlefield tapped and the other into your hand, then shuffle\.?$/i.exec(t);
+  if (cultivate) return { kind: 'splitSearch', count: 2, upTo: true, reveal: true,
+    filter: cultivate[2] ? { types: ['land'], basicOnly: true, subtypes: [cultivate[2].toLowerCase()] }
+      : /gate/i.test(cultivate[1]) ? { anyOf: [{ types: ['land'], basicOnly: true }, { subtypes: ['gate'] }] } : { types: ['land'], basicOnly: true },
+    chooser: 'you', chosenCount: 1, chosenTo: 'battlefield', chosenTapped: true, restTo: 'hand', cultivate: true, raw: t };
   const oriq = /^search your library for a card, put it into your graveyard, then shuffle\. If it's an instant or sorcery card, put a \+1\/\+1 counter on this creature\.?$/i.exec(t);
   if (oriq) return { kind: 'splitSearch', count: 1, upTo: false, filter: { any: true }, reveal: false, chooser: null,
     restTo: 'graveyard', foundRider: { types: ['instant', 'sorcery'], counterType: '+1/+1' }, raw: t };
@@ -9790,6 +9821,20 @@ export const parseEffectAtoms = (right) => {
       {kind:'putFromHand',types:['permanent'],tapped:false,count:toCount(uginTen[3]),optional:true,raw:wholeText}];
   // EDHREC cluster 151 — the split searches (engine/splitSearch.js).
   const splitSearch=splitSearchAtomOf(wholeText);if(splitSearch)return [splitSearch];
+  // EDHREC cluster 314 — Archdruid's Charm: "Search your library for a
+  // creature or land card and reveal it. Put it onto the battlefield tapped if
+  // it's a land card. Otherwise, put it into your hand. Then shuffle." One
+  // search; a land find has a destination of its own.
+  { const charm = /^search your library for an? ([a-z ]+?) card and reveal it\. put it onto the battlefield tapped if it['’]s a land card\. otherwise, put it into your hand\. then shuffle\.?$/i.exec(wholeText);
+    const filter = charm ? parseSearchFilter(charm[1]) : null;
+    if (filter) return [{ kind: 'search', filter, destination: 'hand', tapped: false, landDestination: 'battlefield', landTapped: true, reveal: true, amount: 1, raw: wholeText }]; }
+  // EDHREC cluster 314 — Demonic Counsel's delirium: "If there are four or
+  // more card types among cards in your graveyard, instead search your
+  // library for any card, …" — a search that replaces the card's other one
+  // when the condition holds as it resolves (soleSearchSpec folds it in).
+  { const instead = /^(?:delirium\s*[—–-]\s*)?if there are (four|five|\d+) or more card types among cards in your graveyard, instead (search your library for (.+?)\s+cards?\b.*)$/i.exec(wholeText);
+    const spec = instead ? parseSearchSpec(instead[3].trim(), instead[2]) : null;
+    if (spec) return [{ kind: 'searchInstead', condition: { kind: 'graveyardCardTypes', min: toCount(instead[1]) }, spec, raw: wholeText }]; }
   // EDHREC cluster 152 — Insurrection: every creature untapped, taken until
   // end of turn and hasty (the caster's own untapped and hasty too).
   if(/^untap all creatures and gain control of them until end of turn\. They gain haste until end of turn\.?$/i.test(wholeText))
@@ -11103,6 +11148,9 @@ const activationConditionBody = (text) => {
     if (spent && Number.isFinite(toCount(spent[1]))) return { kind: 'energySpentAtLeast', min: toCount(spent[1]) }; }
   if (/^an opponent controls more lands than you$/i.test(t)) return { kind: 'opponentMoreLands' };
   if (/^a creature died this turn$/i.test(t)) return { kind: 'creatureDiedThisTurn' };
+  // EDHREC cluster 314 — Lagomos, Hand of Hatred: "five or more creatures died this turn".
+  { const died = t.match(new RegExp(`^${COUNT_RE} or more creatures died this turn$`, 'i'));
+    if (died && Number.isFinite(toCount(died[1]))) return { kind: 'creaturesDiedAtLeast', min: toCount(died[1]) }; }
   // EDHREC cluster 250 — Skarrgan Firebird's return (the turn's damage ledger).
   if (/^an opponent was dealt damage this turn$/i.test(t)) return { kind: 'opponentDamagedThisTurn' };
   if (/^(?:this creature|it) is attacking$/i.test(t)) return { kind: 'sourceAttacking' };
@@ -11635,7 +11683,10 @@ const classifyClause = (clause, card, index) => {
   // 0.8.2 S14 — the Phyrexian reminder printed as rules text ("{U/P} can be
   // paid with either {U} or 2 life", Gitaxian Probe): a fact about paying
   // the cost, served by the solver, not an effect of the spell.
-  if (/^\{[WUBRG]\/P\} can be paid with either \{[WUBRG]\} or 2 life\.?$/i.test(clause)) {
+  // EDHREC cluster 314 — and the twobrid one ("{2/B} can be paid with any two
+  // mana or with {B}. This card's mana value is 6.", Beseech the Queen).
+  if (/^\{[WUBRG]\/P\} can be paid with either \{[WUBRG]\} or 2 life\.?$/i.test(clause) ||
+      /^\{2\/[WUBRG]\} can be paid with any two mana or with \{[WUBRG]\}\. This card['’]s mana value is \d+\.?$/i.test(clause)) {
     return { ...base, kind: 'property', costs: [], effects: [], timing: null, targetSpec: null, confidence: 'exact' };
   }
   // EDHREC cluster 246 — a TRIGGER whose rider pays for other spells
@@ -20933,7 +20984,9 @@ export const toMutations = (ability, ctx = {}) => {
         // same shape searchPolicy.js's policySearchMutation builds — spelled
         // out here because that module imports this one.
         if (e.spec) out.push({ type: 'SEARCH_LIBRARY_POLICY', controller: e.seat || controller, filter: e.spec.filter, destination: e.spec.destination,
-          tapped: !!e.spec.tapped, amount: e.spec.amount || 1, reveal: !!e.spec.reveal, sourceName: e.sourceName || sourceCard?.name || null });
+          tapped: !!e.spec.tapped, amount: e.spec.amount || 1, reveal: !!e.spec.reveal, sourceName: e.sourceName || sourceCard?.name || null,
+          // EDHREC cluster 314 — Archdruid's Charm's land find goes to the battlefield.
+          ...(e.spec.landDestination ? { landDestination: e.spec.landDestination, landTapped: !!e.spec.landTapped } : {}) });
         break;
       case 'proliferate':
         // EDHREC cluster 111 — Ripples of Potential's flag: the chooser's own

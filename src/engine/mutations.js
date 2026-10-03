@@ -120,7 +120,7 @@ import { endBestow } from './bestow';
 import {deathDestination,deathExileCard} from './deathDestination';
 import { tokenCopySpec, addTypesToLine } from './tokens';
 import { compileAbilities, parseTokenSpec, cloneShapeOf, evaluateCondition, conditionDescription, matchesSearchFilter, resolveXAmount, toMutations, GRANTABLE_KEYWORDS } from './abilities';
-import { policySearchPicks } from './searchPolicy';
+import { policySearchPicks, searchPlacementOf } from './searchPolicy';
 import { stripUntilEndOfTurn, TEMPORARY_COPY_PAIRS } from './temporary';
 // 0.8.5 S19 — the permanent "loses all abilities and becomes a … creature"
 // stamp (Oko's +1) and its restore; imports only seats.js.
@@ -5740,20 +5740,22 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           }
           for (const pick of picks) {
             if (mut.reveal) logs.push(`${labelFor(seat)} reveals "${pick.name}" from their library.`);
-            if (mut.destination === 'battlefield') {
+            // EDHREC cluster 314 — a land find may have a destination of its own.
+            const { destination, tapped } = searchPlacementOf(mut, pick);
+            if (destination === 'battlefield') {
               const currentLogs = logs.splice(0, logs.length);
-              updated = enterBattlefield({ ...updated, logHistory: currentLogs }, pick, seat, ctx, { tapped: !!mut.tapped, summoningSickness: true });
+              updated = enterBattlefield({ ...updated, logHistory: currentLogs }, pick, seat, ctx, { tapped, summoningSickness: true });
               logs.push(...updated.logHistory);
               updated.logHistory = [];
-              logs.push(`${labelFor(seat)} searches their library and puts "${pick.name}" onto the battlefield${mut.tapped ? ' tapped' : ''} (${name}).`);
-            } else if (mut.destination === 'hand') {
+              logs.push(`${labelFor(seat)} searches their library and puts "${pick.name}" onto the battlefield${tapped ? ' tapped' : ''} (${name}).`);
+            } else if (destination === 'hand') {
               const handKey = zoneKey(seat, 'Hand');
               updated[handKey] = [...(updated[handKey] || []), pick];
               logs.push(`${labelFor(seat)} searches their library and puts a card into their hand (${name}).`);
-            } else if (mut.destination === 'top') {
+            } else if (destination === 'top') {
               updated[libKey] = [pick, ...updated[libKey]];
               logs.push(`${labelFor(seat)} searches their library and puts a card on top (${name}).`);
-            } else if (mut.destination === 'graveyard') {
+            } else if (destination === 'graveyard') {
               const graveKey = zoneKey(seat, 'Graveyard');
               updated[graveKey] = [...(updated[graveKey] || []), pick];
               logs.push(`${labelFor(seat)} searches their library and puts "${pick.name}" into their graveyard (${name}).`);

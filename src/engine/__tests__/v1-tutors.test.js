@@ -21,6 +21,7 @@ import {
 import { policySearchPicks } from '../searchPolicy';
 import { buildSelectableCheck } from '../../components/librarySearchFilter';
 import { resolveScriptedItem } from '../resolution';
+import { matchEffect } from '../effects';
 
 const sorcery = (name, rulesText) => ({
   instanceId: 'player_s1', owner: 'player', name, typeLine: 'Sorcery', rulesText
@@ -380,10 +381,14 @@ describe('resolution — the player is asked, the AI decides', () => {
 });
 
 describe('the registry still owns what it owned', () => {
-  it('Cultivate is refused by the compiled rung — it splits across two zones', () => {
-    expect(compiledSpellEffects(sorcery('Cultivate',
-      'Search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand, then shuffle.')))
-      .toEqual([]);
+  // EDHREC cluster 314 — the split now compiles (Flare of Cultivation and
+  // Navigation Orb print Cultivate's text), and Cultivate itself still
+  // resolves through its registry entry.
+  it('Cultivate keeps its registry entry — its split compiles for the cards that share its text', () => {
+    const cultivate = sorcery('Cultivate',
+      'Search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand, then shuffle.');
+    expect(compiledSpellEffects(cultivate)[0].effects[0]).toMatchObject({ kind: 'splitSearch', cultivate: true });
+    expect(matchEffect(cultivate)?.id).toBe('ramp-search');
   });
 
   it('a fetchland activation still compiles its search', () => {

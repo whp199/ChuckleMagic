@@ -51,5 +51,21 @@ export const policySearchPicks = (state, seat, legal, spec) => {
 /** The SEARCH_LIBRARY_POLICY mutation for one seat: the applier performs the search by policy. */
 export const policySearchMutation = (seat, spec, sourceName) => ({
   type: 'SEARCH_LIBRARY_POLICY', controller: seat, filter: spec.filter, destination: spec.destination,
-  tapped: !!spec.tapped, amount: spec.amount || 1, reveal: !!spec.reveal, sourceName: sourceName || null
+  tapped: !!spec.tapped, amount: spec.amount || 1, reveal: !!spec.reveal, sourceName: sourceName || null,
+  ...(spec.landDestination ? { landDestination: spec.landDestination, landTapped: !!spec.landTapped } : {})
 });
+
+// EDHREC cluster 314 — "Put it onto the battlefield tapped if it's a land
+// card. Otherwise, put it into your hand." (Archdruid's Charm): a land find
+// goes to the search's land destination, anything else to its destination.
+export const searchPlacementOf = (spec, card) => spec?.landDestination && isLand(card)
+  ? { destination: spec.landDestination, tapped: !!spec.landTapped }
+  : { destination: spec?.destination, tapped: !!spec?.tapped };
+
+/** A human's picks, assigned to the slot they were found for, with a land find moved to the slot's land destination. */
+export const routeLandFinds = (assignments, slotConfig) => {
+  const slot = (slotConfig || []).find(s => s.landTo);
+  const lands = slot ? (assignments?.[slot.id] || []).filter(isLand) : [];
+  if (!lands.length) return assignments;
+  return { ...assignments, [slot.id]: assignments[slot.id].filter(c => !isLand(c)), [slot.landTo]: [...(assignments[slot.landTo] || []), ...lands] };
+};

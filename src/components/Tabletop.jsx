@@ -127,6 +127,7 @@ import { parseZoneKey } from '../engine/seats';
 import { resolutionCastCandidates } from '../engine/resolutionCastPermission';
 import { legalSequencedTargets } from '../engine/sequencedTargets';
 import { searchSelectionLegal, activationSource, graveyardActivatableAbilities, manuallyActivatedAbilities } from '../engine/abilities';
+import { routeLandFinds } from '../engine/searchPolicy';
 import { activationLifePaymentContext, validateCosts, costNeeds, candidatesFor, payNonManaCosts, manaSourcesFor, matchesFilter, crewPowerOf, hasExileBoundX, exileCostX, validExileCostChoices } from '../engine/abilityCosts';
 import AbilityPickerModal from './AbilityPickerModal';
 import CostChoiceModal from './CostChoiceModal';
@@ -5435,7 +5436,9 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
   };
 
-  const handleCompleteLibrarySearch = ({ assignments, newLibrary, declined = false }) => {
+  const handleCompleteLibrarySearch = ({ assignments: picked, newLibrary, declined = false }) => {
+    // EDHREC cluster 314 — Archdruid's Charm: a land find goes to the battlefield, tapped.
+    const assignments = routeLandFinds(picked, librarySearch.slotConfig);
     if (!searchSelectionLegal(Object.values(assignments || {}).flat(), librarySearch.cardFilter)) {
       notifyRule('The selected cards do not satisfy this search’s requirements.');
       return;

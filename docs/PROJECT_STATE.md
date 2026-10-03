@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.66.0: cluster 314 — tutors (2026-10-03).**
+[The milestone](milestones/edhrec-tutors-314.md): tutors: a land find's own
+destination (Archdruid's Charm, the fixed top 1,000's), Cultivate's split
+under other names (Flare of Cultivation, Claim Territory, Navigation Orb), a
+search that replaces another when its condition holds (Demonic Counsel's
+delirium), mana value caps counted as the search resolves (Beseech the Queen,
+Grim Servant), different names (Shared Summons), Eldrazi and snow filters
+(From Beyond, Into the North), and Lagomos' five deaths. Top 3,000 2,752 →
+2,756 executable, 5,432 → 5,437 served rows; top 5,000 4,169 → 4,177 and 8,430
+→ 8,442. 15,096 passing tests plus one expected failure across 871 files; the
+browser drive and a four-seat Practice game (181 seconds) pass with zero
+stalls or validator refusals; coverage has no regressions. Next: cluster 315.
+
 **Release 0.66.0 — Denials and Doubles (2026-10-03).** [The release
 notes](milestones/denials-and-doubles-0660.md): clusters 309 (chosen mana),
 310 (energy), 311 (counterspells), 312 (returns and riders) and 313 (spell
