@@ -11,6 +11,7 @@ import {suspendFromHand} from './suspendAction';
 import {faceDownCastOf,faceDownObject,FACE_DOWN_CAST_COST} from './faceDown';
 import {turnFaceUp} from './faceDownAction';
 import { unlockDoor } from './roomAction';
+import { onceFreeCastSource } from './onceFreeCast';
 import {foretellFromHand} from './foretell';
 import {plotFromHand} from './plot';
 import {buybackCostOf} from './buyback';
@@ -123,7 +124,7 @@ import { seatsOf, zoneKey, parseZoneKey, asSeat, isSeatId, opponentsOf, liveSeat
 import { chooseOpponent } from './threat';
 import { isAura, enchantScope, canEnchant } from './auras';
 // EDHREC cluster 113 — a split card with an aftermath half is cast as one face.
-import { castFaceOf } from './castFaces';
+import { castFaceOf, castZoneWord } from './castFaces';
 
 // Every live opponent's battlefield, one array per seat — what the mana
 // solver counts "for each … on the battlefield" over (rules.js unions the
@@ -588,7 +589,7 @@ export const applyAiAction = (state, action, ctx = {}) => {
       // 0.7.19 — how many times Multikicker was paid, stamped on the cast card
       // below so `seedEnterCounters` can read it on entry.
       let timesKicked = 0;
-        const castsFree = !graveOption?.alternative && !card.bestowed && !card.castFaceDown && (canCastFree(card, updated, 'ai') ||
+        const freeOtherwise = !graveOption?.alternative && !card.bestowed && !card.castFaceDown && (canCastFree(card, updated, 'ai') ||
           // A permission that says "without paying their mana costs" is an
           // alternative cost like any other — and it must still be live:
           // the stamp outlives the exile pile it was granted in.
@@ -603,6 +604,13 @@ export const applyAiAction = (state, action, ctx = {}) => {
           // player's own path (Tabletop.jsx, which does test `.free`) charged
           // the player in full.
           (castableFromExile(card, updated, 'ai') && !!card.castPermission?.free));
+        // EDHREC cluster 283 — a once-each-turn {0} (As Foretold, Darksteel
+        // Monolith, Warped Space, One with the Multiverse), taken when nothing
+        // else makes the cast free; spent as the spell goes on the stack.
+        const onceSource = !freeOtherwise && !graveOption?.alternative && !card.bestowed && !card.castFaceDown && !resolutionCastAllowed(updated, card, 'ai')
+          ? onceFreeCastSource(updated, 'ai', card, castZoneWord(fromZone)) : null;
+        if (onceSource) card = { ...card, onceFree: onceSource.instanceId };
+        const castsFree = freeOtherwise || !!onceSource;
         if (castsFree) {
           xValue = 0;
           logs.push(`[Alt cost] AI casts "${card.name}" without paying its mana cost.`);
@@ -634,6 +642,8 @@ export const applyAiAction = (state, action, ctx = {}) => {
             : (resolutionCastCost(updated, card, 'ai') ? parseManaCost(resolutionCastCost(updated, card, 'ai')) : (card.castFaceDown ? parseManaCost(FACE_DOWN_CAST_COST) : card.bestowed ? bestowCostOf(card) : card.dashed ? dashCostOf(card) : card.blitzed ? blitzCostOf(card) : card.warped ? warpCostOf(card) : card.emerged ? emergeCostOf(card, updated, 'ai') : card.cleaved ? parseManaCost(cleaveCostOf(card)) : card.prowled ? parseManaCost(prowlCostOf(card)) : card.freerun ? parseManaCost(freerunningCostOf(card)) : card.surged ? parseManaCost(surgeCostOf(card)) : card.spectacled ? parseManaCost(spectacleCostOf(card)) : card.awakened ? parseManaCost(awakenCostOf(card)) : card.castConverted ? parseManaCost(mtmteCostOf(card)) : card.pitched ? (pitchOf(card)?.mana || parseManaCost('')) : card.evoked ? evokeCostOf(card) : graveOption?.cost || (permissionCastCost(card) ? parseManaCost(permissionCastCost(card)) : null))) || parseManaCost(card.manaCost)), action.targetCardIds), updated, 'ai'));
           const solveCtx = {
             battlefield: updated.aiBattlefield,
+            // EDHREC cluster 283 — where the spell is cast from (exile convoke grants).
+            castFrom: castZoneWord(fromZone),
             graveyard:updated.aiGraveyard,reservedExileIds:exileChoice.ids,
             ...(action.delveIds!==undefined?{delveIds:action.delveIds}:{}),
             opponentBattlefields: opponentBoards(updated),

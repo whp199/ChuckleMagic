@@ -57,17 +57,19 @@ describe('Tabletop', () => {
     expect(TABLETOP.indexOf('<BoardPeek />')).toBeGreaterThan(TABLETOP.indexOf('<CardPreview'));
     expect(TABLETOP).not.toMatch(/useSyncExternalStore/);
   });
-  it('wraps its ten inline choice overlays, and only those', () => {
+  // EDHREC cluster 283 — and the once-each-turn {0} question (As Foretold).
+  it('wraps its eleven inline choice overlays, and only those', () => {
     const openers = ['{xLifeChoice && (', '{overloadChoice && (', '{giftChoice && (', "{evokeChoice?.keyword === 'buyback' && (",
-      "{evokeChoice && evokeChoice.keyword !== 'buyback' && (", '{manaColorChoice && (', '{squadPrompt && (', '{multikickerPrompt && (',
+      "{evokeChoice?.keyword === 'onceFree' && (", "{evokeChoice && !['buyback', 'onceFree'].includes(evokeChoice.keyword) && (",
+      '{manaColorChoice && (', '{squadPrompt && (', '{multikickerPrompt && (',
       '{kickerPrompt.isOpen && (', "{gameState?.mulliganPhase && gameState.mulliganPhase !== 'opening' && ("];
     for (const opener of openers) {
       const at = TABLETOP.indexOf(opener);
       expect(at, opener).toBeGreaterThan(0);
       expect(TABLETOP.slice(at + opener.length).trimStart().startsWith('<ChoiceOverlay'), opener).toBe(true);
     }
-    expect(count(TABLETOP, '<ChoiceOverlay')).toBe(10);
-    expect(count(TABLETOP, '</ChoiceOverlay>')).toBe(10);
+    expect(count(TABLETOP, '<ChoiceOverlay')).toBe(11);
+    expect(count(TABLETOP, '</ChoiceOverlay>')).toBe(11);
     // the board IS the answer surface for these: no peek, no hiding
     for (const opener of ['{targeting && (', '{judgePanelOpen && (', '{playerPrompt && (']) {
       const at = TABLETOP.indexOf(opener);

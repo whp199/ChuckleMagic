@@ -23,6 +23,7 @@ import {extraVillainousChoice} from './villainousReplacementShape';
 import {grantsImprovise} from './improvise';
 import {grantsConvoke} from './convoke';
 import {UNLOCK_DISCOUNT_LINE} from './rooms';
+import {onceFreeCastOf} from './onceFreeCast';
 import {extraTurnSkipClause} from './extraTurnShape';
 import {instantLoyaltyClause} from './loyaltyTiming';
 import {hasToxic} from './toxic';
@@ -4894,6 +4895,8 @@ export const staticClauseServed = (card, sentence) => {
   if(grantsConvoke(s))return true;
   // …and Inquisitive Glimmer's unlock discount (engine/rooms.js, read by roomAction.js unlockCost).
   if(UNLOCK_DISCOUNT_LINE.test(s))return true;
+  // EDHREC cluster 283 — a once-each-turn free cast (engine/onceFreeCast.js).
+  if(onceFreeCastOf(s))return true;
   // EDHREC cluster 122 — Trouble in Pairs' skip, read where a turn begins.
   if(extraTurnSkipClause(s))return true;
   // …and Teferi, Master of Time's instant-speed loyalty (compiled timing, untap reset).

@@ -33,6 +33,7 @@ import {suspendFromHand,suspendActionError,suspendPayment,suspendPaymentContext}
 import {faceDownCastOf,faceDownObject,faceUpOptions,FACE_DOWN_CAST_COST} from '../engine/faceDown';
 import {turnFaceUp,turnFaceUpError,payableFaceUpOptions,turnFaceUpPayment} from '../engine/faceDownAction';
 import {unlockDoor,unlockDoorError,unlockDoorPayment,unlockCost} from '../engine/roomAction';
+import {onceFreeCastSource} from '../engine/onceFreeCast';
 import {doorFace,isRoom} from '../engine/rooms';
 import {foretellFromHand,foretellActionError,foretellPayment,FORETELL_ACTION_COST} from '../engine/foretell';
 import {permissionCastCost} from '../engine/castPermissionCost';
@@ -7039,8 +7040,21 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
     }
     const graveAlternative=!!selectedGrave?.alternative;
     // EDHREC cluster 209 — casting face down IS the alternative cost ({3}); no free permission joins it.
-    const freeOption = !graveAlternative && !card.bestowed && !card.castFaceDown && (canCastFree(card, castState, 'player') ||
+    const freeOtherwise = !graveAlternative && !card.bestowed && !card.castFaceDown && (canCastFree(card, castState, 'player') ||
       (castableFromExile(card, castState, 'player') && !!card.castPermission.free));
+    // EDHREC cluster 283 — a once-each-turn {0} (As Foretold, Darksteel
+    // Monolith, Warped Space, One with the Multiverse) is a real decision: it
+    // can be saved for a dearer spell. Asked, and the answer rides the card as
+    // `onceFree` (the source's id, or false); spent as the spell goes on the
+    // stack (events.js pushSpellToStack).
+    const onceSource = !freeOtherwise && !graveAlternative && !card.bestowed && !card.castFaceDown && !resolutionCastAllowed(castState, card, 'player')
+      ? onceFreeCastSource(castState, 'player', card) : null;
+    if (onceSource && card.onceFree === undefined && !sandboxMode) {
+      setEvokeChoice({ keyword: 'onceFree', card, isKicked, explicitTargetId, addlChoice, sourceId: onceSource.instanceId, sourceName: onceSource.name });
+      return;
+    }
+    if (card.onceFree && card.onceFree !== onceSource?.instanceId) card = { ...card, onceFree: false };
+    const freeOption = freeOtherwise || !!card.onceFree;
     // 0.4.2 Y7 — Overload is asked FIRST, ahead of targeting: an overloaded
     // spell has no targets at all ("each" replaced every instance of
     // "target"), so prompting for one before offering the choice asks the
@@ -7768,6 +7782,8 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
   // its spell should.
   const playerSolveCtx = (state = gameStateRef.current || gameState, spell = null, abilitySource = null, additionalChoice = null, ability = null) => ({
     battlefield: state?.playerBattlefield || [],
+    // EDHREC cluster 283 — where the spell is cast from (Hoarding Broodlord's exile convoke).
+    castFrom: spell && state ? castZoneOf(state, spell) : null,
     graveyard:state?.playerGraveyard||[],reservedExileIds:spell?castExileSelection(spell,state,'player',additionalChoice?.exileIds,additionalChoice?.additionalCostChoices).ids:[],
     opponentBattlefield: state?.aiBattlefield || [],
     // EDHREC cluster 262 — every opponent's board (Mycosynth Lattice binds them all).
@@ -14124,7 +14140,35 @@ export default function Tabletop({ setupData, initialGameState, apiKey, onExitGa
           </div>
         </ChoiceOverlay>
       )}
-      {evokeChoice && evokeChoice.keyword !== 'buyback' && (
+      {/* EDHREC cluster 283 — a once-each-turn {0}: asked, never taken silently. */}
+      {evokeChoice?.keyword === 'onceFree' && (
+        <ChoiceOverlay label={evokeChoice.card.name} style={{
+          position: 'fixed', inset: 0, zIndex: 2500,
+          background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Outfit'
+        }}>
+          <div className="glass-panel" style={{ padding: '26px 30px', textAlign: 'center', maxWidth: '420px', border: '1px solid rgba(56,189,248,0.3)' }}>
+            <div style={{ fontSize: '1rem', fontWeight: 800, color: 'white', marginBottom: '6px' }}>
+              <CardHover card={evokeChoice.card} className="cm-hover-name" />
+            </div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginBottom: '18px', lineHeight: 1.5 }}>
+              Cast it for {formatManaCost(parseManaCost(evokeChoice.card.manaCost))}, or <strong style={{ color: '#38bdf8' }}>without paying its mana cost</strong> with {evokeChoice.sourceName}. That works once each turn.
+            </div>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+              <button id="btn-once-free" className="btn-primary" style={{ fontSize: '0.72rem', padding: '8px 16px' }}
+                onClick={() => { const c = evokeChoice; setEvokeChoice(null); executeCastSpell({ ...c.card, onceFree: c.sourceId }, c.isKicked, c.explicitTargetId, c.addlChoice); }}>
+                Cast free
+              </button>
+              <button id="btn-once-free-decline" className="btn-secondary" style={{ fontSize: '0.72rem', padding: '8px 16px' }}
+                onClick={() => { const c = evokeChoice; setEvokeChoice(null); executeCastSpell({ ...c.card, onceFree: false }, c.isKicked, c.explicitTargetId, c.addlChoice); }}>
+                Pay its mana cost
+              </button>
+            </div>
+          </div>
+        </ChoiceOverlay>
+      )}
+
+      {evokeChoice && !['buyback', 'onceFree'].includes(evokeChoice.keyword) && (
         <ChoiceOverlay label={evokeChoice.card.name} style={{
           position: 'fixed', inset: 0, zIndex: 2500,
           background: 'rgba(7,5,12,0.9)', backdropFilter: 'blur(10px)',

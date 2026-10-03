@@ -49,6 +49,7 @@ import { castableFromExile, castCostUnderPermission, dashCostOf, blitzCostOf, wa
 import { faceDownCastOf, faceDownObject, isFaceDownObject, FACE_DOWN_CAST_COST } from '../engine/faceDown';
 import { turnFaceUpError, payableFaceUpOptions } from '../engine/faceDownAction';
 import { unlockOptions } from '../engine/roomAction';
+import { onceFreeCastSource } from '../engine/onceFreeCast';
 import { foretellActionError, foretellPayment } from '../engine/foretell';
 import { plotActionError, plotPayment } from '../engine/plot';
 import { buybackCostOf } from '../engine/buyback';
@@ -1184,6 +1185,9 @@ export const generateDummyActions = (gameState, { resolutionCardId = null } = {}
       .filter(c => !(c.typeLine || '').toLowerCase().includes('land'))
       .filter(c => resolutionCardId || !held(c))
       .map(c => ({ card: c, cost: effectiveCost(c, parseManaCost(c.instanceId === resolutionCardId ? gameState.pendingResolutionCast?.alternativeCost || '' : c.manaCost), gameState, 'ai') }))
+      // EDHREC cluster 283 — a once-each-turn {0} (As Foretold): planned as
+      // free; the executor takes it when nothing else makes the cast free.
+      .map(entry => !resolutionCardId && onceFreeCastSource(gameState, 'ai', entry.card, 'hand') ? { ...entry, cost: parseManaCost('') } : entry)
       // EDHREC cluster 58 — dash: on its own precombat main the practice seat
       // casts a dash card for its dash cost (haste is the point of the
       // keyword; the return is the price); anywhere else, the printed cost.

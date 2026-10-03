@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster279';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-279-283', fixtures: ['edhrec-prevention-279', 'edhrec-granted-280', 'edhrec-rooms-281', 'edhrec-self-refs-282'] });
+const t = await openTable({ scenario: 'keywords-279-283', fixtures: ['edhrec-prevention-279', 'edhrec-granted-280', 'edhrec-rooms-281', 'edhrec-self-refs-282', 'edhrec-free-casts-283'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const tiles = async ids => { for (const id of ids) await t.cdp.evaluate(`document.getElementById(${JSON.stringify('cost-pick-' + id)}).click();`); };
 const confirm = async () => { await t.cdp.until("const b=document.getElementById('btn-cost-confirm');return !!b&&!b.disabled;", 5000, 'the confirm'); await t.cdp.evaluate("document.getElementById('btn-cost-confirm').click();"); };
@@ -107,4 +107,23 @@ try {
   assert.equal(s.playerBattlefield.find(c => c.instanceId === bearsId).tapped, true, 'the Bears paid');
   assert.equal(s.playerBattlefield.find(c => c.name === 'Llanowar Elves').tapped, false, 'the Elves did not');
   console.log('PASS 282a: Tyvar, the Pummeler — the human taps the Grizzly Bears for its cost; Tyvar gains indestructible and taps itself.');
+
+  // 283a — As Foretold with three time counters: the human casts Divination,
+  // is asked, and casts it without paying its mana cost; the Grizzly Bears
+  // after it pay their mana, unasked.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Divination', 'Grizzly Bears'], battlefield: [{ name: 'As Foretold', counters: { time: 3 } }, 'Forest', 'Forest'], library: Array(8).fill('Island') }, { phase: 'main1' });
+  await t.act("cast('Divination')");
+  await t.cdp.until("return !!document.getElementById('btn-once-free');", 5000, 'the once-free question');
+  await shot('283-once-free');
+  await t.cdp.evaluate("document.getElementById('btn-once-free').click();");
+  await walk(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Divination')`, 'Divination resolved');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerHand.length, 3, 'Divination drew two beside the Bears');
+  assert.equal(s.playerBattlefield.filter(c => c.name === 'Forest' && c.tapped).length, 0, 'no mana paid');
+  await t.act("cast('Grizzly Bears')");
+  await walk(`!s.stack.length&&!p&&s.playerBattlefield.some(c=>c.name==='Grizzly Bears')`, 'the Bears');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.name === 'Forest' && c.tapped).length, 2, 'the Bears paid {1}{G}');
+  console.log('PASS 283a: As Foretold — the human is asked and casts Divination free; the Grizzly Bears then pay their mana.');
 } finally { await t.close(); }

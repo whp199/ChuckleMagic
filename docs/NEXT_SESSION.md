@@ -5,6 +5,17 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.59.0: cluster 283 — a free cast once each
+turn, and convoke from exile (2026-10-03).** [The milestone](milestones/edhrec-free-casts-283.md):
+As Foretold, Darksteel Monolith, Warped Space and One with the Multiverse
+give one free cast a turn within their limits (`engine/onceFreeCast.js`),
+spent as the spell goes on the stack; the human is asked, engine seats take
+it. Hoarding Broodlord and Party Thrasher give spells cast from exile
+convoke. Top 3,000 2,726 → 2,727 executable, 5,369 → 5,375 served rows.
+14,593 passing tests plus one expected failure across 840 files; the browser
+drive and a four-seat Practice game (125 seconds) pass with zero stalls or
+validator refusals; coverage has no regressions. Next: release 0.60.0.
+
 **Development checkpoint after 0.59.0: cluster 282 — abilities that name
 their own permanent (2026-10-03).** [The milestone](milestones/edhrec-self-refs-282.md):
 "Regenerate <name>", "Return <name> to its owner's hand" and "<name> can't be

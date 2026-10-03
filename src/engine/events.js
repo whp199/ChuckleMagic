@@ -86,6 +86,7 @@ import { myriadTriggersFor } from './myriad';
 import { stripReminder, compileAbilities, compiledSpellTargetSpec, isGraveyardReturnAbility, stackedEffectRequired, abilityIsLive, impendingOf, soleSacrificeAttachedCreature, drawThenPutOneShape, QUOTE_AFTER_KEYWORDS, hostQuoteDeliverable } from './abilities';
 import { extraTriggerTimes, effectiveTypeLine,hasTypeTriggerDoubler,triggerIsSuppressed } from './replacements';
 import {hasScopedTriggerDoubler} from './triggerDoublerShape';
+import {spendOnceFreeCast} from './onceFreeCast';
 import {grantedAnnihilatorTriggersFor} from './annihilatorGrants';
 import {powerTriggerDoublerOf} from './powerStaticShape';
 import { computeStatics, hasLostAllAbilities, grantsArtifactTypeWithCounters,effectiveStats,staticsFor } from './statics';
@@ -3002,6 +3003,8 @@ export const pushSpellToStack = (state, stackItem, ctx = {}) => {
     stackItem={...stackItem,card:{...stackItem.card,castExile:stackItem.exileScope==='graveyard'?'graveyard':'any'}};
   if(isCast&&state.pendingResolutionCast?.suspendHaste&&state.pendingResolutionCast.cardIds.includes(stackItem.card.instanceId)&&
     /\bcreature\b/i.test(stackItem.card.typeLine||''))stackItem={...stackItem,card:{...stackItem.card,suspendHaste:{controller:stackItem.controller}}};
+  // EDHREC cluster 283 — a once-each-turn free cast is spent as the spell goes on the stack.
+  if(isCast&&stackItem.card?.onceFree&&!stackItem.card.isCopy)state=spendOnceFreeCast(state,stackItem.card.onceFree);
   if(isCast&&stackItem.castFrom==='exile'){
     const card={...stackItem.card};delete card.suspendId;delete card.counters;delete card.sacrificeArchive;delete card.replacementCounters;delete card.exiledWith;delete card.exiledWithName;stackItem={...stackItem,card};
   }

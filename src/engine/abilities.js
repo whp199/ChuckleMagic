@@ -6943,7 +6943,7 @@ export const castCostUnderPermission = (card, state, controller, cost) => {
   if (!cost) return cost;
   if (!card?.castPermission?.anyColor && !card?.castPermission?.anyType) return cost;
   if (!castableFromExile(card, state, controller)) return cost;
-  const grantCtx={battlefield:state[zoneKey(controller,'Battlefield')],staticsMap:computeStatics(state)};
+  const grantCtx={battlefield:state[zoneKey(controller,'Battlefield')],staticsMap:computeStatics(state),castFrom:'exile'};
   if(hasConvoke(card,grantCtx)||hasDelve(card)||hasImprovise(card,{...grantCtx,improviseGranted:cost.improvise}))return {...cost,manaSpendingPermission:{anyColor:!!card.castPermission.anyColor,anyType:!!card.castPermission.anyType}};
   const pips = cost.pips || {};
   const payableColors = MANA_COLORS.filter(c => c !== 'C' || card.castPermission.anyType);

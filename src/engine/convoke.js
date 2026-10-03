@@ -5,9 +5,19 @@ const COLORS={W:'white',U:'blue',B:'black',R:'red',G:'green'};
 export const convokeColors=card=>Object.entries(COLORS).filter(([,word])=>cardColors(card).has(word)).map(([color])=>color);
 // EDHREC cluster 281 — "Creature spells you cast have convoke." (Dazzling
 // Theater), from a permanent the caster controls (`ctx.battlefield`).
-export const grantsConvoke=text=>/^creature spells you cast have convoke\.(?:\s*\([^)]*\))?$/i.test(String(text||'').trim());
+// EDHREC cluster 283 — and "[Noncreature] spells you cast from exile have
+// convoke." (Hoarding Broodlord, Party Thrasher): the cast's zone is
+// `ctx.castFrom` ('hand' | 'exile' | …), which the solve contexts carry.
+export const convokeGrantOf=text=>{
+ const m=/^(creature |noncreature )?spells you cast( from exile)? have convoke\.(?:\s*\([^)]*\))?$/i.exec(String(text||'').trim());
+ return m&&(m[1]||m[2])?{...(m[1]?{type:m[1].trim().toLowerCase()}:{}),...(m[2]?{fromExile:true}:{})}:null;
+};
+export const grantsConvoke=text=>!!convokeGrantOf(text);
+const grantAdmits=(grant,card,ctx)=>(!grant.fromExile||ctx.castFrom==='exile')&&
+ (!grant.type||(grant.type==='creature')===/\bcreature\b/i.test(card.typeLine||''));
 export const hasConvoke=(card,ctx={})=>card?.keywords?.some(k=>String(k).toLowerCase()==='convoke')||/(?:^|\n)convoke(?:\s*\([^)]*\))?\.?\s*(?:$|\n)/i.test(card?.rulesText||'')||
- !!card&&/\bcreature\b/i.test(card.typeLine||'')&&(ctx.battlefield||[]).some(c=>!c.phasedOut&&!ctx.staticsMap?.get(c.instanceId)?.losesAbilities&&String(c.rulesText||'').split('\n').some(grantsConvoke));
+ !!card&&(ctx.battlefield||[]).some(c=>!c.phasedOut&&!ctx.staticsMap?.get(c.instanceId)?.losesAbilities&&
+  String(c.rulesText||'').split('\n').some(line=>{const grant=convokeGrantOf(line);return !!grant&&grantAdmits(grant,card,ctx);}));
 export const convokeCandidates=(field,ctx={})=>(field||[]).filter(c=>!c.tapped&&!c.phasedOut&&
  /\bcreature\b/i.test(effectiveTypeLine(c,ctx.staticsMap))&&!(ctx.reservedTapIds||[]).includes(c.instanceId));
 const fail=reason=>({ok:false,reason,tapPlan:[],poolSpend:null,leftover:null});
