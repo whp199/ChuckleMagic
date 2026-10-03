@@ -77,6 +77,11 @@ import { manaRetentionOf } from './manaRetention';
 import { refuelClause } from './exhaust';
 import { isMaxSpeedLine, MAX_SPEED_PREFIX, hasMaxSpeed, speedGatedLines, speedGatedText, speedOf } from './speed';
 import { staticConditionOf, staticConditionHolds, selfStaticOf, splitSelfAndOthers } from './staticConditions';
+import { goadersOf, POWER_GOAD_RE } from './goad';
+// EDHREC cluster 302 — the goad statics: Bothersome Quasit's block lock, The
+// Sound of Drums' goaded host (goad.js goadersOf), Baeloth's power goad.
+const GOADED_CANT_BLOCK_RE = /^goaded creatures your opponents control can['’]t block\.?$/i;
+const ENCHANTED_GOADED_RE = /^enchanted creature is goaded\.?$/i;
 
 const escapeRe = (s) => (s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -3028,6 +3033,15 @@ const computeStaticsUncached = (state, typeBasis = state) => {
     if(c.phasedOut||!/\bcreature\b/i.test(effectiveTypeLine(c,out)))continue;
     const rec=ensure(c.instanceId);rec.cantAttack=true;rec.cantAttackBy=rec.cantAttackBy||state.noAttacksThisTurn.source||'this turn';
   }
+  // EDHREC cluster 302 — Bothersome Quasit: "Goaded creatures your opponents control can't block."
+  for(const side of seatsOf(state))for(const source of state?.[zoneKey(side,'Battlefield')]||[]){
+    if(source.phasedOut||out.get(source.instanceId)?.losesAbilities||!printedLines(source).some(line=>GOADED_CANT_BLOCK_RE.test(line.replace(/\([^)]*\)/g,'').trim())))continue;
+    for(const other of seatsOf(state)){
+      if(other===side)continue;
+      for(const c of state?.[zoneKey(other,'Battlefield')]||[])
+        if(!c.phasedOut&&/\bcreature\b/i.test(effectiveTypeLine(c,out))&&goadersOf(state,c,out,{staticGoads:false}).length)ensure(c.instanceId).cantBlock=true;
+    }
+  }
   // EDHREC cluster 132 — Void Winnower: "Your opponents can't block with
   // creatures with even mana values." A face-down creature or a token that
   // copies nothing has mana value 0, which is even.
@@ -4901,6 +4915,8 @@ export const staticClauseServed = (card, sentence) => {
   if(extraVillainousChoice(s))return true;
   // EDHREC cluster 231 — Elvish Refueler's exhaust permission (engine/exhaust.js, read by validateCosts).
   if(refuelClause(s))return true;
+  // EDHREC cluster 302 — the goad statics.
+  if([GOADED_CANT_BLOCK_RE,ENCHANTED_GOADED_RE,POWER_GOAD_RE].some(re=>re.test(s.replace(/\([^)]*\)/g,'').trim())))return true;
   // EDHREC cluster 249 — the explore replacements, read by the explore emitter (engine/explore.js).
   if(/^if a creature you control would explore, instead (?:it explores, then it explores again|you scry 1, then that creature explores)\.?$/i.test(s))return true;
   if(grantsImprovise(s))return true;

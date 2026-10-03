@@ -3761,7 +3761,8 @@ const EFFECT_TEMPLATES = [
     // cause instead of the symptom: still ^-anchored, so the "leftover is the
     // suffix" invariant holds and the existing suffix walk parses "scry 2" as
     // its own atom. G8 stays exactly as it is; it simply stops firing here.
-    re: new RegExp(`^put ${COUNT_RE} ([\\w+/-]+) counters? on (.+?)(?=${SWALLOWED_RE.source}|$)`, 'i'),
+    // EDHREC cluster 302 — and the two-word keyword counters ("a double strike counter", Spectacular Showdown).
+    re: new RegExp(`^put ${COUNT_RE} ((?:first|double) strike|[\\w+/-]+) counters? on (.+?)(?=${SWALLOWED_RE.source}|$)`, 'i'),
     build: (m) => {
       // EDHREC cluster 137 — "put a +1/+1 counter on target creature FOR EACH
       // Elf you control" (Immaculate Magistrate): the count is not part of the
@@ -4802,6 +4803,14 @@ const EFFECT_TEMPLATES = [
     build: () => ({ kind: 'crew' }) },
   { re: /^goad target (creature(?: an opponent controls)?)\.?$/i,
     build: m => ({ kind: 'goad', target: m[1] }) },
+  // EDHREC cluster 302 — "goad target creature that player controls" (Alela,
+  // Cunning Conqueror; Grenzo, Havoc Raiser): the player the trigger's event
+  // names (events.js binds `targetSeat`); "goad each creature target player
+  // controls" (Geode Rager).
+  { re: /^goad target creature that player controls\.?$/i,
+    build: () => ({ kind: 'goad', target: 'creature', targetSeatFromEvent: true }) },
+  { re: /^goad each creature target (player|opponent) controls\.?$/i,
+    build: m => ({ kind: 'goad', target: m[1].toLowerCase(), targetPlayer: true, ...(m[1].toLowerCase() === 'opponent' ? { opponentOnly: true } : {}) }) },
   { re: /^goad all creatures you don'?t control\.?$/i,
     build: () => ({ kind: 'goad', allOpponents: true }) },
   // EDHREC cluster 237 — Nelly Borca: "Then goad all suspected creatures."
@@ -9316,6 +9325,12 @@ export const parseEffectAtoms = (right) => {
   if (survivorsGlobal)
     return [{ kind: 'survivorWipe', global: true, chooser: 'controller', upTo: toCount(survivorsGlobal[1]), slots: null, scope: 'creature', action: 'destroy', raw: wholeText }];
 
+  // EDHREC cluster 302 — Spectacular Showdown: "Put a double strike counter
+  // on target creature, then goad each creature that had a double strike
+  // counter put on it this way." The one target, countered and goaded.
+  { const showdown = wholeText.match(/^put an? ((?:first|double) strike|[a-z]+) counter on target creature, then goad each creature that had an? ((?:first|double) strike|[a-z]+) counter put on it this way\.?$/i);
+    if (showdown && showdown[1].toLowerCase() === showdown[2].toLowerCase())
+      return [{ kind: 'counter', amount: 1, counterType: showdown[1].toLowerCase(), target: 'target creature', raw: wholeText }, { kind: 'goad', sameTarget: true, raw: wholeText }]; }
   // EDHREC cluster 300 — Mimic Vat's imprint, read whole.
   if (/^you may exile that card\. if you do, return each other card exiled with this (?:artifact|creature|enchantment|permanent) to its owner['’]s graveyard\.?$/i.test(wholeText))
     return [{ kind: 'imprintDyingCard', optional: true, raw: wholeText }];
@@ -14339,7 +14354,8 @@ const TARGETING_KINDS = {
   sacrificeGainToughness: () => ({ zone: 'players', hint: 'player', legal: () => false }),
   // EDHREC cluster 155 — the targeted edict (Liliana of the Veil's −2).
   keepSacrifice: e => e.targetPlayer ? { zone: 'players', hint: e.opponentOnly ? 'opponent' : 'player', ...(e.opponentOnly ? { opponentOnly: true } : {}), legal: () => false, edict: true } : null,
-  goad: specFor,
+  // EDHREC cluster 302 — a player whose creatures are goaded (Geode Rager).
+  goad: e => e.targetPlayer ? { zone: 'players', hint: e.opponentOnly ? 'opponent' : 'player', ...(e.opponentOnly ? { opponentOnly: true } : {}), preferCreatures: true, legal: () => false } : specFor(e),
   gainControl: specFor,
   // 0.8.5 S19 — Oko's +1 ("Target artifact or creature loses all abilities and
   // becomes a green Elk creature …"). The emitter refuses an unaimed atom, so
@@ -20283,6 +20299,13 @@ export const toMutations = (ability, ctx = {}) => {
         const damagedSeat = e.damagedPlayer ? asSeat(ctx.damaged ?? ctx.defender ?? ctx.affectedPlayer, null) : null;
         if (e.damagedPlayer) {
           const theirs = damagedSeat && state ? (state[zoneKey(damagedSeat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, computeStatics(state)))).map(c => c.instanceId) : [];
+          if (theirs.length) out.push({ type: 'GOAD', cardIds: theirs, controller });
+          break;
+        }
+        // EDHREC cluster 302 — each creature the target player controls (Geode Rager).
+        if (e.targetPlayer) {
+          const seat = state && liveSeats(state).includes(targetId) ? targetId : null;
+          const theirs = seat ? (state[zoneKey(seat, 'Battlefield')] || []).filter(c => !c.phasedOut && /\bcreature\b/i.test(effectiveTypeLine(c, computeStatics(state)))).map(c => c.instanceId) : [];
           if (theirs.length) out.push({ type: 'GOAD', cardIds: theirs, controller });
           break;
         }

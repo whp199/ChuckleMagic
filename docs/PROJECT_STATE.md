@@ -1,5 +1,17 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.63.0: cluster 302 — goad (2026-10-03).**
+[The milestone](milestones/edhrec-goad-302.md): goad: Geode Rager's "each
+creature target player controls", Alela, Cunning Conqueror's "target creature
+that player controls", Spectacular Showdown's counter and goad, Bothersome
+Quasit's block lock, The Sound of Drums' goad and doubled combat damage, and
+Baeloth Barrityl's power goad; two-word keyword counters are read. Top 3,000
+2,743 → 2,745 executable, 5,407 → 5,409 served rows; top 5,000 4,120 → 4,122
+and 8,327 → 8,334. 14,905 passing tests plus one expected failure across 859
+files; the browser drive and a four-seat Practice game (118 seconds) pass with
+zero stalls or validator refusals; coverage has no regressions. Next: 303
+(cost reductions).
+
 **Development checkpoint after 0.63.0: cluster 301 — untaps and additional
 combats (2026-10-03).**
 [The milestone](milestones/edhrec-extra-combats-301.md): untaps and additional

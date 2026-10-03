@@ -69,7 +69,9 @@ export const conditionalRemovalTarget = (ability, sourceCard) => ability?.effect
 
 export const goadTargetSpec = (ability,sourceCard) => ability?.effects?.length===1 &&
   ability.effects[0].kind==='goad' && ability.effects[0].target
-  ? {...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true} : null;
+  // EDHREC cluster 302 — a PLAYER whose creatures are goaded (Geode Rager).
+  ? ability.effects[0].targetPlayer ? {...triggerTargetSpec(ability),sourceCard}
+    : {...triggerTargetSpec(ability),zone:'battlefield',sourceCard,entryIdentity:true} : null;
 
 export const playerTokenTarget = ability => ability?.effects?.length===1 && ability.effects[0].kind==='targetPlayerTokens'
   ? {zone:'players',opponentOnly:ability.effects[0].opponentOnly,hint:ability.effects[0].opponentOnly?'opponent':'player'} : null;
@@ -320,6 +322,7 @@ export const announcedTriggerSpec = item => {
   return announcedTargetSpec(item?.card?.ability,item?.instanceId,item?.triggerContext?.sourceLastKnown||item?.card?.originalCard,item?.triggerContext);
 };
 
+const creatureCount=(state,side)=>(state[zoneKey(side,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(c.typeLine||'')).length;
 export const zoneTargetCandidates = (state,spec,controller) => {
   if (spec?.zone === 'modes') {
     const spent=spec.modeSource?usedTriggerModes(state,spec.modeSource):[];
@@ -336,7 +339,8 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     // "other" (the multi-target blink and phase-out on a trigger).
     const admitsType=(card,type)=>type==='permanent'?true:type==='nonland permanent'?!/\bland\b/i.test(effectiveTypeLine(card,statics))
       :type==='noncreature permanent'?!/\bcreature\b/i.test(effectiveTypeLine(card,statics)):new RegExp(`\\b${type}\\b`,'i').test(effectiveTypeLine(card,statics));
-    return liveSeats(state).filter(side=>(!spec.opponentOnly||side!==controller)&&(!spec.ownSideOnly||side===controller)).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=> !card.phasedOut &&
+    // EDHREC cluster 302 — and only the seat the event named ("target creature that player controls", Alela).
+    return liveSeats(state).filter(side=>(!spec.opponentOnly||side!==controller)&&(!spec.ownSideOnly||side===controller)&&(!spec.targetSeat||side===spec.targetSeat)).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=> !card.phasedOut &&
       !(spec.excludeSelf&&spec.sourceCard?.instanceId&&card.instanceId===spec.sourceCard.instanceId) &&
       (spec.types ? spec.types.some(type=>admitsType(card,type)) : spec.legal(card,statics,state)) &&
       // EDHREC cluster 276 — "with an even mana value" (zero is even; face down is zero).
@@ -441,7 +445,9 @@ export const announceZoneTargets = state => {
       const fits=c=>Number((c.cmc||0)<=budget);
       // EDHREC cluster 245 — a tap (Elder Deep-Fiend) is wasted on a tapped permanent.
       const ranked=[...candidates].sort((a,b)=>(spec.preferAffordable?fits(b)-fits(a):0)||(spec.action==='tap'?Number(!!a.tapped)-Number(!!b.tapped):0)||
-        (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(spec.preferGraveyardSize?(state[zoneKey(b.owner,'Graveyard')]||[]).length-(state[zoneKey(a.owner,'Graveyard')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
+        (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||
+        // EDHREC cluster 302 — the opponent with the most creatures (Geode Rager's goad).
+        (spec.preferCreatures?creatureCount(state,b.owner)-creatureCount(state,a.owner):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(spec.preferGraveyardSize?(state[zoneKey(b.owner,'Graveyard')]||[]).length-(state[zoneKey(a.owner,'Graveyard')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
       // Round-3 game (2026-09-18) — the target a model seat named at cast
       // time for this entry trigger (the executor's entry hint) comes first
       // when it is a legal candidate; the policy's ranking decides the rest.

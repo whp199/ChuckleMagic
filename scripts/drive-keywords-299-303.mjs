@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster299';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-299-303', fixtures: ['edhrec-token-copies-299', 'edhrec-token-copies-300', 'edhrec-extra-combats-301'] });
+const t = await openTable({ scenario: 'keywords-299-303', fixtures: ['edhrec-token-copies-299', 'edhrec-token-copies-300', 'edhrec-extra-combats-301', 'edhrec-goad-302'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
@@ -167,4 +167,29 @@ try {
   assert.equal(s.aiLife, before - 14, 'a 3/3 and a 4/4 twice');
   console.log('PASS 301b: All-Out Assault — an additional combat and main phase; the attackers untap as they attack, and deal 14 to the AI over two combats.');
   await t.act('holdAi(true)');
+
+  // 302a — Geode Rager: the human plays a Forest; the landfall trigger aims
+  // at AI2, and both of AI2's creatures are goaded by the human.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Forest'], battlefield: ['Geode Rager'], library: Array(8).fill('Plains') },
+    { phase: 'main1', ai2: { ...t.base.ai2, battlefield: ['Hill Giant', 'Grizzly Bears'] } });
+  await t.act("playLand('Forest')");
+  await t.aimAt('AI2', 'ai2', 2);
+  await t.progress(`!s.stack.length&&!p&&s.ai2Battlefield.every(c=>(c.goads||[]).some(g=>g.controller==='player'))`, 'the goad');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok(s.aiBattlefield.every(c => !(c.goads || []).length), "the AI's creatures are not goaded");
+  console.log("PASS 302a: Geode Rager — the human's landfall goads each creature AI2 controls.");
+
+  // 302b — Spectacular Showdown: the human puts a double strike counter on the
+  // AI's Hill Giant and goads it.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Spectacular Showdown'], battlefield: [], mana: { R: 1, C: 1 }, library: Array(8).fill('Plains') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Hill Giant'] } });
+  await t.act("cast('Spectacular Showdown')");
+  await t.aimAt('Hill Giant', 'ai');
+  await t.progress(`!s.stack.length&&!p&&s.aiBattlefield.some(c=>c.name==='Hill Giant'&&(c.counters?.['double strike']||0)===1)`, 'the counter');
+  s = await t.raw(); t.noFallback(s);
+  assert.ok((s.aiBattlefield.find(c => c.name === 'Hill Giant').goads || []).some(g => g.controller === 'player'), 'goaded by the human');
+  await shot('302-showdown');
+  console.log("PASS 302b: Spectacular Showdown — the human's double strike counter on the AI's Hill Giant, and the Giant goaded.");
 } catch (error) { await writeFile(`${OUT}/browser-failure.json`, JSON.stringify({ state: await t.raw(), prompt: await t.prompt(), text: await t.cdp.evaluate('return document.body.innerText;') }, null, 2)); throw error; } finally { await t.close(); }
