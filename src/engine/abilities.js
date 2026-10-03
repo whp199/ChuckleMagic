@@ -195,6 +195,7 @@ import { quotedEmblemText, EMBLEM_STORM_RE } from './quotedEmblem';
 import { discoverAtomOf, discoverWithTreasuresOf, soleDiscover } from './discover';
 import { nthResolutionClause, nthResolutionAbility } from './nthResolution';
 import { manaRetentionOf } from './manaRetention';
+import { FIVE_COLORS } from './chosenMana';
 import { punisherAtomOf, repeatedPunisherOf, perCounterPunisherOf } from './punisherParse';
 import { conditionBranchClause, conditionBranchAbility } from './conditionBranches';
 import { cascadeGrantOf } from './resolutionCast';
@@ -2156,6 +2157,15 @@ const EFFECT_TEMPLATES = [
     re: /^add one mana of any of the exiled card'?s colou?rs\.?$/i,
     build: () => ({ kind: 'mana', imprintedColors: true })
   },
+  // EDHREC cluster 309 — Carpet of Flowers: "you may add X mana of any one
+  // color, where X is the number of Islands target opponent controls" (its
+  // "if you haven't added mana with this ability this turn" is the trigger's
+  // intervening if, engine/boardTriggerConditions.js).
+  {
+    re: /^(?:you may )?add x mana of any one colou?r, where x is the number of (Plains|Islands|Swamps|Mountains|Forests) target opponent controls$/i,
+    build: (m) => ({ kind: 'mana', anyColor: 'X', chosenColor: true, optional: true, markSource: true, targetPlayer: 'opponent',
+      xFrom: { kind: 'count', zone: 'battlefield', of: 'subject', filter: /^plains$/i.test(m[1]) ? 'plains' : m[1].toLowerCase().slice(0, -1), tapped: null, attacking: null } })
+  },
   {
     // The trailing qualifier ("…in your commander's color identity", "…that a
     // land an opponent controls could produce") restricts WHICH colour, and
@@ -2170,9 +2180,20 @@ const EFFECT_TEMPLATES = [
   // where X is Vivi Ornitier's power", "… of colors, where X is the number of
   // creatures you control with defender" (Axebane Guardian): sized by the
   // board, read by the production reader (services/rules.js) as it taps.
+  // EDHREC cluster 309 — the palette rides the atom, and a paid X is read
+  // off the cost (Burnt Offering's "the sacrificed creature's mana value");
+  // a fixed count of two colours too (Orcish Lumberjack's "three mana in any
+  // combination of {R} and/or {G}").
   {
-    re: /^add x mana in any combination of (?:colou?rs|\{[WUBRG]\} and\/or \{[WUBRG]\}), where x is (.+)$/i,
-    build: (m) => ({ kind: 'mana', anyCombination: 'X', variable: m[1].trim() })
+    re: /^add x mana in any combination of (colou?rs|\{[WUBRG]\} and\/or \{[WUBRG]\}), where x is (.+)$/i,
+    build: (m) => ({ kind: 'mana', anyCombination: 'X', variable: m[2].trim(),
+      ...(/^colou?rs$/i.test(m[1]) ? {} : { palette: [...m[1].matchAll(/\{([WUBRG])\}/gi)].map(x => x[1].toUpperCase()) }),
+      ...(/^the sacrificed /i.test(m[2].trim()) && parseXDescriptor(m[2].trim()) ? { xFrom: parseXDescriptor(m[2].trim()) } : {}) })
+  },
+  {
+    re: new RegExp(`^add ${COUNT_RE} mana in any combination of (\\{[WUBRG]\\}) and\\/or (\\{[WUBRG]\\})$`, 'i'),
+    build: (m) => Number.isSafeInteger(toCount(m[1])) && toCount(m[1]) > 0
+      ? { kind: 'mana', anyCombination: toCount(m[1]), palette: [m[2][1].toUpperCase(), m[3][1].toUpperCase()] } : { kind: 'unparsed' }
   },
   {
     re: /^add (?:an amount of )?(\{[^}]+\}) (?:for each|equal to) (.+)$/i,
@@ -6839,7 +6860,10 @@ export const soleSearchSpec = (abilities) => {
   // EDHREC cluster 107 — and the two riders that must follow the search:
   // Finale of Devastation's threshold pump reaches the creature it fetched,
   // and Wishclaw Talisman's hand-over happens once the card is in hand.
-  const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell','scheduleUpkeepPayment','massPump','passControlToOpponent'].includes(e.kind));
+  // EDHREC cluster 309 — and Dark Petition's spell mastery mana, its
+  // condition read once the card is in hand.
+  const afterSearchEffects = all.filter(e => ['shuffleSelfIntoLibrary','exileSelfSpell','scheduleUpkeepPayment','massPump','passControlToOpponent'].includes(e.kind) ||
+    (e.kind === 'conditional' && e.condition?.kind === 'graveyardCount' && (e.then || []).length > 0 && e.then.every(x => x.kind === 'mana' && x.produces && !x.variable)));
   if (afterSearchEffects.some(e => all.indexOf(e) < all.indexOf(searches[0]))) return null;
   const others = all.filter(e => e.kind !== 'search' && e.kind !== 'shuffle' && !afterSearchEffects.includes(e));
   // EDHREC cluster 139 — a mass exile is a rider only of the per-seat search
@@ -6892,16 +6916,19 @@ export const soleReorderSpec = (abilities) => {
  * "twenty or more creature cards in your graveyard" is a different question
  * and returns null rather than being answered as if the filter were not there.
  */
+// EDHREC cluster 309 — and spell mastery's "two or more instant and/or
+// sorcery cards" (Dark Petition): the cards of those types only.
 const parseGraveyardCondition = (text, whose) => {
   const m = String(text || '').toLowerCase().trim()
-    .match(new RegExp(`^${COUNT_RE} or more cards?$`, 'i'));
+    .match(new RegExp(`^${COUNT_RE} or more (instant and\\/or sorcery )?cards?$`, 'i'));
   if (!m) return null;
   const n = toCount(m[1]);
   if (n === null || n === 'X') return null;
+  const types = m[2] ? { types: ['instant', 'sorcery'] } : {};
   // "AN opponent's graveyard" is a set condition — any live opponent's (step 3D).
   return /opponent/i.test(whose || '')
-    ? { kind: 'graveyardCount', min: n, who: 'opponent', scope: 'each' }
-    : { kind: 'graveyardCount', min: n, who: 'you' };
+    ? { kind: 'graveyardCount', min: n, who: 'opponent', scope: 'each', ...types }
+    : { kind: 'graveyardCount', min: n, who: 'you', ...types };
 };
 
 /**
@@ -7525,7 +7552,7 @@ export const conditionDescription = (condition) => {
   if (!condition) return 'condition';
   if (condition.kind === 'playerMost') return `that player has strictly more ${condition.metric === 'hand' ? 'cards in hand' : condition.metric} than each other player`;
   if (condition.kind === 'graveyardCount') {
-    return `${condition.min}+ cards in ${condition.who === 'opponent' ? "an opponent's" : 'your'} graveyard`;
+    return `${condition.min}+ ${condition.types ? `${condition.types.join(' and/or ')} ` : ''}cards in ${condition.who === 'opponent' ? "an opponent's" : 'your'} graveyard`;
   }
   if (condition.kind === 'castSelf') return 'it was not cast';
   if (condition.kind === 'libraryEmpty') return 'your library has no cards in it';
@@ -7715,11 +7742,13 @@ export const evaluateCondition = (state, condition, controller, sourceCard) => {
   // one at two seats); a departed seat's pile is not read (§0.4 R14).
   if (condition.kind === 'graveyardCount') {
     const min = condition.min ?? 1;
+    // EDHREC cluster 309 — spell mastery counts instants and sorceries only.
+    const counted = seat => (state?.[zoneKey(seat, 'Graveyard')] || [])
+      .filter(c => !condition.types || condition.types.some(type => new RegExp(`\\b${type}\\b`, 'i').test(c.typeLine || ''))).length;
     if (condition.who === 'opponent') {
-      return opponentsOf(state || {}, asSeat(controller, 'ai'))
-        .some(seat => (state?.[zoneKey(seat, 'Graveyard')] || []).length >= min);
+      return opponentsOf(state || {}, asSeat(controller, 'ai')).some(seat => counted(seat) >= min);
     }
-    return (state?.[zoneKey(asSeat(controller, 'ai'), 'Graveyard')] || []).length >= min;
+    return counted(asSeat(controller, 'ai')) >= min;
   }
   // 0.7.12 Z5 — "if an opponent lost 3 or more life this turn" (Davros, Dalek
   // Creator). The tracker this waited on shipped in 0.6.7 M3 —
@@ -10054,6 +10083,11 @@ export const parseEffectAtoms = (right) => {
   if (/^they lose life equal to its mana value\.?$/i.test(wholeText)) return [{ kind: 'subjectOwnerManaLoss', raw: wholeText }];
   if (/^each opponent loses X life, where X is the number of other attacking creatures\.?$/i.test(wholeText)) return [{ kind: 'otherAttackersLifeLoss', raw: wholeText }];
   if (/^draw two cards for each opponent who controls fewer creatures than you\.?$/i.test(wholeText)) return [{ kind: 'drawPerSmallerOpponent', amount: 2, raw: wholeText }];
+  // EDHREC cluster 309 — Coalition Relic: "remove all charge counters from
+  // this artifact. Add one mana of any color for each charge counter removed
+  // this way." The counters it has as it resolves; each mana any colour.
+  { const removed = wholeText.match(/^remove all ([\w+/-]+) counters from this (?:artifact|permanent|creature|land|enchantment)\. add one mana of any colou?r for each \1 counter removed this way\.?$/i);
+    if (removed) return [{ kind: 'removeCountersForMana', counterType: removed[1].toLowerCase(), raw: wholeText }]; }
   const counterMana = wholeText.match(/^add (\{[WUBRGC]\}) for each ([\w+-]+) counter on this (?:enchantment|artifact|permanent)\.?$/i);
   if (counterMana) return [{ kind: 'mana', produces: counterMana[1], counterType: counterMana[2].toLowerCase(), variable: `${counterMana[2]} counter on this permanent`, raw: wholeText }];
   if (/^if that creature was a Horror, return this card to its owner's hand\.?$/i.test(wholeText)) {
@@ -16587,8 +16621,17 @@ export const distributeCountersSpec = (ability) => {
     legal: (card, statics) => /\bcreature\b/i.test(effectiveTypeLine(card, statics)) };
 };
 
+// EDHREC cluster 309 — Carpet of Flowers counts the basic land type of the
+// opponent it targets; an engine seat aims it at the one with the most.
+export const chosenManaPlayerSpec = ability => {
+  const e = (ability?.effects || []).find(x => x.kind === 'mana' && x.chosenColor && x.targetPlayer);
+  return e ? { zone: 'players', hint: e.targetPlayer, ...(e.targetPlayer === 'opponent' ? { opponentOnly: true } : {}),
+    ...(e.xFrom?.filter ? { preferLandType: e.xFrom.filter } : {}), legal: () => false } : null;
+};
+
 export const triggerTargetSpec = (ability, source = null) => {
   if (subjectBackReference(ability)) return null;
+  { const chosen = chosenManaPlayerSpec(ability); if (chosen) return chosen; }
   if(counterStorageShape(ability)?.kind==='moveSelfCounters')return {hint:'creature',legal:(card,statics)=>/\bcreature\b/i.test(effectiveTypeLine(card,statics))};
   const distribute = distributeCountersSpec(ability); if (distribute) return distribute;
   const copy = targetedCopySpec(ability); if (copy) return copy;
@@ -18928,7 +18971,34 @@ export const toMutations = (ability, ctx = {}) => {
         out.push({type:'ADD_TEMPORARY_MANA_BONUS',subject:e.subject,bonus,sourceName:sourceCard?.name});
         break;
       }
+      // EDHREC cluster 309 — Coalition Relic: the source's counters, removed,
+      // and as much mana in any combination of colours.
+      case 'removeCountersForMana': {
+        const source = state && sourceCard?.instanceId ? findPermanent(state, sourceCard.instanceId)?.card : null;
+        const n = source ? normalizeCounters(source)[e.counterType] || 0 : 0;
+        if (n <= 0) { out.push({ type: 'LOG_MESSAGE', message: `"${sourceCard?.name}": no ${e.counterType} counters to remove — no mana.` }); break; }
+        out.push({ type: 'REMOVE_COUNTER', cardId: source.instanceId, counterType: e.counterType, amount: n },
+          { type: 'ADD_CHOSEN_MANA', controller, amount: n, palette: FIVE_COLORS, oneColor: false, sourceName: sourceCard?.name });
+        break;
+      }
       case 'mana': {
+        // EDHREC cluster 309 — a choice of colours as a spell, trigger or
+        // loyalty ability resolves (Manamorphose, Burnt Offering, Chandra,
+        // Hope's Beacon's +2, Carpet of Flowers): the applier asks a human and
+        // decides for an engine seat (engine/chosenMana.js). A mana ABILITY's
+        // choice belongs to the tap flow, never here.
+        if (ability?.kind !== 'mana' && (e.anyCombination || e.chosenColor)) {
+          const chosenSeat = e.targetPlayer ? (state && liveSeats(state).includes(targetId) ? targetId : null) : undefined;
+          if (chosenSeat === null) break;
+          const amount = e.anyCombination === 'X' || e.anyColor === 'X'
+            ? resolveXAmount(e.xFrom, chosenSeat ? { ...xctx, subjectSide: chosenSeat } : xctx) : Number(e.anyCombination || e.anyColor);
+          if (!Number.isFinite(amount)) break;
+          out.push({ type: 'ADD_CHOSEN_MANA', controller, amount, palette: e.palette || FIVE_COLORS, oneColor: !e.anyCombination, sourceName: sourceCard?.name,
+            ...(e.optional ? { optional: true } : {}), ...(e.markSource && sourceCard?.instanceId ? { markSourceId: sourceCard.instanceId } : {}),
+            ...(e.restriction ? { restriction: e.restriction } : {}),
+            ...(e.retainThroughTurn ? { retainThroughTurn: windowExpiry(state, controller, 'endOfTurn') } : {}) });
+          break;
+        }
         if (e.counterType) {
           const source = ctx.sourceLastKnown || allOf(state, 'Battlefield').find(c => c.instanceId === sourceCard?.instanceId) || sourceCard;
           const amount = normalizeCounters(source)[e.counterType] || 0;

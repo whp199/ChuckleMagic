@@ -21,6 +21,7 @@ import {sagaTurn,finalChapter} from './sagaShape';
 import {clearMovedSacrificeLinks} from './sacrificeReturnShape';
 import {answerAiDrawPark} from './drawResolution';
 import {isDrawParkKey,isInstructionParkKey} from './resumers';
+import {chosenManaOptions,chosenManaPolicy,manaBundleLabel} from './chosenMana';
 import {lookData,lookChoice,aiLookOrder,commitLookOrder} from './lookTop';
 import {exploreAiOrder} from './explore';
 import {clashOpponentOf,clashValueOf,clashKeepsOnTop} from './clash';
@@ -5600,6 +5601,36 @@ const applyMutationsInner = (state, mutations, controller, ctx = {}) => {
           break;
         }
 
+        // EDHREC cluster 309 — mana of a chosen colour or split (engine/
+        // chosenMana.js): a human picks the bundle (the 'chosenMana' resumer
+        // below, the rest of the batch parked behind it); an engine seat takes
+        // the policy's. `optional` offers "Add nothing" too (Carpet of
+        // Flowers' "you may"), and `markSourceId` stamps the turn its source
+        // added mana ("if you haven't added mana with this ability this turn").
+        case 'ADD_CHOSEN_MANA': {
+          const seat=asSeat(mut.controller||controller,'ai'),name=mut.sourceName||resolvingCard?.name||'Mana';
+          if(!liveSeats(updated).includes(seat))break;
+          const options=chosenManaOptions(mut.palette,mut.amount,mut.oneColor),answered=Number.isInteger(mut.chosenIndex);
+          if(!options.length||(answered&&mut.chosenIndex===options.length)){logs.push(`"${name}": ${labelFor(seat)} adds no mana.`);break;}
+          let pick=answered?options[mut.chosenIndex]||null:null;
+          if(!pick&&seatIsHuman(updated,seat)&&(options.length>1||mut.optional)&&!updated.pendingCardPick&&!updated.pendingResolutionChoice&&!updated.pendingAsEntersChoice){
+            updated.pendingResolutionChoice={type:'resolutionChoice',kind:'options',controller:seat,who:seat,audience:seat,sourceCardName:name,
+              choiceLabel:'Add mana',choiceNote:`"${name}": choose the mana to add.`,labels:[...options.map(manaBundleLabel),...(mut.optional?['Add nothing']:[])],
+              min:1,max:1,resumeKey:'chosenMana',remainingSeats:[],answers:[],
+              payload:{controller:seat,mutation:{...mut,controller:seat},continuations:[],previousStack:state.stack||[],sourceName:name}};
+            logs.push(`"${name}": ${labelFor(seat)} chooses the mana to add.`);
+            break;
+          }
+          if(!pick)pick=chosenManaPolicy(updated,seat,options);
+          const riders=Object.fromEntries(['restriction','retainThroughTurn','spellHaste','spentRider','riderSource','untilEndOfCombat'].filter(k=>mut[k]!==undefined).map(k=>[k,mut[k]]));
+          updated=applyMutations({...updated,logHistory:logs.splice(0)},[{...riders,type:'ADD_MANA',controller:seat,mana:pick}],seat,{...ctx,resolvingCard:null});
+          logs.push(...updated.logHistory);updated={...updated,logHistory:[]};
+          const marked=mut.markSourceId;
+          if(marked){const turn=turnOrdinal(updated);for(const side of seatsOf(updated)){const key=zoneKey(side,'Battlefield');
+            if((updated[key]||[]).some(c=>c.instanceId===marked))updated[key]=updated[key].map(c=>c.instanceId===marked?{...c,manaAddedTurn:turn}:c);}}
+          break;
+        }
+
         // 0.3.4 V5 — "Exile all graveyards" (Farewell). A ZONE operation, not
         // a permanent wipe: every card leaves the graveyard for its OWNER's
         // exile, per CR 400.3.
@@ -7681,6 +7712,15 @@ registerResumer('clash', (request, ctx) => ({decide:()=>[], settle:(state, answe
 // creatures tied now, with the same continuations.
 // EDHREC cluster 291 — the human's populate pick: one of the offered tokens,
 // still the same object; anything else asks again.
+// EDHREC cluster 309 — the human's mana: one of the offered bundles (or
+// "Add nothing" past the last); anything else asks again.
+registerResumer('chosenMana', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
+  const index = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
+  if (!Number.isInteger(index) || index < 0 || index >= (request.labels || []).length) return {...state,pendingResolutionChoice:request};
+  const next = applyMutations({...state,pendingResolutionChoice:null},[{...data.mutation,chosenIndex:index}],seat,
+    {...ctx,resolvingCard:null,deferStateBasedActions:true,forceStackTriggers:true,deferTriggerAnnouncement:true});
+  return finishProliferateChoice(next, request, data, ctx);
+}}));
 registerResumer('populate', (request, ctx) => ({decide:()=>[], settle:(state, answers)=>{
   const ids = answers.at(-1)?.answer, data = request.payload, seat = request.controller;
   if (!Array.isArray(ids) || ids.length !== 1 || !data.candidateIds.includes(ids[0])) return {...state,pendingResolutionChoice:request};

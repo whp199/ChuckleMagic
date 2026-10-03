@@ -5,6 +5,18 @@ clusters per release until arbitrary valid Commander decklists are supported.
 The previous stop at 0.40.0 is superseded. Keep the release and privacy gates
 below, and distinguish classifier coverage from verified printed behavior.
 
+**Development checkpoint after 0.65.0: cluster 309 — chosen mana
+(2026-10-03).** [The milestone](milestones/edhrec-chosen-mana-309.md): chosen
+mana: the split a spell, trigger or loyalty ability adds, asked of a human and
+chosen for an engine seat by its hand's needs (Manamorphose, Burnt Offering,
+Chandra, Hope's Beacon's +2), Coalition Relic's charge counters, Carpet of
+Flowers' Islands once a turn, Orcish Lumberjack's red and green, and Dark
+Petition's spell mastery. Top 3,000 2,747 → 2,749 executable, 5,418 → 5,421
+served rows; top 5,000 4,146 → 4,150 and 8,388 → 8,396. 15,008 passing tests
+plus one expected failure across 866 files; the browser drive and a four-seat
+Practice game (147 seconds) pass with zero stalls or validator refusals;
+coverage has no regressions. Next: cluster 310.
+
 **Release 0.65.0 — Tops and Tallies (2026-10-03).** [The release
 notes](milestones/tops-and-tallies-0650.md): clusters 304 (casting from the
 top of the library), 305 (Equipment bonuses), 306 (upkeep payoffs), 307

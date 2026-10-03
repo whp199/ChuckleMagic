@@ -469,11 +469,12 @@ const variableManaCount = (card, definition, ctx) => {
 // EDHREC cluster 308 — every way to make `n` mana from `palette`, as
 // bundles: all of them for two colours or for n up to four, and past that
 // the splits of at most two colours (a solver option list stays small).
+// Listed in palette order, the first colour's most first ({W}{W}, {W}{U}, …).
 export const manaSplits = (palette, n) => {
   const out = [];
   const walk = (i, left, bundle) => {
     if (i === palette.length - 1) { out.push({ ...bundle, [palette[i]]: (bundle[palette[i]] || 0) + left }); return; }
-    for (let k = 0; k <= left; k++) walk(i + 1, left - k, { ...bundle, [palette[i]]: k });
+    for (let k = left; k >= 0; k--) walk(i + 1, left - k, { ...bundle, [palette[i]]: k });
   };
   if (palette.length <= 2 || n <= 4) walk(0, n, emptyBundle());
   else palette.forEach((a, i) => palette.slice(i).forEach(b => {
@@ -881,10 +882,13 @@ export const getManaProduction = (card, ctx = {}) => {
     // number of creatures you control with defender" (Axebane Guardian): one
     // option per split (manaSplits keeps a five-colour X past four to splits
     // of at most two colours).
-    const xCombination = clauseLower.match(/^x mana in any combination of (colou?rs|\{[wubrg]\} and\/or \{[wubrg]\}), where x is (.+)$/);
-    if (xCombination) {
-      const n = variableManaCount(card, xCombination[2], ctx);
-      const palette = /^colou?rs$/.test(xCombination[1]) ? [...ALL_FIVE] : xCombination[1].match(/[wubrg]/g).map(c => c.toUpperCase());
+    // EDHREC cluster 309 — and a fixed count of two colours (Orcish
+    // Lumberjack's "three mana in any combination of {R} and/or {G}").
+    const xCombination = clauseLower.match(/^(x|one|two|three|four|five|\d+) mana in any combination of (colou?rs|\{[wubrg]\} and\/or \{[wubrg]\})(?:, where x is (.+))?$/);
+    if (xCombination && (xCombination[1] === 'x' ? !!xCombination[3] : !xCombination[3] && !/^colou?rs$/.test(xCombination[2]))) {
+      const n = xCombination[1] === 'x' ? variableManaCount(card, xCombination[3], ctx)
+        : ({ one: 1, two: 2, three: 3, four: 4, five: 5 })[xCombination[1]] ?? Number(xCombination[1]);
+      const palette = /^colou?rs$/.test(xCombination[2]) ? [...ALL_FIVE] : xCombination[2].match(/[wubrg]/g).map(c => c.toUpperCase());
       if (n !== null && (n > 0 || ctx.includeZeroMana)) manaSplits(palette, n).forEach(bundle => pushOption(bundle, cost, restriction));
       continue;
     }

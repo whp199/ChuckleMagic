@@ -1283,6 +1283,9 @@ export const validateEnactorMutations = (state, mutations) => {
       //                      the stack id is the event's, not the model's
       //   POPULATE           populate (EDHREC cluster 291): the token copied
       //                      is a choice the engine asks of the human
+      //   ADD_CHOSEN_MANA    mana of a chosen colour (EDHREC cluster 309): mana
+      //                      is conserved, as ADD_MANA's is, and the split is a
+      //                      choice the engine asks of the human
       //   STACK_REFLEXIVE    a reflexive ability (EDHREC cluster 294): it
       //                      triggers only once its gate was done, a fact
       //                      about a payment no model may assert

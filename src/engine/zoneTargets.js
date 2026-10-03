@@ -15,7 +15,7 @@ import { effectiveStats, computeStatics } from './statics';
 import { effectiveTypeLine } from './replacements';
 import { canTarget } from './targeting';
 import { observeTargetEvents } from './targetEvents';
-import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec } from './abilities';
+import { triggerTargetSpec,soleAnyTargetDamage,soleDamageScryX,collapsedModeAbility,distributeCountersSpec,chosenManaPlayerSpec } from './abilities';
 import {linkedControlShape} from './linkedControl';
 import {creatureTypeNames} from './creatureTypeEffects';
 import {dividedDamageShape,dividedCountersShape,lockDamageDivision,validDamageDivision} from './damageDivision';
@@ -248,7 +248,7 @@ export const announcedTargetSpec = (ability, stackItemId = null, sourceCard = nu
     legal:(card,statics)=>new RegExp(`\\b${linkedControlShape(ability).cardType}\\b`,'i').test(effectiveTypeLine(card,statics))||
       creatureTypeNames(card,statics).includes(linkedControlShape(ability).creatureType)}:null) ||
   (ability?.imprintCharacteristics?{...triggerTargetSpec(ability),zone:'battlefield',sourceCard}:null) ||
-  randomDiscardSpec(ability) || playerTokenTarget(ability) ||
+  randomDiscardSpec(ability) || playerTokenTarget(ability) || chosenManaPlayerSpec(ability) ||
   conditionalRemovalTarget(ability,sourceCard) ||
   (fixedAbilityTargets(ability) ? {...fixedAbilityTargets(ability),sourceCard} : null) ||
   drawAfterTargetSpec(ability) || graveyardTargetSpec(ability,triggerContext) || counterTargetSpec(ability, stackItemId) || playerMillTargetSpec(ability) || graveyardBottomTargetSpec(ability) || playerBoardPumpSpec(ability) || playerCreatureCounterSpec(ability) || sacrificeOrDamageTargetSpec(ability) || entryDamageTargetSpec(ability,sourceCard) ||
@@ -325,6 +325,8 @@ export const announcedTriggerSpec = item => {
 };
 
 const creatureCount=(state,side)=>(state[zoneKey(side,'Battlefield')]||[]).filter(c=>!c.phasedOut&&/\bcreature\b/i.test(c.typeLine||'')).length;
+// EDHREC cluster 309 — the lands of a basic type a player controls (Carpet of Flowers' Islands).
+const landTypeCount=(state,side,type)=>(state[zoneKey(side,'Battlefield')]||[]).filter(c=>!c.phasedOut&&new RegExp(`\\b${type}\\b`,'i').test(c.typeLine||'')).length;
 export const zoneTargetCandidates = (state,spec,controller) => {
   if (spec?.zone === 'modes') {
     const spent=spec.modeSource?usedTriggerModes(state,spec.modeSource):[];
@@ -450,7 +452,8 @@ export const announceZoneTargets = state => {
       const ranked=[...candidates].sort((a,b)=>(spec.preferAffordable?fits(b)-fits(a):0)||(spec.action==='tap'?Number(!!a.tapped)-Number(!!b.tapped):0)||
         (['stack','damageTargets','battlefield','players'].includes(spec.zone)?(spec.beneficialTarget?-1:1)*(Number(a.owner===item.controller)-Number(b.owner===item.controller)):0)||
         // EDHREC cluster 302 — the opponent with the most creatures (Geode Rager's goad).
-        (spec.preferCreatures?creatureCount(state,b.owner)-creatureCount(state,a.owner):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(spec.preferGraveyardSize?(state[zoneKey(b.owner,'Graveyard')]||[]).length-(state[zoneKey(a.owner,'Graveyard')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
+        (spec.preferCreatures?creatureCount(state,b.owner)-creatureCount(state,a.owner):0)||
+        (spec.preferLandType?landTypeCount(state,b.owner,spec.preferLandType)-landTypeCount(state,a.owner,spec.preferLandType):0)||(spec.preferHandSize?(state[zoneKey(b.owner,'Hand')]||[]).length-(state[zoneKey(a.owner,'Hand')]||[]).length:0)||(spec.preferGraveyardSize?(state[zoneKey(b.owner,'Graveyard')]||[]).length-(state[zoneKey(a.owner,'Graveyard')]||[]).length:0)||(b.cmc||0)-(a.cmc||0));
       // Round-3 game (2026-09-18) — the target a model seat named at cast
       // time for this entry trigger (the executor's entry hint) comes first
       // when it is a legal candidate; the policy's ranking decides the rest.

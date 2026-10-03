@@ -7,6 +7,7 @@ import {cardColors} from './colors';
 import {ownerOf} from './ownership';
 import {normalizeCounters,hasKeywordWithStatics} from '../services/rules';
 import {distinctCardTypes,cardTypeLinesOf} from './cardTypes';
+import {turnOrdinal} from './phases';
 
 const conditions=[
  [/^if you control four or more creatures,\s*(.+)$/i,'fourCreatures'],
@@ -29,6 +30,9 @@ const conditions=[
  [/^if a player discarded a card this turn,\s*(.+)$/i,'anyDiscard'],
  // EDHREC cluster 301 — delirium (Fear of Missing Out).
  [/^if there are four or more card types among cards in your graveyard,\s*(.+)$/i,'delirium'],
+ // EDHREC cluster 309 — Carpet of Flowers: the turn its source last added
+ // mana, stamped by the ADD_CHOSEN_MANA applier.
+ [/^if you haven['’]t added mana with this ability this turn,\s*(.+)$/i,'sourceManaNotAddedThisTurn'],
  [/^(draw a card) if you control a creature with the greatest power among creatures on the battlefield\.?$/i,'greatestPower']
 ];
 // EDHREC cluster 144 — the intervening "if" of a trigger, read off the
@@ -112,6 +116,7 @@ export const boardTriggerConditionHolds=(kind,ctx,params={})=>{
  if(kind==='noLifeLost')return !((state.lifeLostThisTurn?.[controller]||0)>0);
  if(kind==='noLoyaltyActivated')return !(Number(state.loyaltyActivationsThisTurn?.[controller])>0);
  if(kind==='notSubjectTurn')return !!ctx.subjectController&&state.activePlayer!==ctx.subjectController;
+ if(kind==='sourceManaNotAddedThisTurn')return (sourceForCondition(ctx)?.manaAddedTurn??null)!==turnOrdinal(state);
  if(kind==='anyDiscard')return Object.values(state.discardsThisTurn||{}).some(n=>Number(n)>0);
  if(kind==='delirium')return distinctCardTypes((state[zoneKey(controller,'Graveyard')]||[]).flatMap(cardTypeLinesOf)).length>=4;
  if(kind==='subjectHandAtMost')return !!ctx.subjectController&&liveSeats(state).includes(ctx.subjectController)&&
