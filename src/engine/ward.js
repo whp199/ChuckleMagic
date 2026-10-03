@@ -20,15 +20,20 @@ const discardPoolFor = (state, ward) => state[zoneKey(ward.who, 'Hand')] || [];
 const pickPoolFor = (state, ward) => ward.sacrifice ? sacrificePoolFor(state, ward) : ward.discard ? discardPoolFor(state, ward) : [];
 const pickCountOf = ward => ward.sacrifice?.count ?? ward.discard?.count ?? 0;
 
-const paymentFor = (state, ward) => (ward.sacrifice || ward.discard)
-  ? { ok: pickPoolFor(state, ward).length >= pickCountOf(ward) }
-  : ward.lifeCost!==undefined
-  ?{ok:Number.isSafeInteger(ward.lifeCost)&&ward.lifeCost>=0&&state[zoneKey(ward.who,'Life')]>=ward.lifeCost&&
-    (!ward.lifeCost||!isLifeLocked(state,ward.who))}
-  :solveManaPayment(parseManaCost(`{${ward.cost}}`), state[zoneKey(ward.who,'ManaPool')],
+const manaPaymentFor = (state, ward) => solveManaPayment(parseManaCost(`{${ward.cost}}`), state[zoneKey(ward.who,'ManaPool')],
   state[zoneKey(ward.who,'Battlefield')] || [], 0, {
     battlefield:state[zoneKey(ward.who,'Battlefield')] || [],staticsMap:computeStatics(state),allowTokenSelfSac:true
   });
+const lifePayable = (state, ward) => Number.isSafeInteger(ward.lifeCost)&&ward.lifeCost>=0&&state[zoneKey(ward.who,'Life')]>=ward.lifeCost&&
+  (!ward.lifeCost||!isLifeLocked(state,ward.who));
+const paymentFor = (state, ward) => (ward.sacrifice || ward.discard)
+  ? { ok: pickPoolFor(state, ward).length >= pickCountOf(ward) }
+  // EDHREC cluster 285 — mana and life together: both, or neither.
+  : ward.lifeCost!==undefined&&ward.cost!==undefined
+  ? (() => { const mana = manaPaymentFor(state, ward); return { ...mana, ok: !!mana.ok && lifePayable(state, ward) }; })()
+  : ward.lifeCost!==undefined
+  ?{ok:lifePayable(state,ward)}
+  :manaPaymentFor(state, ward);
 
 /**
  * The engine seat's picks for a sacrifice or discard ward: its least valuable
@@ -65,15 +70,16 @@ const finish = (state, item, pay, ctx, picked = null) => {
           ward.who,ctx);
       }
     } else {
-    if(ward.lifeCost!==undefined)return applyMutations({...next,logHistory:[...next.logHistory,
+    if(ward.lifeCost!==undefined&&ward.cost===undefined)return applyMutations({...next,logHistory:[...next.logHistory,
       `[Ward] ${labelFor(ward.who)} pays ${wardPaymentText(ward)} for "${target.card.name}".`]},
       [{type:'CHANGE_LIFE',target:ward.who,amount:-ward.lifeCost}],ward.who,ctx);
     const field=zoneKey(ward.who,'Battlefield'),pool=zoneKey(ward.who,'ManaPool');
     next=applyTapPlanSacrifices({...next,[pool]:payManaPool(next[pool],payment),
       [field]:applyManaTapPlan(next[field],payment.tapPlan),
-      logHistory:[...next.logHistory,`[Ward] ${labelFor(ward.who)} pays {${ward.cost}} for "${target.card.name}".`]},
+      logHistory:[...next.logHistory,`[Ward] ${labelFor(ward.who)} pays ${wardPaymentText(ward)} for "${target.card.name}".`]},
     payment.tapPlan,ward.who,{...ctx,deferStateBasedActions:true});
-    return applyMutations(next,[],ward.who,ctx);
+    // EDHREC cluster 285 — and the life, when the ward asks for both.
+    return applyMutations(next,ward.lifeCost!==undefined?[{type:'CHANGE_LIFE',target:ward.who,amount:-ward.lifeCost}]:[],ward.who,ctx);
     }
   }
   return applyMutations({...next,logHistory:[...next.logHistory,

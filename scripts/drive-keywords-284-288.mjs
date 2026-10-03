@@ -4,9 +4,11 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { openTable } from './lib/table-drive.mjs';
 const OUT = process.env.DRIVE_OUT || 'output/cluster284';
 await mkdir(OUT, { recursive: true });
-const t = await openTable({ scenario: 'keywords-284-288', fixtures: ['edhrec-turn-conditions-284'] });
+const t = await openTable({ scenario: 'keywords-284-288', fixtures: ['edhrec-turn-conditions-284', 'edhrec-cast-sized-285'] });
 const shot = async name => { const r = await t.cdp.send('Page.captureScreenshot', { format: 'png' }); await writeFile(`${OUT}/${name}.png`, Buffer.from(r.result.data, 'base64')); };
 const idOf = (state, zone, name) => state[zone].find(c => c.name === name)?.instanceId;
+const button = async re => t.cdp.evaluate(`const b=[...document.querySelectorAll('button:not(:disabled)')].find(b=>${re}.test(b.textContent.trim()));if(!b)throw Error('button missing: ${re}');b.click();return b.textContent.trim();`);
+const option = async re => { await button(re); await t.cdp.until(`return [...document.querySelectorAll('button:not(:disabled)')].some(b=>/^Resolve [(]1/.test(b.textContent.trim()));`, 5000, 'Resolve'); await button('/^Resolve [(]1/'); };
 // Passes priority (and steps on) for the human until `condition` holds.
 const walk = (condition, label, timeout = 30000) => t.cdp.until(`const s=window.__chuckle.state,p=window.__chuckle.do.prompt();if(${condition})return true;if(p||document.querySelector('[role="dialog"]'))return false;if(s.priorityPlayer==='player'){if(s.stack.length)window.__chuckle.do.pass();else window.__chuckle.do.nextStep();}return false;`, timeout, label);
 try {
@@ -44,4 +46,29 @@ try {
   const zombie = s.playerBattlefield.find(c => c.isToken && /Zombie/.test(c.name));
   assert.ok(/decayed/i.test(`${(zombie.keywords || []).join(' ')} ${zombie.rulesText || ''}`), 'the Zombie has decayed');
   console.log("PASS 284b: Jadar — the human's end step makes a 2/2 decayed Zombie.");
+
+  // 285a — Ovika, Enigma Goliath: the human's Divination makes three hasty
+  // Goblins; then the human's Lightning Bolt at the AI's Ovika meets its ward
+  // ({3} and 3 life), which the human can't pay: the Bolt is countered.
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Divination'], battlefield: ['Ovika, Enigma Goliath', 'Island', 'Island', 'Island'], library: Array(8).fill('Island') }, { phase: 'main1' });
+  await t.act("cast('Divination')");
+  await walk(`!s.stack.length&&!p&&s.playerGraveyard.some(c=>c.name==='Divination')`, 'Divination and the Goblins');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.playerBattlefield.filter(c => c.isToken && /Goblin/.test(c.name)).length, 3, 'three Goblins');
+  await t.act('holdAi(true)');
+  await t.load({ hand: ['Lightning Bolt'], battlefield: ['Mountain'], library: Array(8).fill('Island') },
+    { phase: 'main1', ai: { ...t.base.ai, battlefield: ['Ovika, Enigma Goliath'], library: Array(8).fill('Mountain') } });
+  s = await t.raw();
+  const ovikaId = s.aiBattlefield.find(c => c.name === 'Ovika, Enigma Goliath').instanceId;
+  await t.act("cast('Lightning Bolt')");
+  await t.aimAt('Ovika, Enigma Goliath', 'ai');
+  await t.progress(`s.pendingResolutionChoice?.resumeKey==='wardPayment'`, 'the ward question');
+  await shot('285-ward');
+  await option('/^Do not pay/');
+  await walk(`!s.stack.length&&!p&&!s.pendingResolutionChoice`, 'the Bolt countered');
+  s = await t.raw(); t.noFallback(s);
+  assert.equal(s.aiBattlefield.find(c => c.instanceId === ovikaId).damageMarked || 0, 0, 'Ovika undamaged');
+  assert.ok(s.logHistory.some(l => /does not pay \{3\} and 3 life/.test(l)), 'the ward named both costs');
+  console.log("PASS 285a: Ovika — the human's Divination makes three hasty Goblins; the human's Bolt at the AI's Ovika is countered by its {3}-and-3-life ward.");
 } finally { await t.close(); }

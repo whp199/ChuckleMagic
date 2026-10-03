@@ -120,8 +120,10 @@ export const activatedDamageTargetSpec = (ability,sourceCard=null) =>
 export const triggeredFlatDamageTargetSpec = (ability,sourceCard=null) => {
   const atom=ability?.kind==='triggered'&&!ability.entrySelfOrType&&soleAnyTargetDamage(ability);
   // EDHREC cluster 158 — or sized by the cast spell's mana value (Kaervek).
+  // EDHREC cluster 285 — "any target that isn't a commander" (Lozhan).
   return atom&&!ability.effects[0].optional&&(Number.isFinite(atom.amount)||atom.subjectMv)
-    ? {zone:'damageTargets',hint:'any target',sourceCard,entryIdentity:true,legal:()=>false}:null;
+    ? {zone:'damageTargets',hint:ability.effects[0].nonCommander?'any target that isn\'t a commander':'any target',sourceCard,entryIdentity:true,legal:()=>false,
+      ...(ability.effects[0].nonCommander?{excludeCommanders:true}:{})}:null;
 };
 
 export const damageScryTargetSpec=(ability,sourceCard=null)=>ability?.kind==='triggered'&&soleDamageScryX(ability)
@@ -344,7 +346,7 @@ export const zoneTargetCandidates = (state,spec,controller) => {
     // EDHREC cluster 257 — "target opponent or planeswalker" (Collective
     // Defiance): opponents' faces and planeswalkers only.
     return [...(spec.permanentsOnly?[]:legalPlayerTargets(state,controller,spec.sourceCard).filter(side=>!spec.opponentFaces||side!==controller)).map(side=>({instanceId:side,owner:side,name:labelFor(side),typeLine:'Player',isPlayerTarget:true})),
-      ...liveSeats(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut &&
+      ...liveSeats(state).flatMap(side=>(state[zoneKey(side,'Battlefield')]||[]).filter(card=>!card.phasedOut && !(spec.excludeCommanders&&card.isCommander) &&
         (spec.planeswalkersOnly?/\bplaneswalker\b/i:/\b(?:creature|planeswalker)\b/i).test(effectiveTypeLine(card,statics)) && canTarget(source,controller,card,side,statics))
         .map(card=>({...card,owner:side})))];
   }

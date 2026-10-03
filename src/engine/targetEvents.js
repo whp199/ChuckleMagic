@@ -32,7 +32,9 @@ export const observeTargetEvents = state => {
     if (item.controller !== target.seat && !isEliminated(state,target.seat)) {
       for (const cost of wardCosts(target.card,statics)) {
         // EDHREC cluster 126 — the sacrifice and discard wards ride the trigger as their own payment kinds.
-        const payment=typeof cost==='number'?{cost}:cost.sacrifice?{sacrifice:cost.sacrifice}:cost.discard?{discard:cost.discard}:{lifeCost:cost.life},label=wardPaymentText(payment);
+        // EDHREC cluster 285 — and mana with life together.
+        const payment=typeof cost==='number'?{cost}:cost.sacrifice?{sacrifice:cost.sacrifice}:cost.discard?{discard:cost.discard}
+          :cost.mana!==undefined?{cost:cost.mana,lifeCost:cost.life}:{lifeCost:cost.life},label=wardPaymentText(payment);
         const copies = 1 + extraTriggerTimes(state,target.card,target.seat,event);
         for(let i=0;i<copies;i++) wards.push({instanceId:generateInstanceId('ward'),controller:target.seat,isTrigger:true,
           card:{name:`${target.card.name} Ward ${label}`,typeLine:'Triggered Ability',isTrigger:true,

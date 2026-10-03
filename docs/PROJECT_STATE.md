@@ -1,5 +1,18 @@
 # ChuckleMagic — Project State
 
+**Development checkpoint after 0.60.0: cluster 285 — cast triggers sized by
+the spell, and composite wards (2026-10-03).** [The milestone](milestones/edhrec-cast-sized-285.md):
+"the mana value of that spell" and the spell's colors size tokens, amass,
+pumps and counters (Ovika, Saruman, Skittering Cicada, Ramos); "They gain …"
+reaches the tokens or legendary creatures just named (Ovika, Ardbert); Lozhan
+never targets a commander; Basim can't be blocked; Sorcerer Class counts the
+turn's instants and sorceries; a ward may ask {N} and N life together (Ovika,
+Gisa). Top 5,000 4,060 → 4,064 executable, 8,192 → 8,203 served rows (the
+cards rank past 3,000; the other reports are unchanged). 14,617 passing tests
+plus one expected failure across 842 files; the browser drive and a
+four-seat Practice game (59 seconds) pass with zero stalls or validator
+refusals; coverage has no regressions. Next: cluster 286.
+
 **Development checkpoint after 0.60.0: cluster 284 — conditions on the turn's
 events, and decayed (2026-10-03).** [The milestone](milestones/edhrec-turn-conditions-284.md):
 each seat's discards, entries and loyalty activations, and the nontoken

@@ -24,9 +24,15 @@ export const discardWardCost=text=>{
  const count=m&&countOf(m[1]);
  return count?{count}:null;
 };
+// EDHREC cluster 285 — mana and life together: "Ward—{3}, Pay 3 life." (Ovika, Gisa, the Hellraiser).
+export const manaLifeWardCost=text=>{
+ const m=clean(text).match(/^ward\s*[—–-]\s*\{(\d+)\},? pay (\d+) life\.?$/i);
+ return m?{mana:Number(m[1]),life:Number(m[2])}:null;
+};
 /** Any ward line this engine can charge, printed on one line. */
-export const wardLineServed=text=>lifeWardCost(text)!==null||!!sacrificeWardCost(text)||!!discardWardCost(text);
+export const wardLineServed=text=>lifeWardCost(text)!==null||!!sacrificeWardCost(text)||!!discardWardCost(text)||!!manaLifeWardCost(text);
 export const wardPaymentText=ward=>ward.sacrifice?`sacrifice ${ward.sacrifice.count} ${ward.sacrifice.filter}${ward.sacrifice.count===1?'':'s'}`
  :ward.discard?`discard ${ward.discard.count} card${ward.discard.count===1?'':'s'}`
+ :ward.lifeCost!==undefined&&ward.cost!==undefined?`{${ward.cost}} and ${ward.lifeCost} life`
  :ward.lifeCost!==undefined?`${ward.lifeCost} life`:`{${ward.cost}}`;
 export const wardPaymentLabels=(ward,canPay)=>canPay?[`Pay ${wardPaymentText(ward)}`,'Do not pay']:[`Do not pay (${wardPaymentText(ward)} unavailable)`];

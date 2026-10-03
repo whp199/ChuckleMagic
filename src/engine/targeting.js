@@ -15,7 +15,7 @@ import { spellManaValue } from './delayedMana';
 import {CREATURE_TYPES,creatureTypeNames,typeLineOf} from './creatureTypeEffects';
 import {cardTypeProtectionsIn,protectionWordsIn,CARD_TYPE_QUALITY} from './protectionTypes';
 import {grantedAfterControlLock} from './linkedControl';
-import {lifeWardCost,sacrificeWardCost,discardWardCost,wardLineServed} from './wardShape';
+import { manaLifeWardCost,lifeWardCost,sacrificeWardCost,discardWardCost,wardLineServed} from './wardShape';
 
 const text = (card) => (card?.rulesText || '').toLowerCase();
 
@@ -61,7 +61,10 @@ export const wardCosts = (card, staticsMap = null) => {
   // EDHREC cluster 126 — ward paid by sacrificing permanents or discarding cards.
   const otherPrinted=!record?.losesAbilities&&hasKeyword(card,'ward')?String(card.rulesText||'').split('\n')
     .flatMap(line=>{const sac=sacrificeWardCost(line),dis=discardWardCost(line);return [...(sac?[{sacrifice:sac}]:[]),...(dis?[{discard:dis}]:[])];}):[];
-  return [...printed, ...granted,...lifePrinted,...(record?.lifeWardCosts||[]).map(life=>({life})),...otherPrinted];
+  // EDHREC cluster 285 — mana and life together ("Ward—{3}, Pay 3 life.").
+  const manaLifePrinted=!record?.losesAbilities&&hasKeyword(card,'ward')?String(card.rulesText||'').split('\n')
+    .map(manaLifeWardCost).filter(Boolean):[];
+  return [...printed, ...granted,...lifePrinted,...(record?.lifeWardCosts||[]).map(life=>({life})),...otherPrinted,...manaLifePrinted];
 };
 export const wardClauseServed=card=>wardLineServed(card?.rulesText);
 

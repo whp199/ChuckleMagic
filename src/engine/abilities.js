@@ -404,7 +404,10 @@ export const parseXDescriptor = (definition) => {
   // counter tally, a power) and stay here.
   const counted = parseCountPhrase(t);
   if (counted) return counted;
-  if (/^that spell['’]s mana value$/i.test(t)) return { kind: 'subjectMv' };
+  // EDHREC cluster 285 — the seat's instants and sorceries this turn (Sorcerer Class).
+  if (/^the number of instant and sorcery spells you['’]ve cast this turn$/i.test(t)) return { kind: 'instantSorceryCastThisTurn' };
+  // EDHREC cluster 285 — and "the mana value of that spell" (Ovika).
+  if (/^(?:that spell['’]s mana value|the mana value of that spell)$/i.test(t)) return { kind: 'subjectMv' };
   // 0.8.0 S10 — "on The One Ring": older templating names the card itself.
   // The name is carried on the descriptor and checked against the SOURCE at
   // resolution; a name that is not the source's refuses (it would be some
@@ -730,6 +733,11 @@ export const resolveXAmount = (xFrom, { state = null, controller = 'player', sou
       return state ? (state.tokensCreatedThisTurn?.[controller] || 0) : null;
     case 'creaturesDiedThisTurn':
       return state ? (Number(state.creaturesDiedThisTurn) || (state.creatureDiedThisTurn ? 1 : 0)) : null;
+    case 'instantSorceryCastThisTurn':
+      return state ? (Number(state.spellsCastThisTurn?.[asSeat(controller, 'ai')]?.instantSorcery) || 0) : null;
+    // EDHREC cluster 285 — the cast spell's colors (Ramos).
+    case 'subjectColors':
+      return subject ? cardColors(subject).size : null;
     case 'opponentsHandAtMost':
       return state ? opponentsOf(state, asSeat(controller, 'ai')).filter(seat => !isEliminated(state, seat) && (state[zoneKey(seat, 'Hand')] || []).length <= xFrom.max).length : null;
     case 'nontokenCreaturesDiedThisTurn':
@@ -3805,8 +3813,9 @@ const EFFECT_TEMPLATES = [
   // Kaervek the Merciless: "Kaervek deals damage equal to that spell's mana
   // value to any target" — the cast spell's, through the any-target rung.
   {
-    re: /^(?:it|this creature|[A-Z][\w'’ ,-]*?) deals damage equal to that spell['’]s mana value to any target\.?$/,
-    build: () => ({ kind: 'damage', amount: 'X', target: 'any target', xFrom: { kind: 'subjectMv' } })
+    // EDHREC cluster 285 — "… to any target that isn't a commander" (Lozhan).
+    re: /^(?:it|this creature|[A-Z][\w'’ ,-]*?) deals damage equal to that spell['’]s mana value to any target( that isn['’]t a commander)?\.?$/,
+    build: (m) => ({ kind: 'damage', amount: 'X', target: 'any target', xFrom: { kind: 'subjectMv' }, ...(m[1] ? { nonCommander: true } : {}) })
   },
   // EDHREC cluster 155 — the survivor wipes (engine/survivorWipe.js): each
   // player keeps one of each printed type (Cataclysm, Cataclysmic Gearhulk),
@@ -5489,6 +5498,16 @@ const EFFECT_TEMPLATES = [
   // it" (Tezzeret, Cruel Captain's 0): the same target, when it has every type.
   { re: /^if it'?s an? (artifact creature|artifact|creature|land creature|enchantment creature), put (a|an|one|two) ([\w+/-]+) counters? on it\.?$/i,
     build: (m) => ({ kind: 'counterIfTargetTypes', types: m[1].toLowerCase().split(/\s+/), counterType: m[3].toLowerCase(), amount: toCount(m[2]) ?? 1 }) },
+  // EDHREC cluster 285 — Sorcerer Class: "that spell deals damage to each
+  // opponent equal to the number of instant and sorcery spells you've cast
+  // this turn" — the cast spell is the source.
+  { re: /^that spell deals damage to each opponent equal to (the number of instant and sorcery spells you['’]ve cast this turn)\.?$/i,
+    build: (m) => ({ kind: 'damage', amount: 'X', target: 'each opponent', xFrom: parseXDescriptor(m[1]), sourceIsSubject: true }) },
+  // EDHREC cluster 285 — "put a +1/+1 counter on Ramos for each of that
+  // spell's colors" (the cast spell's), and "Basim Ibn Ishaq can't be
+  // blocked this turn" (the permanent by its name).
+  { re: /^(?!(?:It|They|That|Those|Each|Target|Up|All|Creatures)\b)([A-Z][\w'’ ,-]*?|[Tt]his creature) can['’]t be blocked this turn\.?$/,
+    build: (m) => ({ kind: 'selfUnblockable', on: m[1].trim() }) },
   // EDHREC cluster 172 — "Untap Tergrid's Lantern." (a self untap by name).
   { re: /^[Uu]ntap ([A-Z][^.]*?)\.?$/, build: (m) => ({ kind: 'untapNamed', name: m[1].trim() }) },
   { re: /^exile each opponent'?s graveyard\.?$/i, build: () => ({ kind: 'exileZone', zone: 'graveyard', side: 'opponent', scope: 'each' }) },
@@ -5581,8 +5600,10 @@ const EFFECT_TEMPLATES = [
   // applier (AMASS) decides on the live board which of the two it is.
   {
     // EDHREC cluster 162 — and "Amass Orcs X", the activation's X (Barad-dûr).
-    re: /^(?:then )?amass ([A-Z][a-z]+) (\d+|X)\.?$/i,
-    build: (m) => (/^x$/i.test(m[2]) ? { kind: 'amass', subtype: m[1], amount: 'X', xFrom: { kind: 'costX' } } : { kind: 'amass', subtype: m[1], amount: Number(m[2]) })
+    // EDHREC cluster 285 — and "where X is that spell's mana value" (Saruman, the White Hand).
+    re: /^(?:then )?amass ([A-Z][a-z]+) (\d+|X)(?:, where X is (.+?))?\.?$/i,
+    build: (m) => { if (m[3]) { const xFrom = /^x$/i.test(m[2]) ? parseXDescriptor(m[3]) : null; return xFrom ? { kind: 'amass', subtype: m[1], amount: 'X', xFrom } : { kind: 'unparsed' }; }
+      return /^x$/i.test(m[2]) ? { kind: 'amass', subtype: m[1], amount: 'X', xFrom: { kind: 'costX' } } : { kind: 'amass', subtype: m[1], amount: Number(m[2]) }; }
   },
 
   // Pump
@@ -5596,6 +5617,13 @@ const EFFECT_TEMPLATES = [
   // `targetMv` definition (Hoard-Smelter) resolves only when a SIBLING atom
   // supplied the target — with none, the X pre-scan in toMutations refuses
   // the whole ability, never half of it.
+  // EDHREC cluster 285 — "until end of turn, this creature gains trample and
+  // gets +X/+X, where X is that spell's mana value" (Skittering Cicada).
+  {
+    re: /^until end of turn, this creature gains ([a-z, ]+?) and gets \+x\/\+x, where x is (.+?)\.?$/i,
+    build: (m) => { const parsed = parseKeywordList(m[1]), xFrom = parseXDescriptor(m[2]);
+      return parsed && !parsed.protection.length && xFrom ? { kind: 'selfPump', power: 'X', toughness: 'X', keywords: parsed.keywords, xFrom } : { kind: 'unparsed' }; }
+  },
   {
     re: /^this creature gets \+(x|\d+)\/\+(x|\d+) until end of turn(?:, where x is (.+?))?\.?$/i,
     build: (m) => {
@@ -7627,6 +7655,10 @@ const parseSentence = (sentence, depth = 0) => {
   // turn effects in one sentence, spells only (no lands).
   if (/^you may cast spells from your graveyard this turn, and if a card would be put into your graveyard from anywhere this turn, exile (?:it|that card) instead\.?$/i.test(sentence))
     return [{ kind: 'graveyardTurnPermission', unlimited: true, raw: sentence }, { kind: 'turnGraveyardExile', raw: sentence }];
+  // EDHREC cluster 285 — "put a +1/+1 counter on Ramos for each of that
+  // spell's colors": the cast spell's colors, on the permanent by its name.
+  { const ramos = sentence.match(/^put a \+1\/\+1 counter on ([A-Z][\w'’ ,-]*?|this creature) for each of that spell['’]s colors\.?$/);
+    if (ramos) return [{ kind: 'selfCountersX', counterType: '+1/+1', on: ramos[1].trim(), xFrom: { kind: 'subjectColors' }, raw: sentence }]; }
   // EDHREC cluster 230 — "Create a Monster Role token attached to …" (engine/roleShape.js).
   { const role = roleTokenAtom(sentence); if (role) return [role]; }
   // EDHREC cluster 237 — "Suspect it / target creature …" (engine/suspect.js).
@@ -9784,7 +9816,16 @@ export const parseEffectAtoms = (right) => {
         continue;
       }
       if (a.kind === 'theyGainRider') {
+        // EDHREC cluster 285 — after "put a +1/+1 counter on each legendary
+        // creature you control" (Ardbert): the same creatures gain it.
+        const group = partner?.kind === 'counter' && /^each (legendary )?creature you control$/i.exec(partner.target || '');
+        const parsed = group && a.keywords.length ? parseKeywordList(a.keywords.join(', ')) : null;
         if (partner?.kind === 'untapAll' && partner.filter === 'attacking' && a.keywords.length) folded.push({ kind: 'grantAttacking', keywords: a.keywords, raw: a.raw });
+        else if (parsed && !parsed.protection.length) folded.push({ kind: 'massGrant', keywords: parsed.keywords, protection: [], filter: group[1] ? 'legendary' : null, scope: 'creature', raw: a.raw });
+        // EDHREC cluster 285 — and after "create X … tokens" in any ability
+        // (Ovika): the tokens gain it as they are created (foldTokenHaste's shape).
+        else if (partner?.kind === 'token' && a.keywords.length === 1 && a.keywords[0] === 'haste')
+          folded[folded.length - 1] = { ...partner, grantedKeywords: [...(partner.grantedKeywords || []), 'haste'], temporaryKeywords: [...(partner.temporaryKeywords || []), 'haste'] };
         else folded.push({ kind: 'unparsed', raw: a.raw });
         continue;
       }
@@ -17988,7 +18029,8 @@ export const toMutations = (ability, ctx = {}) => {
         const t = e.toughness === 'X' ? resolveXAmount(e.xFrom, xctx) : e.toughness;
         if (!Number.isFinite(p) || !Number.isFinite(t)) break;
         if (p === 0 && t === 0) { logX0(); break; }
-        out.push({ type: 'GRANT_TEMP', cardIds: [ctx.sourceCard.instanceId], tempPower: p, tempToughness: t, ...(e.unblockable ? { flags: ['unblockable'] } : {}) });
+        const selfFlags = [...(e.keywords || []), ...(e.unblockable ? ['unblockable'] : [])];
+        out.push({ type: 'GRANT_TEMP', cardIds: [ctx.sourceCard.instanceId], tempPower: p, tempToughness: t, ...(selfFlags.length ? { flags: selfFlags } : {}) });
         break;
       }
 
@@ -19547,6 +19589,19 @@ export const toMutations = (ability, ctx = {}) => {
         break;
       case 'untapSelf':
         if (sourceCard?.instanceId) out.push({ type: 'TAP_UNTAP_CARD', cardId: sourceCard.instanceId, tapped: false });
+        break;
+      // EDHREC cluster 285 — counters on the permanent sized by the cast spell (Ramos),
+      // and the permanent's own unblockability this turn (Basim Ibn Ishaq).
+      case 'selfCountersX': {
+        if (!sourceCard?.instanceId || !namesCard(e.on, sourceCard)) break;
+        const n = resolveXAmount(e.xFrom, xctx);
+        if (!Number.isFinite(n)) break;
+        if (n <= 0) { logX0(); break; }
+        out.push({ type: 'ADD_COUNTER', cardId: sourceCard.instanceId, counterType: e.counterType, amount: n });
+        break;
+      }
+      case 'selfUnblockable':
+        if (sourceCard?.instanceId && namesCard(e.on, sourceCard)) out.push({ type: 'GRANT_TEMP', cardIds: [sourceCard.instanceId], flags: ['unblockable'] });
         break;
       // EDHREC cluster 284 — "Tap it": the ability's own target, nothing without one.
       case 'tapIt':
